@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Fetch only pinned public dependencies. Ordinary builds run offline."""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parent
+MANIFEST = TOOLS.parent / "m60/Cargo.toml"
+
+
+def check(path, length, expected):
+    attrs = path.lstat()
+    if stat.S_ISREG(attrs.st_mode) and attrs.st_size == length:
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() == expected:
+                return
+    raise ValueError(f"Unexpected size or checksum for {path.name}")
+
+
+def archives(dest, fetch, scratch):
+    for line in (TOOLS / "sources.lock").read_text().splitlines():
+        sha, size, url = line.split()
+        name = url.rsplit("/", 1)[-1]
+        cached = dest / name
+        if not cached.exists() and fetch:
+            print(f"Fetching {name}", flush=True)
+            stage = scratch / name
+            urls = [url]
+            if name.endswith(".pkg.tar.zst"):
+                pkg = name.split("-")[0]
+                urls.append(f"https://archive.archlinux.org/packages/{pkg[0]}/{pkg}/{name}")
+            for source in urls:
+                reply = subprocess.run([
+                    "curl", "--proto", "=https", "--proto-redir", "=https", "--fail",
+                    "--location", "--silent", "--show-error", "--retry", "2",
+                    "--connect-timeout", "15", "--max-time", "600",
+                    "--output", stage, source,
+                ], check=False)
+                if reply.returncode == 0:
+                    break
+            else:
+                raise OSError(f"Download failed for {name}")
+            check(stage, int(size), sha)
+            with stage.open("rb") as stream, cached.open("xb") as output:
+                shutil.copyfileobj(stream, output)
+        check(cached, int(size), sha)
+
+
+def rust(dest, fetch, scratch):
+    vendor = dest / "vendor"
+    if fetch and not vendor.exists():
+        source = scratch / "vendor"
+        subprocess.run([
+            "cargo", "vendor", "--locked", "--versioned-dirs", "--quiet",
+            "--manifest-path", MANIFEST, source,
+        ], check=True, stdout=subprocess.DEVNULL, env={**os.environ, "CARGO_HOME": str(scratch / "cargo")})
+        shutil.move(source, vendor)
+    with MANIFEST.with_name("Cargo.lock").open("rb") as stream:
+        packages = tomllib.load(stream)["package"]
+    for pkg in packages:
+        if "source" not in pkg:
+            continue
+        name = f"{pkg['name']}-{pkg['version']}"
+        checksum = json.loads((vendor / name / ".cargo-checksum.json").read_text())
+        if checksum["package"] != pkg["checksum"]:
+            raise ValueError(f"Cargo.lock changed for {name}")
+
+
+def radio(dest, scratch):
+    # Run the phone from its own target directory. No installs in the
+    # caller's Python, no real host Bluetooth adapter or USB access.
+    requirements = TOOLS / "radio-requirements.txt"
+    target = dest / "phone"
+    digest = hashlib.sha256(requirements.read_bytes()).hexdigest()
+    if not target.exists():
+        stage = scratch / "phone"
+        subprocess.run([
+            "uv", "pip", "install", "--no-config", "--no-cache", "--only-binary", ":all:",
+            "--python", "/usr/bin/python3", "--require-hashes", "--target", stage,
+            "--no-progress", "--requirements", requirements,
+        ], check=True)
+        (stage / ".requirements").write_text(digest)
+        shutil.move(stage, target)
+    if (target / ".requirements").read_text() != digest:
+        raise ValueError("The lab's phone requirements have changed. Use a fresh sources directory.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("scratch", type=Path)
+    parser.add_argument("--fetch", action="store_true")
+    args = parser.parse_args()
+    if args.directory.is_symlink():
+        raise ValueError("Use a regular cache directory")
+    if args.fetch:
+        args.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    dest = args.directory.resolve()
+    with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
+        scratch = Path(temp)
+        archives(dest, args.fetch, scratch)
+        rust(dest, args.fetch, scratch)
+        if args.fetch:
+            radio(dest, scratch)
+    print("Verified public archives and locked Cargo source versions.")
+
+
+if __name__ == "__main__":
+    main()

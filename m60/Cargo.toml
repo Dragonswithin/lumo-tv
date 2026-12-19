@@ -1,0 +1,26 @@
+[package]
+name = "lumo-tv"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+
+[[bin]]
+name = "init"
+path = "init/main.rs"
+
+[dependencies]
+getrandom = "0.3"
+httparse = "1"
+libc = "0.2"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+subtle = "2.6"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

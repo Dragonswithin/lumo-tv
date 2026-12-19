@@ -1,0 +1,25 @@
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac-generic.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac-generic.c
+@@ -46,6 +46,11 @@ static int dwmac_generic_probe(struct platform_device *pdev)
+ 		plat_dat->unicast_filter_entries = 1;
+ 	}
+ 
++	/* The SX7A model has no receive watchdog timer. Request an IRQ
++	 * on each completed receive descriptor instead. */
++	if (of_machine_is_compatible("lumo,m60-d1-sim"))
++		plat_dat->riwt_off = 1;
++
+ 	return devm_stmmac_pltfr_probe(pdev, plat_dat, &stmmac_res);
+ }
+ 
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -7732,5 +7732,8 @@
+ 	ndev->hw_features = NETIF_F_SG | NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM |
+ 			    NETIF_F_RXCSUM;
++	/* The virtual transmit ring accepts a single buffer per packet. */
++	if (of_machine_is_compatible("lumo,m60-d1-sim"))
++		ndev->hw_features &= ~NETIF_F_SG;
+ 	ndev->xdp_features = NETDEV_XDP_ACT_BASIC | NETDEV_XDP_ACT_REDIRECT |
+ 			     NETDEV_XDP_ACT_XSK_ZEROCOPY;
+ 

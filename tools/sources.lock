@@ -1,0 +1,10 @@
+7b2d2012e6ec4014dd5c4762100e110bc48ee03852ca687afde8a21e85d62608 149187860 https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.121.tar.xz
+cdef7d507c93f1bbd9f015ea9bc21fa074268481405501945abc6f854d5b686f 32890299 https://deb.debian.org/debian/pool/main/u/u-boot/u-boot_2025.01.orig.tar.bz2
+c9c4944e54de852536b4f6a238a682c38a6243cdc2843dd1c4f587e046c0615b 2924248 https://deb.debian.org/debian/pool/main/b/binutils-arm-none-eabi/binutils-arm-none-eabi_2.44-3+23+b1_amd64.deb
+99252fdda02ad134e8c3c344d3c843f7aa5c0d006e92a5b3d53daf4bd935b5d3 58042936 https://deb.debian.org/debian/pool/main/g/gcc-arm-none-eabi/gcc-arm-none-eabi_14.2.rel1-1_amd64.deb
+b9e5f0d61a674c9be1a0608f3fcab766d989d9a002c37e55a74ccfc8e87027ab 94205 https://geo.mirror.pkgbuild.com/extra/os/x86_64/bc-1.08.2-1-x86_64.pkg.tar.zst
+c377d325b42c4250102615e779cdeb67816a176cd0c55c018f7c81920057eb43 164326 https://geo.mirror.pkgbuild.com/extra/os/x86_64/dtc-1:1.8.1-1-x86_64.pkg.tar.zst
+86635b3d25b3655fc11cb3ecc3af59f0bf19643b02b94f2de48bd10253cdba12 840460 https://deb.debian.org/debian/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8_all.deb
+e8f13a0180a4e26965ecdb5416a9a4f259b1c7d9cfe66e98b11c41dd764c3289 74696 https://geo.mirror.pkgbuild.com/extra/os/x86_64/libslirp-4.9.8-1-x86_64.pkg.tar.zst
+f7af2c454c398a70393cbbbbb9c809e21cedbeb7d284a0a445120743ebc873b8 11061180 https://deb.debian.org/debian/pool/main/s/sdcc/sdcc_4.5.0+dfsg.orig.tar.xz
+edccfaef9195cb74b5c33541e587629f92433f59fb5e4bbb7b8293f966ecd60a 28525568 https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-armv7-unknown-linux-musleabihf.tar.xz

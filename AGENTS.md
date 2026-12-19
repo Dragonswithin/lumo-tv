@@ -16,3 +16,12 @@ Keep foreground emulator runs visible and put the remote next to the
 screen during interactive testing. Check one change at a time. Use a
 private temporary directory under /var/tmp for generated builds and
 test media, and clean up on exit or cancellation.
+
+## Phone setup
+
+Bluetooth phone pairing is exclusive to Lumo TV. The custom TV advertises
+the Lumo service and the virtual phone connects. Do not resume stock VIZIO
+proximity experiments, restart stock services or change the physical set.
+Keep Wi-Fi and Bluetooth choices on the first screen. Use the rear Volume
+buttons to move and Input to select before pairing. Require no infrared
+handset. Develop the Android client in its separate project.

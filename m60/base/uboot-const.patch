@@ -1,0 +1,11 @@
+--- a/tools/atmelimage.c
++++ b/tools/atmelimage.c
+@@ -58 +58 @@
+-	char *param;
++	const char *param;
+--- a/scripts/dtc/libfdt/fdt_overlay.c
++++ b/scripts/dtc/libfdt/fdt_overlay.c
+@@ -449 +449,2 @@
+-		char *sep, *endptr;
++		const char *sep;
++		char *endptr;

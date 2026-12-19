@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+if TARGET_LUMO_M60
+
+config SYS_BOARD
+	default "m60"
+
+config SYS_VENDOR
+	default "lumo"
+
+config SYS_CONFIG_NAME
+	default "lumo_m60"
+
+endif

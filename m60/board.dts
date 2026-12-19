@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// M60-D1 profile 488. Reuse the SX7 GIC, Cortex-A9 cluster, clocks and UART.
+/include/ "sx7.dts"
+
+/ {
+	model = "Lumo M60-D1 emulator";
+	compatible = "lumo,m60-d1-sim", "lumo,sim-sx7";
+
+	memory@0 {
+		reg = <0x00000000 0x0bc00000>,
+		      <0x47300000 0x18d00000>,
+		      <0x98700000 0x27900000>;
+	};
+
+	/delete-node/ layer@f9080000;
+	/delete-node/ framebuffer@ab758000;
+
+	// Virtual GMAC only. The model uses the enhanced-descriptor interface.
+	// The hardware inventory identifies IRQ 61, not this CPU address alias.
+	ethernet@f5030000 {
+		compatible = "snps,dwmac-3.40a";
+		reg = <0xf5030000 0x2000>;
+		interrupts = <0 29 4>;
+		interrupt-names = "macirq";
+		clocks = <&clk>;
+		clock-names = "stmmaceth";
+		phy-mode = "rmii";
+		phy-handle = <&phy0>;
+		max-speed = <100>;
+		local-mac-address = [02 4c 55 4d 4f 01];
+		mdio {
+			compatible = "snps,dwmac-mdio";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			phy0: ethernet-phy@0 {
+				reg = <0>;
+			};
+		};
+	};
+
+	// The reset UART is unused after startup. The isolated test harness
+	// connects it to a software H4 controller, never a physical radio.
+	serial@f0012000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "virtual-h4";
+		reg = <0xf0012000 0x1000>;
+	};
+
+	// Each following UIO node has one unshared interrupt. Only the two 1080p
+	// ARGB pages are mapped out of the 226 MiB display reservation.
+	display@f9500000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "osd";
+		reg = <0xf9500000 0x1000>, <0xf9080000 0x1000>,
+		      <0xf9541000 0x1000>, <0x25700000 0xfd2000>;
+		interrupts = <0 84 1>;
+	};
+
+	controller@f5000000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "controller";
+		reg = <0xf5000000 0x1000>;
+		interrupts = <0 48 1>;
+	};
+
+	i2c@f502d000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "i2c-1";
+		reg = <0xf502d000 0x1000>;
+		interrupts = <0 51 4>;
+	};
+};
+
+&uart {
+	bootph-all;
+};
