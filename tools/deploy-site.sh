@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Deploys the static lumotv.org placeholder website (site/) to the Cloudflare
-# Pages project "lumo-tv". Without --apply it is read-only: it checks the
-# token, the project and the git state, and lists the files it would deploy.
+# Deploys the static lumotv.org website (site/), including Lumo Remote's home
+# page and privacy policy under remote/, to the Cloudflare Pages project
+# "lumo-tv". Without --apply it is read-only: it checks the token, the project
+# and the git state, and lists the files it would deploy.
 #
 # What gets deployed: site/ exactly as committed at HEAD (via git archive),
 # never the working tree. HEAD must already be on origin/main, so the live
@@ -30,7 +31,7 @@ set -euo pipefail
 readonly PROJECT=lumo-tv
 readonly ACCOUNT_ZONE=lumoremote.app
 readonly SITE_URL=${LUMO_SITE_URL:-https://lumotv.org}
-readonly PAGES=(index.html remote/index.html emulator/index.html)
+readonly PAGES=(index.html remote/index.html remote/privacy/index.html emulator/index.html)
 readonly WRANGLER=wrangler@4.173.1
 readonly API=https://api.cloudflare.com/client/v4
 
