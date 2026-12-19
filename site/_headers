@@ -1,0 +1,7 @@
+# Cloudflare Pages response headers for the static lumotv.org site (site/).
+# The CSP allows only same-origin styles and no scripts, frames or third-party content.
+/*
+  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: interest-cohort=(), browsing-topics=()
