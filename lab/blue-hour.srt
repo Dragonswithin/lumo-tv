@@ -1,0 +1,23 @@
+1
+00:00:00,000 --> 00:00:00,500
+[Low chords begin]
+
+2
+00:00:00,500 --> 00:00:01,750
+[A bright chime over the music]
+
+3
+00:00:02,000 --> 00:00:03,750
+[The melody drops lower]
+
+4
+00:00:04,000 --> 00:00:05,250
+[The chime rings again]
+
+5
+00:00:05,500 --> 00:00:07,250
+[Low notes rise and fall]
+
+6
+00:00:07,500 --> 00:00:08,000
+[A final high chime]

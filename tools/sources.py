@@ -25,8 +25,8 @@ def check(path, length, expected):
     raise ValueError(f"Unexpected size or checksum for {path.name}")
 
 
-def archives(dest, fetch, scratch):
-    for line in (TOOLS / "sources.lock").read_text().splitlines():
+def archives(dest, fetch, scratch, manifest="sources.lock"):
+    for line in (TOOLS / manifest).read_text().splitlines():
         sha, size, url = line.split()
         name = url.rsplit("/", 1)[-1]
         cached = dest / name
@@ -56,21 +56,26 @@ def archives(dest, fetch, scratch):
 
 def rust(dest, fetch, scratch):
     vendor = dest / "vendor"
-    if fetch and not vendor.exists():
+    with MANIFEST.with_name("Cargo.lock").open("rb") as stream:
+        packages = tomllib.load(stream)["package"]
+    locked = {f"{p['name']}-{p['version']}": p["checksum"] for p in packages if "source" in p}
+    if vendor.is_symlink():
+        raise ValueError("Use a regular vendor directory")
+    missing = [name for name in locked if not (vendor / name).exists()]
+    if missing and not fetch:
+        raise ValueError("Missing locked Rust packages. Run make fetch.")
+    if missing:
         source = scratch / "vendor"
         subprocess.run([
             "cargo", "vendor", "--locked", "--versioned-dirs", "--quiet",
             "--manifest-path", MANIFEST, source,
         ], check=True, stdout=subprocess.DEVNULL, env={**os.environ, "CARGO_HOME": str(scratch / "cargo")})
-        shutil.move(source, vendor)
-    with MANIFEST.with_name("Cargo.lock").open("rb") as stream:
-        packages = tomllib.load(stream)["package"]
-    for pkg in packages:
-        if "source" not in pkg:
-            continue
-        name = f"{pkg['name']}-{pkg['version']}"
+        vendor.mkdir(mode=0o700, exist_ok=True)
+        for name in missing:
+            shutil.move(source / name, vendor / name)
+    for name, digest in locked.items():
         checksum = json.loads((vendor / name / ".cargo-checksum.json").read_text())
-        if checksum["package"] != pkg["checksum"]:
+        if checksum["package"] != digest:
             raise ValueError(f"Cargo.lock changed for {name}")
 
 
@@ -98,6 +103,8 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("scratch", type=Path)
     parser.add_argument("--fetch", action="store_true")
+    parser.add_argument("--jellyfin", action="store_true")
+    parser.add_argument("--sender", action="store_true")
     args = parser.parse_args()
     if args.directory.is_symlink():
         raise ValueError("Use a regular cache directory")
@@ -106,6 +113,13 @@ def main():
     dest = args.directory.resolve()
     with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
         scratch = Path(temp)
+        if args.jellyfin or args.sender:
+            if args.sender:
+                archives(dest, args.fetch, scratch, "sender.lock")
+                print("Verified the Jellyfin Android sender release.")
+            archives(dest, args.fetch, scratch, "jellyfin.lock")
+            print("Verified the optional Jellyfin and FFmpeg archives.")
+            return
         archives(dest, args.fetch, scratch)
         rust(dest, args.fetch, scratch)
         if args.fetch:

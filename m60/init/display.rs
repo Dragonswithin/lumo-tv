@@ -2,7 +2,8 @@
 //! Two ARGB8888 pages on the SX7A model's 1080p plane. All modes and
 //! control bits are model assumptions. Never use these on a physical TV.
 use crate::{
-    Result,
+    Result, screen,
+    tv::Tv,
     uio::{Device, Region},
 };
 use std::sync::atomic::{Ordering, fence};
@@ -23,6 +24,7 @@ pub struct Display {
     blend: Region,
     pages: Region,
     next: usize,
+    home: [Option<screen::HomeRow>; 2],
 }
 
 impl Display {
@@ -59,14 +61,38 @@ impl Display {
             blend,
             pages,
             next: 0,
+            home: [None; 2],
         })
     }
 
     pub fn draw(&mut self, render: impl FnOnce(&mut [u32])) -> Result<()> {
+        render(self.back_buffer());
+        self.present()
+    }
+
+    pub fn ui(&mut self, tv: &Tv, pin: Option<&str>) -> Result<()> {
+        let index = self.next;
+        let previous = self.home[index];
+        let updated = screen::redraw(self.back_buffer(), tv, pin, previous);
+        self.home[index] = updated;
+        self.present()
+    }
+
+    pub fn back_index(&self) -> usize {
+        self.next
+    }
+
+    pub fn back_buffer(&mut self) -> &mut [u32] {
+        // Player and buffering frames may replace the entire page.
+        self.home[self.next] = None;
+        // SAFETY: The caller only borrows the page that is not on screen.
+        unsafe { self.pages.framebuffer(self.next * BYTES, PIXELS) }
+    }
+
+    pub fn present(&mut self) -> Result<()> {
         // Only a successfully latched frame changes next. A bounded
         // timeout returns an error before reusing an ambiguous page.
         let offset = self.next * BYTES;
-        render(unsafe { self.pages.framebuffer(offset, PIXELS) });
         fence(Ordering::SeqCst);
         let addr = ((BASE + offset) >> 4) as u32;
         self.plane.put_word(8, 0xc0000000 | addr);

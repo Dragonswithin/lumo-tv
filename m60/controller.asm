@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: GPL-2.0-or-later
 ; M60-D1 virtual C52. Read demodulated NEC on P3.2 and two ADC ladders.
-; No output to the power, reset, DDC, panel or backlight controls.
+; No output to power, reset, panel or backlight controls.
 ; Timing and ADC thresholds are properties of the lab models only.
 .module lumo
 .area CODE (ABS,CODE)
@@ -10,6 +10,39 @@
 start:
     mov 0x81,#0x5f              ; stack
     mov 0xf4,#0                 ; mailbox strobes inactive
+    ; Populate all four virtual DDC slaves before raising hot plug.
+    ; edid.py appends the profiles at 0200 in receiver bank order.
+    clr 0x93                    ; P1.3
+    clr 0x80                    ; P0.0
+    clr 0x81                    ; P0.1
+    clr 0x82                    ; P0.2
+    mov dptr,#0xfb04
+    clr a
+    movx @dptr,a
+    mov dptr,#0x0200
+    mov r0,#4
+    mov r1,#0xfc
+    mov r2,#2
+edid_byte:
+    clr a
+    movc a,@a+dptr
+    mov 0x83,r1                 ; XRAM bank, same low address
+    movx @dptr,a
+    mov 0x83,r2                 ; ROM bank
+    inc dptr
+    mov a,0x82
+    jnz edid_byte
+    inc r1
+    inc r2
+    djnz r0,edid_byte
+    mov dptr,#0xfb04
+    mov a,#0x0f
+    movx @dptr,a
+    setb 0x93
+    setb 0x80
+    setb 0x81
+    setb 0x82
+
     mov 0x89,#0x11              ; timers 0 and 1 in 16-bit mode
     mov 0x88,#0x40              ; timer 1 free runs for keypad sampling
     mov r3,#0                   ; Input hold counter

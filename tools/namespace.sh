@@ -20,5 +20,6 @@ exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
     --setenv LC_ALL C --setenv TZ UTC --setenv TMPDIR /build/tmp --setenv JOBS "$jobs" \
     --setenv LAB_TEST_DIGITS "${LAB_TEST_DIGITS:-}" --ro-bind "$toolchain" /rust \
     --ro-bind "$PWD/m60" /m60 --ro-bind "$PWD/tools" /tools --ro-bind "$PWD/lab" /lab \
+    --ro-bind "$PWD/apps" /apps \
     --ro-bind "$sources" /sources --bind "$work/products" /products \
     --bind "$work/build" /build --chdir /build -- bash /tools/compile.sh "$mode"

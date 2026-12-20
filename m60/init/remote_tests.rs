@@ -35,6 +35,50 @@ fn open(r: &mut Remote, tv: &mut Tv, t: Instant) -> Value {
 }
 
 #[test]
+fn native_login_and_page_text_stay_separate() {
+    let mut tv = Tv::default();
+    let mut remote = Remote::default();
+    let now = Instant::now();
+    let code = open(&mut remote, &mut tv, now);
+    let pair = remote.respond(&mut tv, call("/pairing/pair", code, None), now);
+    let auth = pair["ITEM"]["AUTH_TOKEN"].as_str();
+    let submit = || {
+        call(
+            "/lumo/jellyfin/login",
+            json!({"Username":"Guest","Pw":"0".repeat(40)}),
+            auth,
+        )
+    };
+    assert_ne!(
+        remote.respond(&mut tv, submit(), now)["STATUS"]["RESULT"],
+        "SUCCESS"
+    );
+    assert!(remote.take_login().is_none());
+    tv.focus = crate::tv::JELLYFIN;
+    tv.apps.version = 1;
+    tv.library = Some(Default::default());
+    tv.page = Page::SignIn;
+    tv.key(Key::Down, now);
+    assert_eq!(tv.page, Page::Manual);
+    assert_eq!(
+        remote.respond(
+            &mut tv,
+            call("/lumo/text", json!({"VALUE":"test"}), auth),
+            now
+        )["STATUS"]["RESULT"],
+        "INVALID_PARAMETER"
+    );
+    assert_eq!(
+        remote.respond(&mut tv, submit(), now),
+        json!({"STATUS":{"RESULT":"SUCCESS"}})
+    );
+    assert!(remote.take_login().is_some() && remote.take_login().is_none());
+    assert_eq!(tv.page, Page::Authorizing);
+    tv.key(Key::Back, now);
+    assert_eq!(tv.page, Page::Home);
+}
+
+#[test]
 fn first_setup_needs_no_ir_and_an_auth_token_is_required() {
     let mut tv = Tv::default();
     let mut r = Remote::default();

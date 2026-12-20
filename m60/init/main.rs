@@ -1,16 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+mod amplifier;
+mod apps;
+mod avc;
+mod avi;
 mod bluetooth;
 mod canvas;
+mod captions;
 mod controller;
 mod display;
+mod frcx;
 mod hci;
 mod https;
+mod i2c;
+mod jellyfin;
 mod linux;
+mod media;
+mod pairing;
+mod pcm;
 mod pin;
+mod player;
+mod receiver;
 mod remote;
 mod screen;
+mod settings;
 mod tv;
+mod uhd;
 mod uio;
+mod video;
 
 use serde_json::{Value, json};
 use std::{
@@ -23,8 +39,12 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 enum Event {
     Ready,
+    Web(u32, Result<apps::Reply>),
     Request(https::Request, SyncSender<Value>),
     Wire(u8, u8),
+    Video(video::Selection, video::Signal),
+    Jellyfin(u32, Result<jellyfin::Reply>),
+    JellyfinControl(u32, jellyfin::control::Command),
 }
 
 fn dispatch(tx: &SyncSender<Event>, request: https::Request) -> Value {
@@ -95,9 +115,14 @@ fn run() -> Result<()> {
     println!("LUMO online 0-3");
     let (tx, rx) = mpsc::sync_channel(8);
     let (bt, active) = mpsc::channel();
+    let (tune, selection) = mpsc::channel();
+    let inputs = tx.clone();
+    thread::spawn(move || video::run(inputs, selection));
+    let mut remote = remote::Remote::default();
+    let tls = remote.open();
     let network = tx.clone();
     thread::spawn(move || {
-        let Ok(config) = https::identity() else {
+        let Ok(config) = tls else {
             println!("LUMO remote error TLS identity");
             return;
         };
@@ -118,18 +143,48 @@ fn run() -> Result<()> {
             println!("LUMO remote error {e}");
         }
     });
+    let mut library = jellyfin::Worker::start(tx.clone());
+    let web = tx.clone();
     thread::spawn(move || {
         if let Err(e) = receiver(tx) {
             println!("LUMO controller error {e}");
         }
     });
     let mut display = display::Display::start()?;
-    let mut tv = Tv::default();
-    display.draw(|p| screen::draw(p, &tv, None))?;
+    let mut tv = Tv {
+        library: library.as_ref().map(|_| tv::Library::default()),
+        ..Tv::default()
+    };
+    let mut apps = apps::Shell::open(&mut tv, web);
+    let settings = settings::Settings::open(&mut tv);
+    remote.restore(&mut tv);
+    if tv.paired.is_some() {
+        if wants_bluetooth(&tv) {
+            let _ = bt.send(true);
+        }
+        if let Some(input) = tv.playback() {
+            tv.signal = video::Signal::Searching;
+            let _ = tune.send(Some(input));
+        }
+        println!("LUMO phone restored");
+        println!(
+            "LUMO page {:?} focus {} selected {}",
+            tv.page, tv.focus, tv.selected
+        );
+    }
+    display.ui(&tv, None)?;
     println!("LUMO first frame");
-    let mut remote = remote::Remote::default();
+    let mut movie: Option<player::Player> = None;
     loop {
-        let deadline = remote.expires().into_iter().chain(tv.audio_until).min();
+        let deadline = remote
+            .expires()
+            .into_iter()
+            .chain(apps.as_ref().and_then(apps::Shell::deadline))
+            .chain(tv.apps.home_at)
+            .chain(tv.audio_until)
+            .chain(tv.video_until)
+            .chain(movie.as_ref().and_then(player::Player::deadline))
+            .min();
         let next = if let Some(t) = deadline {
             match rx.recv_timeout(t.saturating_duration_since(Instant::now())) {
                 Ok(event) => Some(event),
@@ -142,10 +197,40 @@ fn run() -> Result<()> {
         let last = tv.clone();
         let had_code = remote.pin().is_some();
         let now = Instant::now();
+        let mut download = None;
         match next {
+            Some(Event::Web(id, response)) => {
+                if let Some(apps) = &mut apps {
+                    apps.receive(&mut tv, id, response);
+                }
+            }
+            Some(Event::JellyfinControl(ticket, command)) => {
+                if library
+                    .as_ref()
+                    .is_some_and(|worker| worker.listening(ticket))
+                {
+                    command.apply(&mut tv, now);
+                }
+            }
+            Some(Event::Jellyfin(id, response)) => {
+                if let Some(worker) = &library {
+                    download = worker.receive(&mut tv, id, response, movie.as_mut());
+                }
+            }
             Some(Event::Ready) => println!("LUMO remote ready"),
             Some(Event::Request(request, respond)) => {
-                let _ = respond.send(remote.respond(&mut tv, request, now));
+                let reply = remote.respond(&mut tv, request, now);
+                if let Some(login) = remote.take_login()
+                    && let Some(worker) = &library
+                {
+                    worker.login(&mut tv, login);
+                }
+                let _ = respond.send(reply);
+            }
+            Some(Event::Video(selection, signal)) => {
+                if tv.measure(selection, signal, now) {
+                    println!("LUMO HDMI-{} {signal}", selection.input + 1);
+                }
             }
             Some(Event::Wire(source, code)) => {
                 if source == 2 && code == 0xf7 {
@@ -162,20 +247,115 @@ fn run() -> Result<()> {
             }
             None => {}
         }
+        if let Some(apps) = &mut apps {
+            apps.tick(&mut tv, now);
+        }
         remote.expire(&tv, now);
         if wants_bluetooth(&tv) != wants_bluetooth(&last) {
             let _ = bt.send(wants_bluetooth(&tv));
         }
+        let mut position = movie
+            .as_ref()
+            .map(player::Player::position)
+            .unwrap_or_default();
+        if !tv.in_player() && movie.take().is_some() {
+            // Dropping the player joins the PCM worker before tuning HDMI.
+            tv.video_until = None;
+        }
+        if tv.tuning() != last.tuning() {
+            let selection = tv.tuning();
+            tv.video_until = None;
+            tv.signal = if selection.is_none() {
+                video::Signal::Unavailable
+            } else {
+                video::Signal::Searching
+            };
+        }
+        if tv.playback() != last.playback() && tune.send(tv.playback()).is_err() {
+            tv.signal = video::Signal::Failed;
+        }
+        if tv.video_until.is_some_and(|t| t <= now) {
+            tv.video_until = None;
+        }
         if tv.audio_until.is_some_and(|t| t <= now) {
             tv.audio_until = None;
         }
+        if tv.in_player() && movie.is_none() {
+            let source = if tv.focus == tv::JELLYFIN {
+                download
+                    .ok_or("No film received.")
+                    .and_then(|source| player::Player::start(*source))
+            } else {
+                player::Player::open()
+            };
+            match source {
+                Ok(player) => movie = Some(player),
+                Err(reason) => {
+                    println!("LUMO player error {reason}");
+                    playback_error(&mut tv);
+                }
+            }
+        }
+        let seek = std::mem::take(&mut tv.seek);
+        if let Some(player) = &mut movie {
+            match player.update(&mut display, &tv, tv != last, seek) {
+                Ok(true) => {}
+                Ok(false) => tv.key(Key::Back, now),
+                Err(player::Failure::Media(reason)) => {
+                    println!("LUMO player error {reason}");
+                    playback_error(&mut tv);
+                }
+                // A latch timeout leaves page ownership ambiguous.
+                Err(player::Failure::Display(reason)) => return Err(reason),
+            }
+            position = player.position();
+            if !tv.in_player() {
+                movie = None;
+                tv.video_until = None;
+            }
+        }
+        if let Some(worker) = &mut library {
+            worker.playback(&tv, &last, position, seek.is_some());
+            worker.transition(&mut tv, &last);
+            if tv.focus == tv::JELLYFIN
+                && let Some(player) = &mut movie
+                && let Some(second) = player.request()
+                && let Err(reason) = worker.fetch(second)
+            {
+                movie = None;
+                jellyfin::fail(&mut tv, reason);
+            }
+        }
+        if let Some(apps) = &mut apps {
+            apps.update(&mut tv, &last);
+        }
+        if let Some(settings) = &settings {
+            settings.update(&tv, &last);
+        }
         if tv != last || had_code != remote.pin().is_some() {
-            display.draw(|p| screen::draw(p, &tv, remote.pin()))?;
+            if !tv.in_player() {
+                display.ui(&tv, remote.pin())?;
+            }
+            if let Some(apps) = &mut apps {
+                apps.presented(&tv, &last);
+            }
+            #[cfg(lumo_fixture)]
+            if tv.page == Page::SignIn || last.page == Page::SignIn {
+                pin::link_screen(tv.library.as_ref().and_then(|lib| lib.code.as_deref()))?;
+            }
             println!(
                 "LUMO page {:?} focus {} selected {}",
                 tv.page, tv.focus, tv.selected
             );
         }
+    }
+}
+
+fn playback_error(tv: &mut Tv) {
+    if tv.focus == tv::JELLYFIN {
+        jellyfin::fail(tv, "This film could not be played.");
+    } else {
+        tv.page = Page::PlayerError;
     }
 }
 
@@ -188,5 +368,7 @@ fn main() {
     }
 }
 
+#[cfg(test)]
+mod phone_contract;
 #[cfg(test)]
 mod remote_tests;

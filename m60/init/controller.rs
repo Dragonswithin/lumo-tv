@@ -5,7 +5,39 @@ use crate::{
 };
 
 static CODE: &[u8] = include_bytes!(env!("M60_CONTROLLER"));
-const _: () = assert!(!CODE.is_empty() && CODE.len() <= 65536);
+// The assembler output is followed by four C52 profiles in receiver
+// order and the HDMI 5 profile for the ARM converter driver.
+const _: () = assert!(CODE.len() == 0x200 + 5 * 256);
+// Inverse of the four receiver banks in edid.py, indexed by HDMI socket.
+pub const HDMI_CHANNELS: [u8; 4] = [2, 0, 1, 3];
+
+pub fn converter_profile() -> &'static [u8] {
+    &CODE[0x600..]
+}
+
+#[test]
+fn built_profiles_match_the_socket_wiring() {
+    for (i, bank) in HDMI_CHANNELS.into_iter().chain([4]).enumerate() {
+        let start = 0x200 + usize::from(bank) * 256;
+        let profile = &CODE[start..start + 256];
+        for block in profile.as_chunks::<128>().0 {
+            assert_eq!(block.iter().copied().fold(0u8, u8::wrapping_add), 0);
+        }
+        assert_eq!(&profile[12..16], &[0; 4]); // no device serial
+        assert_eq!(profile[24] & 0x18, 8); // RGB display
+        assert_eq!(profile[126], 1);
+        assert_eq!(&profile[128..130], &[2, 3]); // CTA extension
+        let address = ((i + 1) as u8) << 4;
+        assert!(
+            profile[132..]
+                .windows(6)
+                .any(|w| w == [0x67, 3, 12, 0, address, 0])
+        );
+        if i == 4 {
+            assert_eq!(profile, converter_profile());
+        }
+    }
+}
 
 pub struct Controller {
     device: Device,

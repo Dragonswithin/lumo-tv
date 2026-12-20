@@ -83,10 +83,21 @@ int main(int argc, char **argv)
                                  .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
     if (!slirp || slirp_add_hostfwd(slirp, 0, local.sin_addr, REMOTE, cfg.vdhcp_start, REMOTE))
         return 1;
+    /* Only the optional generated library mounts this socket. Restricted
+     * networking, disabled DNS and host loopback rules stay in force. */
+    bool library = access("/library/server", F_OK) == 0;
+    if (library) {
+        struct in_addr service = { .s_addr = htonl(0x0a000264) };
+        if (slirp_add_unix(slirp, "/library/server", &service, 8096))
+            return 1;
+    }
+    int64_t burst_until = 0;
     __atomic_store_n(&link->active, 1, __ATOMIC_RELEASE);
     for (;;) {
         SX7Packet frame;
         for (int i = 0; i < SX7_SLOTS && sx7_dequeue(&link->to_host, &frame); i++) {
+            if (library && i == 0)
+                burst_until = clock_ns(NULL) + 6000000;
             link->packets++;
             slirp_input(slirp, frame.bytes, frame.size);
         }
@@ -94,7 +105,13 @@ int main(int argc, char **argv)
         used = 0;
         add_socket(channel, SLIRP_POLL_IN, NULL);
         slirp_pollfds_fill_socket(slirp, &timeout, add_socket, NULL);
-        int n = poll(fds, used, (int)timeout);
+        // The guest returns TCP acknowledgments through shared memory,
+        // so a descriptor poll cannot wake for them. Shorten that wait
+        // during a media burst and return to the idle interval afterward.
+        struct timespec wait = { .tv_nsec = (long)timeout * 1000000L };
+        if (timeout && library && clock_ns(NULL) < burst_until)
+            wait.tv_nsec = 200000;
+        int n = ppoll(fds, used, &wait, NULL);
         if (n < 0 && errno == EINTR)
             continue;
         if (n < 0 || (fds[0].revents && !connect_phone(channel, &local)))

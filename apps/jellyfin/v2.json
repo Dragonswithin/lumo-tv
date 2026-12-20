@@ -1,0 +1,10 @@
+{
+  "id": "org.lumo.jellyfin",
+  "name": "Jellyfin",
+  "publisher": "Lumo lab",
+  "version": 2,
+  "api": 1,
+  "entry": "index.html",
+  "permissions": ["jellyfin.library", "media.playback"],
+  "scripts": ["main.js", "search.js"]
+}

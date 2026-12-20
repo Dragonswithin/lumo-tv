@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! On-demand ARGB drawing. The SVG and glyph masks are compiled on the
-//! host so the guest does not need a desktop, GPU, font engine or browser.
+//! host so the guest does not need a desktop, GPU or font engine.
 use crate::display::{HEIGHT, WIDTH};
 
 const SCENE: &[u8; WIDTH * HEIGHT * 4] = include_bytes!(env!("M60_SKY"));
@@ -73,14 +73,27 @@ fn mix(bg: u32, fg: u32, alpha: u32) -> u32 {
 }
 
 impl Canvas<'_> {
-    pub fn background(&mut self) {
+    fn bytes(&mut self) -> &mut [u8] {
         assert_eq!(self.0.len(), WIDTH * HEIGHT);
         // SAFETY: Each ARGB word is fully initialized and has a valid
         // representation for every byte sequence on our little-endian target.
-        let bytes = unsafe {
-            std::slice::from_raw_parts_mut(self.0.as_mut_ptr().cast::<u8>(), SCENE.len())
-        };
-        bytes.copy_from_slice(SCENE);
+        unsafe { std::slice::from_raw_parts_mut(self.0.as_mut_ptr().cast::<u8>(), SCENE.len()) }
+    }
+
+    pub fn background(&mut self) {
+        self.bytes().copy_from_slice(SCENE);
+    }
+
+    pub fn restore(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        assert!(
+            x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= WIDTH as i32 && y + h <= HEIGHT as i32
+        );
+        let bytes = self.bytes();
+        for row in y..y + h {
+            let start = (row as usize * WIDTH + x as usize) * 4;
+            let end = start + w as usize * 4;
+            bytes[start..end].copy_from_slice(&SCENE[start..end]);
+        }
     }
 
     fn dot(&mut self, x: i32, y: i32, color: u32, alpha: u32) {

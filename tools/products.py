@@ -9,8 +9,8 @@ from pathlib import Path
 
 FILES = {
     "u-boot-spl.bin": 6144, "u-boot.img": 512 * 1024, "board.dtb": 65536,
-    "controller.bin": 65536, "m60.itb": 0x3000 * 512, "m60-phone": 256 * 1024,
-    "libslirp.so.0": 512 * 1024,
+    "controller.bin": 65536, "receiver.bin": 4096, "m60.itb": 0x3000 * 512, "m60-phone": 256 * 1024,
+    "libslirp.so.0": 512 * 1024, "browser": 3 * 1024 * 1024, "QuickJS-LICENSE": 16384,
 }
 ROOT = Path(__file__).resolve().parent.parent
 SUMS = "SHA256SUMS"
@@ -28,7 +28,7 @@ def verify(directory):
     sums = directory / SUMS
     if sums.is_symlink() or not sums.is_file() or sums.stat().st_size > 2048 or sums.read_text() != manifest:
         raise ValueError("Lab components do not match. Run make build.")
-    print("Verified boot components and private phone helper.")
+    print("Verified boot components, app runtime and private phone helper.")
 
 
 def install(source):

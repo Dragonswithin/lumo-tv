@@ -1,0 +1,9 @@
+SPDX-License-Identifier: LGPL-2.1-or-later
+FFmpeg 8.1.3. Preserve the result of reading a MOV channel layout so
+mov_read_chnl returns the parser's status to the MP4 demuxer.
+
+--- a/libavformat/mov.c
++++ b/libavformat/mov.c
+@@ -1246 +1246 @@ static int mov_read_chnl(MOVContext *c, AVIOContext *pb, MOVAtom atom)
+-    ff_mov_read_chnl(c->fc, pb, st);
++    ret = ff_mov_read_chnl(c->fc, pb, st);

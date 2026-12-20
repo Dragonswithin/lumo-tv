@@ -16,3 +16,4 @@ cp /m60/controller.asm .
 bin/sdas8051 -los controller.asm
 bin/sdld -ni controller.rel
 llvm-objcopy -I ihex -O binary controller.ihx /products/controller.bin
+python3 -B /m60/edid.py /products/controller.bin

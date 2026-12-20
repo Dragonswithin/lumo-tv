@@ -1,0 +1,6 @@
+h1 { color: #85e7c4; }
+input { background-color: #1a344b; color: #f8f7f2; }
+input:focus { background-color: #fff8eb; color: #0c2233; }
+video { background-color: #144b4b; color: #a6f3d1; }
+video:focus { background-color: #a6f3d1; color: #0c2233; }
+button:focus { background-color: #fff8eb; color: #0c2233; }

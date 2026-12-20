@@ -1,0 +1,10 @@
+{
+  "id": "org.lumo.watchlist",
+  "name": "Watchlist",
+  "publisher": "Lumo lab",
+  "version": 1,
+  "api": 1,
+  "entry": "index.html",
+  "scripts": ["main.js"],
+  "permissions": ["storage.local"]
+}

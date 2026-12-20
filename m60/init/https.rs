@@ -2,7 +2,10 @@
 //! Only the disposable guest address is served. Lumo Remote pins the
 //! certificate it observes when it first inspects the device.
 use crate::tv::Link;
-use rustls::{ServerConfig, ServerConnection, StreamOwned, pki_types::PrivatePkcs8KeyDer};
+use rustls::{
+    ServerConfig, ServerConnection, StreamOwned,
+    pki_types::{CertificateDer, PrivatePkcs8KeyDer},
+};
 use serde_json::{Value, json};
 use std::{
     io::{self, Read, Write},
@@ -119,10 +122,9 @@ pub fn handle(
     tls.flush()
 }
 
-pub fn identity() -> crate::Result<Arc<ServerConfig>> {
-    let cert = rcgen::generate_simple_self_signed(vec!["lumo.local".into()])
-        .map_err(|_| "TLS identity unavailable")?;
-    let key = PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der());
+pub fn identity(certificate: &[u8], private: &[u8]) -> crate::Result<Arc<ServerConfig>> {
+    let cert = CertificateDer::from(certificate.to_vec());
+    let key = PrivatePkcs8KeyDer::from(private.to_vec());
     // ring is available on this 32-bit ARMv7 build. Use its published
     // provider defaults for this isolated client compatibility test.
     #[expect(deprecated, reason = "the ring provider targets this ARMv7 board")]
@@ -131,7 +133,7 @@ pub fn identity() -> crate::Result<Arc<ServerConfig>> {
             .with_safe_default_protocol_versions()
             .map_err(|_| "TLS protocol configuration failed")?
             .with_no_client_auth()
-            .with_single_cert(vec![cert.cert.der().clone()], key.into())
+            .with_single_cert(vec![cert], key.into())
             .map_err(|_| "TLS setup failed")?,
     );
     Ok(config)

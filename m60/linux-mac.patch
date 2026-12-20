@@ -23,3 +23,24 @@
  	ndev->xdp_features = NETDEV_XDP_ACT_BASIC | NETDEV_XDP_ACT_REDIRECT |
  			     NETDEV_XDP_ACT_XSK_ZEROCOPY;
  
+--- a/drivers/net/ethernet/stmicro/stmmac/dwmac_lib.c
++++ b/drivers/net/ethernet/stmicro/stmmac/dwmac_lib.c
+@@ -9,4 +9,5 @@
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
++#include <linux/of.h>
+ #include "common.h"
+ #include "dwmac_dma.h"
+@@ -213,6 +214,10 @@
+ 		if (likely(intr_status & DMA_STATUS_RI)) {
+ 			u32 value = readl(ioaddr + DMA_INTR_ENA);
+-			/* to schedule NAPI on real RIE event. */
+-			if (likely(value & DMA_INTR_ENA_RIE)) {
++			/* The virtual GMAC raises the summary even with RIE
++			 * masked. Let NAPI mark a missed poll before the
++			 * acknowledgement can discard the last RX event.
++			 */
++			if (likely(value & DMA_INTR_ENA_RIE) ||
++			    of_machine_is_compatible("lumo,m60-d1-sim")) {
+ 				u64_stats_update_begin(&stats->syncp);
+ 				u64_stats_inc(&stats->rx_normal_irq_n[chan]);

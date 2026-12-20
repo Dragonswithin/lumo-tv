@@ -46,6 +46,39 @@
 		reg = <0xf0012000 0x1000>;
 	};
 
+	// Model-only inbox, reply, and 8 KiB outside all three Linux
+	// banks. One page of MIPS code and one page of measurements.
+	receiver@f5024000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "virtual-rx";
+		reg = <0xf5024000 0x1000>, <0xf94c0000 0x1000>,
+		      <0x0bc00000 0x2000>;
+		interrupts = <0 13 4>;
+	};
+
+	// Lab-only media control page after the receiver's two pages.
+	// Optional library flag and a PCM trace with 64 slots of 2048 bytes.
+	media@bc02000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "virtual-media";
+		reg = <0x0bc02000 0x21000>;
+	};
+
+	// Lab RAM only. The launcher provides the browser and signed catalog.
+	// Only the guest chooses which packages and settings survive a restart.
+	apps@bd00000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "virtual-apps";
+		reg = <0x0bd00000 0x400000>;
+	};
+
+	// Optional lab decoder. The packet queue has no physical counterpart.
+	uhd@c100000 {
+		compatible = "lumo,m60-uio";
+		linux,uio-name = "virtual-uhd";
+		reg = <0x0c100000 0x1001000>;
+	};
+
 	// Each following UIO node has one unshared interrupt. Only the two 1080p
 	// ARGB pages are mapped out of the 226 MiB display reservation.
 	display@f9500000 {

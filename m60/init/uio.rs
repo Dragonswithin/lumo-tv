@@ -73,6 +73,17 @@ pub struct Region {
 }
 
 impl Region {
+    #[cfg(test)]
+    pub fn anonymous(size: usize) -> Self {
+        // SAFETY: private, zero-initialized host test RAM. No device file.
+        let ptr = unsafe {
+            libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0)
+        };
+        assert!(ptr != libc::MAP_FAILED && !ptr.is_null());
+        Self { ptr: ptr.cast(), size }
+    }
+
     fn word_ptr(&self, offset: usize) -> *mut u32 {
         assert!(offset.is_multiple_of(4) && offset <= self.size.saturating_sub(4));
         unsafe { self.ptr.add(offset).cast() }
@@ -93,6 +104,16 @@ impl Region {
     pub unsafe fn framebuffer(&mut self, offset: usize, count: usize) -> &mut [u32] {
         assert!(offset <= self.size && count <= (self.size - offset) / 4);
         unsafe { std::slice::from_raw_parts_mut(self.word_ptr(offset), count) }
+    }
+
+    /// # Safety
+    /// The range must be shared RAM owned by this guest until publication.
+    /// Never use this for MMIO or for an active device buffer.
+    pub unsafe fn copy_to_ram(&mut self, offset: usize, data: &[u8]) {
+        assert!(offset <= self.size && data.len() <= self.size - offset);
+        unsafe {
+            std::ptr::copy_nonoverlapping(data.as_ptr(), self.ptr.add(offset), data.len());
+        }
     }
 
     pub fn byte(&self, offset: usize) -> u8 {

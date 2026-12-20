@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Small compatible subset of Lumo Remote's TV setup and key API. No
-//! vendor service, saved device identity, analytics or credential files.
+//! vendor service, analytics or credential files.
 use crate::{
     https::Request,
+    pairing::{self, Grant, Store},
     tv::{INPUTS, Key, Link, Page, Tv},
 };
 use serde_json::{Value, json};
@@ -32,7 +33,9 @@ struct Challenge {
 pub struct Remote {
     challenge: Option<Challenge>,
     blocked_until: Option<Instant>,
-    auth: Option<String>,
+    auth: Option<Grant>,
+    store: Option<Store>,
+    login: Option<crate::jellyfin::Login>,
 }
 
 fn random<const N: usize>() -> Result<[u8; N], &'static str> {
@@ -64,6 +67,25 @@ fn audio(tv: &Tv, volume: bool) -> Value {
 }
 
 impl Remote {
+    pub fn open(&mut self) -> crate::Result<std::sync::Arc<rustls::ServerConfig>> {
+        let service = pairing::start()?;
+        self.store = service.store;
+        self.auth = service.paired;
+        Ok(service.tls)
+    }
+
+    pub fn restore(&self, tv: &mut Tv) {
+        if let Some(grant) = self.auth {
+            tv.choice = grant.link;
+            tv.paired = Some(grant.link);
+            if tv.wake_on_input {
+                tv.select(tv.selected);
+            } else {
+                tv.page = Page::Home;
+            }
+        }
+    }
+
     pub fn pin(&self) -> Option<&str> {
         self.challenge.as_ref().map(|c| c.pin.as_str())
     }
@@ -120,10 +142,22 @@ impl Remote {
         }
         let token: String = random::<32>()?.iter().map(|b| format!("{b:02x}")).collect();
         self.challenge = None;
-        self.auth = Some(token.clone());
-        tv.paired = Some(tv.choice);
-        tv.page = Page::Home;
+        let grant = Grant::new(tv.choice, &token);
+        self.auth = Some(grant);
+        if let Some(store) = &self.store {
+            store.save(grant);
+        }
+        if tv.paired.is_none() {
+            self.restore(tv);
+        } else {
+            tv.paired = Some(tv.choice);
+            tv.page = Page::Home;
+        }
         Ok(json!({"ITEM":{"AUTH_TOKEN":token}}))
+    }
+
+    pub fn take_login(&mut self) -> Option<crate::jellyfin::Login> {
+        self.login.take()
     }
 
     fn run(&mut self, tv: &mut Tv, req: Request, now: Instant) -> Reply {
@@ -155,7 +189,7 @@ impl Remote {
             .auth
             .as_ref()
             .zip(req.auth.as_ref())
-            .is_some_and(|(a, b)| bool::from(a.as_bytes().ct_eq(b.as_bytes())));
+            .is_some_and(|(grant, token)| grant.accepts(req.link, token));
         if !authorized || tv.paired != Some(req.link) {
             return Err("INVALID_AUTH");
         }
@@ -200,6 +234,27 @@ impl Remote {
                         tv.set_audio(tv.volume, muted, now);
                     }
                     _ => return Err("INVALID_HASHVAL"),
+                }
+                Ok(json!({}))
+            }
+            ("PUT", "/lumo/jellyfin/login")
+                if tv.page == Page::Manual
+                    && tv.focus == crate::tv::JELLYFIN
+                    && tv.apps.version != 0
+                    && tv.library.is_some() =>
+            {
+                // Native sign-in is separate from browser text. No password
+                // is ever part of a drawing snapshot, page event or log.
+                let login = crate::jellyfin::Login::new(req.body).ok_or(BAD)?;
+                self.login = Some(login);
+                tv.page = Page::Authorizing;
+                Ok(json!({}))
+            }
+            ("GET", "/lumo/text") => Ok(json!({"FOCUSED":tv.text_focus(),"LIMIT":24})),
+            ("PUT", "/lumo/text") => {
+                let text = b["VALUE"].as_str().ok_or(BAD)?;
+                if !tv.text_focus() || !tv.apps.text(text) {
+                    return Err(BAD);
                 }
                 Ok(json!({}))
             }

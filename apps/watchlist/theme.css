@@ -1,0 +1,5 @@
+h1 { color: #ffd398; }
+input { background-color: #1a344b; color: #85e7c4; }
+input:focus { background-color: #85e7c4; color: #0c2233; }
+button { background-color: #172f43; color: #fff8eb; }
+button:focus { background-color: #fff8eb; color: #0c2233; }

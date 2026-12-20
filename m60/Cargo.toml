@@ -5,6 +5,9 @@ edition = "2024"
 license = "GPL-2.0-or-later"
 publish = false
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(lumo_fixture)"] }
+
 [[bin]]
 name = "init"
 path = "init/main.rs"
@@ -14,9 +17,12 @@ getrandom = "0.3"
 httparse = "1"
 libc = "0.2"
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = "1"
 subtle = "2.6"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+zeroize = "1"
 
 [profile.release]
 lto = true

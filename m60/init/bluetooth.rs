@@ -139,7 +139,7 @@ impl Management {
     }
 }
 
-fn advertisement(psm: u16) -> Vec<u8> {
+pub(crate) fn advertisement(psm: u16) -> Vec<u8> {
     // 11ff7c4e-f298-4797-8ef8-142ae9576cd3 in Bluetooth wire order
     let uuid = [
         0xd3, 0x6c, 0x57, 0xe9, 0x2a, 0x14, 0xf8, 0x8e, 0x97, 0x47, 0x98, 0xf2, 0x4e, 0x7c, 0xff,

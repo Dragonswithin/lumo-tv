@@ -27,11 +27,23 @@ def network_stream(control):
 
 class Phone:
     def __init__(self, board, bluetooth):
-        self.open = board.radio.connect if bluetooth else lambda: network_stream(board.network)
+        self.bluetooth = bluetooth
+        self.attach(board)
         self.certificate = None
         self.identity = {"DEVICE_ID": str(uuid.uuid4()), "DEVICE_NAME": "Lab phone"}
         self.challenge = None
         self.auth = None
+
+    def attach(self, board):
+        self.open = board.radio.connect if self.bluetooth else lambda: network_stream(board.network)
+
+    def reconnect(self, board):
+        # Use a fresh transport, including LE service discovery. Keep the
+        # original certificate pin. Never pair automatically on failure.
+        if self.certificate is None or not self.auth or self.challenge is not None:
+            raise ValueError("No completed pairing")
+        self.attach(board)
+        self.request("/state/device/power_mode", authorized=True)
 
     def request(self, path, body=None, *, authorized=False):
         payload = b"" if body is None else json.dumps(body, separators=(",", ":")).encode()
@@ -45,7 +57,7 @@ class Phone:
             header += f"AUTH: {self.auth}\r\n"
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         if self.certificate is None:
-            # The disposable guest generates a new certificate per boot.
+            # A disposable guest generates a fresh identity on first use.
             # Only the public device-info read can establish first contact.
             if authorized or body is not None or path != "/state/device/deviceinfo":
                 raise ValueError("Inspect the virtual TV first")
@@ -104,3 +116,18 @@ class Phone:
         self.request("/key_command/", {
             "KEYLIST": [{"ACTION": "KEYPRESS", "CODESET": codeset, "CODE": code}]
         }, authorized=True)
+
+    def login(self, username, password):
+        self.request("/lumo/jellyfin/login", {"Username": username, "Pw": password}, authorized=True)
+
+    def text(self, value):
+        self.request("/lumo/text", {"VALUE": value}, authorized=True)
+
+    def select(self, name):
+        path = "/menu_native/dynamic/tv_settings/devices/current_input"
+        item = self.request(path, authorized=True)["ITEMS"][0]
+        self.request(path, {
+            "HASHVAL": item["HASHVAL"], "REQUEST": "MODIFY", "VALUE": name,
+        }, authorized=True)
+        if self.request(path, authorized=True)["ITEMS"][0]["VALUE"] != name:
+            raise Declined("INPUT_CHANGED")
