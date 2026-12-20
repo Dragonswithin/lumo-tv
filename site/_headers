@@ -5,3 +5,7 @@
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Permissions-Policy: interest-cohort=(), browsing-topics=()
+
+# Keep Lumo Remote pages free of scripts injected by the CDN.
+/remote/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

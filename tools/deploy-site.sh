@@ -98,7 +98,12 @@ fi
 
 for page in "${PAGES[@]}"; do
   url="$SITE_URL/${page%index.html}"
-  if curl -fsS --max-time 15 "$url" | cmp -s - "$work/site/$page"; then
+  # A generic Accept header can miss scripts the CDN adds for browsers.
+  accept='*/*'
+  if [[ $page == remote/*.html ]]; then
+    accept='text/html,application/xhtml+xml'
+  fi
+  if curl -fsS --compressed --max-time 15 -H "Accept: $accept" "$url" | cmp -s - "$work/site/$page"; then
     echo "verified: $url"
   else
     echo "MISMATCH: $url does not serve the committed $page (the edge may still be updating)" >&2
