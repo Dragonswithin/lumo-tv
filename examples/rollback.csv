@@ -1,0 +1,9 @@
+candidate,condition,file_bytes,changed_positions,kept_saved_services,restored_system,restored_card
+panel,normal,608,4,yes,yes,yes
+panel,interrupt,608,4,yes,yes,yes
+wait,normal,515,55,yes,yes,yes
+wait,interrupt,515,55,yes,yes,yes
+startup,normal,1097,86,yes,yes,yes
+startup,interrupt,1097,86,yes,yes,yes
+timer,normal,168816,4,yes,yes,yes
+timer,interrupt,168816,4,yes,yes,yes

@@ -1,0 +1,210 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Use synthetic inputs for file builds. Neither sample contains vendor software."""
+from dataclasses import replace
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import m60_files as files
+import m60_results as results
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+class FileTests(unittest.TestCase):
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.input = Path(work.name) / "input"
+        self.output = Path(work.name) / "output"
+        self.data = bytes([5]) * 608
+        self.input.write_bytes(self.data)
+        expected = bytearray(self.data)
+        for k in (32, 44, 148, 292):
+            expected[k] = 1
+        self.expected = bytes(expected)
+        self.change = replace(files.CHANGES["settings"],
+                              original=digest(self.data), changed=digest(self.expected))
+
+    def test_settings_only_changes_four_positions(self):
+        files.prepare(self.input, self.output, self.change)
+        self.assertEqual(self.input.read_bytes(), self.data)
+        self.assertEqual(self.output.read_bytes(), self.expected)
+        self.assertEqual(self.output.stat().st_mode & 0o077, 0)
+
+    def test_wait_edits_only_the_approved_region(self):
+        data = bytes([0]) * 515
+        # Synthetic data differs everywhere in this span, unlike the real script.
+        script = (b'      p=$!; sleep 5; wait "$p"\n'
+                  b'      while test -d /proc/$p;do sleep 5; done\n')
+        expected = data[:362] + script + data[439:]
+        change = replace(files.CHANGES["storage"], original=digest(data),
+                         changed=digest(expected), differences=77)
+        self.assertEqual(files.transform(data, change), expected)
+        self.assertEqual(files.CHANGES["storage"].differences, 55)
+
+    def test_real_pins_reject_synthetic_and_truncated_files(self):
+        for spec in files.CHANGES.values():
+            for n in (0, spec.size - 1, spec.size, spec.size + 1):
+                self.input.write_bytes(bytes(n))
+                with self.subTest(size=n), self.assertRaises(ValueError):
+                    files.prepare(self.input, self.output, spec)
+                self.assertFalse(self.output.exists())
+
+    def test_refuse_changed_digest_or_wrong_count(self):
+        for spec in (replace(self.change, differences=3), replace(self.change, changed="0" * 64)):
+            with self.assertRaises(ValueError):
+                files.prepare(self.input, self.output, spec)
+            self.assertFalse(self.output.exists())
+
+    def test_refuse_to_overwrite_input_or_output(self):
+        self.output.write_bytes(b"keep")
+        for target in (self.input, self.output):
+            with self.assertRaises(FileExistsError):
+                files.prepare(self.input, target, self.change)
+        self.assertEqual(self.input.read_bytes(), self.data)
+        self.assertEqual(self.output.read_bytes(), b"keep")
+
+    def test_input_link_and_output_link(self):
+        self.output.symlink_to(self.input)
+        with self.assertRaises(ValueError):
+            files.read_file(self.output, len(self.data))
+        with self.assertRaises(FileExistsError):
+            files.prepare(self.input, self.output, self.change)
+        self.assertEqual(self.input.read_bytes(), self.data)
+
+    def test_refuse_special_file(self):
+        os.mkfifo(self.output)
+        with self.assertRaises(ValueError):
+            files.read_file(self.output, len(self.data))
+
+    def test_remove_only_incomplete_new_file(self):
+        with patch.object(files.os, "fsync", side_effect=OSError("simulated error")):
+            with self.assertRaises(OSError):
+                files.prepare(self.input, self.output, self.change)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.input.read_bytes(), self.data)
+
+    def test_check_requires_the_requested_version(self):
+        files.verify(self.data, self.change, "original")
+        files.verify(self.expected, self.change, "changed")
+        with self.assertRaises(ValueError):
+            files.verify(self.expected, self.change, "original")
+
+
+class SamplerTests(unittest.TestCase):
+    """Only the process paths and delay change. Never consult a real process table."""
+
+    @staticmethod
+    def fixture(folder, sleep_ids=(), problem=None):
+        script = (Path(__file__).parent / "m60_sleep.sh").read_text(encoding="utf-8")
+        script = script.replace("/proc/", "./fake/$sample/").replace("/system/bin/toybox sleep 3", ":")
+        if "/proc/" in script or "sleep 3;" in script:
+            raise RuntimeError("Fixture does not isolate the sampler")
+        for i in range(6):
+            here = folder / "fake" / str(i)
+            here.mkdir(parents=True)
+            (here / "uptime").write_text(f"{8 + 3 * i}.08 0.00\n")
+            (here / "stat").write_text(f"cpu 1 2 3 {1000 + 1200 * i} 0 0 0 0 0 0\n")
+
+            def process(pid, name, ppid, birth, children=0, state="S"):
+                path = here / str(pid)
+                path.mkdir()
+                row = [pid, f"({name})", state, ppid, *([0] * 9), 7, 11,
+                       children, 4, *([0] * 4), birth, 0]
+                (path / "stat").write_text(" ".join(map(str, row)) + "\n")
+
+            issue = problem if i == 2 else None
+            process(20, "sleep", 88, 444)  # unrelated supervisor
+            process(23, "app with spaces", 66, 101)
+            process(30, "storaged-launch", 1, 55, 1 + i if sleep_ids else 1)
+            if issue != "missing":
+                process(99, "storaged", 2 if issue == "parent" else 30,
+                        222 if issue == "restart" else 66, state="Z" if issue == "zombie" else "S")
+            if issue == "duplicate":
+                process(98, "storaged", 30, 33)
+            if sleep_ids:
+                # Reuse the PID to check that start ticks distinguish two children.
+                process(42, "sleep", 30, sleep_ids[i])
+        return script
+
+    def run_case(self, **kwargs):
+        with TemporaryDirectory() as tmp:
+            script = self.fixture(Path(tmp), **kwargs)
+            return subprocess.run(["/bin/sh", "-s"], cwd=tmp, input=script, text=True,
+                                  capture_output=True, timeout=5)
+
+    def test_polling_and_reused_pid(self):
+        result = self.run_case(sleep_ids=(70, 70, 80, 90, 90, 100))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Distinct launcher sleep children 4", result.stdout)
+        self.assertIn("Exited child CPU ticks           5", result.stdout)
+        self.assertIn("Elapsed hundredths of a second  1500", result.stdout)
+        self.assertIn("Total CPU ticks on four cores    6000", result.stdout)
+
+    def test_waiting_excludes_other_parents(self):
+        result = self.run_case()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Distinct launcher sleep children 0", result.stdout)
+        self.assertIn("Exited child CPU ticks           0", result.stdout)
+
+    def test_reject_ambiguous_process_tree(self):
+        for issue in ("missing", "parent", "restart", "duplicate", "zombie"):
+            with self.subTest(issue=issue):
+                result = self.run_case(problem=issue)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Incomplete sample", result.stderr)
+                self.assertFalse(result.stdout)
+
+
+class ResultsTests(unittest.TestCase):
+    def setUp(self):
+        source = results.review.SAMPLE.with_name("m60-tv.json")
+        self.data = json.loads(source.read_text(encoding="utf-8"))
+
+    def test_saved_results(self):
+        report = results.hardware(self.data)
+        for result in ("3/3 openings", "3/3 after Exit, Back, Exit", "4 -> 0", "6 -> 0"):
+            self.assertIn(result, report)
+
+    def test_count_only_simultaneous_crossings(self):
+        self.data["settings"]["after_restart"][1]["halfway_frames"][0] += 1
+        self.assertIn("2/3 openings", results.hardware(self.data))
+
+    def test_exit_counts_visible_dismissals_separately(self):
+        report = results.hardware(self.data)
+        self.assertIn("0/2 presses closed Settings", report)
+        self.assertIn("1/1 closed Settings in a separate check", report)
+        self.data["remote"]["corrected"]["closed"] = [False]
+        self.assertIn("0/1 closed Settings", results.hardware(self.data))
+
+    def test_missing_exit_observation_or_different_key(self):
+        for trial in ({"key": "4/0"}, {"closed": []}, {"closed": [None]}, {"closed": [1]}):
+            with self.subTest(trial=trial), self.assertRaises(ValueError):
+                with patch.dict(self.data["remote"]["corrected"], trial):
+                    results.hardware(self.data)
+        self.data["remote"]["previous"]["acknowledged"] = 1
+        with self.assertRaises(ValueError):
+            results.hardware(self.data)
+
+    def test_different_service_or_sampling_interval_rejected(self):
+        for key, value in (("seconds", 12), ("one_pair", False), ("reads", 5), ("with_sleep", 7)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                with patch.dict(self.data["storage"]["waiting"], {key: value}):
+                    results.hardware(self.data)
+
+    def test_different_input_rejected(self):
+        self.data["input"] = "HDMI-1"
+        with self.assertRaises(ValueError):
+            results.hardware(self.data)
+
+
+if __name__ == "__main__":
+    unittest.main()

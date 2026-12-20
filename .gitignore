@@ -3,3 +3,19 @@
 /m60/target/
 __pycache__/
 *.py[cod]
+
+# Local TV inputs and rebuilt files are private, even for an exact release.
+/stock/
+/prepared/
+/managers/
+/dumps/
+/guides/*/stock/
+/guides/*/prepared/
+/guides/*/managers/
+AHomeBackgroundH.bin
+storaged-launcher.sh
+*.img
+*.pUSB
+*.ukf
+*.zip
+*.apk

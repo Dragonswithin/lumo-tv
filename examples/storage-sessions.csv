@@ -1,0 +1,3 @@
+firmware,emulator,harness,divisor,port,signal,services,baseline,variant,direct_reads,direct_missed,absent_reads,duplicate_reads,daemon_identities,launcher_identities,session_reads,session_missed,writes,matches,closed,workers,first_seen,first_gone,second_seen,second_gone,press,request,off,watchdog_requests,power_cycles,offline,healthy
+11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,empty,current,One-step Settings and prior System menu edits,stock,318,1,0,0,1,1,383,7,1,2,2,0/1/0/2/0,72.111,80.815,88.97,97.598,105.775,110.322,158.944,5,1,yes,yes
+11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,empty,current,One-step Settings and prior System menu edits,wait,320,0,0,0,1,1,386,6,1,2,2,0/1/0/2/0,70.717,79.214,87.371,95.782,104.481,109.05,155.98,5,1,yes,yes

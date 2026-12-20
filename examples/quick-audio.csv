@@ -1,0 +1,5 @@
+comparison,firmware,emulator,harness,divisor,port,signal,connection,services,variant,preview,dismissals,confirmed_pairs,visible_returns,first_ms,second_ms,third_ms,fourth_ms,repeat_median_ms
+empty rapid,11.0.120.1-1,9a29d9e,2324146,4,HDMI-1,empty,none,current,stock,no signal title,Exit/Exit/Exit/Exit,4,4,2614,1746,1726,1621,1726
+empty rapid,11.0.120.1-1,9a29d9e,2324146,4,HDMI-1,empty,none,current,short,no signal title,Exit/Exit/Exit/Exit,4,4,2688,1511,1451,1516,1511
+active rapid,11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,1080p120,after title,current,stock,source chart,Exit/Back/Exit/Back,4,4,2856,1865,1793,1828,1828
+active rapid,11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,1080p120,after title,current,short,source chart,Exit/Back/Exit/Back,4,4,2208,1525,1510,1441,1510

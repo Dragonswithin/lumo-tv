@@ -1,0 +1,5 @@
+firmware,emulator,harness,divisor,comparison,port,signal,connection,services,variant,preview,first_ms,second_ms,third_ms,fourth_ms,repeat_median_ms,exit_1_ms,back_1_ms,exit_2_ms,back_2_ms,close_median_ms,down_ms,up_ms,idle_windows,ui_initial_ms,ui_cpu_mean_ms,bg_cpu_mean_ms
+11.0.120.1-1,9a29d9e,2324146,4,video1 current,HDMI-1,1080p120,after title,current,stock,source chart,2803,1995,1852,1811,1852,1206,1256,1176,1144,1191.0,509,519,9,21.99,20.05,26.38
+11.0.120.1-1,9a29d9e,2324146,4,video1 current,HDMI-1,1080p120,after title,current,short,source chart,2081,1109,1077,1035,1077,422,388,451,468,436.5,514,440,9,20.54,18.18,26.5
+11.0.120.1-1,9a29d9e,2324146,4,video5 current,HDMI-5,1080p120,after title,current,stock,opaque black overlay,2555,1694,1740,1728,1728,1018,1165,984,1174,1091.5,386,379,9,10.93,9.74,23.95
+11.0.120.1-1,9a29d9e,2324146,4,video5 current,HDMI-5,1080p120,after title,current,short,opaque black overlay,1725,1084,1118,1093,1093,386,406,450,398,402.0,392,420,9,15.1,18.44,27.0

@@ -1,0 +1,7 @@
+firmware,emulator,harness,divisor,comparison,port,signal,connection,services,variant,preview,first_ms,second_ms,third_ms,fourth_ms,repeat_median_ms,exit_1_ms,back_1_ms,exit_2_ms,back_2_ms,close_median_ms,down_ms,up_ms,idle_windows,ui_initial_ms,ui_cpu_mean_ms,bg_cpu_mean_ms
+11.0.120.1-1,f9f66b0,bc5d7e7,4,video5b current,HDMI-5,1080p120,after title,current,short,opaque black overlay,2109,1148,1047,1028,1047,369,388,449,397,392.5,384,436,9,16.67,11.93,25.8
+11.0.120.1-1,f9f66b0,bc5d7e7,4,video5b current,HDMI-5,1080p120,after title,current,stock,opaque black overlay,2583,2079,1719,1808,1808,1242,1245,1224,1218,1233.0,386,428,9,17.52,19.13,26.27
+11.0.120.1-1,f9f66b0,bc5d7e7,4,video5late current,HDMI-5,1080p120,after HDMI-5 selection,current,stock,opaque black overlay,2788,1827,1850,1900,1850,1290,1214,1171,1240,1227.0,456,444,9,16.35,16.39,27.18
+11.0.120.1-1,f9f66b0,bc5d7e7,4,video5late current,HDMI-5,1080p120,after HDMI-5 selection,current,short,opaque black overlay,1483,1077,1231,1070,1077,428,440,457,384,434.0,506,406,9,18.14,16.52,26.05
+11.0.120.1-1,f9f66b0,bc5d7e7,4,video5return current,HDMI-5,1080p120,8 guest s after second HDMI-5 title,current,stock,source chart,2285,1874,1885,2005,1885,1155,1234,1244,1222,1228.0,475,474,9,17.11,17.55,26.96
+11.0.120.1-1,f9f66b0,bc5d7e7,4,video5return current,HDMI-5,1080p120,8 guest s after second HDMI-5 title,current,short,source chart,2133,1125,1085,1080,1085,500,474,366,502,487.0,468,441,9,15.77,15.85,26.07

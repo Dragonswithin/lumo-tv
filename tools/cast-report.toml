@@ -1,0 +1,30 @@
+# Optional receiver compatibility record. Keep redacted results outside this checkout.
+# Describe previously observed behavior only. This form does not authorize TV tests.
+model = "M60-D1"
+build_id = ""
+environment = "unverified"  # A qualifying report must say "physical".
+supported_receiver = ""     # Description of the existing SmartCast receiver.
+built_in = false            # The TV itself receives playback without an external device.
+same_network = false
+independent_of_lumo_remote_and_jellyfin = false
+
+# Include one [[sender]] section per independent phone app, at least two.
+[[sender]]
+app = ""
+version = ""
+format = ""
+result = ""                 # Only "pass" satisfies the receiver check.
+evidence = ""               # Redacted findings or a reference to the results.
+unmodified = false
+standard_cast_menu = false
+discover_from_home = false
+discover_from_hdmi = false
+play = false
+pause = false
+seek = false
+resume = false
+volume = false
+reconnect = false
+stop = false
+previous_screen_restored = false
+no_residual_audio_or_video = false

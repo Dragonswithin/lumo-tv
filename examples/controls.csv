@@ -1,0 +1,5 @@
+firmware,emulator,harness,divisor,port,signal,connection,services,variant,keys,menu_frames,volume,returns,watchdog,stable_services,startup_reads,startup_missed,samples,missed,seconds,max_gap,owner,exited,sleep_samples,sleep_children,launcher_ms,child_ticks
+11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,1080p120,after title,current,stock,13,c9006d610e84d2f7aa21bf62ff4f1573ad34cadc94afebbccaa925268dbec87e,79/80/80m/81/80,3,yes,yes,69,1,88,0,178.580,2.111,init,2,88,10,20.58,18
+11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,1080p120,after title,current,panel,13,c9006d610e84d2f7aa21bf62ff4f1573ad34cadc94afebbccaa925268dbec87e,79/80/80m/81/80,3,yes,yes,72,1,87,0,176.118,2.110,init,2,87,10,17.81,15
+11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,1080p120,after title,current,wait,13,c9006d610e84d2f7aa21bf62ff4f1573ad34cadc94afebbccaa925268dbec87e,79/80/80m/81/80,3,yes,yes,70,0,90,0,182.248,2.130,init,2,0,0,0.00,0
+11.0.120.1-1,f9f66b0,bc5d7e7,4,HDMI-1,1080p120,after title,current,startup,13,c9006d610e84d2f7aa21bf62ff4f1573ad34cadc94afebbccaa925268dbec87e,79/80/80m/81/80,3,yes,yes,69,0,90,0,182.074,2.111,logwrapper,1,90,10,18.50,18

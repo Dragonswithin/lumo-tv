@@ -1,0 +1,5 @@
+group,process,count,matched_all_samples,self_ticks,reaped_child_ticks,pss_before_kib,private_before_kib,pss_after_kib,private_after_kib
+Synthetic UI,menu,1,1,80,0,240,121,256,132
+Synthetic background,worker,2,2,20,90,130,81,128,80
+Synthetic background,idle,1,1,0,0,64,32,64,32
+Synthetic background,restarted,1,0,,,12,10,14,10
