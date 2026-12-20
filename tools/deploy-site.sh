@@ -31,7 +31,11 @@ set -euo pipefail
 readonly PROJECT=lumo-tv
 readonly ACCOUNT_ZONE=lumoremote.app
 readonly SITE_URL=${LUMO_SITE_URL:-https://lumotv.org}
-readonly PAGES=(index.html remote/index.html remote/privacy/index.html emulator/index.html)
+readonly PAGES=(
+  index.html remote/index.html remote/privacy/index.html emulator/index.html
+  remote/compatibility/index.html remote/compatibility/guide.css
+  robots.txt sitemap.xml
+)
 readonly WRANGLER=wrangler@4.173.1
 readonly API=https://api.cloudflare.com/client/v4
 
