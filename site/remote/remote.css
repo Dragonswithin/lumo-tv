@@ -1,0 +1,6 @@
+.remote-brand {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  font-size: clamp(1.5rem, 7.7vw, 2.4rem);
+}

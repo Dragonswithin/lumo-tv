@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="192" height="192">
+  <title>Lumo Remote</title>
+  <rect x="18" y="18" width="72" height="72" rx="16" fill="#071929"/>
+  <defs>
+    <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="35" y1="23" x2="65" y2="87">
+      <stop offset="0" stop-color="#83ABC6"/>
+      <stop offset="1" stop-color="#385C77"/>
+    </linearGradient>
+    <linearGradient id="face" gradientUnits="userSpaceOnUse" x1="54" y1="22" x2="54" y2="86">
+      <stop offset="0" stop-color="#23445F"/>
+      <stop offset="1" stop-color="#0C2236"/>
+    </linearGradient>
+    <linearGradient id="dawn" gradientUnits="userSpaceOnUse" x1="54" y1="39" x2="54" y2="58">
+      <stop offset="0" stop-color="#D38088"/>
+      <stop offset="0.5" stop-color="#FFAD64"/>
+      <stop offset="1" stop-color="#FFD392"/>
+    </linearGradient>
+  </defs>
+  <path d="M22.5,54a31.5,31.5 0 1,0 63,0a31.5,31.5 0 1,0 -63,0Z" fill="url(#edge)"/>
+  <path d="M24.1,54a29.9,29.9 0 1,0 59.8,0a29.9,29.9 0 1,0 -59.8,0Z" fill="url(#face)"/>
+  <path d="M38.1,54a15.9,15.9 0 1,0 31.8,0a15.9,15.9 0 1,0 -31.8,0Z" fill="#FFC276"/>
+  <path d="M39.5,54a14.5,14.5 0 1,0 29,0a14.5,14.5 0 1,0 -29,0Z" fill="url(#dawn)"/>
+  <path d="M52.8,49a5.5,5.5 0 1,0 11,0a5.5,5.5 0 1,0 -11,0Z" fill="#FFF3BE"/>
+  <path d="M44,56L49.4,51.5L53,54L55.5,51.7L61,54.6L66.9,48.2Q69,52 68.3,56.8Z" fill="#8C5167"/>
+  <path d="M39.5,53L42.5,54.2L47.3,48.2L52.3,53.2L55.6,55.2L58.5,55.9L64,53.8L68.3,51.4 A14.5,14.5 0 0,1 39.5,53Z" fill="#273555"/>
+  <path d="M47.3,48.2L52.3,53.2L55.6,55.2L50.3,53.6L48.7,51.8L48.5,52.8Z" fill="#6D5479"/>
+  <path d="M39.55,55L44,56.4L50,57.2L63,56L68.45,54.8 A14.5,14.5 0 0,1 39.55,55Z" fill="#081C30"/>
+  <path d="M43.8,57.2H65L59,59.1L63.6,59.9L55,65.7L45.8,61L52,59.7Z" fill="#D38088"/>
+  <path d="M52,57.2H64L58,59H54Z M51,60H61L56,62.4Z" fill="#FFE9A2"/>
+  <path d="M49,34 L54,29 L59,34 M49,74 L54,79 L59,74 M34,49 L29,54 L34,59 M74,49 L79,54 L74,59" fill="none" stroke="#FFF8EB" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
