@@ -1,15 +1,13 @@
 <!DOCTYPE html>
 <!-- Lumo Remote's home page at lumotv.org/remote/, served by the Cloudflare Pages
      project lumo-tv from site/remote/. lumoremote.app and lumoremote.com redirect here.
-     Describes Lumo Remote's development status and links to the source code and
-     privacy policy. Keep it accurate to the lumo-remote README.md, and make no release
-     or download claims until a build is actually published. -->
+     The APK and its checksum are published together in GitHub Releases. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumo Remote: a free, open-source remote for Vizio SmartCast</title>
-  <meta name="description" content="A free, open-source Android remote for Vizio SmartCast TVs and soundbars. No ads, no trackers, works on your home network. In development.">
+  <meta name="description" content="Download Lumo Remote for Android 17 or newer. Control Vizio SmartCast TVs and soundbars over your home network. Free and open source, with no ads or trackers.">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -18,17 +16,21 @@
   <h1>Lumo Remote</h1>
   <p class="tagline">Full control. No ads, no trackers, open source.</p>
 
+  <p>Lumo Remote controls Vizio SmartCast TVs and soundbars over your home network.
+    Remote buttons keep working when your internet connection is down.</p>
+
   <div class="status">
-    <strong><a href="/remote/compatibility/">Check your Vizio TV model →</a></strong><br>
-    The M60-D1 is the only TV tested and confirmed with Lumo Remote.
-    The other models in the guide are untested.
+    <strong><a href="https://github.com/Dragonswithin/lumo-remote/releases/latest/download/Lumo-Remote.apk">Download Lumo Remote for Android</a></strong><br>
+    Requires Android 17 or newer. Open the downloaded APK on your phone to install it.
+    <p class="links">
+      <a href="https://github.com/Dragonswithin/lumo-remote/releases/latest">Release notes and checksum</a>
+      <a href="https://github.com/Dragonswithin/lumo-remote#first-use">Pairing guide</a>
+    </p>
   </div>
 
-  <p><strong>In development.</strong> There is no public release yet.
-    To try Lumo on Android 17 or newer, <a href="https://github.com/Dragonswithin/lumo-remote#build-and-verify">build it from source</a>.</p>
-
-  <p>Lumo Remote controls Vizio SmartCast TVs and soundbars from your Android phone. It talks to your
-    devices directly over your home network, so the controls keep working even when your internet is down.</p>
+  <p><strong><a href="/remote/compatibility/">Check your Vizio TV model →</a></strong><br>
+    The M60-D1 is the only TV tested and confirmed with Lumo Remote.
+    The other models in the guide are untested.</p>
 
   <h2>What it does</h2>
   <ul>
@@ -36,7 +38,8 @@
     <li>Navigation, power, inputs, volume, live typing and playback keys.</li>
     <li>Picture modes and settings, with sleep and screen controls.</li>
     <li>An app launcher with custom shortcuts.</li>
-    <li>Control every device at once: power and volume for the whole room.</li>
+    <li>Control power and volume for a group of devices.</li>
+    <li>Back up and restore TV and soundbar settings.</li>
     <li>Optional playback control for your own Jellyfin server.</li>
     <li>During setup, Lumo asks supported TVs to turn off viewing-data collection and limit ad tracking.
       Check what the TV confirmed in <strong>Settings → TV privacy</strong>.
