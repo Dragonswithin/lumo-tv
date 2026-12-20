@@ -6,6 +6,8 @@
   X-Content-Type-Options: nosniff
   Permissions-Policy: interest-cohort=(), browsing-topics=()
 
-# Keep Lumo Remote pages free of scripts injected by the CDN.
+# Keep the home page and Lumo Remote pages free of scripts injected by the CDN.
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /remote/*
   Cache-Control: public, max-age=0, must-revalidate, no-transform
