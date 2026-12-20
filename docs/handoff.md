@@ -1,0 +1,79 @@
+# Lumo TV handoff
+
+**December 20, 2026** · The active project improves SmartCast userspace
+on the M60-D1. Read the [project rules](../AGENTS.md) first. Leave the
+working TV, existing USB storage, bootloader and installed base alone.
+
+## Start here
+
+**Keep changes 1 and 2 installed. Wait for the owner before moving on.**
+The Settings resource matched all 608 installed bytes
+[after one restart](changes/settings.md#after-a-normal-restart). On
+HDMI-5 at 1080p120 the [three new recordings](changes/settings.md#camera-check-after-restart)
+showed the panel appearing at full width. The prior five-position
+slide was gone. Exit and Back restored video. Key-to-menu latency
+remains unmeasured on the TV. No further restart is needed.
+The private record holds the measurements, backup, exact digests
+and reversal procedure.
+
+The [storage launcher comparison](changes/storage.md#with-one-step-settings-installed)
+kept change 1 in both guests. It eliminated ten sleep processes in the
+control interval. Both launchers passed the [client and standby checks](changes/storage.md#storage-sessions-and-standby).
+On the first original-launcher attempt the daemon disappeared and was
+replaced. The earlier 100 ms cleanup fix remains
+in the daemon.
+
+For [change 2 on the TV](changes/storage.md#physical-installation),
+the owner approved just the launcher and one normal restart.
+The file changed before the shell reported a busy system mount.
+The restart restored read-only mode. Check the actual bytes before
+interpreting any error during reversal. On HDMI-5 at 1080p120,
+the physical checks saw four distinct sleep processes before and
+none after, with one stable daemon in each 15-second sample.
+Use the installed launcher and shorter panel as the new baseline.
+
+The [Exit follow-up](remote.md#exit-on-the-m60-d1) confirmed the
+correct code on this model. The PC and Android remotes now use it
+and keep screen wake separate. A successful request alone cannot
+establish that Settings disappeared.
+
+Start with the [reproduction guide](reproduce.md) and the
+[one-at-a-time records](changes/README.md). From this checkout run
+`make reproduce`, `make review`, `make review-changes` and `make test`.
+These local reports need no build, guest boot, login,
+device access or network connection. The [input guide](build.md)
+explains how to review another redacted capture.
+
+## Decisions and open questions
+
+| Area | Current evidence | Next useful check |
+| --- | --- | --- |
+| Settings on HDMI-1 | The shorter transition reduced the emulator's repeat median by 41.8%. The source returned on both runs. | Rapid Menu and Down reached Audio 17.4% sooner on repeats with video. The empty input had a 74 ms first-use penalty. Recheck first use separately. |
+| Focus and volume | Original and shorter panels matched at nine screen stops. Back restored the input row, then video. Mute and volume ended unmuted at 80. | Keep the stock controls. Speaker sound, remote phone operation and Cast remain separate questions. |
+| Settings on HDMI-5 | The [second visit](hdmi.md#revisiting-hdmi-5) showed video before Menu and after all four dismissals on both boots. Reopening was 42.4% quicker. | The [original overlay](hdmi.md#why-the-hdmi-5-preview-went-black) turned black before Menu in single-visit checks, even at the same time since startup. Record the input sequence alongside each observation. |
+| Idle UI | Background CPU on an empty input depended on how that input was reached. One physical comparison saw extra UI work after Exit. | Reversing Exit and Back did not reproduce a consistent difference. Keep the original mappings and timer. |
+| Storage | The [first control](changes/storage.md#following-the-first-retry) lost its child within 611 wall ms. A [separate diagnostic](changes/storage.md#a-second-early-exit) returned 139 after a similar loss. | Keep that emulator failure separate from the observed reduction in polling. The cause of the exit and the sustained CPU saving remain unknown. |
+| Process cleanup | Changing startup removed one of two exited children in two guest comparisons. Both server instances remained present. | Hold the change. The running server has a different parent. Check exit and shutdown behavior. |
+| Recovery | Neither tested USB layout selected recovery after the installed OS filesystem went missing. | Preserve startup. No physical retry or new recovery test is pending. |
+
+## Coordinate work
+
+- **Public project** owns the comparison tool, examples, tests
+  and the guides here. Check new results against the input contract and
+  update the measured table and examples together.
+- **Stock research** owns the original OS harness, native Settings
+  experiments, service comparisons and private evidence. Keep patches,
+  vendor files, raw traces, identifiers and backups in that checkout.
+  Exchange only reviewed measurements, units and caveats.
+- **Emulator** owns device behavior, the display viewer and virtual
+  remote. A black viewer overlay should first be checked there.
+- **Remote** owns the Android client. A remote-control observation does
+  not establish an active Cast session or working administrative access.
+
+The work requires no new equipment or external support. Use existing
+evidence before scheduling a test. Stop a run if it cannot distinguish
+the proposed outcomes. A failed control or incomplete capture belongs
+in the limitations, outside the comparison.
+
+[Roadmap](roadmap.md) · [System boundaries](board.md) ·
+[Application and service findings](apps.md)

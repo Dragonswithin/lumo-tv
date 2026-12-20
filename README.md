@@ -1,73 +1,131 @@
 # Lumo TV
 
-**Light and Charm** guide this open-source firmware for the VIZIO M60-D1.
-Start with the three buttons on the TV and a phone. There is no cloud
-account, infrared handset or trip through a settings menu.
+Lumo TV targets the SmartCast software already running on the VIZIO
+M60-D1. We want Settings to open faster, the picture to return when
+the menu closes and background services to use less CPU time.
 
-![Lumo TV showing Wi-Fi and Bluetooth, the rear controls and the virtual phone](docs/setup.png)
+**The bootloader stays locked and the base OS stays in place.** The
+owner already has root access on one running TV. That access makes it
+possible to inspect service behavior and compare installed software.
+It depends on the OS starting successfully. There is no verified way
+to recover this set from an early OS failure.
 
-**Virtual board only. Do not install on a physical TV.** An emulator can
-help with first-pass development and quick checks. It cannot establish
-physical compatibility or recovery. See the [project rules](AGENTS.md).
+## Reproduce the results
 
-## Pair from the first screen
+Start with the [M60-D1 guide](docs/reproduce.md). It explains why
+each change was made, the measurements and the limits. The
+[offline builder](tools/m60_files.py) can reproduce the two
+December 20 edits from your own exact files. No vendor files are
+included. The [earlier guides](docs/reproduce.md#earlier-work-in-order)
+cover the original storage daemon, SmartCast, privacy and app changes.
 
-1. Press **Volume +** or **Volume −** on the rear of the TV to move
-   between **Wi-Fi** and **Bluetooth**. Neither changes audio during
-   setup. Press **Input** to select. Press it again to go back.
-2. On the virtual phone, choose the same method and tap **Add a TV**.
-3. Enter the four digits on the TV and tap **Pair**. Use the arrows
-   and OK to choose an input. Menu opens About Lumo.
+Run these commands on a computer with Python 3.11 or later and Make.
+They work offline without root, a TV, a firmware download or an emulator.
 
-Lost the phone? Hold Input for about two seconds to reopen setup.
-Hold it again to keep the existing pairing. A replacement takes over
-only after a successful PIN exchange.
+```sh
+make reproduce
+make review
+make review-changes
+make test
+```
 
-Bluetooth phone pairing is **exclusive to Lumo TV**. The TV advertises
-a dedicated Bluetooth LE service and the phone connects without a
-Wi-Fi network. The Wi-Fi option uses the local network API. The lab
-models that network with an isolated wired interface. Both use TLS.
-The [connection contract](docs/remote.md) is shared with the separate
-[Lumo Remote](https://github.com/Dragonswithin/lumo-remote) project.
-The virtual phone is the tested client. No physical phone or TV connects
-to this private lab.
+Start with `make reproduce` to review Settings, the Exit key, storage
+and the separate emulator timing. The [change records](docs/changes/README.md)
+track each improvement separately. `make review-changes` shows how
+quickly Down reaches Audio
+after Menu, compares [controls and services](docs/changes/controls.md),
+checks [storage sessions and standby](docs/changes/storage.md#storage-sessions-and-standby)
+and reports whether each file was restored in the disposable guest.
 
-## Try the open build
+The [review tool](tools/stock_review.py) compares two versions of the
+native Settings transition and checks whether the source was visible
+before and after closing the menu. The [example](examples/settings.csv)
+contains redacted **emulator** timings with the existing storage and
+SmartCast service fixes in both runs.
 
-Follow the [build guide](docs/build.md) for the host requirements and
-[Lumo TV Emulator](https://github.com/Dragonswithin/lumo-tv-emulator)
-engines. From this directory, run the following commands.
+| 1080p120 input | Median time to reopen Settings | What the viewer showed |
+| --- | ---: | --- |
+| HDMI-1 | 1,852 → 1,077 ms | Video returned after all four dismissals on each run. |
+| HDMI-5, first visit | 1,728 → 1,093 ms | Both runs showed a black overlay. |
+| HDMI-5, [second visit](docs/hdmi.md#revisiting-hdmi-5) | 1,885 → 1,085 ms | Both runs showed video after every Exit and Back. |
 
-~~~sh
-make fetch
-make build
-make run
-~~~
+On active HDMI-1, pressing Down immediately after Menu reached Audio
+17.4% sooner on repeats. All [seven rows](docs/changes/settings.md#all-seven-rows)
+also passed a separate screen comparison. With no source attached,
+the first trip to Audio took 74 ms longer. On HDMI-5,
+[selecting the port first](docs/hdmi.md#selecting-hdmi-5-before-attaching-the-source)
+still left the preview black when the source was connected. Video
+was visible in a separate pair after a round trip through HDMI-1.
+That pair is in the [follow-up measurements](examples/hdmi5-repeat.csv).
 
-The ARMv7 guest boots through U-Boot SPL, U-Boot and Linux on four
-modeled Cortex-A9 cores. A static Rust init draws the interface, handles
-the controls and serves the phone. The small C52 program reads the
-virtual rear buttons and infrared receiver. The build needs no stock
-image, proprietary driver or TV dump.
+These times are from the emulator. On December 20, the owner approved
+a [persistent Settings change](docs/changes/settings.md#physical-installation)
+on one M60-D1. The [first camera check](docs/changes/settings.md#camera-check-on-hdmi-5)
+showed five positions on three openings. After one normal restart,
+the panel appeared at full width on [all three repeats](docs/changes/settings.md#camera-check-after-restart).
+[Exit](docs/remote.md#exit-on-the-m60-d1) and Back restored the
+HDMI-5 picture. This confirms the shorter visible slide. Total delay
+from pressing Menu remains unmeasured on the TV.
 
-This is early work. Input and volume selection are state changes.
-Video playback, sound output, persistent pairing and the physical
-board's radio, panel and cold-start sequence remain unverified or
-unfinished. The [board notes](docs/board.md) distinguish saved
-observations from software models.
+All four experiments passed normal and interrupted filesystem undo in
+the emulator. That cannot establish recovery from a failed physical
+boot. In a [fresh emulator pair](docs/changes/storage.md#with-one-step-settings-installed)
+with the accepted Settings file, the waiting storage launcher removed
+ten periodic sleep processes during the controls check.
 
-## Why Lumo
+The owner approved the [storage launcher](docs/changes/storage.md#physical-installation)
+as change 2. After one restart, the TV had one stable storage daemon
+and a read-only system mount. Two 15-second checks on HDMI-5 saw
+four distinct sleep processes before the change and none afterward.
+The sustained CPU saving is unknown. An [early storage exit](docs/changes/storage.md#following-the-first-retry)
+in the emulator remains unexplained. The [startup change](docs/changes/startup.md) and
+[shared timer](docs/changes/timer.md) remain on hold.
 
-| Language or use | Meaning |
+The tool also [ranks a saved process sample](docs/build.md#review-a-process-sample)
+without counting a service's exited children as its own CPU time. Try
+it with [synthetic data](examples/processes.csv).
+
+```sh
+python3 -sB tools/stock_review.py runtime examples/processes.csv --total-ticks 4000
+```
+
+## What we can improve
+
+- **Native menus.** Measure first opening, reopening, navigation and
+  dismissal separately. Keep the stock picture and input controls.
+- **Background work.** Focus on repeated polling and service supervision.
+  Keep startup, failure handling and the existing owner controls intact.
+- **Privacy and local control.** Preserve the owner's choices, the paired
+  remote, discovery, casting and playback. An idle service may still
+  handle a remote key or a sender request.
+
+[Roadmap](docs/roadmap.md) · [Current handoff](docs/handoff.md) ·
+[Offline tools](docs/build.md) · [System and recovery limits](docs/board.md)
+
+| Area | Guide |
 | --- | --- |
-| Esperanto | Light |
-| Finnish | Charm, the ability to delight, persuade, or inspire admiration |
-| Lumo TV | Light and Charm |
+| Native UI, application services and CPU time | [Apps and services](docs/apps.md) |
+| Video return and menu timings | [HDMI and Settings](docs/hdmi.md) |
+| SmartCast control and key behavior | [Remote control](docs/remote.md) |
+| Receiver, audio, video and streaming | [Playback and Cast](docs/playback.md) |
 
-**Light** means a clear focus from across the room and a short path to
-the picture. **Charm** means warm artwork, friendly instructions and a
-small response to each press. A screen at rest should stay still.
+## Scope
 
-Original code, documentation and artwork use
-[GPL-2.0-or-later](LICENSE). See [licensing and attribution](NOTICE.md)
-for upstream components.
+This checkout contains open tools and redacted examples. Stock research,
+private backups and hardware change records stay separate. The
+[Lumo TV Emulator](https://github.com/Dragonswithin/lumo-tv-emulator)
+supports early checks on a PC. [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
+is the separate Android client.
+
+The `m60/`, `lab/` and `apps/` sources are for a separate virtual
+system. They do not run on the locked TV. You can reproduce the
+SmartCast results without building them.
+
+There is no general TV installer. The earlier, model-specific guides
+include optional administrative commands that can change a running TV.
+Keep the physical TV assembled, the startup path unchanged and
+experiments off the set. See the
+[project rules](AGENTS.md).
+
+Lumo TV is an independent project. Original code, documentation and
+artwork use [GPL-2.0-or-later](LICENSE). See [attribution](NOTICE.md).

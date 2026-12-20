@@ -1,0 +1,45 @@
+{
+  "aliases": {
+    "ld-linux-armhf.so.3": "ld-2.27.so",
+    "libc++.so.1": "libc++.so.1.0",
+    "libc++abi.so": "libc++abi.so.1.0",
+    "libc++abi.so.1": "libc++abi.so.1.0",
+    "libc.so.6": "libc-2.27.so",
+    "libcrypt.so.1": "libcrypt-2.27.so",
+    "libcxxrt.so": "libcxxrt.so.1",
+    "libdl.so.2": "libdl-2.27.so",
+    "libm.so.6": "libm-2.27.so",
+    "libpthread.so.0": "libpthread-2.27.so",
+    "librt.so.1": "librt-2.27.so",
+    "libstdc++.so": "libstdc++.so.6.0.20",
+    "libstdc++.so.6": "libstdc++.so.6.0.20",
+    "libutil.so.1": "libutil-2.27.so"
+  },
+  "manager": "98834e559d24ef49de0ab532481523abd3a85a060a95bad6921a7d3716bfa414",
+  "runtime": {
+    "ld-2.27.so": "b601df5dabe4a1d5458389129aedd7eed57475dd402fc1b595cb7ef54e75d6db",
+    "libc++.so": "9926dd4d73857fc3bc9fde1dea59012098ee9e05cc247e75cffeb892967ddc9a",
+    "libc++.so.1.0": "48524ba0fb84ee2c664294528dac6f046975b6300591a491ed602739c6e952e9",
+    "libc++abi.so.1.0": "23c68eec204f1819cdb22a4749cf4e21476157e1f2564295c19e3e789f400a4d",
+    "libc-2.27.so": "823cf8f92b8a778a4b5d6f6890fc69f3b064e24732027e3b2a5dbb8faa76a625",
+    "libc_stubs.so": "d26595b313b5d43d3523d63324d97cc40d97aee3cc30afcb9efa188890141935",
+    "libcrypt-2.27.so": "8a68b41a200747d2f7e6d3f68f0cd342855dab236bc504d6d7ca4a4a6d51be8d",
+    "libcxxrt.so.1": "20306bc0fb47f1611cecb2428c00bb9def8a25337adae56eea7cebd8b3261575",
+    "libdl-2.27.so": "3ab9559e83058ae192fdfeaa37fd279f7cfe881b4ec5a5f9f092b84cc7331a9a",
+    "libgcc_s.so.1": "a3a2c79b3ff79f31d59c9260ed103bcf97816c659ec6bff6bbfdbb3a9bd7eb53",
+    "libglibc_bridge.so": "10bbb6d440e00569cee7a69b2e992c625a3434fd94604aea4dd26cf0645cc52e",
+    "liblog.so": "4f52b38819b6fa5629a545c8eac91351d02c763cc4994f4c255d79614e8d963f",
+    "libm-2.27.so": "e1349b5ee7f3349c1d48567de0294b3a99e292205dfc19c2f8776c5c91b4f363",
+    "libpthread-2.27.so": "6b28d6a3e799308d5559df12637b7f64b023996f0e94d2ff22590a6b7a5eead1",
+    "librt-2.27.so": "539992353aff016c050395cf1089ea2f5be0983ac6529f2b525799498bdd5321",
+    "libstdc++.so.6.0.20": "c03baaf690fb18a026d98c3266a8a048db3f806aa0aadcee885bec99404c788e",
+    "libutil-2.27.so": "d3497c4aa9d0bde10ca645a08faa22b421b3b782280a8860ebd1d64b3f4a1461",
+    "libz.so": "ca84a9888f942af625e778b7453dd18fe4869e4f222c838cbb7ceb8113f712c0"
+  },
+  "system": {
+    "libcrypto.so.1.0.0": "dbd1a3c1a401365cb29ae4e7d00de892f72ca419af93ea62cd809c177f68e80d",
+    "libpython2.7.so.1.0": "864c4413cfba7df79521c1046f87eacdbf156f86683f4e196a293118f494b47a",
+    "libssl.so.1.0.0": "8445f9a17865ac880f10cfcfaea77f9407b57006b8f4513055bebea774f79949",
+    "libz.so.1.2.8": "0e7b125f6157c6c56e7a4674ce2c07837afb2e8ac29cbf04927b82decd7d2536"
+  }
+}

@@ -1,16 +1,11 @@
-<!DOCTYPE html>
-<!-- Landing page for lumotv.org, served by Cloudflare Pages from site/ with
-     tools/deploy-site.sh. It introduces the Lumo TV family (TV software,
-     Lumo Remote and the Lumo TV Emulator) and links to their pages; /remote/ is
-     Lumo Remote's home and privacy policy, and /emulator/ is a placeholder.
-     Keep it accurate to README.md, and make no release or download claims until
-     a build is actually published. -->
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lumo TV: open software for Vizio SmartCast TVs</title>
-  <meta name="description" content="Explore Lumo TV, an independent open-source project for Vizio SmartCast TVs, and download Lumo Remote for Android.">
+  <title>Lumo TV · Improvements for VIZIO SmartCast</title>
+  <meta name="description" content="Lumo TV studies faster menus and lower background CPU use on the VIZIO M60-D1 while keeping the existing SmartCast operating system.">
+  <link rel="canonical" href="https://lumotv.org/">
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" type="image/png" sizes="192x192" href="/lumo-tv.png">
   <link rel="icon" type="image/svg+xml" sizes="any" href="/lumo-tv.svg">
@@ -19,22 +14,48 @@
 <body>
 <main>
   <h1 class="brand"><img src="/lumo-tv-logo.svg" width="302" height="83" alt="Lumo TV"></h1>
-  <p class="tagline">Open software for Vizio SmartCast TVs.</p>
+  <p class="tagline">Improving the SmartCast software already on the M60-D1.</p>
 
-  <div class="status"><strong>Lumo TV is in development.</strong>
-    <a href="/remote/">Lumo Remote for Android</a> is available now on GitHub.</div>
+  <div class="status"><strong>In development.</strong> We keep the stock OS
+    and locked bootloader. There is no general TV installer.
+    <a href="/remote/">Lumo Remote for Android</a> is available on GitHub.</div>
 
-  <h2>The projects</h2>
+  <p><a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/reproduce.md">Reproduce
+    the results</a> with Python on a PC. The guide explains what changed,
+    why we changed it and how to check the numbers without a TV.</p>
+
+  <h2>What the emulator showed</h2>
+  <p>Shortening the Settings animation cut the median time to reopen
+    the menu by 42% on HDMI-1. The picture returned every time.
+    On HDMI-5 both versions showed a black preview on the first visit.
+    When we switched away and back before connecting video, both
+    restored the picture after every exit.</p>
+  <p>We tested and reversed each change separately. Restoring a virtual
+    disk cannot prove that a TV with a damaged OS will recover.</p>
+
+  <h2>On the M60-D1</h2>
+  <p>We verified the shorter Settings animation on one TV. After a
+    normal restart, the panel appeared at full width on all three
+    recorded openings. Exit and Back both restored the HDMI-5 picture.
+    The camera measured the visible movement. The total delay after
+    pressing Menu is still unknown.</p>
+
+  <p>The storage launcher used to create a new sleep process about
+    every five seconds. In matched 15-second samples on HDMI-5 we
+    saw four distinct sleep processes before the change and none
+    after. One storage daemon stayed running in each sample.</p>
+
+  <h2>Related projects</h2>
   <ul>
-    <li><strong>Lumo TV</strong>: a browser and media player that run directly on the TV.</li>
-    <li><a href="/remote/">Lumo Remote</a>: an Android remote for SmartCast TVs and soundbars,
-      with no ads and no trackers.</li>
-    <li><a href="/emulator/">Lumo TV Emulator</a>: a virtual TV on a PC for developing and
-      testing Lumo TV safely.</li>
+    <li><a href="/remote/">Lumo Remote</a> is an Android remote for SmartCast
+      TVs and soundbars. See the <a href="/remote/compatibility/">model guide</a>.</li>
+    <li><a href="/emulator/">Lumo TV Emulator</a> runs a virtual TV on Linux
+      for testing changes away from the working set.</li>
   </ul>
 
-  <footer>Lumo TV is an independent project. It is not made, endorsed or supported by Vizio.
-    Vizio and SmartCast are trademarks of their respective owners.</footer>
+  <footer>Lumo TV is an independent project. VIZIO and SmartCast are
+    trademarks of their respective owners. VIZIO does not make, endorse
+    or support Lumo TV.</footer>
 </main>
 </body>
 </html>

@@ -1,29 +1,36 @@
-<!DOCTYPE html>
-<!-- Placeholder page for the Lumo TV Emulator on lumotv.org. Describes the
-     emulator only as README.md and docs/sx7a-app.md do; it must not offer
-     downloads or Vizio software, which users supply themselves. -->
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumo TV Emulator · Lumo TV</title>
-  <meta name="description" content="The Lumo TV Emulator runs a virtual SmartCast TV on a Linux PC for developing and testing Lumo TV. In development.">
+  <meta name="description" content="Compare SmartCast menus and background services in a virtual TV on a Linux PC.">
+  <link rel="canonical" href="https://lumotv.org/emulator/">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <main>
   <p><a href="/">← Lumo TV</a></p>
   <h1>Lumo TV Emulator</h1>
-  <p class="tagline">A virtual SmartCast TV on your PC.</p>
+  <p class="tagline">A virtual TV on a Linux PC.</p>
 
-  <div class="status"><strong>In development.</strong> The emulator has not been released, and
-    there is no download yet.</div>
+  <p>The emulator lets developers compare a small software change with
+    the original behavior on a disposable copy of a TV system. For
+    example, they can time a Settings transition and check whether
+    the same video returns after Exit.</p>
 
-  <p>The emulator runs a virtual TV on an x86-64 Linux PC, with a built-in Lumo Remote, so
-    Lumo TV can be developed and tested without risking a real television. Booting the stock
-    TV software requires your own TV files; none are provided.</p>
+  <div class="status"><strong>What a test can show.</strong> A result
+    describes the virtual TV and its host computer. It cannot establish
+    real panel behavior, installation safety or recovery on a physical TV.</div>
 
-  <footer>Lumo TV is an independent project. It is not made, endorsed or supported by Vizio.</footer>
+  <h2>Project scope</h2>
+  <p>The emulator and virtual remote are developed separately from
+    Lumo TV’s offline review tools. Running a stock system requires
+    separately supplied software. This site provides no vendor firmware,
+    private TV files or recovery media.</p>
+
+  <footer>Lumo TV is an independent project. VIZIO does not make, endorse
+    or support Lumo TV.</footer>
 </main>
 </body>
 </html>

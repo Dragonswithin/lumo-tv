@@ -1,108 +1,123 @@
-# Lumo Remote connection contract, version 1
+# Remote control on SmartCast
 
-This is the protocol of the **open M60-D1 guest**. The lab uses an
-isolated LAN and two software Bluetooth radios. Neither is reachable
-from a physical phone. No Android app or physical TV has been verified
-against this build. See the [virtual phone](../lab/phone.py) and
-[virtual radio](../lab/radio.py) for the exercised client.
+Lumo TV keeps the existing SmartCast controls on the M60-D1. The
+[Android client](https://github.com/Dragonswithin/lumo-remote) has its
+own code and [model guide](https://lumotv.org/remote/compatibility/).
+Using a paired remote and having root access are separate capabilities.
+The offline review tools require neither.
 
-## First screen
+## Exit on the M60-D1
 
-On the TV, Volume + and Volume − move between Wi-Fi and Bluetooth.
-Input opens the highlighted method. Pressing Input again returns to
-the choices and invalidates the PIN. A phone cannot select a method
-for the owner. Infrared is optional after pairing.
+**Use SmartCast code set 4, code 3 for Exit on the tested M60-D1.**
+On December 20, 2026, a phone camera recorded the TV on HDMI-5 at
+1080p120 with Settings open on Audio. The same paired CLI sent single
+keypress requests to the same TV. For the follow-up, only the Exit
+mapping changed in that one process.
 
-## Bluetooth LE
+| Action on this TV | Code set / code | Visible result |
+| --- | --- | --- |
+| Menu | 4 / 8 | Opened Settings on Audio. A second Menu also closed the panel. |
+| Down, then Up | 3 / 0, then 3 / 8 | Selected Network and returned to Audio. |
+| Back | 4 / 0 | Dismissed Settings on both attempts from the top level. |
+| Previous Exit mapping | 9 / 0 | Acknowledged twice. Settings stayed open both times. |
+| Firmware Exit mapping | 4 / 3 | Dismissed Settings and restored the HDMI-5 picture. |
 
-**Bluetooth phone pairing is exclusive to Lumo TV.** The client should
-offer this method only for Lumo firmware. Do not fall back to advertising
-a stock proximity packet or probe a stock VIZIO set.
+The stock UI maps 4 / 3 to the same event as the infrared Exit key.
+The release's own remote code constructs the same pair. An isolated
+test of its request handlers passed all six pairs to a simulated
+backend unchanged. The older 9 / 0 mapping selects a different event
+with a factory label in this build. Avoid using it as a test key.
 
-The TV is the peripheral and L2CAP server. The phone scans as a central.
-Use the service **data** field in the advertisement. A name or address
-alone cannot identify the TV. The friendly name in the optional scan
-response is `Lumo TV`.
+### Client changes
 
-| Field | Value |
+Both clients used the old mapping at the time of the first camera test.
+The PC CLI, its web remote and the Android remote now send 4 / 3 for
+Exit. Screen On remains a separate request after an acknowledged Blank
+Screen. Exit leaves that pending wake alone. Use the same web page to
+turn the picture back on.
+
+The offline CLI and web tests passed, including the request bodies
+and a simulated screen toggle. The Android project reported passing
+request tests and verified its installed build. The first physical
+Exit check used a temporary mapping in a single CLI process. In the
+[post-restart check](changes/settings.md#camera-check-after-restart)
+the updated PC CLI closed Settings twice with Exit and once with
+Back. The phone camera confirmed HDMI-5 returned each time. The
+updated Android and web buttons, other models and screen wake were
+outside that check.
+
+## Closing Settings
+
+A saved physical comparison on HDMI-1 looked at the top level of
+Settings. After a six-second visit, Exit left the UI update thread at
+0.589% of the TV's CPU in the following 16-second sample. With the extra
+work cleared, a comparable visit ending in Back returned to 0.028%,
+close to the 0.029% baseline.
+
+The earlier CPU readings remain useful, but the historical Exit label
+alone cannot establish that the same screen was dismissed. Record the
+transport, code and actual screen state with future comparisons. Back
+can move up one level inside a submenu. Keep Back and Exit distinct.
+
+### Reversing the key order in the emulator
+
+Two original-panel HDMI-5 boots used 1080p120 and the current service
+builds on emulator `f9f66b0`. Each cell lists UI thread CPU time in
+three consecutive windows of five guest seconds, in milliseconds.
+The menu reopened between dismissals.
+
+| Order | After first Exit | After first Back |
+| --- | ---: | ---: |
+| Exit then Back | 11.75 / 31.60 / 52.27 | 10.33 / 10.54 / 6.67 |
+| Back then Exit | 19.10 / 20.72 / 21.86 | 19.54 / 18.84 / 18.37 |
+
+The rise after Exit did not repeat in the second boot. Its repeat
+opening median was 1,813 ms, within 5 ms of the first control. These
+guest results do not identify a cause or fix for the physical symptom.
+Retain both keys and test them from the same menu depth.
+
+The separate [full menu traversal](changes/settings.md#all-seven-rows)
+confirmed all seven top-level rows in both directions on both panels.
+It ended each of its two menu visits with Exit. It used a different
+service baseline from the Back-first comparison.
+
+### Back from the input list
+
+The original and shorter panels both passed a separate
+[13-input check](changes/settings.md#volume-mute-and-back-from-a-submenu)
+with the current services and an active HDMI-1 source. Each guest
+opened Input Settings with HDMI-1 highlighted. The first Back restored
+the exact earlier frame with Input Settings selected. The second Back
+restored the source chart. This exercised a real submenu in the guest
+without selecting another input or changing a setting. The two
+launcher changes repeated the same [controls check](changes/controls.md)
+in separate boots, including all five volume and mute readings.
+
+## What to preserve
+
+| Interaction | Evidence to look for in a comparison |
 | --- | --- |
-| AD type | `0x21`, Service Data with a 128-bit UUID |
-| Service UUID | `11ff7c4e-f298-4797-8ef8-142ae9576cd3` |
-| UUID on the air | `d3 6c 57 e9 2a 14 f8 8e 97 47 98 f2 4e 7c ff 11` |
-| Payload byte 0 | `01`, protocol version |
-| Payload bytes 1 and 2 | Dynamic LE PSM, unsigned little-endian, `0x0080` through `0x00ff` |
+| Menu followed by Down | Record the starting focus. Down should move one row, from Picture to Audio in the guest and from Audio to Network in the recorded TV check. |
+| Back from a submenu | The previous menu and its focus return. |
+| Exit from Settings | The menu closes and the selected video or expected No Signal screen is visible. |
+| Input, volume and mute | The intended control remains available across a menu transition. Keep external audio equipment unchanged. |
+| Paired phone | Existing local control still works without replacing pairing data. |
 
-For example, service data `01 80 00` means version 1 and PSM 128.
-The entire AD structure in that example is `14 21 d3 6c 57 e9 2a 14 f8 8e 97 47 98 f2 4e 7c ff 11 01 80 00`.
-Reject an unexpected length, version or PSM. Discover the PSM again
-on reconnect. A filter limited to the service UUID list can miss this
-advertisement.
+In the [active HDMI-1 comparison](hdmi.md#reaching-audio-quickly)
+Down followed the Menu handler and IR completion by at most 100 ms.
+The commands were queued about one wall second apart. Four
+sequences of Menu, Down, Up and dismissal worked on each panel.
+This measures virtual infrared behavior. It does not measure Android
+round-trip time. A handler invocation alone
+cannot demonstrate what appeared on screen. Keep first opening, repeat
+opening and query latency separate. See the [Settings record](changes/settings.md)
+for the full sequence and the [key timing report](build.md#review-one-change)
+for the evidence needed from each boot.
 
-On Android the corresponding APIs are
-[ScanRecord.getServiceData](https://developer.android.com/reference/android/bluetooth/le/ScanRecord#getServiceData(android.os.ParcelUuid))
-and [BluetoothDevice.createInsecureL2capChannel](https://developer.android.com/reference/android/bluetooth/BluetoothDevice#createInsecureL2capChannel(int)).
-The proposed client opens an unbonded LE credit-based channel, connects,
-then uses TLS over the bidirectional stream. No GATT characteristics,
-system pairing code, Wi-Fi credentials, stock proximity service or
-IP route are involved. This is an application pairing protocol. The
-lab does not establish over-the-air security or physical compatibility.
+## Access boundaries
 
-Create one channel per HTTP request. The underlying LE connection may
-stay up. Respect negotiated transport sizes and join partial reads.
-The guest's receive MTU is 672 bytes. The guest advertises while Bluetooth
-setup is selected and keeps the service available for the paired phone.
-
-## Wi-Fi
-
-A phone on the same network would use TCP port `7345`. The isolated
-test guest uses `10.0.2.15` on its wired virtual LAN. The lab helper
-passes a connected stream to the virtual phone. No host port is exposed.
-This exercises the network API without an access point or Wi-Fi driver.
-
-## Shared TLS and HTTP
-
-Use TLS on both transports, server name `lumo.local`, then HTTP/1.1
-with `Host: lumo.local` and `Connection: close`. Each PUT has a JSON
-object and a decimal Content-Length. The maximum header and body sizes
-are 4096 bytes each. Read the whole response and let the server close.
-Check `STATUS.RESULT` in the JSON, including for an HTTP 200 response.
-
-1. During an owner-initiated pairing, read `GET /state/device/deviceinfo`.
-   Expect `ITEMS[0].VALUE.NAME` equal to `Lumo TV` and `SETTINGS_ROOT`
-   equal to `tv_settings` in the same object. Pin the first certificate
-   before any pairing or authenticated request. Reject changes.
-2. Send `PUT /pairing/start` with `DEVICE_ID` and `DEVICE_NAME` as
-   non-empty strings, each at most 128 UTF-8 bytes. Keep the same identity
-   throughout. Save `ITEM.CHALLENGE_TYPE` (integer 1) and
-   `ITEM.PAIRING_REQ_TOKEN` (integer). The PIN appears only on the TV.
-3. Send `PUT /pairing/pair` with the same identity, both returned
-   fields at the top level and `RESPONSE_VALUE` as a four-digit **string**
-   including leading zeros. The challenge lasts 90 seconds. Three
-   incorrect PINs end it and pause new requests for 90 seconds.
-   To abandon a pending request, send `PUT /pairing/cancel` with the
-   identity. An expired or cancelled request cannot be reused.
-4. On `SUCCESS`, use `ITEM.AUTH_TOKEN` as the `AUTH` header, only
-   to this TV over the paired transport. Keep the token out of logs,
-   screenshots and diagnostics. A new successful pairing replaces the
-   previous phone. The guest holds pairing and its TLS identity only in
-   RAM. A cold start requires explicit new pairing.
-
-The main results include `SUCCESS`, `BUSY`, `PAIRING_DENIED`, `BLOCKED`,
-`MAX_CHALLENGES_EXCEEDED`, `INVALID_AUTH`, `INVALID_PARAMETER`,
-`INVALID_HASHVAL` and `NOT_SUPPORTED`. A request received on the other
-transport cannot complete a pending pairing or use an existing token.
-
-## Control check
-
-After pairing, send `PUT /key_command/` with the following body to move
-one input to the right. Then use the same request with code 2 to select it.
-
-```json
-{"KEYLIST":[{"ACTION":"KEYPRESS","CODESET":3,"CODE":7}]}
-```
-
-Read `GET /menu_native/dynamic/tv_settings/devices/current_input`.
-Starting from a new guest, `ITEMS[0].VALUE` should now be `HDMI-2`.
-The [key mapping](../m60/init/tv.rs) and [API implementation](../m60/init/remote.rs)
-define the supported subset. The selected input is application state.
-There is no live HDMI video in this test.
+Keep existing credentials and pairing records private. Preserve the
+working stock Bluetooth configuration. Do not start proximity tests,
+restart services or change the real TV to check a remote feature.
+Keep Android changes in the phone project. See [system boundaries](board.md)
+and the [playback checks](playback.md).

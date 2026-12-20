@@ -1,0 +1,29 @@
+# Local TV update policy. Invoked at boot and when DHCP rewrites the hosts file.
+(
+    h=/tmp/hosts
+    test -f "$h" && test ! -L "$h" || exit 0
+    if ! /bin/grep -q '^# End local update policy firmware$' "$h"; then
+        /bin/cat >> "$h" <<'LOCAL_UPDATE_HOSTS'
+
+# Local update policy firmware
+127.0.0.1 lbr.updatelogic.com lbr.updatelogic.com.
+::1 lbr.updatelogic.com lbr.updatelogic.com.
+127.0.0.1 uws.updatelogic.com uws.updatelogic.com.
+::1 uws.updatelogic.com uws.updatelogic.com.
+127.0.0.1 extdev.updatelogic.com extdev.updatelogic.com.
+::1 extdev.updatelogic.com extdev.updatelogic.com.
+# End local update policy firmware
+LOCAL_UPDATE_HOSTS
+    fi
+    if ! /bin/grep -q '^# End local update policy cast$' "$h"; then
+        /bin/cat >> "$h" <<'LOCAL_UPDATE_HOSTS'
+
+# Local update policy cast
+127.0.0.1 tools.google.com tools.google.com.
+::1 tools.google.com tools.google.com.
+127.0.0.1 home-omaha-stub-server.sandbox.google.com home-omaha-stub-server.sandbox.google.com.
+::1 home-omaha-stub-server.sandbox.google.com home-omaha-stub-server.sandbox.google.com.
+# End local update policy cast
+LOCAL_UPDATE_HOSTS
+    fi
+) || :

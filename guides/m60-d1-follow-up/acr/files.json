@@ -1,0 +1,188 @@
+{
+  "original": {
+    "bin/start_monitor_acr.sh": {
+      "size": 4884,
+      "mode": "755",
+      "sha1": "a97c76fd22cee0cf1223070fbd603783fb695b4e",
+      "sha256": "0865333ba94166575e12b3b85aa88796c0ef0a2320de52a8978969e76b1f4335"
+    },
+    "bin/stop_monitor_acr.sh": {
+      "size": 198,
+      "mode": "755",
+      "sha1": "61ec0aa88e0ca18b54cbbebe76962d2324c062a9",
+      "sha256": "7f41d4b447792959626da8f8b5aa3fbff03a0fd1923bcf1484c5a6f4dc57e294"
+    },
+    "misc/ApplicationList.xml": {
+      "size": 116286,
+      "mode": "644",
+      "sha1": "9b43a534d150762103eeb1ba991661ddd5ee0c3c",
+      "sha256": "22173d05ed03f962e485a2cd398d33333037b70b82b74dcbcc561dc9e7719b7e"
+    },
+    "bin/dcp_sys.sh": {
+      "size": 6226,
+      "mode": "755",
+      "sha1": "f324e9df60ba59ebcc5fde0b5fcbe7dcf67801d0",
+      "sha256": "10895c5dade17094914542d482858e76688ad3a14050c799cfba21acf929193c"
+    },
+    "bin/vzservices/bin/config.json": {
+      "size": 2598,
+      "mode": "755",
+      "sha1": "04d8087ac0ac98028cf7f4e811ab29bda64dad82",
+      "sha256": "875f66907308185a91c3a2cca1c7acd18eb5ea413dd42de44d25689bf3e978b8"
+    },
+    "misc/vizio_typename_default.conf": {
+      "size": 320,
+      "mode": "644",
+      "sha1": "a7b05090d52b22ed6d5814ddc65edf37f34458c6",
+      "sha256": "faae6b870eff4cb124d3e211089493bf3bce82c67565ef7e659008365622731d"
+    },
+    "bin/acr/inscape_acr": {
+      "size": 16228,
+      "mode": "755",
+      "sha1": "b38f021145ea7deeff222d13cce90ffeaed007f2",
+      "sha256": "0505a1968acbd095e63afb6c5770325487d3d7068adf310651af956ddf88d0d8"
+    },
+    "bin/acr/acrctl": {
+      "size": 11436,
+      "mode": "755",
+      "sha1": "07c8dea66e776d31ac8d4051b43368f2008387a1",
+      "sha256": "3dcc09a7d2c00573fe3f0ac9add3a35e39e53a5ab2636fa34aaf71599f57e259"
+    }
+  },
+  "new": {
+    "bin/start_monitor_acr.sh": {
+      "size": 79,
+      "mode": "755",
+      "sha1": "69627a07bb7568e78cedd89f87e0c85185df34ec",
+      "sha256": "4a35aebc10eb4142ba603a57ae37ac2d6b44a684c4087a354f10cdd50884a476"
+    },
+    "bin/stop_monitor_acr.sh": {
+      "size": 79,
+      "mode": "755",
+      "sha1": "69627a07bb7568e78cedd89f87e0c85185df34ec",
+      "sha256": "4a35aebc10eb4142ba603a57ae37ac2d6b44a684c4087a354f10cdd50884a476"
+    },
+    "misc/ApplicationList.xml": {
+      "size": 115113,
+      "mode": "644",
+      "sha1": "0ca848031baad2e48df60d89889516bb49138440",
+      "sha256": "5459a16866bce8da49938f8a4348803c8d9e6a1f2deb834bb43109b4bb736554"
+    },
+    "bin/dcp_sys.sh": {
+      "size": 5795,
+      "mode": "755",
+      "sha1": "cdc5ee4c224d921a4766a188f840400c9191662a",
+      "sha256": "b46fcebc040cdcef03dcd88fe775f36e6f7a540508b7c0736f85cc5ed9def550"
+    },
+    "bin/vzservices/bin/config.json": {
+      "size": 2406,
+      "mode": "755",
+      "sha1": "38368423f9f4e36f184e156808ebf9cef6549499",
+      "sha256": "e318d57551090d64cb45a7a99cafc7f7a31ed1bbf24cdb2d10819c58c2257033"
+    },
+    "misc/vizio_typename_default.conf": {
+      "size": 301,
+      "mode": "644",
+      "sha1": "dfee7320e72065dc2fe6452f11742d4e49bcf6f7",
+      "sha256": "62813a7396a5f34b058f507f28fa93d20778e652d60ecac079b41bf13a5d9028"
+    }
+  },
+  "kept": {
+    "bin/acr/VERSION": {
+      "size": 15,
+      "mode": "755",
+      "sha1": "b522cf86a44afe278652697595b8587fb2f20144",
+      "sha256": "dec986cbc301c62cd6b397f24af158e516261aa4744d6ec886cdc6054b85d04e"
+    },
+    "bin/acr/buildinfo.sh": {
+      "size": 160,
+      "mode": "755",
+      "sha1": "9e1583402e64e51824b7df8509aade6dfe45ac1e",
+      "sha256": "67e7bbd776d908d7475a33c041a363ed4214523207a9cecc63df49695fc0f0a1"
+    },
+    "bin/acr/cacert.pem": {
+      "size": 88066,
+      "mode": "755",
+      "sha1": "da40cefa8a9a6d555857db87d68f35a98b4901ef",
+      "sha256": "832fb2b79719efa8796977f306b86dbc692720ef3389c8faf5fd5b4f30360502"
+    },
+    "bin/acr/libacrextapi.so": {
+      "size": 43132,
+      "mode": "755",
+      "sha1": "5f7d3e8b258af45fa85e4e1092145f21425248cc",
+      "sha256": "cce764937ee1a72641fd41371c451f3b4195a97da4d4be3f08eafc4e4cf26467"
+    },
+    "bin/acr/lib/libScplInscapeInterface.so": {
+      "size": 13744,
+      "mode": "755",
+      "sha1": "98e894681c66c64a7c9e2355bc21e35d05f0c813",
+      "sha256": "7633dd9f0b0dc509fc1e37c957de84fc52604f61863ccdec767bb35e98e760fd"
+    },
+    "bin/acr/lib/libTVIS.so": {
+      "size": 5351500,
+      "mode": "755",
+      "sha1": "9ea6a4c4286427ccfc7067e4e8b636f989fbe188",
+      "sha256": "fefd7acc4ee3293aff459af09436bafe1245a935438a0e5d215506fa34a57438"
+    },
+    "bin/acr/lib/libacrextapi.so": {
+      "size": 43132,
+      "mode": "755",
+      "sha1": "5f7d3e8b258af45fa85e4e1092145f21425248cc",
+      "sha256": "cce764937ee1a72641fd41371c451f3b4195a97da4d4be3f08eafc4e4cf26467"
+    },
+    "bin/acr/lib/libcurl.so.4": {
+      "size": 439067,
+      "mode": "755",
+      "sha1": "15ec9751e4783f948c881ca2376de65dc6226486",
+      "sha256": "87f43ef2584bcca499ab646f4b523a98153d46bd2561dd6bb13af6c8a962e3e8"
+    },
+    "bin/acr/lib/libprotobuf-c.so.0": {
+      "size": 48652,
+      "mode": "755",
+      "sha1": "04d0fab326cfd76144325ca0e0b6c8b6db51a820",
+      "sha256": "0b5754ab47bf342145534ab6dc15699ac701649a8c1174e9f02abc9a18a9aaab"
+    },
+    "lib/libacrextapi.so": {
+      "size": 43032,
+      "mode": "644",
+      "sha1": "12604e0654707f3c06debfe17fd3fe96a6991dcc",
+      "sha256": "2700f102910f04786f2705462d9a49ec2f7b6436a0ed3b6412900b60adff533f"
+    },
+    "bin/sysapp": {
+      "size": 3253432,
+      "mode": "755",
+      "sha1": "03ca3d606a10e66ba259a95d1094f7ee37184ec6",
+      "sha256": "9ef1347bc45bbd3e5d512122d60618b3f150c29e240a9120d6b9142228ce44aa"
+    },
+    "bin/scpl/bin/manage": {
+      "size": 18657992,
+      "mode": "755",
+      "sha1": "0d2b0dc240ba2d1e8930ecc9f8be52bebbe63bfd",
+      "sha256": "98834e559d24ef49de0ab532481523abd3a85a060a95bad6921a7d3716bfa414"
+    },
+    "bin/amapp": {
+      "size": 141600,
+      "mode": "755",
+      "sha1": "b4e53ec361123aafe34d78eae5d04766c6ae1a0e",
+      "sha256": "0e762c31d30b0d62e3739bbe0c295dd7c0dfeeff06459eced061212fbfe50513"
+    },
+    "bin/run_plfapp.sh": {
+      "size": 3397,
+      "mode": "755",
+      "sha1": "7ba3100164276d72a13801186106be54bbcf1b1b",
+      "sha256": "be7fda7283218d75e73e2775b2bd082acdab5d71870c9fb341e3fa1fa91e908c"
+    },
+    "bin/vizios/storaged": {
+      "size": 1929956,
+      "mode": "755",
+      "sha1": "c04274e22d4be94e6f95d3eccd89bb67f6af3ac5",
+      "sha256": "ef6d8de69a639f211200dc8d4622b4167eda8e727623599a1c69a6abde60deab"
+    },
+    "etc/dhcpcd/dhcpcd.exit-hook": {
+      "size": 1134,
+      "mode": "644",
+      "sha1": "dd2ee960d375a2d7282669cd522633713e2a5e5c",
+      "sha256": "f3d23cf023e29190a4da983fcfce2b539f5d83764eee58ed04e8ccfe4e280063"
+    }
+  }
+}
