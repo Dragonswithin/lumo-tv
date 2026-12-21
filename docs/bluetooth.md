@@ -52,10 +52,14 @@ pairs, opens encrypted LE credit-based channels and sends HTTPS requests.
 The link and the Lumo Remote grant are separate. Even after Bluetooth
 pairing, a Home key without the application grant is refused.
 
-The standard sequence uses **37 HTTPS requests per transport**. The Wi-Fi
+The standard sequence uses **45 HTTPS requests per transport**. The Wi-Fi
 run checks 11 setup frames. The Bluetooth run checks 10 because it moves
 to the other tile once. A canceled pairing cleared the digits. A completed
 pairing let the phone navigate both local pages and reconnect.
+Eight requests check the [audio meter](changes/home.md#reading-the-audio-meter).
+The phone needs its grant to read the menu. Static settings, live
+values and four individual fields agreed. A direct volume write failed
+and the Home selection stayed in place.
 
 The separate test display received twelve full Home frames on each link.
 Their image hashes matched in order. For the first Remote guide launch,
@@ -116,7 +120,7 @@ the lab monitor. No new phone endpoint or rear-button shortcut was added.
 
 Both links passed on the host and ARM. The extra sequence used twelve
 HTTPS requests and two Home frames per link, bringing the standard
-total to **49 requests and 14 matching Home frames**. Setup added five
+total to **57 requests and 14 matching Home frames**. Setup added five
 frames on the Wi-Fi stand-in and four on virtual Bluetooth. The test
 replaces the application grant in memory. Physical radio pairing,
 durable permissions and a production owner interface remain open.

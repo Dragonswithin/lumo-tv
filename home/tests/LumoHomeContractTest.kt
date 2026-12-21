@@ -176,6 +176,29 @@ class LumoHomeContractTest {
     }
 
     @Test
+    fun audioReadbackUsesBothMenusAndLeavesTheVolumeKeysWithThePlatform() {
+        press("home")
+        val start = calls.size
+        assertEquals(VolumeReading(80, 100, true), device.readVolume("tv"))
+        assertEquals(listOf("GET /menu_native/static/tv_settings/audio",
+            "GET /menu_native/dynamic/tv_settings/audio"), calls.drop(start))
+        assertEquals("Auto", device.value(TV_AUDIO + "tv_speakers"))
+        assertEquals("On", device.value(TV_AUDIO + "volume_control_display"))
+        assertEquals("On", device.value(TV_AUDIO + "mute"))
+        val level = device.leaf(TV_AUDIO + "volume")
+        assertEquals(80, level.getInt("VALUE"))
+        assertFalse(writable(level))
+        assertFalse(level.has("HASHVAL"))
+        assertEquals("platform", exchange("PUT", TV_AUDIO + "volume", json("VALUE" to 20))
+            .getString("owner"))
+        press("volume-down", "platform")
+        press("mute", "platform")
+        page("home")
+        press("exit")
+        page("closed")
+    }
+
+    @Test
     fun menusPairingAndDeviceManagementStayOutsideHome() {
         val paths = File(requireNotNull(System.getenv("LUMO_TV_MENU"))).readLines()
             .drop(1).map { it.substringBefore('\t') }
@@ -184,7 +207,8 @@ class LumoHomeContractTest {
             for (kind in listOf("static", "dynamic")) {
                 val path = "/menu_native/$kind/tv_settings/$name"
                 val result = exchange("GET", path)
-                val simulated = path in listOf(INPUT, INPUT + "s",
+                val simulated = name in setOf("audio", "audio/volume", "audio/mute",
+                    "audio/tv_speakers", "audio/volume_control_display") || path in listOf(INPUT, INPUT + "s",
                     "/menu_native/dynamic/tv_settings/system/system_information/tv_information")
                 assertEquals(if (simulated) "fixture" else "platform", result.getString("owner"))
                 if (!simulated) assertTrue(result.isNull("reply"))

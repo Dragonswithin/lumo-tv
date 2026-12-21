@@ -3,6 +3,7 @@
 //! Only an explicit request to change HDMI can create a switch intent.
 #![forbid(unsafe_code)]
 
+pub mod audio;
 pub mod fastcgi;
 pub mod foreground;
 pub mod inputs;

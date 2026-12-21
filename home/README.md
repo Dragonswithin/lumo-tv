@@ -71,10 +71,10 @@ LUMO_REMOTE_REV=c4b1052edb1c4b2be4dc0ede5e10b3191763afd2 make check-home-remote
 
 The default pins [1.2.0](https://github.com/Dragonswithin/lumo-remote/commit/8ad1c4162bc0b5bd901eb7e8a16be844108d8b10).
 The second command checks [1.1.2](https://github.com/Dragonswithin/lumo-remote/commit/c4b1052edb1c4b2be4dc0ede5e10b3191763afd2).
-Five [JVM checks](tests/LumoHomeContractTest.kt) exercise the actual
+Six [JVM checks](tests/LumoHomeContractTest.kt) exercise the actual
 client request builders and response parser against a Rust fixture.
 They cover navigation, key ownership, typing batches, input readback,
-app launch, foreground identity and the two forms of 254 menu paths.
+app launch, foreground identity, audio readback and the two forms of 254 menu paths.
 The harness checks
 which operations must pass through unchanged. A route marked `platform`
 still needs a real handler. See the [control contract](../docs/remote.md#lumo-home-control-contract).
@@ -115,7 +115,7 @@ make check-home-phone-arm
 | Check | Expected result |
 | --- | --- |
 | Accessories | Virtual keyboard, mouse and Xbox-style pad pair at once. The foreground test app receives one matching event per device after neutral input. All three links close. |
-| Phone | A disposable Lumo phone completes 37 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, reconnect and HDMI-4 readback. Compare twelve full Home frames per link. A stale receipt leaves Remote guide unconfirmed until timeout. Launch it again, reject a changed message, switch to Signal info and confirm the identity clears on Back and stays empty on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
+| Phone | A disposable Lumo phone completes 45 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, audio reads, reconnect and HDMI-4 readback. Compare twelve full Home frames per link. A stale receipt leaves Remote guide unconfirmed until timeout. Launch it again, reject a changed message, switch to Signal info and confirm the identity clears on Back and stays empty on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
 | [Replace a lost phone](../docs/bluetooth.md#replacing-a-lost-phone) | The phone test adds twelve requests and two Home frames per link. Only the independent lab monitor can remove a pairing. Check that a new phone needs fresh pairing and cannot use the previous input version. |
 | Phone on ARM | Same exercises with the ARMv7 service under QEMU. Also requires Clang and llvm-ar. |
 

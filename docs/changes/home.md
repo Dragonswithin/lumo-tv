@@ -39,11 +39,11 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 58 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 58 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
-| `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
+| `make test-home` | 64 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 64 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make check-home-remote` | Lumo Remote 1.2.0 passed 625 JVM tests. The separate 1.1.2 run passed 619. Each included six Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
-| `make check-home-phone` and `make check-home-phone-arm` | Each link carried 37 HTTPS requests plus 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone). All 14 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
+| `make check-home-phone` and `make check-home-phone-arm` | Each link carried 45 HTTPS requests plus 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone). All 14 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
 | `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [twelve application rollbacks](../install.md#what-we-tested), including two blocked displays. |
 | `python3 -sB tools/m60_manager_idle.py` | Recompute the [guest idle comparison](#idle-cost-before-opening-home) from the five aggregate rows. The totals include Lumo's platform helper. |
 
@@ -219,6 +219,26 @@ With no timing to send, the web adapter discarded the empty reply
 before the reader received it. It now permits an empty list for a
 successful, bodyless GET of TV information. Other readbacks still
 require complete entries. The existing authorization checks apply.
+
+### Reading the audio meter
+
+The phone reads the volume and mute state together. It reads the TV
+speaker setting separately to choose an output. Returning a missing
+mute flag as Off could show the wrong state. The [audio reader](../../home/src/audio.rs)
+rejects incomplete values and preserves Auto as a distinct speaker
+setting. It accepts whole volume levels from 0 through 100.
+
+Run `make check-home-remote` for the Android client and
+`make check-home-phone-arm` for the two virtual transports.
+The synthetic TV reports volume 80, mute On, speakers Auto and
+volume display On. Compare the static and dynamic audio menus with
+all four individual fields. Both clients decoded a muted level of
+80. The pairing check denied a read without a grant and refused a
+direct volume write. Home kept its selection throughout.
+
+These four settings are read-only in the fixture. Volume presses
+still belong to the platform. A decoded value cannot establish how
+the stock guest or a physical speaker responds.
 
 ## Stock firmware guest
 
@@ -504,6 +524,29 @@ and after. All 84 startup storage checks, the service checks and the
 complete disk comparison passed. Three local reads outside the phone
 sequence were denied. This is a fixed exercise with a test identity.
 General focus routing and control by a paired physical phone remain open.
+
+## Volume in the stock guest
+
+**Keep the original manager on the TV.** With the replacement in the
+guest, the platform acknowledged Volume Down but no volume bar
+appeared. This occurred on empty HDMI-1 and with a visible
+1080p120 chart. In both runs the first read 350 guest milliseconds
+after dispatch still reported 80 unmuted.
+
+To isolate the manager, use the same saved settings, one-step
+Settings panel, waiting storage launcher and HDMI-1 chart. Leave
+Home and the paired client out of both runs. Send one virtual
+infrared Volume Down. Require the speaker icon and complete volume
+bar before sending the next key.
+
+| Manager | Observation |
+| --- | --- |
+| Original | The [13-key control](settings.md#volume-mute-and-back-from-a-submenu) matched 79, 80, muted 80, 81 and 80. Both Back presses, all nine screen fingerprints and the return to video passed. |
+| Lumo | The window manager received the first press. No volume bar appeared within six guest seconds. A separate sixteen-second check also stopped after that one press. The manager continued answering health requests. |
+
+The guest restored the original services and disk after each run.
+These comparisons measure service behavior and screen output.
+Audible sound and external receivers remain unverified.
 
 ## Rollback in the running guest
 

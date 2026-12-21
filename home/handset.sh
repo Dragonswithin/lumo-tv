@@ -31,10 +31,10 @@ import xml.etree.ElementTree as xml
 suites = [xml.parse(path).getroot() for path in
           Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")]
 ours = [s for s in suites if s.get("name") == "app.lumoremote.LumoHomeContractTest"]
-if len(ours) != 1 or int(ours[0].get("tests")) != 5:
+if len(ours) != 1 or int(ours[0].get("tests")) != 6:
     raise SystemExit("Missing Lumo Home compatibility checks")
 if any(int(s.get(key)) for s in suites for key in ("skipped", "failures", "errors")):
     raise SystemExit("Incomplete handset run")
 print("Lumo Remote", sys.argv[1][:7], sum(int(s.get("tests")) for s in suites),
-      "JVM tests passed, including 5 Rust integration tests")
+      "JVM tests passed, including 6 Rust integration tests")
 PY

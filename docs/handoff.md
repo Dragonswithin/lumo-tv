@@ -35,6 +35,12 @@ removed the application grant while the virtual link stayed up.
 Fresh pairing succeeded. The owner action exists only in the lab.
 No new phone commands or physical controls were added.
 
+Leave the original API manager on the physical TV. The
+[guest volume comparison](changes/home.md#volume-in-the-stock-guest)
+failed with the replacement even when Home was absent. The original
+manager passed all thirteen controls. The public audio meter checks
+use a synthetic TV and cannot clear this regression.
+
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or
 run `lumo-tv-status --text`. Refresh is manual. A separately approved

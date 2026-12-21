@@ -38,6 +38,11 @@ with a single source selection. Check an independent input change
 while a local page is active and during launch before testing external
 app readiness.
 
+The [guest volume comparison](changes/home.md#volume-in-the-stock-guest)
+blocks a manager rollout. Restore the original volume and mute
+sequence before combining the service with an installer. The
+synthetic phone checks cover audio readback independently.
+
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |
 | Observe | A stale app ID can survive a change to HDMI. | Match unique selections and discard ambiguous results. The earlier temporary physical observer passed and was removed. |

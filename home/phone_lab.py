@@ -260,6 +260,26 @@ class WiredPhone(Phone):
         self.open = board.radio.connect
 
 
+async def check_meter(server, phone):
+    """Read the same TV settings as the phone, without changing a value."""
+    dynamic = "/menu_native/dynamic/tv_settings/audio"
+    static = "/menu_native/static/tv_settings/audio"
+    await server.call(phone.request, dynamic, denied="INVALID_AUTH")
+    definitions = await server.call(phone.request, static, authorized=True)
+    meter = await server.call(phone.request, dynamic, authorized=True)
+    expected = {"volume": 80, "mute": "On", "tv_speakers": "Auto", "volume_control_display": "On"}
+    check(len(definitions["ITEMS"]) == len(meter["ITEMS"]) == len(expected), "Missing meter entry")
+    for fixed, live in zip(definitions["ITEMS"], meter["ITEMS"], strict=True):
+        name = live["CNAME"]
+        check("VALUE" not in fixed and "HASHVAL" not in live and live["READONLY"] is True
+              and live == {**fixed, "VALUE": expected.pop(name)}, "Inconsistent meter definition")
+        leaf = await server.call(phone.request, dynamic + "/" + name, authorized=True)
+        check(leaf["ITEMS"] == [live], "Meter and leaf disagree")
+    check(not expected, "Missing meter fields")
+    await server.call(phone.request, dynamic + "/volume", {"VALUE": 20},
+                      authorized=True, denied="NOT_SUPPORTED")
+
+
 async def replace_owner(server, board, original, entry):
     """Remove a lost phone through the private owner monitor, then enroll anew."""
     before = (server.count, len(server.frames), server.setup_frames)
@@ -355,6 +375,8 @@ async def flow(server, connection, channels, reconnect):
                 await send(fixture.neutral)
             await server.call(phone.request, "/state/device/power_mode", authorized=True)
             check(server.page("home") == snapshot, "Accessory changed the Home selection")
+            await check_meter(server, phone)
+            check(server.page("home") == snapshot, "Audio read changed the Home selection")
     await reconnect()
     await server.call(phone.reconnect, board)
     check(server.last["paired"], "Lost pairing on a new link")
@@ -409,7 +431,7 @@ async def flow(server, connection, channels, reconnect):
     check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
     expected = (10 if channels else 11) + 2 * expire
     check(server.setup_frames == expected, "Unexpected setup redraws")
-    check(server.count == 37 + 2 * expire, "Unexpected phone request count")
+    check(server.count == 45 + 2 * expire, "Unexpected phone request count")
     check(len(server.frames) == 12 and server.frames[-4] == server.frames[-3]
           and len(set(server.frames[-3:])) == 3,
           "Unexpected Home frames or inconsistent launch retry")

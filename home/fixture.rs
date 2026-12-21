@@ -2,6 +2,7 @@
 //! One synthetic platform shared by the Android and virtual phone checks.
 use lumo_home::{
     Home, Message, PORTS, Page, Reply,
+    audio::{self, Field},
     inputs::{Input, Snapshot, Sources},
     launch::{LaunchPlan, LocalApp, LocalPage, current_reply},
     number,
@@ -196,6 +197,23 @@ impl Fixture {
     pub fn exchange(&mut self, cmd: Exchange) -> (&'static str, Value) {
         let blocked = || ("declined", json!({"STATUS":{"RESULT":"BLOCKED"}}));
         let ordinary = |r| ("fixture", r);
+        if cmd.method == "GET"
+            && let Some(query) = audio::Query::get(&cmd.path)
+        {
+            if !cmd.body.is_null() {
+                return blocked();
+            }
+            // A muted TV with Auto speakers distinguishes real decoding
+            // from a client that defaults missing fields to false or Off.
+            let meter = query.reply(|field| {
+                Some(match field {
+                    Field::Volume => 80.into(),
+                    Field::Mute | Field::Indicator => "On".into(),
+                    Field::Speakers => "Auto".into(),
+                })
+            });
+            return ordinary(meter.expect("complete synthetic audio settings"));
+        }
         match (cmd.method.as_str(), cmd.path.as_str()) {
             ("GET", POWER) => ordinary(items(vec![item("power_mode", 1.into())])),
             ("GET", INPUTS) => ordinary(self.snapshot().list()),
