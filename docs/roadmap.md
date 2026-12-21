@@ -11,7 +11,9 @@ restoring it. There is no requirement to ship two copies.
 The [installation target](install.md) is a running M60-D1 with existing
 root access and stock firmware. USB and SSH deliver the same package.
 Lumo provides app rollback planning, no rooting assistance and no
-device recovery. The physical TV remains on its working software.
+device recovery. It must [keep the owner's root access](install.md#keeping-root-access),
+add a key-only SSH fallback and accept a change only from a fresh root
+login. The physical TV remains on its working software.
 
 ## First application — inputs and launches
 

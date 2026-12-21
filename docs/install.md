@@ -21,8 +21,45 @@ Root access alone does not imply that SSH is available. An SSH login
 alone does not guarantee permission to replace an app. USB storage
 provides files, not authorization or automatic execution. A way for an
 owner to launch the USB installer without SSH still needs to be verified
-on the target system. This plan leaves startup, firmware update paths
-and the bootloader untouched.
+on the target system. This plan leaves firmware update paths and the
+bootloader untouched. Startup changes are limited to the one optional,
+non-blocking entry described below.
+
+## Keeping root access
+
+**Installing Lumo TV must never lock the owner out of root.** Lumo
+does not obtain root or explain how to. It keeps the owner's existing
+access working and adds one independent way back in. These are
+requirements for any installer. None of this is implemented yet.
+
+1. **Leave the owner's access alone.** Before changing anything the
+   installer records how it was started: the SSH server program, its
+   configuration, host and authorized keys, listening port and start-up
+   entry, or the owner's other root method. Those files, user accounts,
+   shells and the stock start-up scripts are protected. Lumo never
+   writes them, stops their processes or takes their ports. After
+   activation the installer checks they are unchanged.
+2. **Keep the network with the stock software.** SSH depends on Wi-Fi
+   or Ethernet. Before an app is replaced, confirm that it does not
+   bring up or configure the network. Refuse to replace one that does.
+3. **Add a key-only fallback.** Lumo may install its own small SSH
+   server for root alongside the owner's. It accepts only the owner's
+   existing public key, supplied at install, and never a password. It
+   uses its own port and never replaces or reconfigures the owner's
+   server. It is started independently of Home and the Lumo manager,
+   so a broken app cannot take it down. Its boot start must not block
+   or alter normal startup. A verified start method is still open.
+4. **Approve only from a fresh root login.** A trial becomes permanent
+   only after the owner approves it from a **new** root session over
+   either channel. If the change broke root access, approval cannot
+   arrive. The trial then expires and the independent supervisor
+   restores the previous app.
+5. **Undo without Lumo.** Undo and uninstall are fixed commands for a
+   root shell, handled by the independent supervisor. They work when
+   Home, the Lumo manager or the phone service is broken.
+
+Lumo cannot protect root access from a firmware update or a change
+made outside Lumo. The owner keeps the stock update choices.
 
 ## Rollback plan
 

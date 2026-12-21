@@ -8,7 +8,11 @@ base OS as fixed. Start with [the handoff](docs/handoff.md) and the
 The product is a set of TV apps for installation from USB or over SSH
 on an already rooted M60-D1 running its own stock firmware. Root access must
 exist before installation. Do not provide rooting instructions, tools,
-links or support. Do not ship a desktop version, replacement OS, boot
+links or support. Never remove or break the owner's root access; see
+[keeping root access](docs/install.md#keeping-root-access). Lumo may
+add a key-only SSH fallback for root on a TV that already has root.
+It never obtains root and never changes the owner's existing access.
+Do not ship a desktop version, replacement OS, boot
 media or stock firmware. Keep the emulator for development only.
 Plan and test app rollback from outside the changed app while the TV
 is running. Lumo TV does not offer device recovery.
