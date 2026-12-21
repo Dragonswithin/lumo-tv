@@ -50,6 +50,7 @@ time.
 | conjure / cobalt | Chromium-based app browsers | [browser-stacks.md](browser-stacks.md) |
 | viziondk libs | Shared Vizio IPC middleware | [viziondk-ipc.md](viziondk-ipc.md) |
 | bluetooth.remote image | BT voice-remote stack (BlueZ 5.48 + Vizio API); inactive on this TV | [bluetooth-remote.md](bluetooth-remote.md) |
+| `/system/chrome` | Google Cast receiver (build 243780), self-updating via Omaha | [cast-receiver.md](cast-receiver.md) |
 
 Supporting programs pulled for reference: `dhcpcd`, `wpa_supplicant`,
 `mdnsd`, `iperf`, `lighttpd`. These are standard open-source builds;
