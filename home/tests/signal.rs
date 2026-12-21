@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use lumo_home::{
+    Home, Message, Observation, Page, Reply,
     inputs::{Input, Snapshot},
-    port,
+    port, render,
     signal::Video,
 };
+use lumo_manager::Signal;
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 fn snapshot(id: &str) -> Snapshot {
     let rows = ["hdmi1", "hdmi5", "cast"]
@@ -125,4 +128,112 @@ fn optional_fields_never_supply_defaults() {
     let video = Video::observe(&a, &v, &a).unwrap();
     assert_eq!(video.hz(), None);
     assert_eq!(video.range(), None);
+}
+
+fn timing(port: u8) -> Video {
+    serde_json::from_value(json!({
+        "port": port, "resolution": "9999x9999", "hz": "999.999", "range": "DV"
+    }))
+    .unwrap()
+}
+
+#[test]
+fn timing_round_trips_and_fits_the_signal_row() {
+    let video = timing(1);
+    assert_eq!(video.caption(), "9999x9999 / 999.999 Hz / Dolby Vision");
+    let view = Observation::hdmi(1, Signal::Unknown).with_video(video);
+    let wire = serde_json::to_value(view).unwrap();
+    assert_eq!(wire["video"]["resolution"], "9999×9999");
+    assert_eq!(serde_json::from_value::<Observation>(wire).unwrap(), view);
+    let mut screen = Home::new(Duration::from_secs(2)).screen();
+    screen.page = Page::Signal;
+    screen.input = Some(view);
+    let full = render::frame(screen);
+    screen.input = Some(Observation::hdmi(1, Signal::Present));
+    let generic = render::frame(screen);
+    let changes = full
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(generic.as_chunks::<4>().0)
+        .enumerate()
+        .filter(|(_, (a, b))| a != b)
+        .map(|(i, _)| i);
+    let mut count = 0;
+    for i in changes {
+        assert!((640..1790).contains(&(i % 1920)));
+        assert!((481..579).contains(&(i / 1920)));
+        count += 1;
+    }
+    assert!(count > 500);
+}
+
+#[test]
+fn timing_never_survives_a_new_observation_without_matching_video() {
+    let now = Instant::now();
+    let mut home = Home::new(Duration::from_secs(2));
+    let valid = Observation::hdmi(1, Signal::Unknown).with_video(timing(1));
+    let wrong = valid.with_video(timing(5));
+    assert!(wrong.video.is_none());
+    let mut seq = 0;
+    for next in [
+        Observation::hdmi(1, Signal::Present),
+        Observation {
+            signal: Signal::Absent,
+            ..valid
+        },
+        Observation {
+            signal: Signal::Unknown,
+            ..valid
+        },
+        Observation {
+            video: Some(timing(5)),
+            ..valid
+        },
+        Observation {
+            source: lumo_manager::Source::Apps,
+            ..valid
+        },
+    ] {
+        for view in [valid, next] {
+            seq += 1;
+            home.handle(
+                Message::Observe {
+                    seq,
+                    id: None,
+                    view,
+                },
+                now,
+            );
+            assert_eq!(home.screen().input.unwrap().video.is_some(), view == valid);
+        }
+        let stale = Message::Observe {
+            seq: seq - 1,
+            id: None,
+            view: valid,
+        };
+        assert_eq!(home.handle(stale, now), Reply::Ignored);
+        assert!(home.screen().input.unwrap().video.is_none());
+    }
+    home.handle(Message::Lost, now);
+    assert!(home.screen().input.is_none());
+}
+
+#[test]
+fn only_recognized_values_can_reach_the_atlas_or_phone() {
+    for invalid in [
+        json!({"port":0,"resolution":"720p"}),
+        json!({"port":6,"resolution":"720p"}),
+        json!({"port":1,"resolution":"1080p\nname"}),
+        json!({"port":1,"resolution":"720p","extra":"name"}),
+        json!({"port":1,"resolution":"10000x1080"}),
+    ] {
+        assert!(serde_json::from_value::<Video>(invalid).is_err());
+    }
+    let partial: Video = serde_json::from_value(json!({
+        "port":1,"resolution":"1080p","range":"unspecified","hz":"120\nHz extra"
+    }))
+    .unwrap();
+    assert_eq!(partial.caption(), "1080p");
+    assert_eq!(partial.reply()["ITEMS"].as_array().unwrap().len(), 2);
 }

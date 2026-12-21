@@ -109,6 +109,44 @@ def walkthrough(command):
         return demo.frames
 
 
+def signal_frames(command):
+    with Lab(command) as lab:
+        def observe(signal, video=None):
+            lab.seq += 1
+            view = {"source": {"hdmi": 1}, "available": [True] * 5, "signal": signal}
+            if video is not None:
+                view["video"] = video
+            return lab.send({"op": "observe", "seq": lab.seq, "view": view})
+
+        first = {"port": 1, "resolution": "1080p", "hz": "120", "range": "SDR"}
+        observe("present", first)
+        for key, page in (("home", "home"), ("down", "home"), ("ok", "signal")):
+            require(lab.key(key) == page, "Signal info navigation failed")
+        require(lab.screen["input"]["video"] == first, "Lost HDMI timing")
+        before = lab.screen["revision"]
+        other = {"port": 1, "resolution": "3840x2160", "hz": "59.940", "range": "HDR 10"}
+        require(observe("present", other)["event"] == "paint", "New HDMI mode was not drawn")
+        require(lab.screen["input"]["video"] == {
+            "port": 1, "resolution": "4K UHD", "hz": "59.94", "range": "HDR10"
+        }, "HDMI mode was misreported")
+        require(lab.send({"op": "presented", "revision": before})["event"] == "ignored",
+                "Old receipt was accepted")
+        require(observe("present", other)["event"] == "snapshot", "Repeated information repainted")
+        observe("present")
+        require("video" not in lab.screen["input"], "Held HDMI mode without fresh timing")
+        observe("absent", other)
+        require("video" not in lab.screen["input"], "Timing survived loss of signal")
+        lab.send({"op": "lost"})
+        require(lab.screen["input"] is None and lab.screen["page"] == "signal",
+                "Signal info did not clear disconnected data")
+        require(len(set(lab.frames[2:])) == 5, "Signal changes did not reach the display")
+        require(lab.key("back") == "home" and lab.key("exit") == "closed",
+                "Could not leave Signal info")
+        require(len(lab.frames) == 8 and not lab.history, "Unexpected frame or input switch")
+        print("Signal info updated, dropped stale timings and closed without changing input.")
+        return lab.frames
+
+
 def launches(command):
     with Lab(command) as lab:
         lab.observe(5)
@@ -166,11 +204,14 @@ def main():
     parser.add_argument("binary")
     parser.add_argument("runner", nargs="*")
     args = parser.parse_args()
-    frames = walkthrough([args.binary]) + launches([args.binary])
+    def exercise(command):
+        return walkthrough(command) + launches(command) + signal_frames(command)
+
+    frames = exercise([args.binary])
     if args.mode == "arm":
         runner, path = args.runner
         command = [runner, "-cpu", "cortex-a9", path]
-        arm = walkthrough(command) + launches(command)
+        arm = exercise(command)
         require(frames == arm, "Reference and ARM output differ")
         print(f"All {len(frames)} complete reference and ARM frames match.")
     if args.mode == "check":

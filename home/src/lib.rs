@@ -74,6 +74,9 @@ pub struct Observation {
     pub source: Source,
     #[serde(default)]
     pub signal: Signal,
+    /// Optional, tied to this single platform observation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<signal::Video>,
     /// A port is selectable only if it is enabled and visible.
     pub available: [bool; 5],
 }
@@ -83,6 +86,7 @@ impl Observation {
         Self {
             source: Source::Hdmi(port(n)),
             signal,
+            video: None,
             available: [true; 5],
         }
     }
@@ -91,11 +95,25 @@ impl Observation {
         if !matches!(self.source, Source::Hdmi(_)) {
             self.signal = Signal::Unknown;
         }
+        self.video = self.video.filter(|info| {
+            self.signal == Signal::Present && self.source == Source::Hdmi(info.port())
+        });
         self
     }
 
     pub fn allows(self, p: Port) -> bool {
         self.available[number(p) as usize - 1]
+    }
+
+    /// A timing from a different input cannot establish video here.
+    pub fn with_video(mut self, video: signal::Video) -> Self {
+        if self.source == Source::Hdmi(video.port()) {
+            self.video = Some(video);
+            self.signal = Signal::Present;
+        } else {
+            self.video = None;
+        }
+        self
     }
 }
 
@@ -333,6 +351,9 @@ impl Home {
                         target: Target::Hdmi(port),
                     } => {
                         self.screen.pending = Some(port);
+                        if let Some(input) = &mut self.screen.input {
+                            input.video = None;
+                        }
                         self.screen.notice = Some(Notice::Switching);
                         self.paint(Reply::Switch { id, port })
                     }

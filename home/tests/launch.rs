@@ -24,6 +24,7 @@ fn source(seq: u64, source: Source) -> Message {
         view: Observation {
             source,
             signal: Signal::Unknown,
+            video: None,
             available: [true; 5],
         },
     }
@@ -158,6 +159,7 @@ fn refresh_cannot_report_a_page_before_it_has_been_redrawn() {
     let changed = Observation {
         source: Source::Apps,
         signal: Signal::Unknown,
+        video: None,
         available: [true, false, true, true, true],
     };
     assert_eq!(
@@ -195,6 +197,7 @@ fn further_source_updates_cannot_postpone_a_stalled_redraw() {
             view: Observation {
                 source: Source::Apps,
                 signal: Signal::Unknown,
+                video: None,
                 available: [true, seq == 3, true, true, true],
             },
         };

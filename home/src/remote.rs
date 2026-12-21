@@ -104,6 +104,7 @@ pub fn observe(reply: &Value) -> Option<Observation> {
     Some(Observation {
         source: selected?,
         signal: Signal::Unknown,
+        video: None,
         available,
     })
 }

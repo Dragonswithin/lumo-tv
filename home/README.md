@@ -27,8 +27,9 @@ make check-home-arm
   `armv7-unknown-linux-musleabihf` standard library. For rustup, use
   `rustup target add armv7-unknown-linux-musleabihf`. The project cache
   also supports the locked Rust 1.99.1 archive with bsdtar. The test
-  compares 16 complete frames against an emulated Cortex-A9. Twelve
-  cover navigation and HDMI, four cover app launch and dismissal. It
+  compares 24 complete frames against an emulated Cortex-A9. Twelve
+  cover navigation and HDMI, four cover app launch and dismissal, and
+  eight cover changes on the Signal info page. It
   separately compares the complete first pairing screen. With
   virtual radio dependencies present it also tests ARM app input.
 
@@ -160,6 +161,10 @@ The output contains no code or device details.
   cover fractional refresh rates, missing fields, duplicate readings
   and a different source selected before the reply. The Android and
   virtual phone fixtures use this reader for their synthetic signal.
+  On HDMI-1, Home → Down → OK opens [Signal info](../site/lumo-signal.png).
+  The test changes the mode from 1080p at 120 Hz to 4K at 59.94 Hz,
+  drops the timing, stops video and disconnects the input reader.
+  Back and Exit still work after the last observation is lost.
 - [App input](src/accessories.rs) has its own receiver. It cannot send
   phone keys. The [phone test service](phone/src/main.rs) shares
   challenge handling and HTTPS code with the separate virtual system.

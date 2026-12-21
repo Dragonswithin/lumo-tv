@@ -298,6 +298,10 @@ async def flow(server, connection, channels, reconnect):
                       ("exit", "closed")):
         await server.call(phone.key, *CODES[key])
         snapshot = server.page(page)
+        if page == "signal":
+            check(snapshot["input"].get("video") == {
+                "port": 1, "resolution": "1080p", "hz": "120", "range": "SDR"
+            }, "Signal info did not match the virtual source")
         if key == "home":
             for fixture, send in zip(FIXTURES, channels):
                 await send(fixture.held)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A complete 1080p BGRA surface on demand. No device files, GPU, animation
-//! clock or desktop font server. All strings are local, fixed labels.
+//! clock or desktop font server. Fixed labels and validated HDMI values only.
 use crate::setup::{Link, Setup, Step};
 use crate::{Choice, HEIGHT, Notice, PIXEL_BYTES, PORTS, Page, Screen, WIDTH, number, port};
 use lumo_manager::{Signal, Source};
@@ -273,8 +273,9 @@ impl Canvas {
             ("Exit", "Close Lumo and return to the TV"),
         ];
         let current = source_label(s);
+        let format = s.input.and_then(|v| v.video).map(|v| v.caption());
         let signal = match s.input.map(|v| v.signal) {
-            Some(Signal::Present) => "Video detected",
+            Some(Signal::Present) => format.as_deref().unwrap_or("Video detected"),
             Some(Signal::Absent) => "No signal",
             _ => "Unknown",
         };

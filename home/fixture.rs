@@ -81,12 +81,26 @@ impl Fixture {
         Snapshot::reconcile(rows.clone(), &active.cname, &rows).unwrap()
     }
 
+    fn video(&self, before: &Snapshot) -> Option<Video> {
+        let source = if self.selected == 0 { "Cast" } else { "HDMI" };
+        let fields = [
+            item("source_type", source.into()),
+            item("resolution", "1080p".into()),
+            item("vertical_frequency", 120.into()),
+            item("hdr", "NO".into()),
+        ];
+        Video::observe(before, &fields, &self.snapshot())
+    }
+
     fn select(&mut self, n: u8, id: Option<u64>) -> Reply {
         self.selected = n;
         self.seq += 1;
         let snapshot = self.snapshot();
         self.sources.observe(Some(&snapshot));
-        let view = snapshot.view();
+        let mut view = snapshot.view();
+        if let Some(video) = self.video(&snapshot) {
+            view = view.with_video(video);
+        }
         self.home.handle(
             Message::Observe {
                 seq: self.seq,
@@ -167,18 +181,12 @@ impl Fixture {
             ("GET", INPUT) => ordinary(self.sources.current(&self.snapshot()).unwrap()),
             ("GET", INFO) => {
                 let before = self.snapshot();
-                let source = if self.selected == 0 { "Cast" } else { "HDMI" };
-                let fields = [
-                    item("source_type", source.into()),
-                    item("resolution", "1080p".into()),
-                    item("vertical_frequency", 120.into()),
-                    item("hdr", "NO".into()),
-                ];
-                let info = Video::observe(&before, &fields, &self.snapshot());
-                ordinary(info.map_or_else(
-                    || items(vec![item("source_type", source.into())]),
-                    |video| video.reply(),
-                ))
+                let info = self.video(&before);
+                ordinary(match info {
+                    Some(video) => video.reply(),
+                    None if self.selected == 0 => items(vec![item("source_type", "Cast".into())]),
+                    None => items(Vec::new()),
+                })
             }
             ("GET", APP) => {
                 let mut reply = ok();

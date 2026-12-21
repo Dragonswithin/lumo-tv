@@ -3,14 +3,70 @@
 //! other TV information, including device identifiers and custom labels.
 use crate::inputs::Snapshot;
 use lumo_manager::{Port, Source};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Video {
+/// Keep a complete validated observation copyable with its screen revision.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+struct Text<const N: usize>([u8; N]);
+
+impl<const N: usize> Text<N> {
+    fn new(s: &str) -> Option<Self> {
+        let mut bytes = [0; N];
+        bytes.get_mut(..s.len())?.copy_from_slice(s.as_bytes());
+        Some(Self(bytes))
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap().trim_end_matches('\0')
+    }
+}
+
+impl<const N: usize> Serialize for Text<N> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fields {
     port: Port,
     resolution: String,
     hz: Option<String>,
+    range: Option<String>,
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Video {
+    port: Port,
+    resolution: Text<10>,
+    hz: Option<Text<7>>,
     range: Option<&'static str>,
+}
+
+impl<'de> Deserialize<'de> for Video {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        Fields::deserialize(de)?
+            .try_into()
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+impl TryFrom<Fields> for Video {
+    type Error = &'static str;
+
+    fn try_from(fields: Fields) -> Result<Self, Self::Error> {
+        let resolution = resolution(&fields.resolution)
+            .and_then(|s| Text::new(&s))
+            .ok_or("Unknown HDMI resolution")?;
+        Ok(Self {
+            port: fields.port,
+            resolution,
+            hz: fields.hz.and_then(rate).and_then(|s| Text::new(&s)),
+            range: fields.range.and_then(range),
+        })
+    }
 }
 
 fn field(items: &[Value], name: &str) -> Option<String> {
@@ -94,12 +150,13 @@ impl Video {
         if !field(items, "source_type")?.eq_ignore_ascii_case("HDMI") {
             return None;
         }
-        Some(Self {
+        Self::try_from(Fields {
             port,
-            resolution: resolution(&field(items, "resolution")?)?,
-            hz: field(items, "vertical_frequency").and_then(rate),
-            range: field(items, "hdr").and_then(range),
+            resolution: field(items, "resolution")?,
+            hz: field(items, "vertical_frequency"),
+            range: field(items, "hdr"),
         })
+        .ok()
     }
 
     pub fn port(&self) -> Port {
@@ -107,15 +164,29 @@ impl Video {
     }
 
     pub fn resolution(&self) -> &str {
-        &self.resolution
+        self.resolution.as_str()
     }
 
     pub fn hz(&self) -> Option<&str> {
-        self.hz.as_deref()
+        self.hz.as_ref().map(Text::as_str)
     }
 
     pub fn range(&self) -> Option<&'static str> {
         self.range
+    }
+
+    /// The TV font atlas covers printable ASCII. Keep the phone's
+    /// multiplication sign in the API and use an x on the TV.
+    pub fn caption(&self) -> String {
+        let mut s = self.resolution().replace('×', "x");
+        if let Some(hz) = self.hz() {
+            s.push_str(&format!(" / {hz} Hz"));
+        }
+        if let Some(range) = self.range() {
+            s.push_str(" / ");
+            s.push_str(range);
+        }
+        s
     }
 
     pub fn reply(&self) -> Value {

@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 42 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 42 tests passed on Cortex-A9 under QEMU. The first setup screen and all 16 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 45 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 45 tests passed on Cortex-A9 under QEMU. The first setup screen and all 24 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -70,6 +70,15 @@ emulated ARM. The existing Android reader interpreted the synthetic
 1080p signal as 120 Hz SDR on both client versions. Fractional rates,
 interlacing, missing video and a change of input during the read have
 separate Rust tests. These checks use synthetic timing fields.
+
+The [Signal info page](../../site/lumo-signal.png) and phone now use
+the same validated observation. On HDMI-1, Home → Down → OK showed
+1080p at 120 Hz in SDR. Changing the source format drew 4K UHD at
+59.94 Hz in HDR10. A repeat produced no extra frame. Removing the
+timing left “Video detected”. Removing the signal showed “No signal”.
+Disconnecting the reader cleared the input and showed “Unknown”.
+Back and Exit still worked. The [eight-frame check](../../home/lab.py)
+uses no input switch, real phone or stock firmware.
 
 ## Stock firmware guest
 
