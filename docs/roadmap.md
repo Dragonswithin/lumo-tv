@@ -26,7 +26,10 @@ guest. The platform title and fresh readback agreed. HDMI-1 video
 returned after the round trip and after leaving Settings. A separate
 [Settings check](changes/home.md#settings-through-the-phone-api)
 confirmed that Menu, navigation, Exit and Back reached the original
-panel after Home closed.
+panel after Home closed. The [Signal info page](changes/home.md#signal-info-on-the-stock-guest-display)
+showed 1080p120 SDR from the virtual chart and cleared the timing on
+the empty input. In [interrupted switches](changes/home.md#interrupted-switches-on-the-stock-guest)
+Home followed both independent input changes and ignored late replies.
 
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |

@@ -304,6 +304,23 @@ Home immediately. Both ignore a late acknowledgment and a late
 HDMI-2 result. On reopening, Home highlights the last independent
 reading. The two runs added nine matching frames on ARM.
 
+### Interrupted switches on the stock guest
+
+A delayed reply can leave Home highlighting the wrong input or make
+it send the same command twice. Use the [two empty ports](#signal-info-on-the-stock-guest-display)
+and change one event at a time. Keep the input list, title and full
+display checks independent.
+
+| Change to the test | Expected behavior | Observed result |
+| --- | --- | --- |
+| Drop the feed after the first HDMI-5 request succeeds, before Home receives the reply. Press Exit and deliver that reply after the fresh reading. | Show the lost connection, accept the independent reading and ignore the late reply. | Home showed the warning, then followed HDMI-5 and returned to HDMI-1. Each direction took one request. All 22 frames matched. |
+| Select HDMI-2 in Home. Before submission, use virtual IR to select HDMI-5. Repeat with HDMI-4 and HDMI-1. | Both independent changes win. Neither pending request reaches the platform. | The titles and fresh readings agreed on HDMI-5 and HDMI-1. Both late replies were ignored. Lumo sent no source command. All 15 frames matched. |
+
+Each trial received five independent source readings. The original
+Settings panel opened and closed, the service checks passed and all
+original sectors matched after undo. The feed loss was injected within
+the guest. A physical network outage was outside this comparison.
+
 ### Local requests while switching
 
 Repeat the empty-input trial while counting only the category of each
@@ -398,6 +415,6 @@ They do not establish rollback of a persistent installation on hardware.
 
 The guest adapter handles a limited set of keys. It cannot replace
 all SmartCast operations yet. Preserve the Android API, implement the
-remaining platform operations, verify interrupted input changes and
-playback, then combine [package delivery and app rollback](../install.md)
+remaining platform operations, verify app visibility and playback,
+then combine [package delivery and app rollback](../install.md)
 with app-owned settings and the full service in the guest.
