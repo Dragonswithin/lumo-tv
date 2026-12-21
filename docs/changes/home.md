@@ -630,6 +630,7 @@ The original system filesystem remained read-only.
 | Same USB trial with an isolated layout preference | 195 | 235 | The migrated preference matched after Home closed. Undo restored its earlier contents before the original manager restarted. A second undo preserved them. The original disk matched in full. |
 | Request undo with Home closed | 176 | 230 | The supervisor rejected the stale request, accepted the current request and restored both the manager and the test preference. |
 | Let the trial expire with Home closed | 210 | 239 | The supervisor rejected the stale request and restored both items after the five-second guest deadline. |
+| Request undo again, decided by the public receiver | 757 | 243 | The [ARM receiver](../../home/package/src/bin/lumo-lab-undo.rs) refused the stale request and one addressed to Home, recorded the current request and refused a duplicate. The supervisor acted only on that record and restored both items. |
 
 For the last two runs, close Home after the same nine keys and seven
 matching frames. Keep the Lumo service running and verify the active
@@ -640,6 +641,15 @@ request. From the start of the decision window, undo began after
 without it at clock divisor four. Both runs verified the original
 manager, preference, power reading, Settings and entire disk. Starting
 undo and completing it are separate observations.
+
+In the receiver run, the supervisor first wrote the Control role and
+trial number to a private mode-0700 directory. It then passed each
+console request unchanged to the public receiver, once per request,
+as an SSH session would. Each request took 0.21–0.23 wall seconds,
+including process start. A repeat of the console-request run on the
+same day served as its control. Both read the drive 32 times and
+wrote nothing, and both passed every guest check. The console still
+stands in for an authenticated channel.
 
 The stalled display consumed only the first 1,024 bytes. The UI stayed
 alive without making progress for four guest seconds. It took 16.03

@@ -116,7 +116,8 @@ requests, including one addressed to Home, failed. So did a valid
 request while other users could enter the lab directory. The valid request
 was recorded once and a duplicate could not replace it. Only that
 record left the sandbox, where the host compared it byte for byte.
-This checks the receiver alone. The guest has not yet used it.
+The [running guest](#usb-delivery-in-the-running-guest) then used the
+same receiver.
 
 ### App settings during rollback
 
@@ -166,13 +167,14 @@ its own mounted filesystem before the original manager stops.
 | Repeat with a synthetic layout preference | The supervisor prepared both versions before stopping the original manager. It checked the migrated preference after Home closed, restored the original before restarting the manager and repeated the undo. An unrelated file was unchanged. |
 | Request undo after closing Home | The supervisor rejected a request from an earlier trial. It accepted the current request and restored the original manager and preference. |
 | Leave the same trial unanswered | The stale request failed again. The supervisor started undo after five nominal guest seconds. The original manager and preference returned. |
+| Let the public receiver decide | The supervisor wrote the Control role and trial number to a private directory and ran the [ARM receiver](../home/package/src/bin/lumo-lab-undo.rs) once per request. The receiver refused a stale trial and a request addressed to Home, recorded the current request once and refused a duplicate. The supervisor acted only on that record. The original manager and preference returned, matching the run in which the supervisor read requests itself. |
 
 Each run recorded 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
 disk after each run. The manager did not consume the test preference.
-The administrator in these last two tests used a private emulator
-console. The [independent SSH check](#what-we-tested) tested the
-receiver separately. Both used a supervisor already in place. The
+The administrator in these last three tests used a private emulator
+console. The [independent SSH check](#what-we-tested) tested
+authentication separately. Both used a supervisor already in place. The
 drive supplied data only. Starting an installer on an
 owner's running TV, persistent activation and rollback of real app data
 still require independent verification.
