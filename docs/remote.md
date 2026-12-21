@@ -48,7 +48,7 @@ the JSON shape does not identify an Android phone.
 | Launch and current app | In the [stock guest](changes/home.md#switching-between-local-apps), each local page became current after its own display confirmation. Back cleared both. Exit cleared the guide. An [independent HDMI selection](changes/home.md#leaving-an-app-from-another-control) won before and after the guide's receipt. | Validate external app readiness and exit separately. |
 | Audio | Both clients [read the meter and speaker setting](changes/home.md#reading-the-audio-meter) on the synthetic service. The paired guest API returned the same four readings before and after Settings. | Resolve the [guest volume failure](changes/home.md#volume-in-the-stock-guest) before replacing the manager. Check external audio separately. |
 | Menu, power, playback, text and digits | Six [Settings presses](changes/home.md#settings-through-the-phone-api) through the guest web server matched the original screens after Home closed. Power reads succeeded. | Generalize focus routing and preserve power changes, playback, text, digits and screen wake. |
-| Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual service](bluetooth.md#replacing-a-lost-phone) revoked an in-memory grant, kept its certificate and required fresh enrollment. | Preserve device identity, certificate checks, persistent revocation, paired access and actual device operations. |
+| Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual service](bluetooth.md#service-restarts) kept its certificate, allowed a paired phone to reconnect and kept a removed phone blocked after restart. | Verify retention across a complete virtual TV restart and implement actual device operations. |
 
 ### Confirming a local app
 
@@ -101,6 +101,13 @@ Losing the feed or observing a different selection, label or permission
 also invalidates the version, even if the old state returns. The service
 can detect changes only when the platform reports them. Selection still
 requires a fresh readback. A token grants no pairing privileges.
+
+The [phone restart test](bluetooth.md#service-restarts) also guards
+against reusing a version after restarting a service. The supervisor
+tracks the expected record number independently. Each new service
+gets a distinct range of 65,535 positive versions within a signed
+32-bit field. The lab refuses to wrap either counter. The Android
+request format is unchanged.
 
 If the platform result is ambiguous, [compare the actual selection](changes/home.md#when-the-platform-reply-is-inconclusive)
 using the saved request and one new observation. This confirms only

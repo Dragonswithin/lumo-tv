@@ -45,6 +45,16 @@ impl Default for Setup {
 }
 
 impl Setup {
+    /// The service verified an existing transport-bound owner before
+    /// opening any enrollment window. No in-progress challenge survives.
+    pub fn paired(link: Link) -> Self {
+        Self {
+            choice: link,
+            step: Step::Complete,
+            ..Self::default()
+        }
+    }
+
     pub fn step(self) -> Step {
         self.step
     }

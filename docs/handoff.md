@@ -36,8 +36,11 @@ after the switch also left the app reading empty.
 
 The [lost-phone rehearsal](bluetooth.md#replacing-a-lost-phone)
 removed the application grant while the virtual link stayed up.
-Fresh pairing succeeded. The owner action exists only in the lab.
-No new phone commands or physical controls were added.
+Fresh pairing succeeded. [Restarting the service](bluetooth.md#service-restarts)
+kept the new phone paired, the old phone blocked and prior input
+commands invalid. The test supervisor stays alive and holds the key.
+The owner action exists only in the lab. No new phone commands or
+physical controls were added.
 
 Leave the original API manager on the physical TV. The
 [guest volume comparison](changes/home.md#volume-in-the-stock-guest)

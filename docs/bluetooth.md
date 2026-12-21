@@ -122,8 +122,44 @@ Both links passed on the host and ARM. The extra sequence used twelve
 HTTPS requests and two Home frames per link, bringing the standard
 total to **57 requests and 14 matching Home frames**. Setup added five
 frames on the Wi-Fi stand-in and four on virtual Bluetooth. The test
-replaces the application grant in memory. Physical radio pairing,
-durable permissions and a production owner interface remain open.
+replaces the application grant in memory.
+
+### Service restarts
+
+An app restart should keep the paired phone working without reopening
+enrollment. A removed phone should still be unable to control the TV.
+A fresh service must reject old input commands even if the TV still
+reports the same HDMI source.
+
+Run `make check-home-phone` and `make check-home-phone-arm`. For each
+link, the [test](../home/phone_lab.py) keeps a separate supervisor and
+the virtual transport running. It starts the service four times,
+terminating the first three processes without a shutdown callback.
+
+| State before termination | Expected result after restart |
+| --- | --- |
+| Original phone paired, HDMI-1 selected, Home open | The phone reconnects to the same TV certificate without setup. Home is closed. Read HDMI-1, try switching to HDMI-4 with the earlier version and verify HDMI-1 and the new version are unchanged. |
+| Original permission removed, another pairing in progress | The old phone is refused and the interrupted code cannot complete pairing. Both connection choices return. Select the link with the rear buttons and pair a replacement. |
+| Replacement paired, Home open | Only the replacement can reconnect. Home starts closed and responds to Home and Exit. |
+
+The [restart store](../home/phone/src/saved.rs) saves the temporary TV
+identity and a verifier for one link. It excludes pairing codes, phone
+tokens, input commands and open pages. The supervisor retains a fresh
+encryption key and the expected record number in memory. The service
+checks its encrypted file before opening setup and reserves a new
+range of [input versions](remote.md#keeping-input-commands-current)
+on every start. Both the file and the key are disposable.
+
+Both commands passed on both links. This added 23 HTTPS requests
+and four matching Home frames per link, bringing the default run to
+**80 requests and 18 matching Home frames per link**. Three additional
+starts used a shortened record, the original owner's outdated record
+and a missing record. Each stopped before enrollment without writing
+replacement state.
+
+The test covers a service restart with the supervisor alive. It does
+not cover a reboot, persistent Bluetooth bonds, a physical radio,
+key storage on the TV or an owner interface for the shipped product.
 
 ## What the M60-D1 evidence shows
 
@@ -156,7 +192,7 @@ profile works or that a different binding is safe.
    event delivery, concurrent links and uninterrupted Wi-Fi before
    treating four simulated peers as a hardware target.
 2. Keep remote enrollment exclusive to Lumo. Verify owner removal
-   with persistent permissions, including after restart. Confirm
+   across a complete virtual TV restart with independent key storage. Confirm
    that accessories lose focus on app exit, standby and input changes.
 3. Add Android Bluetooth support in [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
    when the TV transport is ready. Retain the current API and avoid

@@ -46,11 +46,15 @@ fn items(values: Vec<Value>) -> Value {
 
 impl Fixture {
     pub fn new() -> Self {
+        Self::with_sources(Sources::new(10))
+    }
+
+    pub fn with_sources(sources: Sources) -> Self {
         let mut lab = Fixture {
             home: Home::new(Duration::from_secs(8)),
             seq: 0,
             selected: 1,
-            sources: Sources::new(10),
+            sources,
             catalog: [
                 LocalApp::new(5, "demo".to_owned().try_into().unwrap(), LocalPage::Guide),
                 LocalApp::new(
@@ -217,7 +221,11 @@ impl Fixture {
         match (cmd.method.as_str(), cmd.path.as_str()) {
             ("GET", POWER) => ordinary(items(vec![item("power_mode", 1.into())])),
             ("GET", INPUTS) => ordinary(self.snapshot().list()),
-            ("GET", INPUT) => ordinary(self.sources.current(&self.snapshot()).unwrap()),
+            ("GET", INPUT) => self
+                .sources
+                .current(&self.snapshot())
+                .map(ordinary)
+                .unwrap_or_else(blocked),
             ("GET", INFO) => ordinary(self.information()),
             ("GET", APP) if cmd.body.is_null() => {
                 ordinary(current_reply(self.home.visible_local()))

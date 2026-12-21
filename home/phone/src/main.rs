@@ -13,6 +13,7 @@ mod handset;
 mod https;
 #[path = "../../../m60/init/pin.rs"]
 mod pin;
+mod saved;
 
 mod tv {
     pub use lumo_home::setup::Link;
@@ -21,6 +22,7 @@ mod tv {
 use fixture::{Exchange, Fixture};
 use handset::{Grant, Pairing};
 use https::Request;
+use lumo_home::inputs::Sources;
 use lumo_home::render::setup_frame;
 use lumo_home::setup::{Button, Setup};
 use serde_json::{Value, json};
@@ -38,6 +40,7 @@ struct Service {
     setup: Setup,
     flow: Pairing,
     owner: Option<Grant>,
+    store: Option<saved::Store>,
     lab: Fixture,
 }
 
@@ -121,9 +124,14 @@ impl Service {
             ("PUT", "/pairing/cancel") => return self.flow.cancel(q.link, &q.body),
             ("PUT", "/pairing/pair") => {
                 let (grant, response) = self.flow.pair(q.link, &q.body, now)?;
-                if !self.setup.finish(q.link) {
+                let mut complete = self.setup;
+                if !complete.finish(q.link) {
                     return Err("PAIRING_DENIED");
                 }
+                if let Some(store) = &mut self.store {
+                    store.save(Some(grant)).map_err(|_| "PAIRING_DENIED")?;
+                }
+                self.setup = complete;
                 self.owner = Some(grant);
                 return Ok(response);
             }
@@ -164,6 +172,9 @@ impl Service {
     /// cannot request revocation or a new enrollment window over HTTPS.
     fn remove_owner(&mut self) -> io::Result<()> {
         self.owner.take().ok_or(io::ErrorKind::InvalidInput)?;
+        if let Some(store) = &mut self.store {
+            store.save(None)?;
+        }
         self.flow = Pairing::default();
         self.lab.release_control();
         self.setup = Setup::default();
@@ -173,9 +184,14 @@ impl Service {
 
 fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1);
-    let transport = match (args.next().as_deref(), args.next()) {
-        (Some("--virtual-bluetooth"), None) => Link::Bluetooth,
-        (Some("--virtual-wifi"), None) => Link::Wifi,
+    let transport = match args.next().as_deref() {
+        Some("--virtual-bluetooth") => Link::Bluetooth,
+        Some("--virtual-wifi") => Link::Wifi,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let restart = match (args.next().as_deref(), args.next()) {
+        (Some("--restart-lab"), None) => true,
+        (None, None) => false,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let listener = UnixListener::from(io::stdin().as_fd().try_clone_to_owned()?);
@@ -192,20 +208,29 @@ fn main() -> io::Result<()> {
     let limit = Some(Duration::from_secs(5));
     monitor.set_read_timeout(limit)?;
     monitor.set_write_timeout(limit)?;
-    let id = rcgen::generate_simple_self_signed(vec!["lumo.local".into()])
-        .map_err(|_| io::ErrorKind::InvalidData)?;
-    let secret = Zeroizing::new(id.signing_key.serialize_der());
-    let tls = https::identity(id.cert.der(), &secret).map_err(io::Error::other)?;
-    drop(secret);
-    drop(id);
+    let (store, owner, tls, lab) = if restart {
+        let address = listener.local_addr()?;
+        let path = address.as_pathname().ok_or(io::ErrorKind::InvalidInput)?;
+        let (store, owner, tls) = saved::Store::start(path, transport, &mut monitor)?;
+        let generation = store.generation();
+        let sources = Sources::for_start(generation).ok_or(io::ErrorKind::InvalidData)?;
+        monitor.write_all(&generation.to_be_bytes())?;
+        monitor.write_all(&[u8::from(owner.is_some())])?;
+        (Some(store), owner, tls, Fixture::with_sources(sources))
+    } else {
+        (None, None, saved::Identity::fresh()?.tls()?, Fixture::new())
+    };
     let mut service = Service {
         transport,
-        setup: Setup::default(),
+        setup: owner.map_or_else(Setup::default, |grant| Setup::paired(grant.link)),
         flow: Pairing::default(),
-        owner: None,
-        lab: Fixture::new(),
+        owner,
+        store,
+        lab,
     };
-    service.select(&mut monitor)?;
+    if service.owner.is_none() {
+        service.select(&mut monitor)?;
+    }
     loop {
         // Owner removal and setup buttons take priority over a simultaneous
         // phone request. An unconfirmed local launch has its own deadline.
@@ -222,7 +247,7 @@ fn main() -> io::Result<()> {
             Some(0) => {
                 let mut key = [0];
                 monitor.read_exact(&mut key)?;
-                if key == [b'r'] {
+                if &key == b"r" {
                     service.remove_owner()?;
                     service.select(&mut monitor)?;
                     continue;
@@ -256,7 +281,7 @@ fn main() -> io::Result<()> {
             Zeroizing::new(Vec::new())
         };
         // Only the private test display can see the freshly generated digits.
-        // No pairing material is ever written to a log or to the filesystem.
+        // Never save or print pairing codes or phone tokens.
         writeln!(
             monitor,
             "{}",

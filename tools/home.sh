@@ -48,6 +48,7 @@ case "${1:-}" in
         cargo build "${flags[@]}" --release --example accessory_app
         radio hid_lab.py "$CARGO_TARGET_DIR/release/examples/accessory_app" ;;
     check-home-phone)
+        cargo test "${flags[@]}" --manifest-path phone/Cargo.toml
         cargo build "${flags[@]}" --manifest-path phone/Cargo.toml
         radio phone_lab.py "$CARGO_TARGET_DIR/debug/lumo-home-phone-lab" ;;
     check-home-arm|check-home-phone-arm|check-home-rollback)
@@ -81,6 +82,7 @@ case "${1:-}" in
             exit
         fi
         if [[ $1 == check-home-phone-arm ]]; then
+            cargo test "${flags[@]}" --release --target "$cpu" --manifest-path phone/Cargo.toml -- --test-threads=1
             cargo build "${flags[@]}" --release --target "$cpu" --manifest-path phone/Cargo.toml
             radio phone_lab.py "$runner" -cpu cortex-a9 "$CARGO_TARGET_DIR/$cpu/release/lumo-home-phone-lab"
             exit

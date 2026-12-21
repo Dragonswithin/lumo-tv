@@ -168,6 +168,32 @@ fn no_tokens_survive_dispatch_loss_or_a_round_trip_to_another_source() {
 }
 
 #[test]
+fn a_restart_rejects_old_versions_on_the_same_input() {
+    assert!(Sources::for_start(0).is_none());
+    assert!(Sources::for_start(32768).is_none());
+    let first = snapshot(1);
+    let previous = Sources::for_start(1).unwrap().current(&first).unwrap();
+    let mut restarted = Sources::for_start(2).unwrap();
+    let current = restarted.current(&first).unwrap();
+    assert_ne!(current, previous);
+    assert!(
+        restarted
+            .request(&first, &command(&previous, "HDMI-5"))
+            .is_none()
+    );
+    assert_eq!(
+        restarted.request(&first, &command(&current, "HDMI-5")),
+        Some(port(5))
+    );
+    let last = Sources::for_start(32767).unwrap().current(&first).unwrap();
+    assert!(
+        last["ITEMS"][0]["HASHVAL"]
+            .as_u64()
+            .is_some_and(|v| v <= i32::MAX as u64)
+    );
+}
+
+#[test]
 fn two_matching_lists_and_a_unique_selected_id_are_required() {
     let original = rows(1);
     assert_eq!(

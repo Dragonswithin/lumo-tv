@@ -12,6 +12,20 @@ fn show(setup: &mut Setup) {
 }
 
 #[test]
+fn an_existing_grant_skips_enrollment_and_releases_the_rear_buttons() {
+    for link in [Link::Wifi, Link::Bluetooth] {
+        let mut setup = Setup::paired(link);
+        assert_eq!(setup.step(), Step::Complete);
+        assert_eq!(setup.choice(), link);
+        assert_eq!(setup.selected(), None);
+        assert!(!setup.presented(setup.revision()));
+        for button in [Button::VolumeUp, Button::VolumeDown, Button::Input] {
+            assert!(!setup.press(button));
+        }
+    }
+}
+
+#[test]
 fn require_current_selection_and_connection_frames() {
     let mut setup = Setup::default();
     let first = setup.revision();

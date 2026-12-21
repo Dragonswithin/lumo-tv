@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import sys
 from types import SimpleNamespace
@@ -113,8 +114,10 @@ class Cable(Radio):
 
 class LabServer:
     """Only this simulated display sees the PIN. No secrets in test output."""
-    def __init__(self, path, commands, mode):
+    def __init__(self, path, commands, mode, *, saved=None, expect_refusal=False):
         self.path, self.commands, self.mode = path, commands, mode
+        self.saved = saved
+        self.expect_refusal = expect_refusal
         self.last = None
         self.count = 0
         self.setup_frames = 0
@@ -130,22 +133,40 @@ class LabServer:
             self.monitor.setblocking(False)
             with child:
                 self.proc = await asyncio.create_subprocess_exec(
-                    *self.commands, "--virtual-" + self.mode, stdin=listener, stdout=child)
+                    *self.commands, "--virtual-" + self.mode,
+                    *(["--restart-lab"] if self.saved else []), stdin=listener, stdout=child,
+                    stderr=asyncio.subprocess.PIPE if self.expect_refusal else None)
         try:
             self.reader, self.writer = await asyncio.open_unix_connection(sock=self.monitor, limit=2048)
-            await asyncio.wait_for(self.choose(), 12)
+            if self.saved:
+                state = self.saved
+                self.writer.write(state.key + state.generation.to_bytes(2, "big"))
+                await self.writer.drain()
+                if self.expect_refusal:
+                    prefix = await asyncio.wait_for(self.reader.read(1), 5)
+                    check(not prefix and await asyncio.wait_for(self.proc.wait(), 5) == 1,
+                          "Started with invalid owner storage")
+                    check(b"InvalidData" in await self.proc.stderr.read(),
+                          "Service failed for a different reason")
+                    return self
+                hello = await asyncio.wait_for(self.reader.readexactly(3), 12)
+                check(hello == (state.generation + 1).to_bytes(2, "big") + bytes([state.paired]),
+                      "Unexpected owner or generation on restart")
+                state.generation += 1
+            if not self.saved or not self.saved.paired:
+                await asyncio.wait_for(self.choose(), 12)
             return self
         except BaseException:
             await self.__aexit__()
             raise
 
     async def __aexit__(self, *exc):
+        if self.proc.returncode is None:
+            self.proc.kill()
         if hasattr(self, "writer"):
             self.writer.close()
         else:
             self.monitor.close()
-        if self.proc.returncode is None:
-            self.proc.kill()
         await self.proc.wait()
         os.unlink(self.path)
 
@@ -442,6 +463,118 @@ async def flow(server, connection, channels, reconnect):
     await replace_owner(server, board, phone, entry)
 
 
+async def restart_owner(path, commands, mode, mobile=None):
+    """Restart the service, retaining only the lab supervisor and virtual links."""
+    leaf = "/menu_native/dynamic/tv_settings/devices/current_input"
+    encrypted = Path(path).with_name("virtual-owner.state")
+    stage = encrypted.with_suffix(".stage")
+    check(not encrypted.exists() and not stage.exists(), "Restart directory not empty")
+    state = SimpleNamespace(key=os.urandom(32), generation=0, paired=False)
+    initial = mobile.channels if mobile else 0
+    calls, images = [], []
+
+    @contextlib.asynccontextmanager
+    async def boot():
+        async with LabServer(path, commands, mode, saved=state) as server:
+            yield server, SimpleNamespace(radio=mobile or server)
+            check(encrypted.stat().st_mode & 0o7777 == 0o600 and not stage.exists(),
+                  "Incomplete restart record")
+            calls.append(server.count)
+            images.extend(server.frames)
+        # Terminate the first three processes at the actual point of interest.
+        # No graceful shutdown handler gets a chance to save the last request.
+        check(server.proc.returncode == (0 if len(calls) == 4 else -signal.SIGKILL),
+              "Unexpected service exit")
+
+    async def pair(server, phone):
+        await server.call(phone.start, rows=2)
+        await server.call(phone.pair, server.last["pin"])
+        check(server.last["paired"] and server.last["pin"] is None, "Owner not paired")
+        state.generation += 1
+        state.paired = True
+
+    async def reject(record):
+        if record is None:
+            encrypted.unlink()
+        else:
+            encrypted.write_bytes(record)
+        async with LabServer(path, commands, mode, saved=state, expect_refusal=True):
+            pass
+        check(not stage.exists() and state.generation == 7, "Invalid state advanced the trial")
+        check((encrypted.read_bytes() if encrypted.exists() else None) == record,
+              "Invalid state was overwritten")
+
+    try:
+        async with boot() as (server, board):
+            owner = Phone(board, True) if mobile else WiredPhone(board, False)
+            await pair(server, owner)
+            before = (await server.call(owner.request, leaf, authorized=True))["ITEMS"][0]
+            check(before["VALUE"] == "HDMI-1", "Unexpected restart baseline")
+            await server.call(owner.key, *CODES["home"])
+            server.page("home")
+        previous_owner = encrypted.read_bytes()
+
+        async with boot() as (server, board):
+            await server.call(owner.reconnect, board)
+            server.page("closed")
+            check(server.setup_frames == 0, "Asked the original owner to pair again")
+            current = (await server.call(owner.request, leaf, authorized=True))["ITEMS"][0]
+            check(current["VALUE"] == before["VALUE"] and current["HASHVAL"] != before["HASHVAL"],
+                  "Old input version was issued again")
+            await server.call(owner.request, leaf, {
+                "VALUE": "HDMI-4", "REQUEST": "MODIFY", "HASHVAL": before["HASHVAL"],
+            }, authorized=True, denied="BLOCKED")
+            fresh = (await server.call(owner.request, leaf, authorized=True))["ITEMS"][0]
+            check(fresh == current, "Old input request changed the source or version")
+            await server.call(owner.key, *CODES["home"])
+            server.page("home")
+            server.writer.write(b"r")
+            await server.writer.drain()
+            await asyncio.wait_for(server.choose(), 12)
+            state.generation += 1
+            state.paired = False
+            await server.call(owner.key, *CODES["home"], denied="INVALID_AUTH")
+            server.page("closed")
+            waiting = type(owner)(board, owner.bluetooth)
+            await server.call(waiting.start, rows=2)
+            previous_code = server.last["pin"]
+
+        async with boot() as (server, board):
+            await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+            check(not server.last["paired"] and server.last["pin"] is None,
+                  "Interrupted enrollment survived")
+            waiting.attach(board)
+            await server.call(waiting.pair, previous_code, denied="PAIRING_DENIED")
+            server.page("closed")
+            replacement = type(owner)(board, owner.bluetooth)
+            await pair(server, replacement)
+            check(owner.certificate == replacement.certificate, "TV identity changed")
+            await server.call(replacement.key, *CODES["home"])
+            server.page("home")
+
+        async with boot() as (server, board):
+            await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+            await server.call(replacement.reconnect, board)
+            server.page("closed")
+            check(server.setup_frames == 0, "Lost replacement owner on restart")
+            await server.call(replacement.key, *CODES["home"])
+            server.page("home")
+            await server.call(replacement.key, *CODES["exit"], final=True)
+            server.page("closed")
+
+        check(calls == [5, 8, 6, 4] and state.generation == 7, "Unexpected restart traffic")
+        check(len(images) == 4 and len(set(images)) == 1, "Home changed across service restarts")
+        check(not mobile or mobile.channels - initial == sum(calls), "Missing mobile channel")
+        await reject(encrypted.read_bytes()[:-1])
+        await reject(previous_owner)
+        await reject(None)
+        print(mode, sum(calls), "additional HTTPS requests. Three service restarts, owner changes,"
+              " canceled pairing and stale input checks passed. Three invalid starts refused.")
+        return images
+    finally:
+        encrypted.unlink(missing_ok=True)
+
+
 async def test(commands):
     path = os.path.join(os.environ["TMPDIR"], "virtual-phone.sock")
     async with LabServer(path, commands, "wifi") as server:
@@ -450,39 +583,42 @@ async def test(commands):
         await flow(server, server, (), next_stream)
         wifi = server.frames.copy()
 
-    async with LabServer(path, commands, "bluetooth") as server:
-        air = link.LocalLink()
-        async with contextlib.AsyncExitStack() as stack:
-            tv = await virtual_device(air, 10, stack)
-            phone = await virtual_device(air, 20, stack)
-            mobile = Cable(phone, path)
-            service = tv.create_l2cap_server(
-                l2cap.LeCreditBasedChannelSpec(mtu=672, mps=128), mobile.incoming)
-            stack.callback(service.close)
-            check(0x80 <= service.psm <= 0xff, "Invalid PSM")
-            beacon = bytes([20, 0x21]) + SERVICE + b"\x01" + service.psm.to_bytes(2, "little")
+    wifi_restart = await restart_owner(path, commands, "wifi")
+    air = link.LocalLink()
+    async with contextlib.AsyncExitStack() as stack:
+        tv = await virtual_device(air, 10, stack)
+        phone = await virtual_device(air, 20, stack)
+        mobile = Cable(phone, path)
+        service = tv.create_l2cap_server(
+            l2cap.LeCreditBasedChannelSpec(mtu=672, mps=128), mobile.incoming)
+        stack.callback(service.close)
+        check(0x80 <= service.psm <= 0xff, "Invalid PSM")
+        beacon = bytes([20, 0x21]) + SERVICE + b"\x01" + service.psm.to_bytes(2, "little")
 
-            async def connect(first=False):
-                if not first:
-                    await mobile.drop()
-                await tv.start_advertising(advertising_data=beacon)
-                await mobile.discover()
-                if first:
-                    await mobile.peer.pair()
-                else:
-                    await mobile.peer.encrypt()
-                check(mobile.peer.encryption and len(tv.connections) == 4,
-                      "Phone and three accessories must coexist")
+        async def connect(first=False):
+            if not first:
+                await mobile.drop()
+            await tv.start_advertising(advertising_data=beacon)
+            await mobile.discover()
+            if first:
+                await mobile.peer.pair()
+            else:
+                await mobile.peer.encrypt()
+            check(mobile.peer.encryption and len(tv.connections) == 4,
+                  "Phone and three accessories must coexist")
 
-            async with contextlib.AsyncExitStack() as devices:
-                channels = [await attach(air, tv, devices, i, case)
-                            for i, case in enumerate(FIXTURES)]
-                await connect(first=True)
-                devices.push_async_callback(mobile.drop)
+        async with contextlib.AsyncExitStack() as devices:
+            channels = [await attach(air, tv, devices, i, case)
+                        for i, case in enumerate(FIXTURES)]
+            await connect(first=True)
+            devices.push_async_callback(mobile.drop)
+            async with LabServer(path, commands, "bluetooth") as server:
                 await flow(server, mobile, channels, connect)
                 check(server.frames == wifi, "Bluetooth and Wi-Fi displayed different images")
                 check(server.count == mobile.channels, "Wrong LE channel count")
-            check(not tv.connections, "Virtual links left open")
+            restarted = await restart_owner(path, commands, "bluetooth", mobile)
+            check(restarted == wifi_restart, "Different Home images after restart")
+        check(not tv.connections, "Virtual links left open")
     print("The virtual phone reconnected while all three input devices stayed paired.")
 
 

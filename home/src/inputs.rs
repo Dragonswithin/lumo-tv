@@ -165,6 +165,7 @@ impl PendingSwitch {
 /// Start a new instance with a fresh seed on every service start.
 pub struct Sources {
     serial: u64,
+    end: u64,
     issued: Option<Snapshot>,
 }
 
@@ -172,8 +173,24 @@ impl Sources {
     pub fn new(seed: u64) -> Self {
         Self {
             serial: seed,
+            end: u64::MAX,
             issued: None,
         }
+    }
+
+    /// Reserve a separate range for each independently recorded service
+    /// start. The caller must never reuse a generation. Keep all versions
+    /// positive and within a signed 32-bit client field.
+    pub fn for_start(generation: u16) -> Option<Self> {
+        if generation == 0 || generation > i16::MAX as u16 {
+            return None;
+        }
+        let serial = u64::from(generation) << 16;
+        Some(Self {
+            serial,
+            end: serial + u64::from(u16::MAX),
+            issued: None,
+        })
     }
 
     /// Invalidate a pending leaf after any observed source or list change.
@@ -189,7 +206,7 @@ impl Sources {
     pub fn current(&mut self, snapshot: &Snapshot) -> Option<Value> {
         self.observe(Some(snapshot));
         if self.issued.is_none() {
-            self.serial = self.serial.checked_add(1)?;
+            self.serial = self.serial.checked_add(1).filter(|&n| n <= self.end)?;
             self.issued = Some(snapshot.clone());
         }
         Some(snapshot.leaf(self.serial))
