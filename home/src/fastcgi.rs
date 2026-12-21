@@ -129,6 +129,18 @@ impl Request {
         writer: &mut impl Write,
         reply: &serde_json::Value,
     ) -> io::Result<()> {
+        if let Some(query) = self
+            .field("REQUEST_URI")
+            .and_then(|uri| std::str::from_utf8(uri).ok())
+            .and_then(crate::audio::Query::get)
+        {
+            valid(
+                self.field("REQUEST_METHOD") == Some(b"GET")
+                    && self.body().is_empty()
+                    && query.accepts(reply),
+            )?;
+            return self.respond(writer, "200 OK", &reply.to_string());
+        }
         // The TV information query may have no recognized HDMI fields.
         // Other readbacks still require at least one complete item.
         let allow_empty = self.field("REQUEST_METHOD") == Some(b"GET")

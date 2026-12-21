@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 64 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 64 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 65 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 65 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 625 JVM tests. The separate 1.1.2 run passed 619. Each included six Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 45 HTTPS requests plus 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone). All 14 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -237,8 +237,10 @@ all four individual fields. Both clients decoded a muted level of
 direct volume write. Home kept its selection throughout.
 
 These four settings are read-only in the fixture. Volume presses
-still belong to the platform. A decoded value cannot establish how
-the stock guest or a physical speaker responds.
+still belong to the platform. The FastCGI checks accept static entries without
+a live value only when the requested audio menu matches exactly. They
+reject unexpected fields, wrong paths, bodies on a read and writable
+entries. A decoded value cannot establish how a speaker responds.
 
 ## Stock firmware guest
 

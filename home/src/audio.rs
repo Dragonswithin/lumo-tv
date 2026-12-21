@@ -116,4 +116,26 @@ impl Query {
         }
         Some(json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":items}))
     }
+
+    /// Bind a response to this exact menu or leaf. Reconstruct only
+    /// recognized fields so a failed or unrelated reply cannot leak
+    /// platform metadata through the FastCGI response.
+    pub(crate) fn accepts(self, response: &Value) -> bool {
+        let Some(items) = response["ITEMS"].as_array() else {
+            return false;
+        };
+        let required = if self.field.is_some() {
+            1
+        } else {
+            FIELDS.len()
+        };
+        if items.len() != required {
+            return false;
+        }
+        let expected = self.reply(|field| {
+            let item = items.iter().find(|row| row["CNAME"] == field.name())?;
+            field.normalize(item.get("VALUE")?)
+        });
+        expected.as_ref() == Some(response)
+    }
 }

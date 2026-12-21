@@ -171,6 +171,67 @@ fn typed_current_app_is_a_single_item_or_null() {
 }
 
 #[test]
+fn audio_menus_and_leaves_match_the_requested_view() {
+    use lumo_home::audio::{DYNAMIC, Field, Query, STATIC};
+    use serde_json::json;
+
+    for prefix in [STATIC, DYNAMIC] {
+        for suffix in [
+            "",
+            "/volume",
+            "/mute",
+            "/tv_speakers",
+            "/volume_control_display",
+        ] {
+            let path = format!("{prefix}{suffix}");
+            let reply = Query::get(&path)
+                .unwrap()
+                .reply(|field| {
+                    Some(match field {
+                        Field::Volume => json!(0),
+                        Field::Speakers => json!("Auto"),
+                        Field::Indicator | Field::Mute => json!("Off"),
+                    })
+                })
+                .unwrap();
+            let mut out = Vec::new();
+            request("GET", &path, b"")
+                .reply_readback(&mut out, &reply)
+                .unwrap();
+            assert_eq!(success_body(&out), reply);
+
+            let mut extra = reply.clone();
+            extra["ITEMS"][0]["unrelated"] = json!(true);
+            let mut changed = reply.clone();
+            changed["ITEMS"][0]["VALUE"] = json!(101);
+            let mut writeable = reply.clone();
+            writeable["ITEMS"][0]["READONLY"] = json!(false);
+            for (verb, uri, body, value) in [
+                ("PUT", path.as_str(), "", &reply),
+                ("GET", path.as_str(), "{}", &reply),
+                ("GET", path.as_str(), "", &extra),
+                ("GET", path.as_str(), "", &changed),
+                ("GET", path.as_str(), "", &writeable),
+                (
+                    "GET",
+                    if prefix == STATIC { DYNAMIC } else { STATIC },
+                    "",
+                    &reply,
+                ),
+            ] {
+                let mut buf = Vec::new();
+                assert!(
+                    request(verb, uri, body.as_bytes())
+                        .reply_readback(&mut buf, value)
+                        .is_err()
+                );
+                assert!(buf.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
 fn empty_information_requires_a_bodyless_signal_read() {
     use lumo_home::remote;
     use serde_json::{Value, json};
