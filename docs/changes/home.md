@@ -631,6 +631,8 @@ The original system filesystem remained read-only.
 | Request undo with Home closed | 176 | 230 | The supervisor rejected the stale request, accepted the current request and restored both the manager and the test preference. |
 | Let the trial expire with Home closed | 210 | 239 | The supervisor rejected the stale request and restored both items after the five-second guest deadline. |
 | Request undo again, decided by the public receiver | 186 | 243 | The [ARM receiver](../../home/package/src/bin/lumo-lab-undo.rs) refused the stale request and one addressed to Home, recorded the current request and refused a duplicate. The supervisor acted only on that record and restored both items. |
+| Request undo from a fresh root SSH login | 269 | 257 | Seven separate logins used the stock SSH server. The TV refused another key, a stale trial, a request for Home and a duplicate. It recorded the current request and restored the manager. All 58 saved entries matched. |
+| Block that login during the trial | 367 | 290 | The login was refused, so no request arrived. The trial expired and the original manager returned. The next login worked and all 58 saved entries matched. |
 
 For the last two runs, close Home after the same nine keys and seven
 matching frames. Keep the Lumo service running and verify the active
@@ -650,6 +652,20 @@ including process start. A repeat of the console-request run on the
 same day served as its control. Both read the drive 32 times and
 wrote nothing, and both passed every guest check. The console still
 stands in for an authenticated channel.
+
+The last two runs replace it with SSH. The guest has no network, so
+the encrypted bytes of each login cross the emulator console. A real
+OpenSSH client on the PC talks to the stock SSH server in the guest.
+Its access was set up before the trial and stands for the access an
+owner already has. Lumo did not change it. Each login took about two
+wall seconds.
+
+Before these trials the original manager paired a synthetic phone
+through its own API. The supervisor then compared bytes, owner and mode
+for 58 entries in the manager's saved data at four points. Nothing
+changed. The restored manager still accepted that phone and refused an
+unknown one. Nothing wrote to those files while Lumo ran, and the
+comparison leaves out timestamps.
 
 The stalled display consumed only the first 1,024 bytes. The UI stayed
 alive without making progress for four guest seconds. It took 16.03

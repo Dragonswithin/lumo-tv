@@ -30,7 +30,10 @@ non-blocking entry described below.
 **Installing Lumo TV must never lock the owner out of root.** Lumo
 does not obtain root or explain how to. It keeps the owner's existing
 access working and adds one independent way back in. These are
-requirements for any installer. None of this is implemented yet.
+requirements for any installer. No installer implements them yet. The
+[running guest](#usb-delivery-in-the-running-guest) has tested undo from a
+fresh root login and expiry when that login is blocked. The isolated lab
+has tested [approval from a new login](#owner-requested-undo).
 
 1. **Leave the owner's access alone.** Before changing anything the
    installer records how it was started: the SSH server program, its
@@ -212,15 +215,17 @@ its own mounted filesystem before the original manager stops.
 | Request undo after closing Home | The supervisor rejected a request from an earlier trial. It accepted the current request and restored the original manager and preference. |
 | Leave the same trial unanswered | The stale request failed again. The supervisor started undo after five nominal guest seconds. The original manager and preference returned. |
 | Let the public receiver decide | The supervisor wrote the Control role and trial number to a private directory and ran the [ARM receiver](../home/package/src/bin/lumo-lab-undo.rs) once per request. The receiver refused a stale trial and a request addressed to Home, recorded the current request once and refused a duplicate. The supervisor acted only on that record. The original manager and preference returned, matching the run in which the supervisor read requests itself. |
+| Undo over a fresh root SSH login | The stock SSH server accepted the owner's key and refused another one. The receiver recorded the current request once. The original manager returned with its own pairing record and other saved data unchanged. |
+| Block the owner's SSH login during a trial | No request could arrive. The trial expired and the original manager returned. The owner's next login worked. |
 
-Each run recorded 32 reads and zero writes to the drive. The original
+Each run recorded 28 to 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
 disk after each run. The manager did not consume the test preference.
-The administrator in these last three tests used a private emulator
-console. The [independent SSH check](#what-we-tested) tested
-authentication separately. Both used a supervisor already in place. The
-drive supplied data only. Starting an installer on an
-owner's running TV, persistent activation and rollback of real app data
+The administrator in the three tests before the SSH rows used a private
+emulator console. The SSH logins crossed that console too because the
+guest has no network. Every test used a supervisor already in place. The
+drive supplied data only. Approval in the guest, the fallback SSH server,
+starting an installer on an owner's running TV and persistent activation
 still require independent verification.
 
 ## Before release
