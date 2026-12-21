@@ -103,6 +103,16 @@ down. Settings also opened and closed. This worked after an intentional
 failure to start Home, after a normal Home session and after a
 display stall that left the API responsive.
 
+In another run the guest received a signed **Control** package and
+a separately supplied test public key. The ARM supervisor refused a
+truncated copy before touching the service. It verified the full
+package against the installed program, wrote and checked the staged
+executable and ran the same Home test. Seven frames matched. After
+undo it compared the original manager byte for byte and removed the
+staged executable. The test fixture delivered these files directly
+to the disconnected guest. The FAT32 and SSH trials above delivered
+the **Home** package in a separate lab.
+
 The emulator host checked the full disk afterward. Neither the temporary
 mount nor the package exercise demonstrates an installed update surviving
 reboot. Combining transfer, authenticated control, rollback and the real

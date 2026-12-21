@@ -43,7 +43,7 @@ expected output for the emulated processor.
 | `make check-home-arm` | The same 37 tests passed on Cortex-A9 under QEMU. The first setup screen and all 16 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
-| `make check-home-phone` and `make check-home-phone-arm` | The standard test uses 31 HTTPS requests on a local Wi-Fi stand-in and 31 on a simulated Bluetooth link. The phone reconnected while all three accessories stayed connected. |
+| `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
 | `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [twelve application rollbacks](../install.md#what-we-tested), including two blocked displays. |
 
 The Android checks exercise 23 named keys, ten digits, typing batches,
@@ -111,6 +111,7 @@ The original system filesystem remained read-only.
 | Lumo manager, Home deliberately exits before drawing | 183 | 186 | Lumo answered three health requests after startup. The original manager answered again after rollback. |
 | Lumo manager, normal Home session | 204 | 192 | Nine accepted keys produced seven matching frames. The original manager answered again after rollback. |
 | Lumo manager, display stops reading the first frame | 212 | 196 | The API still answered. The supervisor stopped the stuck Home process and restored the original manager. |
+| Same normal session, signed manager package | 206 | 196 | The guest rejected a truncated package, verified and ran the complete one, then restored the original program byte for byte. |
 
 The stalled display consumed only the first 1,024 bytes. The UI stayed
 alive without making progress for four guest seconds. It took 16.03
@@ -135,5 +136,5 @@ They do not establish rollback of a persistent installation on hardware.
 The guest adapter handles a limited set of keys. It cannot replace
 all SmartCast operations yet. Preserve the Android API, implement the
 remaining platform operations, verify active video and native input
-changes, then combine [package verification and app rollback](../install.md)
-with the full service in the guest.
+changes, then combine [package delivery and app rollback](../install.md)
+with app-owned settings and the full service in the guest.

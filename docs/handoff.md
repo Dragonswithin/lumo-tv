@@ -121,7 +121,7 @@ explains how to review another redacted capture.
 | Process cleanup | [Changing startup](changes/startup.md) removed one exit record. Both modes retried failed launches and passed controlled restarts. Both kept the original server after a normal exit request. | Keep the original parent. Crash behavior is unknown and no speed or memory improvement was measured. |
 | Resident services | [Seven processes](changes/services.md) shared 0.019% of total CPU in the saved TV sample. | Leave them running. Keep provisioning, controllers and playback working. |
 | Background periods | The [named-worker experiment](changes/timer.md#restricting-the-adjustment-to-one-worker) kept ordinary callback counts in an ARM client. Shorter jobs could still lose calls on the same worker. | Neither active HDMI-5 observation reproduced the old load. Keep the original periods and shared timer. |
-| App rollback | Twelve package restorations passed, including two display timeouts. A separate [stock guest test](changes/home.md#rollback-in-the-running-guest) returned from Lumo to the original manager in one boot. | Combine the signed package, app metadata and independent supervisor in the same guest. |
+| App rollback | Twelve package restorations passed, including two display timeouts. The [stock guest](changes/home.md#rollback-in-the-running-guest) verified a signed control service, ran Home and restored the original manager in one boot. | Combine transfer, independent acceptance and restoration of app-owned settings in the running guest. |
 
 ## Coordinate work
 

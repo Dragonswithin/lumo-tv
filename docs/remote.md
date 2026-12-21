@@ -65,6 +65,12 @@ deadline indefinitely. The phone still checks the active input first
 and skips the app lookup on HDMI. These tests use a synthetic catalog
 and do not start an external player.
 
+The virtual phone test sends each complete Home frame to a separate
+display. A deliberate receipt for an older image left the foreground
+identity empty on both simulated links. The unconfirmed launch timed
+out without another key. The same launch with the matching receipt
+became current. The Kotlin check uses an immediate in-memory display.
+
 ### Keeping input commands current
 
 The [input service](../home/src/inputs.rs) reconciles two lists with

@@ -14,6 +14,11 @@ fn main() -> io::Result<()> {
         let row = row?;
         let request = serde_json::from_str(&row).map_err(|_| io::ErrorKind::InvalidInput)?;
         let (owner, reply) = lab.exchange(request);
+        // This JVM compatibility check uses an immediate in-memory display.
+        // The phone lab tests a separate display and late receipts.
+        if let Some((revision, _frame)) = lab.take_frame() {
+            assert!(lab.presented(revision));
+        }
         // Owner and screen are out-of-band observations, never SmartCast fields.
         let answer = json!({"owner":owner,"reply":reply,"screen":lab.home.screen()});
         writeln!(stdout, "{answer}")?;

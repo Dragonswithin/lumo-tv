@@ -1,8 +1,10 @@
 # M60-D1 follow-up and remaining proposals
 
-The active work is the [independent input and app manager](manager.md).
-Keep the stock experiments below on hold. They are reference results
-for later comparisons.
+The active work is [Lumo Home and the control service](home.md).
+The [input and app manager](manager.md) provides source confirmation.
+Check [app rollback in the running guest](home.md#rollback-in-the-running-guest)
+before considering a replacement for the TV. The stock experiments
+below remain on hold as reference results for later comparisons.
 
 **Keep the two installed changes.** The [physical comparison](observations.md#measured-on-the-tv)
 found little background work while the TV displayed 1080p120 SDR

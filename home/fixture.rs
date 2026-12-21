@@ -27,6 +27,7 @@ pub struct Fixture {
     selected: u8, // 0 is the apps input in this synthetic fixture.
     sources: Sources,
     example: LocalApp,
+    sent: Option<u64>,
 }
 
 fn ok() -> Value {
@@ -49,6 +50,7 @@ impl Fixture {
             selected: 1,
             sources: Sources::new(10),
             example: LocalApp::new(5, "demo".to_owned().try_into().unwrap(), LocalPage::Guide),
+            sent: None,
         };
         lab.select(1, None);
         lab
@@ -117,22 +119,42 @@ impl Fixture {
             event = self.select(number(port), Some(id));
             assert_eq!(event, Reply::Confirmed { id });
         }
-        if event == Reply::Paint {
-            self.present();
-        }
         "lumo"
     }
 
-    fn present(&mut self) {
+    /// HTTP success does not make a screen visible. Only the separate
+    /// display can acknowledge a revision after receiving the full frame.
+    pub fn take_frame(&mut self) -> Option<(u64, Vec<u8>)> {
         let screen = self.home.screen();
-        assert_ne!(screen.page, Page::Closed);
+        if screen.page == Page::Closed || screen.ready || self.sent == Some(screen.revision) {
+            return None;
+        }
         let frame = render::frame(screen);
         assert_eq!(frame.len(), lumo_home::PIXEL_BYTES);
         assert!(frame.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
-        let shown = Message::Presented {
-            revision: screen.revision,
-        };
-        assert_eq!(self.home.handle(shown, Instant::now()), Reply::Ready);
+        self.sent = Some(screen.revision);
+        Some((screen.revision, frame))
+    }
+
+    pub fn presented(&mut self, revision: u64) -> bool {
+        if self.sent != Some(revision)
+            || self
+                .home
+                .handle(Message::Presented { revision }, Instant::now())
+                != Reply::Ready
+        {
+            return false;
+        }
+        if let Some(visible) = self.home.visible_local() {
+            let mut r = ok();
+            r["ITEM"] = item("current", visible.identity());
+            assert!(reported_app(
+                &self.snapshot().list(),
+                &r,
+                &self.example.identity()
+            ));
+        }
+        true
     }
 
     pub fn exchange(&mut self, cmd: Exchange) -> (&'static str, Value) {
@@ -178,15 +200,6 @@ impl Fixture {
                     return blocked();
                 }
                 assert!(self.home.visible_local().is_none());
-                self.present();
-                let visible = self.home.visible_local().unwrap().identity();
-                let mut r = ok();
-                r["ITEM"] = item("current", visible);
-                assert!(reported_app(
-                    &self.snapshot().list(),
-                    &r,
-                    &self.example.identity()
-                ));
                 ordinary(ok())
             }
             // Remaining paths are never consumed by Home. Let the test

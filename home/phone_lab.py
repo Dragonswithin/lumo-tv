@@ -2,6 +2,7 @@
 """Virtual Lumo phone, TV and accessories. No host Bluetooth or network socket."""
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -117,6 +118,8 @@ class LabServer:
         self.last = None
         self.count = 0
         self.setup_frames = 0
+        self.frames = []
+        self.revision = 0
         self.prompt = None
 
     async def __aenter__(self):
@@ -151,11 +154,14 @@ class LabServer:
         check(line and len(line) < 2048, "Missing virtual display")
         state = json.loads(line)
         size = state["bytes"]
-        check(size in (0, SIZE), "Bad setup frame size")
+        check(size in (0, SIZE), "Bad frame size")
         pixels = await self.reader.readexactly(size)
         if pixels:
-            self.setup_frames += 1
-            check(pixels[3::4].count(255) == WIDTH * 1080, "Setup frame is incomplete")
+            if "pending" in state:
+                self.frames.append(hashlib.sha256(pixels).digest())
+            else:
+                self.setup_frames += 1
+            check(pixels[3::4].count(255) == WIDTH * 1080, "Frame is incomplete")
         return state, pixels
 
     async def choose(self, again=False):
@@ -186,11 +192,28 @@ class LabServer:
             self.writer.write(key)
             await self.writer.drain()
 
-    async def call(self, function, *args, rows=1, denied=None, final=False, change_link=False, **kwargs):
+    async def call(self, function, *args, rows=1, denied=None, final=False, change_link=False,
+                   stale_display=False, **kwargs):
 
         async def observations():
             for index in range(rows):
                 self.last, frame = await self.display()
+                if "pending" in self.last:
+                    screen = self.last["pending"]
+                    revision = screen["revision"]
+                    check(frame and not denied and not screen["ready"] and
+                          revision > self.revision and screen["page"] != "closed",
+                          "Unexpected display revision")
+                    shown = self.revision if stale_display else revision
+                    self.revision = revision
+                    self.writer.write(shown.to_bytes(8, "big"))
+                    await self.writer.drain()
+                    self.last, frame = await self.display()
+                    check(not frame and self.last["screen"]["revision"] == revision and
+                          self.last["screen"]["ready"] == (not stale_display),
+                          "Display receipt mismatch")
+                elif stale_display:
+                    raise AssertionError("No frame for stale display test")
                 step = "complete" if self.last["paired"] else "connect"
                 check(self.last["setup"]["step"] == step, "Incorrect enrollment state")
                 if self.last["pin"] is not None:
@@ -297,6 +320,22 @@ async def flow(server, connection, channels, reconnect):
     check(result["ITEMS"][0]["VALUE"] == "HDMI-4", "Incorrect current source")
     check(server.page("closed")["input"]["source"] == {"hdmi": 4}, "Unconfirmed HDMI target")
     entry = {"NAME_SPACE": 5, "APP_ID": "demo", "MESSAGE": None}
+    # A successful launch with a receipt for an older image cannot prove
+    # foreground identity. The pending launch must expire even with no keys.
+    launched = asyncio.get_running_loop().time()
+    await server.call(phone.request, "/app/launch", {"VALUE": entry}, authorized=True,
+                      stale_display=True)
+    check(server.last["screen"]["page"] == "guide" and not server.last["screen"]["ready"],
+          "Expected an unconfirmed launch")
+    current = await server.call(phone.request, "/app/current", authorized=True)
+    check(current["ITEM"]["VALUE"] is None, "Stale receipt made the app visible")
+    server.last, pixels = await asyncio.wait_for(server.display(), 12)
+    elapsed = asyncio.get_running_loop().time() - launched
+    check(not pixels and server.last["paired"] and 7.9 <= elapsed < 12,
+          "Unexpected update on launch timeout")
+    server.page("closed")
+    server.writer.write(b"+")
+    await server.writer.drain()
     await server.call(phone.request, "/app/launch", {"VALUE": entry}, authorized=True)
     server.page("guide")
     await server.call(phone.request, "/app/launch", {"VALUE": dict(entry, MESSAGE="other")},
@@ -310,6 +349,11 @@ async def flow(server, connection, channels, reconnect):
     check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
     expected = (10 if channels else 11) + 2 * expire
     check(server.setup_frames == expected, "Unexpected setup redraws")
+    check(server.count == 33 + 2 * expire, "Unexpected phone request count")
+    check(len(server.frames) == 10 and server.frames[-2] == server.frames[-1],
+          "Unexpected Home frames or inconsistent launch retry")
+    print(server.mode, len(server.frames), "Home frames. Stale receipt cleared after",
+          round(elapsed, 2), "seconds. Retry confirmed.")
     print(server.mode, server.setup_frames, "setup frames. Rear buttons, selection and cancel passed.")
     print(server.mode, server.count, "HTTPS requests. Pairing, access checks, apps and reconnect passed.")
 
@@ -320,6 +364,7 @@ async def test(commands):
         async def next_stream():
             pass
         await flow(server, server, (), next_stream)
+        wifi = server.frames.copy()
 
     async with LabServer(path, commands, "bluetooth") as server:
         air = link.LocalLink()
@@ -351,6 +396,7 @@ async def test(commands):
                 await connect(first=True)
                 devices.push_async_callback(mobile.drop)
                 await flow(server, mobile, channels, connect)
+                check(server.frames == wifi, "Bluetooth and Wi-Fi displayed different images")
                 check(server.count == mobile.channels, "Wrong LE channel count")
             check(not tv.connections, "Virtual links left open")
     print("The virtual phone reconnected while all three input devices stayed paired.")

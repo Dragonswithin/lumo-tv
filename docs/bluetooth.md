@@ -36,11 +36,12 @@ the instructions. Once paired, the setup screen gives up the rear
 buttons and Lumo Remote controls Home. The [setup example](../home/examples/setup.rs)
 renders the first screen without any pairing data.
 
-An optional idle test on emulated ARM left the Wi-Fi code untouched.
-The display returned to the original instructions after **90.08 wall
-seconds** without a request. The service blocks until a button, a
-connection or the code deadline. This observation concerns the virtual
-TV service. Phone battery life has not been measured.
+Two optional idle tests on emulated ARM left the Wi-Fi code untouched.
+The display returned to the original instructions after **90.08 and
+90.10 wall seconds** without a request. The service blocks until a
+button, a connection, a code deadline or a pending app deadline. This
+observation concerns the virtual TV service. Phone battery life has
+not been measured.
 
 ## What the virtual radio proved
 
@@ -51,12 +52,21 @@ pairs, opens encrypted LE credit-based channels and sends HTTPS requests.
 The link and the Lumo Remote grant are separate. Even after Bluetooth
 pairing, a Home key without the application grant is refused.
 
-The standard sequence uses **31 HTTPS requests per transport**. The Wi-Fi
+The standard sequence uses **33 HTTPS requests per transport**. The Wi-Fi
 run checks 11 setup frames. The Bluetooth run checks 10 because it moves
 to the other tile once. A canceled pairing cleared the digits. A completed
-pairing let the phone navigate both local pages and reconnect. The
-phone launched Remote guide, verified that a rejected request left it
-visible and saw its identity clear after Exit. All three
+pairing let the phone navigate both local pages and reconnect.
+
+The separate test display received ten full Home frames on each link.
+Their image hashes matched in order. For the first Remote guide launch,
+the display deliberately confirmed an earlier revision. The service
+reported no foreground app and closed the unconfirmed launch after
+its eight-second deadline without further phone traffic. From the first
+launch request to dismissal on emulated ARM, the Wi-Fi case took 8.04
+wall seconds and the Bluetooth case took 8.05. Both measurements include
+the deliberate wait for the deadline. The next launch displayed the
+same image with a fresh confirmation. A rejected
+request left the guide visible. Exit cleared its identity. All three
 peripherals sent reports before and after the phone reconnected. The
 selected input and Home focus stayed under phone control. The Wi-Fi
 case uses a local stream in place of the radio. All bonds and grants

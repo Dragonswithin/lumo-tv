@@ -42,6 +42,32 @@ struct Service {
 }
 
 impl Service {
+    fn deadline(&self) -> Option<Instant> {
+        [self.flow.expires(), self.lab.home.deadline()]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// Frame bytes and their receipts never travel over the phone API.
+    fn present(&mut self, display: &mut UnixStream) -> io::Result<()> {
+        if let Some((revision, pixels)) = self.lab.take_frame() {
+            writeln!(
+                display,
+                "{}",
+                json!({"pending":self.lab.home.screen(),"bytes":pixels.len()})
+            )?;
+            display.write_all(&pixels)?;
+            let mut reply = [0; 8];
+            display.read_exact(&mut reply)?;
+            let shown = u64::from_be_bytes(reply);
+            if self.lab.presented(shown) && shown != revision {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+        }
+        Ok(())
+    }
+
     fn press(&mut self, button: Button) -> io::Result<()> {
         if !self.setup.press(button) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -172,9 +198,9 @@ fn main() -> io::Result<()> {
     service.select(&mut monitor)?;
     loop {
         // Volume changes are local and take priority over a simultaneous
-        // phone request. With no pending digits this sleeps indefinitely.
-        let event =
-            lumo_wait::readable([monitor.as_fd(), listener.as_fd()], service.flow.expires())?;
+        // phone request. An unconfirmed local launch has its own deadline.
+        let event = lumo_wait::readable([monitor.as_fd(), listener.as_fd()], service.deadline())?;
+        service.lab.home.expire(Instant::now());
         let previous = service
             .flow
             .pin()
@@ -207,6 +233,7 @@ fn main() -> io::Result<()> {
             }
             _ => unreachable!(),
         }
+        service.present(&mut monitor)?;
         let digits = service.flow.pin();
         let frame = if previous.as_ref().map(|s| s.as_str()) != digits && service.owner.is_none() {
             Zeroizing::new(setup_frame(service.setup, digits).ok_or(io::ErrorKind::InvalidData)?)
