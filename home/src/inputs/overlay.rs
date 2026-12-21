@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! In the M60-D1 guest, selecting Cast from HDMI-1 changed the Settings
 //! layout and both input lists. The separate physical leaf stayed on
-//! HDMI-1. Do not apply this interpretation to unrelated requests.
+//! HDMI-1. A third field, the source type, identified Cast. Do not
+//! apply this interpretation to unrelated requests.
 use super::{AppsInput, Input, Snapshot};
 
 /// An exact comparison target for an acknowledged request. It is never
@@ -12,7 +13,7 @@ pub struct CastOnHdmi1 {
     cast: usize,
 }
 
-/// One reading is insufficient. A second list / leaf / list exchange
+/// One reading is insufficient. A second list / leaf / type / list exchange
 /// must agree before the caller receives a source or can check again.
 #[must_use]
 pub struct CastSample {
@@ -37,12 +38,24 @@ impl CastOnHdmi1 {
         Some(Self { expected, cast })
     }
 
-    pub fn sample(self, before: Vec<Input>, physical: &str, after: &[Input]) -> Option<CastSample> {
-        (physical == "hdmi1" && before == self.expected && after == before).then_some(CastSample {
-            check: self,
-            observed: before,
-        })
+    pub fn sample(
+        self,
+        before: Vec<Input>,
+        physical: &str,
+        source_type: &str,
+        after: &[Input],
+    ) -> Option<CastSample> {
+        (is_cast(physical, source_type) && before == self.expected && after == before).then_some(
+            CastSample {
+                check: self,
+                observed: before,
+            },
+        )
     }
+}
+
+fn is_cast(physical: &str, source_type: &str) -> bool {
+    physical == "hdmi1" && source_type.eq_ignore_ascii_case("cast")
 }
 
 impl CastSample {
@@ -50,9 +63,10 @@ impl CastSample {
         self,
         before: &[Input],
         physical: &str,
+        source_type: &str,
         after: &[Input],
     ) -> Option<(CastOnHdmi1, Snapshot)> {
-        if physical != "hdmi1" || before != self.observed || after != before {
+        if !is_cast(physical, source_type) || before != self.observed || after != before {
             return None;
         }
         let snapshot = Snapshot {

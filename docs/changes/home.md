@@ -90,10 +90,20 @@ the fifth row. HDMI uses **Input Settings** there. The lists and separate
 reading still disagreed with that row highlighted. After Exit and an
 explicit HDMI-1 selection, five checks agreed on HDMI-1 again.
 
+The next Menu opened on System in two trials. Waiting for No Signal
+did not reset the highlight to Picture. Five Up presses reached
+Input Settings, Timers, Network, Audio and Picture in order. The
+original Audio image matched on both visits and Exit restored No Signal.
+No menu value was changed. Use the current highlight when navigating.
+
+A separate reading of **source type** said Cast on both Apps checks
+and HDMI on all five return checks. This supplies independent evidence
+even when the current input still names the previous port.
+
 The [scoped check](../../home/src/inputs/overlay.rs) models this one
 transition. Start from a verified HDMI-1 selection and an acknowledged
-Cast request. Read the list, physical input and list again, twice.
-Both physical readings must say HDMI-1. All four lists must match
+Cast request. Read the list, physical input, source type and list again,
+twice. Require HDMI-1 and Cast in both readings. All four lists must match
 the original with only the selection moved to Cast. Any changed field
 or missing reading ends the check. The normal HDMI validation stays
 strict. A successful source check grants no app identity.

@@ -64,16 +64,20 @@ fn only_a_requested_cast_layout_can_leave_the_physical_leaf_on_hdmi1() {
 
     let pending = plan(start).unwrap();
     let overlay = pending.cast_on_hdmi1().unwrap();
-    let sample = overlay.sample(active.clone(), "hdmi1", &active).unwrap();
-    let (next, observation) = sample.confirm(&active, "hdmi1", &active).unwrap();
+    let sample = overlay
+        .sample(active.clone(), "hdmi1", "CAST", &active)
+        .unwrap();
+    let (next, observation) = sample.confirm(&active, "hdmi1", "CAST", &active).unwrap();
     assert_eq!(observation, inputs(&ids, 1, |_| {}));
     assert_eq!(observation.view().source, Source::Apps);
     assert_eq!(
         pending.confirm_source(Some(&observation)),
         Some(app(LocalPage::Guide))
     );
-    let sample = next.sample(active.clone(), "hdmi1", &active).unwrap();
-    assert!(sample.confirm(&active, "hdmi5", &active).is_none());
+    let sample = next
+        .sample(active.clone(), "hdmi1", "CAST", &active)
+        .unwrap();
+    assert!(sample.confirm(&active, "hdmi5", "CAST", &active).is_none());
 }
 
 #[test]
@@ -86,10 +90,34 @@ fn a_cast_layout_needs_four_matching_lists_and_two_physical_readings() {
             .cast_on_hdmi1()
             .unwrap()
     };
-    let sample = || overlay().sample(active.clone(), "hdmi1", &active).unwrap();
+    let sample = || {
+        overlay()
+            .sample(active.clone(), "hdmi1", "CAST", &active)
+            .unwrap()
+    };
+    for kind in [
+        "",
+        "unknown",
+        "HDMI",
+        "SmartCast",
+        "Application",
+        "cast name",
+        "cast ",
+    ] {
+        assert!(
+            overlay()
+                .sample(active.clone(), "hdmi1", kind, &active)
+                .is_none()
+        );
+        assert!(sample().confirm(&active, "hdmi1", kind, &active).is_none());
+    }
     for other in ["", "cast", "hdmi5", "HDMI-1", "unknown"] {
-        assert!(overlay().sample(active.clone(), other, &active).is_none());
-        assert!(sample().confirm(&active, other, &active).is_none());
+        assert!(
+            overlay()
+                .sample(active.clone(), other, "CAST", &active)
+                .is_none()
+        );
+        assert!(sample().confirm(&active, other, "CAST", &active).is_none());
     }
     let changed = |edit: fn(&mut Vec<Input>)| {
         let mut v = active.clone();
@@ -110,12 +138,24 @@ fn a_cast_layout_needs_four_matching_lists_and_two_physical_readings() {
         changed(|v| v.push(v[1].clone())),
         changed(|v| v.swap(0, 2)),
     ] {
-        assert!(overlay().sample(bad.clone(), "hdmi1", &bad).is_none());
-        assert!(overlay().sample(active.clone(), "hdmi1", &bad).is_none());
-        assert!(overlay().sample(bad.clone(), "hdmi1", &active).is_none());
-        assert!(sample().confirm(&bad, "hdmi1", &active).is_none());
-        assert!(sample().confirm(&active, "hdmi1", &bad).is_none());
-        assert!(sample().confirm(&bad, "hdmi1", &bad).is_none());
+        assert!(
+            overlay()
+                .sample(bad.clone(), "hdmi1", "CAST", &bad)
+                .is_none()
+        );
+        assert!(
+            overlay()
+                .sample(active.clone(), "hdmi1", "CAST", &bad)
+                .is_none()
+        );
+        assert!(
+            overlay()
+                .sample(bad.clone(), "hdmi1", "CAST", &active)
+                .is_none()
+        );
+        assert!(sample().confirm(&bad, "hdmi1", "CAST", &active).is_none());
+        assert!(sample().confirm(&active, "hdmi1", "CAST", &bad).is_none());
+        assert!(sample().confirm(&bad, "hdmi1", "CAST", &bad).is_none());
     }
 }
 
