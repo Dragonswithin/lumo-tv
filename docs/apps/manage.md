@@ -14,6 +14,19 @@ of the rest. The Django line is pinned by the binary's own markers:
 error strings linking `docs.djangoproject.com/en/1.7/...`; Django 2.x
 also does not run on Python 2.7 at all.
 
+## Binary format: embedded marshal code objects
+
+The bundle is not a PyInstaller archive. It embeds **standard CPython
+2.7 marshal code objects** concatenated in a `.data` section (file
+offset 0x215000, ~16.4 MB): 1113 distinct modules, separated by 0–3
+zero padding bytes. Each stream is a complete top-level code object, so
+a valid `.pyc` is just the 2.7 magic (`03 f3 0d 0a`) plus a zero
+timestamp in front of the raw bytes. All 1113 load cleanly under xdis,
+and the 252 Vizio `SCPL_FREEZE_SRC` modules decompile with uncompyle6
+(235 clean, 15 partial, 2 errors — one of which is a vendored public
+library). That recovers **42,414 lines** of Vizio control-plane source,
+kept in the private research repo.
+
 ## What the manager does
 
 The TV's HTTPS front end passes requests to the application through
@@ -26,6 +39,36 @@ The manager includes support for device configuration, notifications,
 casting, discovery and error reporting. A library being present does
 not establish that a feature ran during an observation. Keep account
 material, reporting destinations and device configuration private.
+
+## Control-plane architecture (recovered)
+
+The routing table recovered from `urls.py` shows one Django REST
+Framework view per device concern. Every handler is an `APIView` with
+the same authentication class and follows the same shape: validate the
+URI against a resource tree, dispatch through a proxy to the native
+layer, reply with headers the front end expects.
+
+| Route family | Handler | Concern |
+| --- | --- | --- |
+| `menu_native/`, `menu_grouped/` | MenuNative, MenuGrouped | Settings menu reads/writes |
+| `key_command/` | KeyCommand | Remote key injection (`KEYLIST`) |
+| `state/`, `system/`, `uli/`, `pin/` | State, System, ULI, SystemPIN | Device state and system properties |
+| `pairing/`, `bluetooth/`, `bluetooth_headphone/` | Pairing, Bluetooth views | Bluetooth pairing sessions |
+| `homekit/`, `airplay/` | Semaphore | Casting gates |
+| `app/`, `event/`, `factory/`, `autocal/`, `oobe/` | App, Event, Factory, AutoCal, OOBE | App launch, events, factory paths, first-run |
+| `audio/`, `voice/`, `conjure/`, `inscape/`, `dlm/`, `cm/`, `config/`, `locker/` | per-domain views | Audio tree, voice, browser, analytics, DLM, config |
+| `scpl/*` | dev tools | Binary install, API test, logs, profiler, health, websocket |
+
+Authentication (`V2SCPAuthentication`) enforces a token unless the URI
+is in an exemption set; it also reads `VIZIO-VOICE-SOURCE` and
+`VIZIO-SMARTCAST-SOURCE` request headers to identify the caller. CORS
+is wide open (`Access-Control-Allow-Origin: *`), and the settings carry
+`ENFORCE_AUTH_TOKEN` / `REQUIRES_LOCALHOST_TOKEN` knobs that a
+development configuration turns off. The proxy layer picks a real
+backend (`ProxyDSL`) or a mock (`ProxyTest`) from settings, and keeps a
+small do-not-log list so WiFi passwords, AirPlay passwords and remote
+logging never reach the request log — deliberate secret handling worth
+noting, and a reminder that anything the manager logs is sensitive.
 
 ## Why the manager changed
 

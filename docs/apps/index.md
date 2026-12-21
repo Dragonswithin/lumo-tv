@@ -68,7 +68,10 @@ Each pulled program was pinned against its upstream where one exists
   (Engineering Build, Dec 2020) under a different name.
 - **manage** = frozen Python 2.7 with **Django 1.7.x** (not Django 2:
   `MIDDLEWARE_CLASSES`, `django.core.urlresolvers` and en/1.7 doc links
-  pin it; Django 2 does not run on Python 2.7). See [manage.md](manage.md).
+  pin it; Django 2 does not run on Python 2.7). Not PyInstaller: it
+  embeds plain CPython 2.7 marshal code objects, and the full SmartCast
+  REST control plane (1113 modules, 252 Vizio, 42k recovered lines) has
+  been decompiled. See [manage.md](manage.md).
 - The Bluetooth remote image contains a BlueZ 5.48 stack and
   platform-specific components. No Bluetooth process was active in
   this sample. The comparison left the existing radio state alone.
