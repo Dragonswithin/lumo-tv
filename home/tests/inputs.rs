@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use lumo_home::{
     PORTS,
-    inputs::{Input, Snapshot, Sources},
+    inputs::{Input, PendingSwitch, Selection, Snapshot, Sources},
     port, remote,
 };
 use lumo_manager::Source;
@@ -27,6 +27,47 @@ fn snapshot(selected: u8) -> Snapshot {
 
 fn command(leaf: &Value, name: &str) -> Value {
     json!({"REQUEST":"MODIFY","HASHVAL":leaf["ITEMS"][0]["HASHVAL"],"VALUE":name})
+}
+
+fn to_five() -> PendingSwitch {
+    let mut service = Sources::new(14);
+    let before = snapshot(1);
+    let body = command(&service.current(&before).unwrap(), "HDMI-5");
+    let attempt = service.begin(&before, &body).unwrap();
+    assert_eq!(attempt.target(), port(5));
+    assert!(service.begin(&before, &body).is_none());
+    assert_eq!(service.request(&before, &body), None);
+    attempt
+}
+
+#[test]
+fn ambiguous_dispatch_needs_new_evidence_and_never_repeats() {
+    assert_eq!(to_five().resolve(Some(&snapshot(5))), Selection::Target);
+    assert_eq!(to_five().resolve(Some(&snapshot(1))), Selection::Unchanged);
+    assert_eq!(to_five().resolve(Some(&snapshot(4))), Selection::Overridden);
+    assert_eq!(to_five().resolve(None), Selection::Unknown);
+}
+
+#[test]
+fn changed_catalog_cannot_confirm_a_switch_even_on_the_right_port() {
+    for change in 0..6 {
+        let mut changed = rows(5);
+        match change {
+            0 => changed[4].custom_name = "new".into(),
+            1 => changed[4].enabled = false,
+            2 => changed[4].visible = false,
+            3 => changed.swap(0, 4),
+            4 => changed[0].name = "other".into(),
+            _ => changed.push(Input {
+                cname: "cast".into(),
+                name: "Apps".into(),
+                selected: false,
+                ..changed[4].clone()
+            }),
+        }
+        let after = Snapshot::reconcile(changed.clone(), "hdmi5", &changed).unwrap();
+        assert_eq!(to_five().resolve(Some(&after)), Selection::Unknown);
+    }
 }
 
 #[test]

@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 37 Rust tests covering first setup, event handling, navigation, local launches, input consistency, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 37 tests passed on Cortex-A9 under QEMU. The first setup screen and all 16 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 39 Rust tests covering first setup, event handling, navigation, local launches, input consistency, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 39 tests passed on Cortex-A9 under QEMU. The first setup screen and all 16 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -91,6 +91,46 @@ Trials with a partially covered image, an early storage exit, a missing
 runtime dependency or a repeated service start were excluded. The
 accepted cases required visible pixels, correct library dependencies
 and a real health exchange with the running replacement.
+
+## Native input control
+
+The earlier infrared comparison could not tell whether the new
+manager could reach the platform directly. For the new check, keep
+the same offline stock guest and use the input contract in
+[08b0033](https://github.com/Dragonswithin/lumo-tv/commit/08b0033ee712e5670ed9c5c67c931b4b632eb936).
+An independent ARM client talks to the guest web server. The Lumo
+manager reads the platform twice around a separate current-input
+reading. Any disagreement prevents a usable result.
+
+Start on empty HDMI-1 with switching disabled. Read power, the
+input list, the current input and the list again. Open Home, visit
+Signal info and Remote guide, then repeat the four reads. Both
+groups found power on, all five HDMI inputs available and HDMI-1
+selected. The current-input version matched the two lists. Seven
+frames and 62 startup storage checks passed. The original Settings
+panel and the disk comparison passed after the walkthrough.
+
+The first run grouped all rejected requests together. It failed
+the API check. The repeat showed one rejected phone key and three
+other denied local reads outside the phone sequence. No unpaired
+key reached Home. The other callers' requirements remain open.
+
+### When the platform reply is inconclusive
+
+In two additional boots a single direct HDMI-5 request returned a
+nonzero result. The first stopped immediately. The diagnostic run
+also checked the visible title and requested a fresh input list.
+Both identified HDMI-5. The new manager had reported an error even
+though the input changed. The test sent the request once and the
+guest disk was restored. Neither run completed the return trip.
+
+The [public input test](../../home/tests/inputs.rs) reproduces the
+decision with synthetic inputs. An uncertain command consumes its
+version. Compare a fresh list and current source against the complete
+starting list. The target can be confirmed only when the selection
+alone changed. Keep the original source, a different selection and
+missing or inconsistent evidence separate. Never send the command a
+second time to discover what happened.
 
 ## Rollback in the running guest
 

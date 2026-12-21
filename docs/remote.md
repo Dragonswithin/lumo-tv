@@ -43,7 +43,7 @@ the JSON shape does not identify an Android phone.
 | Existing client operation | Evidence in this checkout | Remaining requirement |
 | --- | --- | --- |
 | Navigation | The original Kotlin key builders drive the Rust screen. The guest compares complete output frames. A virtual phone paired and reconnected in a separate test. | Combine real handset authentication, the guest's service and the displayed Home screen. |
-| Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The fixture rejects changed hashes and respects hidden and disabled entries. | Confirm source selection separately from video presence on the target. |
+| Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The [stock guest](changes/home.md#native-input-control) returned the list and leaf before and after Home. | Confirm source selection separately from video presence on the target. |
 | Launch and current app | A test catalog maps one existing launch request to Remote guide. The app identity appears after a display receipt and clears on Back, Exit or HDMI. | Connect the guest's catalog and source observation. Validate external app readiness and exit independently. |
 | Menu, volume, power, playback, text and digits | Ownership and request tests. Power and signal readings in the fixture are examples. | Preserve the full native behavior including screen wake. |
 | Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual phone service](bluetooth.md) exercises pairing independently. | Preserve device identity, certificate checks, revocation, paired access and actual device operations. |
@@ -87,6 +87,11 @@ Losing the feed or observing a different selection, label or permission
 also invalidates the version, even if the old state returns. The service
 can detect changes only when the platform reports them. Selection still
 requires a fresh readback. A token grants no pairing privileges.
+
+If the platform result is ambiguous, [compare the actual selection](changes/home.md#when-the-platform-reply-is-inconclusive)
+using the saved request and one new observation. This confirms only
+which port is selected. It cannot identify what caused the change or
+whether the port has video. No readback can reissue the command.
 
 Run `make check-home-remote` with the [documented client checkout](../home/README.md#android-compatibility).
 The test transport models the platform. An ownership result does not

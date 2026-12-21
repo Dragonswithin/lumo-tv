@@ -34,6 +34,12 @@ program in one disconnected image. The stock launcher also expects a
 startup callback and ongoing health replies from its manager. A working
 key request alone is insufficient to keep the service running.
 
+The [input read test](../changes/home.md#native-input-control)
+used the guest web server, Lumo's manager and the TV platform in
+one boot. It read power and HDMI-1 before and after the Home session.
+Three additional local reads were refused. A successful test with
+one paired fixture cannot establish compatibility for those callers.
+
 The TV's HTTPS front end passes requests to the application through
 FastCGI. Device state, source selection, Settings and remote keys use
 different operations. In the [Exit comparison](../remote.md#exit-on-the-m60-d1),

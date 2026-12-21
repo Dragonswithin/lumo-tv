@@ -81,6 +81,56 @@ impl Snapshot {
     }
 }
 
+/// A consumed request and its exact starting point. Own this value
+/// until one independent observation settles an ambiguous platform call.
+#[must_use]
+pub struct PendingSwitch {
+    before: Snapshot,
+    target: Port,
+}
+
+/// The result describes the selected input. It cannot establish who
+/// changed the source or whether a video signal is present.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Selection {
+    Target,
+    Unchanged,
+    Overridden,
+    Unknown,
+}
+
+impl PendingSwitch {
+    pub fn target(&self) -> Port {
+        self.target
+    }
+
+    /// Consume this observation opportunity even on a missing or conflicting
+    /// reply. The caller must not replay the original request.
+    pub fn resolve(mut self, observed: Option<&Snapshot>) -> Selection {
+        let Some(after) = observed else {
+            return Selection::Unknown;
+        };
+        if after == &self.before {
+            return Selection::Unchanged;
+        }
+        // Only the selection flags may differ. A rename, hidden port,
+        // permission change or replacement list invalidates the comparison.
+        self.before.rows[self.before.selected].selected = false;
+        let Some(row) = self.before.rows.get_mut(after.selected) else {
+            return Selection::Unknown;
+        };
+        row.selected = true;
+        if self.before.rows != after.rows {
+            return Selection::Unknown;
+        }
+        if remote::source(&after.rows[after.selected].cname) == Source::Hdmi(self.target) {
+            Selection::Target
+        } else {
+            Selection::Overridden
+        }
+    }
+}
+
 /// A leaf issued by this process may authorize at most one attempt.
 /// HASHVAL is a version for concurrency control, never an identity check.
 /// Start a new instance with a fresh seed on every service start.
@@ -120,6 +170,12 @@ impl Sources {
     /// inputs, labels standing in for canonical names and extra fields.
     /// Even an uncertain transport outcome consumes the supplied token.
     pub fn request(&mut self, fresh: &Snapshot, body: &Value) -> Option<Port> {
+        self.begin(fresh, body).map(|request| request.target())
+    }
+
+    /// Keep the pre-dispatch state for a transport that can return an
+    /// indeterminate result. This consumes the same version as `request`.
+    pub fn begin(&mut self, fresh: &Snapshot, body: &Value) -> Option<PendingSwitch> {
         self.observe(Some(fresh));
         let issued = self.issued.as_ref()?;
         let name = body.get("VALUE")?.as_str()?;
@@ -132,7 +188,9 @@ impl Sources {
         if remote::switch_body(&list, &current, &list, target).as_ref() != Some(body) {
             return None;
         }
-        self.issued = None;
-        Some(target)
+        Some(PendingSwitch {
+            before: self.issued.take()?,
+            target,
+        })
     }
 }
