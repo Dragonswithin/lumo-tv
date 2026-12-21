@@ -27,6 +27,14 @@ pub struct Snapshot {
     selected: usize,
 }
 
+/// The adapter chooses a fixed operation from the observed input list.
+/// A phone never supplies a platform source name for an app launch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AppsInput {
+    Cast,
+    SmartCast,
+}
+
 fn label(value: &str) -> bool {
     value.len() <= 128 && !value.chars().any(char::is_control)
 }
@@ -73,6 +81,30 @@ impl Snapshot {
         remote::observe(&self.list()).expect("validated input list")
     }
 
+    pub(crate) fn apps_input(&self) -> Option<(AppsInput, bool)> {
+        let mut entries = self.rows.iter().filter_map(|row| {
+            let input = match row.cname.as_str() {
+                "cast" => AppsInput::Cast,
+                "smartcast" => AppsInput::SmartCast,
+                _ => return None,
+            };
+            Some((input, row))
+        });
+        let (input, row) = entries.next()?;
+        (entries.next().is_none() && row.enabled && row.visible).then_some((input, row.selected))
+    }
+
+    /// The platform may change only selection flags between dispatch
+    /// and readback. A rename or a permission change also invalidates it.
+    pub(crate) fn same_inputs(mut self, after: &Self) -> bool {
+        self.rows[self.selected].selected = false;
+        let Some(row) = self.rows.get_mut(after.selected) else {
+            return false;
+        };
+        row.selected = true;
+        self.rows == after.rows
+    }
+
     fn leaf(&self, hash: u64) -> Value {
         json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{
             "CNAME":"current_input","VALUE":self.rows[self.selected].name,
@@ -106,21 +138,14 @@ impl PendingSwitch {
 
     /// Consume this observation opportunity even on a missing or conflicting
     /// reply. The caller must not replay the original request.
-    pub fn resolve(mut self, observed: Option<&Snapshot>) -> Selection {
+    pub fn resolve(self, observed: Option<&Snapshot>) -> Selection {
         let Some(after) = observed else {
             return Selection::Unknown;
         };
         if after == &self.before {
             return Selection::Unchanged;
         }
-        // Only the selection flags may differ. A rename, hidden port,
-        // permission change or replacement list invalidates the comparison.
-        self.before.rows[self.before.selected].selected = false;
-        let Some(row) = self.before.rows.get_mut(after.selected) else {
-            return Selection::Unknown;
-        };
-        row.selected = true;
-        if self.before.rows != after.rows {
+        if !self.before.same_inputs(after) {
             return Selection::Unknown;
         }
         if remote::source(&after.rows[after.selected].cname) == Source::Hdmi(self.target) {

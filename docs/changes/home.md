@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 50 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 50 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 52 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 52 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 37 HTTPS requests. All twelve Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -56,6 +56,20 @@ must still handle. See the [control contract](../remote.md#lumo-home-control-con
 The [virtual phone](../bluetooth.md) tests enrollment, cancellation,
 credential checks and reconnect separately. The guest comparison uses
 a short-lived test identity. No physical handset controlled this build.
+
+### Selecting a source for a local app
+
+A phone can request an app while the available inputs are changing.
+The [launch plan](../../home/src/launch.rs) accepts a catalog match only
+when one visible, enabled apps input exists. It skips the switch if
+that input is already current. A fresh list must confirm the selection
+with every other field unchanged. The app still needs a matching
+display receipt.
+
+The [tests](../../home/tests/launch.rs) cover both recognized input IDs,
+an already selected input, a missing read, an unrelated selection,
+changed permissions, a renamed input and an ambiguous list. The phone
+fixture uses synthetic inputs. These checks do not start an external app.
 
 ### Signal information for Lumo Remote
 
@@ -255,6 +269,30 @@ The chart returned again after Settings. The same twelve frames,
 service checks and full disk comparison passed. This measures the
 guest API with a virtual source. It does not test the physical HDMI
 port, sound or a real phone.
+
+### Signal info on the stock guest display
+
+The previous comparison checked the phone response. To test the screen
+separately, route the guest's own input and timing readings to Home.
+Leave the five expected source messages out of the test input. Compare
+the resulting full frames against independently rendered references.
+
+1. On HDMI-1 press Home, Down, OK, Back and Up. Press Right four times
+   and OK to select HDMI-5.
+2. On HDMI-5 press Home, Down, Left, OK, Back and Up. Press Left four
+   times and OK to return to HDMI-1.
+3. Check the restored picture before and after opening Settings.
+   Repeat from a clean guest with the 1080p120 source on HDMI-1.
+
+| Guest input | Signal info on HDMI-1 | Signal info on HDMI-5 | On return to HDMI-1 |
+| --- | --- | --- | --- |
+| Both empty | Unknown | Unknown | No Signal |
+| Chart on HDMI-1 | 1080p120 SDR | Unknown | Chart visible |
+
+Both runs delivered five source observations and matched all 21 presses
+and frames. Unknown means no usable timing. The separate platform
+screen confirmed No Signal on empty ports. Both runs passed the service
+checks and restored all original disk sectors.
 
 ### Interrupted switches in the public test
 

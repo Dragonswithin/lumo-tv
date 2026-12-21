@@ -44,7 +44,7 @@ the JSON shape does not identify an Android phone.
 | --- | --- | --- |
 | Navigation | The original Kotlin key builders drive the Rust screen. The guest compares complete output frames. A virtual phone paired and reconnected in a separate test. | Combine real handset authentication, the guest's service and the displayed Home screen. |
 | Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The [stock guest](changes/home.md#direct-hdmi-switching) switched from HDMI-1 to HDMI-5 and back through the platform. | Check interrupted changes, independently selected inputs and signal status in the guest. |
-| HDMI information | The Android and [Signal info](changes/home.md#signal-information-for-lumo-remote) fixtures agree on 1080p, 120 Hz and SDR. The [guest API](changes/home.md#input-and-signal-readback-in-the-stock-guest) matched the visible chart and cleared the values on the empty input. | Confirm the guest screen with the same readings. Check changes on one input independently. |
+| HDMI information | The Android and [Signal info](changes/home.md#signal-information-for-lumo-remote) fixtures agree on 1080p, 120 Hz and SDR. The [guest API](changes/home.md#input-and-signal-readback-in-the-stock-guest) and [Home screen](changes/home.md#signal-info-on-the-stock-guest-display) matched the chart and cleared the values on the empty input. | Check changes on one input independently. |
 | Launch and current app | The test catalog maps two existing launch requests to Remote guide and Signal info. The app identity appears after a display receipt and clears on Back, Exit or HDMI. | Connect the guest's catalog and source observation. Validate external app readiness and exit independently. |
 | Menu, volume, power, playback, text and digits | Six [Settings presses](changes/home.md#settings-through-the-phone-api) through the guest web server matched the original screens after Home closed. Power reads succeeded. | Generalize focus routing and preserve volume, power changes, playback, text, digits and screen wake. |
 | Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual phone service](bluetooth.md) exercises pairing independently. | Preserve device identity, certificate checks, revocation, paired access and actual device operations. |
@@ -54,9 +54,11 @@ the JSON shape does not identify an Android phone.
 The virtual service matches the complete `VALUE` in `PUT /app/launch`
 against its own catalog. The namespace, app ID and message must all
 match. An unknown entry, duplicate match or changed message leaves the
-foreground app alone. The fixture simulates selecting the apps source. The
-[Home process](../home/src/launch.rs) requires an observation of that
-source before opening either built-in page.
+foreground app alone. The [launch plan](../home/src/launch.rs) needs
+exactly one visible, enabled apps input. A custom label cannot identify
+it. The fixture simulates switching only if needed. A fresh observation
+must then show the apps input with the original names, order and
+permissions. Missing or inconsistent results end this attempt.
 
 `GET /app/current` reports the local identity only after the display
 accepts the same revision. An old receipt or exit cannot confirm or

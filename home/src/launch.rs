@@ -2,6 +2,7 @@
 //! Local pages that a trusted, in-process catalog may expose to Lumo Remote.
 //! This API cannot run a command or load a URL. The caller authenticates
 //! the phone and resolves the requested value against its own catalog.
+use crate::inputs::{AppsInput, Snapshot};
 use crate::{Choice, Home, Page, Reply};
 use lumo_manager::{AppId, Source};
 use serde::Deserialize;
@@ -61,6 +62,40 @@ impl LocalApp {
 pub fn current_reply(visible: Option<&LocalApp>) -> Value {
     json!({"STATUS":{"RESULT":"SUCCESS"},
            "ITEM":{"CNAME":"current","VALUE":visible.map(LocalApp::identity)}})
+}
+
+/// Consume a launch attempt on the first independent readback, including
+/// a missing observation. An accepted input command is never proof of focus.
+#[must_use]
+pub struct LaunchPlan {
+    before: Snapshot,
+    app: LocalApp,
+    switch: Option<AppsInput>,
+}
+
+impl LaunchPlan {
+    pub fn begin(catalog: &[LocalApp], body: &Value, before: Snapshot) -> Option<Self> {
+        let app = LocalApp::resolve(catalog, body)?.clone();
+        let (input, selected) = before.apps_input()?;
+        Some(Self {
+            before,
+            app,
+            switch: (!selected).then_some(input),
+        })
+    }
+
+    /// None means the apps source was already selected.
+    pub fn switch(&self) -> Option<AppsInput> {
+        self.switch
+    }
+
+    /// Only the source is confirmed here. The app still needs its own
+    /// matching display receipt before the phone can see its identity.
+    pub fn confirm_source(self, after: Option<&Snapshot>) -> Option<LocalApp> {
+        let after = after?;
+        let (_, selected) = after.apps_input()?;
+        (selected && self.before.same_inputs(after)).then_some(self.app)
+    }
 }
 
 pub(super) struct Launch {

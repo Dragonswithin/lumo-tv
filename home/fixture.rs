@@ -3,7 +3,7 @@
 use lumo_home::{
     Home, Message, PORTS, Page, Reply,
     inputs::{Input, Snapshot, Sources},
-    launch::{LocalApp, LocalPage, current_reply},
+    launch::{LaunchPlan, LocalApp, LocalPage, current_reply},
     number,
     remote::*,
     render,
@@ -205,13 +205,19 @@ impl Fixture {
                 ordinary(ok())
             }
             ("PUT", LAUNCH) => {
-                let Some(app) = LocalApp::resolve(&self.catalog, &cmd.body).cloned() else {
+                let Some(plan) = LaunchPlan::begin(&self.catalog, &cmd.body, self.snapshot())
+                else {
                     return blocked();
                 };
                 if self.home.deadline().is_some() {
                     return blocked();
                 }
-                self.select(0, None);
+                if plan.switch().is_some() {
+                    self.select(0, None);
+                }
+                let Some(app) = plan.confirm_source(Some(&self.snapshot())) else {
+                    return blocked();
+                };
                 let launch = Message::Launch { app };
                 if self.home.handle(launch, Instant::now()) != Reply::Paint {
                     return blocked();

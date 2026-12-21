@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use lumo_home::{
     Choice, Home, Message, Observation, Page, Reply,
-    launch::{LocalApp, LocalPage},
+    inputs::{AppsInput, Input, Snapshot},
+    launch::{LaunchPlan, LocalApp, LocalPage},
     port, remote,
 };
 use lumo_manager::{Signal, Source};
@@ -16,6 +17,94 @@ fn app(page: LocalPage) -> LocalApp {
         "signal"
     };
     LocalApp::new(5, id.to_owned().try_into().unwrap(), page)
+}
+
+fn inputs(ids: &[&str], selected: usize, edit: impl FnOnce(&mut [Input])) -> Snapshot {
+    let mut rows = ids
+        .iter()
+        .enumerate()
+        .map(|(index, &id)| Input {
+            cname: id.to_owned(),
+            name: id.to_uppercase(),
+            custom_name: String::new(),
+            selected: selected == index,
+            enabled: true,
+            visible: true,
+        })
+        .collect::<Vec<_>>();
+    edit(&mut rows);
+    Snapshot::reconcile(rows.clone(), ids[selected], &rows).unwrap()
+}
+
+fn plan(before: Snapshot) -> Option<LaunchPlan> {
+    let app = app(LocalPage::Guide);
+    let body = json!({"VALUE": app.identity()});
+    LaunchPlan::begin(&[app], &body, before)
+}
+
+#[test]
+fn one_visible_apps_source_and_a_fresh_read_are_required() {
+    for (alias, target) in [
+        ("cast", AppsInput::Cast),
+        ("smartcast", AppsInput::SmartCast),
+    ] {
+        let ids = ["hdmi1", alias, "hdmi5"];
+        let hdmi = inputs(&ids, 0, |_| {});
+        let apps = inputs(&ids, 1, |_| {});
+        let first = plan(hdmi.clone()).unwrap();
+        assert_eq!(first.switch(), Some(target));
+        assert_eq!(
+            first.confirm_source(Some(&apps)),
+            Some(app(LocalPage::Guide))
+        );
+        let second = plan(apps.clone()).unwrap();
+        assert_eq!(second.switch(), None);
+        assert_eq!(
+            second.confirm_source(Some(&apps)),
+            Some(app(LocalPage::Guide))
+        );
+        assert!(plan(hdmi.clone()).unwrap().confirm_source(None).is_none());
+        for next in [
+            hdmi.clone(),
+            inputs(&ids, 2, |_| {}),
+            inputs(&ids, 1, |v| v[1].visible = false),
+            inputs(&ids, 1, |v| v[0].enabled = false),
+            inputs(&ids, 1, |v| v[2].custom_name = "Other".into()),
+            inputs(&[alias, "hdmi1", "hdmi5"], 0, |_| {}),
+            inputs(&[alias], 0, |_| {}),
+        ] {
+            assert!(
+                plan(hdmi.clone())
+                    .unwrap()
+                    .confirm_source(Some(&next))
+                    .is_none()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_hidden_ambiguous_or_missing_apps_row_cannot_start_a_launch() {
+    for before in [
+        inputs(&["hdmi1", "cast"], 0, |v| v[1].visible = false),
+        inputs(&["hdmi1", "smartcast"], 1, |v| v[1].enabled = false),
+        inputs(&["hdmi1", "cast", "smartcast"], 0, |_| {}),
+        inputs(&["hdmi1", "other"], 0, |v| {
+            v[1].custom_name = "SmartCast".into()
+        }),
+        inputs(&["hdmi1"], 0, |_| {}),
+    ] {
+        assert!(plan(before).is_none());
+    }
+    let unknown = json!({"VALUE":{"NAME_SPACE":5,"APP_ID":"other","MESSAGE":null}});
+    assert!(
+        LaunchPlan::begin(
+            &[app(LocalPage::Guide)],
+            &unknown,
+            inputs(&["hdmi1", "cast"], 0, |_| {})
+        )
+        .is_none()
+    );
 }
 fn source(seq: u64, source: Source) -> Message {
     Message::Observe {

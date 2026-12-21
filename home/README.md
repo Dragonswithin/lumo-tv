@@ -79,6 +79,12 @@ The harness checks
 which operations must pass through unchanged. A route marked `platform`
 still needs a real handler. See the [control contract](../docs/remote.md#lumo-home-control-contract).
 
+The [local launch tests](tests/launch.rs) separate an exact catalog
+match, a confirmed apps input and the visible frame. The phone fixture
+uses the same [launch plan](src/launch.rs) with synthetic inputs.
+It rejects an ambiguous source or a changed list and avoids switching
+when the apps input is already selected.
+
 ## Bluetooth labs
 
 Install `uv` for the dependency step. It installs wheels pinned by
