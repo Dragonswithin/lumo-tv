@@ -39,13 +39,13 @@ def usb(source):
     return result
 
 
-def ssh(source):
+def prepare_ssh(runner):
     # OpenSSH's stdio mode connects the two ends without any listening socket.
     # Use new keys, a pinned host identity, a single fixed receiver and no agent.
     for name in ("server", "client"):
         run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", name)
     Path("known").write_bytes(b"lumo-lab " + Path("server.pub").read_bytes())
-    Path("server.conf").write_text("""HostKey /fixture/server
+    base = """HostKey /fixture/server
 AuthorizedKeysFile /fixture/client.pub
 AllowUsers lumotest
 DisableForwarding yes
@@ -56,13 +56,28 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 AuthenticationMethods publickey
 LogLevel ERROR
-ForceCommand /usr/bin/cat > /fixture/from-ssh
-""")
-    run("ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o",
+"""
+    Path("server.conf").write_text(base + "ForceCommand /usr/bin/cat > /fixture/from-ssh\n")
+    # A second authenticated session accepts one fixed undo request.
+    # The ARM receiver has no knowledge of app paths or rollback steps.
+    Path("owner.conf").write_text(
+        base + f"ForceCommand /usr/bin/timeout 5 {runner} -cpu cortex-a9 /checks/lumo-lab-undo\n")
+
+
+def transfer(data, *, undo=False, status=0):
+    config = "owner.conf" if undo else "server.conf"
+    result = subprocess.run([
+        "ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o",
         "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
         "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=/fixture/known",
-        "-o", "ProxyCommand=/usr/bin/sshd -ei -f /fixture/server.conf",
-        "-i", "/fixture/client", "lumotest@lumo-lab", "receive", data=source.read_bytes())
+        "-o", f"ProxyCommand=/usr/bin/sshd -ei -f /fixture/{config}",
+        "-i", "/fixture/client", "lumotest@lumo-lab", "receive"],
+        input=data, stdout=subprocess.PIPE, timeout=10)
+    require(result.returncode == status and not result.stdout, "Unexpected result from SSH receiver")
+
+
+def ssh(source):
+    transfer(source.read_bytes())
     return Path("from-ssh")
 
 
@@ -274,7 +289,35 @@ def refused():
     raise AssertionError("Unsafe file transition accepted")
 
 
-def check_route(path, package, runner, original, candidate):
+def request_undo(trial, serial):
+    # Run only after the accepted candidate has closed. No phone, Home
+    # process, original transfer file or signing key participates.
+    number, receipt = Path("trial-number"), Path("owner-undo")
+    require(not number.exists() and not receipt.exists(), "Unexpected owner state")
+    tag = serial.to_bytes(8, "big")
+    record = f"UNDO H {serial:016x}\n".encode()
+    write(number, tag)
+    try:
+        for bad in (f"UNDO H {serial - 1:016x}\n".encode(), record.replace(b"H ", b"C "),
+                    record[:-1], record + b"!", b"KEEP" + record[4:]):
+            transfer(bad, undo=True, status=3)
+            require(not receipt.exists() and regular(trial.marker, b"accepted", 0o600),
+                    "Invalid owner request affected the trial")
+        transfer(record, undo=True)
+        require(regular(receipt, record, 0o600), "Owner request was not saved")
+        transfer(record, undo=True, status=4)
+        require(regular(receipt, record, 0o600) and regular(number, tag, 0o600)
+                and regular(trial.marker, b"accepted", 0o600) and regular(trial.active, trial.next, 0o755),
+                "Owner request changed the app or lost its trial")
+        trial.rollback()
+        require(not trial.resume() and regular(trial.marker, b"restored", 0o600),
+                "Owner rollback ran more than once")
+    finally:
+        number.unlink(missing_ok=True)
+        receipt.unlink(missing_ok=True)
+
+
+def check_route(path, package, runner, original, candidate, serial):
     require(path.read_bytes() == package, "Transfer changed data")
     path.chmod(0o600)
 
@@ -316,7 +359,7 @@ def check_route(path, package, runner, original, candidate):
         require(not trial.resume(), "Accepted change undone without a request")
         with refused():
             trial.install(path)
-        trial.rollback()
+        request_undo(trial, serial)
     with scenario() as trial:
         trial.install(path)
         # The app exits before presenting anything. The supervisor remains independent.
@@ -400,10 +443,11 @@ def main():
     package = Path("/checks/home.test").read_bytes()
     source = Path("transfer")
     write(source, package)
-    for method in (usb, ssh):
+    prepare_ssh(sys.argv[1])
+    for serial, method in enumerate((usb, ssh), start=2):
         incoming = method(source)
-        check_route(incoming, package, sys.argv[1], original, candidate)
-        print(method.__name__.upper(), "identical signed payload, ARM verification, startup, manual rollback, failed launch,"
+        check_route(incoming, package, sys.argv[1], original, candidate, serial)
+        print(method.__name__.upper(), "identical signed payload, ARM verification, startup, owner undo via SSH, failed launch,"
               " stalled display, late approval, interrupted activation, interrupted undo and refusal checks passed.")
     print("Original ARM process answered after all twelve restorations. No physical device used.")
 

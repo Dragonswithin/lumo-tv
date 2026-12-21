@@ -51,7 +51,9 @@ provides its temporary public key to the verifier separately. The
 scratch. The [test](rollback_lab.py) transfers the same signed Home
 payload via a FAT32 image and OpenSSH over standard I/O. No SSH daemon
 needs to be enabled. No network listener, real credentials or USB device
-are involved. The [rollback report](../docs/install.md#what-we-tested)
+are involved. After each transfer a separate SSH session requests
+[undo with Home closed](../docs/install.md#owner-requested-undo).
+The [rollback report](../docs/install.md#what-we-tested)
 describes which errors must leave the previous app available.
 
 ## Android compatibility

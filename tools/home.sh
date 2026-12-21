@@ -75,7 +75,8 @@ case "${1:-}" in
             cargo test "${flags[@]}" --lib --manifest-path package/Cargo.toml
             cargo test "${flags[@]}" --lib --target "$cpu" --manifest-path package/Cargo.toml
             cargo build "${flags[@]}" --release --manifest-path package/Cargo.toml --bin lumo-lab-seal
-            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml --bin lumo-lab-verify
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml \
+                --bin lumo-lab-verify --bin lumo-lab-undo
             bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release"
             exit
         fi

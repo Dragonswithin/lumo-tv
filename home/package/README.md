@@ -29,6 +29,16 @@ test has no live installer, television connection or release identity.
    Every successful undo must restore both files and receive a reply
    from the previous ARM program. A second resume must do nothing.
 
+For the accepted-app case, a second OpenSSH session runs a fixed
+[ARM receiver](src/bin/lumo-lab-undo.rs) in the sandbox with Home
+closed. The supervisor has already assigned the trial number. The
+[request check](src/owner.rs) requires the exact role, number and
+record length. Authentication belongs to the SSH channel. Neither
+the trial number nor the package grants permission to undo a change.
+Check that the receiver refuses stale, misaddressed, incomplete,
+extended and approval records, then saves one valid request without
+replacing it on a duplicate. Only the supervisor restores the files.
+
 One check holds the display open after the first 1,024 bytes of an
 8,294,400-byte Home picture. The independent test process interrupts
 the blocked display check at its deadline. It stops and collects only

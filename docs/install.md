@@ -70,7 +70,8 @@ or elevated privileges are used.
 | --- | --- | --- |
 | Transfer the same signed application | ARM verified it | ARM verified it |
 | Different signing key, damaged, appended or truncated package | Refused before backup | Refused before backup |
-| Accept after Home, Signal info, Back and Exit, then request rollback | Previous app answered | Previous app answered |
+| Accept after Home, Signal info, Back and Exit, then undo over a separate SSH session | Previous app answered | Previous app answered |
+| Stale trial number, wrong app, truncated or extended record, approval or duplicate request | Refused | Refused |
 | New app exits before first presentation | Previous app answered | Previous app answered |
 | Display stops reading the first picture before approval | Timed out and previous app answered | Timed out and previous app answered |
 | Installer stops after changing the executable, before migrating preferences | Previous app answered | Previous app answered |
@@ -90,6 +91,22 @@ late-approval case advances the test past its deadline. The blocked
 display case waits for a real two-second deadline and verifies that
 the guard collected the child before undo. Power loss was outside the
 experiment.
+
+### Owner-requested undo
+
+If Home breaks, its own menus may be unreachable. After accepting
+the test app and closing Home, the lab opens a separate authenticated
+OpenSSH session. The [ARM receiver](../home/package/src/bin/lumo-lab-undo.rs)
+can record one undo for the current trial. It cannot choose a file,
+run an owner-supplied command or keep a change. The trial number
+distinguishes requests. Access comes from the SSH session.
+
+For **each** transfer method, five incorrect requests left the accepted
+app alone. The valid request created one record. A duplicate could not
+replace it. The independent supervisor checked the record, restored the
+previous executable and preference, then received a reply from the
+previous ARM app. A second resume did nothing. This test uses local
+pipes and a disposable account. The TV has no new SSH command.
 
 ### App settings during rollback
 
