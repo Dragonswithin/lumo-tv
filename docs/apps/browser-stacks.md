@@ -49,6 +49,51 @@ lumo-tv-vizio); what follows is the redacted summary.
 - Conjure and chromium (the registry's separate `chromium` entry,
   `UNINSTALL: true` in the manifest) never run together.
 
+### conjure private layers
+
+The 19 private files are not the whole Vizio surface. Four more layers sit
+on top of the open cast shell:
+
+- **Five private `libchromium_*_1.0.so` extension libs** ship beside the
+  binary — separate Sigma hardware-abstraction builds (no Vizio build paths,
+  symbol-rich C++): `avsettings` (`chromecast::AvSettingsSigma`: HDCP, audio,
+  Dolby, HDR, screen geometry), `graphics` (`chromecast::CastEglPlatform`),
+  `media` (`chromecast::media::*Sigma` decoder/pipeline classes plus
+  PlayReady getters), `platform` (`chromecast::ChromiumPlatform`, an
+  `AMClient_*` C ABI and a `PlatformNotifier`) and `sys_info`
+  (`chromecast::SigmaSysInfo`: model, serial, board, GL strings). All five
+  link Vizio's platform daemon libraries (`libDslSysClient`, `libtplf*Client`,
+  `libam`, `libdirectfb`, `libarmorgate`, `librmchannel`, `libgbus`,
+  `libllad`, `libfusiondale`, `libCodecUtil`, `libplayready2tee`,
+  `liboemcrypto_libtee`) — the bridge from Chromium to the Sigma media SoC.
+- **The `navigator.vizioConnection` JS contract.** Generated V8 module
+  bindings (`gen/third_party/blink/renderer/bindings/modules/v8/
+  v8_vizio_connection.cc`) expose `vizioConnection` as a KeepAlive-wrapped
+  attribute on both `Navigator` and `WorkerNavigator`. The system UI's
+  voice-input manager subscribes with
+  `navigator.vizioConnection.onviziodata = handler` and treats the event's
+  `data` as a JSON string whose `payload` carries `wcId` and
+  `vizioAccountSessionId` — native voice/web-component launch events flow
+  this way into the UI. The interface is browser-process-only (it is absent
+  from the renderer's mojom manifest overlay), so content reaches the TV
+  service exclusively through this one attribute.
+- **Remote-key injection (`cast_key`)** uses anonymous
+  `socketpair(AF_UNIX, SOCK_SEQPACKET/SOCK_STREAM)` pairs — no named socket
+  path exists in the binary — with a `CastKeyServerThread` and a
+  `keys_config.json` mapping remote buttons to DFB keycodes/keysymbols and
+  UI keycodes.
+- **Legacy platform bridges retained in the image:** `libplatform_media.so`
+  keeps an Amazon-style resource-arbitration socket listener
+  (`/tmp/chromium_amazon.socket`, ACQUIRED/RELEASED messages — Fire-TV
+  lineage code); the FairPlay path is a trio — `libFPS.so` (Apple FairPlay
+  client SDK: `FPSCreateMovieSession`, `FPSGenerateChallengeWithVersionList`,
+  …), `libfps.so` (an ARM-Org TEE bridge that loads the `xtask_fps.aload`
+  secure-world task) and `libfps_tee.so` (TEE-side playback gate).
+- `assets/cast_shell.pak` is a version-5 DataPack variant (12-byte header,
+  then 6-byte index entries `(u16 id, u32 offset)`); its 1152 ids verify
+  against the pack's `.info` CSV. The pack holds stock cast_shell UI
+  resources — the Vizio JS glue lives in the compiled bindings, not the pak.
+
 ## cobalt — the second browser stack
 
 - Its own app image, loop-mounted at `/system/bin/cobalt` (loop0).
