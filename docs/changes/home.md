@@ -261,6 +261,8 @@ The original system filesystem remained read-only.
 | Lumo manager, normal Home session | 204 | 192 | Nine accepted keys produced seven matching frames. The original manager answered again after rollback. |
 | Lumo manager, display stops reading the first frame | 212 | 196 | The API still answered. The supervisor stopped the stuck Home process and restored the original manager. |
 | Same normal session, signed manager package | 206 | 196 | The guest rejected a truncated package, verified and ran the complete one, then restored the original program byte for byte. |
+| Signed manager read from [virtual USB](../install.md#usb-delivery-in-the-running-guest) after startup | 195 | 234 | Both health replies, all seven Home frames, original power readback and Settings passed. The drive received no writes. |
+| Same USB trial with an isolated layout preference | 195 | 235 | The migrated preference matched after Home closed. Undo restored its earlier contents before the original manager restarted. A second undo preserved them. The original disk matched in full. |
 
 The stalled display consumed only the first 1,024 bytes. The UI stayed
 alive without making progress for four guest seconds. It took 16.03

@@ -123,10 +123,28 @@ staged executable. The test fixture delivered these files directly
 to the disconnected guest. The FAT32 and SSH trials above delivered
 the **Home** package in a separate lab.
 
-The emulator host checked the full disk afterward. Neither the temporary
-mount nor the package exercise demonstrates an installed update surviving
-reboot. Combining transfer, authenticated control, rollback and the real
-app's settings in one transaction remains open.
+### USB delivery in the running guest
+
+Preloading a file skips USB detection, mounting and transfer. To check
+those steps, start the stock interface with the drive detached. Put
+only the signed **Control** package on a read-only virtual FAT32 drive.
+Keep the test public key and supervisor in the guest separately. Attach
+the drive after the UI starts. The guest must read the package through
+its own mounted filesystem before the original manager stops.
+
+| Check | Result |
+| --- | --- |
+| Read the package with the original manager running | The verifier read 402,264 bytes from the virtual drive, rejected a shortened copy and accepted the complete package. No app changed. |
+| Repeat and temporarily activate Lumo | The guest verified the package, staged the program and answered nine accepted presses. Seven Home frames matched. The supervisor restored the original manager and removed the staged file. |
+| Repeat with a synthetic layout preference | The supervisor prepared both versions before stopping the original manager. It checked the migrated preference after Home closed, restored the original before restarting the manager and repeated the undo. An unrelated file was unchanged. |
+
+Each run recorded 32 reads and zero writes to the drive. The original
+Settings panel returned to HDMI-1. The emulator host checked the whole
+disk after each run. The manager did not consume the test preference.
+A test supervisor already in the guest initiated
+the checks. The drive supplied data only. Starting an installer on an
+owner's running TV, persistent activation and rollback of real app data
+still require independent verification.
 
 ## Before release
 

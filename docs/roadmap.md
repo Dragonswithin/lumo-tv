@@ -34,7 +34,7 @@ panel after Home closed.
 | Exercise Home | Every primary screen must work with Lumo Remote alone. | Reach and exit every tile with the existing handset keys. Never activate an unpresented selection. |
 | Replace a whole program in the guest | The control API and UI cross several processes. | Verify the original program is absent during the trial. Confirm the new API, health responses, input readback, Settings, storage, display and disk restoration independently. |
 | Preserve the full phone contract | A working Home key is a small part of the handset. | Pass the [client checks](remote.md#lumo-home-control-contract) and implement every affected operation with paired identity, observable results and failure handling. |
-| Validate app rollback | A broken app cannot undo its own changes. | The [independent supervisor](changes/home.md#rollback-in-the-running-guest) verified a signed package and restored the original manager during the same boot. Test delivery and preservation of app settings together. |
+| Validate app rollback | A broken app cannot undo its own changes. | The [independent supervisor](install.md#usb-delivery-in-the-running-guest) verified a signed package from virtual USB and restored the original manager and a synthetic preference in one boot. Check owner control and real app data separately. |
 
 ### Primary controls and accessories
 
