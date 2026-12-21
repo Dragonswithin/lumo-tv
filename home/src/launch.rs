@@ -5,18 +5,18 @@
 use crate::inputs::{AppsInput, Snapshot};
 use crate::{Choice, Home, Page, Reply};
 use lumo_manager::{AppId, Source};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LocalPage {
     Signal,
     Guide,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalApp {
     namespace: u32,
@@ -49,10 +49,17 @@ impl LocalApp {
         matches.next().is_none().then_some(app)
     }
 
-    fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         match self.page {
             LocalPage::Signal => Page::Signal,
             LocalPage::Guide => Page::Guide,
+        }
+    }
+
+    pub(crate) fn focus(&self) -> Choice {
+        match self.page {
+            LocalPage::Signal => Choice::Signal,
+            LocalPage::Guide => Choice::Guide,
         }
     }
 }
@@ -123,10 +130,7 @@ impl Home {
         let Some(until) = now.checked_add(self.timeout) else {
             return Reply::Ignored;
         };
-        self.screen.focus = match app.page {
-            LocalPage::Signal => Choice::Signal,
-            LocalPage::Guide => Choice::Guide,
-        };
+        self.screen.focus = app.focus();
         self.screen.page = app.page();
         self.screen.notice = None;
         self.launched = Some(Launch {

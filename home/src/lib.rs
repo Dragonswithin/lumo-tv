@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fastcgi;
+pub mod foreground;
 pub mod inputs;
 pub mod launch;
 pub mod remote;
@@ -58,7 +59,7 @@ pub enum Key {
     Exit,
 }
 
-#[derive(Debug, PartialEq, Eq, Copy, Clone, Serialize)]
+#[derive(Debug, PartialEq, Eq, Copy, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Notice {
     Switching,
@@ -118,7 +119,7 @@ impl Observation {
 }
 
 /// The screen receives sanitized evidence, never a URL, command or device name.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Message {
     /// Delivered only by the lab's Lumo Remote endpoint. A production
@@ -148,6 +149,11 @@ pub enum Message {
     Ended {
         revision: u64,
     },
+    /// The trusted adapter asks the running Home instance for a fresh
+    /// status. This is an internal message, never a phone endpoint.
+    Foreground {
+        request: std::num::NonZeroU64,
+    },
     Lost,
     Status,
 }
@@ -156,6 +162,7 @@ pub enum Message {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Reply {
     Snapshot,
+    Foreground { request: std::num::NonZeroU64 },
     Paint,
     Ready,
     Closed,
@@ -170,7 +177,8 @@ pub enum Reply {
     Lost,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
 pub struct Screen {
     pub page: Page,
     pub focus: Choice,
@@ -420,6 +428,7 @@ impl Home {
         }
         match msg {
             Message::Status => Reply::Snapshot,
+            Message::Foreground { request } => Reply::Foreground { request },
             Message::Launch { app } => self.launch_local(&app, now),
             Message::Ended { revision } => self.end_local(revision),
             Message::Remote { method, path, body } => {

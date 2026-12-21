@@ -160,8 +160,14 @@ def launches(command):
         require(lab.screen["page"] == "guide", "Wrong local page")
         expected = {"NAME_SPACE": 5, "APP_ID": "demo", "MESSAGE": None}
         require(lab.send({"op": "status"}).get("current_app") == expected, "Guide identity missing")
+        shown = lab.send({"op": "foreground", "request": 73})
+        require(shown["event"] == "foreground" and shown["request"] == 73
+                and shown.get("current_app") == expected and shown["bytes"] == 0
+                and shown["screen"]["revision"] == first, "Wrong foreground reply")
         require(lab.key("back") == "home", "Back did not restore Home")
-        require("current_app" not in lab.send({"op": "status"}), "Stale identity after Back")
+        cleared = lab.send({"op": "foreground", "request": 74})
+        require(cleared["event"] == "foreground" and cleared["request"] == 74
+                and "current_app" not in cleared, "Stale identity after Back")
         signal = {"op": "launch", "app": {"page": "signal", "namespace": 5, "id": "signal"}}
         require(lab.send(signal)["event"] == "paint", "Signal page refused")
         stale = lab.send({"op": "ended", "revision": first})

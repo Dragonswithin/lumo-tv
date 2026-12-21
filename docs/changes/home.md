@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 52 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 52 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 54 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 54 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 37 HTTPS requests. All twelve Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -70,6 +70,22 @@ The [tests](../../home/tests/launch.rs) cover both recognized input IDs,
 an already selected input, a missing read, an unrelated selection,
 changed permissions, a renamed input and an ambiguous list. The phone
 fixture uses synthetic inputs. These checks do not start an external app.
+
+### Confirming what Home shows
+
+The controller and Home can run in separate processes. A saved launch
+reply would keep reporting the same app after Back. The [foreground
+check](../../home/src/foreground.rs) asks the running Home instance
+which page is visible. Two fresh platform readings surround that
+request. The reply must carry its own request number and agree with
+the source, catalog entry, page, focus and displayed revision.
+
+The [launch tests](../../home/tests/launch.rs) found no identity before
+presentation, Remote guide after the display receipt and no identity
+after Back. A different request number, a changed input list, an
+unexpected identity or a partial reply left the result unavailable.
+Reading the foreground sent zero frame bytes and kept the screen
+revision unchanged on the host and ARM.
 
 ### Signal information for Lumo Remote
 

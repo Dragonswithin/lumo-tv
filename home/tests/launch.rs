@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use lumo_home::{
     Choice, Home, Message, Observation, Page, Reply,
+    foreground::{Query, Visibility},
     inputs::{AppsInput, Input, Snapshot},
     launch::{LaunchPlan, LocalApp, LocalPage},
     port, remote,
@@ -139,6 +140,99 @@ fn presented(home: &mut Home, t: Instant) -> u64 {
     );
     assert_eq!(home.deadline(), None);
     revision
+}
+
+#[test]
+fn fresh_query_tracks_the_page_and_its_display_receipt() {
+    let t = Instant::now();
+    let guide = app(LocalPage::Guide);
+    let mut home = fixture(t);
+    let ids = ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5", "cast"];
+    let selected = inputs(&ids, 5, |_| {});
+    let read = |home: &mut Home, serial| {
+        let query = Query::begin(serial, &guide, &selected).unwrap();
+        let before = home.screen();
+        let message = serde_json::to_value(query.message()).unwrap();
+        assert_eq!(message, json!({"op":"foreground","request":serial}));
+        let result = home.handle(serde_json::from_value(message).unwrap(), t);
+        let mut response = serde_json::to_value(result).unwrap();
+        assert_eq!(before, home.screen());
+        response["screen"] = serde_json::to_value(home.screen()).unwrap();
+        response["bytes"] = json!(0);
+        if let Some(visible) = home.visible_local() {
+            response["current_app"] = visible.identity();
+        }
+        query.finish(&serde_json::to_vec(&response).unwrap(), Some(&selected))
+    };
+    assert_eq!(read(&mut home, 1), Visibility::Empty);
+    let message = serde_json::to_vec(&Message::Launch { app: guide.clone() }).unwrap();
+    assert_eq!(
+        home.handle(serde_json::from_slice(&message).unwrap(), t),
+        Reply::Paint
+    );
+    assert_eq!(read(&mut home, 2), Visibility::Empty);
+    presented(&mut home, t);
+    assert_eq!(read(&mut home, 3), Visibility::Current(&guide));
+    home.handle(press(0), t);
+    assert_eq!(read(&mut home, 4), Visibility::Empty);
+}
+
+#[test]
+fn old_or_inconsistent_screen_cannot_confirm_a_launch() {
+    let t = Instant::now();
+    let guide = app(LocalPage::Guide);
+    let ids = ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5", "cast"];
+    let selected = inputs(&ids, 5, |_| {});
+    let hdmi = inputs(&ids, 0, |_| {});
+    let changed = inputs(&ids, 5, |rows| rows[2].custom_name = "Desk".into());
+    assert!(Query::begin(1, &guide, &hdmi).is_none());
+    assert!(Query::begin(0, &guide, &selected).is_none());
+    let mut home = fixture(t);
+    home.launch_local(&guide, t);
+    presented(&mut home, t);
+    let ready = json!({"event":"foreground","request":1,"bytes":0,
+        "screen":home.screen(),"current_app":guide.identity()});
+    let query = || Query::begin(1, &guide, &selected).unwrap();
+    for (field, bad) in [
+        ("/event", json!("snapshot")),
+        ("/request", json!(2)),
+        ("/bytes", json!(1)),
+        ("/current_app/APP_ID", json!("signal")),
+        ("/current_app/MESSAGE", json!("other")),
+        ("/screen/ready", json!(false)),
+        ("/screen/revision", json!(0)),
+        ("/screen/page", json!("signal")),
+        ("/screen/focus", json!("signal")),
+        ("/screen/input/source", json!({"hdmi":1})),
+        ("/screen/pending", json!(1)),
+        ("/screen/notice", json!("unavailable")),
+    ] {
+        let mut invalid = ready.clone();
+        *invalid.pointer_mut(field).unwrap() = bad;
+        assert_eq!(
+            query().finish(&serde_json::to_vec(&invalid).unwrap(), Some(&selected)),
+            Visibility::Unavailable,
+            "{field}"
+        );
+    }
+    for after in [None, Some(&hdmi), Some(&changed)] {
+        assert_eq!(
+            query().finish(&serde_json::to_vec(&ready).unwrap(), after),
+            Visibility::Unavailable
+        );
+    }
+    let mut line = serde_json::to_vec(&ready).unwrap();
+    for buf in [&line[..0], &line[..line.len() - 1]] {
+        assert_eq!(
+            query().finish(buf, Some(&selected)),
+            Visibility::Unavailable
+        );
+    }
+    line.resize(1025, b' ');
+    assert_eq!(
+        query().finish(&line, Some(&selected)),
+        Visibility::Unavailable
+    );
 }
 
 #[test]

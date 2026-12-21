@@ -85,6 +85,12 @@ uses the same [launch plan](src/launch.rs) with synthetic inputs.
 It rejects an ambiguous source or a changed list and avoids switching
 when the apps input is already selected.
 
+For a separate Home process, [Query](src/foreground.rs) brackets a
+private status request with two matching input observations. Use a new
+request number on every exchange. End the attempt if the reply is
+missing or invalid. Only a confirmed catalog entry can supply the
+identity in the phone response.
+
 ## Bluetooth labs
 
 Install `uv` for the dependency step. It installs wheels pinned by

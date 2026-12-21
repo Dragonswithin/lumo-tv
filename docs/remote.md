@@ -78,6 +78,12 @@ uses an immediate in-memory display. The [FastCGI test](../home/tests/fastcgi.rs
 also checks that a bodyless current-app read returns a single `ITEM`
 with the visible identity or a null value.
 
+If Home runs separately, use a [fresh foreground request](changes/home.md#confirming-what-home-shows)
+on its private control stream between two matching input readings.
+A valid empty response clears the local identity. A stale or incomplete
+response cannot confirm anything. The existing phone paths and
+request bodies stay the same.
+
 ### Keeping input commands current
 
 The [input service](../home/src/inputs.rs) reconciles two lists with
