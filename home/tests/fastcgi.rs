@@ -103,6 +103,69 @@ fn readbacks_have_exact_length_and_no_request_metadata() {
 }
 
 #[test]
+fn empty_information_requires_a_bodyless_signal_read() {
+    use lumo_home::remote;
+    use serde_json::{Value, json};
+
+    fn exchange(method: &str, uri: &str, body: &[u8], response: &Value) -> Option<Value> {
+        let mut params = Vec::new();
+        for (key, val) in [
+            ("REQUEST_METHOD", method),
+            ("REQUEST_URI", uri),
+            ("CONTENT_LENGTH", body.len().to_string().as_str()),
+        ] {
+            assert!(val.len() < 128);
+            params.extend([key.len() as u8, val.len() as u8]);
+            params.extend_from_slice(key.as_bytes());
+            params.extend_from_slice(val.as_bytes());
+        }
+        let wire = message(&params, body);
+        let req = Request::read(&mut wire.as_slice()).unwrap();
+        let mut out = Vec::new();
+        if req.reply_readback(&mut out, response).is_err() {
+            assert!(out.is_empty());
+            return None;
+        }
+        let n = usize::from(u16::from_be_bytes([out[4], out[5]]));
+        let (headers, body) = std::str::from_utf8(&out[8..8 + n])
+            .unwrap()
+            .split_once("\r\n\r\n")
+            .unwrap();
+        assert!(headers.starts_with("Status: 200 OK\r\n"));
+        assert!(headers.contains("Cache-Control: no-store"));
+        assert!(headers.contains(&format!("Content-Length: {}", body.len())));
+        Some(serde_json::from_str(body).unwrap())
+    }
+
+    let empty = json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[]});
+    assert_eq!(
+        exchange("GET", remote::INFO, b"", &empty),
+        Some(empty.clone())
+    );
+    for path in [
+        remote::INPUTS,
+        remote::INPUT,
+        remote::POWER,
+        remote::KEYS,
+        remote::APP,
+        &format!("{}/extra", remote::INFO),
+        &format!("{}?extra", remote::INFO),
+    ] {
+        assert!(exchange("GET", path, b"", &empty).is_none());
+    }
+    assert!(exchange("PUT", remote::INFO, b"", &empty).is_none());
+    assert!(exchange("GET", remote::INFO, b"{}", &empty).is_none());
+    for invalid in [
+        json!({"STATUS":{"RESULT":"FAILURE"},"ITEMS":[]}),
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":null}),
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{}]}),
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[],"extra":1}),
+    ] {
+        assert!(exchange("GET", remote::INFO, b"", &invalid).is_none());
+    }
+}
+
+#[test]
 fn bad_framing_does_not_issue_an_action() {
     let bytes = message(b"\x0e\x01CONTENT_LENGTH2", b"{}");
     for end in 0..bytes.len() {

@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 47 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 47 tests passed on Cortex-A9 under QEMU. The first setup screen and all 24 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 48 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 48 tests passed on Cortex-A9 under QEMU. The first setup screen and all 24 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -85,6 +85,12 @@ reply between two fresh input lists. A changed list, even a rename
 on another port, invalidates the reading. If timing is missing on a
 stable selection, Home keeps the selected input and shows “Unknown”.
 Only a separate indication of signal loss justifies “No signal”.
+
+The first disconnected trial exposed a [response error](../../home/tests/fastcgi.rs).
+With no timing to send, the web adapter discarded the empty reply
+before the reader received it. It now permits an empty list for a
+successful, bodyless GET of TV information. Other readbacks still
+require complete entries. The existing authorization checks apply.
 
 ## Stock firmware guest
 

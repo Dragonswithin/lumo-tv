@@ -102,8 +102,12 @@ impl Fixture {
         self.seq += 1;
         let snapshot = self.snapshot();
         self.sources.observe(Some(&snapshot));
-        let view = observe_signal(&snapshot.list(), &self.information(), &self.snapshot().list())
-            .expect("consistent synthetic source");
+        let view = observe_signal(
+            &snapshot.list(),
+            &self.information(),
+            &self.snapshot().list(),
+        )
+        .expect("consistent synthetic source");
         self.home.handle(
             Message::Observe {
                 seq: self.seq,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Bounded, single-request FastCGI responder codec. No network, logging,
-//! authentication policy or route selection. See FastCGI spec sections 3–6.
+//! authentication policy or dispatch. See FastCGI spec sections 3–6.
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, Read, Write};
 
@@ -129,11 +129,16 @@ impl Request {
         writer: &mut impl Write,
         reply: &serde_json::Value,
     ) -> io::Result<()> {
+        // The TV information query may have no recognized HDMI fields.
+        // Other readbacks still require at least one complete item.
+        let allow_empty = self.field("REQUEST_METHOD") == Some(b"GET")
+            && self.field("REQUEST_URI") == Some(crate::remote::INFO.as_bytes())
+            && self.body().is_empty();
         valid(
             reply.as_object().is_some_and(|obj| obj.len() == 2)
                 && reply["STATUS"] == serde_json::json!({"RESULT":"SUCCESS"})
                 && reply["ITEMS"].as_array().is_some_and(|items| {
-                    !items.is_empty()
+                    (allow_empty || !items.is_empty())
                         && items.iter().all(|row| {
                             row["CNAME"].as_str().is_some_and(|s| !s.is_empty())
                                 && row.get("VALUE").is_some()
