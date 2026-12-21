@@ -108,6 +108,14 @@ the original with only the selection moved to Cast. Any changed field
 or missing reading ends the check. The normal HDMI validation stays
 strict. A successful source check grants no app identity.
 
+In a separate guest, Lumo opened and closed Home, then submitted one
+Cast request with launching disabled. All six pairs of readings passed.
+The phone saw the Apps input with an empty current app. Home reopened
+and OK requested HDMI-1 once. No simulated HDMI key helped the switch.
+The HDMI-1 banner, fresh selection and No Signal screen agreed. Picture,
+Audio and Exit worked after the presenter stopped. All three Home frames
+matched and rollback restored the original manager and every disk sector.
+
 Run `make test-home` and `make check-home-arm` with the public synthetic
 fixtures to repeat the [positive and negative cases](../../home/tests/launch.rs).
 The Settings comparison needs a separate stock guest. No physical TV,
@@ -128,6 +136,29 @@ after Back. A different request number, a changed input list, an
 unexpected identity or a partial reply left the result unavailable.
 Reading the foreground sent zero frame bytes and kept the screen
 revision unchanged on the host and ARM.
+
+### Remote guide in the stock guest
+
+The replacement manager launched Lumo’s own **Remote guide** from an
+empty HDMI-1 input. It used the existing app request and verified
+the Apps source. The presenter received its launch from the manager.
+The guest test supplied no canned launch, app identity or phone readback.
+
+To repeat the sequence with a test catalog, open Home and exit, then
+request the guide. Hold the display receipt until the guide pixels
+match. Read the current app before and after that receipt and once
+more after dismissal. Use a separate boot for each dismissal.
+
+| Key | Screen after the key | Current app before receipt → after receipt → after key |
+| --- | --- | --- |
+| Back | Home with the guide tile selected | Empty → Remote guide → empty |
+| Exit | Guide and Home both closed | Empty → Remote guide → empty |
+
+Reopen Home and select HDMI-1. In each run eleven paired source checks,
+the selected input, the No Signal screen and original Settings agreed.
+These checks cover a local Lumo page. External players, active video,
+real phone enrollment in the stock guest and persistent installation
+still need their own tests.
 
 ### Signal information for Lumo Remote
 

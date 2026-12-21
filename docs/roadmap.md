@@ -32,7 +32,10 @@ the empty input. In [interrupted switches](changes/home.md#interrupted-switches-
 Home followed both independent input changes and ignored late replies.
 The [Apps layout](changes/home.md#apps-selected-over-hdmi-1) in the
 guest changed while the physical input still reported HDMI-1. Keep
-source selection and visible app identity separate.
+source selection and visible app identity separate. The replacement
+manager [opened Remote guide](changes/home.md#remote-guide-in-the-stock-guest)
+and verified both Back and Exit. Check independent input changes and
+the next local page before testing external app readiness.
 
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |
