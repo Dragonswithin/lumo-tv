@@ -25,7 +25,7 @@ def require(ok, message):
 
 
 class Lab:
-    """The simulated video source is on HDMI-5. Other ports have no signal."""
+    """Default to video on HDMI-5. Tests can also supply an explicit signal reading."""
     def __init__(self, command):
         self.command = command
         self.seq = 0
@@ -74,11 +74,11 @@ class Lab:
             self.surface = None
         return response
 
-    def observe(self, port, request=None):
+    def observe(self, port, request=None, *, signal=None):
         self.seq += 1
         return self.send({"op": "observe", "seq": self.seq, "id": request,
                           "view": {"source": {"hdmi": port}, "available": [True] * 5,
-                                   "signal": "present" if port == 5 else "absent"}})
+                                   "signal": signal or ("present" if port == 5 else "absent")}})
 
     def key(self, name):
         reply = self.send(press(name))
@@ -107,6 +107,34 @@ def walkthrough(command):
         print("Lumo Remote opened Home, Remote guide and Signal info. Exit closed the surface.")
         print("Virtual HDMI-5 with video -> empty HDMI-4 -> HDMI-5 with video.")
         return demo.frames
+
+
+def all_inputs(command):
+    # Match the empty-input guest walk. Separate the key, dispatch
+    # response, new selection and settled signal observation.
+    with Lab(command) as lab:
+        active = 1
+        lab.observe(active, signal="absent")
+        for serial, target in enumerate((2, 3, 4, 5, 1), 1):
+            require(lab.key("home") == "home" and lab.screen["focus"] == {"hdmi": active},
+                    "Home did not reopen on the latest input")
+            for direction in (["left"] * 4 if target == 1 else ["right"]):
+                require(lab.key(direction) == "home", "Direction left the input row")
+            require(lab.screen["focus"] == {"hdmi": target}, "Wrong input highlighted")
+            intent = lab.send(press("ok"))
+            require(intent["event"] == "switch" and intent["port"] == target and intent["id"] == serial,
+                    "Unexpected input request")
+            ack = lab.send({"op": "ack", "id": serial, "accepted": True})
+            require(ack["event"] == "waiting" and lab.screen["input"]["source"] == {"hdmi": active},
+                    "Selected an input before a fresh reading")
+            require(lab.observe(target, serial, signal="unknown")["event"] == "confirmed"
+                    and lab.screen["page"] == "closed", "Unconfirmed input")
+            require(lab.observe(target, signal="absent")["event"] == "snapshot"
+                    and lab.screen["input"]["source"] == {"hdmi": target}, "Wrong settled input")
+            active = target
+        require(len(lab.frames) == len(set(lab.frames)) == 18, "Expected 18 distinct input frames")
+        print("Five empty HDMI inputs selected once each. Home returned to HDMI-1.")
+        return lab.frames
 
 
 def signal_frames(command):
@@ -246,7 +274,7 @@ def main():
     args = parser.parse_args()
 
     def exercise(command):
-        return (walkthrough(command) + launches(command) + signal_frames(command)
+        return (walkthrough(command) + all_inputs(command) + launches(command) + signal_frames(command)
                 + interrupted_switches(command))
 
     frames = exercise([args.binary])

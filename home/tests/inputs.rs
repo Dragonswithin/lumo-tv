@@ -49,6 +49,43 @@ fn ambiguous_dispatch_needs_new_evidence_and_never_repeats() {
 }
 
 #[test]
+fn every_selectable_hdmi_pair_consumes_one_request() {
+    fn available(selected: u8) -> Snapshot {
+        let mut list = rows(selected);
+        for item in &mut list {
+            item.enabled = true;
+            item.visible = true;
+        }
+        Snapshot::reconcile(list.clone(), &format!("hdmi{selected}"), &list).unwrap()
+    }
+    let mut service = Sources::new(17);
+    for from in PORTS {
+        let before = available(from);
+        for to in PORTS {
+            let list = before.list();
+            let current = service.current(&before).unwrap();
+            let body = remote::switch_body(&list, &current, &list, port(to));
+            if to == from {
+                assert!(body.is_none());
+                continue;
+            }
+            let body = body.unwrap();
+            let attempt = service.begin(&before, &body).unwrap();
+            assert_eq!(attempt.target(), port(to));
+            assert!(service.begin(&before, &body).is_none());
+            let after = available(to);
+            assert_eq!(attempt.resolve(Some(&after)), Selection::Target);
+            service.observe(Some(&after));
+            assert!(service.begin(&after, &body).is_none());
+            assert_eq!(
+                remote::observe(&after.list()).unwrap().source,
+                Source::Hdmi(port(to))
+            );
+        }
+    }
+}
+
+#[test]
 fn changed_catalog_cannot_confirm_a_switch_even_on_the_right_port() {
     for change in 0..6 {
         let mut changed = rows(5);

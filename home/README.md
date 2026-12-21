@@ -20,18 +20,18 @@ make check-home-arm
 ```
 
 - `test-home` runs the Rust tests, virtual remote events and a host
-  idle sample. It verifies both pages and selection changes from
-  HDMI-5 to HDMI-4 and back.
+  idle sample. It verifies both pages, a round trip from HDMI-5 to
+  HDMI-4 and a separate walk through all five empty inputs.
 - `check-home-arm` needs QEMU user mode (`qemu-arm` or
   `qemu-arm-static`), LLD, GNU readelf and Rust's
   `armv7-unknown-linux-musleabihf` standard library. For rustup, use
   `rustup target add armv7-unknown-linux-musleabihf`. The project cache
   also supports the locked Rust 1.99.1 archive with bsdtar. The test
-  compares 33 complete frames against an emulated Cortex-A9. Twelve
-  cover navigation and HDMI, four cover app launch and dismissal,
-  eight cover changes on the Signal info page and nine cover
-  interrupted input switches. It
-  separately compares the complete first pairing screen. With
+  compares 51 complete frames against an emulated Cortex-A9. Twelve
+  cover basic navigation, 18 cover the five-input circuit, four cover
+  app launch and dismissal, eight cover changes on the Signal info page
+  and nine cover interrupted input switches. It separately compares
+  the complete first pairing screen. With
   virtual radio dependencies present it also tests ARM app input.
 
 The first Cargo build may fetch locked packages. An existing

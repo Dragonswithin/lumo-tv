@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 65 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 65 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 67 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing and app input. Both the video round trip and the empty five-input circuit passed. |
+| `make check-home-arm` | The same 67 tests passed on Cortex-A9 under QEMU. The first setup screen and all 51 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 625 JVM tests. The separate 1.1.2 run passed 619. Each included six Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 45 HTTPS requests plus 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone). All 14 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -56,6 +56,20 @@ must still handle. See the [control contract](../remote.md#lumo-home-control-con
 The [virtual phone](../bluetooth.md) tests enrollment, cancellation,
 credential checks and reconnect separately. The guest comparison uses
 a short-lived test identity. No physical handset controlled this build.
+
+### Selecting all five HDMI inputs
+
+An acknowledgment can arrive before the input actually changes.
+The [input tests](../../home/tests/inputs.rs) cover all 20 directed
+changes between the five available HDMI ports. Each request needs a
+fresh version. Repeats and selections of the current port are refused.
+
+The [offscreen walkthrough](../../home/lab.py) starts on empty HDMI-1.
+Press Home, Right and OK four times, reopening Home on each confirmed
+input. Use Home, four Left presses and OK to return to HDMI-1. For each
+selection supply the acknowledgment, the observed input and the settled
+signal state separately. All 18 frames were distinct and matched on
+the host and ARM. This comparison uses synthetic input observations.
 
 ### Selecting a source for a local app
 
@@ -280,7 +294,9 @@ agreed on volume 80, mute Off, speakers Auto and volume display On.
 The original infrared controls and the full disk comparison passed.
 This confirms readback at one saved setting. Auto leaves the actual
 output unknown. The [volume key problem](#volume-in-the-stock-guest)
-is still open.
+is still open. A second boot read the level and mute state from the
+platform's separate audio service. All four groups of readings agreed
+with the Settings menu run. Both boots restored the original disk.
 
 ## Stock firmware guest
 
