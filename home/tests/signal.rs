@@ -2,7 +2,7 @@
 use lumo_home::{
     Home, Message, Observation, Page, Reply,
     inputs::{Input, Snapshot},
-    port, render,
+    port, remote, render,
     signal::Video,
 };
 use lumo_manager::Signal;
@@ -135,6 +135,51 @@ fn timing(port: u8) -> Video {
         "port": port, "resolution": "9999x9999", "hz": "999.999", "range": "DV"
     }))
     .unwrap()
+}
+
+#[test]
+fn wire_readback_returns_only_the_observed_input_and_video() {
+    let first = snapshot("hdmi5").list();
+    let mut info = timing(5).reply();
+    info["ITEMS"].as_array_mut().unwrap().push(json!({
+        "CNAME": "unrelated", "VALUE": "unrelated"
+    }));
+    let view = remote::observe_signal(&first, &info, &first).unwrap();
+    assert_eq!(view, snapshot("hdmi5").view().with_video(timing(5)));
+    assert!(!serde_json::to_string(&view).unwrap().contains("unrelated"));
+    for invalid in [
+        Value::Null,
+        json!([]),
+        json!({"STATUS":{"RESULT":"SUCCESS"}}),
+        json!({"STATUS":{"RESULT":"FAILURE"}, "ITEMS":[]}),
+    ] {
+        assert!(remote::observe_signal(&first, &invalid, &first).is_none());
+    }
+    let empty = json!({"STATUS":{"RESULT":"SUCCESS"}, "ITEMS":[]});
+    let unknown = remote::observe_signal(&first, &empty, &first).unwrap();
+    assert_eq!(unknown, snapshot("hdmi5").view());
+    assert_eq!(unknown.signal, Signal::Unknown);
+    assert!(unknown.video.is_none());
+    let apps = snapshot("cast");
+    assert_eq!(
+        remote::observe_signal(&apps.list(), &info, &apps.list()),
+        Some(apps.view())
+    );
+}
+
+#[test]
+fn wire_readback_rejects_a_changed_list_even_on_the_same_port() {
+    let first = snapshot("hdmi1").list();
+    let info = timing(1).reply();
+    for field in ["NAME", "CUSTOM_NAME", "CNAME"] {
+        let mut other = first.clone();
+        other["ITEMS"][0]["VALUE"][1][field] = json!("changed");
+        assert!(remote::observe_signal(&first, &info, &other).is_none());
+    }
+    assert!(remote::observe_signal(&first, &info, &snapshot("hdmi5").list()).is_none());
+    let mut wrong = first.clone();
+    wrong["ITEMS"][0]["CNAME"] = json!("other");
+    assert!(remote::observe_signal(&wrong, &info, &wrong).is_none());
 }
 
 #[test]

@@ -109,6 +109,28 @@ pub fn observe(reply: &Value) -> Option<Observation> {
     })
 }
 
+/// Accept a paired reader's information reply between two independent
+/// current-input lists. Keep a known selection even if the TV cannot
+/// describe its video. An empty reply alone cannot prove "No signal".
+pub fn observe_signal(before: &Value, information: &Value, after: &Value) -> Option<Observation> {
+    let view = observe(before)?;
+    if !success(information)
+        || observe(after)? != view
+        || choices(before)? != choices(after)?
+        || leaf(before)?["CNAME"] != "current_inputs"
+        || leaf(after)?["CNAME"] != "current_inputs"
+    {
+        return None;
+    }
+    let fields = information["ITEMS"].as_array()?;
+    if let Source::Hdmi(port) = view.source
+        && let Some(video) = crate::signal::Video::from_items(port, fields)
+    {
+        return Some(view.with_video(video));
+    }
+    Some(view)
+}
+
 /// Build a single MODIFY body only from fresh, consistent device responses.
 /// Use NAME on the wire, never CNAME or the viewer's label. A change while
 /// obtaining HASHVAL invalidates the request before dispatch.

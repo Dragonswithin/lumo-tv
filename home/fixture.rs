@@ -81,7 +81,8 @@ impl Fixture {
         Snapshot::reconcile(rows.clone(), &active.cname, &rows).unwrap()
     }
 
-    fn video(&self, before: &Snapshot) -> Option<Video> {
+    fn information(&self) -> Value {
+        let before = self.snapshot();
         let source = if self.selected == 0 { "Cast" } else { "HDMI" };
         let fields = [
             item("source_type", source.into()),
@@ -89,7 +90,11 @@ impl Fixture {
             item("vertical_frequency", 120.into()),
             item("hdr", "NO".into()),
         ];
-        Video::observe(before, &fields, &self.snapshot())
+        match Video::observe(&before, &fields, &self.snapshot()) {
+            Some(video) => video.reply(),
+            None if self.selected == 0 => items(vec![item("source_type", "Cast".into())]),
+            None => items(Vec::new()),
+        }
     }
 
     fn select(&mut self, n: u8, id: Option<u64>) -> Reply {
@@ -97,10 +102,8 @@ impl Fixture {
         self.seq += 1;
         let snapshot = self.snapshot();
         self.sources.observe(Some(&snapshot));
-        let mut view = snapshot.view();
-        if let Some(video) = self.video(&snapshot) {
-            view = view.with_video(video);
-        }
+        let view = observe_signal(&snapshot.list(), &self.information(), &self.snapshot().list())
+            .expect("consistent synthetic source");
         self.home.handle(
             Message::Observe {
                 seq: self.seq,
@@ -179,15 +182,7 @@ impl Fixture {
             ("GET", POWER) => ordinary(items(vec![item("power_mode", 1.into())])),
             ("GET", INPUTS) => ordinary(self.snapshot().list()),
             ("GET", INPUT) => ordinary(self.sources.current(&self.snapshot()).unwrap()),
-            ("GET", INFO) => {
-                let before = self.snapshot();
-                let info = self.video(&before);
-                ordinary(match info {
-                    Some(video) => video.reply(),
-                    None if self.selected == 0 => items(vec![item("source_type", "Cast".into())]),
-                    None => items(Vec::new()),
-                })
-            }
+            ("GET", INFO) => ordinary(self.information()),
             ("GET", APP) => {
                 let mut reply = ok();
                 let visible = self.home.visible_local().map(LocalApp::identity);

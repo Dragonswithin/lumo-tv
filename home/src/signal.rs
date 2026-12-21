@@ -141,13 +141,18 @@ impl Video {
     /// Obtain both snapshots independently, on either side of these reads.
     /// The selected input alone cannot establish the presence of video.
     pub fn observe(before: &Snapshot, items: &[Value], after: &Snapshot) -> Option<Self> {
-        if before != after || items.len() > 128 {
+        if before != after {
             return None;
         }
         let Source::Hdmi(port) = before.view().source else {
             return None;
         };
-        if !field(items, "source_type")?.eq_ignore_ascii_case("HDMI") {
+        Self::from_items(port, items)
+    }
+
+    /// A caller must already have bracketed these fields with matching inputs.
+    pub(crate) fn from_items(port: Port, items: &[Value]) -> Option<Self> {
+        if items.len() > 128 || !field(items, "source_type")?.eq_ignore_ascii_case("HDMI") {
             return None;
         }
         Self::try_from(Fields {

@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 45 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 45 tests passed on Cortex-A9 under QEMU. The first setup screen and all 24 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 47 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 47 tests passed on Cortex-A9 under QEMU. The first setup screen and all 24 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -79,6 +79,12 @@ timing left “Video detected”. Removing the signal showed “No signal”.
 Disconnecting the reader cleared the input and showed “Unknown”.
 Back and Exit still worked. The [eight-frame check](../../home/lab.py)
 uses no input switch, real phone or stock firmware.
+
+The [Home reader](../../home/src/remote.rs) takes the information
+reply between two fresh input lists. A changed list, even a rename
+on another port, invalidates the reading. If timing is missing on a
+stable selection, Home keeps the selected input and shows “Unknown”.
+Only a separate indication of signal loss justifies “No signal”.
 
 ## Stock firmware guest
 
@@ -218,6 +224,24 @@ browser, drawing and disk checks passed. Each boot refused one
 unpaired key. The two runs also refused 19 and five other local reads
 respectively. Those callers still need a compatibility check. This
 comparison did not measure audio or video from HDMI-5.
+
+### Local requests while switching
+
+Repeat the empty-input trial while counting only the category of each
+refused read. Keep the same access checks. This separates unsupported
+background requests from missed phone keys without collecting payloads.
+Two runs counted 19 refusals each. The second split several categories.
+
+| Phase | Refused reads in the second run |
+| --- | --- |
+| Startup | Six system information, two device state and one each for language, other system settings, another menu, power, setup, preferences and pairing |
+| Two HDMI changes | One pairing request per change |
+| Final Settings check | Two pairing requests |
+
+No Bluetooth category appeared. All twelve phone presses, twelve frames,
+source readbacks, Settings and disk restoration passed. The counts do
+not identify the callers or establish that refusing them is harmless.
+Keep the authentication checks in place.
 
 ## Settings through the phone API
 
