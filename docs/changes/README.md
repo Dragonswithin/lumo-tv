@@ -1,6 +1,10 @@
 # One change at a time
 
-**M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 20, 2026**
+**M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 21, 2026**
+
+**[Lumo Home](home.md) is in emulator development.** The new comparison
+replaces a whole program in a disposable guest. Existing physical
+installations and comparisons remain separate.
 
 **Read-only status is available on the PC.** The
 [temporary ARM observer](manager.md#physical-observer-trial) ran on
@@ -37,6 +41,7 @@ Settings reached the same threshold at 120–168 ms connected and
 
 | Change | Only component varied | What to check | Current decision |
 | --- | --- | --- | --- |
+| [Lumo Home](home.md) | Control API manager in a disposable guest | Handset input, visible frames, service health and restoration | Emulator only. The full remote contract is still required. |
 | [Lumo observer](manager.md#physical-observer-trial) | Temporary process in TV RAM | Selection, idle activity, unchanged service identities and removal | Passed and removed. The PC viewer remains available. |
 | [Settings transition](settings.md) | Native Settings background resource | Time to the intended row and return to the input | Verified on one TV. The five-position slide was gone and both Exit and Back restored HDMI-5. |
 | [Storage launcher](storage.md) | Waiting for the existing child | Child creation, retries, duplicate processes and continued operation | Active on one TV. Polling stopped in the sampled interval. The cause of an early emulator exit remains open. |

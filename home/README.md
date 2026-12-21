@@ -1,0 +1,121 @@
+# Lumo Home development checks
+
+Home is a TV application for the [existing M60-D1 firmware](../docs/install.md).
+These automated checks run offscreen. They require no TV, phone, root
+access or stock firmware files. The full stock guest comparison is
+[documented separately](../docs/changes/home.md#stock-firmware-guest).
+
+## Run the tests
+
+Use a Linux build host with Make, a recent stable Rust toolchain with
+Cargo and a C linker, Python 3.11 or newer, Pillow, Fontconfig and
+DejaVu Sans regular and bold. The build runs `python3 -Bs`. Set
+`LUMO_FONTS` to the TTF directory if Fontconfig cannot find it.
+
+```sh
+git clone https://github.com/Dragonswithin/lumo-tv.git
+cd lumo-tv
+make test-home
+make check-home-arm
+```
+
+- `test-home` runs the Rust tests, virtual remote events and a host
+  idle sample. It verifies both pages and selection changes from
+  HDMI-5 to HDMI-4 and back.
+- `check-home-arm` needs QEMU user mode (`qemu-arm` or
+  `qemu-arm-static`), LLD, GNU readelf and Rust's
+  `armv7-unknown-linux-musleabihf` standard library. For rustup, use
+  `rustup target add armv7-unknown-linux-musleabihf`. The project cache
+  also supports the locked Rust 1.99.1 archive with bsdtar. The test
+  compares 12 complete frames against an emulated Cortex-A9. With
+  virtual radio dependencies present it also tests ARM app input.
+
+The first Cargo build may fetch locked packages. An existing
+`sources/vendor` directory selects offline dependencies. These targets
+use a temporary build tree under `/var/tmp` and discard it on exit.
+
+## Rollback checks
+
+Run `make check-home-rollback` with the ARM tools above, Bubblewrap,
+dosfstools, mtools, OpenSSH client and server programs, and GNU coreutils.
+Run as an ordinary user. The host needs unprivileged user namespaces.
+The reference environment uses `/usr/bin` and a merged `/usr` layout.
+
+The [sandbox](rollback.sh) exposes the two ARM programs, test source
+and private scratch. The [test](rollback_lab.py) transfers the same Home
+payload via a FAT32 image and OpenSSH over standard I/O. No SSH daemon
+needs to be enabled. No network listener, real credentials or USB device
+are involved. The [rollback report](../docs/install.md#what-we-tested)
+describes which errors must leave the previous app available.
+
+## Android compatibility
+
+Use an existing [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
+checkout alongside this one, or set `LUMO_REMOTE` to its location.
+Use JDK 21, Android SDK Platform 37.1 and the Android project's normal
+build prerequisites. The Gradle wrapper and debug unit test dependencies
+must already be cached for offline use. The test works from a Git
+archive of the named commit in scratch. It leaves the handset checkout
+untouched and installs no app.
+
+```sh
+make check-home-remote
+LUMO_REMOTE_REV=c4b1052edb1c4b2be4dc0ede5e10b3191763afd2 make check-home-remote
+```
+
+The default pins [1.2.0](https://github.com/Dragonswithin/lumo-remote/commit/8ad1c4162bc0b5bd901eb7e8a16be844108d8b10).
+The second command checks [1.1.2](https://github.com/Dragonswithin/lumo-remote/commit/c4b1052edb1c4b2be4dc0ede5e10b3191763afd2).
+Five [JVM checks](tests/LumoHomeContractTest.kt) exercise the actual
+client request builders and response parser against a Rust fixture.
+They cover navigation, key ownership, typing batches, input readback,
+app identity and the two forms of 254 menu paths. The harness checks
+which operations must pass through unchanged. A route marked `platform`
+still needs a real handler. See the [control contract](../docs/remote.md#lumo-home-control-contract).
+
+## Bluetooth labs
+
+Install `uv` for the dependency step. It installs wheels pinned by
+[hash](../tools/radio-requirements.txt) for `/usr/bin/python3` into
+`sources/phone`. Override `LUMO_SOURCES` to choose another cache.
+This step downloads only virtual radio dependencies. It does not
+install packages into the system Python.
+
+```sh
+make fetch-home-radio
+make check-home-accessories
+make check-home-phone
+make check-home-phone-arm
+```
+
+| Check | Expected result |
+| --- | --- |
+| Accessories | Virtual keyboard, mouse and Xbox-style pad pair at once. The foreground test app receives one matching event per device after neutral input. All three links close. |
+| Phone | A disposable Lumo phone completes 23 HTTPS exchanges per transport. Setup, cancellation, pairing, refused keys, both local pages, reconnect and HDMI-4 readback pass. All three virtual input devices remain connected across the Bluetooth reconnect. |
+| Phone on ARM | Same exercises with the ARMv7 service under QEMU. Also requires Clang and llvm-ar. |
+
+The TV advertises and the phone connects. In the Bluetooth run the
+same simulated TV also connects to three HID peripherals. The Wi-Fi
+case substitutes a local byte stream for a wireless network. The phone
+and TV share no real accounts, persistent bonds or credentials. The
+tests never open a host radio. [Bluetooth evidence](../docs/bluetooth.md)
+separates these results from the TV's installed software and hardware.
+
+## Integration points
+
+- [Home](src/lib.rs) owns the screen and its selection. [Remote](src/remote.rs)
+  maps the existing handset actions. [Rendering](src/render.rs) produces
+  a 1920×1080 BGRA image from bundled code and locally built text masks.
+- The [standalone program](src/main.rs) reads newline-delimited JSON from
+  standard input and writes one reply per event. `--events` emits state.
+  `--frames` also emits the following `bytes` of pixel data. The display
+  acknowledges the exact `revision` after it presents the image. OK
+  cannot launch an unseen selection.
+- [Input management](../manager/README.md) separates a request from an
+  acknowledgment and an observed change. The [test harness](lab.py) supplies
+  synthetic evidence. An actual platform adapter remains to be built.
+- [App input](src/accessories.rs) has its own receiver. It cannot send
+  phone keys. The [phone test service](phone/src/main.rs) shares
+  challenge handling and HTTPS code with the separate virtual system.
+  Its listener and test display are local sockets supplied by the lab.
+
+These are automated checks. There is no TV installer or public listener.

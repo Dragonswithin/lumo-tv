@@ -6,6 +6,11 @@ Linux 3.10 base as fixed. Lumo TV works above that boundary. Root on
 a running OS provides access to software state. It cannot repair a TV
 that never starts the services providing that access.
 
+The [installation plan](install.md) assumes existing root access.
+USB or SSH delivers an app package to the running TV. Lumo's rollback
+scope is the previous app and its own settings. Historical boot
+observations below document limits. Device recovery is outside the project.
+
 ## What belongs where
 
 | Layer | Project decision |
@@ -13,7 +18,8 @@ that never starts the services providing that access.
 | Bootloader, boot settings, kernel, recovery and partition layout | Leave intact. No startup dependency on a PC or USB stick. |
 | Drivers, system libraries, panel, storage and audio hardware | Keep the interfaces used by SmartCast. No replacement of common libraries across the system. |
 | Native Settings, app manager, per-service behavior | Compare one narrowly scoped change in a disposable guest. Track what else uses the same resource. |
-| Original Lumo applications | Run each as a separate process. Keep normal startup and the existing controls independent of Lumo. |
+| Original Lumo applications | Test one complete replacement per disposable guest. Keep physical startup and normal operation unchanged. |
+| Bluetooth | The [saved driver inventory](bluetooth.md) describes the shared USB device. Use a software radio for Lumo pairing and app input. |
 | Owner settings, local remote, Cast, HDMI and privacy controls | Preserve the existing behavior and choices. Verify regressions separately. |
 | Review tools | Run on the owner's computer against redacted records. No device address, password or elevated host privileges required. |
 

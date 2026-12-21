@@ -487,8 +487,8 @@ def main():
     ])
     args = parser.parse_args()
     app = QApplication([])
-    if app.platformName() in {"offscreen", "minimal", "vnc"}:
-        raise SystemExit("Use a visible desktop for emulator checks")
+    if app.platformName() in {"offscreen", "minimal", "vnc"} and not args.check:
+        raise SystemExit("Use a visible desktop for an interactive session")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     with contextlib.ExitStack() as stack:
         scenario = args.check

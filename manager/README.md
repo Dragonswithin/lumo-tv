@@ -5,6 +5,11 @@ It tracks the selected input, verifies simulated requests and remembers
 the last HDMI port while it runs. It starts with no assumptions about
 the TV. The existing remote has priority.
 
+[Lumo Home](../home/README.md) embeds the Rust library for HDMI
+selection. A change observed independently can end a pending request.
+Only Lumo Remote controls the Home screen. The PC status viewer below
+is a separate read-only tool.
+
 **No TV installation is needed.** The Rust program reads standard input and
 writes replies to standard output. It has no TV transport, paired
 identity, startup service, settings writer or stock software dependency.

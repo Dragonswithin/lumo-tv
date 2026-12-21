@@ -79,13 +79,17 @@ def rust(dest, fetch, scratch):
             raise ValueError(f"Cargo.lock changed for {name}")
 
 
-def radio(dest, scratch):
+def radio(dest, scratch, fetch):
     # Run the phone from its own target directory. No installs in the
     # caller's Python, no real host Bluetooth adapter or USB access.
     requirements = TOOLS / "radio-requirements.txt"
     target = dest / "phone"
     digest = hashlib.sha256(requirements.read_bytes()).hexdigest()
+    if target.is_symlink():
+        raise ValueError("Use a regular phone directory")
     if not target.exists():
+        if not fetch:
+            raise ValueError("Missing phone dependencies. Run make fetch-home-radio.")
         stage = scratch / "phone"
         subprocess.run([
             "uv", "pip", "install", "--no-config", "--no-cache", "--only-binary", ":all:",
@@ -103,6 +107,7 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("scratch", type=Path)
     parser.add_argument("--fetch", action="store_true")
+    parser.add_argument("--radio", action="store_true")
     parser.add_argument("--jellyfin", action="store_true")
     parser.add_argument("--sender", action="store_true")
     args = parser.parse_args()
@@ -113,6 +118,10 @@ def main():
     dest = args.directory.resolve()
     with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
         scratch = Path(temp)
+        if args.radio:
+            radio(dest, scratch, args.fetch)
+            print("Verified the virtual phone requirements marker.")
+            return
         if args.jellyfin or args.sender:
             if args.sender:
                 archives(dest, args.fetch, scratch, "sender.lock")
@@ -123,7 +132,7 @@ def main():
         archives(dest, args.fetch, scratch)
         rust(dest, args.fetch, scratch)
         if args.fetch:
-            radio(dest, scratch)
+            radio(dest, scratch, True)
     print("Verified public archives and locked Cargo source versions.")
 
 

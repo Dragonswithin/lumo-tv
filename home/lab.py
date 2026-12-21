@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Virtual Lumo Remote and a disconnected display. Never opens a TV connection."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+CODES = {"home": (4, 15), "up": (3, 8), "down": (3, 0), "left": (3, 1),
+         "right": (3, 7), "ok": (3, 2), "back": (4, 0), "exit": (4, 3)}
+WIDTH, HEIGHT = 1920, 1080
+SIZE = WIDTH * HEIGHT * 4
+
+
+def press(name):
+    group, code = CODES[name]
+    return {"op": "remote", "method": "PUT", "path": "/key_command/",
+            "body": {"KEYLIST": [{"CODESET": group, "CODE": code, "ACTION": "KEYPRESS"}]}}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+class Lab:
+    """The simulated video source is on HDMI-5. Other ports have no signal."""
+    def __init__(self, command):
+        self.command = command
+        self.seq = 0
+        self.frames = []
+        self.history = []
+        self.screen = None
+        self.surface = None
+
+    def __enter__(self):
+        self.child = subprocess.Popen([*self.command, "--frames"], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE)
+        return self
+
+    def __exit__(self, kind, *_):
+        self.child.stdin.close()
+        self.child.stdout.close()
+        try:
+            code = self.child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait()
+            raise
+        if kind is None:
+            require(code == 0, "Home exited unexpectedly")
+
+    def send(self, msg):
+        self.child.stdin.write(json.dumps(msg, separators=(",", ":")).encode() + b"\n")
+        self.child.stdin.flush()
+        response = json.loads(self.child.stdout.readline(2048))
+        self.screen = response["screen"]
+        size = response["bytes"]
+        require(size in (0, SIZE), "Invalid display size")
+        if size:
+            surface = self.child.stdout.read(size)
+            require(len(surface) == size and not self.screen["ready"], "Bad display transfer")
+            self.surface = surface
+            self.frames.append(hashlib.sha256(surface).hexdigest())
+            # The virtual display owns all the pixels before it confirms this revision.
+            ready = self.send({"op": "presented", "revision": self.screen["revision"]})
+            require(ready["event"] == "ready" and self.screen["ready"], "Stale frame")
+        elif self.screen["page"] == "closed":
+            self.surface = None
+        return response
+
+    def observe(self, port, request=None):
+        self.seq += 1
+        return self.send({"op": "observe", "seq": self.seq, "id": request,
+                          "view": {"source": {"hdmi": port}, "available": [True] * 5,
+                                   "signal": "present" if port == 5 else "absent"}})
+
+    def key(self, name):
+        reply = self.send(press(name))
+        if reply["event"] == "switch":
+            request, port = reply["id"], reply["port"]
+            self.history.append(port)
+            ack = self.send({"op": "ack", "id": request, "accepted": True})
+            require(ack["event"] == "waiting", "Selection confirmed without a fresh view")
+            result = self.observe(port, request)
+            require(result["event"] == "confirmed", "Simulated input did not settle")
+        return self.screen["page"]
+
+
+def walkthrough(command):
+    with Lab(command) as demo:
+        demo.observe(5)
+        for key, expected in [("home", "home"), ("down", "home"), ("ok", "guide"),
+                              ("back", "home"), ("left", "home"), ("ok", "signal"),
+                              ("exit", "closed"), ("home", "home"), ("left", "home"),
+                              ("ok", "closed"), ("home", "home"), ("right", "home"),
+                              ("ok", "closed")]:
+            require(demo.key(key) == expected, f"Unexpected page after {key}")
+        require(demo.history == [4, 5] and demo.surface is None, "Unexpected input history")
+        require(demo.screen["input"]["source"] == {"hdmi": 5}, "Missing return to HDMI-5")
+        require(len(demo.frames) == 12 and len(set(demo.frames)) >= 8, "Missing app frames")
+        print("Lumo Remote opened Home, Remote guide and Signal info. Exit closed the surface.")
+        print("Virtual HDMI-5 with video -> empty HDMI-4 -> HDMI-5 with video.")
+        return demo.frames
+
+
+def idle(command):
+    with Lab(command) as lab:
+        lab.observe(5)
+        lab.key("home")
+        # No background scheduling work is needed after the first screen.
+        def sample():
+            status = Path(f"/proc/{lab.child.pid}/stat").read_text().rsplit(")", 1)[1].split()
+            return status[0], int(status[11]) + int(status[12])
+        import select
+        before, ticks = sample()
+        require(not select.select([lab.child.stdout], [], [], .45)[0], "Unsolicited frame")
+        after, end = sample()
+        require(before == after == "S" and ticks == end, "Home did not sleep between keys")
+        require(lab.send({"op": "status"})["event"] == "snapshot", "Unexpected idle status")
+        print("Home waited for a key with zero CPU ticks in a 450 ms host sample.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("check", "arm"))
+    parser.add_argument("binary")
+    parser.add_argument("runner", nargs="*")
+    args = parser.parse_args()
+    frames = walkthrough([args.binary])
+    if args.mode == "arm":
+        runner, path = args.runner
+        arm = walkthrough([runner, "-cpu", "cortex-a9", path])
+        require(frames == arm, "Reference and ARM output differ")
+        print(f"All {len(frames)} complete reference and ARM frames match.")
+    if args.mode == "check":
+        idle([args.binary])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

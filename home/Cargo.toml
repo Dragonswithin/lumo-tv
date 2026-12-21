@@ -1,0 +1,20 @@
+[package]
+name = "lumo-home"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "Lumo TV home screen and offline compatibility lab"
+
+[dependencies]
+lumo-manager = { path = "../manager" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

@@ -3,16 +3,17 @@
 //! supplies a fresh wrapping key per disposable session. Only an explicit
 //! restart with the same phone carries the sealed record into a new boot.
 use crate::{
-    Result, https,
+    Result,
+    handset::Grant,
+    https,
     tv::Link,
     uio::{Device, Region},
 };
-use ring::{aead, digest};
+use ring::aead;
 use std::sync::{
     Arc,
     atomic::{Ordering, fence},
 };
-use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 const KEY: usize = 64;
@@ -24,28 +25,6 @@ const TAG: usize = 16;
 const AAD: &[u8] = b"Lumo TV virtual pairing v1";
 const _: () = assert!(KEY + 32 <= SLOT && SLOT + 4 + SIZE <= 4096);
 type Record = [u8; SIZE];
-
-#[derive(Clone, Copy)]
-pub struct Grant {
-    pub link: Link,
-    verifier: [u8; 32],
-}
-
-impl Grant {
-    pub fn new(link: Link, token: &str) -> Self {
-        let hash = digest::digest(&digest::SHA256, token.as_bytes());
-        Self {
-            link,
-            verifier: hash.as_ref().try_into().unwrap(),
-        }
-    }
-
-    pub fn accepts(&self, link: Link, token: &str) -> bool {
-        self.link == link
-            && token.len() == 64
-            && bool::from(self.verifier.ct_eq(&Self::new(link, token).verifier))
-    }
-}
 
 struct Identity {
     cert: Vec<u8>,

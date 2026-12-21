@@ -1,0 +1,99 @@
+# Lumo Home and the TV control service
+
+**M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 21, 2026**
+
+Lumo Home displayed five inputs and two local pages in a disposable
+stock guest. It still worked after the original API manager was removed
+from that guest. The physical TV retains its original manager. No Lumo
+Home installer is available.
+
+![Lumo Home, HDMI-1 with no signal](../../site/lumo-home.png)
+
+The image is the ARM program's first Home frame in the HDMI-1 test.
+The reference and ARM buffers matched before encoding the PNG. The
+stock guest comparison independently checked the displayed pixels.
+
+## What changed and why
+
+| Change | Reason | Result |
+| --- | --- | --- |
+| Control Home with the existing Lumo Remote actions | Avoid requiring a pointer, keyboard or additional remote. | Home, arrows, OK, Back and Exit reached every tile. Back returned to the previous app tile. Exit dismissed the screen. |
+| Wait for display confirmation before accepting OK | Rapid keys could activate a tile the viewer had never seen. | An unpresented or stale revision could not activate a selection. |
+| Separate HDMI selection from video presence | An acknowledged command or empty port can otherwise give an incorrect result. | The guest confirmed HDMI-5 and HDMI-1 before either empty port settled on No Signal. |
+| Replace the API manager in the guest | Find dependencies that could be hidden if the original process kept running. | One replacement answered health checks and delivered authenticated test events with the original absent. The stock Settings screen remained usable. |
+| Wait for work between events | Avoid a periodic idle loop. | The reference Home process slept with zero additional CPU ticks and no unsolicited frame over a 450 ms host sample. No TV CPU or power saving is inferred. |
+
+The [manager](manager.md) rejects stale observations and lets an
+independent source change take priority. Refusal, loss of the input
+feed and timeout are separate results. Home never treats a successful
+transport reply as proof of the selected port or a visible application.
+
+## Public checks
+
+Run the [developer checks](../../home/README.md) from the project root.
+These targets do not need vendor files. The reference build supplies
+expected output for the emulated processor.
+
+| Check | Result |
+| --- | --- |
+| `make test-home` | 19 Rust tests covering navigation, requests, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 19 tests passed on Cortex-A9 under QEMU. All 12 complete 1920×1080 BGRA frames matched the reference. |
+| `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
+| `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
+| `make check-home-phone` and `make check-home-phone-arm` | Each service completed 23 HTTPS requests on a local Wi-Fi stand-in and 23 on a simulated Bluetooth link. The phone reconnected while all three accessories stayed connected. |
+| `make check-home-rollback` | Both test delivery methods preserved the same payload. The previous ARM program resumed after each of [six application rollbacks](../install.md#what-we-tested). |
+
+The Android checks exercise 23 named keys, ten digits, typing batches,
+input labels and change tokens, app identity and two forms of 254
+Settings paths. The test uses the client's request builders and reply
+reader. It distinguishes actions owned by Home from those the platform
+must still handle. See the [control contract](../remote.md#lumo-home-control-contract).
+
+The [virtual phone](../bluetooth.md) tests enrollment, cancellation,
+credential checks and reconnect separately. The guest comparison uses
+a short-lived test identity. No physical handset controlled this build.
+
+## Stock firmware guest
+
+The full guest needs private stock files. The comparison used the
+M60-D1 profile 488, [emulator revision f9f66b0](https://github.com/Dragonswithin/lumo-tv-emulator/commit/f9f66b0879d3b8cdf40630ea79f58e0ea1ddb608),
+the same saved service changes, one-step Settings and waiting storage
+launcher. Both HDMI ports were empty. Each run started with an
+isolated copy of the same installation.
+
+| Guest case | What ran | Observed result |
+| --- | --- | --- |
+| Display control | Original API manager with local Home events. | Nine keys, seven visible frames and five distinct images. Both local pages and the return to HDMI-1 matched. |
+| Replacement | Lumo handled the same events through the guest's local web server with the original manager absent. | One unpaired request was refused. Nine accepted keys produced the same seven frames. Startup and three subsequent health exchanges succeeded. |
+| Source selection | The same replacement requested HDMI-5 and then HDMI-1. | One unpaired request was refused. Twelve accepted keys, twelve matching frames, two confirmed sources and six health responses after startup. |
+
+The adapter speaks a bounded subset of the
+[FastCGI protocol](https://fastcgi-archives.github.io/FastCGI_Specification.html)
+and draws through a window built against the
+[DirectFB 1.4.2 interface](https://github.com/djbclark/directfb-core-DirectFB/blob/1c43021d7f7664dfd5d5cc979ae5079a22d0f646/include/directfb.h).
+The window accepts no direct input. The harness required two matching
+display samples before advancing. A virtual infrared actuator issued
+one HDMI key per matching request. The observed banner confirmed the
+selection. The later No Signal frame confirmed signal state. Native
+source switching without this actuator remains open.
+
+All three accepted runs returned to stock Settings on Picture, reached
+Audio with Down and restored HDMI-1 with Exit. The storage identity
+checks recorded 59, 62 and 58 startup samples respectively with no
+missing sample or identity change. The watchdog, browser, input queue
+and drawing checks passed. The emulator host verified the complete
+installation and all disk sectors after undo.
+
+Trials with a partially covered image, an early storage exit, a missing
+runtime dependency or a repeated service start were excluded. The
+accepted cases required visible pixels, correct library dependencies
+and a real health exchange with the running replacement.
+
+## Remaining work
+
+The guest adapter handles a limited set of keys. It cannot replace
+all SmartCast operations yet. Preserve the Android API, implement the
+remaining platform operations, verify active video and native input
+changes, then exercise the [app rollback plan](../install.md) in the
+running guest. The emulator host's ability to restore its own disk
+does not establish rollback on a TV.

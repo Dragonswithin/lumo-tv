@@ -1,8 +1,9 @@
 # Run the stock userspace tools
 
-For the original Rust application, see [Build and test the input and
-app manager](../manager/README.md). Its optional
-[PC status window](../manager/README.md#pc-status-view) is available
+For app development, start with [Lumo Home](../home/README.md). Its
+automated checks use a virtual Lumo Remote and simulated inputs. The
+[input and app manager](../manager/README.md) also has a separate
+[PC status window](../manager/README.md#pc-status-view) available
 with `make manager-view`. It requires a paired Lumo CLI and PySide6.
 The Python tools below review the existing stock baseline.
 

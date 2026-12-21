@@ -1,10 +1,24 @@
 # Lumo TV handoff
 
-**December 20, 2026** · Build original Lumo apps alongside SmartCast
-on the M60-D1. Read the [project rules](../AGENTS.md) first. Leave the
+**December 21, 2026** · Build replacement apps for the M60-D1 in the
+emulator. Read the [project rules](../AGENTS.md) first. Leave the
 working TV, existing USB storage, bootloader and installed base alone.
 
 ## Start here
+
+[Lumo TV installation](install.md) targets an already rooted M60-D1
+running its stock firmware. USB and existing SSH access are two ways
+to deliver one app package. The project provides neither rooting help
+nor device recovery. Plan app rollback independently of Home.
+
+Run `make test-home` and `make check-home-rollback` to exercise
+[Lumo Home](../home/README.md) and app rollback offscreen.
+Home takes all navigation from Lumo Remote. Retain the [existing client
+contract](remote.md), keep accessories inside their apps and use rear
+buttons only for initial setup. The [replacement record](changes/home.md)
+lists which parts of the manager run in the disconnected guest and what
+remains before a real deployment. Test the original and the replacement
+separately. Co-installation is optional.
 
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or
@@ -13,11 +27,9 @@ run `lumo-tv-status --text`. Refresh is manual. A separately approved
 passed on HDMI-5. The process and temporary directory were removed.
 The TV keeps all its services, launchers and existing startup behavior.
 
-For offline work, run `make manager-demo` and `make test-manager`
-on Linux. The next useful comparison is a viewer-directed input
-change and return while the PC observes. Confirm with the owner
-before disturbing the picture, running code on the TV again or
-moving to another application.
+Keep this observer separate from Home. A read-only selection cannot
+establish that a replacement can control the TV or recover it. No
+physical input change or replacement test is pending.
 
 ## Existing physical baseline
 
@@ -109,7 +121,7 @@ explains how to review another redacted capture.
 | Process cleanup | [Changing startup](changes/startup.md) removed one exit record. Both modes retried failed launches and passed controlled restarts. Both kept the original server after a normal exit request. | Keep the original parent. Crash behavior is unknown and no speed or memory improvement was measured. |
 | Resident services | [Seven processes](changes/services.md) shared 0.019% of total CPU in the saved TV sample. | Leave them running. Keep provisioning, controllers and playback working. |
 | Background periods | The [named-worker experiment](changes/timer.md#restricting-the-adjustment-to-one-worker) kept ordinary callback counts in an ARM client. Shorter jobs could still lose calls on the same worker. | Neither active HDMI-5 observation reproduced the old load. Keep the original periods and shared timer. |
-| Recovery | Neither tested USB layout selected recovery after the installed OS filesystem went missing. | Preserve startup. No physical retry or new recovery test is pending. |
+| App rollback | USB image and SSH transfers used identical test bytes. The original ARM process answered after rollback. | Repeat with the real application role in an isolated stock guest. |
 
 ## Coordinate work
 

@@ -6,6 +6,10 @@ removed. The [existing baseline](observations.md#installed-files) keeps the
 shorter Settings transition, waiting storage launcher, earlier service
 fixes, remote, Cast and privacy choices.
 
+The [Lumo Home comparison](home.md) is a separate replacement experiment.
+The observer below established an input baseline. No future deployment
+depends on having two copies of the same application installed.
+
 ## Physical observer trial
 
 **Result on December 20, 2026** · The original ARM observer ran beside

@@ -1,0 +1,101 @@
+# Bluetooth on Lumo TV
+
+**A virtual phone, keyboard, mouse and Xbox-style gamepad work together
+in the lab. The physical M60-D1 has no verified Lumo Bluetooth path.**
+The Android app still uses its existing network API.
+
+[Run the Bluetooth labs](../home/README.md#bluetooth-labs) · [Home comparison](changes/home.md) · [Packaged voice remote](apps/bluetooth-remote.md)
+
+## Who controls what
+
+| Role | Why | Current behavior |
+| --- | --- | --- |
+| First setup | A phone cannot control the TV before it pairs. | In the separate virtual system, rear Volume moves between Wi-Fi and Bluetooth and Input selects. Lumo TV advertises. The virtual phone connects. |
+| Lumo Remote | Keep one way to reach and leave every primary screen. | Home accepts the existing [eight actions](remote.md#lumo-home-control-contract). A paired test phone uses them over either lab transport. |
+| Keyboard and mouse | Let an app accept text and pointer input without changing the TV source. | A foreground test app receives keyboard usages, buttons, motion and wheel events. |
+| Xbox-style controller | Give games a separate input path. | The same app receives two sticks, two triggers, a directional hat and buttons from one synthetic layout. |
+
+Home's UI tests use virtual handset events. The phone integration
+test exercises pairing separately. No keyboard, pointer,
+controller or infrared handset is required to operate Home.
+
+## What the virtual radio proved
+
+[The phone test](../home/phone_lab.py) uses a software Bluetooth link
+with a TV and four peers. The TV connects to three peripherals and
+advertises the Lumo service to the phone. The phone discovers the service,
+pairs, opens encrypted LE credit-based channels and sends HTTPS requests.
+The link and the Lumo Remote grant are separate. Even after Bluetooth
+pairing, a Home key without the application grant is refused.
+
+Both the native and ARMv7 services completed **23 HTTPS requests per
+transport**. A canceled pairing cleared the displayed digits. A completed
+pairing let the phone navigate both local pages and reconnect. All three
+peripherals sent reports before and after the phone reconnected. The
+selected input and Home focus stayed under phone control. The Wi-Fi
+case uses a local stream in place of the radio. All bonds and grants
+are disposable.
+
+The test waits for both channel endpoints to close before reusing a
+channel ID. The pinned Bumble release removes one of its two lookups
+per close callback. The harness completes the remaining lookup only
+after both endpoints have reported disconnection. Eight repeated phone
+runs passed with this ordering. This is simulator behavior.
+
+[The accessory test](../home/hid_lab.py) checks an encrypted
+[HID over GATT](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/HOGP_v1.0/out/en/index-en.html)
+connection for each device. It reads the report map, reference and
+neutral value before subscribing. The [app receiver](../home/src/accessories.rs)
+requires both a current connection and a foreground app. A neutral
+report must arrive before held controls can act. Disconnect, malformed
+data or loss of focus prevents stale presses from reaching a new app.
+
+The fixtures use [HID usages](https://usb.org/sites/default/files/hut1_2.pdf)
+and deliberately limited report maps. The 16-byte gamepad fixture draws
+on a [published report example](https://gist.github.com/adzierzanowski/948d56f6d260d7c1f316a0a88322dd84)
+and a [controller example](https://cdn-learn.adafruit.com/downloads/pdf/control-wled-with-an-xbox-controller.pdf#page=16).
+It covers one input layout. It makes no claim about a specific Xbox
+model, controller firmware, rumble, Bluetooth Classic or wireless
+latency. Match the actual descriptor before accepting a new device.
+
+## What the M60-D1 evidence shows
+
+**Saved hardware observations.** The internal Broadcom USB device has
+two Bluetooth interfaces and a Wi-Fi interface. During ordinary use
+only Wi-Fi had a driver attached. An earlier observation with Bluetooth
+startup enabled showed a driver on both Bluetooth interfaces. Binding
+alone does not demonstrate working discovery, pairing or app input.
+
+**Saved software.** A read-only comparison of two existing eMMC captures
+and a later file mirror confirmed both disabled startup paths. The boot
+configuration declares the Broadcom and BLE services but comments out
+their Wi-Fi-triggered starts. A separate proximity service entry is
+disabled and nonresident. Nineteen system files and thirteen members of
+a separate voice remote package matched the archived copies.
+
+| Layer | Finding | Consequence for Lumo |
+| --- | --- | --- |
+| Installed driver | The Broadcom module matches both Bluetooth interfaces and exposes a vendor character-device path. The generic module references standard Linux HCI registration but its advertised USB aliases did not match this device. | A usable standard Bluetooth controller interface still needs to be demonstrated. Preserve Wi-Fi on the shared device. |
+| Installed software | The UI imports 14 Bluetooth functions through a client library. Three service variants implement the same ten discovery, pairing and device-management calls. The installed system includes `hcitest` and `hcidump`. | The UI has a control path on disk. The symbols alone cannot establish the active service, device limit or supported profiles. |
+| Packaged voice remote | A separate package contains BlueZ, `bluetoothctl`, `btmon`, `btapi_test` and input tools. Its SX7 startup branch selects a Realtek module. Its test tool uses a different library from the installed UI. | The package's module has no advertised match for the observed Broadcom interfaces. Finding this image does not supply a working driver or phone service. |
+
+No vendor software was executed for the inventory. The observed alias
+matches describe module metadata only. They cannot establish that any
+profile works or that a different binding is safe.
+
+## What remains
+
+1. Model the observed controller interface in the emulator. Confirm
+   event delivery, concurrent links and uninterrupted Wi-Fi before
+   treating four simulated peers as a hardware target.
+2. Keep remote enrollment exclusive to Lumo. Exercise loss of the
+   phone, revocation and reconnect with the Home service. Confirm
+   that accessories lose focus on app exit, standby and input changes.
+3. Add Android Bluetooth support in [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
+   when the TV transport is ready. Retain the current API and avoid
+   background polling. Measure phone power use on the actual client
+   before claiming a battery improvement.
+
+The physical radio, boot settings and installed services were left
+unchanged. The public lab requires no TV, Bluetooth hardware or vendor
+files.

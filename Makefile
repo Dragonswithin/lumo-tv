@@ -6,8 +6,19 @@ CHECKS := panel switch hold wifi bluetooth focus hdmi hdmi5 motion audio restart
 .PHONY: reproduce review review-changes review-candidates test-stock test-lab
 .PHONY: manager-demo manager-replay test-manager check-manager-arm
 .PHONY: manager-status manager-view install-manager-view remove-manager-view
+home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
+              fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm
+.PHONY: $(home_tasks)
 help:
-	@echo 'Lumo TV for the existing M60-D1 SmartCast system'
+	@echo 'Lumo TV development checks for the existing M60-D1 firmware'
+	@echo 'make test-home        Test Home navigation and idle behavior offscreen'
+	@echo 'make check-home-arm   Compare complete native and ARM frames'
+	@echo 'make check-home-remote   Check Lumo Remote compatibility on the JVM'
+	@echo 'make check-home-rollback   Rehearse app transfer and rollback in private scratch'
+	@echo 'make fetch-home-radio   Fetch only the virtual Bluetooth dependencies'
+	@echo 'make check-home-accessories   Pair three virtual Bluetooth devices with the app test'
+	@echo 'make check-home-phone   Pair, control Home and reconnect with three accessories'
+	@echo 'make check-home-phone-arm   Run the same phone test with an ARMv7 service'
 	@echo 'make manager-demo     Simulate switching, launching an app and returning to HDMI'
 	@echo 'make manager-replay   Observe saved Lumo CLI status JSON on standard input'
 	@echo 'make test-manager     Test the Rust manager and its idle behavior on Linux'
@@ -22,6 +33,9 @@ help:
 	@echo 'make review-candidates  Compare CPU, callbacks and first and repeat openings'
 	@echo 'make test             Run the offline userspace checks'
 	@echo 'See docs/build.md for saved process reports. No TV connection is needed.'
+
+$(home_tasks):
+	@bash tools/home.sh $@
 
 manager-demo manager-replay test-manager check-manager-arm manager-status manager-view install-manager-view:
 	@bash tools/manager.sh $@

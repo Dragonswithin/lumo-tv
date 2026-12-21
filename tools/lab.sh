@@ -13,6 +13,13 @@ export TMPDIR="$work" PYTHONDONTWRITEBYTECODE=1
 sources=${LUMO_SOURCES:-"$PWD/sources"}
 emulator=${LUMO_EMULATOR:-"$PWD/../lumo-tv-emulator"}
 mode=${1:-run}
+case "$mode" in
+    run|run-*) ;;
+    *)
+        unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+        export QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$work"
+        ;;
+esac
 products="$PWD/build/m60"
 unset LAB_TEST_DIGITS
 dependency=

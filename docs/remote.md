@@ -15,6 +15,45 @@ opens one read-only Lumo CLI session per snapshot. It reads the
 input, status and input again, then closes the session. A change of
 input clears the reading. There is no idle poll or automatic retry.
 
+## Lumo Home control contract
+
+The primary interface uses Lumo Remote alone. Every page must have a
+route in and out with these existing handset actions. The client sends
+one `PUT /key_command/` with one `KEYPRESS` inside `KEYLIST`. Keep
+`CODESET` and `CODE` numeric. No new handset key, gesture or mode is
+needed. A successful API reply alone cannot prove what was displayed.
+
+| Lumo Remote | CODESET / CODE | Home behavior |
+| --- | --- | --- |
+| Home | 4 / 15 | Open Home over the current source. |
+| Up, Down | 3 / 8, 3 / 0 | Move between the input and app rows. |
+| Left, Right | 3 / 1, 3 / 7 | Move within a row, skipping unavailable inputs. |
+| OK | 3 / 2 | Open the displayed selection after the frame has been presented. |
+| Back | 4 / 0 | Return from a local app to its tile, or dismiss Home. |
+| Exit | 4 / 3 | Dismiss Home or the local app. Screen wake remains separate. |
+
+Only Home opens a closed surface. While it is open the remaining seven
+actions belong to Home. Leave all other commands, including typing and
+mixed batches, intact for the platform. The first phone setup has a
+separate rear-button path. Bluetooth accessories cannot take over the
+primary UI. A release must establish a paired controller identity before
+accepting keys. The offline fixture uses a private test identity. Matching
+the JSON shape does not identify an Android phone.
+
+| Existing client operation | Evidence in this checkout | Remaining requirement |
+| --- | --- | --- |
+| Navigation | The original Kotlin key builders drive the Rust screen. The guest compares complete output frames. A virtual phone paired and reconnected in a separate test. | Combine real handset authentication, the guest's service and the displayed Home screen. |
+| Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The fixture rejects changed hashes and respects hidden and disabled entries. | Confirm source selection separately from video presence on the target. |
+| Launch and current app | Synthetic launch and readback exercise app identity and suppress stale results on HDMI. Home's local pages have a presentation receipt. | Keep real app lifecycle, readiness and failure reporting. |
+| Menu, volume, power, playback, text and digits | Ownership and request tests. Power and signal readings in the fixture are examples. | Preserve the full native behavior including screen wake. |
+| Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual phone service](bluetooth.md) exercises pairing independently. | Preserve device identity, certificate checks, revocation, paired access and actual device operations. |
+
+Run `make check-home-remote` with the [documented client checkout](../home/README.md#android-compatibility).
+The test transport models the platform. An ownership result does not
+implement the downstream service. The disconnected replacement is
+intentionally limited to its exercised operations. It is unsuitable for
+installation while these remaining requirements are open.
+
 ## Exit on the M60-D1
 
 **Use SmartCast code set 4, code 3 for Exit on the tested M60-D1.**

@@ -9,6 +9,7 @@ mod captions;
 mod controller;
 mod display;
 mod frcx;
+mod handset;
 mod hci;
 mod https;
 mod i2c;

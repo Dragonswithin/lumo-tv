@@ -2,13 +2,13 @@
 //! Small compatible subset of Lumo Remote's TV setup and key API. No
 //! vendor service, analytics or credential files.
 use crate::{
+    handset::{Grant, Pairing},
     https::Request,
-    pairing::{self, Grant, Store},
-    tv::{INPUTS, Key, Link, Page, Tv},
+    pairing::{self, Store},
+    tv::{INPUTS, Key, Page, Tv},
 };
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
-use subtle::ConstantTimeEq;
+use std::time::Instant;
 
 const INPUT: &str = "/menu_native/dynamic/tv_settings/devices/current_input";
 const INPUT_LIST: &str = "/menu_native/dynamic/tv_settings/devices/current_inputs";
@@ -17,43 +17,14 @@ const VOLUME: &str = "/menu_native/dynamic/tv_settings/audio/volume";
 const MUTE: &str = "/menu_native/dynamic/tv_settings/audio/mute";
 const BAD: &str = "INVALID_PARAMETER";
 const DENIED: &str = "PAIRING_DENIED";
-const TTL: Duration = Duration::from_secs(90);
 type Reply = Result<Value, &'static str>;
-
-struct Challenge {
-    link: Link,
-    id: String,
-    request: u32,
-    pin: String,
-    expires: Instant,
-    remaining: u8,
-}
 
 #[derive(Default)]
 pub struct Remote {
-    challenge: Option<Challenge>,
-    blocked_until: Option<Instant>,
+    pairing: Pairing,
     auth: Option<Grant>,
     store: Option<Store>,
     login: Option<crate::jellyfin::Login>,
-}
-
-fn random<const N: usize>() -> Result<[u8; N], &'static str> {
-    let mut b = [0u8; N];
-    getrandom::fill(&mut b).map_err(|_| "BUSY")?;
-    Ok(b)
-}
-
-fn identity(body: &Value) -> Result<&str, &'static str> {
-    let id = body["DEVICE_ID"].as_str().ok_or(BAD)?;
-    let name = body["DEVICE_NAME"].as_str().ok_or(BAD)?;
-    if [id, name]
-        .iter()
-        .any(|s| s.trim().is_empty() || s.len() > 128 || s.chars().any(char::is_control))
-    {
-        return Err(BAD);
-    }
-    Ok(id)
 }
 
 fn audio(tv: &Tv, volume: bool) -> Value {
@@ -87,62 +58,18 @@ impl Remote {
     }
 
     pub fn pin(&self) -> Option<&str> {
-        self.challenge.as_ref().map(|c| c.pin.as_str())
+        self.pairing.pin()
     }
     pub fn expires(&self) -> Option<Instant> {
-        self.challenge.as_ref().map(|c| c.expires)
+        self.pairing.expires()
     }
-
     pub fn expire(&mut self, tv: &Tv, now: Instant) {
-        if tv.page != Page::Connect
-            || self.challenge.as_ref().is_some_and(|c| c.link != tv.choice)
-            || self.expires().is_some_and(|t| now >= t)
-        {
-            self.challenge = None;
-        }
-    }
-
-    fn start(&mut self, tv: &mut Tv, body: &Value, now: Instant) -> Reply {
-        let id = identity(body)?;
-        if self.blocked_until.is_some_and(|t| now < t) {
-            return Err("BLOCKED");
-        }
-        if self.challenge.is_some() {
-            return Err("BUSY");
-        }
-        let code = crate::pin::generate()?;
-        let request = u32::from_le_bytes(random()?) & 0x7fff_ffff;
-        self.challenge = Some(Challenge {
-            link: tv.choice,
-            id: id.into(),
-            request,
-            pin: format!("{code:04}"),
-            expires: now + TTL,
-            remaining: 3,
-        });
-        tv.audio_until = None;
-        Ok(json!({"ITEM":{"CHALLENGE_TYPE":1,"PAIRING_REQ_TOKEN":request}}))
+        self.pairing
+            .expire((tv.page == Page::Connect).then_some(tv.choice), now);
     }
 
     fn pair(&mut self, tv: &mut Tv, body: &Value, now: Instant) -> Reply {
-        let id = identity(body)?;
-        let c = self.challenge.as_mut().ok_or(DENIED)?;
-        if c.id != id || body["PAIRING_REQ_TOKEN"] != c.request || body["CHALLENGE_TYPE"] != 1 {
-            return Err(DENIED);
-        }
-        let code = body["RESPONSE_VALUE"].as_str().ok_or(BAD)?;
-        if !bool::from(code.as_bytes().ct_eq(c.pin.as_bytes())) {
-            c.remaining -= 1;
-            if c.remaining == 0 {
-                self.challenge = None;
-                self.blocked_until = Some(now + TTL);
-                return Err("MAX_CHALLENGES_EXCEEDED");
-            }
-            return Err(DENIED);
-        }
-        let token: String = random::<32>()?.iter().map(|b| format!("{b:02x}")).collect();
-        self.challenge = None;
-        let grant = Grant::new(tv.choice, &token);
+        let (grant, response) = self.pairing.pair(tv.choice, body, now)?;
         self.auth = Some(grant);
         if let Some(store) = &self.store {
             store.save(grant);
@@ -153,7 +80,7 @@ impl Remote {
             tv.paired = Some(tv.choice);
             tv.page = Page::Home;
         }
-        Ok(json!({"ITEM":{"AUTH_TOKEN":token}}))
+        Ok(response)
     }
 
     pub fn take_login(&mut self) -> Option<crate::jellyfin::Login> {
@@ -173,15 +100,14 @@ impl Remote {
                 return Ok(json!({"ITEMS":[{"VALUE":{
                 "NAME":"Lumo TV","MODEL_NAME":"M60-D1","SETTINGS_ROOT":"tv_settings"}}]}));
             }
-            ("PUT", "/pairing/start") => return self.start(tv, b, now),
+            ("PUT", "/pairing/start") => {
+                let reply = self.pairing.start(tv.choice, b, now)?;
+                tv.audio_until = None;
+                return Ok(reply);
+            }
             ("PUT", "/pairing/pair") => return self.pair(tv, b, now),
             ("PUT", "/pairing/cancel") => {
-                let id = identity(b)?;
-                if self.challenge.as_ref().is_some_and(|c| c.id != id) {
-                    return Err(DENIED);
-                }
-                self.challenge = None;
-                return Ok(json!({}));
+                return self.pairing.cancel(tv.choice, b);
             }
             _ => {}
         }

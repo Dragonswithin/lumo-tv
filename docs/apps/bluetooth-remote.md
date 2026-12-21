@@ -1,5 +1,9 @@
 # Bluetooth remote stack (bluetooth.remote image)
 
+This inventory covers one packaged voice remote. For the installed
+Broadcom driver, system UI, startup settings and Lumo input tests, see
+[Bluetooth on Lumo TV](../bluetooth.md).
+
 The `bluetooth.remote.sx7` image (VERSION `4.0.401.0`, built
 2020-12-18) is a self-contained Vizio Bluetooth voice-remote stack: an
 open-source BlueZ toolchain, a thin Vizio C++ API over it, a small REST
@@ -8,11 +12,11 @@ ships dual-toolchain builds), every binary in this image carries the same
 toolchain stamp — GCC 4.9.2_cos (Chromium OS cross toolchain, gold 1.12),
 32-bit ARM hard-float.
 
-On the reference M60-D1 the stack is **inactive**: `/system/bin/bluetooth`
-contains only a 6-byte `.dummy` stub, no Bluetooth daemon runs, and
-`/data/bluetooth_data` does not exist. The stack's own scripts target
-several TV generations (MTK482/492/5581, 2020, 5691, 5695, SX7), so on
-this set it was stubbed out rather than absent from firmware.
+This package was inactive in the ordinary-use observation. The directory
+`/system/bin/bluetooth` held a six-byte placeholder. Other system paths
+contain drivers, service programs and diagnostic tools. The package's own
+scripts target multiple TV generations. The SX7 branch selects a Realtek
+module whose USB aliases do not match the observed Broadcom device.
 
 ## Open-source components
 
@@ -73,21 +77,17 @@ collection documents the endpoints:
 Two web UIs ship alongside (`rest/btpair` pairing table, `rest/btvoice`
 voice-transcript page); both connect to a WebSocket server on port 8081.
 
-**Notable gap**: neither `btrestapi.fcgi` nor
-`websocket-chat-server` exists in the pulled image, although the configs
-and scripts reference them (`start_alsa.sh` launches
-`$BTDIR/bin/websocket-chat-server 0.0.0.0 8081`). They must come from
-another component at runtime or were stripped from this pull; this is
-unresolved. The lighttpd document root is the Chromium OS-style path
-`/3rd_rw/bluetooth/rest`, confirming the stack was cut from a
-ChromeOS-derived build root.
+**December 21 inventory update.** The configuration names
+`btrestapi.fcgi` and `websocket-chat-server`. The saved follow-up
+survey did not find either executable across the mounted filesystems
+on this set. A configuration entry alone does not establish a usable
+service. This says nothing about the radio's ability to support other
+profiles with different software.
 
 ## Relevance to Lumo
 
-This is the stock path a Bluetooth voice remote (KIE/XRT260 class) would
-use: TV advertises as "VIZIO TV", the remote pairs, its mic audio flows
-`hidraw_test_msbc` → FIFO → `manage`. Per the project rules, phone
-pairing stays exclusive to Lumo's virtual setup and the stock radio is
-left alone; this survey adds no change. It documents what the stock stack
-would do if it were ever activated, which matters when comparing the
-Lumo virtual-phone flow against stock behavior.
+The package describes a voice remote with a microphone and a local
+audio path. No running instance of that path was established on the
+M60-D1. Keep Lumo phone pairing separate. The TV advertises the Lumo
+service to the simulated phone. Keyboard, mouse and gamepad input stays
+inside a focused app. See the [Bluetooth labs](../../home/README.md#bluetooth-labs).

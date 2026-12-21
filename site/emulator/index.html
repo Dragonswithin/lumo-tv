@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumo TV Emulator · Lumo TV</title>
-  <meta name="description" content="Compare SmartCast menus and background services in a virtual TV on a Linux PC.">
+  <meta name="description" content="How the Lumo TV team checks replacement apps and rollback in an emulated M60-D1.">
   <link rel="canonical" href="https://lumotv.org/emulator/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -12,12 +12,14 @@
 <main>
   <p><a href="/">← Lumo TV</a></p>
   <h1>Lumo TV Emulator</h1>
-  <p class="tagline">A virtual TV on a Linux PC.</p>
+  <p class="tagline">Development checks on a virtual M60-D1.</p>
 
-  <p>The emulator lets developers compare a small software change with
-    the original behavior on a disposable copy of a TV system. For
-    example, they can time a Settings transition and check whether
-    the same video returns after Exit.</p>
+  <p>Developers use the emulator to compare a replacement app with the
+    original on a disposable TV system. Lumo Home has switched between
+    two virtual HDMI inputs and returned control to Settings. The checks
+    also verify the original installation after each trial.</p>
+  <p><a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/changes/home.md">See the Home results</a>
+    · <a href="https://github.com/Dragonswithin/lumo-tv-emulator">Emulator source</a></p>
 
   <div class="status"><strong>What a test can show.</strong> A result
     describes the virtual TV and its host computer. It cannot establish
@@ -25,9 +27,11 @@
 
   <h2>Project scope</h2>
   <p>The emulator and virtual remote are developed separately from
-    Lumo TV’s offline review tools. Running a stock system requires
+    Lumo TV’s apps. Running a stock system in the emulator requires
     separately supplied software. This site provides no vendor firmware,
-    private TV files or recovery media.</p>
+    private TV files or recovery media. The planned
+    <a href="/#installation">TV installation</a> uses the firmware on
+    the TV. It requires no emulator.</p>
 
   <footer>Lumo TV is an independent project. VIZIO does not make, endorse
     or support Lumo TV.</footer>

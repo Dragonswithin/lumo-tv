@@ -3,9 +3,15 @@
 Lumo TV targets the existing SmartCast userspace on the M60-D1. Treat
 the locked bootloader, stock Linux 3.10 kernel, boot images, drivers and
 base OS as fixed. Start with [the handoff](docs/handoff.md) and the
-[current roadmap](docs/roadmap.md). Existing root access on one running
-TV lets its owner inspect software. It cannot guarantee a way back into
-a system that fails to start.
+[current roadmap](docs/roadmap.md).
+
+The product is a set of TV apps for installation from USB or over SSH
+on an already rooted M60-D1 running its own stock firmware. Root access must
+exist before installation. Do not provide rooting instructions, tools,
+links or support. Do not ship a desktop version, replacement OS, boot
+media or stock firmware. Keep the emulator for development only.
+Plan and test app rollback from outside the changed app while the TV
+is running. Lumo TV does not offer device recovery.
 
 ## Protect the TV
 
@@ -27,6 +33,17 @@ a system that fails to start.
   Volume buttons for navigation and Input to select without an IR handset.
 
 ## How to work
+
+Build replacement applications in the emulator first. A complete
+replacement can occupy the original role in a disposable guest. Keeping
+both programs installed is optional. Restore the reference and verify it
+after every comparison. Nothing here authorizes a physical rollout.
+
+Design the primary UI for Lumo Remote alone. Every page and escape path
+must work with its existing controls. Preserve the Android client's API,
+including key meanings, pairing and readbacks. Keep keyboard, mouse and
+gamepad events inside an app that explicitly accepts them. The rear buttons
+above are for first pairing, before a phone is available.
 
 Prefer `make reproduce`, `make review` and `make test` for the host tools.
 Use the shortest check that answers the question. For a new experiment,
@@ -54,9 +71,8 @@ cancellation.
 Change each project in its own checkout under `~/Projects`.
 
 - `lumo-tv` holds original Rust applications, public comparison tools,
-  redacted examples and documentation. Start with `make test-manager`
-  for the separate input and app manager. Its replay and simulation
-  modes have no live TV adapter.
+  redacted examples and documentation. Start with `make test-home` and
+  `make test-manager`. Use virtual phone events in the automated checks.
 - `lumo-tv-vizio` holds private stock research, hardware observations,
   the stock OS harness and the change and rollback records. Keep the
   copied emulator code frozen.

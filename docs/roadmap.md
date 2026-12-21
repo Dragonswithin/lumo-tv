@@ -1,54 +1,60 @@
 # Lumo TV roadmap
 
-**December 20, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
+**December 21, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
 
-Build original applications alongside the working TV software. Keep the
-bootloader, Linux 3.10 kernel, drivers, panel control and base system
-libraries in place. Existing root access depends on a working OS.
-There is no verified way to recover the physical set if startup fails.
+Replace applications in a disconnected emulator, one role at a time.
+Keep the bootloader, Linux 3.10 kernel, drivers, panel control and base
+libraries fixed. The guest can run the original or a replacement at
+the same path. A comparison starts from a known reference and ends by
+restoring it. There is no requirement to ship two copies.
+
+The [installation target](install.md) is a running M60-D1 with existing
+root access and stock firmware. USB and SSH deliver the same package.
+Lumo provides app rollback planning, no rooting assistance and no
+device recovery. The physical TV remains on its working software.
 
 ## First application — inputs and launches
 
-The [Rust manager](../manager/README.md) tracks HDMI-1 through HDMI-5,
-checks app readiness and remembers the last selected HDMI input for an
-explicit return. The [first comparison](changes/manager.md) separates
-the CPU tests, stock guest and hardware evidence. There is no change to
-the installed TV, no startup dependency and no vendor service to stop.
+[Lumo Home](../home/README.md) presents five HDMI inputs, Signal info
+and Remote guide. Its [Rust manager](../manager/README.md) separates
+a request, an acknowledgment and a fresh selection. An independent
+input change takes priority. [Original observations](changes/manager.md)
+and the [Home comparison](changes/home.md) document different stages.
 
-| Stage | What changes | Evidence required to advance |
+| Stage | Reason | Evidence to keep |
 | --- | --- | --- |
-| Observe | Lumo reads saved status in a separate process. | Match single selections, discard stale app IDs and report unknown on ambiguous data. |
-| Simulate | A local adapter acts on one request at a time. | Confirm actual selection, distinguish a missing signal, handle an unavailable app, give the stock remote priority and verify exit. |
-| Compare on the guest | Exercise the unchanged stock controls alongside Lumo. | Compare each visible result to a separate observation. Check Settings, storage, watchdog and normal controls after Lumo stops. |
-| Observe on the physical TV | One owner-approved [temporary observer](changes/manager.md#physical-observer-trial) processed two HDMI-5 selections. | Passed and removed. Eight stock service identities were unchanged. No control, startup change or permanent installation. |
-| Transfer one function | Give the approved function to Lumo only after repeated verified use. | Preserve normal controls, prove fallback with Lumo absent and check every other consumer of the stock service. Get the owner's decision before the next function. |
+| Observe | A stale app ID can survive a change to HDMI. | Match unique selections and discard ambiguous results. The earlier temporary physical observer passed and was removed. |
+| Exercise Home | Every primary screen must work with Lumo Remote alone. | Reach and exit every tile with the existing handset keys. Never activate an unpresented selection. |
+| Replace a whole program in the guest | The control API and UI cross several processes. | Verify the original program is absent during the trial. Confirm the new API, health responses, input readback, Settings, storage, display and disk restoration independently. |
+| Preserve the full phone contract | A working Home key is a small part of the handset. | Pass the [client checks](remote.md#lumo-home-control-contract) and implement every affected operation with paired identity, observable results and failure handling. |
+| Validate app rollback | A broken app cannot be relied on to undo its own changes. | Independently restore and relaunch the previous app in the running guest. Check daily functions before a separately approved physical comparison. |
 
-No stock application is scheduled for removal. Separate **choosing an
-input** from driving a display, and **requesting an app** from installing,
-starting or supervising it. Keep the stock renderer, browser, receiver,
-audio, storage and paired remote available throughout. A process that
-uses little CPU may still provide an essential function.
+### Primary controls and accessories
 
-### What the first application leaves in place
+- **Lumo Remote owns the primary UI.** Use Home, arrows, OK, Back and
+  Exit. Keep existing API methods, paths, codes and response meanings.
+  Do not require pointing, typing, a gamepad or a stock handset.
+- **First pairing** happens before Home. Keep Wi-Fi and Bluetooth on the
+  first setup screen. The rear Volume buttons move and Input selects.
+  The virtual phone connects to the service advertised by Lumo TV.
+- **App input** can include a Bluetooth keyboard, mouse and gamepad.
+  The isolated [accessory test](../home/README.md#bluetooth-labs) models
+  all three. Stop input on focus loss or disconnect. Check the actual
+  Xbox controller's reported capabilities before supporting it.
+- **Phone integration** belongs in the Android project when the TV service
+  is ready. Keep the existing network remote usable independently.
 
-| Lumo can verify in the lab | The existing software still owns | What could be lost if removed early |
+### Remaining dependencies
+
+The [service inventory](apps/index.md) maps the programs that still own
+functions outside Home. Check one dependency at a time.
+
+| Function | Current owner | Evidence needed for replacement |
 | --- | --- | --- |
-| Selected port and separate signal state | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Source selection, picture and audio settings |
-| An explicit launch request and its observed outcome | [App lifecycle and key routing](apps/amapp.md) | Handset keys, focus and recovery when an app exits |
-| A failed User Manual launch and an explicit return | [App browsers](apps/browser-stacks.md) and [Cast control](apps/cast-control.md) | Help pages and receiver playback |
-| Independent input changes | [The paired remote path](remote.md) | Phone control while Lumo is stopped |
-
-**Read-only input status is available on the PC.** One HDMI-5
-reading path has been checked against direct input and full status.
-The next comparison needs a visible active port, an empty port and
-a selection from the original remote. Verify the return with Lumo
-closed. Agree on that step with the owner before changing the picture.
-No stock service can be removed on the strength of a status read.
-
-Later candidates include a source picker, a local app catalog and
-individual Settings pages. The [service inventory](apps/index.md)
-helps identify shared dependencies. The next component is an owner
-decision after the manager comparison.
+| Source, picture, audio and power | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Confirm the resulting source or value, playback and return after errors. |
+| Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
+| Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
+| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | Check the real client contract, state transitions, authentication and revocation before removing this role on hardware. |
 
 ## Baseline to preserve
 

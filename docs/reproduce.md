@@ -1,6 +1,11 @@
 # Reproduce the M60-D1 changes
 
-To try the first original application, use the [manager demo and
+Run `make test-home` for the [automated Home checks](../home/README.md)
+or `make check-home-rollback` for the [delivery and rollback test](install.md).
+See [the results](changes/home.md) for how the ARM build and guest
+were compared and what requires private software.
+
+To try the underlying input manager, use the [manager demo and
 tests](../manager/README.md). The [comparison record](changes/manager.md)
 explains the selection, launch and idle checks. For a paired TV,
 `make manager-status` repeats the read-only PC comparison without

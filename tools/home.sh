@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Offscreen development checks for Lumo Home. No TV or stock files.
+set -euo pipefail
+umask 077
+ulimit -c 0
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d /var/tmp/lumo-home.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export TMPDIR="$work" CARGO_TARGET_DIR="$work/target" PYTHONDONTWRITEBYTECODE=1
+sources=$(realpath -m "${LUMO_SOURCES:-$root/sources}")
+flags=(--quiet --locked)
+if [[ -d $sources/vendor ]]; then
+    export CARGO_HOME="$work/cargo"
+    mkdir "$CARGO_HOME"
+    python3 -Bs - "$sources/vendor" > "$CARGO_HOME/config.toml" <<'PY'
+import json
+import sys
+print('[source.crates-io]\nreplace-with = "vendor"\n[source.vendor]')
+print('directory =', json.dumps(sys.argv[1], ensure_ascii=False))
+PY
+    flags+=(--offline)
+fi
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+export QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$work"
+cd home
+host="$CARGO_TARGET_DIR/release/lumo-home"
+radio() {
+    python3 -Bs "$root/tools/sources.py" "$sources" "$work" --radio
+    [[ -d $sources/phone/bumble ]] || { echo 'Missing the locked Bumble sources' >&2; exit 1; }
+    HOME="$work" PYTHONPATH="$sources/phone" python3 -Bsu "$@"
+}
+case "${1:-}" in
+    test-home)
+        cargo build "${flags[@]}" --release
+        cargo test "${flags[@]}"
+        python3 -Bs lab.py check "$host" ;;
+    check-home-remote)
+        cargo build "${flags[@]}" --release --example contract
+        bash handset.sh ;;
+    fetch-home-radio)
+        python3 -Bs "$root/tools/sources.py" "$sources" "$work" --radio --fetch ;;
+    check-home-accessories)
+        cargo build "${flags[@]}" --release --example accessory_app
+        radio hid_lab.py "$CARGO_TARGET_DIR/release/examples/accessory_app" ;;
+    check-home-phone)
+        cargo build "${flags[@]}" --manifest-path phone/Cargo.toml
+        radio phone_lab.py "$CARGO_TARGET_DIR/debug/lumo-home-phone-lab" ;;
+    check-home-arm|check-home-phone-arm|check-home-rollback)
+        cpu=armv7-unknown-linux-musleabihf
+        kit=rust-std-1.99.1-$cpu.tar.xz
+        runner=$(command -v qemu-arm-static || command -v qemu-arm)
+        opts="-C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096 -C target-feature=+crt-static"
+        if [[ $(rustc --version | cut -d' ' -f2) == 1.99.1 && -f $sources/$kit ]]; then
+            sha=$(awk -v name="/$kit" 'index($3, name) {print $1}' "$root/tools/sources.lock")
+            echo "$sha  $sources/$kit" | sha256sum --quiet --check
+            mkdir "$work/arm"
+            bsdtar -xf "$sources/$kit" --strip-components=2 -C "$work/arm" --include "*/rust-std-$cpu/lib/*"
+            export RUSTDOCFLAGS="--sysroot $work/arm"
+            opts="--sysroot $work/arm $opts"
+        fi
+        export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="$opts"
+        export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER="$runner -cpu cortex-a9"
+        if [[ $1 == check-home-rollback ]]; then
+            cargo build "${flags[@]}" --release --target "$cpu" --bin lumo-home
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path ../manager/Cargo.toml
+            bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release"
+            exit
+        fi
+        if [[ $1 == check-home-phone-arm ]]; then
+            export CC_armv7_unknown_linux_musleabihf=clang AR_armv7_unknown_linux_musleabihf=llvm-ar
+            export CFLAGS_armv7_unknown_linux_musleabihf="-ffreestanding -nostdlibinc"
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path phone/Cargo.toml
+            radio phone_lab.py "$runner" -cpu cortex-a9 "$CARGO_TARGET_DIR/$cpu/release/lumo-home-phone-lab"
+            exit
+        fi
+        cargo test "${flags[@]}" --target "$cpu" -- --test-threads=1
+        cargo build "${flags[@]}" --release --target "$cpu" --bin lumo-home --example accessory_app
+        cargo build "${flags[@]}" --release
+        arm="$CARGO_TARGET_DIR/$cpu/release/lumo-home"
+        readelf -lWd "$arm" > "$work/elf"
+        if grep -Eq 'INTERP|NEEDED' "$work/elf"; then
+            echo 'Unexpected dynamic dependency' >&2
+            exit 1
+        fi
+        printf 'ARM executable bytes: %s\n' "$(stat -c %s "$arm")"
+        python3 -Bs lab.py arm "$host" "$runner" "$arm"
+        if [[ -d $sources/phone/bumble ]]; then
+            radio hid_lab.py "$runner" -cpu cortex-a9 "$CARGO_TARGET_DIR/$cpu/release/examples/accessory_app"
+        else
+            echo 'Optional ARM accessory check skipped. Prepare the locked Bumble sources to include it.'
+        fi ;;
+    *) echo "Unknown Home check" >&2; exit 2 ;;
+esac

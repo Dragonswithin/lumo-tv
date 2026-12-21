@@ -29,6 +29,11 @@ kept in the private research repo.
 
 ## What the manager does
 
+The [Lumo Home guest comparison](../changes/home.md) replaces this
+program in one disconnected image. The stock launcher also expects a
+startup callback and ongoing health replies from its manager. A working
+key request alone is insufficient to keep the service running.
+
 The TV's HTTPS front end passes requests to the application through
 FastCGI. Device state, source selection, Settings and remote keys use
 different operations. In the [Exit comparison](../remote.md#exit-on-the-m60-d1),

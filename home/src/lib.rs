@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Lumo's local screen. A screen is separate from the underlying TV input.
+//! Only an explicit request to change HDMI can create a switch intent.
+#![forbid(unsafe_code)]
+
+pub mod fastcgi;
+pub mod remote;
+pub mod render;
+
+use lumo_manager::{Event, Input, Manager, Mode, Port, Signal, Source, Target, View};
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
+
+pub const WIDTH: usize = 1920;
+pub const HEIGHT: usize = 1080;
+pub const PIXEL_BYTES: usize = WIDTH * HEIGHT * 4;
+pub const PORTS: [u8; 5] = [1, 2, 3, 4, 5];
+
+pub fn port(n: u8) -> Port {
+    Port::try_from(n).expect("internal HDMI number")
+}
+
+pub fn number(p: Port) -> u8 {
+    PORTS.into_iter().find(|&n| port(n) == p).unwrap()
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Copy, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum Page {
+    Closed,
+    Home,
+    Signal,
+    Guide,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Copy, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum Choice {
+    Hdmi(Port),
+    Signal,
+    Guide,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Copy, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum Key {
+    Home,
+    Up,
+    Down,
+    Left,
+    Right,
+    Ok,
+    Back,
+    Exit,
+}
+
+#[derive(Debug, PartialEq, Eq, Copy, Clone, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notice {
+    Switching,
+    Refused,
+    Unconfirmed,
+    Unavailable,
+    NoSource,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Observation {
+    pub source: Source,
+    #[serde(default)]
+    pub signal: Signal,
+    /// A port is selectable only if it is enabled and visible.
+    pub available: [bool; 5],
+}
+
+impl Observation {
+    pub fn hdmi(n: u8, signal: Signal) -> Self {
+        Self {
+            source: Source::Hdmi(port(n)),
+            signal,
+            available: [true; 5],
+        }
+    }
+
+    fn normalized(mut self) -> Self {
+        if !matches!(self.source, Source::Hdmi(_)) {
+            self.signal = Signal::Unknown;
+        }
+        self
+    }
+
+    pub fn allows(self, p: Port) -> bool {
+        self.available[number(p) as usize - 1]
+    }
+}
+
+/// The screen receives sanitized evidence, never a URL, command or device name.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Message {
+    /// Delivered only by the lab's Lumo Remote endpoint. A production
+    /// transport must establish the paired identity before this boundary.
+    Remote {
+        method: String,
+        path: String,
+        body: serde_json::Value,
+    },
+    Observe {
+        seq: u64,
+        id: Option<u64>,
+        view: Observation,
+    },
+    Ack {
+        id: u64,
+        accepted: bool,
+    },
+    Presented {
+        revision: u64,
+    },
+    Lost,
+    Status,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Clone, Copy)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Reply {
+    Snapshot,
+    Paint,
+    Ready,
+    Closed,
+    Pass,
+    Ignored,
+    Switch { id: u64, port: Port },
+    Waiting,
+    Confirmed { id: u64 },
+    Refused { id: u64 },
+    Unconfirmed { id: u64 },
+    Overridden { id: u64 },
+    Lost,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Clone, Copy)]
+pub struct Screen {
+    pub page: Page,
+    pub focus: Choice,
+    pub revision: u64,
+    pub ready: bool,
+    pub input: Option<Observation>,
+    pub pending: Option<Port>,
+    pub notice: Option<Notice>,
+}
+
+pub struct Home {
+    pub(crate) screen: Screen,
+    manager: Manager,
+    requests: u64,
+    column: u8,
+}
+
+impl Home {
+    pub fn new(timeout: Duration) -> Self {
+        Self {
+            manager: Manager::new(Mode::Simulate, Default::default(), timeout),
+            screen: Screen {
+                page: Page::Closed,
+                focus: Choice::Signal,
+                revision: 0,
+                ready: false,
+                input: None,
+                pending: None,
+                notice: None,
+            },
+            column: 1,
+            requests: 0,
+        }
+    }
+
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+    pub fn deadline(&self) -> Option<Instant> {
+        self.manager.deadline()
+    }
+
+    fn paint(&mut self, reply: Reply) -> Reply {
+        self.screen.revision += 1;
+        self.screen.ready = false;
+        reply
+    }
+
+    fn close(&mut self, reply: Reply) -> Reply {
+        self.screen.page = Page::Closed;
+        self.screen.notice = None;
+        self.paint(reply)
+    }
+
+    fn selectable(&self, p: Port) -> bool {
+        self.screen.input.is_some_and(|view| view.allows(p))
+    }
+
+    fn available(&self) -> impl Iterator<Item = Port> + '_ {
+        PORTS.into_iter().map(port).filter(|&p| self.selectable(p))
+    }
+
+    fn focus_port(&mut self, candidate: Port) {
+        let selected = if self.selectable(candidate) {
+            Some(candidate)
+        } else {
+            self.available().next()
+        };
+        if let Some(p) = selected {
+            self.column = number(p);
+            self.screen.focus = Choice::Hdmi(p);
+        } else {
+            self.screen.focus = Choice::Signal;
+        }
+    }
+
+    fn current_focus(&mut self) {
+        let selected = match self.screen.input.map(|v| v.source) {
+            Some(Source::Hdmi(p)) => p,
+            _ => port(self.column),
+        };
+        self.focus_port(selected);
+    }
+
+    fn open(&mut self) -> Reply {
+        self.current_focus();
+        self.screen.page = Page::Home;
+        self.screen.notice = self.screen.pending.map(|_| Notice::Switching);
+        if self.screen.input.is_none() {
+            self.screen.notice = Some(Notice::NoSource);
+        }
+        self.paint(Reply::Paint)
+    }
+
+    fn navigate(&mut self, key: Key) -> Reply {
+        use Choice::*;
+        use Key::*;
+        let before = self.screen.focus;
+        match (before, key) {
+            (Hdmi(p), Left | Right) => {
+                let left = key == Left;
+                let next = self
+                    .available()
+                    .filter(|&q| {
+                        if left {
+                            number(q) < number(p)
+                        } else {
+                            number(q) > number(p)
+                        }
+                    })
+                    .min_by_key(|&q| number(q).abs_diff(number(p)));
+                if let Some(q) = next {
+                    self.focus_port(q);
+                }
+            }
+            (Hdmi(p), Down) => self.screen.focus = if number(p) < 4 { Signal } else { Guide },
+            (Signal | Guide, Up) => self.focus_port(port(self.column)),
+            (Signal, Right) => self.screen.focus = Guide,
+            (Guide, Left) => self.screen.focus = Signal,
+            _ => {}
+        }
+        if before == self.screen.focus {
+            return Reply::Ignored;
+        }
+        self.screen.notice = None;
+        self.paint(Reply::Paint)
+    }
+
+    fn key(&mut self, key: Key, now: Instant) -> Reply {
+        if self.screen.page == Page::Closed {
+            return Reply::Pass;
+        }
+        if key == Key::Exit || key == Key::Back && self.screen.page == Page::Home {
+            // Dismissing the overlay neither retries nor undoes an in-flight action.
+            return self.close(Reply::Closed);
+        }
+        if self.screen.pending.is_some() {
+            return Reply::Ignored;
+        }
+        if self.screen.page != Page::Home {
+            if key != Key::Back {
+                return Reply::Ignored;
+            }
+            self.screen.page = Page::Home;
+            self.screen.notice = None;
+            return self.paint(Reply::Paint);
+        }
+        if key != Key::Ok {
+            return self.navigate(key);
+        }
+        // An unseen focus must never select something on a repeated key.
+        if !self.screen.ready {
+            return Reply::Ignored;
+        }
+        match self.screen.focus {
+            Choice::Hdmi(p) => {
+                if !self.selectable(p) {
+                    return Reply::Ignored;
+                }
+                self.requests += 1;
+                let request = Input::Request {
+                    id: self.requests,
+                    target: Target::Hdmi(p),
+                };
+                match self.manager.handle(request, now) {
+                    Event::AlreadyCurrent { .. } => self.close(Reply::Closed),
+                    Event::Simulate {
+                        id,
+                        target: Target::Hdmi(port),
+                    } => {
+                        self.screen.pending = Some(port);
+                        self.screen.notice = Some(Notice::Switching);
+                        self.paint(Reply::Switch { id, port })
+                    }
+                    _ => Reply::Ignored,
+                }
+            }
+            choice => {
+                self.screen.page = if choice == Choice::Signal {
+                    Page::Signal
+                } else {
+                    Page::Guide
+                };
+                self.screen.notice = None;
+                self.paint(Reply::Paint)
+            }
+        }
+    }
+
+    fn complete(&mut self, event: Event) -> Reply {
+        match event {
+            Event::Confirmed { id } => {
+                self.screen.pending = None;
+                self.current_focus();
+                self.close(Reply::Confirmed { id })
+            }
+            Event::Rejected { id } => {
+                self.screen.pending = None;
+                self.screen.notice = Some(Notice::Refused);
+                self.paint(Reply::Refused { id })
+            }
+            Event::TimedOut { id } => {
+                self.screen.input = None;
+                self.screen.pending = None;
+                self.screen.focus = Choice::Signal;
+                self.screen.notice = Some(Notice::Unconfirmed);
+                self.paint(Reply::Unconfirmed { id })
+            }
+            Event::Overridden { id } => {
+                self.screen.pending = None;
+                self.current_focus();
+                self.close(Reply::Overridden { id })
+            }
+            Event::Accepted { .. } => Reply::Waiting,
+            _ => Reply::Ignored,
+        }
+    }
+
+    pub fn expire(&mut self, now: Instant) -> Option<Reply> {
+        let expired = self.manager.expire(now)?;
+        Some(self.complete(expired))
+    }
+
+    pub fn handle(&mut self, msg: Message, now: Instant) -> Reply {
+        if let Some(event) = self.expire(now) {
+            return event;
+        }
+        match msg {
+            Message::Status => Reply::Snapshot,
+            Message::Remote { method, path, body } => {
+                match remote::navigation(self.screen.page, &method, &path, &body) {
+                    Some(Key::Home) => self.open(),
+                    Some(key) => self.key(key, now),
+                    None => Reply::Pass,
+                }
+            }
+            Message::Presented { revision } => {
+                if self.screen.page == Page::Closed
+                    || self.screen.revision != revision
+                    || self.screen.ready
+                {
+                    return Reply::Ignored;
+                }
+                self.screen.ready = true;
+                Reply::Ready
+            }
+            Message::Lost => {
+                self.manager.handle(Input::Lost {}, now);
+                self.screen.input = None;
+                self.screen.focus = Choice::Signal;
+                self.screen.pending = None;
+                self.screen.notice = Some(Notice::NoSource);
+                self.paint(Reply::Lost)
+            }
+            Message::Ack { id, accepted } => {
+                let event = self.manager.handle(Input::Ack { id, accepted }, now);
+                self.complete(event)
+            }
+            Message::Observe { seq, id, view } => {
+                let view = view.normalized();
+                let observed = View {
+                    source: view.source,
+                    signal: view.signal,
+                    app: None,
+                    ready: false,
+                    error: None,
+                };
+                let event = self.manager.handle(
+                    Input::Observe {
+                        seq,
+                        id,
+                        view: observed,
+                    },
+                    now,
+                );
+                if matches!(event, Event::Ignored { .. }) {
+                    return Reply::Ignored;
+                }
+                let old = self.screen.input.replace(view);
+                if event != Event::Observed {
+                    return self.complete(event);
+                }
+                if id.is_none() && old.is_some_and(|v| v.source != view.source) {
+                    self.current_focus();
+                    return self.close(Reply::Closed);
+                }
+                if old == Some(view) {
+                    return Reply::Snapshot;
+                }
+                if self.screen.notice == Some(Notice::NoSource)
+                    || self.screen.notice == Some(Notice::Unconfirmed)
+                {
+                    self.screen.notice = None;
+                }
+                if let Choice::Hdmi(p) = self.screen.focus
+                    && !view.allows(p)
+                {
+                    self.current_focus();
+                    self.screen.notice = Some(Notice::Unavailable);
+                }
+                self.paint(if self.screen.page == Page::Closed {
+                    Reply::Snapshot
+                } else {
+                    Reply::Paint
+                })
+            }
+        }
+    }
+}
