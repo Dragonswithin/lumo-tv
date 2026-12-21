@@ -25,8 +25,10 @@ can leave the previous physical input visible in one API reading.
 Keep ordinary input validation strict. Verify the requested layout,
 the displayed local page and the return to HDMI independently.
 [Remote guide](changes/home.md#remote-guide-in-the-stock-guest) passed
-both Back and Exit. The guest reported no app before presentation
-or after dismissal and returned to HDMI-1 without an input key.
+both Back and Exit. [Switching to Signal info](changes/home.md#switching-between-local-apps)
+required a new display receipt and no second source command. The guest
+reported no app before each presentation or after dismissal and
+returned to HDMI-1 without an input key.
 
 The [lost-phone rehearsal](bluetooth.md#replacing-a-lost-phone)
 removed the application grant while the virtual link stayed up.

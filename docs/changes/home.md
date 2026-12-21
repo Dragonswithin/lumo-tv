@@ -145,20 +145,45 @@ the Apps source. The presenter received its launch from the manager.
 The guest test supplied no canned launch, app identity or phone readback.
 
 To repeat the sequence with a test catalog, open Home and exit, then
-request the guide. Hold the display receipt until the guide pixels
+request the listed page. Hold the display receipt until its pixels
 match. Read the current app before and after that receipt and once
-more after dismissal. Use a separate boot for each dismissal.
+more after dismissal. Use a separate boot for each row.
 
-| Key | Screen after the key | Current app before receipt → after receipt → after key |
+| Page and key | Screen after the key | Current app before receipt → after receipt → after key |
 | --- | --- | --- |
-| Back | Home with the guide tile selected | Empty → Remote guide → empty |
-| Exit | Guide and Home both closed | Empty → Remote guide → empty |
+| Remote guide → Back | Home with the guide tile selected | Empty → Remote guide → empty |
+| Remote guide → Exit | Guide and Home both closed | Empty → Remote guide → empty |
+| Signal info → Back | Home with Signal info selected | Empty → Signal info → empty |
 
 Reopen Home and select HDMI-1. In each run eleven paired source checks,
 the selected input, the No Signal screen and original Settings agreed.
-These checks cover a local Lumo page. External players, active video,
-real phone enrollment in the stock guest and persistent installation
-still need their own tests.
+The third run used a two-app catalog. Signal info showed no HDMI
+timing while Apps was selected.
+
+### Switching between local apps
+
+Remote guide and Signal info share the Apps source. Checking the input
+alone could leave the first app listed on the phone after the screen
+changed. The guest manager asks the presenter to confirm each launch.
+
+1. Start on empty HDMI-1. Request Remote guide and confirm the Apps
+   source. Check the guide frame and acknowledge its presentation.
+2. While the guide is visible, request Signal info. Recheck the source
+   without sending another Cast selection. Read the current app before
+   and after acknowledging the new frame.
+3. Press Back. Check Home and the current app. Reopen Home, choose
+   HDMI-1 and compare the banner, input list and No Signal screen.
+
+The guest reported **empty → Remote guide → empty → Signal info →
+empty**. All six Home frames and 17 paired source checks matched. The
+original Settings panel still opened, moved to Audio and closed.
+The guest restored its original services and disk. The public
+`make check-home-phone-arm` test exercises the two launches with a
+virtual phone and no stock software.
+
+This covers Lumo’s local pages on an empty input. External players,
+an independent input change during a launch, enrollment in the stock
+guest and persistent installation still need separate tests.
 
 ### Signal information for Lumo Remote
 
