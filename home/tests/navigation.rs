@@ -54,6 +54,41 @@ fn pending(t: Instant) -> Home {
 }
 
 #[test]
+fn a_submitted_input_may_settle_after_removal_without_reopening_home() {
+    let t = Instant::now();
+    for accepted in [false, true] {
+        let mut h = pending(t);
+        h.release_control();
+        assert_eq!(h.screen().page, Page::Closed);
+        assert_eq!(h.deadline(), Some(t + TIMEOUT));
+        if accepted {
+            assert_eq!(
+                h.handle(Message::Ack { id: 1, accepted }, t),
+                Reply::Waiting
+            );
+            assert_eq!(h.handle(at(2, 2, Some(1)), t), Reply::Confirmed { id: 1 });
+            assert_eq!(h.screen().input, Some(Observation::hdmi(2, Signal::Absent)));
+        } else {
+            assert_eq!(h.expire(t + TIMEOUT), Some(Reply::Unconfirmed { id: 1 }));
+            assert_eq!(h.screen().input, None);
+        }
+        assert_eq!(h.deadline(), None);
+        assert!(h.screen().pending.is_none());
+        assert_eq!(h.screen().page, Page::Closed);
+        assert_eq!(
+            h.handle(
+                Message::Ack {
+                    id: 1,
+                    accepted: true
+                },
+                t + TIMEOUT
+            ),
+            Reply::Ignored
+        );
+    }
+}
+
+#[test]
 fn every_destination_and_starting_port_with_only_the_handset() {
     let t = Instant::now();
     for start in 1u8..=5 {

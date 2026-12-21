@@ -25,6 +25,11 @@ can leave the previous physical input visible in one API reading.
 Keep ordinary input validation strict. Verify the requested layout,
 the displayed local page and the return to HDMI independently.
 
+The [lost-phone rehearsal](bluetooth.md#replacing-a-lost-phone)
+removed the application grant while the virtual link stayed up.
+Fresh pairing succeeded. The owner action exists only in the lab.
+No new phone commands or physical controls were added.
+
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or
 run `lumo-tv-status --text`. Refresh is manual. A separately approved

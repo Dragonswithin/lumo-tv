@@ -259,6 +259,40 @@ fn presented(home: &mut Home, t: Instant) -> u64 {
 }
 
 #[test]
+fn removing_control_closes_an_app_without_touching_the_source() {
+    let t = Instant::now();
+    let guide = app(LocalPage::Guide);
+    for confirmed in [false, true] {
+        let mut home = fixture(t);
+        assert_eq!(home.launch_local(&guide, t), Reply::Paint);
+        let before = home.screen();
+        if confirmed {
+            presented(&mut home, t);
+            assert_eq!(home.visible_local(), Some(&guide));
+        }
+        home.release_control();
+        let closed = home.screen();
+        assert_eq!(closed.page, Page::Closed);
+        assert_eq!(closed.input, before.input);
+        assert!(closed.revision > before.revision);
+        assert!(home.visible_local().is_none());
+        assert!(home.deadline().is_none());
+        home.release_control();
+        assert_eq!(home.screen(), closed);
+        assert_eq!(
+            home.handle(
+                Message::Presented {
+                    revision: before.revision
+                },
+                t
+            ),
+            Reply::Ignored
+        );
+        assert_eq!(home.screen(), closed);
+    }
+}
+
+#[test]
 fn fresh_query_tracks_the_page_and_its_display_receipt() {
     let t = Instant::now();
     let guide = app(LocalPage::Guide);

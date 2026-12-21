@@ -242,6 +242,15 @@ impl Home {
         self.paint(reply)
     }
 
+    /// The local owner removed the controlling phone. Dismiss the page
+    /// and its receipt without switching the source or retrying an input
+    /// command already sent to the platform. This is not a remote key.
+    pub fn release_control(&mut self) {
+        if self.screen.page != Page::Closed {
+            self.close(Reply::Closed);
+        }
+    }
+
     fn selectable(&self, p: Port) -> bool {
         self.screen.input.is_some_and(|view| view.allows(p))
     }

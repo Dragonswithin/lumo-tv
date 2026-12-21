@@ -185,6 +185,14 @@ impl Fixture {
         true
     }
 
+    /// Invalidate the prior phone's input version even if the source
+    /// itself has not changed. Keep the monotonic counters intact.
+    pub fn release_control(&mut self) {
+        self.sources.observe(None);
+        self.home.release_control();
+        self.sent = None;
+    }
+
     pub fn exchange(&mut self, cmd: Exchange) -> (&'static str, Value) {
         let blocked = || ("declined", json!({"STATUS":{"RESULT":"BLOCKED"}}));
         let ordinary = |r| ("fixture", r);

@@ -67,7 +67,7 @@ functions outside Home. Check one dependency at a time.
 | Source, picture, audio and power | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Confirm the resulting source or value, playback and return after errors. |
 | Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
 | Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
-| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | Check the real client contract, state transitions, authentication and revocation before removing this role on hardware. |
+| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Revoking one phone](bluetooth.md#replacing-a-lost-phone) passed in memory. Verify the real client contract, durable permissions, Wi-Fi and Bluetooth transitions before removing this role on hardware. |
 
 ## Baseline to preserve
 

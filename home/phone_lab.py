@@ -260,6 +260,53 @@ class WiredPhone(Phone):
         self.open = board.radio.connect
 
 
+async def replace_owner(server, board, original, entry):
+    """Remove a lost phone through the private owner monitor, then enroll anew."""
+    before = (server.count, len(server.frames), server.setup_frames)
+    path = "/menu_native/dynamic/tv_settings/devices/current_input"
+    await server.call(original.request, "/app/launch", {"VALUE": entry}, authorized=True)
+    old_screen = server.page("guide")
+    leaf = await server.call(original.request, path, authorized=True)
+    item = leaf["ITEMS"][0]
+    check(item["VALUE"] == "SmartCast", "App source missing before removal")
+
+    # The existing radio link remains connected. Only the local monitor
+    # can clear this grant. Reopen the two choices before accepting a phone.
+    server.writer.write(b"r")
+    await server.writer.drain()
+    await asyncio.wait_for(server.choose(), 12)
+    await server.call(original.key, *CODES["home"], denied="INVALID_AUTH")
+    closed = server.page("closed")
+    check(not server.last["paired"] and server.last["pin"] is None and
+          closed["revision"] > old_screen["revision"] and closed["input"] == old_screen["input"],
+          "Owner removal did not release the previous page in place")
+
+    replacement = type(original)(board, original.bluetooth)
+    await server.call(replacement.start, rows=2)
+    await server.call(replacement.pair, server.last["pin"])
+    check(server.last["paired"] and server.last["pin"] is None and
+          original.certificate == replacement.certificate, "Re-enrollment changed the TV identity")
+    await server.call(original.reconnect, board, denied="INVALID_AUTH")
+    check(server.page("closed") == closed, "Reconnecting the old phone changed the screen")
+    current = await server.call(replacement.request, "/app/current", authorized=True)
+    check(current["ITEM"]["VALUE"] is None, "Replacement inherited an open page")
+    await server.call(replacement.request, path, {
+        "VALUE": "HDMI-1", "REQUEST": "MODIFY", "HASHVAL": item["HASHVAL"],
+    }, authorized=True, denied="BLOCKED")
+    readback = await server.call(replacement.request, path, authorized=True)
+    fresh = readback["ITEMS"][0]
+    check(fresh["VALUE"] == item["VALUE"] and fresh["HASHVAL"] != item["HASHVAL"],
+          "The old input version survived removal")
+    await server.call(replacement.key, *CODES["home"])
+    server.page("home")
+    await server.call(replacement.key, *CODES["exit"], final=True)
+    server.page("closed")
+    changes = (server.count - before[0], len(server.frames) - before[1],
+               server.setup_frames - before[2])
+    check(changes == (12, 2, 4 if original.bluetooth else 5), "Unexpected re-enrollment traffic")
+    print(server.mode, "12 additional HTTPS requests. Owner removal, fresh pairing and input checks passed.")
+
+
 async def flow(server, connection, channels, reconnect):
     board = SimpleNamespace(radio=connection)
     phone = Phone(board, True) if channels else WiredPhone(board, False)
@@ -358,7 +405,7 @@ async def flow(server, connection, channels, reconnect):
     check(current["ITEM"]["VALUE"] is None, "Stale app after Back")
     await server.call(phone.key, *CODES["exit"])
     server.page("closed")
-    current = await server.call(phone.request, "/app/current", authorized=True, final=True)
+    current = await server.call(phone.request, "/app/current", authorized=True)
     check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
     expected = (10 if channels else 11) + 2 * expire
     check(server.setup_frames == expected, "Unexpected setup redraws")
@@ -370,6 +417,7 @@ async def flow(server, connection, channels, reconnect):
           round(elapsed, 2), "seconds. Retry confirmed.")
     print(server.mode, server.setup_frames, "setup frames. Rear buttons, selection and cancel passed.")
     print(server.mode, server.count, "HTTPS requests. Pairing, access checks, apps and reconnect passed.")
+    await replace_owner(server, board, phone, entry)
 
 
 async def test(commands):

@@ -108,7 +108,7 @@ impl Service {
         }
         self.flow.expire(self.setup.selected(), now);
         let pair = q.path.starts_with("/pairing/");
-        // One phone per run. Finishing the flow closes the enrollment window.
+        // One owner at a time. Finishing the flow closes the enrollment window.
         if pair && (self.owner.is_some() || self.setup.selected() != Some(q.link)) {
             return Err("PAIRING_DENIED");
         }
@@ -159,6 +159,16 @@ impl Service {
             Err(error) => json!({"STATUS":{"RESULT":error}}),
         }
     }
+
+    /// A local administrative event on the lab monitor only. The phone
+    /// cannot request revocation or a new enrollment window over HTTPS.
+    fn remove_owner(&mut self) -> io::Result<()> {
+        self.owner.take().ok_or(io::ErrorKind::InvalidInput)?;
+        self.flow = Pairing::default();
+        self.lab.release_control();
+        self.setup = Setup::default();
+        Ok(())
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -197,7 +207,7 @@ fn main() -> io::Result<()> {
     };
     service.select(&mut monitor)?;
     loop {
-        // Volume changes are local and take priority over a simultaneous
+        // Owner removal and setup buttons take priority over a simultaneous
         // phone request. An unconfirmed local launch has its own deadline.
         let event = lumo_wait::readable([monitor.as_fd(), listener.as_fd()], service.deadline())?;
         service.lab.home.expire(Instant::now());
@@ -212,6 +222,11 @@ fn main() -> io::Result<()> {
             Some(0) => {
                 let mut key = [0];
                 monitor.read_exact(&mut key)?;
+                if key == [b'r'] {
+                    service.remove_owner()?;
+                    service.select(&mut monitor)?;
+                    continue;
+                }
                 let button = match key {
                     [b'u'] => Button::VolumeUp,
                     [b'd'] => Button::VolumeDown,

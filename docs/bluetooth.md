@@ -95,6 +95,32 @@ It covers one input layout. It makes no claim about a specific Xbox
 model, controller firmware, rumble, Bluetooth Classic or wireless
 latency. Match the actual descriptor before accepting a new device.
 
+### Replacing a lost phone
+
+Disconnecting a phone should let it reconnect later. Removing its
+permission must end control even if the Bluetooth link stays open.
+The [phone lab](../home/phone_lab.py) tests both cases with disposable
+phones and a separate local owner action. This action exists only on
+the lab monitor. No new phone endpoint or rear-button shortcut was added.
+
+1. Launch Remote guide, read the selected input and keep its version.
+2. Remove the controlling phone. Check that the guide closes, both
+   connection choices return, and the old phone cannot open Home.
+3. Use the simulated rear buttons to select the transport again. Pair
+   a fresh phone with the displayed code. The old phone must still fail
+   after reconnecting. The TV certificate must stay the same.
+4. Check for an empty app identity. The new phone's attempt to select
+   HDMI-1 with the previous input version must fail. Read the input
+   again, verify the same source with a new version, then open Home
+   and exit using the new phone.
+
+Both links passed on the host and ARM. The extra sequence used twelve
+HTTPS requests and two Home frames per link, bringing the standard
+total to **49 requests and 14 matching Home frames**. Setup added five
+frames on the Wi-Fi stand-in and four on virtual Bluetooth. The test
+replaces the application grant in memory. Physical radio pairing,
+durable permissions and a production owner interface remain open.
+
 ## What the M60-D1 evidence shows
 
 **Saved hardware observations.** The internal Broadcom USB device has
@@ -125,8 +151,8 @@ profile works or that a different binding is safe.
 1. Model the observed controller interface in the emulator. Confirm
    event delivery, concurrent links and uninterrupted Wi-Fi before
    treating four simulated peers as a hardware target.
-2. Keep remote enrollment exclusive to Lumo. Exercise loss of the
-   phone, revocation and reconnect with the Home service. Confirm
+2. Keep remote enrollment exclusive to Lumo. Verify owner removal
+   with persistent permissions, including after restart. Confirm
    that accessories lose focus on app exit, standby and input changes.
 3. Add Android Bluetooth support in [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
    when the TV transport is ready. Retain the current API and avoid

@@ -24,5 +24,6 @@ fn main() -> io::Result<()> {
         writeln!(stdout, "{answer}")?;
         stdout.flush()?;
     }
+    lab.release_control();
     Ok(())
 }
