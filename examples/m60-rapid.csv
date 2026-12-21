@@ -1,0 +1,5 @@
+input,signal,first_close,variant,run,divisor,trip,down_ms,audio_ms,close,returned
+HDMI-1,1080p120,Exit,stock,1,4,1,1023,1823,Exit,chart
+HDMI-1,1080p120,Exit,stock,1,4,2,1021,1446,Back,chart
+HDMI-1,1080p120,Exit,stock,1,4,3,1022,1434,Exit,chart
+HDMI-1,1080p120,Exit,stock,1,4,4,1028,1540,Back,chart

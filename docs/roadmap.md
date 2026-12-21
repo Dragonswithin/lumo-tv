@@ -12,14 +12,25 @@ Review the [per-change records](changes/README.md) before comparing a
 new candidate. Test each change against its own control. Keep the live
 baseline unchanged throughout these emulator trials.
 
+The [prepared comparisons](changes/next.md) keep the one-step Settings
+resource and waiting storage launcher together as the reference.
+The [active HDMI-5 reading](changes/observations.md#measured-on-the-tv)
+showed 0.127% background CPU over 15.87 seconds. Exit and Back both
+restored the picture with the same UI tick count. The storage pair
+was stable with no recurring sleep child. No third installation is
+scheduled.
+
 ## 1. Make Settings feel faster
 
 **Shorter transition verified on one M60-D1.** After a normal restart,
 the [HDMI-5 camera check](changes/settings.md#camera-check-after-restart)
 showed the panel appearing at full width on three openings. The prior
 five-position slide was gone. Exit and Back both restored video.
-The physical delay from pressing Menu remains open. Keep the
-installed resource in the baseline for subsequent comparisons.
+A [separate timed opening](changes/observations.md#opening-delay)
+first showed all five sampled strips past halfway 573–630 ms
+after the PC started Menu. A single opening includes controller
+overhead and cannot quantify how much faster the TV became.
+Keep the installed resource in the baseline.
 
 In paired emulator observations on HDMI-1, the median repeat opening
 fell by 775 ms. On HDMI-5 the menu also opened sooner. On the
@@ -60,13 +71,22 @@ Preserve the existing daemon and its 100 ms cleanup fix.
 See the [service notes](apps.md#storage-supervision).
 
 **SmartCast supervision.** The [startup change](changes/startup.md)
-removed one exit record in the guest. Keep it on hold while failed
-start, unexpected exit and shutdown behavior remain unverified.
+removed one exit record in the guest. Both versions returned to one
+manager and two servers after a controlled restart. A local client
+could read the guest power state before and after. The original
+records used no CPU or resident pages. Keep the original startup
+script. The proposed version changes who supervises the server
+without a measured performance benefit.
 
 **Background CPU.** Keep the [shared timer](changes/timer.md) unchanged.
-The UI and background threads have different symptoms. Account for the
-order of input changes before comparing idle CPU. A rise in UI work
-after Exit is a separate question.
+Two direct idle checks each measured 0.127% background CPU with
+active HDMI-5. A matched row comparison showed two UI ticks after
+each dismissal. Neither result justifies changing a period. Two
+app-only experiments reduce how often one job can respond. Several
+shared alternatives increase voluntary switches or reduce callback
+counts in [fast timer tests](changes/timer.md#separate-arm-client-check).
+The guarded alternative kept the tested counts but changes a shared
+system library. No hardware benefit is established.
 
 ## 3. Keep local control and privacy intact
 
@@ -75,6 +95,12 @@ remote use, input changes, casting and playback. Preserve the existing
 privacy and update choices. Check dependencies before proposing changes
 to an optional component. Zero CPU in one idle sample cannot establish
 that a service is dispensable.
+
+The [saved costs](changes/services.md#saved-hdmi-5-cost-on-the-physical-tv)
+for two diagnostics, the provisioning launcher and its child,
+the Amazon helper and its launcher, and the serial bridge totalled
+0.019% of the four cores. Preserve those functions. Compare their
+identities without stopping them on the TV.
 
 Keep the stock receiver and compare [Cast and playback](playback.md)
 and [remote behavior](remote.md) independently. Continue to support the

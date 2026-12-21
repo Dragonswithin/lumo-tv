@@ -268,6 +268,24 @@ That guest had the shorter panel and the existing System help. It is
 outside the four attempts above. The next boot passed with the same
 launcher.
 
+### Additional startup checks with both installed changes
+
+One more **guest** lost its daemon while the harness simulated an
+unavailable SmartCast program. One child was present at 24.636
+elapsed seconds and absent at 25.178. The launcher reported the loss
+at 44.92 and a replacement appeared by 44.963. There was no exit
+status. This invalidated the service comparison. The observation
+cannot link that loss to SmartCast or to either installed change.
+
+Six subsequent diagnostic boots used an immediate diagnostic wait
+and kept the daemon and retry guard. Each covered six nominal guest
+seconds after entry. The ordinary controls made 696 successful
+observations and the three with the missing first program made 693,
+with one additional unreadable observation. None showed a missing
+or duplicate child or a changed launcher. These short windows did
+not reproduce the loss. They do not establish a fix or determine
+how often the installed launcher encounters the problem.
+
 During startup, the observer compares launcher and daemon start times
 every half guest second until the first menu command. A changed
 identity or a console exit report invalidates the run. Count unreadable
@@ -313,19 +331,24 @@ HDMI-1 at 4K60, then HDMI-5 at 1080p120. No input command was sent.
 
 ### Physical process comparison
 
-Both samples below used HDMI-5 at 1080p120 SDR. Six readings spaced
+All samples below used HDMI-5 at 1080p120 SDR. Six readings spaced
 about three seconds apart covered 15 seconds per sample. Count only
 sleep processes whose parent was the launcher. Use process ID, parent
 and start ticks to check continuity within each boot.
 
-| Physical reading | Original | Wait for child |
-| --- | ---: | ---: |
-| Readings with one launcher and one direct storage daemon | 6/6 | 6/6 |
-| Readings with a sleep process | 6/6 | 0/6 |
-| Distinct sleep processes seen | 4 | 0 |
-| Launcher CPU ticks | 0 | 0 |
-| CPU ticks credited to exited children | 6 | 0 |
-| Total CPU ticks across four cores | 5,967 | 5,943 |
+| Physical reading | Original | Wait for child | [Later repeat](../../examples/m60-tv-followup.json) |
+| --- | ---: | ---: | ---: |
+| Readings with one launcher and one direct storage daemon | 6/6 | 6/6 | 6/6 |
+| Readings with a sleep process | 6/6 | 0/6 | 0/6 |
+| Distinct sleep processes seen | 4 | 0 | 0 |
+| Launcher CPU ticks | 0 | 0 | 0 |
+| CPU ticks credited to exited children | 6 | 0 | 0 |
+| Total CPU ticks across four cores | 5,967 | 5,943 | 6,122 |
+
+The December 20 repeat covered 15.40 seconds with the installed
+launcher and the original timer. The same launcher and daemon were
+present throughout. The observer sent no keys and changed no service.
+The extra column is a later sample of the same installation.
 
 Another six readings during startup also saw no sleep process. From
 19.02 to 96.45 seconds of uptime the sampled launcher, daemon,

@@ -228,6 +228,26 @@ class ControlsTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 review.controls_report([stock, bad])
 
+    def test_controls_after_both_installs(self):
+        path = review.SAMPLE.with_name("storage-controls.csv")
+        waiting = next(row for row in review.read_rows(path, review.CONTROLS) if row["variant"] == "wait")
+        reference = dict(waiting, baseline=review.INSTALLED, variant="stock")
+        experiment = dict(reference, variant="period")
+        for arm, label in review.CONTROL_EXPERIMENTS.items():
+            trial = dict(experiment, variant=arm)
+            self.assertIn(label, review.controls_report([reference, trial]))
+            with self.assertRaises(ValueError):
+                review.controls_report([self.index["stock"], dict(self.index["stock"], variant=arm)])
+        for failure in (dict(experiment, variant="wait"), dict(experiment, variant="panel"),
+                        dict(experiment, sleep_children="1", sleep_samples="3"),
+                        dict(experiment, child_ticks="5"), dict(experiment, owner="logwrapper"),
+                        dict(experiment, baseline="Older run"),
+                        {k:v for k,v in experiment.items() if k not in review.SUPERVISION}):
+            with self.subTest(failure=failure), self.assertRaises(ValueError):
+                review.controls_report([reference, failure])
+        changed = dict(reference, variant="startup", owner="logwrapper", exited="1")
+        self.assertIn("SmartCast startup", review.controls_report([changed, reference]))
+
     def test_verified_settings_baseline_has_its_own_control_and_candidate(self):
         path = review.SAMPLE.with_name("storage-controls.csv")
         pair = list(review.read_rows(path, review.CONTROLS))
@@ -362,6 +382,22 @@ def process(**changes):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_resident_coverage_and_optional_subset(self):
+        rows = list(review.read_rows(review.SAMPLE.with_name("m60-residents.csv"), review.RUNTIME))
+        optional = list(review.read_rows(review.SAMPLE.with_name("m60-costs.csv"), review.RUNTIME))
+        subset = [r for r in rows if r["group"] == "Resident services"]
+        self.assertEqual(subset, optional)
+        self.assertEqual(sum(int(r["count"]) for r in subset), 7)
+        self.assertEqual(sum(int(r["self_ticks"]) for r in subset), 45)
+        self.assertEqual(sum(int(r["private_after_kib"]) for r in subset), 2668)
+        self.assertEqual(sum(int(r["self_ticks"]) for r in rows if r["self_ticks"]), 5763)
+        self.assertEqual(sum(int(r["reaped_child_ticks"]) for r in rows if r["reaped_child_ticks"]), 314)
+        report = review.runtime_report(rows, 242597)
+        self.assertIn("66/67 identities matched", report)
+        self.assertIn("220,309 KiB (+80 KiB)", report)
+        self.assertIn("184,824 KiB (+80 KiB)", report)
+        self.assertEqual([r["process"] for r in rows if not r["self_ticks"]], ["Changing child"])
+
     def test_only_self_ticks_determine_rank_and_pss_is_not_private_plus_pss(self):
         other = process(group="Background", self_ticks="20", reaped_child_ticks="100")
         report = review.runtime_report([other, process()], 4000)

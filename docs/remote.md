@@ -81,6 +81,126 @@ confirmed all seven top-level rows in both directions on both panels.
 It ended each of its two menu visits with Exit. It used a different
 service baseline from the Back-first comparison.
 
+### Menu dispatch with the two installed changes
+
+The [infrared records](../examples/m60-infrared.csv) separate a
+controller report from the first window-manager entry, a TV handler
+and the complete frame. All times here are **emulator wall ms**
+at clock divisor 4. Compare medians within a single guest boot.
+Each of the ten reference keys produced two controller messages,
+four window entries and one TV handler.
+
+| Active HDMI-1 reference | Key group | First report | Second report | Window | Handler |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Exit first, round 1 | Four Menu requests | 297.5 | Unmeasured | 818 | 826 |
+| Exit first, round 1 | Four dismissals | 297 | Unmeasured | 306.5 | 331 |
+| Back first, round 1 | Four Menu requests | 297 | 797 | 815.5 | 820.5 |
+| Back first, round 1 | Four dismissals | 297.5 | 797.5 | 306.5 | 332 |
+| Back first, round 2 | Four Menu requests | 298.5 | 795.5 | 817.5 | 821.5 |
+| Back first, round 2 | Four dismissals | 298 | 798.5 | 309.5 | 331 |
+| Exit first, round 3 | Four Menu requests | 296.5 | 797.5 | 817.5 | 823 |
+| Exit first, round 3 | Four dismissals | 297 | 797 | 306.5 | 332 |
+| Back first, round 3 | Four Menu requests | 298.5 | 797 | 818 | 824 |
+| Back first, round 3 | Four dismissals | 298 | 798 | 305.5 | 332 |
+
+The two key groups reached the controller at about the same time.
+Most of the extra Menu delay was already present by the first
+window-manager entry. Four boots timed both controller reports.
+The sample before the first window-manager increment was already
+later than the second controller report on **16 of 16 Menu keys**.
+The increment came before that report on **all 24 other keys**
+(dismissals, Down and Up). The reports do not identify a specific
+press or release event. A shorter animation cannot address the
+part of the delay that precedes its handler.
+Keep the native mappings. [Recheck the counters](build.md#where-the-menu-delay-occurs)
+or review the [timed PC Menu request](changes/observations.md#opening-delay).
+
+### Menu on the real TV
+
+In one separate HDMI-5 observation, the paired PC sent Menu once.
+The phone first recorded the five sampled strips past halfway
+**573–630 ms after the PC started the command**. Exit restored
+the static card. That timing includes the PC client, the request
+and the TV's visible response. The measurement cannot separate
+their contributions. The guest handler timings use a different
+key path and clock.
+
+### Checking the PC key requests
+
+In a separate offline check, the PC remote produced one matching
+request for every Menu, Exit, Back, Down and Up in two ten-key
+sequences. Six CLI and web tests passed with a simulated TV.
+The checks compared method, path and JSON. No paired identity
+or real TV was involved.
+
+An independent, disconnected guest answered a power read but did
+not return a confirmed success for the first Menu. That trial
+stopped there. No timing or diagnosis of the real TV follows from
+that reply. The earlier [paired camera observation](#exit-on-the-m60-d1)
+remains the physical evidence for these buttons.
+
+### Read-only controller timing
+
+Use `lumo-cli input` when only the current input matters. Keep
+`lumo-cli status` when the resolution, refresh rate or HDR state
+is needed. On this M60-D1, most of the full status delay occurred
+in the TV information request.
+
+| Read from the paired PC | Samples | Median ms | Range ms |
+| --- | ---: | ---: | ---: |
+| Current input on a fresh connection | 3 | 154.4 | 112.9–159.0 |
+| Current input with connection reuse | 9 | 69.2 | 66.6–385.0 |
+| Full status on a fresh connection | 3 | 1,286.3 | 1,274.2–1,345.4 |
+| TV information exchange within status | 3 | 1,091.2 | 1,078.0–1,122.2 |
+
+Run `make reproduce` to recompute the medians from the
+[read-only observations](../examples/m60-tv-followup.json). For
+the input comparison, use three independent PC processes. Each
+calls the CLI's input command four times in the same interpreter.
+Require a single connection opening on the first call and no
+reconnects in the other three. Time status once in each of three
+fresh processes. Use a monotonic PC clock around the command
+handler and around the connection and exchange calls. Exclude
+interpreter startup and imports. A new shell command starts a
+new process, so only an existing client can reuse its connection.
+
+The status command reads inputs, TV information and the current
+app in order. No app or input names are needed in the exported
+timings. The queries sent no remote keys. This is the time the
+controller waited for reads. It cannot quantify Menu latency.
+
+### Checking the current UI thread
+
+In fresh guests on active HDMI-1, each visit ended at the same
+top-level menu row. The [activity rows](../examples/m60-activity.csv)
+keep the three consecutive windows after the first use of each
+dismissal key. Units are **UI thread CPU ms per five guest seconds**.
+The eight-file reference includes the one-step panel and waiting
+launcher. It differs from the earlier HDMI-5 comparison.
+
+| Round and first key | After Exit | After Back |
+| --- | ---: | ---: |
+| 1 · Exit | 8.52 / 12.47 / 12.14 | 10.00 / 9.02 / 11.01 |
+| 1 · Back | 9.53 / 9.01 / 8.28 | 9.42 / 10.63 / 10.64 |
+| 2 · Back | 7.95 / 7.74 / 6.20 | 10.79 / 9.86 / 8.14 |
+| 3 · Exit | 7.61 / 7.21 / 7.35 | 8.16 / 8.23 / 8.61 |
+| 3 · Back | 7.24 / 8.09 / 6.54 | 7.18 / 6.88 / 5.89 |
+
+The second round's Exit-first boot passed the picture, key, storage
+and watchdog checks. An independent observer saw both one and two
+processes with the interface name in 85 readings. It did not record
+how long the second process was present or whether the original
+stayed throughout. Its timings are excluded. A second matching name
+alone cannot establish that the application restarted.
+
+The follow-up increased process sampling to twice per wall second.
+The two boots retained every original interface and client process
+across 639 and 638 readings without a miss. The last Exit window
+used less UI time than Back in the Exit-first boot, and more in
+the Back-first boot. Neither key consistently left extra work.
+The [paired TV procedure](changes/observations.md#exit-compared-with-back)
+requires a visible dismissal from the same menu depth.
+
 ### Back from the input list
 
 The original and shorter panels both passed a separate

@@ -4,8 +4,9 @@
 On HDMI-5, the Settings panel moved through five positions before
 the restart. Afterward it appeared at full width on all three
 [recorded openings](#camera-check-after-restart). Exit and Back
-both restored the picture. Total time from pressing Menu to seeing
-Settings remains unmeasured on the TV.
+both restored the picture. In a [separate timed check](#one-timed-opening)
+the camera first saw all five sampled strips past halfway 573–630 ms
+after the PC started the Menu request.
 
 ## What changes
 
@@ -278,6 +279,24 @@ were independent. We can confirm the shorter visible
 motion, but cannot give a key-to-menu speedup or resolve motion
 within a camera frame. The temporary app was removed and the captures
 were deleted. No audio or picture setting was changed.
+
+### One timed opening
+
+An earlier attempt on a moving desktop failed its motion check.
+For a fresh measurement, the PC displayed a static card on the
+existing 1080p120 SDR input. A handheld phone recorded at about
+30 fps. Five elapsed-clock reads before the capture and five after
+it bounded the delay from starting the PC command to each exposure.
+
+All five strips in the sampled area crossed halfway on frame 34,
+**573–630 ms after PC dispatch**. Frame 33 still showed the starting
+picture. Exit restored the card. The test left no app on the phone.
+The [measurement record](observations.md#opening-delay) shows the
+timing limits and how to check them from the numbers alone.
+
+This gives one time range with both changes already active. The
+earlier three recordings had no shared clock. They cannot supply
+an original time range or a physical speedup percentage.
 
 ## Undo and decision
 

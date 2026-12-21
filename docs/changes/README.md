@@ -10,17 +10,27 @@ confirmed the shorter Settings transition on three openings.
 The [storage check](storage.md#physical-process-comparison) found
 one daemon and no recurring sleep process after a separate restart.
 The system mount is read-only. Keep both changes in future controls.
-Wait for the owner's decision before moving on. Key-to-screen
-timings are from the emulator. The two existing
+Wait for the owner's decision before moving on. The paired timings
+are from the emulator. The two existing
 [service fixes](../apps.md#existing-service-changes) in the `current`
 comparison stayed in place.
+
+The [remaining comparisons](next.md) keep both installed changes in the
+reference. Use `make review-candidates` for the offscreen results.
+The [physical follow-up](observations.md) found 0.127% background
+CPU on active HDMI-5. Both dismissals returned to video, both left
+two UI ticks and the service identities held steady. In a
+[timed physical opening](observations.md#opening-delay) the first
+camera frame past halfway was 573–630 ms after starting Menu on
+the PC.
 
 | Change | Only component varied | What to check | Current decision |
 | --- | --- | --- | --- |
 | [Settings transition](settings.md) | Native Settings background resource | Time to the intended row and return to the input | Verified on one TV. The five-position slide was gone and both Exit and Back restored HDMI-5. |
 | [Storage launcher](storage.md) | Waiting for the existing child | Child creation, retries, duplicate processes and continued operation | Active on one TV. Polling stopped in the sampled interval. The cause of an early emulator exit remains open. |
 | [SmartCast startup](startup.md) | How the last service is launched | Ownership, restart and shutdown | Hold. One fewer exited process comes with a different supervisor. |
-| [Background timer](timer.md) | Zero-delay behavior in the shared timer worker | CPU, switches, callbacks and first use | Hold. Both first openings were slower. |
+| [Background timer](timer.md) | Delay calculation in the shared timer worker | CPU, switches, callbacks and first use | Emulator only. The original zero-wait variant increased switches. |
+| [Background period](next.md#what-the-guest-changes) | One callback period in the native app | CPU, signal changes, controls and wake | Hold for an active-input explanation. |
 
 In the December 20 follow-up, **nine of ten guest boots passed**.
 We ran two row checks, two rapid key checks, one overlay observation
@@ -74,7 +84,9 @@ The private stock checkout holds the pinned test attachments and exact
 reproduction steps in `docs/sx7a-responsiveness.md` and
 `docs/sx7a-one-change.md`. The storage follow-up, including the
 headless client fixture and the exit recorder, is documented separately
-in `docs/sx7a-storage-check.md`. Public examples contain measurements only.
+in `docs/sx7a-storage-check.md`. The new offscreen runs with the
+waiting launcher and short panel fixed are in `docs/sx7a-remaining.md`
+there. Public examples contain measurements only.
 
 ## How the trials are separated
 

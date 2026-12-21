@@ -1,0 +1,4 @@
+window,centiseconds,total_ticks,background_ticks,background_switches,ui_ticks,ui_switches
+1,529,2108,3,31,1,211
+2,527,2103,2,27,1,210
+3,527,2096,3,29,0,214

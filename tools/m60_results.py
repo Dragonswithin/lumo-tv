@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Recompute the published comparisons from the included redacted measurements."""
 import json
+import math
+from statistics import median
 import sys
 
+import m60_latency as latency
+import m60_windows as windows
 import stock_review as review
 
 
@@ -56,7 +60,7 @@ def hardware(data):
         f"  File installed, before restart   {steps} positions, {elapsed} ms of motion",
         f"  After restart                    {together}/3 openings changed in one camera frame at halfway",
         f"  Picture back                     {returns}/3 after {keys}",
-        "  About 30 fps. Total time from Menu to Settings was not measured on the TV.",
+        "  About 30 fps. These first recordings measured visible movement only.",
         "Exit      | A successful reply alone did not show whether Settings closed.",
         f"  Previous 9/0, acknowledged     {dismissals(previous)} presses closed Settings",
         f"  Corrected 4/3, paired PC CLI   {dismissals(corrected)} closed Settings in a separate check",
@@ -69,10 +73,108 @@ def hardware(data):
     ])
 
 
+def request_times(data):
+    """Review elapsed PC command times. Only the input groups reuse connections."""
+    if (data["units"] != "ms" or data["input_columns"] != ["command", "connection", "current_input"]
+            or data["status_columns"] != ["command", "connection", "inputs", "information", "current_app"]):
+        raise ValueError("Unknown timing fields")
+    requests, status = data["input"], data["status"]
+    if len(requests) != 3 or any(len(group) != 4 for group in requests) or len(status) != 3:
+        raise ValueError("Need three input groups and three separate status reads")
+    for group in [*requests, *[[row] for row in status]]:
+        for order, row in enumerate(group):
+            if (len(row) != (5 if len(group) == 1 else 3)
+                    or any(type(ms) not in (int, float) or not math.isfinite(ms) or ms < 0 for ms in row)
+                    or min(row[2:]) <= 0 or (row[1] > 0) != (order == 0) or row[0] < sum(row[1:])):
+                raise ValueError("Unexpected command timing or connection reuse")
+    first = median(group[0][0] for group in requests)
+    repeats = [row[0] for group in requests for row in group[1:]]
+    total, info = (median(row[i] for row in status) for i in (0, 3))
+    return (f"Input reads took {first:.1f} ms on a fresh connection and {median(repeats):.1f} ms on reuse "
+            f"(medians, slowest repeat {max(repeats):.1f} ms).\n"
+            f"Full status median {total:.1f} ms, TV information query median {info:.1f} ms. "
+            "These are read requests only.")
+
+
+def followup(data, folder):
+    """Read the post-install hardware checks separately from the installation controls."""
+    if tuple(data[k] for k in ("model", "firmware", "input", "signal", "settings", "storage_launcher", "timer")) != (
+            "M60-D1", "11.0.120.1-1", "HDMI-5", "1080p120 SDR", "one step", "wait", "original"):
+        raise ValueError("Unexpected hardware or installed reference")
+    phases=data["dismissals"]
+    if ([r["key"] for r in phases] != ["Exit","Back"]
+            or any(r["row"] != "Audio" or r["picture_returned"] is not True or r["reader_delay_ms"] != 550
+                   for r in phases) or data["equal_menu_holds"] is not False):
+        raise ValueError("Expected the two visually checked dismissals with different menu holds")
+    lines=["Follow-up on the same TV   Original timer, shorter Settings panel and waiting launcher",
+           "                      Time   Background CPU   UI CPU   UI ticks"]
+    for phase in ("Idle", "Exit", "Back", "Repeat"):
+        path=folder/f"m60-tv-hdmi5-{phase.lower()}.csv"
+        with path.open(encoding="ascii", newline="") as stream:
+            total=windows.aggregate(windows.read_windows(stream))
+        bg, _, ui, _ = total.rates()
+        lines.append(f"{phase:18s}{total.centiseconds/100:7.2f}s{bg:15.3f}%{ui:8.3f}%{total.ui_ticks:10d}")
+    service=data["services"]
+    storage=data["storage"]
+    for sample in (service,storage):
+        if any(type(n) is not int or n<0 for k,n in sample.items()
+               if k not in ("manager_server_parent","stable_identities","one_pair")):
+            raise ValueError("Expected nonnegative counts")
+    if (service["observations"]!=2 or service["requested_gap_s"]!=5 or service["stable_identities"] is not True
+            or (service["managers"],service["servers"],service["manager_server_parent"])!=(1,2,"init")):
+        raise ValueError("Check the manager and both servers")
+    if (storage["one_pair"] is not True or storage["reads"]!=6
+            or not 0<=storage["distinct_sleeps"]<=storage["with_sleep"]<=6
+            or not 1500<=storage["centiseconds"]<=1800
+            or not 3.5*storage["centiseconds"]<=storage["total_ticks"]<=4.5*storage["centiseconds"]
+            or storage["launcher_ticks"]+storage["exited_child_ticks"]>storage["total_ticks"]):
+        raise ValueError("Incomplete six-reading follow-up")
+    exited=service["exited_startup_shells"]+service["exited_wrappers"]
+    optional=sum(service[k] for k in ("diagnostics","provisioning_launcher","video_helper","serial_bridge"))
+    lines.extend(["Both keys restored the picture from Audio. Menu holds differed.",
+                  f"Stable manager and two servers, {exited} exited records. "
+                  f"{optional} optional processes used {service['optional_cpu_ticks']} ticks in a short sample.",
+                  f"One storage pair in six readings over {storage['centiseconds']/100:.2f}s. "
+                  f"Distinct sleep processes {storage['distinct_sleeps']}."])
+    checks = data["later_checks"]
+    if (checks["system_mount"] != "read-only ext4"
+            or checks["installed_files_matched"] != ["Settings", "storage launcher"]
+            or checks["original_files_matched"] != ["SmartCast launcher", "sysapp", "libUtility"]
+            or checks["camera_frames"] != 105 or checks["opening_time_ms"] is not None
+            or not all(checks[key] is True for key in ("menu_acknowledged", "exit_acknowledged",
+                       "desktop_after_exit", "rejected_for_motion", "temporary_app_removed"))):
+        raise ValueError("Unexpected physical recheck")
+    lines.append("Five files matched. The system mount was read-only. The moving-background attempt was excluded.")
+    lines.append(request_times(data["controller"]))
+    return "\n".join(lines)
+
+
+def timed_opening(data):
+    """Summarize the separate static-card observation with its own clock limits."""
+    result = latency.estimate(data)
+    previous, current = result.previous_ms, result.halfway_ms
+    frame = max(result.crossings)
+    gap_ms = (data["sensor_ns"][frame] - data["sensor_ns"][frame - 1]) / latency.MS
+    thresholds = [max(latency.crossings(data["progress"], n)) for n in (.35, .50, .65)]
+    return "\n".join((
+        "One physical Settings opening on a static HDMI-5 picture, from PC Menu dispatch",
+        f"  Frame {frame - 1:3d}   {math.floor(previous[0])} to {math.ceil(previous[1])} ms   Preceding exposure",
+        f"  Frame {frame:3d}   {math.floor(current[0])} to {math.ceil(current[1])} ms   All five strips at least halfway",
+        f"  Final crossing frames at 35%, 50% and 65%   {', '.join(map(str, thresholds))}",
+        f"  Clock interval {result.uncertainty_ms:.1f} ms. Adjacent exposures {gap_ms:.1f} ms apart.",
+        "  Includes PC and controller time. One sample cannot establish a speedup.",
+    ))
+
+
 def main():
     physical = json.loads(review.SAMPLE.with_name("m60-tv.json").read_text(encoding="utf-8"))
     print("Saved observations only. No TV, network connection or firmware needed.\n")
     print(hardware(physical))
+    print()
+    folder = review.SAMPLE.parent
+    print(followup(json.loads((folder/"m60-tv-followup.json").read_text(encoding="utf-8")), folder))
+    print()
+    print(timed_opening(json.loads((folder/"m60-tv-menu.json").read_text(encoding="ascii"))))
     print()
     rows = list(review.read_rows(review.SAMPLE, review.SETTINGS))
     print(review.settings_report(rows, "video1 current"))

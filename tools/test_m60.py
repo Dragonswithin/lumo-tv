@@ -169,6 +169,41 @@ class ResultsTests(unittest.TestCase):
         source = results.review.SAMPLE.with_name("m60-tv.json")
         self.data = json.loads(source.read_text(encoding="utf-8"))
 
+    def test_followup_keeps_tv_checks_separate(self):
+        folder=results.review.SAMPLE.parent
+        data=json.loads((folder/"m60-tv-followup.json").read_text())
+        report=results.followup(data,folder)
+        for result in ("Repeat", "Five files matched", "154.4 ms", "69.2 ms", "385.0 ms", "1091.2 ms"):
+            self.assertIn(result,report)
+        with self.assertRaises(ValueError):
+            results.followup(dict(data,later_checks=dict(data["later_checks"],opening_time_ms=300)),folder)
+        for bad in (dict(status=[]),dict(units="s"),dict(status=[[10,2,3,4,5]]*3),
+                    dict(input=[[[100,2,10]]*4]*3),dict(status=[[float("nan"),2,3,4,5]]*3)):
+            with self.assertRaises(ValueError):
+                results.request_times(dict(data["controller"],**bad))
+        for value in ("15.87s","15.86s","15.83s","0.111%","0.127%","0.032%","15.40s","2 exited records"):
+            self.assertIn(value,report)
+        for bad in (dict(signal="empty"),dict(timer="experimental"),
+                    dict(dismissals=data["dismissals"][::-1]),
+                    dict(dismissals=[dict(v,row="Picture") for v in data["dismissals"]]),
+                    dict(dismissals=[dict(v,picture_returned=None) for v in data["dismissals"]]),
+                    dict(services=dict(data["services"],stable_identities=False)),
+                    dict(services=dict(data["services"],optional_cpu_ticks=False)),
+                    dict(storage=dict(data["storage"],centiseconds=450)),
+                    dict(storage=dict(data["storage"],distinct_sleeps=1))):
+            with self.assertRaises(ValueError):
+                results.followup(dict(data,**bad),folder)
+
+    def test_timed_opening_is_independent_of_earlier_attempts(self):
+        raw = results.review.SAMPLE.with_name("m60-tv-menu.json")
+        data = json.loads(raw.read_text(encoding="ascii"))
+        report = results.timed_opening(data)
+        for text in ("540 to 596 ms", "573 to 630 ms", "34, 34, 34", "55.2 ms", "33.4 ms"):
+            self.assertIn(text, report)
+        data["sensor_ns"].pop()
+        with self.assertRaises(ValueError):
+            results.timed_opening(data)
+
     def test_saved_results(self):
         report = results.hardware(self.data)
         for result in ("3/3 openings", "3/3 after Exit, Back, Exit", "4 -> 0", "6 -> 0"):

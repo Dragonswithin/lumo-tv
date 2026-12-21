@@ -7,12 +7,35 @@ working TV, existing USB storage, bootloader and installed base alone.
 ## Start here
 
 **Keep changes 1 and 2 installed. Wait for the owner before moving on.**
+The [physical follow-up](changes/observations.md#measured-on-the-tv)
+is complete. On active HDMI-5, the background thread used 0.127% of
+all four cores in two samples about 28 minutes apart. Exit and Back each restored the
+picture and each was followed by two UI ticks. The manager and two
+servers were stable. Six more storage readings found one unchanged
+pair and no sleep child. [Remaining experiments](changes/next.md)
+are on hold. All five [file checks](changes/observations.md#installed-files)
+matched, with the system read-only. No third installation is proposed.
+For an input-only check, the [shorter controller read](remote.md#read-only-controller-timing)
+took a median 154.4 ms on a fresh connection. Use full status when
+signal details matter. The [timed opening](changes/observations.md#opening-delay)
+used a static card after movement invalidated a previous capture.
+All five strips crossed halfway on frame 34, **573–630 ms** after
+the PC started Menu. One Exit restored the card. The temporary app
+was removed. The earlier motion failure stays excluded.
+
+The owner stopped the emulator series after 29 measured cases. Use
+brief, safe direct observations when they answer the question. No
+guest queue is active. The 63 other cases have no accepted result.
+Keep the timer, startup and service-interruption experiments off the
+physical set. Confirm with the owner before another change.
+
 The Settings resource matched all 608 installed bytes
 [after one restart](changes/settings.md#after-a-normal-restart). On
 HDMI-5 at 1080p120 the [three new recordings](changes/settings.md#camera-check-after-restart)
 showed the panel appearing at full width. The prior five-position
-slide was gone. Exit and Back restored video. Key-to-menu latency
-remains unmeasured on the TV. No further restart is needed.
+slide was gone. Exit and Back restored video. Only the later static
+card test bounded the delay from the PC request. No further restart
+is needed.
 The private record holds the measurements, backup, exact digests
 and reversal procedure.
 
@@ -39,7 +62,8 @@ establish that Settings disappeared.
 
 Start with the [reproduction guide](reproduce.md) and the
 [one-at-a-time records](changes/README.md). From this checkout run
-`make reproduce`, `make review`, `make review-changes` and `make test`.
+`make reproduce`, `make review`, `make review-changes`,
+`make review-candidates` and `make test`.
 These local reports need no build, guest boot, login,
 device access or network connection. The [input guide](build.md)
 explains how to review another redacted capture.
@@ -51,9 +75,11 @@ explains how to review another redacted capture.
 | Settings on HDMI-1 | The shorter transition reduced the emulator's repeat median by 41.8%. The source returned on both runs. | Rapid Menu and Down reached Audio 17.4% sooner on repeats with video. The empty input had a 74 ms first-use penalty. Recheck first use separately. |
 | Focus and volume | Original and shorter panels matched at nine screen stops. Back restored the input row, then video. Mute and volume ended unmuted at 80. | Keep the stock controls. Speaker sound, remote phone operation and Cast remain separate questions. |
 | Settings on HDMI-5 | The [second visit](hdmi.md#revisiting-hdmi-5) showed video before Menu and after all four dismissals on both boots. Reopening was 42.4% quicker. | The [original overlay](hdmi.md#why-the-hdmi-5-preview-went-black) turned black before Menu in single-visit checks, even at the same time since startup. Record the input sequence alongside each observation. |
-| Idle UI | Background CPU on an empty input depended on how that input was reached. One physical comparison saw extra UI work after Exit. | Reversing Exit and Back did not reproduce a consistent difference. Keep the original mappings and timer. |
+| Idle UI | The earlier extra work after Exit did not recur in the [camera-confirmed pair](changes/observations.md#dismissals-on-the-tv). | Keep native Exit and Back and the original timer. The samples could miss brief bursts. |
 | Storage | The [first control](changes/storage.md#following-the-first-retry) lost its child within 611 wall ms. A [separate diagnostic](changes/storage.md#a-second-early-exit) returned 139 after a similar loss. | Keep that emulator failure separate from the observed reduction in polling. The cause of the exit and the sustained CPU saving remain unknown. |
-| Process cleanup | Changing startup removed one of two exited children in two guest comparisons. Both server instances remained present. | Hold the change. The running server has a different parent. Check exit and shutdown behavior. |
+| Process cleanup | [Changing startup](changes/startup.md) removed one exit record. Both modes retried failed launches and passed controlled restarts. Both kept the original server after a normal exit request. | Keep the original parent. Crash behavior is unknown and no speed or memory improvement was measured. |
+| Resident services | [Seven processes](changes/services.md) shared 0.019% of total CPU in the saved TV sample. | Leave them running. Keep provisioning, controllers and playback working. |
+| Background periods | The [named-worker experiment](changes/timer.md#restricting-the-adjustment-to-one-worker) kept ordinary callback counts in an ARM client. Shorter jobs could still lose calls on the same worker. | Neither active HDMI-5 observation reproduced the old load. Keep the original periods and shared timer. |
 | Recovery | Neither tested USB layout selected recovery after the installed OS filesystem went missing. | Preserve startup. No physical retry or new recovery test is pending. |
 
 ## Coordinate work

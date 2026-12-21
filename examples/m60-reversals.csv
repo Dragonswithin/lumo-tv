@@ -1,0 +1,9 @@
+variant,file_bytes,changed_positions,normal,interrupted,rejected_inputs
+startup,1097,86,yes,yes,3
+period,3253432,1,yes,yes,3
+tenth,3253432,1,yes,yes,3
+timer,168816,4,yes,yes,3
+round,168816,4,yes,yes,3
+ceil,168816,5,yes,yes,3
+scoped,168816,155,yes,yes,3
+guard,168816,158,yes,yes,3

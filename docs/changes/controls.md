@@ -1,10 +1,12 @@
 # Controls and services on active HDMI-1
 
-These checks compare one userspace change at a time against the
+The first checks compare one userspace change at a time against the
 original panel, launcher and startup script. The two saved service
 builds stay in place. Each result comes from a separate, visible,
 offline M60-D1 boot with the same 1080p120 RGB source attached after
-the initial HDMI-1 title. The guest clock divisor was four.
+the initial HDMI-1 title. The guest clock divisor was four. A later
+[offscreen comparison](#with-both-installed-files) keeps both
+installed changes in its reference.
 
 The [repeat after change 1](storage.md#with-one-step-settings-installed)
 uses the same sequence below. It keeps the accepted Settings file and
@@ -77,14 +79,47 @@ complete public installation after cleanup.
   separate check compares the preview with the source chart. The
   volume and mute readings use the indicator independently.
 
+## With both installed files
+
+This [separate controls table](../../examples/m60-controls.csv)
+starts from the one-step Settings panel and the waiting storage
+launcher. It keeps both earlier service fixes, the same menu
+resources and a 1080p120 source on HDMI-1. Compare each row
+only to this reference.
+
+| Single difference | Startup readings | Service readings | Direct storage readings | Server parent | Exited processes |
+| --- | ---: | ---: | ---: | --- | ---: |
+| No additional change | 64 | 86 | 491 | `init` | 2 |
+| Server replaces its launching shell | 63 | 86 | 490 | `logwrapper` | 1 |
+
+Neither boot missed a reading in these three checks. The nine
+screen hashes matched, the chart returned, all 13 inputs worked
+and the volume display went from 79 back to 80, muted at 80,
+then showed 81 and 80 unmuted. No recurring launcher sleep
+process was seen. The [startup proposal](startup.md) changes
+supervision without improving the controls.
+
+An extra observation followed the interface and six other program
+groups once per nominal guest second. In the supervisor trial,
+three of 51 samples showed a fourth browser process. On each
+occasion the extra process was a child of an original browser.
+All three originals stayed present and the next sample was back
+to three. The reference had three throughout 51 samples. The
+name and parent cannot tell us what those children did.
+
+```sh
+python3 -sB tools/stock_review.py controls examples/m60-controls.csv --candidate startup
+```
+
 ## Limits
 
 These were short, offline tests. They cannot establish sound at a
 speaker, network discovery, paired phone control, streaming, service
 restart or clean shutdown. A change could pass this sequence and still
 regress one of those functions. The [individual decisions](README.md)
-and their remaining tests still apply. The shared timer is on hold
-and was excluded from this series.
+and their remaining tests still apply. The earlier four-boot
+comparison excluded shared timer experiments. Later tests of such
+experiments apply to disposable guests only.
 
 Use the [offline reports](../build.md#review-one-change) to check a
 single candidate. See [Settings](settings.md), [storage](storage.md)

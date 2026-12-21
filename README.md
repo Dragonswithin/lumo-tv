@@ -26,6 +26,7 @@ They work offline without root, a TV, a firmware download or an emulator.
 make reproduce
 make review
 make review-changes
+make review-candidates
 make test
 ```
 
@@ -36,6 +37,12 @@ quickly Down reaches Audio
 after Menu, compares [controls and services](docs/changes/controls.md),
 checks [storage sessions and standby](docs/changes/storage.md#storage-sessions-and-standby)
 and reports whether each file was restored in the disposable guest.
+
+Use `make review-candidates` for the [remaining proposals](docs/changes/next.md).
+The [HDMI-5 follow-up](docs/changes/observations.md) found 0.127%
+background CPU over 15.87 seconds. Both Exit and Back restored video.
+Six storage readings again found no sleep child. Keep the two
+installed changes and the original timer.
 
 The [review tool](tools/stock_review.py) compares two versions of the
 native Settings transition and checks whether the source was visible
@@ -64,8 +71,13 @@ on one M60-D1. The [first camera check](docs/changes/settings.md#camera-check-on
 showed five positions on three openings. After one normal restart,
 the panel appeared at full width on [all three repeats](docs/changes/settings.md#camera-check-after-restart).
 [Exit](docs/remote.md#exit-on-the-m60-d1) and Back restored the
-HDMI-5 picture. This confirms the shorter visible slide. Total delay
-from pressing Menu remains unmeasured on the TV.
+HDMI-5 picture. In a [separate timed opening](docs/changes/observations.md#opening-delay)
+on the real TV, the first camera frame with all five strips past
+halfway arrived **573–630 ms after the PC started Menu**. That range
+includes controller time. There is no equivalent measurement with
+the old animation to compare against it.
+Open the [offline frame viewer](docs/changes/menu-timing.html)
+in a browser to inspect the recorded numbers.
 
 All four experiments passed normal and interrupted filesystem undo in
 the emulator. That cannot establish recovery from a failed physical

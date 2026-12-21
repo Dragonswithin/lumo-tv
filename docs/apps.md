@@ -47,7 +47,15 @@ also used CPU. A second, lower-frequency reading showed a similar
 share for the background thread. The counters do not identify the
 specific callback responsible for the work.
 
-The sample tracked 67 resident processes. Only 66 kept their identities.
+With Settings and the waiting launcher installed, a
+[later physical check](changes/observations.md#measured-on-the-tv)
+again found HDMI-5 at 1080p120 SDR. Background CPU was **0.127%**
+with 5.55 voluntary switches per second. UI CPU was 0.032%.
+It covered just 15.87 seconds. The earlier high background share
+was absent in all three windows. This is too little evidence for a
+timer change or a claim of lasting improvement.
+
+The longer sample tracked 67 resident processes. Only 66 kept their identities.
 Total proportional memory increased by 80 KiB. Two additional exited
 children retained process records without consuming CPU or resident
 pages. Their count was stable. There is no evidence of a growing leak.
@@ -62,8 +70,9 @@ Preserve zero values and distinguish them from missing measurements.
 
 ## Native Settings
 
-The [shorter transition](hdmi.md) is a resource-level change in the
-emulator. Reopening the menu, reaching a particular row and returning
+The [shorter transition](changes/settings.md#camera-check-after-restart)
+is a resource-level change confirmed on one TV. Reopening the menu,
+reaching a particular row and returning
 to the input are different outcomes. Global animation changes
 previously lost the No Signal screen in a lab check. Keep unrelated
 animations unchanged.
@@ -163,6 +172,11 @@ time, including event waits, timeouts, launch failures and shutdown.
 A system-wide Python or browser upgrade would affect other consumers
 and may leave embedded code unchanged. Low activity in a diagnostic,
 discovery, update or casting service is not a removal recommendation.
+
+The [resident service checks](changes/services.md) separate the two
+diagnostic instances from provisioning, the video helper and the
+controller bridge. The [short inventory](changes/observations.md#service-ownership)
+checks ownership without changing it.
 
 [Roadmap](roadmap.md) · [Receiver behavior](playback.md) ·
 [System boundaries](board.md)

@@ -1,0 +1,21 @@
+group,process,count,matched_all_samples,self_ticks,reaped_child_ticks,pss_before_kib,private_before_kib,pss_after_kib,private_after_kib
+Viewing,Native interface,1,1,3147,70,11686,11124,11686,11124
+Viewing,Platform and application managers,2,2,623,0,15850,15336,15850,15336
+Viewing,SmartCast manager,1,1,1140,0,58575,57712,58623,57760
+Viewing,Browser,4,4,186,0,67107,52528,67127,52548
+Viewing,Cast playback and control,8,8,357,0,44322,28084,44334,28096
+Local services,Cast supervision and updates,3,3,1,0,3713,3344,3713,3344
+Local services,App installer,1,1,0,0,856,648,856,648
+Local services,Web servers,2,2,189,0,2932,2296,2932,2296
+Local services,TV SDK,2,2,0,0,704,528,704,528
+System,"Networking, discovery and time",7,7,24,0,5115,4532,5115,4532
+System,Logging and wrappers,22,22,23,0,4638,4408,4638,4408
+System,Device and system management,3,3,0,0,615,464,615,464
+Storage,Daemon,1,1,15,0,560,560,560,560
+Storage,Changing child,1,0,,,194,172,194,172
+Storage,Previous launcher,1,1,13,244,189,172,189,172
+Storage,Parent shell,1,1,0,0,185,168,185,168
+Resident services,TCP and UDP diagnostics,2,2,0,0,477,392,477,392
+Resident services,Wi-Fi provisioning,2,2,0,0,391,352,391,352
+Resident services,Amazon video helper,2,2,39,0,1883,1696,1883,1696
+Resident services,Serial bridge,1,1,6,0,237,228,237,228

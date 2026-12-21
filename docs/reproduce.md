@@ -15,14 +15,22 @@ are required. Run as a regular user.
 git clone https://github.com/Dragonswithin/lumo-tv.git
 cd lumo-tv
 make reproduce
+make review-candidates
 make test
 ```
 
 Without Make, run `python3 -sB tools/m60_results.py` for the same
 report. [All direct commands](build.md) are available separately.
-The report reads [redacted TV observations](../examples/m60-tv.json)
-and [emulator timing samples](../examples/settings.csv). It does
+The report reads [redacted TV observations](../examples/m60-tv.json),
+the [follow-up](../examples/m60-tv-followup.json) and
+[emulator timing samples](../examples/settings.csv). It does
 not boot a guest, send keys or write anything to a TV.
+
+`make review-candidates` is a separate comparison of the
+[remaining proposals](changes/next.md). It recomputes CPU time,
+switches and guest opening delays. The [measurement guide](changes/observations.md)
+explains how to reproduce the idle, Exit and Back CPU readings on a
+matching TV. The physical rows and guest rows are reported separately.
 
 | What we wanted to fix | What changed | What we observed |
 | --- | --- | --- |
@@ -37,8 +45,14 @@ not boot a guest, send keys or write anything to a TV.
   slide over 200, 233 and 200 ms from first movement to rest. After
   restart, five strips across the panel all crossed halfway in the
   same frame on each opening. At about 30 fps, movement within a
-  frame is unresolved. The recordings do not measure the delay from
-  pressing Menu. [Camera method and results](changes/settings.md#camera-check-on-hdmi-5).
+  frame is unresolved. See the [animation checks](changes/settings.md#camera-check-on-hdmi-5).
+- **Timed physical opening.** A [separate static picture](changes/observations.md#opening-delay)
+  and paired clock readings put the first sample past halfway at
+  573–630 ms from the start of the PC command. Recompute it with
+  `python3 -sB tools/m60_latency.py examples/m60-tv-menu.json`.
+  This is one opening. There is no paired original on the TV.
+  Open the [offline viewer](changes/menu-timing.html) locally
+  to inspect the scores on either side of the transition.
 - **Emulator.** HDMI-1 repeat openings took 1,995, 1,852 and 1,811 ms
   with the original transition and 1,109, 1,077 and 1,035 ms with
   one step. Excluding the first opening, the medians were **1,852 and

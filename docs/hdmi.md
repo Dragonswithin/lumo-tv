@@ -112,6 +112,19 @@ within a pair only. Reaching Audio early overlaps some of the opening
 motion. The 41.8% reduction for reopening to Picture does not predict
 the time saved by a viewer pressing Down immediately.
 
+### Reference after the launcher change
+
+With one-step Settings and the waiting storage launcher present,
+the [four active HDMI-1 trips](../examples/m60-rapid.csv)
+took 1,823, 1,446, 1,434 and 1,540 host wall ms to reach Audio.
+The gap before Down was 1,023, 1,021, 1,022 and 1,028 ms.
+The guest handled all 16 keys. Up restored Picture each time
+and the source chart returned after both Exit and Back. The
+repeat median of 1,446 ms is the reference for the
+[new rapid comparisons](build.md#can-a-quick-down-reach-audio).
+Comparing it to an earlier panel trial would change the starting
+files and the display setup at the same time.
+
 ## Why the HDMI-5 preview went black
 
 One more boot used the original Settings resource, current services
@@ -194,6 +207,40 @@ The first attempt at the delayed control reported a
 seconds after daemon entry, before any key or source. That attempt
 provides no evidence about the effect of a delay. The successful
 control above used a fresh guest.
+
+## Remembering HDMI-5 across standby
+
+Two disconnected guests selected empty HDMI-5 and entered standby.
+Each then used its own virtual disk with fresh CPUs and memory.
+The source was present before input selection. Both started on
+HDMI-5 without an input key. **Neither established video.**
+
+| SmartCast launch | HDMI-5 title appeared | Result by 325 wall seconds |
+| --- | ---: | --- |
+| Installed version | 79.667 s | No complete receiver and display match |
+| Final shell replaced by server | 82.445 s | Source configured, no sampled signal or receiver clock |
+
+The second attempt added a passive receiver check. A viewer choosing
+an old black surface cannot by itself account for a missing receiver
+clock. These attempts provide no timing comparison or evidence of a
+fault on the physical TV. Each guest restored its whole installation.
+
+In a separate attempt the source arrived eight nominal guest seconds
+after the saved title. There was still no confirmed video at the start
+of the observer's measurement. The comparison was discarded.
+
+The [signal history comparison](build.md#hdmi-5-and-signal-history)
+then tried a trip to empty HDMI-1 and back to HDMI-5. The title on
+the saved input appeared at 75.074 wall seconds. Both selections
+were acknowledged. The virtual cable supplied video at 254.191 s,
+but the converter had no clock or sampled signal by 470 s. This
+attempt was excluded. An empty-input control stopped before it
+could produce a valid pair. All affected disks were verified on
+restoration. No guest video timings came from these attempts.
+
+The [live observations](changes/observations.md#measured-on-the-tv)
+used an already active HDMI-5 picture. No power cycle or change of
+input was needed. The observations do not test a return from standby.
 
 ## Revisiting HDMI-5
 

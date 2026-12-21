@@ -183,7 +183,10 @@ def settings_report(rows, comparison=None, *, quick=False):
     return "\n".join(lines)
 
 
-CONTROL_VARIANTS = ("panel", "wait", "startup")
+INSTALLED = "One-step Settings and waiting storage launcher"
+CONTROL_EXPERIMENTS = {"period": "App 58 ms", "tenth": "App 100 ms", "ceil": "Add 2 ms",
+                       "round": "Add 1 ms", "scoped": "Named worker", "guard": "Long waits"}
+CONTROL_VARIANTS = ("panel", "wait", "startup", *CONTROL_EXPERIMENTS)
 CONTROL_SETUP = ["firmware", "emulator", "harness", "divisor", "port", "signal", "connection", "services"]
 CONTROLS = [
     *CONTROL_SETUP, "variant", "keys", "menu_frames", "volume", "returns", "watchdog", "stable_services",
@@ -241,7 +244,12 @@ def check_controls(row):
     number(row["launcher_ms"], decimal=True)
     if not children <= sleeps <= samples or bool(sleeps) != bool(children):
         raise ValueError("Inconsistent polling counts.")
-    if row["variant"] == "wait":
+    installed = row.get("baseline") == INSTALLED
+    if row["variant"] in CONTROL_EXPERIMENTS and not installed:
+        raise ValueError("A timing experiment needs the installed Settings and launcher reference.")
+    if installed and (row["variant"] in ("panel", "wait") or supervision(row) is None):
+        raise ValueError("The installed comparison needs direct readings with both accepted files fixed.")
+    if row["variant"] == "wait" or installed:
         if sleeps or ticks:
             raise ValueError("Polling continued in the waiting launcher.")
     elif children < 6:
@@ -282,7 +290,7 @@ def controls_report(rows, candidate=None):
         for key in (*CONTROL_SETUP, "volume", "menu_frames"):
             if row[key] != control[key]:
                 raise ValueError(f"Control and candidate differ in {key}.")
-        title = CHANGES.get(name, "Control")
+        title = CHANGES.get(name, CONTROL_EXPERIMENTS.get(name, "Control"))
         early = f"{row['startup_reads']}/{row['startup_missed']}"
         observed = f"{row['samples']}/{row['missed']}"
         lines.append(f"{title:<19}{early:>10}{observed:>10}{row['sleep_children']:>16}  "
