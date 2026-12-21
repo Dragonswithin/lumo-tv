@@ -328,6 +328,42 @@ fn fresh_query_tracks_the_page_and_its_display_receipt() {
 }
 
 #[test]
+fn hdmi_wins_even_if_the_guide_receipt_is_late() {
+    let t = Instant::now();
+    let guide = app(LocalPage::Guide);
+    let ids = ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5", "cast"];
+    let apps = inputs(&ids, 5, |_| {});
+    let hdmi = inputs(&ids, 0, |_| {});
+    for late in [false, true] {
+        let mut home = fixture(t);
+        assert_eq!(home.launch_local(&guide, t), Reply::Paint);
+        if !late {
+            presented(&mut home, t);
+        }
+        let in_flight = Query::begin(1, &guide, &apps).unwrap();
+        // The manager sees HDMI before the presenter learns of the change.
+        assert!(Query::begin(2, &guide, &hdmi).is_none());
+        if late {
+            presented(&mut home, t);
+        }
+        assert_eq!(home.visible_local(), Some(&guide));
+        let mut reply = serde_json::to_value(home.handle(in_flight.message(), t)).unwrap();
+        reply["screen"] = serde_json::to_value(home.screen()).unwrap();
+        reply["bytes"] = json!(0);
+        reply["current_app"] = guide.identity();
+        assert_eq!(
+            in_flight.finish(&serde_json::to_vec(&reply).unwrap(), Some(&hdmi)),
+            Visibility::Unavailable
+        );
+        assert!(Query::begin(3, &guide, &hdmi).is_none());
+        assert_eq!(home.handle(source(2, hdmi.view().source), t), Reply::Closed);
+        assert!(home.visible_local().is_none());
+        home.handle(source(3, Source::Apps), t);
+        assert!(home.visible_local().is_none());
+    }
+}
+
+#[test]
 fn old_or_inconsistent_screen_cannot_confirm_a_launch() {
     let t = Instant::now();
     let guide = app(LocalPage::Guide);

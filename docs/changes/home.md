@@ -181,9 +181,39 @@ The guest restored its original services and disk. The public
 `make check-home-phone-arm` test exercises the two launches with a
 virtual phone and no stock software.
 
-This covers Lumo’s local pages on an empty input. External players,
-an independent input change during a launch, enrollment in the stock
-guest and persistent installation still need separate tests.
+### Leaving an app from another control
+
+The phone should stop showing Remote guide when someone selects HDMI,
+even if the presenter still remembers the guide.
+
+1. On empty HDMI-1, launch Remote guide through the paired API. Check
+   the pixels, acknowledge the frame and verify the current app.
+2. Select HDMI-1 with a separate virtual infrared command. After the
+   handler runs, ask for the current app **before** updating Home.
+3. Give Home the new input reading. Check the HDMI-1 title and No
+   Signal screen, then reopen Home and compare the starting focus.
+
+The app reading was empty before Home learned of the switch. All
+five pairs of source checks agreed. The first and last Home frames
+matched. Settings still opened, navigated to Audio and closed. The
+guest restored its services and every disk sector. This measures a
+fresh query. Unsolicited screen updates need their own test.
+
+In a separate run, hold the display receipt after the guide has
+drawn. Confirm the app is still empty, select HDMI-1 independently,
+and query the app immediately before and after delivering the late
+receipt. Both queries returned empty. The HDMI-1 title, original Home
+focus, Settings and full disk check passed again. An earlier attempt
+stopped before HDMI selection because the test still expected an
+acknowledged frame. Its result is excluded.
+
+Run `make test-home` to exercise [both orders](../../home/tests/launch.rs)
+without stock files. It also checks a query that spans the switch.
+That query is inconclusive. Once HDMI is established, the manager
+must skip the presenter and report no local app.
+
+External players, enrollment in the stock guest and persistent
+installation still need separate tests.
 
 ### Signal information for Lumo Remote
 
@@ -241,6 +271,16 @@ still belong to the platform. The FastCGI checks accept static entries without
 a live value only when the requested audio menu matches exactly. They
 reject unexpected fields, wrong paths, bodies on a read and writable
 entries. A decoded value cannot establish how a speaker responds.
+
+The disconnected stock guest used **mute Off**. With the replacement
+manager on empty HDMI-1, read the static menu, the live menu and the
+four live entries separately. Repeat after the seven Home frames and
+six [Settings keys](#settings-through-the-phone-api). All 16 readings
+agreed on volume 80, mute Off, speakers Auto and volume display On.
+The original infrared controls and the full disk comparison passed.
+This confirms readback at one saved setting. Auto leaves the actual
+output unknown. The [volume key problem](#volume-in-the-stock-guest)
+is still open.
 
 ## Stock firmware guest
 

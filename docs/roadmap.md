@@ -34,14 +34,17 @@ The [Apps layout](changes/home.md#apps-selected-over-hdmi-1) in the
 guest changed while the physical input still reported HDMI-1. Keep
 source selection and visible app identity separate. The replacement
 manager [switched from Remote guide to Signal info](changes/home.md#switching-between-local-apps)
-with a single source selection. Check an independent input change
-while a local page is active and during launch before testing external
-app readiness.
+with a single source selection. An [independent HDMI selection](changes/home.md#leaving-an-app-from-another-control)
+cleared the active app before the presenter received the new input.
+The same switch during launch kept the app empty even when the old
+presentation receipt arrived. Check unsolicited changes and external
+app readiness separately.
 
 The [guest volume comparison](changes/home.md#volume-in-the-stock-guest)
 blocks a manager rollout. Restore the original volume and mute
 sequence before combining the service with an installer. The
-synthetic phone checks cover audio readback independently.
+[audio meter](changes/home.md#reading-the-audio-meter) passed separate
+readback checks with a synthetic phone and in the stock guest.
 
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |

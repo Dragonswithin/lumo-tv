@@ -28,7 +28,11 @@ the displayed local page and the return to HDMI independently.
 both Back and Exit. [Switching to Signal info](changes/home.md#switching-between-local-apps)
 required a new display receipt and no second source command. The guest
 reported no app before each presentation or after dismissal and
-returned to HDMI-1 without an input key.
+returned to HDMI-1 without an input key. In a separate [independent
+input test](changes/home.md#leaving-an-app-from-another-control),
+selecting HDMI-1 cleared the guide from the app readback while
+Home still held its previous frame. A late presentation receipt
+after the switch also left the app reading empty.
 
 The [lost-phone rehearsal](bluetooth.md#replacing-a-lost-phone)
 removed the application grant while the virtual link stayed up.
@@ -38,8 +42,10 @@ No new phone commands or physical controls were added.
 Leave the original API manager on the physical TV. The
 [guest volume comparison](changes/home.md#volume-in-the-stock-guest)
 failed with the replacement even when Home was absent. The original
-manager passed all thirteen controls. The public audio meter checks
-use a synthetic TV and cannot clear this regression.
+manager passed all thirteen controls. The [audio meter](changes/home.md#reading-the-audio-meter)
+matched all 16 readings in a separate stock guest check. The volume
+display preference was On and speakers were set to Auto. Volume and
+mute keys still need their own successful comparison.
 
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or
