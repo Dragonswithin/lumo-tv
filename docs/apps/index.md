@@ -49,6 +49,7 @@ time.
 | Cirrent agent suite | Third-party Wi-Fi provisioning | [cirrent.md](cirrent.md) |
 | conjure / cobalt | Chromium-based app browsers | [browser-stacks.md](browser-stacks.md) |
 | viziondk libs | Shared Vizio IPC middleware | [viziondk-ipc.md](viziondk-ipc.md) |
+| bluetooth.remote image | BT voice-remote stack (BlueZ 5.48 + Vizio API); inactive on this TV | [bluetooth-remote.md](bluetooth-remote.md) |
 
 Supporting programs pulled for reference: `dhcpcd`, `wpa_supplicant`,
 `mdnsd`, `iperf`, `lighttpd`. These are standard open-source builds;
@@ -77,9 +78,11 @@ Each pulled program was pinned against its upstream where one exists
   embeds plain CPython 2.7 marshal code objects, and the full SmartCast
   REST control plane (1113 modules, 252 Vizio, 42k recovered lines) has
   been decompiled. See [manage.md](manage.md).
-- The Bluetooth remote image contains a BlueZ 5.48 stack and
-  platform-specific components. No Bluetooth process was active in
-  this sample. The comparison left the existing radio state alone.
+- The Bluetooth remote image = BlueZ **5.48** + libtinyb 0.5.1 +
+  Vizio's `libbtapi` pairing/battery/FW-update API; voice path ends in
+  `manage`. Inactive on this sample (`.dummy` stub). See
+  [bluetooth-remote.md](bluetooth-remote.md). The comparison left the
+  existing radio state alone.
 - The native programs include platform-specific code. Several
   toolchain identifiers refer to clang 9.0.0 and GCC 4.9.2_cos.
 
