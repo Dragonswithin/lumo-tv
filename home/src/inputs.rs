@@ -20,7 +20,8 @@ pub struct Input {
     pub selected: bool,
 }
 
-/// One list reconciled against a separate current-source reading.
+/// A verified logical selection. A normal input needs an agreeing leaf.
+/// Only a scoped Cast launch can use the separate physical HDMI-1 check.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Snapshot {
     rows: Vec<Input>,
@@ -34,6 +35,9 @@ pub enum AppsInput {
     Cast,
     SmartCast,
 }
+
+mod overlay;
+pub use overlay::{CastOnHdmi1, CastSample};
 
 fn label(value: &str) -> bool {
     value.len() <= 128 && !value.chars().any(char::is_control)

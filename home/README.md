@@ -85,6 +85,12 @@ uses the same [launch plan](src/launch.rs) with synthetic inputs.
 It rejects an ambiguous source or a changed list and avoids switching
 when the apps input is already selected.
 
+For the [guest's Cast layout](../docs/changes/home.md#apps-selected-over-hdmi-1)
+only, an accepted Cast switch from HDMI-1 can start the
+[two-reading check](src/inputs/overlay.rs). Consume it on the next
+observation and discard it on interruption, timeout or a different
+input. Do not use it to reconcile an unsolicited source disagreement.
+
 For a separate Home process, [Query](src/foreground.rs) brackets a
 private status request with two matching input observations. Use a new
 request number on every exchange. End the attempt if the reply is

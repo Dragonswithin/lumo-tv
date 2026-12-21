@@ -20,9 +20,8 @@ fn app(page: LocalPage) -> LocalApp {
     LocalApp::new(5, id.to_owned().try_into().unwrap(), page)
 }
 
-fn inputs(ids: &[&str], selected: usize, edit: impl FnOnce(&mut [Input])) -> Snapshot {
-    let mut rows = ids
-        .iter()
+fn rows(ids: &[&str], selected: usize) -> Vec<Input> {
+    ids.iter()
         .enumerate()
         .map(|(index, &id)| Input {
             cname: id.to_owned(),
@@ -32,7 +31,11 @@ fn inputs(ids: &[&str], selected: usize, edit: impl FnOnce(&mut [Input])) -> Sna
             enabled: true,
             visible: true,
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+fn inputs(ids: &[&str], selected: usize, edit: impl FnOnce(&mut [Input])) -> Snapshot {
+    let mut rows = rows(ids, selected);
     edit(&mut rows);
     Snapshot::reconcile(rows.clone(), ids[selected], &rows).unwrap()
 }
@@ -41,6 +44,79 @@ fn plan(before: Snapshot) -> Option<LaunchPlan> {
     let app = app(LocalPage::Guide);
     let body = json!({"VALUE": app.identity()});
     LaunchPlan::begin(&[app], &body, before)
+}
+
+#[test]
+fn only_a_requested_cast_layout_can_leave_the_physical_leaf_on_hdmi1() {
+    let ids = ["hdmi1", "cast", "hdmi5"];
+    let start = inputs(&ids, 0, |_| {});
+    let active = rows(&ids, 1);
+    assert!(Snapshot::reconcile(active.clone(), "hdmi1", &active).is_none());
+    for unsupported in [
+        inputs(&ids, 1, |_| {}),
+        inputs(&ids, 2, |_| {}),
+        inputs(&ids, 0, |list| list[0].enabled = false),
+        inputs(&ids, 0, |list| list[0].visible = false),
+        inputs(&["hdmi1", "smartcast"], 0, |_| {}),
+    ] {
+        assert!(plan(unsupported).unwrap().cast_on_hdmi1().is_none());
+    }
+
+    let pending = plan(start).unwrap();
+    let overlay = pending.cast_on_hdmi1().unwrap();
+    let sample = overlay.sample(active.clone(), "hdmi1", &active).unwrap();
+    let (next, observation) = sample.confirm(&active, "hdmi1", &active).unwrap();
+    assert_eq!(observation, inputs(&ids, 1, |_| {}));
+    assert_eq!(observation.view().source, Source::Apps);
+    assert_eq!(
+        pending.confirm_source(Some(&observation)),
+        Some(app(LocalPage::Guide))
+    );
+    let sample = next.sample(active.clone(), "hdmi1", &active).unwrap();
+    assert!(sample.confirm(&active, "hdmi5", &active).is_none());
+}
+
+#[test]
+fn a_cast_layout_needs_four_matching_lists_and_two_physical_readings() {
+    let ids = ["hdmi1", "cast", "hdmi5"];
+    let active = rows(&ids, 1);
+    let overlay = || {
+        plan(inputs(&ids, 0, |_| {}))
+            .unwrap()
+            .cast_on_hdmi1()
+            .unwrap()
+    };
+    let sample = || overlay().sample(active.clone(), "hdmi1", &active).unwrap();
+    for other in ["", "cast", "hdmi5", "HDMI-1", "unknown"] {
+        assert!(overlay().sample(active.clone(), other, &active).is_none());
+        assert!(sample().confirm(&active, other, &active).is_none());
+    }
+    let changed = |edit: fn(&mut Vec<Input>)| {
+        let mut v = active.clone();
+        edit(&mut v);
+        v
+    };
+    for bad in [
+        rows(&ids, 0),
+        rows(&ids, 2),
+        rows(&ids, 3),
+        vec![],
+        changed(|v| v[0].selected = true),
+        changed(|v| v[1].visible = false),
+        changed(|v| v[2].enabled = false),
+        changed(|v| v[2].custom_name = "New name".into()),
+        changed(|v| v[0].name = "Different".into()),
+        changed(|v| v[2].cname = "cast".into()),
+        changed(|v| v.push(v[1].clone())),
+        changed(|v| v.swap(0, 2)),
+    ] {
+        assert!(overlay().sample(bad.clone(), "hdmi1", &bad).is_none());
+        assert!(overlay().sample(active.clone(), "hdmi1", &bad).is_none());
+        assert!(overlay().sample(bad.clone(), "hdmi1", &active).is_none());
+        assert!(sample().confirm(&bad, "hdmi1", &active).is_none());
+        assert!(sample().confirm(&active, "hdmi1", &bad).is_none());
+        assert!(sample().confirm(&bad, "hdmi1", &bad).is_none());
+    }
 }
 
 #[test]

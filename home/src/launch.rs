@@ -2,7 +2,7 @@
 //! Local pages that a trusted, in-process catalog may expose to Lumo Remote.
 //! This API cannot run a command or load a URL. The caller authenticates
 //! the phone and resolves the requested value against its own catalog.
-use crate::inputs::{AppsInput, Snapshot};
+use crate::inputs::{AppsInput, CastOnHdmi1, Snapshot};
 use crate::{Choice, Home, Page, Reply};
 use lumo_manager::{AppId, Source};
 use serde::{Deserialize, Serialize};
@@ -94,6 +94,16 @@ impl LaunchPlan {
     /// None means the apps source was already selected.
     pub fn switch(&self) -> Option<AppsInput> {
         self.switch
+    }
+
+    /// Only use this check after the adapter accepted this plan's Cast
+    /// switch on a profile with an independently verified apps layout.
+    /// Drop it on timeout, dismissal of the source or a failed read.
+    pub fn cast_on_hdmi1(&self) -> Option<CastOnHdmi1> {
+        if self.switch != Some(AppsInput::Cast) {
+            return None;
+        }
+        CastOnHdmi1::new(&self.before)
     }
 
     /// Only the source is confirmed here. The app still needs its own

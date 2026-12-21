@@ -30,6 +30,9 @@ panel after Home closed. The [Signal info page](changes/home.md#signal-info-on-t
 showed 1080p120 SDR from the virtual chart and cleared the timing on
 the empty input. In [interrupted switches](changes/home.md#interrupted-switches-on-the-stock-guest)
 Home followed both independent input changes and ignored late replies.
+The [Apps layout](changes/home.md#apps-selected-over-hdmi-1) in the
+guest changed while the physical input still reported HDMI-1. Keep
+source selection and visible app identity separate.
 
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |

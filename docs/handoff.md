@@ -20,6 +20,11 @@ lists which parts of the manager run in the disconnected guest and what
 remains before a real deployment. Test the original and the replacement
 separately. Co-installation is optional.
 
+In the guest, the [Apps layout over HDMI-1](changes/home.md#apps-selected-over-hdmi-1)
+can leave the previous physical input visible in one API reading.
+Keep ordinary input validation strict. Verify the requested layout,
+the displayed local page and the return to HDMI independently.
+
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or
 run `lumo-tv-status --text`. Refresh is manual. A separately approved

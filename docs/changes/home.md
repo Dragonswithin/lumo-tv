@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 54 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 54 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 56 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 56 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 37 HTTPS requests. All twelve Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -70,6 +70,38 @@ The [tests](../../home/tests/launch.rs) cover both recognized input IDs,
 an already selected input, a missing read, an unrelated selection,
 changed permissions, a renamed input and an ambiguous list. The phone
 fixture uses synthetic inputs. These checks do not start an external app.
+
+### Apps selected over HDMI-1
+
+The guest's read-only catalog check found one visible, enabled Cast
+source. Before and after a trip to HDMI-5, the app response was empty.
+An altered request and a recognized request with launching disabled
+both left the picture alone. All 21 Home frames matched.
+
+A separate guest with the same empty HDMI-1 input accepted one Cast
+request. Two lists selected Cast, but the current input between them
+still read HDMI-1. The normal input check refused to report success.
+Repeating the reads after one, three, six and ten guest seconds gave
+the same split. No second switch was sent.
+
+To check the displayed layout independently, open the original Settings
+and press Down four times without OK. **Closed Captions** appeared in
+the fifth row. HDMI uses **Input Settings** there. The lists and separate
+reading still disagreed with that row highlighted. After Exit and an
+explicit HDMI-1 selection, five checks agreed on HDMI-1 again.
+
+The [scoped check](../../home/src/inputs/overlay.rs) models this one
+transition. Start from a verified HDMI-1 selection and an acknowledged
+Cast request. Read the list, physical input and list again, twice.
+Both physical readings must say HDMI-1. All four lists must match
+the original with only the selection moved to Cast. Any changed field
+or missing reading ends the check. The normal HDMI validation stays
+strict. A successful source check grants no app identity.
+
+Run `make test-home` and `make check-home-arm` with the public synthetic
+fixtures to repeat the [positive and negative cases](../../home/tests/launch.rs).
+The Settings comparison needs a separate stock guest. No physical TV,
+streaming account or external app took part.
 
 ### Confirming what Home shows
 
