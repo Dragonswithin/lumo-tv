@@ -59,6 +59,7 @@ class Lab:
         size = response["bytes"]
         require(size in (0, SIZE), "Invalid display size")
         if size:
+            require("current_app" not in response, "Reported an app before presenting it")
             surface = self.child.stdout.read(size)
             require(len(surface) == size and not self.screen["ready"], "Bad display transfer")
             self.surface = surface
@@ -105,6 +106,40 @@ def walkthrough(command):
         return demo.frames
 
 
+def launches(command):
+    with Lab(command) as lab:
+        lab.observe(5)
+        guide = {"op": "launch", "app": {"page": "guide", "namespace": 5, "id": "demo"}}
+        require(lab.send(guide)["event"] == "ignored", "Accepted local launch on HDMI")
+        lab.seq += 1
+        lab.send({"op": "observe", "seq": lab.seq,
+                  "view": {"source": "apps", "available": [True] * 5}})
+        require(lab.send(guide)["event"] == "paint", "Local page refused")
+        first = lab.screen["revision"]
+        require(lab.screen["page"] == "guide", "Wrong local page")
+        expected = {"NAME_SPACE": 5, "APP_ID": "demo", "MESSAGE": None}
+        require(lab.send({"op": "status"}).get("current_app") == expected, "Guide identity missing")
+        require(lab.key("back") == "home", "Back did not restore Home")
+        require("current_app" not in lab.send({"op": "status"}), "Stale identity after Back")
+        signal = {"op": "launch", "app": {"page": "signal", "namespace": 5, "id": "signal"}}
+        require(lab.send(signal)["event"] == "paint", "Signal page refused")
+        stale = lab.send({"op": "ended", "revision": first})
+        require(stale["event"] == "ignored" and stale.get("current_app") == dict(expected, APP_ID="signal"),
+                "Stale exit affected the new page")
+        require(lab.screen["page"] == "signal", "Missed Signal info page")
+        current = lab.screen["revision"]
+        closed = lab.send({"op": "ended", "revision": current})
+        require(closed["event"] == "closed" and "current_app" not in closed, "Lost page stayed visible")
+        lab.send(guide)
+        hdmi = lab.observe(5)
+        require(hdmi["event"] == "closed" and "current_app" not in hdmi and lab.surface is None,
+                "Stale app on return to HDMI")
+        require(len(lab.frames) == 4 and lab.frames[0] == lab.frames[-1] and len(set(lab.frames)) == 3,
+                "Wrong local launch frames")
+        print("Four launch frames. Confirmed only after display, cleared on Back, exit or HDMI.")
+        return lab.frames
+
+
 def idle(command):
     with Lab(command) as lab:
         lab.observe(5)
@@ -128,10 +163,11 @@ def main():
     parser.add_argument("binary")
     parser.add_argument("runner", nargs="*")
     args = parser.parse_args()
-    frames = walkthrough([args.binary])
+    frames = walkthrough([args.binary]) + launches([args.binary])
     if args.mode == "arm":
         runner, path = args.runner
-        arm = walkthrough([runner, "-cpu", "cortex-a9", path])
+        command = [runner, "-cpu", "cortex-a9", path]
+        arm = walkthrough(command) + launches(command)
         require(frames == arm, "Reference and ARM output differ")
         print(f"All {len(frames)} complete reference and ARM frames match.")
     if args.mode == "check":

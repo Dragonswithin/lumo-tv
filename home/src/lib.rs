@@ -5,6 +5,7 @@
 
 pub mod fastcgi;
 pub mod inputs;
+pub mod launch;
 pub mod remote;
 pub mod render;
 
@@ -119,6 +120,14 @@ pub enum Message {
     Presented {
         revision: u64,
     },
+    /// The trusted platform has resolved an allowed local catalog entry.
+    /// Neither this event nor Ended is accepted from the handset.
+    Launch {
+        app: launch::LocalApp,
+    },
+    Ended {
+        revision: u64,
+    },
     Lost,
     Status,
 }
@@ -155,6 +164,8 @@ pub struct Screen {
 pub struct Home {
     pub(crate) screen: Screen,
     manager: Manager,
+    launched: Option<launch::Launch>,
+    timeout: Duration,
     requests: u64,
     column: u8,
 }
@@ -163,6 +174,8 @@ impl Home {
     pub fn new(timeout: Duration) -> Self {
         Self {
             manager: Manager::new(Mode::Simulate, Default::default(), timeout),
+            launched: None,
+            timeout,
             screen: Screen {
                 page: Page::Closed,
                 focus: Choice::Signal,
@@ -181,10 +194,15 @@ impl Home {
         self.screen
     }
     pub fn deadline(&self) -> Option<Instant> {
-        self.manager.deadline()
+        self.manager
+            .deadline()
+            .or_else(|| self.launched.as_ref()?.deadline)
     }
 
     fn paint(&mut self, reply: Reply) -> Reply {
+        if !self.retains_local_page() {
+            self.launched = None;
+        }
         self.screen.revision += 1;
         self.screen.ready = false;
         reply
@@ -361,6 +379,14 @@ impl Home {
     }
 
     pub fn expire(&mut self, now: Instant) -> Option<Reply> {
+        if self
+            .launched
+            .as_ref()
+            .and_then(|app| app.deadline)
+            .is_some_and(|until| now >= until)
+        {
+            return Some(self.close(Reply::Closed));
+        }
         let expired = self.manager.expire(now)?;
         Some(self.complete(expired))
     }
@@ -371,6 +397,8 @@ impl Home {
         }
         match msg {
             Message::Status => Reply::Snapshot,
+            Message::Launch { app } => self.launch_local(&app, now),
+            Message::Ended { revision } => self.end_local(revision),
             Message::Remote { method, path, body } => {
                 match remote::navigation(self.screen.page, &method, &path, &body) {
                     Some(Key::Home) => self.open(),
@@ -386,6 +414,9 @@ impl Home {
                     return Reply::Ignored;
                 }
                 self.screen.ready = true;
+                if let Some(launch) = &mut self.launched {
+                    launch.deadline = None;
+                }
                 Reply::Ready
             }
             Message::Lost => {
@@ -394,6 +425,9 @@ impl Home {
                 self.screen.focus = Choice::Signal;
                 self.screen.pending = None;
                 self.screen.notice = Some(Notice::NoSource);
+                if self.launched.is_some() {
+                    return self.close(Reply::Lost);
+                }
                 self.paint(Reply::Lost)
             }
             Message::Ack { id, accepted } => {
@@ -441,6 +475,16 @@ impl Home {
                 {
                     self.current_focus();
                     self.screen.notice = Some(Notice::Unavailable);
+                }
+                // A repaint needs a new display receipt. Further input
+                // updates cannot extend an already outstanding deadline.
+                if let Some(launch) = &mut self.launched
+                    && launch.deadline.is_none()
+                {
+                    let Some(until) = now.checked_add(self.timeout) else {
+                        return self.close(Reply::Closed);
+                    };
+                    launch.deadline = Some(until);
                 }
                 self.paint(if self.screen.page == Page::Closed {
                     Reply::Snapshot

@@ -3,6 +3,7 @@
 use lumo_home::{
     Home, Message, PORTS, Page, Reply,
     inputs::{Input, Snapshot, Sources},
+    launch::{LocalApp, LocalPage},
     number,
     remote::*,
     render,
@@ -25,7 +26,7 @@ pub struct Fixture {
     seq: u64,
     selected: u8, // 0 is the apps input in this synthetic fixture.
     sources: Sources,
-    app: Value,
+    example: LocalApp,
 }
 
 fn ok() -> Value {
@@ -47,7 +48,7 @@ impl Fixture {
             seq: 0,
             selected: 1,
             sources: Sources::new(10),
-            app: Value::Null,
+            example: LocalApp::new(5, "demo".to_owned().try_into().unwrap(), LocalPage::Guide),
         };
         lab.select(1, None);
         lab
@@ -117,21 +118,21 @@ impl Fixture {
             assert_eq!(event, Reply::Confirmed { id });
         }
         if event == Reply::Paint {
-            let screen = self.home.screen();
-            assert_ne!(screen.page, Page::Closed);
-            assert!(
-                render::frame(screen)
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .all(|px| px[3] == 255)
-            );
-            let shown = Message::Presented {
-                revision: screen.revision,
-            };
-            assert_eq!(self.home.handle(shown, Instant::now()), Reply::Ready);
+            self.present();
         }
         "lumo"
+    }
+
+    fn present(&mut self) {
+        let screen = self.home.screen();
+        assert_ne!(screen.page, Page::Closed);
+        let frame = render::frame(screen);
+        assert_eq!(frame.len(), lumo_home::PIXEL_BYTES);
+        assert!(frame.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
+        let shown = Message::Presented {
+            revision: screen.revision,
+        };
+        assert_eq!(self.home.handle(shown, Instant::now()), Reply::Ready);
     }
 
     pub fn exchange(&mut self, cmd: Exchange) -> (&'static str, Value) {
@@ -151,9 +152,9 @@ impl Fixture {
                 item("hdr", "NO".into()),
             ])),
             ("GET", APP) => {
-                // Model the known stale identity after leaving the apps input.
                 let mut reply = ok();
-                reply["ITEM"] = item("current", self.app.clone());
+                let visible = self.home.visible_local().map(LocalApp::identity);
+                reply["ITEM"] = item("current", visible.unwrap_or(Value::Null));
                 ordinary(reply)
             }
             ("PUT", KEYS) => (self.press(cmd), ok()),
@@ -165,16 +166,27 @@ impl Fixture {
                 ordinary(ok())
             }
             ("PUT", LAUNCH) => {
-                // This is only a catalog identity. There is no web or media player.
-                let wanted = json!({"NAME_SPACE":5,"APP_ID":"demo","MESSAGE":null});
-                if cmd.body != json!({"VALUE":wanted}) {
+                // One local test entry, no external player or arbitrary payload.
+                if !self.example.requested(&cmd.body) || self.home.deadline().is_some() {
                     return blocked();
                 }
-                self.app = wanted;
                 self.select(0, None);
+                let launch = Message::Launch {
+                    app: self.example.clone(),
+                };
+                if self.home.handle(launch, Instant::now()) != Reply::Paint {
+                    return blocked();
+                }
+                assert!(self.home.visible_local().is_none());
+                self.present();
+                let visible = self.home.visible_local().unwrap().identity();
                 let mut r = ok();
-                r["ITEM"] = item("current", self.app.clone());
-                assert!(reported_app(&self.snapshot().list(), &r, &self.app));
+                r["ITEM"] = item("current", visible);
+                assert!(reported_app(
+                    &self.snapshot().list(),
+                    &r,
+                    &self.example.identity()
+                ));
                 ordinary(ok())
             }
             // Remaining paths are never consumed by Home. Let the test

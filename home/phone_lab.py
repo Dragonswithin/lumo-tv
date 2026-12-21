@@ -219,9 +219,21 @@ async def flow(server, connection, channels, reconnect):
         await server.call(phone.key, *CODES[key])
         server.page(page)
     result = await server.call(phone.request, "/menu_native/dynamic/tv_settings/devices/current_input",
-                               authorized=True, final=True)
+                               authorized=True)
     check(result["ITEMS"][0]["VALUE"] == "HDMI-4", "Incorrect current source")
     check(server.page("closed")["input"]["source"] == {"hdmi": 4}, "Unconfirmed HDMI target")
+    entry = {"NAME_SPACE": 5, "APP_ID": "demo", "MESSAGE": None}
+    await server.call(phone.request, "/app/launch", {"VALUE": entry}, authorized=True)
+    server.page("guide")
+    await server.call(phone.request, "/app/launch", {"VALUE": dict(entry, MESSAGE="other")},
+                      authorized=True, denied="BLOCKED")
+    server.page("guide")
+    current = await server.call(phone.request, "/app/current", authorized=True)
+    check(current["ITEM"]["VALUE"] == entry, "Wrong local app on display")
+    await server.call(phone.key, *CODES["exit"])
+    server.page("closed")
+    current = await server.call(phone.request, "/app/current", authorized=True, final=True)
+    check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
     print(server.mode, server.count, "HTTPS requests. Pairing, access checks, apps and reconnect passed.")
 
 

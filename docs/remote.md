@@ -44,9 +44,26 @@ the JSON shape does not identify an Android phone.
 | --- | --- | --- |
 | Navigation | The original Kotlin key builders drive the Rust screen. The guest compares complete output frames. A virtual phone paired and reconnected in a separate test. | Combine real handset authentication, the guest's service and the displayed Home screen. |
 | Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The fixture rejects changed hashes and respects hidden and disabled entries. | Confirm source selection separately from video presence on the target. |
-| Launch and current app | Synthetic launch and readback exercise app identity and suppress stale results on HDMI. Home's local pages have a presentation receipt. | Keep real app lifecycle, readiness and failure reporting. |
+| Launch and current app | A test catalog maps one existing launch request to Remote guide. The app identity appears after a display receipt and clears on Back, Exit or HDMI. | Connect the guest's catalog and source observation. Validate external app readiness and exit independently. |
 | Menu, volume, power, playback, text and digits | Ownership and request tests. Power and signal readings in the fixture are examples. | Preserve the full native behavior including screen wake. |
 | Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual phone service](bluetooth.md) exercises pairing independently. | Preserve device identity, certificate checks, revocation, paired access and actual device operations. |
+
+### Confirming a local app
+
+The virtual service matches the complete `VALUE` in `PUT /app/launch`
+against its own catalog. The namespace, app ID and message must all
+match. An unknown entry or changed message leaves the foreground app
+alone. The fixture simulates selecting the apps source. The
+[Home process](../home/src/launch.rs) requires an observation of that
+source before opening either built-in page.
+
+`GET /app/current` reports the local identity only after the display
+accepts the same revision. An old receipt or exit cannot confirm or
+dismiss a newer screen. During a redraw the identity disappears until
+the new frame is shown. Repeated observations cannot extend the
+deadline indefinitely. The phone still checks the active input first
+and skips the app lookup on HDMI. These tests use a synthetic catalog
+and do not start an external player.
 
 ### Keeping input commands current
 

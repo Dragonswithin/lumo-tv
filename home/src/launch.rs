@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Local pages that a trusted, in-process catalog may expose to Lumo Remote.
+//! This API cannot run a command or load a URL. The caller authenticates
+//! the phone and resolves the requested value against its own catalog.
+use crate::{Choice, Home, Page, Reply};
+use lumo_manager::{AppId, Source};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::time::Instant;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalPage {
+    Signal,
+    Guide,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalApp {
+    namespace: u32,
+    id: AppId,
+    page: LocalPage,
+}
+
+impl LocalApp {
+    pub fn new(namespace: u32, id: AppId, page: LocalPage) -> Self {
+        Self {
+            namespace,
+            id,
+            page,
+        }
+    }
+
+    pub fn identity(&self) -> Value {
+        json!({"NAME_SPACE":self.namespace,"APP_ID":self.id,"MESSAGE":null})
+    }
+
+    pub fn requested(&self, body: &Value) -> bool {
+        body == &json!({"VALUE":self.identity()})
+    }
+
+    fn page(&self) -> Page {
+        match self.page {
+            LocalPage::Signal => Page::Signal,
+            LocalPage::Guide => Page::Guide,
+        }
+    }
+}
+
+pub(super) struct Launch {
+    app: LocalApp,
+    pub(super) deadline: Option<Instant>,
+}
+
+impl Home {
+    pub(super) fn retains_local_page(&self) -> bool {
+        self.launched.as_ref().is_some_and(|entry| {
+            self.screen.page == entry.app.page()
+                && self.screen.input.is_some_and(|i| i.source == Source::Apps)
+        })
+    }
+
+    /// Call only for a resolved local app after observing the apps source.
+    /// A display receipt for the new revision is still required.
+    pub fn launch_local(&mut self, app: &LocalApp, now: Instant) -> Reply {
+        if let Some(event) = self.expire(now) {
+            return event;
+        }
+        if self.deadline().is_some() || self.screen.input.is_none_or(|i| i.source != Source::Apps) {
+            return Reply::Ignored;
+        }
+        let Some(until) = now.checked_add(self.timeout) else {
+            return Reply::Ignored;
+        };
+        self.screen.focus = match app.page {
+            LocalPage::Signal => Choice::Signal,
+            LocalPage::Guide => Choice::Guide,
+        };
+        self.screen.page = app.page();
+        self.screen.notice = None;
+        self.launched = Some(Launch {
+            app: app.clone(),
+            deadline: Some(until),
+        });
+        self.paint(Reply::Paint)
+    }
+
+    /// A cached identity is not evidence of a visible window.
+    pub fn visible_local(&self) -> Option<&LocalApp> {
+        let launch = self.launched.as_ref()?;
+        (launch.deadline.is_none() && self.screen.ready && self.retains_local_page())
+            .then_some(&launch.app)
+    }
+
+    /// Ignore an exit or drawing failure belonging to an older invocation.
+    pub fn end_local(&mut self, revision: u64) -> Reply {
+        if self.launched.is_none() || revision != self.screen.revision {
+            return Reply::Ignored;
+        }
+        self.close(Reply::Closed)
+    }
+}

@@ -28,9 +28,11 @@ pairs, opens encrypted LE credit-based channels and sends HTTPS requests.
 The link and the Lumo Remote grant are separate. Even after Bluetooth
 pairing, a Home key without the application grant is refused.
 
-Both the native and ARMv7 services completed **23 HTTPS requests per
+Both the native and ARMv7 services completed **28 HTTPS requests per
 transport**. A canceled pairing cleared the displayed digits. A completed
-pairing let the phone navigate both local pages and reconnect. All three
+pairing let the phone navigate both local pages and reconnect. The
+phone launched Remote guide, verified that a rejected request left it
+visible and saw its identity clear after Exit. All three
 peripherals sent reports before and after the phone reconnected. The
 selected input and Home focus stayed under phone control. The Wi-Fi
 case uses a local stream in place of the radio. All bonds and grants

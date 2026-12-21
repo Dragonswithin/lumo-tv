@@ -12,6 +12,8 @@ struct Output {
     #[serde(flatten)]
     reply: Reply,
     screen: Screen,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    current_app: Option<serde_json::Value>,
     bytes: usize,
 }
 
@@ -36,6 +38,7 @@ impl<W: Write> Display<W> {
             &Output {
                 reply,
                 screen,
+                current_app: home.visible_local().map(|app| app.identity()),
                 bytes: pixels.len(),
             },
         )?;

@@ -27,7 +27,8 @@ make check-home-arm
   `armv7-unknown-linux-musleabihf` standard library. For rustup, use
   `rustup target add armv7-unknown-linux-musleabihf`. The project cache
   also supports the locked Rust 1.99.1 archive with bsdtar. The test
-  compares 12 complete frames against an emulated Cortex-A9. With
+  compares 16 complete frames against an emulated Cortex-A9. Twelve
+  cover navigation and HDMI, four cover app launch and dismissal. With
   virtual radio dependencies present it also tests ARM app input.
 
 The first Cargo build may fetch locked packages. An existing
@@ -70,7 +71,8 @@ The second command checks [1.1.2](https://github.com/Dragonswithin/lumo-remote/c
 Five [JVM checks](tests/LumoHomeContractTest.kt) exercise the actual
 client request builders and response parser against a Rust fixture.
 They cover navigation, key ownership, typing batches, input readback,
-app identity and the two forms of 254 menu paths. The harness checks
+app launch, foreground identity and the two forms of 254 menu paths.
+The harness checks
 which operations must pass through unchanged. A route marked `platform`
 still needs a real handler. See the [control contract](../docs/remote.md#lumo-home-control-contract).
 
@@ -92,7 +94,7 @@ make check-home-phone-arm
 | Check | Expected result |
 | --- | --- |
 | Accessories | Virtual keyboard, mouse and Xbox-style pad pair at once. The foreground test app receives one matching event per device after neutral input. All three links close. |
-| Phone | A disposable Lumo phone completes 23 HTTPS exchanges per transport. Setup, cancellation, pairing, refused keys, both local pages, reconnect and HDMI-4 readback pass. All three virtual input devices remain connected across the Bluetooth reconnect. |
+| Phone | A disposable Lumo phone completes 28 HTTPS exchanges per transport. Setup, cancellation, pairing, refused keys, navigation, reconnect and HDMI-4 readback pass. The test launches Remote guide, rejects an altered request, verifies the displayed app and clears its identity on Exit. All three virtual input devices stay connected across the Bluetooth reconnect. |
 | Phone on ARM | Same exercises with the ARMv7 service under QEMU. Also requires Clang and llvm-ar. |
 
 The TV advertises and the phone connects. In the Bluetooth run the
@@ -112,6 +114,13 @@ separates these results from the TV's installed software and hardware.
   `--frames` also emits the following `bytes` of pixel data. The display
   acknowledges the exact `revision` after it presents the image. OK
   cannot launch an unseen selection.
+- [Local launches](src/launch.rs) use an internal `launch` event after
+  the adapter has matched a catalog entry and observed the apps source.
+  Only Signal info and Remote guide are supported. A matching
+  `presented` event makes `current_app` available. An `ended` event must
+  refer to the current revision. The [tests](tests/launch.rs) cover late
+  display receipts, exit, lost observations and interrupted redraws.
+  A handset never supplies internal events or a program to execute.
 - [Input management](../manager/README.md) separates a request from an
   acknowledgment and an observed change. The [test harness](lab.py) supplies
   synthetic evidence. An actual platform adapter remains to be built.
