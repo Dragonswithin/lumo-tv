@@ -1,6 +1,7 @@
 /build/
 /sources/
 /m60/target/
+/manager/target/
 __pycache__/
 *.py[cod]
 

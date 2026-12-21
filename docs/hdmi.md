@@ -5,6 +5,13 @@ visible? Compare the same input and service builds, and check the
 picture after dismissal. A clear menu layer alone cannot tell us
 whether the viewer showed the source.
 
+The [input manager comparison](changes/manager.md#stock-guest-comparison)
+checks port selection separately. The five empty-socket titles
+identified the requested destinations. Only an independently visible
+source can establish that video returned. A [separate guest check](changes/manager.md#returning-to-a-live-test-pattern)
+verified a 1080p120 chart on HDMI-1 after selecting empty HDMI-5 and
+returning. This does not establish active video on HDMI-5.
+
 ## Results with an active signal
 
 These are **emulator wall milliseconds** for a stock M60-D1 guest on

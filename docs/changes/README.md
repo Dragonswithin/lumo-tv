@@ -2,6 +2,10 @@
 
 **M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 20, 2026**
 
+**In development** — the [Lumo input and app manager](manager.md)
+runs separately. The physical baseline stays on changes 1 and 2.
+The comparisons below describe the software we need to preserve.
+
 [Reproduce the results](../reproduce.md) from the included data or
 build each changed file locally from your own unmodified copy.
 

@@ -1,5 +1,9 @@
 # M60-D1 follow-up and remaining proposals
 
+The active work is the [independent input and app manager](manager.md).
+Keep the stock experiments below on hold. They are reference results
+for later comparisons.
+
 **Keep the two installed changes.** The [physical comparison](observations.md#measured-on-the-tv)
 found little background work while the TV displayed 1080p120 SDR
 on HDMI-5. Nothing in this sample justifies changing a timer,

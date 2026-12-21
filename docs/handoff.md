@@ -1,12 +1,21 @@
 # Lumo TV handoff
 
-**December 20, 2026** · The active project improves SmartCast userspace
+**December 20, 2026** · Build original Lumo apps alongside SmartCast
 on the M60-D1. Read the [project rules](../AGENTS.md) first. Leave the
 working TV, existing USB storage, bootloader and installed base alone.
 
 ## Start here
 
-**Keep changes 1 and 2 installed. Wait for the owner before moving on.**
+Start with the [input and app manager](../manager/README.md). Run
+`make manager-demo` and `make test-manager` on Linux. Use the
+[comparison record](changes/manager.md) for the results, limits and
+remaining checks. The TV keeps all its existing services. There is
+no live adapter, new launcher or change to startup. Confirm with the
+owner before a physical trial or moving to another application.
+
+## Existing physical baseline
+
+**Keep changes 1 and 2 installed.**
 The [physical follow-up](changes/observations.md#measured-on-the-tv)
 is complete. On active HDMI-5, the background thread used 0.127% of
 all four cores in two samples about 28 minutes apart. Exit and Back each restored the
@@ -98,7 +107,7 @@ explains how to review another redacted capture.
 
 ## Coordinate work
 
-- **Public project** owns the comparison tool, examples, tests
+- **Public project** owns the Rust manager, comparison tools, examples, tests
   and the guides here. Check new results against the input contract and
   update the measured table and examples together.
 - **Stock research** owns the original OS harness, native Settings

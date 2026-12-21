@@ -6,6 +6,11 @@ own code and [model guide](https://lumotv.org/remote/compatibility/).
 Using a paired remote and having root access are separate capabilities.
 The offline review tools require neither.
 
+The [Lumo manager](../manager/README.md#input-formats) can read saved
+status from the PC client. Independent input selections override
+pending simulations. Keep the current remote in service. The manager
+does not open a connection, send a key or register as a controller.
+
 ## Exit on the M60-D1
 
 **Use SmartCast code set 4, code 3 for Exit on the tested M60-D1.**

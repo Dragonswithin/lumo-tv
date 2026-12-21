@@ -1,14 +1,43 @@
 # Lumo TV
 
-Lumo TV targets the SmartCast software already running on the VIZIO
-M60-D1. We want Settings to open faster, the picture to return when
-the menu closes and background services to use less CPU time.
+Lumo TV is a set of original applications for the VIZIO M60-D1. We
+are building them one at a time alongside the existing SmartCast
+system. The first is the [input and app manager](manager/README.md).
+The existing TV still handles everyday viewing, remote control, audio
+and playback.
 
 **The bootloader stays locked and the base OS stays in place.** The
 owner already has root access on one running TV. That access makes it
 possible to inspect service behavior and compare installed software.
 It depends on the OS starting successfully. There is no verified way
 to recover this set from an early OS failure.
+
+## Try the first Lumo application
+
+Use a Linux PC with Rust, Cargo, Make and Python 3.11 or later. The
+first build needs the locked Rust dependencies. No TV, credentials,
+stock files or root access are required.
+
+```sh
+make manager-demo
+make manager-replay < manager/examples/status.jsonl
+make test-manager
+```
+
+The demo simulates switching to HDMI-5, waiting for an app to become
+ready and returning to the last input. It replays verified guest
+selections, an interruption by the existing remote and an unavailable
+User Manual page. The replay command only observes saved data.
+The program has **no physical TV control or installation path**.
+See the [checks and limits](docs/changes/manager.md) and
+[plan for moving one function at a time](docs/roadmap.md).
+
+In the emulator, all five HDMI ports matched the requested inputs.
+A 1080p120 test picture returned on HDMI-1 after a switch to empty
+HDMI-5, and the existing Settings controls worked after Lumo exited.
+The ARM observer also ran inside stock Linux alongside the original
+apps. It used zero CPU ticks over a 5.06-second guest idle sample.
+The physical TV still uses its existing controls.
 
 ## Reproduce the results
 
@@ -118,8 +147,10 @@ it with [synthetic data](examples/processes.csv).
 python3 -sB tools/stock_review.py runtime examples/processes.csv --total-ticks 4000
 ```
 
-## What we can improve
+## Priorities
 
+- **Inputs and apps.** Confirm selection separately from signal, verify
+  the requested app is ready and let the existing controls take over.
 - **Native menus.** Measure first opening, reopening, navigation and
   dismissal separately. Keep the stock picture and input controls.
 - **Background work.** Focus on repeated polling and service supervision.
@@ -133,6 +164,7 @@ python3 -sB tools/stock_review.py runtime examples/processes.csv --total-ticks 4
 
 | Area | Guide |
 | --- | --- |
+| Original Lumo input and app manager | [Build, replay and protocol](manager/README.md) |
 | Native UI, application services and CPU time | [Apps and services](docs/apps.md) |
 | Video return and menu timings | [HDMI and Settings](docs/hdmi.md) |
 | SmartCast control and key behavior | [Remote control](docs/remote.md) |

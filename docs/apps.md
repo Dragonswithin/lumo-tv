@@ -1,9 +1,10 @@
 # Native apps and background services
 
-The first changes target the existing Settings interface and background
-work under SmartCast. Review each service's purpose, cost and failure
-behavior before proposing an edit. Retain the installed app lifecycle,
-runtime libraries and local controls.
+The first original application is the [input and app manager](../manager/README.md).
+Its [design and results](changes/manager.md) explain how stale app IDs,
+ambiguous input responses and periodic wakeups affect selection. It
+can run independently. Keep the installed app lifecycle, runtime
+libraries, storage, browser, Cast and local controls intact.
 
 For a per-program survey of what each process on the TV actually does
 (decompiled, read-only analysis), see [the app survey](apps/index.md).

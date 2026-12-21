@@ -5,6 +5,11 @@ routing and display controls. Lumo TV is improving the surrounding
 userspace. It does not supply a receiver or make a new claim about what
 the M60-D1 can decode.
 
+The [input and app manager](changes/manager.md) models a foreground
+app separately from the launch reply. Even a ready app does not
+establish playback. Verify a moving picture, audio and controls
+separately before considering a receiver change.
+
 ## Built-in Google Cast
 
 Saved observations on one M60-D1 show the controller, receiver launcher

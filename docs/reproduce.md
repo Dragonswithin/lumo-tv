@@ -1,5 +1,10 @@
 # Reproduce the M60-D1 changes
 
+To try the first original application, use the [manager demo and
+tests](../manager/README.md). The [comparison record](changes/manager.md)
+explains the selection, launch and idle checks. The older file changes
+below are independent of that build.
+
 These results come from one VIZIO M60-D1, group 215, running SmartCast
 **11.0.120.1-1**. We kept the existing OS and locked bootloader.
 The comparison below runs on a PC. It needs no TV, login or firmware.

@@ -53,8 +53,10 @@ cancellation.
 
 Change each project in its own checkout under `~/Projects`.
 
-- `lumo-tv` holds the public userspace tools, redacted examples and
-  documentation. Its current tools read saved records on a PC.
+- `lumo-tv` holds original Rust applications, public comparison tools,
+  redacted examples and documentation. Start with `make test-manager`
+  for the separate input and app manager. Its replay and simulation
+  modes have no live TV adapter.
 - `lumo-tv-vizio` holds private stock research, hardware observations,
   the stock OS harness and the change and rollback records. Keep the
   copied emulator code frozen.

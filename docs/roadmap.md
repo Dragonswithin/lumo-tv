@@ -2,11 +2,54 @@
 
 **December 20, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
 
-Keep the installed system. The bootloader, Linux 3.10 kernel, drivers,
-panel control and base system libraries are fixed dependencies. Work on
-one application, menu resource or background task at a time. Existing
-owner-authorized root access is useful for understanding this specific
-installation. It provides no independent recovery path.
+Build original applications alongside the working TV software. Keep the
+bootloader, Linux 3.10 kernel, drivers, panel control and base system
+libraries in place. Existing root access depends on a working OS.
+There is no verified way to recover the physical set if startup fails.
+
+## First application — inputs and launches
+
+The [Rust manager](../manager/README.md) tracks HDMI-1 through HDMI-5,
+checks app readiness and remembers the last selected HDMI input for an
+explicit return. The [first comparison](changes/manager.md) separates
+the CPU tests, stock guest and hardware evidence. There is no change to
+the installed TV, no startup dependency and no vendor service to stop.
+
+| Stage | What changes | Evidence required to advance |
+| --- | --- | --- |
+| Observe | Lumo reads saved status in a separate process. | Match single selections, discard stale app IDs and report unknown on ambiguous data. |
+| Simulate | A local adapter acts on one request at a time. | Confirm actual selection, distinguish a missing signal, handle an unavailable app, give the stock remote priority and verify exit. |
+| Compare on the guest | Exercise the unchanged stock controls alongside Lumo. | Compare each visible result to a separate observation. Check Settings, storage, watchdog and normal controls after Lumo stops. |
+| Consider a temporary trial | Only after reviewing the result with the owner, consider one independent foreground task. | Identify a trustworthy source of current state, the exact action and how to stop it without needing Lumo. No automatic startup or changes to the base OS. |
+| Transfer one function | Give the approved function to Lumo only after repeated verified use. | Preserve normal controls, prove fallback with Lumo absent and check every other consumer of the stock service. Get the owner's decision before the next function. |
+
+No stock application is scheduled for removal. Separate **choosing an
+input** from driving a display, and **requesting an app** from installing,
+starting or supervising it. Keep the stock renderer, browser, receiver,
+audio, storage and paired remote available throughout. A process that
+uses little CPU may still provide an essential function.
+
+### What the first application leaves in place
+
+| Lumo can verify in the lab | The existing software still owns | What could be lost if removed early |
+| --- | --- | --- |
+| Selected port and separate signal state | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Source selection, picture and audio settings |
+| An explicit launch request and its observed outcome | [App lifecycle and key routing](apps/amapp.md) | Handset keys, focus and recovery when an app exits |
+| A failed User Manual launch and an explicit return | [App browsers](apps/browser-stacks.md) and [Cast control](apps/cast-control.md) | Help pages and receiver playback |
+| Independent input changes | [The paired remote path](remote.md) | Phone control while Lumo is stopped |
+
+The first handoff to consider is **read-only input status**. Compare
+an independent status source against the visible screen for an active
+port, an empty port and an intervening remote selection. Stop the
+observer and repeat the control check. Do not transfer control or
+remove a service on the strength of an observation alone.
+
+Later candidates include a source picker, a local app catalog and
+individual Settings pages. The [service inventory](apps/index.md)
+helps identify shared dependencies. The next component is an owner
+decision after the manager comparison.
+
+## Baseline to preserve
 
 Review the [per-change records](changes/README.md) before comparing a
 new candidate. Test each change against its own control. Keep the live

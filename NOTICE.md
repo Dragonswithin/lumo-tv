@@ -17,6 +17,13 @@ notice requirements before redistributing any build.
 Lumo TV is an independent project. VIZIO and other product names belong
 to their respective owners.
 
+## Input and app manager
+
+The [Rust application](manager/) uses libc, Serde and serde_json.
+[Cargo.lock](manager/Cargo.lock) identifies the exact dependencies.
+The example statuses are synthetic. The application includes no
+stock executable, firmware image or recovered program text.
+
 ## Stock userspace tools
 
 The [offline review tool](tools/stock_review.py) uses the Python standard

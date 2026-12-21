@@ -1,0 +1,5 @@
+{"selected_inputs":["hdmi1"],"app_id":"hdmi1"}
+{"selected_inputs":["hdmi5"],"app_id":"music","resolution":"1080p","vertical_frequency":120}
+{"selected_inputs":["cast"],"app_id":"music"}
+{"selected_inputs":["hdmi1","cast"],"app_id":null}
+{"selected_inputs":["hdmi2"],"app_id":"hdmi2"}

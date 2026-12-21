@@ -1,0 +1,13 @@
+run,evidence,requested_hdmi,observed_hdmi,signal,request_wall_ms,outcome_wall_ms
+settled,title,5,5,absent,131996,172262
+settled,title,2,2,absent,172397,214320
+settled,title,3,3,absent,214535,254738
+settled,title,4,4,absent,254897,296835
+settled,title,1,1,absent,297030,337410
+first_match,banner,5,5,unknown,100476,104507
+first_match,title,2,2,absent,108486,150663
+first_match,banner,3,3,unknown,150815,154881
+first_match,title,4,4,absent,158831,200681
+first_match,banner,1,1,unknown,200799,204841
+active,title,5,5,absent,112400,163663
+active,chart,1,1,present,163891,200541

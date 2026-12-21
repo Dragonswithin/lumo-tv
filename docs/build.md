@@ -1,5 +1,9 @@
 # Run the stock userspace tools
 
+For the original Rust application, see [Build and test the input and
+app manager](../manager/README.md). The Python tools below review the
+existing stock baseline.
+
 The review tool runs locally with Python 3.11 or later and the standard
 library. Make is optional. Run it from the top of the Lumo TV checkout
 as a regular desktop user. There is no compile step, network connection

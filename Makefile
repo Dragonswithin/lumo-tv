@@ -4,14 +4,22 @@ SHELL := /bin/bash
 CHECKS := panel switch hold wifi bluetooth focus hdmi hdmi5 motion audio restart reconnect remote clip hd tracks stream transcode jellyfin-tv sender uhd uhd-long uhd-seek apps login offline app-exit fallback corrupt unmarked
 .PHONY: test-apps help fetch fetch-jellyfin fetch-sender build test run run-jellyfin run-transcode run-sender run-uhd check-jellyfin check-cast-release $(addprefix check-,$(CHECKS))
 .PHONY: reproduce review review-changes review-candidates test-stock test-lab
+.PHONY: manager-demo manager-replay test-manager check-manager-arm
 help:
 	@echo 'Lumo TV for the existing M60-D1 SmartCast system'
+	@echo 'make manager-demo     Simulate switching, launching an app and returning to HDMI'
+	@echo 'make manager-replay   Observe saved Lumo CLI status JSON on standard input'
+	@echo 'make test-manager     Test the Rust manager and its idle behavior on Linux'
+	@echo 'make check-manager-arm   Run the same cases on an emulated ARM CPU'
 	@echo 'make reproduce        Compare Settings, Exit, storage, PC commands, camera results and guest timings'
 	@echo 'make review           Compare saved Settings timings and visible HDMI return'
 	@echo 'make review-changes   Check navigation, controls, storage sessions and rollback'
 	@echo 'make review-candidates  Compare CPU, callbacks and first and repeat openings'
 	@echo 'make test             Run the offline userspace checks'
 	@echo 'See docs/build.md for saved process reports. No TV connection is needed.'
+
+manager-demo manager-replay test-manager check-manager-arm:
+	@bash tools/manager.sh $@
 
 reproduce:
 	@python3 -sB tools/m60_results.py

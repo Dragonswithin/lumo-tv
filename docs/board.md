@@ -13,6 +13,7 @@ that never starts the services providing that access.
 | Bootloader, boot settings, kernel, recovery and partition layout | Leave intact. No startup dependency on a PC or USB stick. |
 | Drivers, system libraries, panel, storage and audio hardware | Keep the interfaces used by SmartCast. No replacement of common libraries across the system. |
 | Native Settings, app manager, per-service behavior | Compare one narrowly scoped change in a disposable guest. Track what else uses the same resource. |
+| Original Lumo applications | Run each as a separate process. Keep normal startup and the existing controls independent of Lumo. |
 | Owner settings, local remote, Cast, HDMI and privacy controls | Preserve the existing behavior and choices. Verify regressions separately. |
 | Review tools | Run on the owner's computer against redacted records. No device address, password or elevated host privileges required. |
 
@@ -22,6 +23,12 @@ loader, required libraries and system calls against the stock guest.
 An ARM build alone cannot establish compatibility. The SmartCast
 manager embeds its own runtime. Replacing a system interpreter would
 not update that embedded code.
+
+The [first Lumo observer](changes/manager.md#observer-inside-the-stock-os)
+is a static ARMv7 Linux executable. It processed five synthetic
+observations on the stock kernel in a disposable guest. The stock
+remote and Settings still worked after it exited. This is evidence
+for one process in the emulator. Physical compatibility remains open.
 
 ## What the recovery tests established
 
