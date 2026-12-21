@@ -9,6 +9,7 @@ pub mod launch;
 pub mod remote;
 pub mod render;
 pub mod setup;
+pub mod signal;
 
 use lumo_manager::{Event, Input, Manager, Mode, Port, Signal, Source, Target, View};
 use serde::{Deserialize, Serialize};

@@ -7,6 +7,7 @@ use lumo_home::{
     number,
     remote::*,
     render,
+    signal::Video,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -164,15 +165,21 @@ impl Fixture {
             ("GET", POWER) => ordinary(items(vec![item("power_mode", 1.into())])),
             ("GET", INPUTS) => ordinary(self.snapshot().list()),
             ("GET", INPUT) => ordinary(self.sources.current(&self.snapshot()).unwrap()),
-            ("GET", INFO) => ordinary(items(vec![
-                item(
-                    "source_type",
-                    if self.selected == 0 { "Cast" } else { "HDMI" }.into(),
-                ),
-                item("resolution", "1080p".into()),
-                item("vertical_frequency", 120.into()),
-                item("hdr", "NO".into()),
-            ])),
+            ("GET", INFO) => {
+                let before = self.snapshot();
+                let source = if self.selected == 0 { "Cast" } else { "HDMI" };
+                let fields = [
+                    item("source_type", source.into()),
+                    item("resolution", "1080p".into()),
+                    item("vertical_frequency", 120.into()),
+                    item("hdr", "NO".into()),
+                ];
+                let info = Video::observe(&before, &fields, &self.snapshot());
+                ordinary(info.map_or_else(
+                    || items(vec![item("source_type", source.into())]),
+                    |video| video.reply(),
+                ))
+            }
             ("GET", APP) => {
                 let mut reply = ok();
                 let visible = self.home.visible_local().map(LocalApp::identity);

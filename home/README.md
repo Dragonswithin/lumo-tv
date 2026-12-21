@@ -155,6 +155,11 @@ The output contains no code or device details.
   the same readbacks to the Kotlin and virtual phone tests. Its
   [negative cases](tests/inputs.rs) cover renaming, visibility, unavailable
   ports, stale requests and losing the feed during a switch.
+- [HDMI information](src/signal.rs) accepts only a recognized video
+  timing between matching input observations. The [tests](tests/signal.rs)
+  cover fractional refresh rates, missing fields, duplicate readings
+  and a different source selected before the reply. The Android and
+  virtual phone fixtures use this reader for their synthetic signal.
 - [App input](src/accessories.rs) has its own receiver. It cannot send
   phone keys. The [phone test service](phone/src/main.rs) shares
   challenge handling and HTTPS code with the separate virtual system.
