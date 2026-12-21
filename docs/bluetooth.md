@@ -171,7 +171,9 @@ go to a separate file that is synced on every update. The
 phone service never opens either file. After each cut the supervisor
 starts with only what is on disk. The virtual radio drops every link
 and is rebuilt at the same address. The phone and accessories are
-separate devices and keep their own bonds.
+separate devices and keep their own bonds. Phones A and B below are
+two app identities. In the Bluetooth run they share one virtual phone
+radio, so the refusal of A tests its app permission and not its bond.
 
 The service saves the next generation before the supervisor can
 record it. A cut in that window leaves the record one generation

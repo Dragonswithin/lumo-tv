@@ -581,7 +581,7 @@ async def restart_owner(path, commands, mode, mobile=None):
 
 
 async def full_restart(path, commands, mode):
-    """Restart the whole virtual TV three times from storage alone.
+    """Start the whole virtual TV three times, the last two from storage alone.
 
     Only the service's encrypted record, the supervisor's OwnerKeys and, on
     Bluetooth, the TV's durable bonds survive each power cut. The phones and
@@ -708,7 +708,7 @@ async def full_restart(path, commands, mode):
                 pass
             check(encrypted.read_bytes() == removed_owner, "Replayed state was overwritten")
             check(latest != removed_owner, "No owner change was saved")
-            print(mode, sum(calls), "HTTPS requests over three complete TV restarts."
+            print(mode, sum(calls), "HTTPS requests over three TV starts, two from storage."
                   + (" Phone and three accessories resumed from stored bonds." if mobile else "")
                   + " One unrecorded save recovered. Removed owner and replayed record refused.")
         finally:
@@ -768,6 +768,6 @@ async def test(commands):
 
 
 if __name__ == "__main__":
-    # The three complete TV restarts take about 25 s more under ARM emulation.
+    # The complete TV restarts take about 25 s more under ARM emulation.
     limit = 120 + (EXPIRY_LIMIT if TEST_IDLE_EXPIRY else 0)
     asyncio.run(asyncio.wait_for(test(sys.argv[1:]), limit))

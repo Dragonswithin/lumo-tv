@@ -630,7 +630,7 @@ The original system filesystem remained read-only.
 | Same USB trial with an isolated layout preference | 195 | 235 | The migrated preference matched after Home closed. Undo restored its earlier contents before the original manager restarted. A second undo preserved them. The original disk matched in full. |
 | Request undo with Home closed | 176 | 230 | The supervisor rejected the stale request, accepted the current request and restored both the manager and the test preference. |
 | Let the trial expire with Home closed | 210 | 239 | The supervisor rejected the stale request and restored both items after the five-second guest deadline. |
-| Request undo again, decided by the public receiver | 757 | 243 | The [ARM receiver](../../home/package/src/bin/lumo-lab-undo.rs) refused the stale request and one addressed to Home, recorded the current request and refused a duplicate. The supervisor acted only on that record and restored both items. |
+| Request undo again, decided by the public receiver | 186 | 243 | The [ARM receiver](../../home/package/src/bin/lumo-lab-undo.rs) refused the stale request and one addressed to Home, recorded the current request and refused a duplicate. The supervisor acted only on that record and restored both items. |
 
 For the last two runs, close Home after the same nine keys and seven
 matching frames. Keep the Lumo service running and verify the active
