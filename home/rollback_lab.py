@@ -289,32 +289,50 @@ def refused():
     raise AssertionError("Unsafe file transition accepted")
 
 
-def request_undo(trial, serial):
-    # Run only after the accepted candidate has closed. No phone, Home
-    # process, original transfer file or signing key participates.
-    number, receipt = Path("trial-number"), Path("owner-undo")
-    require(not number.exists() and not receipt.exists(), "Unexpected owner state")
-    tag = serial.to_bytes(8, "big")
-    record = f"UNDO H {serial:016x}\n".encode()
+def checked_undo(role, serial, unchanged):
+    """Deliver one request for an independently assigned trial through SSH."""
+    number, receipt = Path("active-trial"), Path("owner-undo")
+    require(role in ("H", "C") and serial > 1 and not number.exists() and not receipt.exists(),
+            "Unexpected owner state")
+    other = "C" if role == "H" else "H"
+    tag = role.encode() + serial.to_bytes(8, "big")
+    record = f"UNDO {role} {serial:016x}\n".encode()
     write(number, tag)
     try:
-        for bad in (f"UNDO H {serial - 1:016x}\n".encode(), record.replace(b"H ", b"C "),
+        for bad in (f"UNDO {role} {serial - 1:016x}\n".encode(),
+                    f"UNDO {other} {serial:016x}\n".encode(),
                     record[:-1], record + b"!", b"KEEP" + record[4:]):
             transfer(bad, undo=True, status=3)
-            require(not receipt.exists() and regular(trial.marker, b"accepted", 0o600),
-                    "Invalid owner request affected the trial")
+            require(not receipt.exists() and unchanged(), "Invalid request affected the trial")
         transfer(record, undo=True)
         require(regular(receipt, record, 0o600), "Owner request was not saved")
         transfer(record, undo=True, status=4)
-        require(regular(receipt, record, 0o600) and regular(number, tag, 0o600)
-                and regular(trial.marker, b"accepted", 0o600) and regular(trial.active, trial.next, 0o755),
+        require(regular(receipt, record, 0o600) and regular(number, tag, 0o600) and unchanged(),
                 "Owner request changed the app or lost its trial")
-        trial.rollback()
-        require(not trial.resume() and regular(trial.marker, b"restored", 0o600),
-                "Owner rollback ran more than once")
+        return receipt.read_bytes()
     finally:
         number.unlink(missing_ok=True)
         receipt.unlink(missing_ok=True)
+
+
+def request_undo(trial, serial):
+    # Run only after the accepted candidate has closed. No phone, Home
+    # process, original transfer file or signing key participates.
+    def unchanged():
+        return regular(trial.marker, b"accepted", 0o600) and regular(trial.active, trial.next, 0o755)
+
+    checked_undo("H", serial, unchanged)
+    trial.rollback()
+    require(not trial.resume() and regular(trial.marker, b"restored", 0o600),
+            "Owner rollback ran more than once")
+
+
+def control_receipt():
+    # One fixed comparison, with a separate supervisor outside this pipe.
+    # Only the accepted receipt can cross this boundary.
+    message = checked_undo("C", 2, lambda: True)
+    require(message == b"UNDO C 0000000000000002\n", "Unexpected Control receipt")
+    return message
 
 
 def check_route(path, package, runner, original, candidate, serial):
@@ -435,15 +453,19 @@ def check_route(path, package, runner, original, candidate, serial):
 def main():
     require(Path.cwd() == Path("/fixture") and os.getuid() != 0 and
             Path(__file__).resolve() == Path("/checks/rollback_lab.py") and
-            len(sys.argv) == 2 and sys.argv[1] in ("/usr/bin/qemu-arm", "/usr/bin/qemu-arm-static"),
+            len(sys.argv) >= 2 and sys.argv[2:] in ([], ["--control-receipt"]) and
+            sys.argv[1] in ("/usr/bin/qemu-arm", "/usr/bin/qemu-arm-static"),
             "Use make check-home-rollback")
     os.umask(0o077)
+    prepare_ssh(sys.argv[1])
+    if sys.argv[2:]:
+        sys.stdout.buffer.write(control_receipt())
+        return
     original = Path("/checks/lumo-manager").read_bytes()
     candidate = Path("/checks/lumo-home").read_bytes()
     package = Path("/checks/home.test").read_bytes()
     source = Path("transfer")
     write(source, package)
-    prepare_ssh(sys.argv[1])
     for serial, method in enumerate((usb, ssh), start=2):
         incoming = method(source)
         check_route(incoming, package, sys.argv[1], original, candidate, serial)

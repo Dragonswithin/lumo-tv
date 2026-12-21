@@ -6,6 +6,7 @@ use crate::Role;
 use std::num::NonZeroU64;
 
 pub const SIZE: usize = 24;
+pub const TRIAL_SIZE: usize = 9;
 
 /// A request cannot approve a change, provide a path or select a command.
 pub struct Undo {
@@ -25,6 +26,18 @@ impl Undo {
         }
     }
 
+    /// The supervisor supplies this record separately from the owner
+    /// request. The phone and the SSH client cannot assign their own role.
+    pub fn from_trial(tag: &[u8; TRIAL_SIZE]) -> Option<Self> {
+        let role = match tag[0] {
+            b'H' => Role::Home,
+            b'C' => Role::Control,
+            _ => return None,
+        };
+        let id = NonZeroU64::new(u64::from_be_bytes(tag[1..].try_into().ok()?))?;
+        Some(Self::new(role, id))
+    }
+
     /// Accept one complete record. The caller owns the deadline, the
     /// authenticated transport and the durable record of any accepted undo.
     pub fn accept(&mut self, message: &[u8]) -> bool {
@@ -39,6 +52,23 @@ impl Undo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_supervisor_selects_the_role() {
+        let mut tag = [0u8; TRIAL_SIZE];
+        tag[0] = b'C';
+        assert!(Undo::from_trial(&tag).is_none());
+        tag[1..].copy_from_slice(&2u64.to_be_bytes());
+        let mut current = Undo::from_trial(&tag).unwrap();
+        assert!(!current.accept(b"UNDO H 0000000000000002\n"));
+        assert!(current.accept(b"UNDO C 0000000000000002\n"));
+        tag[0] = b'H';
+        let mut home = Undo::from_trial(&tag).unwrap();
+        assert!(!home.accept(b"UNDO C 0000000000000002\n"));
+        assert!(home.accept(b"UNDO H 0000000000000002\n"));
+        tag[0] = b'X';
+        assert!(Undo::from_trial(&tag).is_none());
+    }
 
     #[test]
     fn old_or_misaddressed_requests_cannot_end_another_trial() {

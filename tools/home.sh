@@ -78,6 +78,10 @@ case "${1:-}" in
             cargo build "${flags[@]}" --release --manifest-path package/Cargo.toml --bin lumo-lab-seal
             cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml \
                 --bin lumo-lab-verify --bin lumo-lab-undo
+            bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release" --control-receipt > "$work/receipt"
+            printf 'UNDO C 0000000000000002\n' | cmp - "$work/receipt"
+            rm -rf -- "$work/control" "$work/receipt"
+            echo "Independent Control role accepted one undo and rejected six other requests."
             bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release"
             exit
         fi

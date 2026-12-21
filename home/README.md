@@ -53,6 +53,8 @@ payload via a FAT32 image and OpenSSH over standard I/O. No SSH daemon
 needs to be enabled. No network listener, real credentials or USB device
 are involved. After each transfer a separate SSH session requests
 [undo with Home closed](../docs/install.md#owner-requested-undo).
+A separate sandbox first checks the same receiver with the **Control**
+role. It holds no app, package or manager files.
 The [rollback report](../docs/install.md#what-we-tested)
 describes which errors must leave the previous app available.
 

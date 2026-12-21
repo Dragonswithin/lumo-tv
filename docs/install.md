@@ -98,8 +98,9 @@ If Home breaks, its own menus may be unreachable. After accepting
 the test app and closing Home, the lab opens a separate authenticated
 OpenSSH session. The [ARM receiver](../home/package/src/bin/lumo-lab-undo.rs)
 can record one undo for the current trial. It cannot choose a file,
-run an owner-supplied command or keep a change. The trial number
-distinguishes requests. Access comes from the SSH session.
+run an owner-supplied command or keep a change. The supervisor writes
+the role and trial number to a private record before the session
+opens. The request must match both. Access comes from the SSH session.
 
 For **each** transfer method, five incorrect requests left the accepted
 app alone. The valid request created one record. A duplicate could not
@@ -107,6 +108,14 @@ replace it. The independent supervisor checked the record, restored the
 previous executable and preference, then received a reply from the
 previous ARM app. A second resume did nothing. This test uses local
 pipes and a disposable account. The TV has no new SSH command.
+
+A separate sandbox assigned the **Control** role, as used by the
+[running guest](#usb-delivery-in-the-running-guest), to trial 2. It
+held only the receiver and its checks. The same five incorrect
+requests, including one addressed to Home, failed. The valid request
+was recorded once and a duplicate could not replace it. Only that
+record left the sandbox, where the host compared it byte for byte.
+This checks the receiver alone. The guest has not yet used it.
 
 ### App settings during rollback
 

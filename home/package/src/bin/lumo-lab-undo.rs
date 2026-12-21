@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Forced command for the isolated OpenSSH pipe in rollback.sh. The trial
-//! number comes from the independent supervisor. Nothing here executes,
+//! role and number come from the independent supervisor. Nothing here executes,
 //! starts, stops or changes an app.
 #![forbid(unsafe_code)]
-use lumo_package_lab::{
-    Role,
-    owner::{SIZE, Undo},
-};
+use lumo_package_lab::owner::{SIZE, TRIAL_SIZE, Undo};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
-    num::NonZeroU64,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::Path,
 };
@@ -20,13 +16,17 @@ fn main() -> io::Result<()> {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     // A trial always lives inside an exclusive disposable directory.
-    let info = fs::symlink_metadata("trial-number")?;
-    if !info.is_file() || info.nlink() != 1 || info.len() != 8 || info.mode() & 0o7777 != 0o600 {
+    let info = fs::symlink_metadata("active-trial")?;
+    if !info.is_file()
+        || info.nlink() != 1
+        || info.len() != TRIAL_SIZE as u64
+        || info.mode() & 0o7777 != 0o600
+    {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    let mut id = [0; 8];
-    File::open("trial-number")?.read_exact(&mut id)?;
-    let Some(serial) = NonZeroU64::new(u64::from_be_bytes(id)) else {
+    let mut tag = [0; TRIAL_SIZE];
+    File::open("active-trial")?.read_exact(&mut tag)?;
+    let Some(mut undo) = Undo::from_trial(&tag) else {
         return Err(io::ErrorKind::InvalidData.into());
     };
     let mut message = Vec::new();
@@ -34,7 +34,7 @@ fn main() -> io::Result<()> {
         .lock()
         .take((SIZE + 1) as u64)
         .read_to_end(&mut message)?;
-    if !Undo::new(Role::Home, serial).accept(&message) {
+    if !undo.accept(&message) {
         std::process::exit(3);
     }
     let mut receipt = match OpenOptions::new()
