@@ -2,8 +2,11 @@
 
 To try the first original application, use the [manager demo and
 tests](../manager/README.md). The [comparison record](changes/manager.md)
-explains the selection, launch and idle checks. The older file changes
-below are independent of that build.
+explains the selection, launch and idle checks. For a paired TV,
+`make manager-status` repeats the read-only PC comparison without
+putting an executable on the TV. The [temporary TV test](changes/manager.md#physical-observer-trial)
+has already been reversed. The older file changes below are independent
+of that build.
 
 These results come from one VIZIO M60-D1, group 215, running SmartCast
 **11.0.120.1-1**. We kept the existing OS and locked bootloader.

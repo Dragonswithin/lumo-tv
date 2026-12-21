@@ -5,13 +5,57 @@ It tracks the selected input, verifies simulated requests and remembers
 the last HDMI port while it runs. It starts with no assumptions about
 the TV. The existing remote has priority.
 
-**No installation is needed.** The program reads standard input and
+**No TV installation is needed.** The Rust program reads standard input and
 writes replies to standard output. It has no TV transport, paired
 identity, startup service, settings writer or stock software dependency.
 Stopping it discards its in-memory state. The simulated launcher uses
 catalog IDs only. It cannot execute an app, file, URL or command.
 
-## Try it
+## PC status view
+
+Use Linux with Rust, Cargo, Make and Python 3.11 or later. The live
+view uses an existing [Lumo CLI](https://github.com/Dragonswithin/lumo-cli)
+pairing with your TV. The CLI must be available as
+`~/.local/bin/lumo-cli` or on your executable path. The window uses
+PySide6. The text command works without Qt.
+
+| Command from the repository root | Effect |
+| --- | --- |
+| `make manager-status` | Build on the PC and read a single snapshot in the terminal. |
+| `make manager-view` | Open a temporary desktop window. |
+| `make install-manager-view` | Install the viewer for this Linux user. Installation makes no TV request. |
+| `make remove-manager-view` | Remove the installed viewer, its command and its Applications entry. |
+
+After installation, open **Lumo TV Status** in Applications or run
+`lumo-tv-status`. The highlighted HDMI socket indicates selection.
+Refresh with the button or F5. Use `lumo-tv-status --text` to read
+once and exit. Neither mode changes the input, launches an app,
+alters pairing or installs a background service.
+
+![Example desktop reading for HDMI-5](examples/status.png)
+
+Each snapshot opens one CLI session and reads `input`, `status` and
+`input` again, then quits. The direct readings must agree with the
+single selected input in the status list. The [PC adapter](status_view.py)
+sends just that canonical identifier to the Rust manager in
+`--from-status` mode and checks the complete reply. The signal fields
+come separately from the TV. They cannot prove a visible picture or a
+ready app. A selection can change between samples.
+
+The view clears the previous reading on Refresh. Missing, changing or
+ambiguous selections show **Unavailable**. Unverified signal fields
+show **Unknown**. The read time stays visible until the next refresh.
+Closing the window ends the view. An in-flight read has a timeout.
+
+The command is installed in `~/.local/bin`. The application files
+are under `$XDG_DATA_HOME/lumo-tv-status` and the desktop entry under
+`$XDG_DATA_HOME/applications`. The data directory defaults to
+`~/.local/share`. To update, close the view, remove it using the old
+checkout and install the new version. The installer refuses to
+overwrite a conflicting path. Removal preserves changed files and
+the existing CLI configuration.
+
+## Try it offline
 
 Use Linux, Make, Python 3.11 or later, and a recent stable Rust and
 Cargo with edition 2024 support. The reference build uses Rust 1.99.1.

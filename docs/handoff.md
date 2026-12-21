@@ -6,12 +6,18 @@ working TV, existing USB storage, bootloader and installed base alone.
 
 ## Start here
 
-Start with the [input and app manager](../manager/README.md). Run
-`make manager-demo` and `make test-manager` on Linux. Use the
-[comparison record](changes/manager.md) for the results, limits and
-remaining checks. The TV keeps all its existing services. There is
-no live adapter, new launcher or change to startup. Confirm with the
-owner before a physical trial or moving to another application.
+The [PC status viewer](../manager/README.md#pc-status-view) is
+installed for the owner. Open **Lumo TV Status** in Applications or
+run `lumo-tv-status --text`. Refresh is manual. A separately approved
+[observer trial in TV RAM](changes/manager.md#physical-observer-trial)
+passed on HDMI-5. The process and temporary directory were removed.
+The TV keeps all its services, launchers and existing startup behavior.
+
+For offline work, run `make manager-demo` and `make test-manager`
+on Linux. The next useful comparison is a viewer-directed input
+change and return while the PC observes. Confirm with the owner
+before disturbing the picture, running code on the TV again or
+moving to another application.
 
 ## Existing physical baseline
 

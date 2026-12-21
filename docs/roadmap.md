@@ -20,7 +20,7 @@ the installed TV, no startup dependency and no vendor service to stop.
 | Observe | Lumo reads saved status in a separate process. | Match single selections, discard stale app IDs and report unknown on ambiguous data. |
 | Simulate | A local adapter acts on one request at a time. | Confirm actual selection, distinguish a missing signal, handle an unavailable app, give the stock remote priority and verify exit. |
 | Compare on the guest | Exercise the unchanged stock controls alongside Lumo. | Compare each visible result to a separate observation. Check Settings, storage, watchdog and normal controls after Lumo stops. |
-| Consider a temporary trial | Only after reviewing the result with the owner, consider one independent foreground task. | Identify a trustworthy source of current state, the exact action and how to stop it without needing Lumo. No automatic startup or changes to the base OS. |
+| Observe on the physical TV | One owner-approved [temporary observer](changes/manager.md#physical-observer-trial) processed two HDMI-5 selections. | Passed and removed. Eight stock service identities were unchanged. No control, startup change or permanent installation. |
 | Transfer one function | Give the approved function to Lumo only after repeated verified use. | Preserve normal controls, prove fallback with Lumo absent and check every other consumer of the stock service. Get the owner's decision before the next function. |
 
 No stock application is scheduled for removal. Separate **choosing an
@@ -38,11 +38,12 @@ uses little CPU may still provide an essential function.
 | A failed User Manual launch and an explicit return | [App browsers](apps/browser-stacks.md) and [Cast control](apps/cast-control.md) | Help pages and receiver playback |
 | Independent input changes | [The paired remote path](remote.md) | Phone control while Lumo is stopped |
 
-The first handoff to consider is **read-only input status**. Compare
-an independent status source against the visible screen for an active
-port, an empty port and an intervening remote selection. Stop the
-observer and repeat the control check. Do not transfer control or
-remove a service on the strength of an observation alone.
+**Read-only input status is available on the PC.** One HDMI-5
+reading path has been checked against direct input and full status.
+The next comparison needs a visible active port, an empty port and
+a selection from the original remote. Verify the return with Lumo
+closed. Agree on that step with the owner before changing the picture.
+No stock service can be removed on the strength of a status read.
 
 Later candidates include a source picker, a local app catalog and
 individual Settings pages. The [service inventory](apps/index.md)

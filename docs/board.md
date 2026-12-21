@@ -27,8 +27,10 @@ not update that embedded code.
 The [first Lumo observer](changes/manager.md#observer-inside-the-stock-os)
 is a static ARMv7 Linux executable. It processed five synthetic
 observations on the stock kernel in a disposable guest. The stock
-remote and Settings still worked after it exited. This is evidence
-for one process in the emulator. Physical compatibility remains open.
+remote and Settings still worked after it exited. In a separate
+[physical trial](changes/manager.md#physical-observer-trial) the same
+executable processed two PC-supplied observations on the M60-D1
+and was removed. Direct hardware control remains untested.
 
 ## What the recovery tests established
 

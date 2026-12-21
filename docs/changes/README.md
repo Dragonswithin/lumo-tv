@@ -2,8 +2,9 @@
 
 **M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 20, 2026**
 
-**In development** — the [Lumo input and app manager](manager.md)
-runs separately. The physical baseline stays on changes 1 and 2.
+**Read-only status is available on the PC.** The
+[temporary ARM observer](manager.md#physical-observer-trial) ran on
+the M60-D1 and was removed. The physical baseline stays on changes 1 and 2.
 The comparisons below describe the software we need to preserve.
 
 [Reproduce the results](../reproduce.md) from the included data or
@@ -36,6 +37,7 @@ Settings reached the same threshold at 120–168 ms connected and
 
 | Change | Only component varied | What to check | Current decision |
 | --- | --- | --- | --- |
+| [Lumo observer](manager.md#physical-observer-trial) | Temporary process in TV RAM | Selection, idle activity, unchanged service identities and removal | Passed and removed. The PC viewer remains available. |
 | [Settings transition](settings.md) | Native Settings background resource | Time to the intended row and return to the input | Verified on one TV. The five-position slide was gone and both Exit and Back restored HDMI-5. |
 | [Storage launcher](storage.md) | Waiting for the existing child | Child creation, retries, duplicate processes and continued operation | Active on one TV. Polling stopped in the sampled interval. The cause of an early emulator exit remains open. |
 | [SmartCast startup](startup.md) | How the last service is launched | Ownership, restart and shutdown | Hold. One fewer exited process comes with a different supervisor. |

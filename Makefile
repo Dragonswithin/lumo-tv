@@ -5,12 +5,17 @@ CHECKS := panel switch hold wifi bluetooth focus hdmi hdmi5 motion audio restart
 .PHONY: test-apps help fetch fetch-jellyfin fetch-sender build test run run-jellyfin run-transcode run-sender run-uhd check-jellyfin check-cast-release $(addprefix check-,$(CHECKS))
 .PHONY: reproduce review review-changes review-candidates test-stock test-lab
 .PHONY: manager-demo manager-replay test-manager check-manager-arm
+.PHONY: manager-status manager-view install-manager-view remove-manager-view
 help:
 	@echo 'Lumo TV for the existing M60-D1 SmartCast system'
 	@echo 'make manager-demo     Simulate switching, launching an app and returning to HDMI'
 	@echo 'make manager-replay   Observe saved Lumo CLI status JSON on standard input'
 	@echo 'make test-manager     Test the Rust manager and its idle behavior on Linux'
 	@echo 'make check-manager-arm   Run the same cases on an emulated ARM CPU'
+	@echo 'make manager-status   Read one input and signal snapshot using paired Lumo CLI'
+	@echo 'make manager-view     Open the read-only desktop window (PySide6)'
+	@echo 'make install-manager-view   Add Lumo TV Status to the current Linux desktop'
+	@echo 'make remove-manager-view    Remove only the desktop viewer and its command'
 	@echo 'make reproduce        Compare Settings, Exit, storage, PC commands, camera results and guest timings'
 	@echo 'make review           Compare saved Settings timings and visible HDMI return'
 	@echo 'make review-changes   Check navigation, controls, storage sessions and rollback'
@@ -18,8 +23,11 @@ help:
 	@echo 'make test             Run the offline userspace checks'
 	@echo 'See docs/build.md for saved process reports. No TV connection is needed.'
 
-manager-demo manager-replay test-manager check-manager-arm:
+manager-demo manager-replay test-manager check-manager-arm manager-status manager-view install-manager-view:
 	@bash tools/manager.sh $@
+
+remove-manager-view:
+	@python3 -Bs manager/install_view.py --remove
 
 reproduce:
 	@python3 -sB tools/m60_results.py

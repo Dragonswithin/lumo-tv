@@ -1,8 +1,10 @@
 # Run the stock userspace tools
 
 For the original Rust application, see [Build and test the input and
-app manager](../manager/README.md). The Python tools below review the
-existing stock baseline.
+app manager](../manager/README.md). Its optional
+[PC status window](../manager/README.md#pc-status-view) is available
+with `make manager-view`. It requires a paired Lumo CLI and PySide6.
+The Python tools below review the existing stock baseline.
 
 The review tool runs locally with Python 3.11 or later and the standard
 library. Make is optional. Run it from the top of the Lumo TV checkout

@@ -1,10 +1,43 @@
 # First Lumo application — input and app manager
 
-**Scope** · M60-D1, SmartCast 11.0.120.1-1. This is a separate Rust
-process with no installer, service edits or control path to the physical
-TV. The [existing baseline](observations.md#installed-files) keeps the
+**Scope** · M60-D1, SmartCast 11.0.120.1-1. The [current viewer](../../manager/README.md#pc-status-view)
+runs on Linux. A separate ARM observer was tested in TV RAM and
+removed. The [existing baseline](observations.md#installed-files) keeps the
 shorter Settings transition, waiting storage launcher, earlier service
 fixes, remote, Cast and privacy choices.
+
+## Physical observer trial
+
+**Result on December 20, 2026** · The original ARM observer ran beside
+the stock applications, processed two current HDMI-5 observations and
+exited normally. The test verified its removal. Only the PC viewer
+remains installed. This was a separately approved one-time trial.
+
+| Check | Reason | Observed on one M60-D1 |
+| --- | --- | --- |
+| Cross-check the input | The TV can keep an old app ID on HDMI. | Direct input, short status and full status agreed on HDMI-5. The TV reported 1080p, 120 Hz and SDR before and after the trial. |
+| Start only the approved observer | Determine whether stock Linux can run this executable. | The 421,672-byte ARM file matched the guest-tested build byte for byte in temporary memory. Both records returned the correct selection with no pending action. |
+| Leave the process idle | Check whether it wakes without data. | The same sleeping process accumulated zero CPU ticks and zero voluntary context switches over 2.58 seconds. |
+| Close the stream | Confirm stock services continue independently. | No observer process or test directory remained. All eight tracked service processes kept their identities and the system partition remained read-only. |
+
+The paired PC client supplied **only the selected input** to the TV
+process. The Rust observer did not read hardware or operate a remote.
+Signal details came from the stock API. This test did not verify the
+picture with a camera, change inputs, launch an app, test power
+consumption or establish a reliable on-device source of status.
+
+Before the live trial, an isolated ARM check verified cleanup after
+disconnect, short copy, canceled start, timeout and normal exit.
+The first physical preparation stopped before copying any executable
+because the shell rejected a signal name. Cleanup was verified. The
+successful trial used the equivalent signal numbers. The observer
+had a 15-second limit. No service, startup script, boot setting or
+persistent TV file was added or replaced.
+
+To repeat the **PC** comparison on a paired TV, use `make manager-status`.
+It reads the input before and after a status query in one connection.
+The GUI does the same on open and Refresh. It displays an unavailable
+state if the input reads disagree. Neither command deploys code to the TV.
 
 ## Change, reason and result
 
@@ -61,7 +94,7 @@ reported no unverified app readiness and cleared ambiguous state.
 
 ## Stock guest comparison
 
-The physical TV was untouched. This comparison used a disposable,
+The following comparisons used a disposable,
 disconnected stock guest with the two accepted changes. The ARM
 manager ran under QEMU user mode outside the board emulator. A fixed
 test driver converted its simulation intents into **virtual** IR keys.
@@ -167,7 +200,7 @@ A successful foreground launch has only been simulated.
 
 ### Input status
 
-**Unresolved input feed.** An earlier attempt to read the input list
+**Unresolved in-guest input feed.** An earlier attempt to read the input list
 inside the disconnected guest returned an HTTP error. No selection
 was verified and the run stopped before the first key. The successful
 screen comparison does not validate that API as a live observer.
@@ -190,16 +223,16 @@ was replaced. The guest data source was synthetic throughout.
 
 ## Limits and undo
 
-- Close the input pipe or stop the local process. It has no authority
-  over the physical TV. No boot setting, launcher or installed file
-  needs to be restored.
+- Close the window or stop the PC process. To uninstall the optional
+  PC viewer, run `make remove-manager-view` from the same checkout.
+  The physical observer already exited and its files were removed.
 - Port selection, signal, rendered video, app identity and readiness
   need separate evidence. A guest title says nothing about active
   video, audio, HDCP, playback or physical responsiveness.
-- Before considering a live comparison, establish an independent
-  source of current state and a reliable foreground readiness signal.
-  Check loss of that source, a stock remote override and a normal
-  return with Lumo stopped. Review the result with the owner.
+- Before considering control, compare the read-only view against a
+  visible input change from the stock remote and verify a return.
+  An app needs a separate foreground readiness signal. Review the
+  result with the owner before any new physical trial.
 - Keep the existing apps until each dependent function and fallback
   has been demonstrated. The [User Manual dependency](../apps/browser-stacks.md)
   makes the browser a particularly poor candidate for early removal.

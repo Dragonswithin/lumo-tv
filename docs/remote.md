@@ -10,6 +10,10 @@ The [Lumo manager](../manager/README.md#input-formats) can read saved
 status from the PC client. Independent input selections override
 pending simulations. Keep the current remote in service. The manager
 does not open a connection, send a key or register as a controller.
+The optional [PC status view](../manager/README.md#pc-status-view)
+opens one read-only Lumo CLI session per snapshot. It reads the
+input, status and input again, then closes the session. A change of
+input clears the reading. There is no idle poll or automatic retry.
 
 ## Exit on the M60-D1
 

@@ -12,7 +12,34 @@ possible to inspect service behavior and compare installed software.
 It depends on the OS starting successfully. There is no verified way
 to recover this set from an early OS failure.
 
-## Try the first Lumo application
+## See the TV's current input on Linux
+
+**Lumo TV Status** shows the selected input, resolution, refresh rate
+and dynamic range reported by the TV. It checks once when opened and
+again on **Refresh** or **F5**. It sends no keys and keeps no connection
+open between readings.
+
+![Example of Lumo TV Status showing HDMI-5 at 1080p, 120 Hz and SDR](manager/examples/status.png)
+
+With a [paired Lumo CLI](https://github.com/Dragonswithin/lumo-cli),
+Rust, Cargo, Make and Python 3.11 or later, run `make manager-status`
+for a single text reading. For the window, install PySide6 and run
+
+```sh
+make install-manager-view
+lumo-tv-status
+```
+
+Open **Lumo TV Status** from Applications, or use
+`lumo-tv-status --text` in a terminal. To undo the PC install, close
+the window and run `make remove-manager-view`. The [viewer guide](manager/README.md#pc-status-view)
+explains how it checks the reading.
+
+The same [Rust observer ran briefly in RAM on one M60-D1](docs/changes/manager.md#physical-observer-trial).
+It exited and was removed. The PC viewer works with the original TV
+services and needs no root access or TV installation.
+
+## Try the manager offline
 
 Use a Linux PC with Rust, Cargo, Make and Python 3.11 or later. The
 first build needs the locked Rust dependencies. No TV, credentials,
@@ -28,7 +55,8 @@ The demo simulates switching to HDMI-5, waiting for an app to become
 ready and returning to the last input. It replays verified guest
 selections, an interruption by the existing remote and an unavailable
 User Manual page. The replay command only observes saved data.
-The program has **no physical TV control or installation path**.
+The simulator and replay commands cannot control or install anything
+on the TV.
 See the [checks and limits](docs/changes/manager.md) and
 [plan for moving one function at a time](docs/roadmap.md).
 

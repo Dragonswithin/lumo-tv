@@ -13,7 +13,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 export TMPDIR="$work" CARGO_TARGET_DIR="$work/target" PYTHONDONTWRITEBYTECODE=1
 sources=$(realpath -m "${LUMO_SOURCES:-$root/sources}")
-mode=${1:?expected test-manager, manager-demo, manager-replay or check-manager-arm}
+mode=${1:?expected a manager Make target}
 flags=(--quiet --locked)
 if [[ -d $sources/vendor ]]; then
     export CARGO_HOME="$work/cargo"
@@ -29,16 +29,25 @@ fi
 
 cd manager
 case "$mode" in
-    test-manager|manager-demo|manager-replay)
+    test-manager|manager-demo|manager-replay|manager-status|manager-view|install-manager-view)
         if [[ $mode == test-manager ]]; then
             cargo test "${flags[@]}"
         fi
         cargo build "${flags[@]}" --release
         binary="$CARGO_TARGET_DIR/release/lumo-manager"
         case "$mode" in
-            test-manager) python3 -Bs lab.py native "$binary" ;;
+            test-manager)
+                python3 -Bs lab.py native "$binary"
+                python3 -Bs test_view.py "$binary" ;;
             manager-demo) python3 -Bs lab.py demo "$binary" ;;
             manager-replay) "$binary" --from-status ;;
+            manager-status|manager-view)
+                cp status_view.py status_window.py status.svg "$CARGO_TARGET_DIR/release/"
+                opts=()
+                if [[ $mode == manager-status ]]; then opts+=(--text); fi
+                python3 -Bs "$CARGO_TARGET_DIR/release/status_view.py" "${opts[@]}" ;;
+            install-manager-view)
+                python3 -Bs install_view.py --install "$binary" ;;
         esac ;;
     check-manager-arm)
         target=armv7-unknown-linux-musleabihf
