@@ -42,7 +42,7 @@ expected output for the emulated processor.
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each service completed 23 HTTPS requests on a local Wi-Fi stand-in and 23 on a simulated Bluetooth link. The phone reconnected while all three accessories stayed connected. |
-| `make check-home-rollback` | Both test delivery methods preserved the same payload. The previous ARM program resumed after each of [six application rollbacks](../install.md#what-we-tested). |
+| `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [ten application rollbacks](../install.md#what-we-tested). |
 
 The Android checks exercise 23 named keys, ten digits, typing batches,
 input labels and change tokens, app identity and two forms of 254

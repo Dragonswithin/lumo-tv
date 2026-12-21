@@ -10,7 +10,9 @@ ulimit -c 0
 [[ $(id -u) != 0 ]]
 mkdir -m 700 "$TMPDIR"/{store,accounts,checks}
 cp lab.py rollback_lab.py "$TMPDIR/checks/"
-cp "$2/lumo-manager" "$2/lumo-home" "$TMPDIR/checks/"
+cp "$2/lumo-manager" "$2/lumo-home" "$2/lumo-lab-verify" "$TMPDIR/checks/"
+# Only the verifier, public test identity and signed files enter the lab.
+(cd "$TMPDIR/checks" && "$CARGO_TARGET_DIR/release/lumo-lab-seal")
 # Synthetic unprivileged account. No host user database is exposed.
 printf 'lumotest:x:%d:%d:Lab:/fixture:/bin/sh\nsshd:x:3999:3999:ssh:/fixture:/bin/false\n' \
     "$(id -u)" "$(id -g)" > "$TMPDIR/accounts/passwd"

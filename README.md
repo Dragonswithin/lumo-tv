@@ -40,7 +40,7 @@ See the
 | [API manager](docs/changes/home.md#stock-firmware-guest) | Replace a complete application while retaining the existing controls. | With the original manager absent, the replacement handled navigation and health checks. Settings worked after Home closed. Other SmartCast operations still need handlers. |
 | [Lumo Remote](docs/remote.md#lumo-home-control-contract) | Keep the existing handset API. | Both tested Android releases passed the request and response checks. |
 | [Bluetooth](docs/bluetooth.md) | Keep primary control on the phone and let apps use accessories. | A virtual phone paired and reconnected alongside a keyboard, mouse and Xbox-style gamepad. Physical radio support remains unverified. |
-| [Rollback](docs/install.md#what-we-tested) | Undo an app change even if the new app fails to launch. | The same test package crossed a FAT32 image and an isolated SSH connection. The previous ARM app answered after all six restorations. |
+| [Rollback](docs/install.md#what-we-tested) | Undo an app change even if launch fails or undo itself is interrupted. | ARM verified the same signed test package over FAT32 and isolated SSH. The previous app answered after all ten restorations. |
 
 ## Earlier improvements on one M60-D1
 

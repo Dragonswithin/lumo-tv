@@ -24,6 +24,11 @@ The [Rust application](manager/) uses libc, Serde and serde_json.
 The example statuses are synthetic. The application includes no
 stock executable, firmware image or recovered program text.
 
+The [Home package lab](home/package/README.md) uses ring for Ed25519
+signatures and SHA-256. Its [lockfile](home/package/Cargo.lock)
+records the dependencies. The lab generates temporary test identities
+and distributes no signing keys or installation packages.
+
 ## Stock userspace tools
 
 The [offline review tool](tools/stock_review.py) uses the Python standard

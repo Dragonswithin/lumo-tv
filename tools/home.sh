@@ -65,15 +65,21 @@ case "${1:-}" in
         fi
         export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="$opts"
         export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER="$runner -cpu cortex-a9"
+        if [[ $1 == check-home-rollback || $1 == check-home-phone-arm ]]; then
+            export CC_armv7_unknown_linux_musleabihf=clang AR_armv7_unknown_linux_musleabihf=llvm-ar
+            export CFLAGS_armv7_unknown_linux_musleabihf="-ffreestanding -nostdlibinc"
+        fi
         if [[ $1 == check-home-rollback ]]; then
             cargo build "${flags[@]}" --release --target "$cpu" --bin lumo-home
             cargo build "${flags[@]}" --release --target "$cpu" --manifest-path ../manager/Cargo.toml
+            cargo test "${flags[@]}" --lib --manifest-path package/Cargo.toml
+            cargo test "${flags[@]}" --lib --target "$cpu" --manifest-path package/Cargo.toml
+            cargo build "${flags[@]}" --release --manifest-path package/Cargo.toml --bin lumo-lab-seal
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml --bin lumo-lab-verify
             bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release"
             exit
         fi
         if [[ $1 == check-home-phone-arm ]]; then
-            export CC_armv7_unknown_linux_musleabihf=clang AR_armv7_unknown_linux_musleabihf=llvm-ar
-            export CFLAGS_armv7_unknown_linux_musleabihf="-ffreestanding -nostdlibinc"
             cargo build "${flags[@]}" --release --target "$cpu" --manifest-path phone/Cargo.toml
             radio phone_lab.py "$runner" -cpu cortex-a9 "$CARGO_TARGET_DIR/$cpu/release/lumo-home-phone-lab"
             exit

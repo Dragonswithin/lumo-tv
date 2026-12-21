@@ -36,13 +36,15 @@ use a temporary build tree under `/var/tmp` and discard it on exit.
 
 ## Rollback checks
 
-Run `make check-home-rollback` with the ARM tools above, Bubblewrap,
+Run `make check-home-rollback` with the ARM tools above, Clang, llvm-ar, Bubblewrap,
 dosfstools, mtools, OpenSSH client and server programs, and GNU coreutils.
 Run as an ordinary user. The host needs unprivileged user namespaces.
 The reference environment uses `/usr/bin` and a merged `/usr` layout.
 
-The [sandbox](rollback.sh) exposes the two ARM programs, test source
-and private scratch. The [test](rollback_lab.py) transfers the same Home
+The [package lab](package/README.md) makes a signed application and
+provides its temporary public key to the verifier separately. The
+[sandbox](rollback.sh) exposes the ARM programs, fixtures and private
+scratch. The [test](rollback_lab.py) transfers the same signed Home
 payload via a FAT32 image and OpenSSH over standard I/O. No SSH daemon
 needs to be enabled. No network listener, real credentials or USB device
 are involved. The [rollback report](../docs/install.md#what-we-tested)

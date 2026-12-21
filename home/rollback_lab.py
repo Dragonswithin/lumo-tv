@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 from lab import Lab, require
 
@@ -96,6 +97,33 @@ class Refused(Exception):
     pass
 
 
+def verify(runner, source):
+    """Read once from private staging. Never use a public key from the transfer."""
+    maximum = 4 * 1024 * 1024 + 256
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            if not (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                    and info.st_uid == os.getuid() and info.st_gid == os.getgid()
+                    and stat.S_IMODE(info.st_mode) == 0o600 and 0 < info.st_size <= maximum):
+                raise Refused
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read(maximum + 1)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise Refused from exc
+    if len(data) != info.st_size:
+        raise Refused
+    check = subprocess.run([runner, "-cpu", "cortex-a9", "/checks/lumo-lab-verify"],
+                           input=data, capture_output=True, timeout=10)
+    if check.returncode == 3 and not check.stdout:
+        raise Refused
+    require(check.returncode == 0 and check.stdout, "ARM verifier failed")
+    return check.stdout
+
+
 class Trial:
     """One app, a private preference and an independent guard in scratch."""
 
@@ -110,6 +138,7 @@ class Trial:
         self.after = b'{"port":1,"layout":2}\n'
         self.reference, self.next = original, candidate
         self.arm = [runner, "-cpu", "cortex-a9", self.active]
+        self.deadline = None
         write(self.active, self.reference, 0o755)
         write(self.prefs, self.before)
         write(self.other, b"keep")
@@ -117,24 +146,24 @@ class Trial:
     def initial(self):
         return regular(self.active, self.reference, 0o755) and regular(self.prefs, self.before, 0o600)
 
-    def install(self, incoming, expected, *, authorized=True, version="11.0.120.1-1",
-                available=None, interrupt=False):
-        # Lab-only trust anchor from the independent build. This is not a release signature.
+    def install(self, incoming, *, authorized=True, model="M60-D1", version="11.0.120.1-1",
+                group=215, available=None, interrupt=False):
         if available is None:
             available = shutil.disk_usage(self.active.parent).free
         needed = len(self.reference) + len(self.next) + len(self.before) + len(self.after) + 65536
-        if not (authorized and version == "11.0.120.1-1" and available >= needed and self.initial() and
-                not os.path.lexists(self.marker) and regular(incoming, expected, 0o600)):
+        if not (authorized and (model, version, group) == ("M60-D1", "11.0.120.1-1", 215)
+                and available >= needed and self.initial()
+                and not any(os.path.lexists(name) for name in (self.marker, self.old, self.saved))):
             raise Refused
-        data = incoming.read_bytes()
-        if data != expected or not data.endswith(self.next):
-            raise Refused
+        data = verify(self.arm[0], incoming)
+        require(data == self.next, "Signed file did not contain the expected ARM program")
         write(self.old, self.active.read_bytes())
         write(self.saved, self.prefs.read_bytes())
         if not self.snapshot_ok() or not self.initial():
             raise Refused
         write(self.marker, b"pending")
-        write(self.active, data[-len(self.next):], 0o755)
+        self.deadline = time.monotonic() + 15
+        write(self.active, data, 0o755)
         if interrupt:
             os._exit(75)  # Simulate a stopped installer between two file replacements.
         write(self.prefs, self.after)
@@ -151,26 +180,36 @@ class Trial:
                 require(app.key(key) == page, "Unhealthy candidate")
             require(len(app.frames) == 4 and not app.history, "Unexpected presentation")
 
-    def commit(self):
-        require(regular(self.marker, b"pending", 0o600), "No pending trial")
+    def commit(self, *, approved):
+        def eligible():
+            return (approved and self.deadline is not None and time.monotonic() < self.deadline
+                    and regular(self.marker, b"pending", 0o600) and self.snapshot_ok()
+                    and regular(self.active, self.next, 0o755) and regular(self.prefs, self.after, 0o600))
+        if not eligible():
+            raise Refused
         self.verify_home()
+        if not eligible():
+            raise Refused
         write(self.marker, b"accepted")
 
     def resume(self):
-        if regular(self.marker, b"pending", 0o600):
+        if any(regular(self.marker, state, 0o600) for state in (b"pending", b"reverting")):
             self.rollback()
             return True
         return False
 
-    def rollback(self):
+    def rollback(self, *, interrupt=False):
         # Never ask the failed candidate to restore itself. Allow partial
         # transitions, but never discard a later, independent change.
-        if not (any(regular(self.marker, state, 0o600) for state in (b"pending", b"accepted")) and
+        if not (any(regular(self.marker, state, 0o600) for state in (b"pending", b"accepted", b"reverting")) and
                 self.snapshot_ok() and
                 any(regular(self.active, app, 0o755) for app in (self.reference, self.next)) and
                 any(regular(self.prefs, p, 0o600) for p in (self.before, self.after))):
             raise Refused
+        write(self.marker, b"reverting")
         write(self.active, self.old.read_bytes(), 0o755)
+        if interrupt:
+            os._exit(76)  # Undo interrupted with the new preferences still present.
         write(self.prefs, self.saved.read_bytes())
         require(self.initial() and regular(self.other, b"keep", 0o600), "Bad restoration")
         query = b'{"op":"observe","seq":1,"view":{"source":{"hdmi":1},"signal":"absent"}}\n'
@@ -198,28 +237,41 @@ def check_route(path, package, runner, original, candidate):
             yield Trial(Path(name), runner, original, candidate)
 
     with scenario() as trial:
-        for inputs in (dict(authorized=False), dict(version="unknown"), dict(available=1)):
+        for inputs in (dict(authorized=False), dict(model="unknown"), dict(group=0),
+                       dict(version="unknown"), dict(available=1)):
             with refused():
-                trial.install(path, package, **inputs)
+                trial.install(path, **inputs)
         other = trial.active.parent / "alternate"
-        for damaged in (package[:-1], b"!" + package[1:]):
+        for damaged in (package[:-1], b"!" + package[1:], package + b"extra",
+                        Path("/checks/other.test").read_bytes()):
             write(other, damaged)
             with refused():
-                trial.install(other, package)
+                trial.install(other)
         other.unlink()
         other.symlink_to(path.resolve())
         with refused():
-            trial.install(other, package)
+            trial.install(other)
+        other.unlink()
+        other.hardlink_to(path)
+        with refused():
+            trial.install(other)
+        other.unlink()
+        for saved in (trial.old, trial.saved):
+            write(saved, b"existing backup")
+            with refused():
+                trial.install(path)
+            require(regular(saved, b"existing backup", 0o600), "An existing backup was overwritten")
+            saved.unlink()
         require(trial.initial() and not trial.marker.exists(), "Failed preflight changed files")
     with scenario() as trial:
-        trial.install(path, package)
-        trial.commit()
+        trial.install(path)
+        trial.commit(approved=True)
         require(not trial.resume(), "Accepted change undone without a request")
         with refused():
-            trial.install(path, package)
+            trial.install(path)
         trial.rollback()
     with scenario() as trial:
-        trial.install(path, package)
+        trial.install(path)
         # The app exits before presenting anything. The supervisor remains independent.
         failed = subprocess.run([*trial.arm, "--invalid-lab-mode"], capture_output=True, timeout=5)
         require(failed.returncode == 2 and not failed.stdout, "Expected failed startup")
@@ -228,7 +280,7 @@ def check_route(path, package, runner, original, candidate):
         child = os.fork()
         if child == 0:
             try:
-                trial.install(path, package, interrupt=True)
+                trial.install(path, interrupt=True)
             finally:
                 os._exit(1)
         require(os.waitpid(child, 0)[1] == 75 << 8, "Expected interrupted activation")
@@ -236,8 +288,32 @@ def check_route(path, package, runner, original, candidate):
                 regular(trial.prefs, trial.before, 0o600), "Missing partial transition")
         require(trial.resume() and not trial.resume(), "Expected a single rollback")
     with scenario() as trial:
-        trial.install(path, package)
+        trial.install(path)
+        trial.verify_home()
+        with refused():
+            trial.commit(approved=False)
+        trial.deadline = time.monotonic() - 1
+        with refused():
+            trial.commit(approved=True)
+        require(trial.resume(), "No timely approval and no rollback")
+    with scenario() as trial:
+        trial.install(path)
+        trial.commit(approved=True)
+        child = os.fork()
+        if child == 0:
+            try:
+                trial.rollback(interrupt=True)
+            finally:
+                os._exit(1)
+        require(os.waitpid(child, 0)[1] == 76 << 8, "Expected interrupted undo")
+        require(regular(trial.active, original, 0o755) and regular(trial.prefs, trial.after, 0o600),
+                "Missing partial undo")
+        require(trial.resume() and not trial.resume(), "Partial undo failed to resume once")
+    with scenario() as trial:
+        trial.install(path)
         write(trial.old, b"incomplete")
+        with refused():
+            trial.commit(approved=True)
         with refused():
             trial.rollback()
         trial.old.unlink()
@@ -245,8 +321,10 @@ def check_route(path, package, runner, original, candidate):
             trial.rollback()
         require(regular(trial.active, candidate, 0o755), "Damaged snapshot applied")
     with scenario() as trial:
-        trial.install(path, package)
+        trial.install(path)
         write(trial.prefs, b"new owner change")
+        with refused():
+            trial.commit(approved=True)
         with refused():
             trial.rollback()
         require(regular(trial.prefs, b"new owner change", 0o600), "Independent settings lost")
@@ -260,18 +338,15 @@ def main():
     os.umask(0o077)
     original = Path("/checks/lumo-manager").read_bytes()
     candidate = Path("/checks/lumo-home").read_bytes()
-    # A private test envelope. No vendor bytes or previous program in the payload.
-    header = {"test": "Lumo Home", "model": "M60-D1", "group": 215, "version": "11.0.120.1-1",
-              "bytes": len(candidate), "payload": digest(candidate), "previous": digest(original)}
-    package = json.dumps(header, sort_keys=True).encode() + b"\n" + candidate
+    package = Path("/checks/home.test").read_bytes()
     source = Path("transfer")
     write(source, package)
     for method in (usb, ssh):
         incoming = method(source)
         check_route(incoming, package, sys.argv[1], original, candidate)
-        print(method.__name__.upper(), "identical payload, startup, manual rollback, failed launch,"
-              " interrupted activation and refusal checks passed.")
-    print("Original ARM process answered after all six restorations. No physical device used.")
+        print(method.__name__.upper(), "identical signed payload, ARM verification, startup, manual rollback, failed launch,"
+              " late approval, interrupted activation, interrupted undo and refusal checks passed.")
+    print("Original ARM process answered after all ten restorations. No physical device used.")
 
 
 if __name__ == "__main__":

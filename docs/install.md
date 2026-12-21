@@ -68,20 +68,25 @@ or elevated privileges are used.
 
 | Scenario | FAT32 disk image | Isolated OpenSSH |
 | --- | --- | --- |
-| Transfer the same application | Byte-for-byte match | Byte-for-byte match |
+| Transfer the same signed application | ARM verified it | ARM verified it |
+| Different signing key, damaged, appended or truncated package | Refused before backup | Refused before backup |
 | Accept after Home, Signal info, Back and Exit, then request rollback | Previous app answered | Previous app answered |
 | New app exits before first presentation | Previous app answered | Previous app answered |
 | Installer stops after changing the executable, before migrating preferences | Previous app answered | Previous app answered |
-| Missing privilege flag, unsupported version, low space, damaged transfer or symlink | Refused | Refused |
-| Incomplete or missing backup, or later independent preference change | Restore refused | Restore refused |
+| Healthy app without timely approval | Previous app answered | Previous app answered |
+| Undo stops after restoring the executable, before restoring preferences | Undo resumed once and the previous app answered | Undo resumed once and the previous app answered |
+| Missing privilege flag, different model, build or group, low space, symlink, hard link or existing backup | Refused | Refused |
+| Incomplete backup or later independent preference change | Acceptance and restore refused | Acceptance and restore refused |
 
-All six restorations checked the previous executable and preference
+All ten restorations checked the previous executable and preference
 bytes, owner, group and modes. The SSH test used an unprivileged,
 disposable account and a pinned temporary host key over local pipes.
 FAT32 file copying and SSH transfer were real. Access and compatibility
-checks used synthetic inputs. An independent process in the test
-resumed a pending transaction. This was a process interruption, not a
-power-loss test.
+checks used synthetic inputs. The [package lab](../home/package/README.md)
+uses a fresh test key per run. A separate process resumed an interrupted
+activation and an interrupted rollback from the on-disk record. The
+late-approval case advances the test past its deadline. Power loss was
+outside the experiment.
 
 The [stock guest comparison](changes/home.md#stock-firmware-guest)
 separately verified app substitution and restoration by the emulator
@@ -89,8 +94,9 @@ host. Neither comparison exercises a released TV installer.
 
 ## Before release
 
-The test trusts an independent local build. Release verification still
-needs a trusted package identity. Other open items include a verified
+The test key is discarded after each run. A release still needs a
+trusted distribution path for its public key, version policy and a
+plan for replacing that key. Other open items include a verified
 USB launch method, a supported SSH transfer method on the target, an
 independent rollback controller in the running stock guest, preservation
 of target filesystem metadata and confirmation of the complete

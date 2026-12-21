@@ -1,0 +1,15 @@
+[package]
+name = "lumo-package-lab"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+description = "Signed test payloads for the isolated Lumo Home rollback lab"
+
+[dependencies]
+ring = "=0.17.14"
+
+[profile.release]
+opt-level = "s"
+strip = true
+panic = "abort"

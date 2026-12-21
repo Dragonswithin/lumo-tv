@@ -1,0 +1,48 @@
+# Lumo Home package lab
+
+Run `make check-home-rollback` from the project root. The
+[build requirements](../README.md#rollback-checks) include Clang and
+llvm-ar for the ARM version of ring. All output is disposable. This
+test has no live installer, television connection or release identity.
+
+## How to repeat the check
+
+1. The build runs the [format tests](src/lib.rs) on the host and
+   emulated ARM. It builds two unmodified open programs, the Lumo
+   observer as the previous app and Home as the candidate.
+2. A [host tool](src/bin/lumo-lab-seal.rs) creates two temporary
+   Ed25519 identities in memory. Each signs the same test body.
+   Only the first public key is placed in the verifier's read-only
+   test directory. The signing tool exits before the transfer begins.
+3. The [sandbox](../rollback.sh) transfers one file twice, first
+   through a FAT32 image and separately over a local SSH pipe.
+   The test compares each copy with the original. It supplies the
+   [ARM verifier](src/bin/lumo-lab-verify.rs) with the staged bytes
+   through standard input. The trusted public key and previous
+   program are separate inputs outside the transfer.
+4. Only a successful check returns the program. The test compares
+   those bytes with the independent build and checks the current app,
+   its preference file, space and the simulated target details.
+   A transfer signed by the other identity must fail before any
+   backup or change.
+5. Each route runs five independent [rollback cases](../../docs/install.md#what-we-tested).
+   Every successful undo must restore both files and receive a reply
+   from the previous ARM program. A second resume must do nothing.
+
+## Test format
+
+The signed bytes consist of the exact `TARGET` prefix in
+[src/lib.rs](src/lib.rs), a 32-byte SHA-256 digest of the previous
+program, the candidate length as an unsigned four-byte big-endian
+integer and the full candidate. The final 64 bytes are an Ed25519
+signature over those signed bytes. The prefix fixes the lab version,
+model, firmware, group and app. The candidate must contain 1 to
+4,194,304 bytes and differ from the previous app. There are no file
+paths or commands in the metadata. The verifier emits nothing on
+rejection.
+
+The test checks an already selected previous program. It cannot
+establish a real TV's identity, administrative access, use of a
+particular release key, rejection of obsolete releases or persistence
+through power loss. The numbers in the test prefix describe the lab
+target. They do not establish approval to install on that model.
