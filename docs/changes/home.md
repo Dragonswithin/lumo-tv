@@ -310,6 +310,27 @@ and frames. Unknown means no usable timing. The separate platform
 screen confirmed No Signal on empty ports. Both runs passed the service
 checks and restored all original disk sectors.
 
+### Disconnect and reconnect on HDMI-1
+
+A screen can clear its timing when the viewer changes inputs and
+still hold a stale reading when the same device disconnects. Keep
+HDMI-1 selected for the whole test. Use a virtual 1080p120 SDR chart.
+
+1. Press Home, Down and OK. With Signal info open, disconnect the
+   virtual source. Check that the receiver released the signal and
+   the next reading clears the old mode. Press Exit.
+2. Wait for No Signal. Reopen Signal info with the same three keys.
+   Reconnect the source and verify receiver lock before the next read.
+   Press Exit and check the chart. Open and dismiss Settings.
+
+Signal info changed from 1080p120 SDR to Unknown on disconnect. It
+reopened showing Unknown and returned to 1080p120 SDR on reconnect.
+The underlying chart returned both on Exit and after Settings. All
+eight frames, five guest observations, service checks and original
+sectors matched. There was no input command. The fixture requested
+readings after observing stable receiver states. This leaves the
+automatic refresh policy and the physical cable delay unmeasured.
+
 ### Interrupted switches in the public test
 
 An input command can succeed even if the reply arrives late. The
