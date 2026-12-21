@@ -1,0 +1,6 @@
+run,role,wall_ms,divisor,samples,continuous,other,cpu_us,voluntary,pss_before_kib,pss_after_kib,private_before_kib,private_after_kib
+stock,manager,40072,4,11,24,1,95364,1023,46363,46371,45456,45464
+stock,web,40072,4,11,2,0,827,20,1909,1909,1600,1600
+lumo,manager,40088,4,11,1,0,36,1,208,208,204,204
+lumo,bridge,40088,4,11,5,0,508,5,417,417,364,364
+lumo,web,40088,4,11,2,0,811,20,1703,1702,1476,1476

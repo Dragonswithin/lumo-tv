@@ -45,6 +45,7 @@ expected output for the emulated processor.
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
 | `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [twelve application rollbacks](../install.md#what-we-tested), including two blocked displays. |
+| `python3 -sB tools/m60_manager_idle.py` | Recompute the [guest idle comparison](#idle-cost-before-opening-home) from the five aggregate rows. The totals include Lumo's platform helper. |
 
 The Android checks exercise 23 named keys, ten digits, typing batches,
 input labels and change tokens, app identity and two forms of 254
@@ -91,6 +92,37 @@ Trials with a partially covered image, an early storage exit, a missing
 runtime dependency or a repeated service start were excluded. The
 accepted cases required visible pixels, correct library dependencies
 and a real health exchange with the running replacement.
+
+## Idle cost before opening Home
+
+Measure the cost of keeping a manager available before the first key.
+The control used the original manager. The second boot used the
+read-only input version of the replacement, including the helper
+that answers the platform's health checks. Home waited on the same
+empty HDMI-1 screen in each boot. No phone sent requests in this
+interval. Both original web servers stayed running.
+
+| Manager and helpers | Guest seconds | CPU ms | Voluntary switches | Proportional memory, KiB | Private memory, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock | 10.018 | 95.364 | 1,023 | 46,363 → 46,371 | 45,456 → 45,464 |
+| Lumo | 10.022 | 0.544 | 6 | 625 → 625 | 568 → 568 |
+
+Take eleven readings one guest second apart with the emulator clock
+divisor set to four. Count CPU time only for threads with the same
+identity throughout. One stock thread was excluded. Threads born
+and reaped between samples can be missed. Sum the proportional set
+size (PSS) and private pages at each endpoint. The [saved rows](../../examples/m60-guest-manager-idle.csv)
+also contain the web servers, reported separately.
+
+After each reading, repeat the same nine local Home presses. Both
+boots matched seven frames and passed the original Settings, storage,
+watchdog and full disk restoration checks.
+
+The helper accounted for 417 of Lumo's 625 KiB and 0.508 ms of its
+CPU time. Keep it in future comparisons. This was one short window
+per build and the replacement covers a subset of the original API.
+The figures establish a baseline for adding features. Power use,
+longer idle periods and hardware performance remain unmeasured.
 
 ## Native input control
 

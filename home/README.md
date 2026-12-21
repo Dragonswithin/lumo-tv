@@ -147,6 +147,9 @@ The output contains no code or device details.
   synthetic evidence. The separate [stock guest comparison](../docs/changes/home.md#native-input-control)
   reads power and input state, then tests direct HDMI switching through
   a private platform adapter.
+- [Idle cost](../docs/changes/home.md#idle-cost-before-opening-home)
+  includes the platform helper. Run `python3 -sB tools/m60_manager_idle.py`
+  from the project root to check the saved per-role measurements.
 - The [input service](src/inputs.rs) checks that a list and the current
   source agree before accepting one versioned HDMI request. It provides
   the same readbacks to the Kotlin and virtual phone tests. Its

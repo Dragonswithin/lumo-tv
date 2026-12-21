@@ -84,6 +84,8 @@ review-candidates:
 	@python3 -sB tools/stock_review.py runtime examples/m60-residents.csv --total-ticks 242597
 
 review-changes:
+	@python3 -sB tools/m60_manager_idle.py
+	@echo
 	@python3 -sB tools/stock_review.py quick
 	@echo
 	@python3 -sB tools/stock_review.py controls
@@ -100,6 +102,7 @@ test-stock:
 	@python3 -sB tools/test_stock_review.py
 	@python3 -sB tools/test_m60.py
 	@python3 -sB tools/test_m60_observe.py
+	@python3 -sB tools/test_m60_manager_idle.py
 	@python3 -sB tools/test_m60_latency.py
 	@python3 -sB tools/test_m60_trials.py
 	@python3 -sB tools/test_m60_services.py
