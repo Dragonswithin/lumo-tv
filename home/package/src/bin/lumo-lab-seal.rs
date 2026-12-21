@@ -2,28 +2,11 @@
 //! Issue two test artifacts. Private keys live only in this process.
 #![forbid(unsafe_code)]
 
-use lumo_package_lab::{MAX_APP, TARGET, verify};
-use ring::{
-    digest,
-    rand::SystemRandom,
-    signature::{Ed25519KeyPair, KeyPair},
-};
+use lumo_package_lab::Role;
 use std::{
     fs,
     io::{self, Write},
 };
-
-fn seal(previous: &[u8], candidate: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let key = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).expect("lab key generation");
-    let key = Ed25519KeyPair::from_pkcs8(key.as_ref()).expect("lab identity");
-    let base = digest::digest(&digest::SHA256, previous);
-    let size = u32::try_from(candidate.len()).unwrap().to_be_bytes();
-    let mut package = [TARGET, base.as_ref(), &size, candidate].concat();
-    package.extend_from_slice(key.sign(&package).as_ref());
-    let public = key.public_key().as_ref().to_vec();
-    assert_eq!(verify(&package, &public, previous), Some(candidate));
-    (public, package)
-}
 
 fn main() -> io::Result<()> {
     let dir = std::env::current_dir()?;
@@ -39,15 +22,14 @@ fn main() -> io::Result<()> {
     }
     let previous = fs::read("lumo-manager")?;
     let candidate = fs::read("lumo-home")?;
-    if ![previous.len(), candidate.len()]
-        .iter()
-        .all(|n| (1..=MAX_APP).contains(n))
-    {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let (key, good) = seal(&previous, &candidate);
-    let (_, alternative) = seal(&previous, &candidate);
-    if verify(&alternative, &key, &previous).is_some() {
+    let issue = || {
+        Role::Home
+            .issue_test(&previous, &candidate)
+            .ok_or(io::ErrorKind::InvalidData)
+    };
+    let (key, good) = issue()?;
+    let (_, alternative) = issue()?;
+    if Role::Home.verify(&alternative, &key, &previous).is_some() {
         return Err(io::ErrorKind::InvalidData.into());
     }
     for (name, data) in [

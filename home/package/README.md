@@ -31,7 +31,7 @@ test has no live installer, television connection or release identity.
 
 ## Test format
 
-The signed bytes consist of the exact `TARGET` prefix in
+The signed bytes consist of the exact application prefix in
 [src/lib.rs](src/lib.rs), a 32-byte SHA-256 digest of the previous
 program, the candidate length as an unsigned four-byte big-endian
 integer and the full candidate. The final 64 bytes are an Ed25519
@@ -40,6 +40,22 @@ model, firmware, group and app. The candidate must contain 1 to
 4,194,304 bytes and differ from the previous app. There are no file
 paths or commands in the metadata. The verifier emits nothing on
 rejection.
+
+### Keeping the two programs separate
+
+The Home screen and its control service occupy different roles. Installing
+one at the other's location would leave the wrong program in charge.
+The verifier selects the expected `Role` locally. A package signed for
+`Home` cannot be used for `Control`, or the other way around, even when
+the key and previous bytes agree. Each transfer contains one program.
+The byte limit for a new program stays at 4 MiB. The existing control
+service can be larger, so the lab accepts up to 24 MiB when checking
+that local reference. Only its digest enters the test package.
+
+The public transfer exercise uses the Home role. Both the host and
+emulated ARM run five format tests, including cross-role refusal and
+the separate size limit on the previous program. The tests generate
+all reference bytes locally and require no stock executables.
 
 The test checks an already selected previous program. It cannot
 establish a real TV's identity, administrative access, use of a

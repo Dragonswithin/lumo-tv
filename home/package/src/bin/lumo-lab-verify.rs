@@ -2,7 +2,7 @@
 //! Read-only ARM trial. No path, trust key or command from the package.
 #![forbid(unsafe_code)]
 
-use lumo_package_lab::{MAX_FILE, verify};
+use lumo_package_lab::Role;
 use std::{
     fs,
     io::{self, Read, Write},
@@ -18,9 +18,9 @@ fn main() -> io::Result<()> {
     let mut incoming = Vec::new();
     io::stdin()
         .lock()
-        .take((MAX_FILE + 1) as u64)
+        .take((Role::Home.max_file() + 1) as u64)
         .read_to_end(&mut incoming)?;
-    let Some(candidate) = verify(&incoming, &trusted, &reference) else {
+    let Some(candidate) = Role::Home.verify(&incoming, &trusted, &reference) else {
         std::process::exit(3);
     };
     io::stdout().lock().write_all(candidate)
