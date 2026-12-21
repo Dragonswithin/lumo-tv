@@ -112,7 +112,8 @@ pipes and a disposable account. The TV has no new SSH command.
 A separate sandbox assigned the **Control** role, as used by the
 [running guest](#usb-delivery-in-the-running-guest), to trial 2. It
 held only the receiver and its checks. The same five incorrect
-requests, including one addressed to Home, failed. The valid request
+requests, including one addressed to Home, failed. So did a valid
+request while other users could enter the lab directory. The valid request
 was recorded once and a duplicate could not replace it. Only that
 record left the sandbox, where the host compared it byte for byte.
 This checks the receiver alone. The guest has not yet used it.

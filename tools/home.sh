@@ -81,7 +81,7 @@ case "${1:-}" in
             bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release" --control-receipt > "$work/receipt"
             printf 'UNDO C 0000000000000002\n' | cmp - "$work/receipt"
             rm -rf -- "$work/control" "$work/receipt"
-            echo "Independent Control role accepted one undo and rejected six other requests."
+            echo "Independent Control role accepted one undo and rejected six other requests and a shared directory."
             bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release"
             exit
         fi

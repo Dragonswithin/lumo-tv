@@ -34,13 +34,16 @@ For the accepted-app case, a second OpenSSH session runs a fixed
 closed. The supervisor has already written the role and trial number
 to a private nine-byte record. The [request check](src/owner.rs)
 requires that role, number and record length. A request cannot
-select its own role. Authentication belongs to the SSH channel. Neither
+select its own role. The receiver runs only in `/fixture` in this
+sandbox or `/data/lumochk/owner` in the private stock guest, and
+only when that directory has mode 0700. Authentication belongs to the SSH channel. Neither
 the trial number nor the package grants permission to undo a change.
 Check that the receiver refuses stale, misaddressed, incomplete,
 extended and approval records, then saves one valid request without
 replacing it on a duplicate. Only the supervisor restores the files.
 A separate run assigns the **Control** role to the same receiver and
-returns only the accepted record. It installs no app.
+returns only the accepted record. It installs no app. That run also
+checks that the receiver refuses a directory other users can enter.
 
 One check holds the display open after the first 1,024 bytes of an
 8,294,400-byte Home picture. The independent test process interrupts

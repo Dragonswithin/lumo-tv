@@ -73,7 +73,8 @@ def transfer(data, *, undo=False, status=0):
         "-o", f"ProxyCommand=/usr/bin/sshd -ei -f /fixture/{config}",
         "-i", "/fixture/client", "lumotest@lumo-lab", "receive"],
         input=data, stdout=subprocess.PIPE, timeout=10)
-    require(result.returncode == status and not result.stdout, "Unexpected result from SSH receiver")
+    require(result.returncode == status and not result.stdout,
+            f"Unexpected SSH receiver status {result.returncode}")
 
 
 def ssh(source):
@@ -330,6 +331,16 @@ def request_undo(trial, serial):
 def control_receipt():
     # One fixed comparison, with a separate supervisor outside this pipe.
     # Only the accepted receipt can cross this boundary.
+    trial, receipt, lab = Path("active-trial"), Path("owner-undo"), Path("/fixture")
+    write(trial, b"C" + (2).to_bytes(8, "big"))
+    try:
+        # The receiver also refuses its lab directory once others can enter it.
+        lab.chmod(0o710)
+        transfer(b"UNDO C 0000000000000002\n", undo=True, status=1)
+    finally:
+        lab.chmod(0o700)
+        trial.unlink(missing_ok=True)
+    require(not receipt.exists(), "Receiver accepted a shared directory")
     message = checked_undo("C", 2, lambda: True)
     require(message == b"UNDO C 0000000000000002\n", "Unexpected Control receipt")
     return message

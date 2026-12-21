@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Forced command for the isolated OpenSSH pipe in rollback.sh. The trial
-//! role and number come from the independent supervisor. Nothing here executes,
+//! Forced command that records one owner undo for a supervised lab trial.
+//! It runs in the isolated OpenSSH pipe in rollback.sh and, in the private
+//! stock guest, under that guest's rollback supervisor. Both callers start
+//! it in one of the fixed private directories below, which already holds
+//! the role and trial number the supervisor assigned. Nothing here executes,
 //! starts, stops or changes an app.
 #![forbid(unsafe_code)]
 use lumo_package_lab::owner::{SIZE, TRIAL_SIZE, Undo};
@@ -12,7 +15,16 @@ use std::{
 };
 
 fn main() -> io::Result<()> {
-    if std::env::args_os().len() != 1 || std::env::current_dir()? != Path::new("/fixture") {
+    // Host sandbox and disconnected guest. No path comes from the request or
+    // the command line. Mode 0700 admits only the directory's owner (or root).
+    const LABS: [&str; 2] = ["/fixture", "/data/lumochk/owner"];
+    let here = std::env::current_dir()?;
+    let lab = fs::symlink_metadata(&here)?;
+    if std::env::args_os().len() != 1
+        || !LABS.iter().any(|path| here == Path::new(path))
+        || !lab.is_dir()
+        || lab.mode() & 0o7777 != 0o700
+    {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     // A trial always lives inside an exclusive disposable directory.
