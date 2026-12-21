@@ -35,7 +35,7 @@ needed. A successful API reply alone cannot prove what was displayed.
 Only Home opens a closed surface. While it is open the remaining seven
 actions belong to Home. Leave all other commands, including typing and
 mixed batches, intact for the platform. The first phone setup has a
-separate rear-button path. Bluetooth accessories cannot take over the
+[separate rear-button path](bluetooth.md#first-pairing). Bluetooth accessories cannot take over the
 primary UI. A release must establish a paired controller identity before
 accepting keys. The offline fixture uses a private test identity. Matching
 the JSON shape does not identify an Android phone.

@@ -12,11 +12,14 @@ from types import SimpleNamespace
 from bumble import l2cap, link
 
 from hid_lab import FIXTURES, attach, check, virtual_device
-from lab import CODES, press
+from lab import CODES, SIZE, WIDTH, press
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 from phone import Declined, Phone
 from radio import Radio, SERVICE
+
+TEST_IDLE_EXPIRY = os.environ.get("LUMO_TEST_PAIRING_TIMEOUT") == "1"
+EXPIRY_LIMIT = 100
 
 
 class Cable(Radio):
@@ -113,6 +116,8 @@ class LabServer:
         self.path, self.commands, self.mode = path, commands, mode
         self.last = None
         self.count = 0
+        self.setup_frames = 0
+        self.prompt = None
 
     async def __aenter__(self):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
@@ -123,28 +128,83 @@ class LabServer:
             with child:
                 self.proc = await asyncio.create_subprocess_exec(
                     *self.commands, "--virtual-" + self.mode, stdin=listener, stdout=child)
-        return self
+        try:
+            self.reader, self.writer = await asyncio.open_unix_connection(sock=self.monitor, limit=2048)
+            await asyncio.wait_for(self.choose(), 12)
+            return self
+        except BaseException:
+            await self.__aexit__()
+            raise
 
     async def __aexit__(self, *exc):
-        self.monitor.close()
+        if hasattr(self, "writer"):
+            self.writer.close()
+        else:
+            self.monitor.close()
         if self.proc.returncode is None:
             self.proc.kill()
         await self.proc.wait()
         os.unlink(self.path)
 
-    async def call(self, function, *args, rows=1, denied=None, final=False, **kwargs):
-        loop = asyncio.get_running_loop()
+    async def display(self):
+        line = await self.reader.readline()
+        check(line and len(line) < 2048, "Missing virtual display")
+        state = json.loads(line)
+        size = state["bytes"]
+        check(size in (0, SIZE), "Bad setup frame size")
+        pixels = await self.reader.readexactly(size)
+        if pixels:
+            self.setup_frames += 1
+            check(pixels[3::4].count(255) == WIDTH * 1080, "Setup frame is incomplete")
+        return state, pixels
+
+    async def choose(self, again=False):
+        # Only these messages represent the rear buttons. A phone connection
+        # cannot supply one. Both options must be visible on the first page.
+        other = "wifi" if self.mode == "bluetooth" else "bluetooth"
+        if again:
+            steps = [(other, b"d")]
+        elif self.mode == "bluetooth":
+            steps = [("wifi", b"d")]
+        else:
+            steps = [("wifi", b"u"), ("bluetooth", b"d")]
+        steps += [(self.mode, b"i"), (self.mode, b"+")]
+        for expected, key in steps:
+            state, pixels = await self.display()
+            screen = state["setup"]
+            step = "connect" if key == b"+" else "choose"
+            check(pixels and screen["choice"] == expected and screen["step"] == step
+                  and not screen["ready"], "Wrong connection choice")
+            if step == "choose":
+                for mode, x in (("wifi", 350), ("bluetooth", 1200)):
+                    start = (WIDTH * 520 + x) * 4
+                    color = b"\xc6\xed\x72\xff" if mode == expected else b"\x38\x2c\x19\xff"
+                    check(pixels[start:start + 4] == color, "Lost rear-button selection")
+            else:
+                check(self.prompt in (None, pixels), "Unexpected change to enrollment prompt")
+                self.prompt = pixels
+            self.writer.write(key)
+            await self.writer.drain()
+
+    async def call(self, function, *args, rows=1, denied=None, final=False, change_link=False, **kwargs):
 
         async def observations():
             for index in range(rows):
-                line = bytearray()
-                while not line.endswith(b"\n"):
-                    block = await loop.sock_recv(self.monitor, 1024)
-                    check(block and len(line) + len(block) < 2048, "Missing virtual display")
-                    line.extend(block)
-                self.last = json.loads(line)
+                self.last, frame = await self.display()
+                step = "complete" if self.last["paired"] else "connect"
+                check(self.last["setup"]["step"] == step, "Incorrect enrollment state")
+                if self.last["pin"] is not None:
+                    check(frame and frame != self.prompt, "Pairing screen missing")
+                elif frame:
+                    check(frame == self.prompt, "Cancel did not restore enrollment prompt")
                 self.count += 1
-                await loop.sock_sendall(self.monitor, b"." if final and index == rows-1 else b"+")
+                last = index == rows - 1
+                self.writer.write(b"." if final and last else b"+")
+                await self.writer.drain()
+                if change_link and last:
+                    self.writer.write(b"u")
+                    await self.writer.drain()
+                    await self.choose(again=True)
 
         async def operation():
             try:
@@ -186,9 +246,23 @@ async def flow(server, connection, channels, reconnect):
     await server.call(phone.request, home["path"], home["body"], denied="INVALID_AUTH")
     check(not server.last["paired"], "Unexpected enrollment")
     server.page("closed")
+    await server.call(phone.start, rows=2, change_link=True)
+    await server.call(phone.request, "/state/device/deviceinfo")
+    check(server.last["pin"] is None, "Changing the selected link left a challenge active")
     await server.call(phone.start, rows=2)
     await server.call(phone.cancel)
     check(server.last["pin"] is None, "Stale setup page")
+    expire = not channels and TEST_IDLE_EXPIRY
+    if expire:
+        await server.call(phone.start, rows=2)
+        started = asyncio.get_running_loop().time()
+        state, frame = await asyncio.wait_for(server.display(), EXPIRY_LIMIT)
+        elapsed = asyncio.get_running_loop().time() - started
+        check(85 < elapsed < EXPIRY_LIMIT and state["pin"] is None and frame == server.prompt,
+              "Did not clear pairing digits at the deadline")
+        server.writer.write(b"+")
+        await server.writer.drain()
+        print("Idle code cleared with no phone traffic after", round(elapsed, 2), "seconds.")
     await server.call(phone.start, rows=2)
     await server.call(phone.pair, server.last["pin"])
     check(server.last["paired"] and server.last["pin"] is None, "Incomplete remote enrollment")
@@ -234,6 +308,9 @@ async def flow(server, connection, channels, reconnect):
     server.page("closed")
     current = await server.call(phone.request, "/app/current", authorized=True, final=True)
     check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
+    expected = (10 if channels else 11) + 2 * expire
+    check(server.setup_frames == expected, "Unexpected setup redraws")
+    print(server.mode, server.setup_frames, "setup frames. Rear buttons, selection and cancel passed.")
     print(server.mode, server.count, "HTTPS requests. Pairing, access checks, apps and reconnect passed.")
 
 
@@ -280,4 +357,5 @@ async def test(commands):
 
 
 if __name__ == "__main__":
-    asyncio.run(asyncio.wait_for(test(sys.argv[1:]), 90))
+    limit = 90 + (EXPIRY_LIMIT if TEST_IDLE_EXPIRY else 0)
+    asyncio.run(asyncio.wait_for(test(sys.argv[1:]), limit))

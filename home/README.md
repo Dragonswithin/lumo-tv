@@ -28,7 +28,8 @@ make check-home-arm
   `rustup target add armv7-unknown-linux-musleabihf`. The project cache
   also supports the locked Rust 1.99.1 archive with bsdtar. The test
   compares 16 complete frames against an emulated Cortex-A9. Twelve
-  cover navigation and HDMI, four cover app launch and dismissal. With
+  cover navigation and HDMI, four cover app launch and dismissal. It
+  separately compares the complete first pairing screen. With
   virtual radio dependencies present it also tests ARM app input.
 
 The first Cargo build may fetch locked packages. An existing
@@ -94,7 +95,7 @@ make check-home-phone-arm
 | Check | Expected result |
 | --- | --- |
 | Accessories | Virtual keyboard, mouse and Xbox-style pad pair at once. The foreground test app receives one matching event per device after neutral input. All three links close. |
-| Phone | A disposable Lumo phone completes 28 HTTPS exchanges per transport. Setup, cancellation, pairing, refused keys, navigation, reconnect and HDMI-4 readback pass. The test launches Remote guide, rejects an altered request, verifies the displayed app and clears its identity on Exit. All three virtual input devices stay connected across the Bluetooth reconnect. |
+| Phone | A disposable Lumo phone completes 31 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, reconnect and HDMI-4 readback. The test launches Remote guide, rejects an altered request and clears its identity on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
 | Phone on ARM | Same exercises with the ARMv7 service under QEMU. Also requires Clang and llvm-ar. |
 
 The TV advertises and the phone connects. In the Bluetooth run the
@@ -103,6 +104,26 @@ case substitutes a local byte stream for a wireless network. The phone
 and TV share no real accounts, persistent bonds or credentials. The
 tests never open a host radio. [Bluetooth evidence](../docs/bluetooth.md)
 separates these results from the TV's installed software and hardware.
+
+Set `LUMO_TEST_PAIRING_TIMEOUT=1` on either phone command to leave one
+additional Wi-Fi pairing idle for 90 seconds. The original instructions
+must replace the code before the next phone request. This adds two
+requests and two frames. The default checks finish without that wait.
+
+The [setup example](examples/setup.rs) produces only the first screen.
+To inspect it, run the following from the checkout root with ImageMagick.
+The output contains no code or device details.
+
+```sh
+(
+    set -eu
+    work=$(mktemp -d /var/tmp/lumo-setup.XXXXXXXX)
+    trap 'rm -rf -- "$work"' EXIT
+    CARGO_TARGET_DIR="$work/target" TMPDIR="$work" cargo run --locked --quiet \
+        --release --manifest-path home/Cargo.toml --example setup > "$work/first.bgra"
+    magick -size 1920x1080 -depth 8 BGRA:"$work/first.bgra" -strip PNG24:lumo-setup.png
+)
+```
 
 ## Integration points
 

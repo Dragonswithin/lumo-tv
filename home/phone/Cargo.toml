@@ -8,6 +8,7 @@ description = "Disconnected Lumo Remote pairing and Home integration test"
 
 [dependencies]
 lumo-home = { path = ".." }
+lumo-wait = { path = "../wait" }
 getrandom = "0.3"
 httparse = "1"
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }

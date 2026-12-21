@@ -85,8 +85,8 @@ case "${1:-}" in
             exit
         fi
         cargo test "${flags[@]}" --target "$cpu" -- --test-threads=1
-        cargo build "${flags[@]}" --release --target "$cpu" --bin lumo-home --example accessory_app
-        cargo build "${flags[@]}" --release
+        cargo build "${flags[@]}" --release --target "$cpu" --bin lumo-home --example accessory_app --example setup
+        cargo build "${flags[@]}" --release --bin lumo-home --example setup
         arm="$CARGO_TARGET_DIR/$cpu/release/lumo-home"
         readelf -lWd "$arm" > "$work/elf"
         if grep -Eq 'INTERP|NEEDED' "$work/elf"; then
@@ -95,6 +95,10 @@ case "${1:-}" in
         fi
         printf 'ARM executable bytes: %s\n' "$(stat -c %s "$arm")"
         python3 -Bs lab.py arm "$host" "$runner" "$arm"
+        "$CARGO_TARGET_DIR/release/examples/setup" > "$work/first-setup"
+        [[ $(stat -c %s "$work/first-setup") == 8294400 ]]
+        "$runner" -cpu cortex-a9 "$CARGO_TARGET_DIR/$cpu/release/examples/setup" | cmp - "$work/first-setup"
+        printf 'The first setup screen also matches on ARM.\n'
         if [[ -d $sources/phone/bumble ]]; then
             radio hid_lab.py "$runner" -cpu cortex-a9 "$CARGO_TARGET_DIR/$cpu/release/examples/accessory_app"
         else

@@ -10,7 +10,7 @@ The Android app still uses its existing network API.
 
 | Role | Why | Current behavior |
 | --- | --- | --- |
-| First setup | A phone cannot control the TV before it pairs. | In the separate virtual system, rear Volume moves between Wi-Fi and Bluetooth and Input selects. Lumo TV advertises. The virtual phone connects. |
+| First setup | A phone cannot control the TV before it pairs. | Home accepts simulated rear Volume and Input buttons. Both connection choices appear on the first screen. The phone initiates the connection. |
 | Lumo Remote | Keep one way to reach and leave every primary screen. | Home accepts the existing [eight actions](remote.md#lumo-home-control-contract). A paired test phone uses them over either lab transport. |
 | Keyboard and mouse | Let an app accept text and pointer input without changing the TV source. | A foreground test app receives keyboard usages, buttons, motion and wheel events. |
 | Xbox-style controller | Give games a separate input path. | The same app receives two sticks, two triggers, a directional hat and buttons from one synthetic layout. |
@@ -18,6 +18,29 @@ The Android app still uses its existing network API.
 Home's UI tests use virtual handset events. The phone integration
 test exercises pairing separately. No keyboard, pointer,
 controller or infrared handset is required to operate Home.
+
+## First pairing
+
+![First pairing screen with Wi-Fi and Bluetooth options](../site/lumo-setup.png)
+
+The [Home setup screen](../home/src/setup.rs) runs in the offline phone
+test. The owner uses either rear Volume button to move and Input to
+choose. The display must acknowledge the selected tile before Input
+can open it. The pairing window opens only after the corresponding
+connection instructions have appeared. These choices are independent
+of the phone API.
+
+Changing connections clears any pending code. Selecting the same
+connection again requires a new pairing request. Canceling returns to
+the instructions. Once paired, the setup screen gives up the rear
+buttons and Lumo Remote controls Home. The [setup example](../home/examples/setup.rs)
+renders the first screen without any pairing data.
+
+An optional idle test on emulated ARM left the Wi-Fi code untouched.
+The display returned to the original instructions after **90.08 wall
+seconds** without a request. The service blocks until a button, a
+connection or the code deadline. This observation concerns the virtual
+TV service. Phone battery life has not been measured.
 
 ## What the virtual radio proved
 
@@ -28,8 +51,9 @@ pairs, opens encrypted LE credit-based channels and sends HTTPS requests.
 The link and the Lumo Remote grant are separate. Even after Bluetooth
 pairing, a Home key without the application grant is refused.
 
-Both the native and ARMv7 services completed **28 HTTPS requests per
-transport**. A canceled pairing cleared the displayed digits. A completed
+The standard sequence uses **31 HTTPS requests per transport**. The Wi-Fi
+run checks 11 setup frames. The Bluetooth run checks 10 because it moves
+to the other tile once. A canceled pairing cleared the digits. A completed
 pairing let the phone navigate both local pages and reconnect. The
 phone launched Remote guide, verified that a rejected request left it
 visible and saw its identity clear after Exit. All three

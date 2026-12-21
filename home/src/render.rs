@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A complete 1080p BGRA surface on demand. No device files, GPU, animation
 //! clock or desktop font server. All strings are local, fixed labels.
+use crate::setup::{Link, Setup, Step};
 use crate::{Choice, HEIGHT, Notice, PIXEL_BYTES, PORTS, Page, Screen, WIDTH, number, port};
 use lumo_manager::{Signal, Source};
 
@@ -299,6 +300,166 @@ impl Canvas {
             self.text(647, y + 62, Label, value, WHITE);
         }
     }
+}
+
+impl Canvas {
+    fn connection(&mut self, x: usize, y: usize, link: Link, color: u32) {
+        if link == Link::Wifi {
+            for i in -48_i32..=48 {
+                for j in 1_i32..=64 {
+                    let r = i * i + j * j;
+                    if i.abs() * 3 <= j * 4
+                        && [24, 43, 61].into_iter().any(|radius| {
+                            ((radius - 4) * (radius - 4)..=radius * radius).contains(&r)
+                        })
+                    {
+                        self.dot(x as i32 + i, y as i32 + 28 - j, color, 256);
+                    }
+                }
+            }
+            self.rect(x - 6, y + 20, 12, 12, 6, color);
+        } else {
+            self.rect(x - 3, y - 40, 6, 80, 3, color);
+            for d in 0..=21 {
+                for i in [x + d, x - d] {
+                    self.rect(i - 3, y + d - 3, 6, 6, 3, color);
+                    self.rect(i - 3, y - d - 3, 6, 6, 3, color);
+                }
+                self.rect(x + d - 3, y - 43 + d, 6, 6, 3, color);
+                self.rect(x + d - 3, y + 37 - d, 6, 6, 3, color);
+            }
+        }
+    }
+
+    fn setup_choices(&mut self, selected: Link) {
+        self.text(104, 191, Tag, "WELCOME", MINT);
+        self.text(100, 274, Title, "Pair your phone", WHITE);
+        self.text(
+            104,
+            334,
+            Body,
+            "Use the buttons on the back of the TV.",
+            SOFT,
+        );
+        self.text(104, 450, Label, "Choose a connection", WHITE);
+        for (x, link, name, hint) in [
+            (
+                104,
+                Link::Wifi,
+                "Wi-Fi",
+                "Use the same network as your phone.",
+            ),
+            (
+                972,
+                Link::Bluetooth,
+                "Bluetooth",
+                "Connect a nearby phone without Wi-Fi.",
+            ),
+        ] {
+            let active = selected == link;
+            let (bg, fg) = if active { (MINT, INK) } else { (TILE, WHITE) };
+            self.rect(x, 484, 844, 280, 30, bg);
+            self.connection(x + 83, 559, link, if active { INK } else { MINT });
+            self.text(x + 42, 664, Name, name, fg);
+            self.text(
+                x + 42,
+                718,
+                Body,
+                hint,
+                if active { 0x153d3a } else { SOFT },
+            );
+            if active {
+                self.rect(x + 711, 520, 94, 49, 24, INK);
+                self.text(x + 725, 553, Tag, "Next", MINT);
+            }
+        }
+        self.text(
+            104,
+            880,
+            Body,
+            "You'll need Lumo Remote on your phone.",
+            SOFT,
+        );
+        self.text(
+            104,
+            1010,
+            Body,
+            "Volume + or -   Move                     Input   Select",
+            WHITE,
+        );
+    }
+
+    fn setup_connection(&mut self, link: Link, pin: Option<&str>) {
+        let (tag, prompt) = match link {
+            Link::Wifi => (
+                "WI-FI",
+                "Connect your phone to the same network as this TV.",
+            ),
+            Link::Bluetooth => (
+                "BLUETOOTH",
+                "Keep your phone nearby with Bluetooth turned on.",
+            ),
+        };
+        self.text(104, 191, Tag, tag, MINT);
+        if let Some(code) = pin {
+            self.text(100, 274, Title, "Enter this code", WHITE);
+            self.text(
+                104,
+                334,
+                Body,
+                "Type these four digits in Lumo Remote.",
+                SOFT,
+            );
+            for i in 0..4 {
+                let x = 104 + i * 200;
+                self.rect(x, 485, 180, 214, 28, TILE);
+                self.text(x + 66, 618, Title, &code[i..i + 1], MINT);
+            }
+            self.text(
+                104,
+                815,
+                Body,
+                "Only share the code with the phone you want to pair.",
+                SOFT,
+            );
+        } else {
+            self.text(100, 274, Title, "Find this TV", WHITE);
+            self.text(104, 334, Body, prompt, SOFT);
+            for (y, number, step) in [
+                (514, "1", "Open Lumo Remote on your phone."),
+                (635, "2", "Select Lumo TV to see your pairing code."),
+            ] {
+                self.rect(104, y - 50, 78, 78, 39, MINT);
+                self.text(131, y, Label, number, INK);
+                self.text(216, y, Label, step, WHITE);
+            }
+        }
+        self.text(104, 1010, Body, "Volume + or -   Change connection", WHITE);
+    }
+}
+
+/// Paint only for the local display. Pairing digits must never enter the
+/// normal screen snapshot, a log, or a saved test image.
+pub fn setup_frame(setup: Setup, pin: Option<&str>) -> Option<Vec<u8>> {
+    if setup.step() == Step::Complete
+        || pin.is_some_and(|code| {
+            setup.selected().is_none()
+                || code.len() != 4
+                || !code.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return None;
+    }
+    let mut c = Canvas(vec![0; PIXEL_BYTES]);
+    c.run(0, 0, WIDTH * HEIGHT, INK);
+    c.brand();
+    c.horizon();
+    if setup.step() == Step::Choose {
+        c.setup_choices(setup.choice());
+    } else {
+        c.setup_connection(setup.choice(), pin);
+    }
+    Some(c.0)
 }
 
 fn source_label(s: Screen) -> String {

@@ -1,0 +1,10 @@
+[package]
+name = "lumo-wait"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "Wait for an app input or a monotonic deadline on Linux"
+
+[dependencies]
+libc = "0.2"

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One foreground input stream and an optional software display stream.
+#![forbid(unsafe_code)]
 use lumo_home::{Home, Message, Page, Reply, Screen, render};
 use serde::Serialize;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 
 #[derive(Serialize)]
@@ -63,27 +64,8 @@ fn serve(frames: bool) -> io::Result<()> {
         if let Some(event) = home.expire(Instant::now()) {
             display.send(&home, event)?;
         }
-        let timeout = home.deadline().map_or(-1, |end| {
-            end.saturating_duration_since(Instant::now())
-                .as_nanos()
-                .div_ceil(1_000_000) as i32
-        });
-        let mut pfd = libc::pollfd {
-            fd: stream.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: pfd is initialized, and stream owns its fd for this entire call.
-        let n = unsafe { libc::poll(&mut pfd, 1, timeout) };
-        if n == 0 {
+        if lumo_wait::readable([stream.as_fd()], home.deadline())?.is_none() {
             continue;
-        }
-        if n < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
         }
         let size = match stream.read(&mut input) {
             Ok(0) => return Ok(()),

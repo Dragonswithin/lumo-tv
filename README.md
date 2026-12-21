@@ -39,6 +39,7 @@ See the
 | [Input manager](manager/README.md) | Confirm the selected source even when there is no video. | The guest went from HDMI-1 to HDMI-5 and back using a virtual actuator. Home confirmed each selection separately from signal status. |
 | [API manager](docs/changes/home.md#stock-firmware-guest) | Replace a complete application while retaining the existing controls. | With the original manager absent, the replacement handled navigation and health checks. Settings worked after Home closed. Other SmartCast operations still need handlers. |
 | [Lumo Remote](docs/remote.md#lumo-home-control-contract) | Keep the existing handset API. | Both tested Android releases passed the request and response checks. |
+| [First setup](docs/bluetooth.md#first-pairing) | Pair the first phone without an infrared handset. | The virtual rear Volume buttons moved between Wi-Fi and Bluetooth. Input selected the displayed option. A change of connection cleared the pending code. |
 | [Bluetooth](docs/bluetooth.md) | Keep primary control on the phone and let apps use accessories. | A virtual phone paired and reconnected alongside a keyboard, mouse and Xbox-style gamepad. Physical radio support remains unverified. |
 | [Rollback](docs/install.md#what-we-tested) | Undo an app change even if launch fails or undo itself is interrupted. | ARM verified the same signed test package over FAT32 and isolated SSH. The previous app answered after all ten restorations. |
 

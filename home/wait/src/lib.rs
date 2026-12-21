@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Sleep until a local descriptor needs service or a deadline expires.
+//! No worker thread, timer tick or descriptor ownership transfer.
+use std::io;
+use std::os::fd::{AsRawFd, BorrowedFd};
+use std::time::Instant;
+
+/// An elapsed deadline wins over input. Otherwise return the first ready
+/// index. A closed peer is readable so the caller can drain data or see EOF.
+pub fn readable<const N: usize>(
+    inputs: [BorrowedFd<'_>; N],
+    until: Option<Instant>,
+) -> io::Result<Option<usize>> {
+    if N == 0 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut fds = inputs.map(|fd| libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    loop {
+        let timeout = if let Some(end) = until {
+            let remaining = end.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Ok(None);
+            }
+            remaining
+                .as_nanos()
+                .div_ceil(1_000_000)
+                .min(i32::MAX as u128) as i32
+        } else {
+            -1
+        };
+        // SAFETY: each descriptor remains borrowed through this call.
+        // fds provides exactly N writable, initialized pollfd entries.
+        let found = unsafe { libc::poll(fds.as_mut_ptr(), N as libc::nfds_t, timeout) };
+        if found < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+        if found == 0 {
+            continue;
+        }
+        if until.is_some_and(|end| Instant::now() >= end) {
+            return Ok(None);
+        }
+        for (index, fd) in fds.iter().enumerate() {
+            if fd.revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+                return Ok(Some(index));
+            }
+            if fd.revents != 0 {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+        }
+    }
+}

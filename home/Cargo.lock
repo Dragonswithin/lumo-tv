@@ -20,6 +20,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "lumo-manager",
+ "lumo-wait",
  "serde",
  "serde_json",
 ]
@@ -31,6 +32,13 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "lumo-wait"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

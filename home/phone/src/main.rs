@@ -15,16 +15,14 @@ mod https;
 mod pin;
 
 mod tv {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum Link {
-        Bluetooth,
-        Wifi,
-    }
+    pub use lumo_home::setup::Link;
 }
 
 use fixture::{Exchange, Fixture};
 use handset::{Grant, Pairing};
 use https::Request;
+use lumo_home::render::setup_frame;
+use lumo_home::setup::{Button, Setup};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
@@ -37,20 +35,55 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 struct Service {
     transport: Link,
+    setup: Setup,
     flow: Pairing,
     owner: Option<Grant>,
     lab: Fixture,
 }
 
 impl Service {
+    fn press(&mut self, button: Button) -> io::Result<()> {
+        if !self.setup.press(button) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.flow.expire(self.setup.selected(), Instant::now());
+        Ok(())
+    }
+
+    /// A separate private stream carries complete pixels and receives
+    /// simulated rear buttons. No HTTP request can choose the transport.
+    fn select(&mut self, display: &mut UnixStream) -> io::Result<()> {
+        loop {
+            let frame = setup_frame(self.setup, None).ok_or(io::ErrorKind::InvalidData)?;
+            writeln!(
+                display,
+                "{}",
+                json!({"setup":self.setup,"bytes":frame.len()})
+            )?;
+            display.write_all(&frame)?;
+            let mut button = [0];
+            display.read_exact(&mut button)?;
+            if !self.setup.presented(self.setup.revision()) {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            match button {
+                [b'u'] => self.press(Button::VolumeUp)?,
+                [b'd'] => self.press(Button::VolumeDown)?,
+                [b'i'] => self.press(Button::Input)?,
+                [b'+'] if self.setup.selected() == Some(self.transport) => return Ok(()),
+                _ => return Err(io::ErrorKind::InvalidInput.into()),
+            }
+        }
+    }
+
     fn run(&mut self, q: Request, now: Instant) -> Result<Value> {
         if q.link != self.transport {
             return Err("PAIRING_DENIED");
         }
-        self.flow.expire(Some(q.link), now);
+        self.flow.expire(self.setup.selected(), now);
         let pair = q.path.starts_with("/pairing/");
         // One phone per run. Finishing the flow closes the enrollment window.
-        if pair && self.owner.is_some() {
+        if pair && (self.owner.is_some() || self.setup.selected() != Some(q.link)) {
             return Err("PAIRING_DENIED");
         }
         match (q.method.as_str(), q.path.as_str()) {
@@ -62,6 +95,9 @@ impl Service {
             ("PUT", "/pairing/cancel") => return self.flow.cancel(q.link, &q.body),
             ("PUT", "/pairing/pair") => {
                 let (grant, response) = self.flow.pair(q.link, &q.body, now)?;
+                if !self.setup.finish(q.link) {
+                    return Err("PAIRING_DENIED");
+                }
                 self.owner = Some(grant);
                 return Ok(response);
             }
@@ -128,27 +164,68 @@ fn main() -> io::Result<()> {
     drop(id);
     let mut service = Service {
         transport,
+        setup: Setup::default(),
         flow: Pairing::default(),
         owner: None,
         lab: Fixture::new(),
     };
-    for stream in listener.incoming() {
-        let stream = stream?;
-        stream.set_read_timeout(limit)?;
-        stream.set_write_timeout(limit)?;
-        https::handle(stream, transport, tls.clone(), &mut |request| {
-            service.reply(request)
-        })?;
+    service.select(&mut monitor)?;
+    loop {
+        // Volume changes are local and take priority over a simultaneous
+        // phone request. With no pending digits this sleeps indefinitely.
+        let event =
+            lumo_wait::readable([monitor.as_fd(), listener.as_fd()], service.flow.expires())?;
+        let previous = service
+            .flow
+            .pin()
+            .map(|code| Zeroizing::new(code.to_owned()));
+        match event {
+            None => service
+                .flow
+                .expire(service.setup.selected(), Instant::now()),
+            Some(0) => {
+                let mut key = [0];
+                monitor.read_exact(&mut key)?;
+                let button = match key {
+                    [b'u'] => Button::VolumeUp,
+                    [b'd'] => Button::VolumeDown,
+                    _ => return Err(io::ErrorKind::InvalidInput.into()),
+                };
+                if service.owner.is_none() {
+                    service.press(button)?;
+                    service.select(&mut monitor)?;
+                }
+                continue;
+            }
+            Some(1) => {
+                let (stream, _) = listener.accept()?;
+                stream.set_read_timeout(limit)?;
+                stream.set_write_timeout(limit)?;
+                https::handle(stream, transport, tls.clone(), &mut |request| {
+                    service.reply(request)
+                })?;
+            }
+            _ => unreachable!(),
+        }
+        let digits = service.flow.pin();
+        let frame = if previous.as_ref().map(|s| s.as_str()) != digits && service.owner.is_none() {
+            Zeroizing::new(setup_frame(service.setup, digits).ok_or(io::ErrorKind::InvalidData)?)
+        } else {
+            Zeroizing::new(Vec::new())
+        };
         // Only the private test display can see the freshly generated digits.
         // No pairing material is ever written to a log or to the filesystem.
         writeln!(
             monitor,
             "{}",
             json!({
-                "pin":service.flow.pin(), "paired":service.owner.is_some(),
+                "pin":digits, "paired":service.owner.is_some(),
+                "setup":service.setup, "bytes":frame.len(),
                 "screen":service.lab.home.screen()
             })
         )?;
+        monitor.write_all(&frame)?;
+        drop(frame);
         let mut next = [0];
         monitor.read_exact(&mut next)?;
         match next {
