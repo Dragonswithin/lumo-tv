@@ -157,9 +157,44 @@ starts used a shortened record, the original owner's outdated record
 and a missing record. Each stopped before enrollment without writing
 replacement state.
 
-The test covers a service restart with the supervisor alive. It does
-not cover a reboot, persistent Bluetooth bonds, a physical radio,
-key storage on the TV or an owner interface for the shipped product.
+The test covers a service restart with the supervisor alive. The
+[next section](#complete-tv-restarts) covers a complete virtual
+restart.
+
+### Complete TV restarts
+
+A power cut also loses the supervisor's wrapping key and the TV's
+Bluetooth bonds. In this step the [lab supervisor](../home/tv_restart.py)
+writes the key, the last generation it saw and whether a phone is
+paired to its own private storage after every change. The TV's bonds
+go to a separate file that is synced on every update. The
+phone service never opens either file. After each cut the supervisor
+starts with only what is on disk. The virtual radio drops every link
+and is rebuilt at the same address. The phone and accessories are
+separate devices and keep their own bonds.
+
+The service saves the next generation before the supervisor can
+record it. A cut in that window leaves the record one generation
+ahead. The [restart store](../home/phone/src/saved.rs) therefore
+accepts the recorded generation or exactly the next one and reports
+which it found. Older records, records further ahead and other keys
+or links are still refused.
+
+| Boot | Checks |
+| --- | --- |
+| First | Pair phone A, read HDMI-1, remove A with the lab monitor, pair phone B and open Home. On Bluetooth the TV stores four bonds: B's link and three accessories. |
+| Second, from storage | Each accessory resumes encryption from its bond and delivers two reports. Phone B resumes its link and its permission with no setup screen and the same TV certificate. A is refused. The earlier HDMI request is blocked and the source and version stay unchanged. The supervisor deliberately loses this boot's generation. |
+| Third, from storage | The service recovers the unrecorded save and reports one generation more than usual. The supervisor records it. B opens and exits Home. A is still refused. |
+| Replay | Putting back the record saved while A was paired stops the service before setup and leaves the file unchanged. |
+
+Both links passed on the host and ARM. The step adds 18 requests
+and three matching Home frames per link. With the TV's bonds kept
+only in memory, the second boot failed because the TV had no keys
+for the accessories. This covers lab storage on one account and an
+ordinary disconnection. It does not cover a Bluetooth supervision
+timeout, a physical radio, protected key storage on the TV, a power
+cut during a storage write or an owner interface for the shipped
+product.
 
 ## What the M60-D1 evidence shows
 
@@ -191,8 +226,9 @@ profile works or that a different binding is safe.
 1. Model the observed controller interface in the emulator. Confirm
    event delivery, concurrent links and uninterrupted Wi-Fi before
    treating four simulated peers as a hardware target.
-2. Keep remote enrollment exclusive to Lumo. Verify owner removal
-   across a complete virtual TV restart with independent key storage. Confirm
+2. Keep remote enrollment exclusive to Lumo. Owner removal now survives
+   a [complete virtual TV restart](#complete-tv-restarts) with separate
+   lab storage. Choose protected key storage for the TV. Confirm
    that accessories lose focus on app exit, standby and input changes.
 3. Add Android Bluetooth support in [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
    when the TV transport is ready. Retain the current API and avoid

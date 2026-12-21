@@ -13,12 +13,13 @@ from types import SimpleNamespace
 
 from bumble import l2cap, link
 
-from hid_lab import FIXTURES, attach, check, virtual_device
+from hid_lab import FIXTURES, Accessory, attach, check, virtual_device
 from lab import CODES, SIZE, WIDTH, press
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 from phone import Declined, Phone
 from radio import Radio, SERVICE
+from tv_restart import OwnerKeys, Television
 
 TEST_IDLE_EXPIRY = os.environ.get("LUMO_TEST_PAIRING_TIMEOUT") == "1"
 EXPIRY_LIMIT = 100
@@ -150,9 +151,13 @@ class LabServer:
                           "Service failed for a different reason")
                     return self
                 hello = await asyncio.wait_for(self.reader.readexactly(3), 12)
-                check(hello == (state.generation + 1).to_bytes(2, "big") + bytes([state.paired]),
+                # After a power cut the service may hold one save the
+                # supervisor never recorded. It then reports one more.
+                step = 2 if getattr(state, "unrecorded", False) else 1
+                check(hello == (state.generation + step).to_bytes(2, "big") + bytes([state.paired]),
                       "Unexpected owner or generation on restart")
-                state.generation += 1
+                state.generation += step
+                state.unrecorded = False
             if not self.saved or not self.saved.paired:
                 await asyncio.wait_for(self.choose(), 12)
             return self
@@ -575,6 +580,144 @@ async def restart_owner(path, commands, mode, mobile=None):
         encrypted.unlink(missing_ok=True)
 
 
+async def full_restart(path, commands, mode):
+    """Restart the whole virtual TV three times from storage alone.
+
+    Only the service's encrypted record, the supervisor's OwnerKeys and, on
+    Bluetooth, the TV's durable bonds survive each power cut. The phones and
+    accessories are separate devices that keep their own bonds in memory.
+    The second boot's generation is deliberately never recorded, so the
+    third boot must recover the one unrecorded save.
+    """
+    leaf = "/menu_native/dynamic/tv_settings/devices/current_input"
+    encrypted = Path(path).with_name("virtual-owner.state")
+    check(not encrypted.exists(), "Restart directory not empty")
+    keys = OwnerKeys(Path(os.environ["TMPDIR"]) / "tv-keys")
+    state = SimpleNamespace(key=os.urandom(32), generation=0, paired=False)
+    keys.save(state)
+    calls, images = [], []
+    async with contextlib.AsyncExitStack() as lab:
+        mobile = accessories = None
+        if mode == "bluetooth":
+            air = link.LocalLink()
+            mobile = Cable(await virtual_device(air, 20, lab), path)
+            accessories = [await Accessory.create(air, lab, i, case)
+                           for i, case in enumerate(FIXTURES)]
+
+        @contextlib.asynccontextmanager
+        async def boot(first=False, record=True, last=False):
+            nonlocal state
+            if not first:
+                state = keys.load()
+                state.unrecorded = not record_last[0]
+            async with contextlib.AsyncExitStack() as life:
+                tv = None
+                if mobile:
+                    tv = await life.enter_async_context(
+                        Television(air, keys.root / "bonds.json", mobile.incoming))
+                    # Every accessory must resume from its bond, never pair again.
+                    for accessory in accessories:
+                        send = await accessory.connect(tv.device, life, bonded=not first)
+                        await send(accessory.fixture.held)
+                        await send(accessory.fixture.neutral)
+                    await tv.device.start_advertising(advertising_data=tv.beacon)
+                    await mobile.discover()
+                    await (mobile.peer.pair() if first else mobile.peer.encrypt())
+                    check(mobile.peer.encryption and len(tv.device.connections) == 4,
+                          "Phone and three accessories must return together")
+                async with LabServer(path, commands, mode, saved=state) as server:
+                    if record:
+                        keys.save(state)
+                    record_last[0] = record
+                    yield server, SimpleNamespace(radio=mobile or server), tv
+                    check(encrypted.stat().st_mode & 0o7777 == 0o600, "Incomplete restart record")
+                    calls.append(server.count)
+                    images.extend(server.frames)
+                    if mobile:
+                        await mobile.join()
+                # LabServer has killed the service. Now cut the radio.
+                # The final Exit ends the last service normally.
+                check(server.proc.returncode == (0 if last else -signal.SIGKILL),
+                      "Unexpected service exit")
+                if tv:
+                    await tv.power_cut()
+
+        record_last = [True]
+
+        async def pair(server, phone):
+            await server.call(phone.start, rows=2)
+            await server.call(phone.pair, server.last["pin"])
+            check(server.last["paired"] and server.last["pin"] is None, "Owner not paired")
+            state.generation += 1
+            state.paired = True
+            keys.save(state)
+
+        try:
+            async with boot(first=True) as (server, board, tv):
+                owner = Phone(board, True) if mobile else WiredPhone(board, False)
+                await pair(server, owner)
+                before = (await server.call(owner.request, leaf, authorized=True))["ITEMS"][0]
+                removed_owner = encrypted.read_bytes()
+                server.writer.write(b"r")
+                await server.writer.drain()
+                await asyncio.wait_for(server.choose(), 12)
+                state.generation += 1
+                state.paired = False
+                keys.save(state)
+                replacement = type(owner)(board, owner.bluetooth)
+                await pair(server, replacement)
+                await server.call(replacement.key, *CODES["home"])
+                server.page("home")
+                check(not tv or await tv.bonded() == 4, "TV bonds not stored")
+
+            # The supervisor loses this boot's generation in the power cut.
+            async with boot(record=False) as (server, board, tv):
+                await server.call(replacement.reconnect, board)
+                server.page("closed")
+                check(server.setup_frames == 0, "Asked the replacement to pair again")
+                check(owner.certificate == replacement.certificate, "TV identity changed")
+                await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+                current = (await server.call(replacement.request, leaf, authorized=True))["ITEMS"][0]
+                check(current["VALUE"] == before["VALUE"] and current["HASHVAL"] != before["HASHVAL"],
+                      "Old input version was issued again")
+                await server.call(replacement.request, leaf, {
+                    "VALUE": "HDMI-4", "REQUEST": "MODIFY", "HASHVAL": before["HASHVAL"],
+                }, authorized=True, denied="BLOCKED")
+                fresh = (await server.call(replacement.request, leaf, authorized=True))["ITEMS"][0]
+                check(fresh == current, "Old input request changed the source or version")
+                await server.call(replacement.key, *CODES["home"])
+                server.page("home")
+
+            async with boot(last=True) as (server, board, tv):
+                check(state.generation == keys.load().generation, "Recovered save not recorded")
+                await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+                await server.call(replacement.reconnect, board)
+                server.page("closed")
+                check(server.setup_frames == 0, "Lost the replacement after recovery")
+                await server.call(replacement.key, *CODES["home"])
+                server.page("home")
+                await server.call(replacement.key, *CODES["exit"], final=True)
+                server.page("closed")
+
+            check(len(images) == 3 and len(set(images)) == 1, "Home changed across TV restarts")
+            check(not mobile or mobile.channels == sum(calls), "Missing mobile channel")
+            # Replaying the removed owner's record must fail before setup.
+            latest = encrypted.read_bytes()
+            encrypted.write_bytes(removed_owner)
+            async with LabServer(path, commands, mode, saved=keys.load(), expect_refusal=True):
+                pass
+            check(encrypted.read_bytes() == removed_owner, "Replayed state was overwritten")
+            check(latest != removed_owner, "No owner change was saved")
+            print(mode, sum(calls), "HTTPS requests over three complete TV restarts."
+                  + (" Phone and three accessories resumed from stored bonds." if mobile else "")
+                  + " One unrecorded save recovered. Removed owner and replayed record refused.")
+        finally:
+            encrypted.unlink(missing_ok=True)
+            for name in ("owner", "bonds.json"):
+                (keys.root / name).unlink(missing_ok=True)
+            keys.root.rmdir()
+
+
 async def test(commands):
     path = os.path.join(os.environ["TMPDIR"], "virtual-phone.sock")
     async with LabServer(path, commands, "wifi") as server:
@@ -584,6 +727,7 @@ async def test(commands):
         wifi = server.frames.copy()
 
     wifi_restart = await restart_owner(path, commands, "wifi")
+    await full_restart(path, commands, "wifi")
     air = link.LocalLink()
     async with contextlib.AsyncExitStack() as stack:
         tv = await virtual_device(air, 10, stack)
@@ -620,8 +764,10 @@ async def test(commands):
             check(restarted == wifi_restart, "Different Home images after restart")
         check(not tv.connections, "Virtual links left open")
     print("The virtual phone reconnected while all three input devices stayed paired.")
+    await full_restart(path, commands, "bluetooth")
 
 
 if __name__ == "__main__":
-    limit = 90 + (EXPIRY_LIMIT if TEST_IDLE_EXPIRY else 0)
+    # The three complete TV restarts take about 25 s more under ARM emulation.
+    limit = 120 + (EXPIRY_LIMIT if TEST_IDLE_EXPIRY else 0)
     asyncio.run(asyncio.wait_for(test(sys.argv[1:]), limit))

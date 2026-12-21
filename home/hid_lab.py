@@ -1,5 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Three synthetic LE peripherals on an in-memory link. No physical HCI."""
+"""Three synthetic LE peripherals on an in-memory link. No physical HCI.
+
+Shared by this accessory check and phone_lab.py. Each peripheral keeps its
+bond in memory for the life of the process. The TV side uses the same store
+unless a caller passes a durable one, as tv_restart.py does for a complete
+virtual TV restart. Leaving a device's exit stack powers it off and removes
+its controller from the shared link, so a rebuilt device can take the same
+address.
+"""
 import asyncio
 import json
 import struct
@@ -46,13 +54,15 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
-async def virtual_device(air, index, stack):
-    # Addresses exist only on this LocalLink. Bond storage dies with the process.
+async def virtual_device(air, index, stack, keystore=None):
+    # Addresses exist only on this LocalLink. Bond storage dies with the
+    # process unless the caller supplies a durable keystore.
     radio = controller.Controller("Lab", link=air,
                                   public_address=f"02:4C:55:4D:4F:{index:02X}")
+    stack.callback(air.remove_controller, radio)
     dev = device.Device.with_hci("Lab", hci.Address(f"C0:4C:55:4D:4F:{index:02X}"),
                                  radio, radio)
-    dev.keystore = keys.MemoryKeyStore()
+    dev.keystore = keystore or keys.MemoryKeyStore()
     # Keep the same synthetic static identity for discovery and bonding.
     dev.pairing_config_factory = lambda _: pairing.PairingConfig(
         identity_address_type=pairing.PairingConfig.AddressType.RANDOM)
@@ -79,44 +89,79 @@ def hid_service(fixture):
     return service, report
 
 
+class Accessory:
+    """One input-only peripheral that outlives any single TV connection."""
+
+    def __init__(self, peripheral, fixture, report):
+        self.peripheral, self.fixture, self.report = peripheral, fixture, report
+
+    @classmethod
+    async def create(cls, air, stack, i, fixture):
+        peripheral = await virtual_device(air, i+11, stack)
+        service, report = hid_service(fixture)
+        peripheral.add_service(service)
+        return cls(peripheral, fixture, report)
+
+    async def connect(self, tv, stack, bonded=False):
+        """Pair, or with bonded=True resume encryption from both stored bonds.
+
+        The TV disconnects when stack closes. Returns the report sender.
+        """
+        peripheral, fixture, report = self.peripheral, self.fixture, self.report
+        closed = asyncio.Event()
+
+        def connected(conn):
+            conn.on("disconnection", lambda _: closed.set())
+            peripheral.remove_listener("connection", connected)
+
+        peripheral.on("connection", connected)
+        await peripheral.start_advertising()
+        connection = await tv.connect(peripheral.random_address)
+
+        async def disconnect():
+            if connection in tv.connections.values():
+                await connection.disconnect()
+            await asyncio.wait_for(closed.wait(), 2)
+            check(not peripheral.connections, "Peripheral did not disconnect")
+
+        stack.push_async_callback(disconnect)
+        await (connection.encrypt() if bonded else connection.pair())
+        check(connection.encryption, "No encrypted test link")
+        return await self.subscribe(connection, stack)
+
+    async def subscribe(self, connection, stack):
+        peripheral, fixture, report = self.peripheral, self.fixture, self.report
+        peer = device.Peer(connection)
+        await peer.discover_all()
+        hid, = peer.get_services_by_uuid(gatt.GATT_HUMAN_INTERFACE_DEVICE_SERVICE)
+        mapping, = hid.get_characteristics_by_uuid(gatt.GATT_REPORT_MAP_CHARACTERISTIC)
+        check(await mapping.read_value() == fixture.report_map, "Unexpected HID map")
+        source, = hid.get_characteristics_by_uuid(gatt.GATT_REPORT_CHARACTERISTIC)
+        ref, = [d for d in source.descriptors if d.type == gatt.GATT_REPORT_REFERENCE_DESCRIPTOR]
+        check(await ref.read_value() == b"\x01\x01", "Unexpected report ID/type")
+        check(await source.read_value() == fixture.neutral, "Unexpected startup report")
+        queue = asyncio.Queue()
+        receive = queue.put_nowait
+        await peer.subscribe(source, receive)
+
+        async def unsubscribe():
+            if connection in connection.device.connections.values():
+                await peer.unsubscribe(source, receive)
+
+        stack.push_async_callback(unsubscribe)
+
+        async def send(payload):
+            await peripheral.notify_subscribers(report, payload)
+            result = await asyncio.wait_for(queue.get(), 2)
+            check(queue.empty() and result == payload, "Extra or changed HID notification")
+            return result
+
+        return send
+
+
 async def attach(air, tv, stack, i, fixture):
-    peripheral = await virtual_device(air, i+11, stack)
-    service, report = hid_service(fixture)
-    peripheral.add_service(service)
-    closed = asyncio.Event()
-    peripheral.on("connection", lambda conn: conn.on("disconnection", lambda _: closed.set()))
-    await peripheral.start_advertising()
-    connection = await tv.connect(peripheral.random_address)
-
-    async def disconnect():
-        await connection.disconnect()
-        await asyncio.wait_for(closed.wait(), 2)
-        check(not peripheral.connections, "Peripheral did not disconnect")
-
-    stack.push_async_callback(disconnect)
-    await connection.pair()
-    check(connection.encryption, "No encrypted test link")
-    peer = device.Peer(connection)
-    await peer.discover_all()
-    hid, = peer.get_services_by_uuid(gatt.GATT_HUMAN_INTERFACE_DEVICE_SERVICE)
-    mapping, = hid.get_characteristics_by_uuid(gatt.GATT_REPORT_MAP_CHARACTERISTIC)
-    check(await mapping.read_value() == fixture.report_map, "Unexpected HID map")
-    source, = hid.get_characteristics_by_uuid(gatt.GATT_REPORT_CHARACTERISTIC)
-    ref, = [d for d in source.descriptors if d.type == gatt.GATT_REPORT_REFERENCE_DESCRIPTOR]
-    check(await ref.read_value() == b"\x01\x01", "Unexpected report ID/type")
-    check(await source.read_value() == fixture.neutral, "Unexpected startup report")
-    queue = asyncio.Queue()
-    receive = queue.put_nowait
-    await peer.subscribe(source, receive)
-    stack.push_async_callback(peer.unsubscribe, source, receive)
-
-    async def send(payload):
-        await peripheral.notify_subscribers(report, payload)
-        result = await asyncio.wait_for(queue.get(), 2)
-        check(queue.empty() and result == payload, "Extra or changed HID notification")
-        return result
-
-    return send
+    accessory = await Accessory.create(air, stack, i, fixture)
+    return await accessory.connect(tv, stack)
 
 
 async def exercise(command):

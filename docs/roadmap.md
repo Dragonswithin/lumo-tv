@@ -79,7 +79,7 @@ functions outside Home. Check one dependency at a time.
 | Source, picture, audio and power | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Confirm the resulting source or value, playback and return after errors. |
 | Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
 | Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
-| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Owner changes](bluetooth.md#service-restarts) survived service restarts on both virtual links. Verify a full virtual TV restart, the real client contract, durable permissions and Wi-Fi and Bluetooth transitions. |
+| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify the real client contract, protected key storage and Wi-Fi and Bluetooth transitions. |
 
 ## Baseline to preserve
 

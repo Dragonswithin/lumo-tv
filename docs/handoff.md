@@ -38,7 +38,11 @@ The [lost-phone rehearsal](bluetooth.md#replacing-a-lost-phone)
 removed the application grant while the virtual link stayed up.
 Fresh pairing succeeded. [Restarting the service](bluetooth.md#service-restarts)
 kept the new phone paired, the old phone blocked and prior input
-commands invalid. The test supervisor stays alive and holds the key.
+commands invalid. Three [complete TV restarts](bluetooth.md#complete-tv-restarts)
+kept the same result from stored key, generation and bonds alone.
+The phone and accessories resumed without pairing. A save the
+supervisor never recorded was recovered, and a replayed record was
+refused.
 The owner action exists only in the lab. No new phone commands or
 physical controls were added.
 

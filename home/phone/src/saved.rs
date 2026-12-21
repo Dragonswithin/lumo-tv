@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Private virtual-phone restart store. The test supervisor retains the
-//! wrapping key and expected generation in memory across service restarts.
-//! Only an authenticated, encrypted record enters the temporary directory.
+//! Private virtual-phone restart store. The lab supervisor owns the
+//! wrapping key and the expected generation and hands both to each start
+//! over the monitor stream. phone_lab.py keeps them in memory across service
+//! restarts; tv_restart.py writes them to separate storage that survives a
+//! complete virtual TV restart. Only an authenticated, encrypted record
+//! enters the service's temporary directory.
+//!
+//! Every save writes the next generation before the supervisor can store it.
+//! A power cut in that window leaves a record exactly one ahead, so a start
+//! accepts the expected generation or the next one and reports which it
+//! reached. Older records, records further ahead, other links and other
+//! keys are refused before setup opens.
 use crate::{handset::Grant, https, tv::Link};
 use ring::aead;
 use std::fs::{self, File, OpenOptions};
@@ -130,6 +139,27 @@ fn decode(
     Ok((identity, grant))
 }
 
+/// The supervisor's generation, or one save it did not record before a
+/// power cut. Returns the generation the record was written for.
+fn recover(
+    key: &aead::LessSafeKey,
+    link: Link,
+    expected: u16,
+    bytes: &[u8],
+) -> io::Result<(Identity, Option<Grant>, u16)> {
+    let mut last = INVALID.into();
+    for generation in [Some(expected), expected.checked_add(1)]
+        .into_iter()
+        .flatten()
+    {
+        match decode(key, link, generation, bytes) {
+            Ok((identity, owner)) => return Ok((identity, owner, generation)),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
+}
+
 fn load(root: &Path) -> io::Result<Option<Vec<u8>>> {
     let path = root.join(STATE);
     let meta = match fs::symlink_metadata(&path) {
@@ -182,10 +212,10 @@ impl Store {
         );
         let generation = u16::from_be_bytes(number);
         let previous = load(root)?;
-        let (identity, owner) = match (generation, &previous) {
-            (0, None) => (Identity::fresh()?, None),
+        let (identity, owner, generation) = match (generation, &previous) {
+            (0, None) => (Identity::fresh()?, None, 0),
             (0, Some(_)) | (_, None) => return Err(INVALID.into()),
-            (_, Some(bytes)) => decode(&key, link, generation, bytes)?,
+            (_, Some(bytes)) => recover(&key, link, generation, bytes)?,
         };
         let tls = identity.tls()?;
         let mut store = Self {
@@ -287,5 +317,22 @@ mod tests {
         }
         bytes[aead::NONCE_LEN] ^= 1;
         assert!(decode(&secret, link, 9, &bytes).is_err());
+    }
+
+    #[test]
+    fn a_start_recovers_only_the_one_unrecorded_save() {
+        let link = Link::Bluetooth;
+        let secret = key();
+        let id = Identity::fresh().unwrap();
+        let ahead = encode(&secret, &id, link, 6, None).unwrap();
+        assert_eq!(recover(&secret, link, 5, &ahead).unwrap().2, 6);
+        assert_eq!(recover(&secret, link, 6, &ahead).unwrap().2, 6);
+        for expected in [4, 7] {
+            assert!(recover(&secret, link, expected, &ahead).is_err());
+        }
+        assert!(recover(&key(), link, 5, &ahead).is_err());
+        assert!(recover(&secret, Link::Wifi, 5, &ahead).is_err());
+        let last = encode(&secret, &id, link, u16::MAX, None).unwrap();
+        assert_eq!(recover(&secret, link, u16::MAX, &last).unwrap().2, u16::MAX);
     }
 }
