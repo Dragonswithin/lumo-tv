@@ -154,12 +154,16 @@ its own mounted filesystem before the original manager stops.
 | Read the package with the original manager running | The verifier read 402,264 bytes from the virtual drive, rejected a shortened copy and accepted the complete package. No app changed. |
 | Repeat and temporarily activate Lumo | The guest verified the package, staged the program and answered nine accepted presses. Seven Home frames matched. The supervisor restored the original manager and removed the staged file. |
 | Repeat with a synthetic layout preference | The supervisor prepared both versions before stopping the original manager. It checked the migrated preference after Home closed, restored the original before restarting the manager and repeated the undo. An unrelated file was unchanged. |
+| Request undo after closing Home | The supervisor rejected a request from an earlier trial. It accepted the current request and restored the original manager and preference. |
+| Leave the same trial unanswered | The stale request failed again. The supervisor started undo after five nominal guest seconds. The original manager and preference returned. |
 
 Each run recorded 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
 disk after each run. The manager did not consume the test preference.
-A test supervisor already in the guest initiated
-the checks. The drive supplied data only. Starting an installer on an
+The administrator in these last two tests used a private emulator
+console. The [independent SSH check](#what-we-tested) tested the
+receiver separately. Both used a supervisor already in place. The
+drive supplied data only. Starting an installer on an
 owner's running TV, persistent activation and rollback of real app data
 still require independent verification.
 

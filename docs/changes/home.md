@@ -628,6 +628,18 @@ The original system filesystem remained read-only.
 | Same normal session, signed manager package | 206 | 196 | The guest rejected a truncated package, verified and ran the complete one, then restored the original program byte for byte. |
 | Signed manager read from [virtual USB](../install.md#usb-delivery-in-the-running-guest) after startup | 195 | 234 | Both health replies, all seven Home frames, original power readback and Settings passed. The drive received no writes. |
 | Same USB trial with an isolated layout preference | 195 | 235 | The migrated preference matched after Home closed. Undo restored its earlier contents before the original manager restarted. A second undo preserved them. The original disk matched in full. |
+| Request undo with Home closed | 176 | 230 | The supervisor rejected the stale request, accepted the current request and restored both the manager and the test preference. |
+| Let the trial expire with Home closed | 210 | 239 | The supervisor rejected the stale request and restored both items after the five-second guest deadline. |
+
+For the last two runs, close Home after the same nine keys and seven
+matching frames. Keep the Lumo service running and verify the active
+test preference. Send the previous trial's undo request through a private
+emulator console. In the first run only, follow it with the current
+request. From the start of the decision window, undo began after
+0.20 wall seconds with the current request and 20.07 wall seconds
+without it at clock divisor four. Both runs verified the original
+manager, preference, power reading, Settings and entire disk. Starting
+undo and completing it are separate observations.
 
 The stalled display consumed only the first 1,024 bytes. The UI stayed
 alive without making progress for four guest seconds. It took 16.03
