@@ -144,7 +144,9 @@ class LumoHomeContractTest {
     @Test
     fun appIdentityIsHiddenAfterReturningToHdmi() {
         val app = CatalogApp("Example", AppPayload(5, "demo", null))
-        val apps = mapOf("sample" to app, "other" to CatalogApp("Unknown", AppPayload(5, "other", null)))
+        val signal = CatalogApp("Signal info", AppPayload(5, "signal", null))
+        val apps = mapOf("sample" to app, "signal" to signal,
+            "other" to CatalogApp("Unknown", AppPayload(5, "other", null)))
         assertTrue(device.launch("sample", apps))
         page("guide")
         assertTrue(app.payload.matches(device.visibleApp()))
@@ -154,6 +156,10 @@ class LumoHomeContractTest {
         }.result)
         page("guide")
         assertTrue(app.payload.matches(device.visibleApp()))
+        assertTrue(device.launch("signal", apps))
+        page("signal")
+        assertTrue(signal.payload.matches(device.visibleApp()))
+        assertFalse(app.payload.matches(device.visibleApp()))
         press("back")
         page("home")
         assertEquals(0, device.visibleApp().length())

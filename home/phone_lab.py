@@ -347,14 +347,24 @@ async def flow(server, connection, channels, reconnect):
     server.page("guide")
     current = await server.call(phone.request, "/app/current", authorized=True)
     check(current["ITEM"]["VALUE"] == entry, "Wrong local app on display")
+    second = dict(entry, APP_ID="signal")
+    await server.call(phone.request, "/app/launch", {"VALUE": second}, authorized=True)
+    server.page("signal")
+    current = await server.call(phone.request, "/app/current", authorized=True)
+    check(current["ITEM"]["VALUE"] == second, "The previous local app still owns the screen")
+    await server.call(phone.key, *CODES["back"])
+    server.page("home")
+    current = await server.call(phone.request, "/app/current", authorized=True)
+    check(current["ITEM"]["VALUE"] is None, "Stale app after Back")
     await server.call(phone.key, *CODES["exit"])
     server.page("closed")
     current = await server.call(phone.request, "/app/current", authorized=True, final=True)
     check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
     expected = (10 if channels else 11) + 2 * expire
     check(server.setup_frames == expected, "Unexpected setup redraws")
-    check(server.count == 33 + 2 * expire, "Unexpected phone request count")
-    check(len(server.frames) == 10 and server.frames[-2] == server.frames[-1],
+    check(server.count == 37 + 2 * expire, "Unexpected phone request count")
+    check(len(server.frames) == 12 and server.frames[-4] == server.frames[-3]
+          and len(set(server.frames[-3:])) == 3,
           "Unexpected Home frames or inconsistent launch retry")
     print(server.mode, len(server.frames), "Home frames. Stale receipt cleared after",
           round(elapsed, 2), "seconds. Retry confirmed.")

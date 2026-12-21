@@ -53,6 +53,21 @@ fn presented(home: &mut Home, t: Instant) -> u64 {
 }
 
 #[test]
+fn the_same_payload_cannot_resolve_to_multiple_handlers() {
+    let guide = app(LocalPage::Guide);
+    let signal = app(LocalPage::Signal);
+    let command = json!({"VALUE": signal.identity()});
+    let duplicate = LocalApp::new(5, "signal".to_owned().try_into().unwrap(), LocalPage::Guide);
+    assert!(LocalApp::resolve(&[], &command).is_none());
+    assert_eq!(
+        LocalApp::resolve(&[guide, signal.clone()], &command),
+        Some(&signal)
+    );
+    assert!(LocalApp::resolve(&[duplicate, signal.clone()], &command).is_none());
+    assert!(LocalApp::resolve(&[signal.clone(), signal], &command).is_none());
+}
+
+#[test]
 fn only_exact_local_catalog_entry_matches() {
     let guide = app(LocalPage::Guide);
     let command = json!({"VALUE":{"APP_ID":"guide","NAME_SPACE":5,"MESSAGE":null}});

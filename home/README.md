@@ -97,7 +97,7 @@ make check-home-phone-arm
 | Check | Expected result |
 | --- | --- |
 | Accessories | Virtual keyboard, mouse and Xbox-style pad pair at once. The foreground test app receives one matching event per device after neutral input. All three links close. |
-| Phone | A disposable Lumo phone completes 33 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, reconnect and HDMI-4 readback. Compare ten full Home frames per link. A stale receipt leaves Remote guide unconfirmed until timeout. A new launch succeeds, rejects a changed message and clears its identity on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
+| Phone | A disposable Lumo phone completes 37 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, reconnect and HDMI-4 readback. Compare twelve full Home frames per link. A stale receipt leaves Remote guide unconfirmed until timeout. Launch it again, reject a changed message, switch to Signal info and confirm the identity clears on Back and stays empty on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
 | Phone on ARM | Same exercises with the ARMv7 service under QEMU. Also requires Clang and llvm-ar. |
 
 The TV advertises and the phone connects. In the Bluetooth run the

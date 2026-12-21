@@ -102,39 +102,87 @@ fn readbacks_have_exact_length_and_no_request_metadata() {
     }
 }
 
+fn request(method: &str, uri: &str, body: &[u8]) -> Request {
+    let mut params = Vec::new();
+    for (key, val) in [
+        ("REQUEST_METHOD", method),
+        ("REQUEST_URI", uri),
+        ("CONTENT_LENGTH", body.len().to_string().as_str()),
+    ] {
+        assert!(val.len() < 128);
+        params.extend([key.len() as u8, val.len() as u8]);
+        params.extend_from_slice(key.as_bytes());
+        params.extend_from_slice(val.as_bytes());
+    }
+    let wire = message(&params, body);
+    Request::read(&mut wire.as_slice()).unwrap()
+}
+
+fn success_body(out: &[u8]) -> serde_json::Value {
+    let n = usize::from(u16::from_be_bytes([out[4], out[5]]));
+    let (headers, body) = std::str::from_utf8(&out[8..8 + n])
+        .unwrap()
+        .split_once("\r\n\r\n")
+        .unwrap();
+    assert!(headers.starts_with("Status: 200 OK\r\n"));
+    assert!(headers.contains("Cache-Control: no-store"));
+    assert!(headers.contains(&format!("Content-Length: {}", body.len())));
+    serde_json::from_str(body).unwrap()
+}
+
+#[test]
+fn typed_current_app_is_a_single_item_or_null() {
+    use lumo_home::{
+        launch::{LocalApp, LocalPage},
+        remote,
+    };
+    use serde_json::json;
+    let app = LocalApp::new(
+        5,
+        "signal".to_owned().try_into().unwrap(),
+        LocalPage::Signal,
+    );
+    for visible in [None, Some(&app)] {
+        let mut out = Vec::new();
+        request("GET", remote::APP, b"")
+            .reply_current(&mut out, visible)
+            .unwrap();
+        assert_eq!(
+            success_body(&out),
+            json!({"STATUS":{"RESULT":"SUCCESS"},
+            "ITEM":{"CNAME":"current","VALUE":visible.map(LocalApp::identity)}})
+        );
+    }
+    for (method, path, body) in [
+        ("GET", remote::INFO, ""),
+        ("GET", remote::APP, "{}"),
+        ("PUT", remote::APP, ""),
+        ("GET", remote::LAUNCH, ""),
+        ("GET", "/app/current/other", ""),
+    ] {
+        let mut out = Vec::new();
+        assert!(
+            request(method, path, body.as_bytes())
+                .reply_current(&mut out, Some(&app))
+                .is_err()
+        );
+        assert!(out.is_empty());
+    }
+}
+
 #[test]
 fn empty_information_requires_a_bodyless_signal_read() {
     use lumo_home::remote;
     use serde_json::{Value, json};
 
     fn exchange(method: &str, uri: &str, body: &[u8], response: &Value) -> Option<Value> {
-        let mut params = Vec::new();
-        for (key, val) in [
-            ("REQUEST_METHOD", method),
-            ("REQUEST_URI", uri),
-            ("CONTENT_LENGTH", body.len().to_string().as_str()),
-        ] {
-            assert!(val.len() < 128);
-            params.extend([key.len() as u8, val.len() as u8]);
-            params.extend_from_slice(key.as_bytes());
-            params.extend_from_slice(val.as_bytes());
-        }
-        let wire = message(&params, body);
-        let req = Request::read(&mut wire.as_slice()).unwrap();
+        let req = request(method, uri, body);
         let mut out = Vec::new();
         if req.reply_readback(&mut out, response).is_err() {
             assert!(out.is_empty());
             return None;
         }
-        let n = usize::from(u16::from_be_bytes([out[4], out[5]]));
-        let (headers, body) = std::str::from_utf8(&out[8..8 + n])
-            .unwrap()
-            .split_once("\r\n\r\n")
-            .unwrap();
-        assert!(headers.starts_with("Status: 200 OK\r\n"));
-        assert!(headers.contains("Cache-Control: no-store"));
-        assert!(headers.contains(&format!("Content-Length: {}", body.len())));
-        Some(serde_json::from_str(body).unwrap())
+        Some(success_body(&out))
     }
 
     let empty = json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[]});

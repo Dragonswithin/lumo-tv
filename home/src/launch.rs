@@ -40,12 +40,27 @@ impl LocalApp {
         body == &json!({"VALUE":self.identity()})
     }
 
+    /// Only the trusted catalog supplies a page. Refuse even identical
+    /// duplicates so that ordering cannot change the selected handler.
+    pub fn resolve<'a>(catalog: &'a [Self], body: &Value) -> Option<&'a Self> {
+        let mut matches = catalog.iter().filter(|app| app.requested(body));
+        let app = matches.next()?;
+        matches.next().is_none().then_some(app)
+    }
+
     fn page(&self) -> Page {
         match self.page {
             LocalPage::Signal => Page::Signal,
             LocalPage::Guide => Page::Guide,
         }
     }
+}
+
+/// The existing app endpoint has one ITEM, unlike the array used for
+/// settings and inputs. Pass the display-confirmed identity, if any.
+pub fn current_reply(visible: Option<&LocalApp>) -> Value {
+    json!({"STATUS":{"RESULT":"SUCCESS"},
+           "ITEM":{"CNAME":"current","VALUE":visible.map(LocalApp::identity)}})
 }
 
 pub(super) struct Launch {

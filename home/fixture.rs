@@ -3,7 +3,7 @@
 use lumo_home::{
     Home, Message, PORTS, Page, Reply,
     inputs::{Input, Snapshot, Sources},
-    launch::{LocalApp, LocalPage},
+    launch::{LocalApp, LocalPage, current_reply},
     number,
     remote::*,
     render,
@@ -27,7 +27,7 @@ pub struct Fixture {
     seq: u64,
     selected: u8, // 0 is the apps input in this synthetic fixture.
     sources: Sources,
-    example: LocalApp,
+    catalog: [LocalApp; 2],
     sent: Option<u64>,
 }
 
@@ -50,7 +50,14 @@ impl Fixture {
             seq: 0,
             selected: 1,
             sources: Sources::new(10),
-            example: LocalApp::new(5, "demo".to_owned().try_into().unwrap(), LocalPage::Guide),
+            catalog: [
+                LocalApp::new(5, "demo".to_owned().try_into().unwrap(), LocalPage::Guide),
+                LocalApp::new(
+                    5,
+                    "signal".to_owned().try_into().unwrap(),
+                    LocalPage::Signal,
+                ),
+            ],
             sent: None,
         };
         lab.select(1, None);
@@ -168,12 +175,11 @@ impl Fixture {
             return false;
         }
         if let Some(visible) = self.home.visible_local() {
-            let mut r = ok();
-            r["ITEM"] = item("current", visible.identity());
+            assert!(self.catalog.contains(visible));
             assert!(reported_app(
                 &self.snapshot().list(),
-                &r,
-                &self.example.identity()
+                &current_reply(Some(visible)),
+                &visible.identity()
             ));
         }
         true
@@ -187,11 +193,8 @@ impl Fixture {
             ("GET", INPUTS) => ordinary(self.snapshot().list()),
             ("GET", INPUT) => ordinary(self.sources.current(&self.snapshot()).unwrap()),
             ("GET", INFO) => ordinary(self.information()),
-            ("GET", APP) => {
-                let mut reply = ok();
-                let visible = self.home.visible_local().map(LocalApp::identity);
-                reply["ITEM"] = item("current", visible.unwrap_or(Value::Null));
-                ordinary(reply)
+            ("GET", APP) if cmd.body.is_null() => {
+                ordinary(current_reply(self.home.visible_local()))
             }
             ("PUT", KEYS) => (self.press(cmd), ok()),
             ("PUT", INPUT) => {
@@ -202,14 +205,14 @@ impl Fixture {
                 ordinary(ok())
             }
             ("PUT", LAUNCH) => {
-                // One local test entry, no external player or arbitrary payload.
-                if !self.example.requested(&cmd.body) || self.home.deadline().is_some() {
+                let Some(app) = LocalApp::resolve(&self.catalog, &cmd.body).cloned() else {
+                    return blocked();
+                };
+                if self.home.deadline().is_some() {
                     return blocked();
                 }
                 self.select(0, None);
-                let launch = Message::Launch {
-                    app: self.example.clone(),
-                };
+                let launch = Message::Launch { app };
                 if self.home.handle(launch, Instant::now()) != Reply::Paint {
                     return blocked();
                 }

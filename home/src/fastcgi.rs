@@ -148,6 +148,25 @@ impl Request {
         self.respond(writer, "200 OK", &reply.to_string())
     }
 
+    /// Send a local application identity from the trusted display owner.
+    /// Never accept an arbitrary object or the contents of a launch PUT.
+    pub fn reply_current(
+        self,
+        writer: &mut impl Write,
+        visible: Option<&crate::launch::LocalApp>,
+    ) -> io::Result<()> {
+        valid(
+            self.field("REQUEST_METHOD") == Some(b"GET")
+                && self.field("REQUEST_URI") == Some(crate::remote::APP.as_bytes())
+                && self.body().is_empty(),
+        )?;
+        self.respond(
+            writer,
+            "200 OK",
+            &crate::launch::current_reply(visible).to_string(),
+        )
+    }
+
     fn respond(self, writer: &mut impl Write, http: &str, body: &str) -> io::Result<()> {
         valid(body.len() <= REPLY_LIMIT)?;
         let data = format!(
