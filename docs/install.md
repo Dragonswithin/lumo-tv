@@ -146,6 +146,13 @@ previous executable and preference, then received a reply from the
 previous ARM app. A second resume did nothing. This test uses local
 pipes and a disposable account. The TV has no new SSH command.
 
+Keeping the app needs a separate
+[approval from a new login](../home/package/README.md#approval-from-a-new-login).
+In both transfer tests the lab opened an SSH connection before the change.
+An approval over that connection was refused. A login made after the
+change was accepted once, and an earlier undo blocked approval. This ran
+only in the isolated lab.
+
 A separate sandbox assigned the **Control** role, as used by the
 [running guest](#usb-delivery-in-the-running-guest), to trial 2. It
 held only the receiver and its checks. The same five incorrect

@@ -5,8 +5,10 @@
 
 use ring::{digest, signature};
 
+pub mod login;
 pub mod owner;
 pub mod preferences;
+pub mod trial;
 
 const TARGET: &[u8] = b"LUMO-LAB\0v1\0M60-D1\0SmartCast-11.0.120.1-1\0group-215\0Home\0";
 const CONTROL: &[u8] = b"LUMO-LAB\0v1\0M60-D1\0SmartCast-11.0.120.1-1\0group-215\0Control\0";

@@ -45,6 +45,28 @@ A separate run assigns the **Control** role to the same receiver and
 returns only the accepted record. It installs no app. That run also
 checks that the receiver refuses a directory other users can enter.
 
+## Approval from a new login
+
+A change that breaks root login must not become permanent. The
+[approval receiver](src/bin/lumo-lab-keep.rs) therefore needs an SSH
+connection that started after the change. The supervisor writes two
+facts to the private directory once the change is active: the time since
+boot and the name of the SSH server program the owner used before it.
+The [login check](src/login.rs) follows the receiver's parent processes
+to the nearest one with that name and compares its start time.
+
+The test opens an SSH connection, installs the app and then sends the
+approval over the open connection. The receiver refuses it, although the
+command itself is new. A separate login with the same key is accepted
+once. Stale, incomplete, extended and undo records are refused. If an
+undo was recorded first, the approval is refused. Only a recorded
+approval lets the test supervisor keep the app, and an undo still works
+afterwards.
+
+The check guards against a mistake. SSH authenticates the owner, and root
+could bypass it. Owners who reach root without SSH need another proof.
+The stock TV's SSH server and a real supervisor have not run it.
+
 One check holds the display open after the first 1,024 bytes of an
 8,294,400-byte Home picture. The independent test process interrupts
 the blocked display check at its deadline. It stops and collects only

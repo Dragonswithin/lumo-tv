@@ -19,7 +19,7 @@ if [[ $# == 3 ]]; then
 fi
 mkdir -m 700 "$TMPDIR"/{store,accounts,checks}
 cp lab.py rollback_lab.py "$TMPDIR/checks/"
-cp "$2/lumo-lab-undo" "$TMPDIR/checks/"
+cp "$2/lumo-lab-undo" "$2/lumo-lab-keep" "$TMPDIR/checks/"
 if [[ $# == 2 ]]; then
     cp "$2/lumo-manager" "$2/lumo-home" "$2/lumo-lab-verify" "$TMPDIR/checks/"
     # Only the verifier, public test identity and signed files enter the lab.

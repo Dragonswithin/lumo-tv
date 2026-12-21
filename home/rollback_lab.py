@@ -58,23 +58,66 @@ AuthenticationMethods publickey
 LogLevel ERROR
 """
     Path("server.conf").write_text(base + "ForceCommand /usr/bin/cat > /fixture/from-ssh\n")
-    # A second authenticated session accepts one fixed undo request.
-    # The ARM receiver has no knowledge of app paths or rollback steps.
-    Path("owner.conf").write_text(
-        base + f"ForceCommand /usr/bin/timeout 5 {runner} -cpu cortex-a9 /checks/lumo-lab-undo\n")
+    # A second authenticated session accepts one fixed owner decision.
+    # The ARM receivers have no knowledge of app paths or rollback steps.
+    for action in ("undo", "keep"):
+        Path(f"{action}.conf").write_text(
+            base + f"ForceCommand /usr/bin/timeout 5 {runner} -cpu cortex-a9 /checks/lumo-lab-{action}\n")
 
 
-def transfer(data, *, undo=False, status=0):
-    config = "owner.conf" if undo else "server.conf"
-    result = subprocess.run([
-        "ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o",
-        "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
-        "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=/fixture/known",
-        "-o", f"ProxyCommand=/usr/bin/sshd -ei -f /fixture/{config}",
-        "-i", "/fixture/client", "lumotest@lumo-lab", "receive"],
-        input=data, stdout=subprocess.PIPE, timeout=10)
+def client(config, *options):
+    return ["ssh", "-F", "/dev/null", "-T", "-o", "BatchMode=yes", "-o",
+            "StrictHostKeyChecking=yes", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none",
+            "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile=/fixture/known",
+            "-o", f"ProxyCommand=/usr/bin/sshd -ei -f /fixture/{config}.conf",
+            "-i", "/fixture/client", *options, "lumotest@lumo-lab"]
+
+
+def transfer(data, *, to="server", status=0, reuse=None):
+    # `reuse` sends the command over a connection that is already open.
+    options = ("-S", str(reuse)) if reuse else ()
+    result = subprocess.run([*client(to, *options), "receive"],
+                            input=data, stdout=subprocess.PIPE, timeout=10)
     require(result.returncode == status and not result.stdout,
             f"Unexpected SSH receiver status {result.returncode}")
+
+
+def servers():
+    """Names of the live SSH server processes in this private namespace."""
+    found = set()
+    for item in Path("/proc").glob("[0-9]*/stat"):
+        with contextlib.suppress(OSError):
+            name, rest = item.read_text().split("(", 1)[1].rsplit(") ", 1)
+            if name.startswith("sshd") and rest[0] != "Z":  # Skip finished helpers.
+                found.add(name)
+    return found
+
+
+@contextlib.contextmanager
+def existing_login():
+    """The owner's login before a change, left open. Yields its socket and server."""
+    path = Path("before-change")
+    master = subprocess.Popen(client("keep", "-M", "-N", "-S", str(path)), stdin=subprocess.DEVNULL)
+    try:
+        until = time.monotonic() + 10
+        while not path.exists():
+            require(master.poll() is None and time.monotonic() < until, "Owner could not log in")
+            time.sleep(0.02)
+        # OpenSSH 9.8 and later run each connection in a separate program.
+        (server,) = servers()
+        yield path, server
+        run(*client("keep", "-q", "-S", str(path), "-O", "exit"))
+        master.wait(timeout=5)
+    finally:
+        if master.poll() is None:
+            master.kill()
+            master.wait()
+
+
+def changed_now(server):
+    """Supervisor's note, written once a change is active. See package/src/login.rs."""
+    seconds, hundredths = Path("/proc/uptime").read_text().split()[0].split(".")
+    write(Path("login-after"), int(seconds + hundredths).to_bytes(8, "big") + server.encode())
 
 
 def ssh(source):
@@ -303,17 +346,44 @@ def checked_undo(role, serial, unchanged):
         for bad in (f"UNDO {role} {serial - 1:016x}\n".encode(),
                     f"UNDO {other} {serial:016x}\n".encode(),
                     record[:-1], record + b"!", b"KEEP" + record[4:]):
-            transfer(bad, undo=True, status=3)
+            transfer(bad, to="undo", status=3)
             require(not receipt.exists() and unchanged(), "Invalid request affected the trial")
-        transfer(record, undo=True)
+        transfer(record, to="undo")
         require(regular(receipt, record, 0o600), "Owner request was not saved")
-        transfer(record, undo=True, status=4)
+        transfer(record, to="undo", status=4)
         require(regular(receipt, record, 0o600) and regular(number, tag, 0o600) and unchanged(),
                 "Owner request changed the app or lost its trial")
         return receipt.read_bytes()
     finally:
         number.unlink(missing_ok=True)
         receipt.unlink(missing_ok=True)
+
+
+def checked_keep(role, serial, before, unchanged):
+    """Approve through a login made after the change. The one from before must fail."""
+    number, receipt, note = Path("active-trial"), Path("owner-keep"), Path("login-after")
+    require(not number.exists() and not receipt.exists() and note.exists(), "Unexpected owner state")
+    tag = role.encode() + serial.to_bytes(8, "big")
+    record = f"KEEP {role} {serial:016x}\n".encode()
+    write(number, tag)
+    try:
+        transfer(record, to="keep", status=5, reuse=before)
+        for bad in (f"KEEP {role} {serial - 1:016x}\n".encode(), record[:-1], record + b"!",
+                    b"UNDO" + record[4:]):
+            transfer(bad, to="keep", status=3)
+        # Undo wins: an approval cannot follow it.
+        write(Path("owner-undo"), b"UNDO" + record[4:])
+        transfer(record, to="keep", status=4)
+        Path("owner-undo").unlink()
+        require(not receipt.exists() and unchanged(), "A refused approval affected the trial")
+        transfer(record, to="keep")
+        require(regular(receipt, record, 0o600), "Owner approval was not saved")
+        transfer(record, to="keep", status=4)
+        require(regular(receipt, record, 0o600) and unchanged(), "Approval was replaced")
+        return True
+    finally:
+        for name in (number, receipt, note, Path("owner-undo")):
+            name.unlink(missing_ok=True)
 
 
 def request_undo(trial, serial):
@@ -336,11 +406,14 @@ def control_receipt():
     try:
         # The receiver also refuses its lab directory once others can enter it.
         lab.chmod(0o710)
-        transfer(b"UNDO C 0000000000000002\n", undo=True, status=1)
+        transfer(b"UNDO C 0000000000000002\n", to="undo", status=1)
     finally:
         lab.chmod(0o700)
         trial.unlink(missing_ok=True)
     require(not receipt.exists(), "Receiver accepted a shared directory")
+    with existing_login() as (before, server):
+        changed_now(server)
+        checked_keep("C", 2, before, lambda: True)
     message = checked_undo("C", 2, lambda: True)
     require(message == b"UNDO C 0000000000000002\n", "Unexpected Control receipt")
     return message
@@ -383,8 +456,12 @@ def check_route(path, package, runner, original, candidate, serial):
             saved.unlink()
         require(trial.initial() and not trial.marker.exists(), "Failed preflight changed files")
     with scenario() as trial:
-        trial.install(path)
-        trial.commit(approved=True)
+        with existing_login() as (before, server):
+            trial.install(path)
+            changed_now(server)
+            approved = checked_keep("H", serial, before,
+                                    lambda: regular(trial.marker, b"pending", 0o600))
+        trial.commit(approved=approved)
         require(not trial.resume(), "Accepted change undone without a request")
         with refused():
             trial.install(path)
@@ -480,7 +557,7 @@ def main():
     for serial, method in enumerate((usb, ssh), start=2):
         incoming = method(source)
         check_route(incoming, package, sys.argv[1], original, candidate, serial)
-        print(method.__name__.upper(), "identical signed payload, ARM verification, startup, owner undo via SSH, failed launch,"
+        print(method.__name__.upper(), "identical signed payload, ARM verification, startup, owner approval and undo via SSH, failed launch,"
               " stalled display, late approval, interrupted activation, interrupted undo and refusal checks passed.")
     print("Original ARM process answered after all twelve restorations. No physical device used.")
 
