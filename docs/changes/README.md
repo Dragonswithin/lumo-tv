@@ -24,6 +24,10 @@ two UI ticks and the service identities held steady. In a
 camera frame past halfway was 573–630 ms after starting Menu on
 the PC.
 
+The [later controller work](../remote.md#faster-pc-commands) changed
+the PC client and web remote. Both installed TV files stayed in place.
+The shorter command times have no paired camera result.
+
 | Change | Only component varied | What to check | Current decision |
 | --- | --- | --- | --- |
 | [Settings transition](settings.md) | Native Settings background resource | Time to the intended row and return to the input | Verified on one TV. The five-position slide was gone and both Exit and Back restored HDMI-5. |

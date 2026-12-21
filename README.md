@@ -30,8 +30,8 @@ make review-candidates
 make test
 ```
 
-Start with `make reproduce` to review Settings, the Exit key, storage
-and the separate emulator timing. The [change records](docs/changes/README.md)
+Start with `make reproduce` to review Settings, the Exit key, storage,
+the PC controller and the separate emulator timing. The [change records](docs/changes/README.md)
 track each improvement separately. `make review-changes` shows how
 quickly Down reaches Audio
 after Menu, compares [controls and services](docs/changes/controls.md),
@@ -43,6 +43,18 @@ The [HDMI-5 follow-up](docs/changes/observations.md) found 0.127%
 background CPU over 15.87 seconds. Both Exit and Back restored video.
 Six storage readings again found no sleep child. Keep the two
 installed changes and the original timer.
+
+## Faster PC remote
+
+On the same TV, [Lumo CLI](https://github.com/Dragonswithin/lumo-cli)
+now reads status in **305 ms** at the median, down from **1,243 ms**
+with the full information page. All six values matched across twelve
+reads. Use `lumo-cli remote` for repeated keys. On an open connection,
+Menu completed in **26.5 ms** versus **164.7 ms** from a fresh command.
+These measure the PC response. The [controller comparison](docs/remote.md#faster-pc-commands)
+explains how to repeat the reads and why the screen needs separate timing.
+
+## Settings and storage
 
 The [review tool](tools/stock_review.py) compares two versions of the
 native Settings transition and checks whether the source was visible

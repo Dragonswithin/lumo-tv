@@ -22,7 +22,8 @@ make test
 Without Make, run `python3 -sB tools/m60_results.py` for the same
 report. [All direct commands](build.md) are available separately.
 The report reads [redacted TV observations](../examples/m60-tv.json),
-the [follow-up](../examples/m60-tv-followup.json) and
+the [follow-up](../examples/m60-tv-followup.json),
+[PC command measurements](../examples/m60-tv-controller.json) and
 [emulator timing samples](../examples/settings.csv). It does
 not boot a guest, send keys or write anything to a TV.
 
@@ -37,6 +38,8 @@ matching TV. The physical rows and guest rows are reported separately.
 | Settings slid in through five positions | Four timing bytes in one Settings resource went from 5 to 1. Other animations stayed as they were. | After a restart, the panel appeared at full width in 3/3 recordings. Exit, Back and Exit each restored HDMI-5. |
 | Exit got a successful reply but left Settings open | The paired remote now sends one native 4/3 keypress. Back stays 4/0. Screen wake stays separate. | With the previous 9/0 command, the menu stayed open twice. With 4/3, the menu closed and the HDMI picture returned. |
 | The storage launcher created a sleep process about every five seconds | Keep the first delay, then wait for the daemon. Keep the liveness check if the wait ends early. The daemon itself is unchanged. | On HDMI-5, two matched 15-second samples saw four distinct sleep processes before and zero after. Each sample had one launcher and one daemon. |
+| Each new terminal command started a client and opened a connection | Keep the PC client ready with `lumo-cli remote`. | Menu completed in 26.5 ms on a connected client and 164.7 ms in a fresh process. No camera ran for this comparison. |
+| Most status time went into the TV information page | Read four signal fields and check the selected input again. | Fresh status took 305 ms versus 1,243 ms on the full page. All six returned fields agreed across 12 calls. |
 
 ### Read the numbers correctly
 
@@ -142,6 +145,15 @@ a later attempt succeeds.
    the first sum of child user and system ticks from the last.
    Keep these separate from the daemon's own CPU. See the
    [physical table](changes/storage.md#physical-process-comparison).
+
+### Compare the PC controller
+
+Run `python3 -sB tools/m60_controller.py` here to recompute the
+[measured medians](remote.md#faster-pc-commands). For an optional
+read-only repeat on a paired set, use the current
+[Lumo CLI](https://github.com/Dragonswithin/lumo-cli) checkout.
+Run `python3 compare_reads.py --paired-tv` there. This check needs
+no camera. The older CLI revision below predates this command.
 
 ### Check the Exit request offline
 

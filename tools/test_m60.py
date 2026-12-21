@@ -169,6 +169,30 @@ class ResultsTests(unittest.TestCase):
         source = results.review.SAMPLE.with_name("m60-tv.json")
         self.data = json.loads(source.read_text(encoding="utf-8"))
 
+    def test_remote_completion_excludes_camera_and_warm_up(self):
+        data = json.loads(results.controller.SAMPLE.read_text())
+        report = results.controller.report(data)
+        for text in ("164.7", "26.5", "151.3", "29.2", "305.0", "178.2", "44.8", "12 replies", "camera"):
+            self.assertIn(text, report)
+        for row in data["input_reads"]:
+            row[0] = 9999
+        self.assertEqual(report, results.controller.report(data))
+
+    def test_controller_requires_matched_series_and_valid_windows(self):
+        data = json.loads(results.controller.SAMPLE.read_text())
+        for bad in (dict(input="HDMI-1"), dict(camera_used=True), dict(acks=11),
+                    dict(matching_status_replies=11), dict(input_reads=data["input_reads"][:2]),
+                    dict(keys=data["keys"][::-1]),
+                    dict(status=dict(data["status"], fresh=data["status"]["fresh"][:5])),
+                    dict(response=dict(data["response"], prompt=[[1, 2]] * 8)),
+                    dict(web=dict(data["web"], before=[float("nan")] * 6))):
+            with self.subTest(bad=next(iter(bad))), self.assertRaises(ValueError):
+                results.controller.report(dict(data, **bad))
+        for fields in (dict(exit_after_ms=10), dict(menu_two_ticks_ms=[120, 30]), dict(menu_ticks=1),
+                       dict(prior_ticks=False), dict(menu_ms=float("inf"))):
+            with self.subTest(field=next(iter(fields))), self.assertRaises(ValueError):
+                results.controller.report(dict(data, keys=[dict(data["keys"][0], **fields), *data["keys"][1:]]))
+
     def test_followup_keeps_tv_checks_separate(self):
         folder=results.review.SAMPLE.parent
         data=json.loads((folder/"m60-tv-followup.json").read_text())

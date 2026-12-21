@@ -1,0 +1,121 @@
+{
+  "model": "M60-D1",
+  "firmware": "11.0.120.1-1",
+  "input": "HDMI-5",
+  "signal": "1080p120 SDR",
+  "units": "ms",
+  "response": {
+    "standard": [
+      [20.55, 0.07],
+      [60.91, 41.75],
+      [60.04, 40.41],
+      [59.5, 40.19],
+      [60.96, 41.54],
+      [61.68, 42.1],
+      [61.05, 41.41],
+      [21.58, 1.07]
+    ],
+    "prompt": [
+      [20.13, 0.55],
+      [19.68, 0.45],
+      [19.7, 0.39],
+      [20.77, 0.1],
+      [23.81, 0.11],
+      [20.39, 0.07],
+      [21.28, 1.1],
+      [20.81, 1.04]
+    ]
+  },
+  "input_reads": [
+    [130.5, 49.01, 31.25, 21.11, 146.44, 144.3],
+    [132.98, 20.75, 20.62, 24.09, 138.56, 142.56],
+    [127.42, 20.47, 22.37, 21.27, 140.23, 138.48]
+  ],
+  "keys": [
+    {
+      "client": "session",
+      "menu_ms": 31.18,
+      "exit_ms": 27.25,
+      "exit_after_ms": 1481.28,
+      "prior_ticks": 1,
+      "menu_ticks": 5,
+      "exit_ticks": 2,
+      "menu_two_ticks_ms": [101.67, 138.17]
+    },
+    {
+      "client": "fresh",
+      "menu_ms": 164.69,
+      "exit_ms": 144.7,
+      "exit_after_ms": 1614.76,
+      "prior_ticks": 0,
+      "menu_ticks": 2,
+      "exit_ticks": 1,
+      "menu_two_ticks_ms": [212.16, 249.81]
+    },
+    {
+      "client": "fresh",
+      "menu_ms": 160.73,
+      "exit_ms": 151.31,
+      "exit_after_ms": 1610.8,
+      "prior_ticks": 0,
+      "menu_ticks": 4,
+      "exit_ticks": 3,
+      "menu_two_ticks_ms": [220.54, 256.13]
+    },
+    {
+      "client": "session",
+      "menu_ms": 26.49,
+      "exit_ms": 29.17,
+      "exit_after_ms": 1476.59,
+      "prior_ticks": 0,
+      "menu_ticks": 4,
+      "exit_ticks": 2,
+      "menu_two_ticks_ms": [74.55, 110.69]
+    },
+    {
+      "client": "session",
+      "menu_ms": 26.44,
+      "exit_ms": 31.86,
+      "exit_after_ms": 1476.55,
+      "prior_ticks": 0,
+      "menu_ticks": 5,
+      "exit_ticks": 2,
+      "menu_two_ticks_ms": [107.22, 141.6]
+    },
+    {
+      "client": "fresh",
+      "menu_ms": 170.82,
+      "exit_ms": 163.99,
+      "exit_after_ms": 1620.9,
+      "prior_ticks": 0,
+      "menu_ticks": 5,
+      "exit_ticks": 2,
+      "menu_two_ticks_ms": [214.33, 248.59]
+    }
+  ],
+  "camera_used": false,
+  "acks": 12,
+  "matching_status_replies": 12,
+  "status": {
+    "fresh": [
+      ["full", 1207.95],
+      ["fields", 305.03],
+      ["fields", 298.42],
+      ["full", 1242.69],
+      ["full", 1261.7],
+      ["fields", 329.58]
+    ],
+    "session": [
+      ["full", 1160.57],
+      ["fields", 178.19],
+      ["fields", 181.99],
+      ["full", 1141.43],
+      ["full", 1076.67],
+      ["fields", 177.76]
+    ]
+  },
+  "web": {
+    "before": [84.07, 85.34, 130.18, 125.43, 127.87, 125.77],
+    "after": [44.48, 45.07, 45.78, 44.27, 46.39, 42.99]
+  }
+}

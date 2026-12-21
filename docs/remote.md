@@ -139,7 +139,112 @@ stopped there. No timing or diagnosis of the real TV follows from
 that reply. The earlier [paired camera observation](#exit-on-the-m60-d1)
 remains the physical evidence for these buttons.
 
+## Faster PC commands
+
+The PC can avoid starting Python and opening a new connection for
+each key. On the paired M60-D1, **Menu completed in 26.5 ms with a
+connected client and 164.7 ms from a fresh command**. The waiting
+storage launcher, one-step Settings panel and original timer stayed
+in place. The TV remained on HDMI-5 at 1080p120 SDR.
+
+| Comparison on the TV | First method | Second method | Median wall ms | Samples per method |
+| --- | --- | --- | ---: | ---: |
+| Current input on one connection | Normal TCP acknowledgements | Prompt acknowledgement after response headers | 60.5 → 20.6 | 8 / 8 |
+| Local web remote state read | Before PC service update | After update | 125.6 → 44.8 | 6 / 6 |
+| Current input | Fresh command | Connected client | 141.4 → 21.3 | 6 / 9 |
+| Menu request | Fresh command | Connected client | 164.7 → 26.5 | 3 / 3 |
+| Exit request | Fresh command | Connected client | 151.3 → 29.2 | 3 / 3 |
+| Status in a fresh process | Full page | Four fields | 1,242.7 → 305.0 | 3 / 3 |
+| Status on an open connection | Full page | Four fields | 1,141.4 → 178.2 | 3 / 3 |
+
+All six output fields agreed across the twelve status replies.
+The web row measures the local HTTPS state request, excluding page
+rendering. The CLI rows include client startup for fresh commands.
+The connected rows begin just before writing the command to the open
+client. The input read used to establish each connection is excluded.
+The rows compare different operations. Keep their savings separate.
+
+### Use the faster commands
+
+Install [Lumo CLI](https://github.com/Dragonswithin/lumo-cli) on Linux.
+Run `lumo-cli input` for the current input or `lumo-cli status` for the
+source, signal and app. To keep the client ready between keys, run
+`lumo-cli remote`. Enter `input` first to establish the connection.
+Type `key menu` to open Settings and `key exit` to close it. `quit`
+ends the client. A connection lost while sending a key leaves delivery
+uncertain, so the client stops without repeating the press.
+
+The default status command reads four advertised, read-only items
+under `tv_information`. They are `source_type`, `resolution`,
+`vertical_frequency` and `hdr`. It reads the selected inputs before
+and after, then reads the foreground app. A changed or ambiguous
+selection, an unsupported item or incomplete data triggers a fresh
+read of the original information page. To request that page directly,
+run `lumo-cli status --full`. Both paths use live values. Neither
+can guarantee an atomic snapshot if the signal changes on the same port.
+
+### What the Menu comparison measured
+
+The PC sent Menu and one native Exit in each of six trials. Exit
+followed about 1.45 seconds after Menu returned. The order was
+connected/fresh, fresh/connected, connected/fresh. Both clients
+used the same updated transport. The input matched before and
+after each trial. All twelve requests were acknowledged.
+
+A separate reader sampled the running TV's `UIUpdateThread` at about
+27 ms intervals. Within the first second after Menu the counter
+advanced by 2–5 CPU ticks. The sample intervals containing the
+second additional tick spanned **75–142 ms** for the connected
+client and **212–256 ms** for fresh commands, rounded to the
+nearest ms across the three trials in each group. Other UI work
+can contribute to the same counter. One connected trial also had
+a tick in the preceding 300 ms.
+
+**Visible opening time remains unmeasured for the connected client.**
+A TV reply and CPU activity cannot confirm a drawn panel or the
+picture after Exit. No camera was used in these six trials. The
+[573–630 ms camera result](changes/observations.md#opening-delay)
+comes from a different run. Subtracting the command savings from
+it would not give a measured screen time.
+
+### Repeat the controller comparison
+
+```sh
+# In lumo-tv, entirely offline
+python3 -sB tools/m60_controller.py
+
+# In the paired lumo-cli checkout, read-only on a steady input
+python3 compare_reads.py --paired-tv
+```
+
+The [saved observations](../examples/m60-tv-controller.json) include
+the first connected input read, three repeats and two fresh commands
+per input group. The first read is excluded from the connected
+median. The status control and default alternate order between
+groups. The read-only tool repeats three pairs per client and also
+takes three input samples per client. It never presses a key. A
+clean-copy repeat matched all twelve status replies with default
+medians of 306.6 ms fresh and 182.2 ms connected.
+
+For the TCP comparison use a single established connection. Alternate
+ordinary and prompt acknowledgements in groups of four, normal,
+prompt, prompt, normal. The two columns are total read time and time
+after headers. The latter fell from 40.91 to 0.42 ms at the median.
+On Linux the client requests `TCP_QUICKACK` after the headers. A
+missing or rejected hint leaves the normal read path available.
+For web state, discard the first local HTTPS read in each series,
+then time six successive reads on the same source. No Android app
+performance was measured.
+
+To reverse the controller changes, exit the session and use the
+[previous CLI revision](https://github.com/Dragonswithin/lumo-cli/commit/10198b4d0571029e1a7091f6ce5f83f5da6b518d)
+in a separate checkout. No TV file, value or service needs restoration.
+
 ### Read-only controller timing
+
+These earlier measurements used the CLI before the connection and
+status changes. They exclude interpreter startup. Use the
+[new comparison](#faster-pc-commands) for the current client.
 
 Use `lumo-cli input` when only the current input matters. Keep
 `lumo-cli status` when the resolution, refresh rate or HDR state
@@ -164,7 +269,7 @@ handler and around the connection and exchange calls. Exclude
 interpreter startup and imports. A new shell command starts a
 new process, so only an existing client can reuse its connection.
 
-The status command reads inputs, TV information and the current
+The original status command reads inputs, TV information and the current
 app in order. No app or input names are needed in the exported
 timings. The queries sent no remote keys. This is the time the
 controller waited for reads. It cannot quantify Menu latency.

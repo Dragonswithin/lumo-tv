@@ -13,7 +13,8 @@ needs a separate decision with the owner.
 | Does the earlier 0.988% background load recur? | 0.127% of total CPU in each of two idle samples on active HDMI-5, about 28 minutes apart. | Keep the original timer. The larger cost did not recur. |
 | Does Exit leave extra UI work? | [Exit and Back](observations.md#dismissals-on-the-tv) both restored video from Audio. Two UI ticks after each. | No sustained difference observed. A very short spike could escape this check. |
 | How long until Settings appears? | A [static-card capture](observations.md#opening-delay) first showed all five strips past halfway at 573–630 ms after PC dispatch. | Retain the one-step animation. The single opening includes controller time and has no timed original for comparison. |
-| Can a controller check finish sooner? | Median 154.4 ms for a fresh [input read](../remote.md#read-only-controller-timing) and 1,286.3 ms for full status. | Use the shorter command for input alone. Check full status for signal changes. |
+| Can remote keys finish sooner? | [Connected Menu](../remote.md#faster-pc-commands) returned in 26.5 ms versus 164.7 ms from a fresh command. | Use `lumo-cli remote` for consecutive requests. Screen latency needs a paired camera check. |
+| Can the PC read signal details sooner? | Fresh status returned in 305 ms versus 1,243 ms for the full information page. All 12 status replies agreed. | Use `status` for the signal, `input` for the source alone and `status --full` to compare. |
 | Are service identities stable? | [Two readings](observations.md#service-ownership) found the same manager, two servers and one storage pair. | Retain the current supervisor. One fewer exited process offers no demonstrated speed gain. |
 | Is the launcher still waiting? | [Six readings over 15.40 seconds](storage.md#physical-process-comparison) found the same daemon and no sleep child. | Keep the waiting launcher. Investigate intermittent exits in the guest separately. |
 

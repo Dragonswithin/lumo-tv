@@ -6,6 +6,7 @@ import math
 from statistics import median
 import sys
 
+import m60_controller as controller
 import m60_latency as latency
 import m60_windows as windows
 import stock_review as review
@@ -90,7 +91,8 @@ def request_times(data):
     first = median(group[0][0] for group in requests)
     repeats = [row[0] for group in requests for row in group[1:]]
     total, info = (median(row[i] for row in status) for i in (0, 3))
-    return (f"Input reads took {first:.1f} ms on a fresh connection and {median(repeats):.1f} ms on reuse "
+    return ("Earlier CLI, excluding startup. "
+            f"Input reads took {first:.1f} ms on a fresh connection and {median(repeats):.1f} ms on reuse "
             f"(medians, slowest repeat {max(repeats):.1f} ms).\n"
             f"Full status median {total:.1f} ms, TV information query median {info:.1f} ms. "
             "These are read requests only.")
@@ -175,6 +177,8 @@ def main():
     print(followup(json.loads((folder/"m60-tv-followup.json").read_text(encoding="utf-8")), folder))
     print()
     print(timed_opening(json.loads((folder/"m60-tv-menu.json").read_text(encoding="ascii"))))
+    print()
+    controller.main()
     print()
     rows = list(review.read_rows(review.SAMPLE, review.SETTINGS))
     print(review.settings_report(rows, "video1 current"))

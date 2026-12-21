@@ -28,6 +28,13 @@ gives 573–630 ms. The [original observation](../examples/m60-tv-followup.json)
 keeps its rejected timing empty. Only the [static picture](../examples/m60-tv-menu.json)
 supplied a usable delay.
 
+Run `python3 -sB tools/m60_controller.py` for the separate
+[PC command comparison](remote.md#faster-pc-commands). The
+[record](../examples/m60-tv-controller.json) holds elapsed milliseconds,
+relative CPU counts and the number of matching status replies. The
+reader rejects mixed inputs, incomplete pairs and incompatible timing
+windows. It has no access to a paired controller.
+
 For the full set of offline reports use Make. The 29 completed
 cases are the measured part of the [remaining study](changes/next.md#what-was-tested).
 Input-history, return and other uncompleted comparisons below

@@ -269,6 +269,11 @@ delay attributable to the TV alone remain unknown. The earlier
 had no matching clock data. There is no paired hardware speedup
 or repeat median from this observation.
 
+The later [PC command comparison](../remote.md#faster-pc-commands)
+used a connected client and a fresh process on the same input.
+It measured command completion and sampled CPU activity without
+a camera. Keep those numbers separate from the frame timings here.
+
 ### Reproduce the timing
 
 Open the [interactive timing view](menu-timing.html) in a local

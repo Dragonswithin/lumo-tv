@@ -15,9 +15,16 @@ servers were stable. Six more storage readings found one unchanged
 pair and no sleep child. [Remaining experiments](changes/next.md)
 are on hold. All five [file checks](changes/observations.md#installed-files)
 matched, with the system read-only. No third installation is proposed.
-For an input-only check, the [shorter controller read](remote.md#read-only-controller-timing)
-took a median 154.4 ms on a fresh connection. Use full status when
-signal details matter. The [timed opening](changes/observations.md#opening-delay)
+
+The [PC controller update](remote.md#faster-pc-commands) is active.
+The new `status` checks all six output fields in 305 ms at the median
+from a fresh process. Use `status --full` for the original information
+page or `input` for just the source. In a connected client, Menu
+completed in 26.5 ms and Exit in 29.2 ms. The PC web remote was
+restarted and checked. The TV was left on HDMI-5 with no value changes.
+No camera was used for these comparisons.
+
+The [timed opening](changes/observations.md#opening-delay)
 used a static card after movement invalidated a previous capture.
 All five strips crossed halfway on frame 34, **573–630 ms** after
 the PC started Menu. One Exit restored the card. The temporary app

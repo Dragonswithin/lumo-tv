@@ -32,6 +32,12 @@ after the PC started Menu. A single opening includes controller
 overhead and cannot quantify how much faster the TV became.
 Keep the installed resource in the baseline.
 
+The [PC remote comparison](remote.md#faster-pc-commands) reduced
+median Menu completion from 164.7 to 26.5 ms by keeping the client
+connected. The next screen comparison would need matched camera
+recordings from both clients. A key reply alone cannot establish
+how soon the viewer sees Settings.
+
 In paired emulator observations on HDMI-1, the median repeat opening
 fell by 775 ms. On HDMI-5 the menu also opened sooner. On the
 [second visit](hdmi.md#revisiting-hdmi-5) to the empty port, both
