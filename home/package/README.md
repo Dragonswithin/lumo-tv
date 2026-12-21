@@ -36,6 +36,28 @@ its own child and checks that the change still needs approval. The
 test uses two seconds to exercise this path. The ordinary trial allows
 15 seconds. These are lab limits, not proposed TV timeouts.
 
+## App-owned preferences
+
+An executable rollback can leave the old app unable to read a new
+preference format. The [layout trial](src/preferences.rs) uses only
+synthetic data in a new, private test directory. The old preference
+contains an input number. The new one keeps it and adds a layout
+version. The supervisor owns the directory exclusively while it
+checks and replaces these files.
+
+Save and sync the old preference and the proposed version separately.
+Only switch the active name after checking both copies. The old file
+must be available before activation. Reopen the directory as an
+independent supervisor and restore the old version with a rename.
+Repeat the undo to verify that it is safe after completion.
+
+The host and emulated ARM checks cover the original, backup, prepared
+and active states. They refuse changed permissions, redirected files,
+an incomplete backup, an independent edit or a second installation.
+An unrecognized state is preserved for inspection. This test covers
+completed file operations under a single writer. It does not simulate
+power loss or migrate actual SmartCast preferences.
+
 ## Test format
 
 The signed bytes consist of the exact application prefix in
@@ -61,8 +83,9 @@ that local reference. Only its digest enters the test package.
 
 The public transfer exercise uses the Home role. Both the host and
 emulated ARM run five format tests, including cross-role refusal and
-the separate size limit on the previous program. The tests generate
-all reference bytes locally and require no stock executables.
+the separate size limit on the previous program. Four additional
+tests check preference migration and undo. All nine generate their
+reference bytes locally and require no stock executables.
 
 The test checks an already selected previous program. It cannot
 establish a real TV's identity, administrative access, use of a

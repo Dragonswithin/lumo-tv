@@ -91,6 +91,16 @@ display case waits for a real two-second deadline and verifies that
 the guard collected the child before undo. Power loss was outside the
 experiment.
 
+### App settings during rollback
+
+The [layout test](../home/package/README.md#app-owned-preferences)
+checks whether the original app could read its settings again after
+an interrupted migration. Its simulated layout changes one app-owned
+file. A separate supervisor can reopen and undo each completed step,
+including a second undo after successful restoration. Both host and
+ARM tests preserved unrelated data and refused to overwrite a later
+edit. This uses synthetic data under an exclusive writer.
+
 ### Returning to the original manager without restarting the guest
 
 The [stock guest comparison](changes/home.md#rollback-in-the-running-guest)
