@@ -1,4 +1,8 @@
-# Stock user-space applications: decompiled survey
+# Stock user-space application survey
+
+Use this inventory to identify the functions each Lumo app must
+preserve. The [input and app manager](../changes/manager.md) is the
+first comparison. No stock process is scheduled for removal.
 
 This is a survey of the user-space programs that run on the M60-D1
 (firmware 11.0.120.1-1 SX7A, product name `dragonfly`). It exists so
@@ -44,6 +48,7 @@ time.
 | `cast_control_app` | Cast receiver state machine | [cast-control.md](cast-control.md) |
 | Cirrent agent suite | Third-party Wi-Fi provisioning | [cirrent.md](cirrent.md) |
 | conjure / cobalt | Chromium-based app browsers | [browser-stacks.md](browser-stacks.md) |
+| viziondk libs | Shared Vizio IPC middleware | [viziondk-ipc.md](viziondk-ipc.md) |
 
 Supporting programs pulled for reference: `dhcpcd`, `wpa_supplicant`,
 `mdnsd`, `iperf`, `lighttpd`. These are standard open-source builds;
