@@ -122,6 +122,8 @@ explains how to review another redacted capture.
 | Resident services | [Seven processes](changes/services.md) shared 0.019% of total CPU in the saved TV sample. | Leave them running. Keep provisioning, controllers and playback working. |
 | Background periods | The [named-worker experiment](changes/timer.md#restricting-the-adjustment-to-one-worker) kept ordinary callback counts in an ARM client. Shorter jobs could still lose calls on the same worker. | Neither active HDMI-5 observation reproduced the old load. Keep the original periods and shared timer. |
 | App rollback | Twelve package restorations passed, including two display timeouts. The [stock guest](changes/home.md#rollback-in-the-running-guest) verified a signed control service, ran Home and restored the original manager in one boot. | Combine transfer, independent acceptance and restoration of app-owned settings in the running guest. |
+| Phone keys after Home closes | The guest matched [six Settings frames](changes/home.md#settings-through-the-phone-api) through the Lumo service. Infrared navigation still worked. | Keep changing focus explicit. Identify the denied local reads and validate remaining operations before attempting a full replacement. |
+| Input changes | Lumo [switched inputs directly](changes/home.md#direct-hdmi-switching) in two boots. The HDMI-1 chart at 1080p120 returned after the round trip and after Settings. | Check independent changes, audio and interrupted commands. The HDMI-5 destination was empty both times. |
 
 ## Coordinate work
 

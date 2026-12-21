@@ -20,6 +20,13 @@ and Remote guide. Its [Rust manager](../manager/README.md) separates
 a request, an acknowledgment and a fresh selection. An independent
 input change takes priority. [Original observations](changes/manager.md)
 and the [Home comparison](changes/home.md) document different stages.
+The [direct switching check](changes/home.md#direct-hdmi-switching)
+confirmed both directions between HDMI-1 and HDMI-5 in an offline
+guest. The platform title and fresh readback agreed. HDMI-1 video
+returned after the round trip and after leaving Settings. A separate
+[Settings check](changes/home.md#settings-through-the-phone-api)
+confirmed that Menu, navigation, Exit and Back reached the original
+panel after Home closed.
 
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |

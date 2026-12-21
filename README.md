@@ -36,7 +36,7 @@ See the
 | Change | Why | Result |
 | --- | --- | --- |
 | [Lumo Home](docs/changes/home.md) | Reach every screen with the phone alone. | Eight existing buttons cover all five HDMI tiles, Signal info and Remote guide. Back restores focus and Exit returns to the input. |
-| [Input manager](manager/README.md) | Confirm the selected source even when there is no video. | The guest went from HDMI-1 to HDMI-5 and back using a virtual actuator. Home confirmed each selection separately from signal status. |
+| [Input manager](docs/changes/home.md#direct-hdmi-switching) | Confirm the selected source even when there is no video. | Lumo switched the guest from HDMI-1 to HDMI-5 and back through the TV platform. The banner and fresh input list agreed both ways. |
 | [API manager](docs/changes/home.md#stock-firmware-guest) | Replace a complete application while retaining the existing controls. | With the original manager absent, the replacement handled navigation and health checks. Settings worked after Home closed. Other SmartCast operations still need handlers. |
 | [Lumo Remote](docs/remote.md#lumo-home-control-contract) | Keep the existing handset API. | Both tested Android releases passed the request and response checks. |
 | [First setup](docs/bluetooth.md#first-pairing) | Pair the first phone without an infrared handset. | The virtual rear Volume buttons moved between Wi-Fi and Bluetooth. Input selected the displayed option. A change of connection cleared the pending code. |

@@ -39,6 +39,9 @@ used the guest web server, Lumo's manager and the TV platform in
 one boot. It read power and HDMI-1 before and after the Home session.
 Three additional local reads were refused. A successful test with
 one paired fixture cannot establish compatibility for those callers.
+In a separate [switching test](../changes/home.md#direct-hdmi-switching),
+the manager changed inputs twice without issuing an infrared input
+key. Each selection agreed with both the new list and the on-screen title.
 
 The TV's HTTPS front end passes requests to the application through
 FastCGI. Device state, source selection, Settings and remote keys use

@@ -145,7 +145,8 @@ The output contains no code or device details.
 - [Input management](../manager/README.md) separates a request from an
   acknowledgment and an observed change. The [test harness](lab.py) supplies
   synthetic evidence. The separate [stock guest comparison](../docs/changes/home.md#native-input-control)
-  reads power and input state through a private platform adapter.
+  reads power and input state, then tests direct HDMI switching through
+  a private platform adapter.
 - The [input service](src/inputs.rs) checks that a list and the current
   source agree before accepting one versioned HDMI request. It provides
   the same readbacks to the Kotlin and virtual phone tests. Its

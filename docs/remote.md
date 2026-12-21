@@ -43,9 +43,9 @@ the JSON shape does not identify an Android phone.
 | Existing client operation | Evidence in this checkout | Remaining requirement |
 | --- | --- | --- |
 | Navigation | The original Kotlin key builders drive the Rust screen. The guest compares complete output frames. A virtual phone paired and reconnected in a separate test. | Combine real handset authentication, the guest's service and the displayed Home screen. |
-| Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The [stock guest](changes/home.md#native-input-control) returned the list and leaf before and after Home. | Confirm source selection separately from video presence on the target. |
+| Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The [stock guest](changes/home.md#direct-hdmi-switching) switched from HDMI-1 to HDMI-5 and back through the platform. | Check interrupted changes, independently selected inputs and signal status in the guest. |
 | Launch and current app | A test catalog maps one existing launch request to Remote guide. The app identity appears after a display receipt and clears on Back, Exit or HDMI. | Connect the guest's catalog and source observation. Validate external app readiness and exit independently. |
-| Menu, volume, power, playback, text and digits | Ownership and request tests. Power and signal readings in the fixture are examples. | Preserve the full native behavior including screen wake. |
+| Menu, volume, power, playback, text and digits | Six [Settings presses](changes/home.md#settings-through-the-phone-api) through the guest web server matched the original screens after Home closed. Power reads succeeded. | Generalize focus routing and preserve volume, power changes, playback, text, digits and screen wake. |
 | Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual phone service](bluetooth.md) exercises pairing independently. | Preserve device identity, certificate checks, revocation, paired access and actual device operations. |
 
 ### Confirming a local app

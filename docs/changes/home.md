@@ -21,7 +21,7 @@ stock guest comparison independently checked the displayed pixels.
 | Start with [Wi-Fi and Bluetooth together](../bluetooth.md#first-pairing) | An unpaired phone cannot select its own connection. | Only the simulated rear buttons moved and selected the connection. Switching the link discarded the pending code. Pairing returned control to Lumo Remote. |
 | Wait for display confirmation before accepting OK | Rapid keys could activate a tile the viewer had never seen. | An unpresented or stale revision could not activate a selection. |
 | Confirm local launches against the displayed frame | A successful launch response can leave the previous app on screen. | Remote guide appeared as current after its own display receipt. Back, Exit, loss of the source and a switch to HDMI cleared the identity. A rejected launch left the displayed guide alone. |
-| Separate HDMI selection from video presence | An acknowledged command or empty port can otherwise give an incorrect result. | The guest confirmed HDMI-5 and HDMI-1 before either empty port settled on No Signal. |
+| Separate HDMI selection from video presence | An acknowledgment cannot confirm the picture. | Both empty ports settled on No Signal after selection. With a virtual 1080p120 source on HDMI-1, the chart returned after the switch back and after Settings closed. |
 | Check the current input before issuing a switch | A name can change and a delayed request can arrive after someone selects a different source. | The offline service rejected stale tokens, hidden and disabled ports, changed lists and requests with an editable name in place of the input name. |
 | Replace the API manager in the guest | Find dependencies that could be hidden if the original process kept running. | One replacement answered health checks and delivered authenticated test events with the original absent. The stock Settings screen remained usable. |
 | Wait for work between events | Avoid a periodic idle loop. | The reference Home process slept with zero additional CPU ticks and no unsolicited frame over a 450 ms host sample. No TV CPU or power saving is inferred. |
@@ -77,8 +77,8 @@ and draws through a window built against the
 The window accepts no direct input. The harness required two matching
 display samples before advancing. A virtual infrared actuator issued
 one HDMI key per matching request. The observed banner confirmed the
-selection. The later No Signal frame confirmed signal state. Native
-source switching without this actuator remains open.
+selection. The later No Signal frame confirmed signal state. The
+[direct comparison](#direct-hdmi-switching) removes this actuator.
 
 All three accepted runs returned to stock Settings on Picture, reached
 Audio with Down and restored HDMI-1 with Exit. The storage identity
@@ -132,6 +132,69 @@ alone changed. Keep the original source, a different selection and
 missing or inconsistent evidence separate. Never send the command a
 second time to discover what happened.
 
+### Direct HDMI switching
+
+The original platform reports a submission status separately from
+the function return. Lumo now checks that status and waits for a fresh
+selection before declaring success. The emulator used the same Home
+program as the read test with the [versioned input logic](https://github.com/Dragonswithin/lumo-tv/commit/ec3dc81c06829c9f46c65b1a9b39d49f1ade9c88).
+The original manager was absent. No infrared key switched inputs.
+
+Start on HDMI-1. Press Home, Right four times and OK. Wait for the
+HDMI-5 title and read the input list again. Check the signal separately.
+Repeat with Home, Left four times and OK. Finish with a fresh list,
+current input and second list. Check the original Settings controls
+after Home closes. Restore the reference and compare the full disk.
+
+Run twice from the same reference. On the second boot, connect the
+virtual 1080p120 source to HDMI-1 after the first No Signal title.
+Require the expected chart on the visible display as well as on
+the receiver. A selected input can still be covered by a black layer.
+
+| Sources | HDMI-5 | HDMI-1 on return | After Settings closed |
+| --- | --- | --- | --- |
+| Both empty | Selected, then No Signal | Selected, then No Signal | HDMI-1 No Signal |
+| 1080p120 on HDMI-1, empty HDMI-5 | Selected, then No Signal | Selected, then visible chart | Chart visible again |
+
+Each boot produced twelve paired presses, twelve matching frames
+and one platform request per direction. The title and fresh list
+agreed before signal confirmation. The Settings, storage, watchdog,
+browser, drawing and disk checks passed. Each boot refused one
+unpaired key. The two runs also refused 19 and five other local reads
+respectively. Those callers still need a compatibility check. This
+comparison did not measure audio or video from HDMI-5.
+
+## Settings through the phone API
+
+Home and Settings both need Down, Up, Back and Exit. The same
+button must reach the right program. The guest comparison first
+exercised Home and closed its window. With the original API manager
+absent, an ARM client then sent ordinary Lumo Remote requests through
+the guest web server. The platform had to report that no update was
+running before each press. Switching inputs was disabled in this run.
+
+| Request after Home closed | Required screen | Result |
+| --- | --- | --- |
+| Menu | Picture | Matched |
+| Down | Audio | Matched |
+| Up | Picture | Matched |
+| Exit | HDMI-1 with no signal | Matched |
+| Menu | Picture | Matched |
+| Back | HDMI-1 with no signal | Matched |
+
+The initial run stopped on Menu because Lumo mistook a function
+return for the status the stock application receives. The corrected
+adapter checked the application status separately and the observer
+matched every settled frame against the original. Deliberate waits
+between presses make this an ordering test. No setting was edited.
+
+The independent infrared Menu, Down and Exit sequence still worked
+after the phone sequence. Power and source readings matched before
+and after. All 84 startup storage checks, the service checks and the
+complete disk comparison passed. Three local reads outside the phone
+sequence were denied. This is a fixed exercise with a test identity.
+General focus routing and control by a paired physical phone remain open.
+
 ## Rollback in the running guest
 
 A failed Home screen cannot be responsible for bringing the
@@ -175,6 +238,6 @@ They do not establish rollback of a persistent installation on hardware.
 
 The guest adapter handles a limited set of keys. It cannot replace
 all SmartCast operations yet. Preserve the Android API, implement the
-remaining platform operations, verify active video and native input
-changes, then combine [package delivery and app rollback](../install.md)
+remaining platform operations, verify interrupted input changes and
+playback, then combine [package delivery and app rollback](../install.md)
 with app-owned settings and the full service in the guest.
