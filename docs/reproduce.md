@@ -23,7 +23,8 @@ Without Make, run `python3 -sB tools/m60_results.py` for the same
 report. [All direct commands](build.md) are available separately.
 The report reads [redacted TV observations](../examples/m60-tv.json),
 the [follow-up](../examples/m60-tv-followup.json),
-[PC command measurements](../examples/m60-tv-controller.json) and
+[PC command measurements](../examples/m60-tv-controller.json),
+the [camera pair](../examples/m60-tv-menu-pair.json) and
 [emulator timing samples](../examples/settings.csv). It does
 not boot a guest, send keys or write anything to a TV.
 
@@ -38,7 +39,7 @@ matching TV. The physical rows and guest rows are reported separately.
 | Settings slid in through five positions | Four timing bytes in one Settings resource went from 5 to 1. Other animations stayed as they were. | After a restart, the panel appeared at full width in 3/3 recordings. Exit, Back and Exit each restored HDMI-5. |
 | Exit got a successful reply but left Settings open | The paired remote now sends one native 4/3 keypress. Back stays 4/0. Screen wake stays separate. | With the previous 9/0 command, the menu stayed open twice. With 4/3, the menu closed and the HDMI picture returned. |
 | The storage launcher created a sleep process about every five seconds | Keep the first delay, then wait for the daemon. Keep the liveness check if the wait ends early. The daemon itself is unchanged. | On HDMI-5, two matched 15-second samples saw four distinct sleep processes before and zero after. Each sample had one launcher and one daemon. |
-| Each new terminal command started a client and opened a connection | Keep the PC client ready with `lumo-cli remote`. | Menu completed in 26.5 ms on a connected client and 164.7 ms in a fresh process. No camera ran for this comparison. |
+| Each new terminal command started a client and opened a connection | Keep the PC client ready with `lumo-cli remote`. | Menu completed in 26.5 ms connected and 164.7 ms fresh. A separate camera pair showed Settings past halfway at 120–168 ms connected and 404–457 ms fresh. |
 | Most status time went into the TV information page | Read four signal fields and check the selected input again. | Fresh status took 305 ms versus 1,243 ms on the full page. All six returned fields agreed across 12 calls. |
 
 ### Read the numbers correctly
@@ -56,6 +57,12 @@ matching TV. The physical rows and guest rows are reported separately.
   This is one opening. There is no paired original on the TV.
   Open the [offline viewer](changes/menu-timing.html) locally
   to inspect the scores on either side of the transition.
+- **Fresh and connected clients.** Run `python3 -sB tools/m60_menu_pair.py`
+  or open the [interactive comparison](changes/menu-comparison.html)
+  locally. In the [one complete pair](changes/observations.md#fresh-and-connected-menu),
+  the connected client reached the threshold 203–370 ms sooner when
+  allowing for the time between frames. Both used the same Settings
+  file. Both restored the test card after Exit.
 - **Emulator.** HDMI-1 repeat openings took 1,995, 1,852 and 1,811 ms
   with the original transition and 1,109, 1,077 and 1,035 ms with
   one step. Excluding the first opening, the medians were **1,852 and

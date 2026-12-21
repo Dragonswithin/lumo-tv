@@ -34,9 +34,10 @@ Keep the installed resource in the baseline.
 
 The [PC remote comparison](remote.md#faster-pc-commands) reduced
 median Menu completion from 164.7 to 26.5 ms by keeping the client
-connected. The next screen comparison would need matched camera
-recordings from both clients. A key reply alone cannot establish
-how soon the viewer sees Settings.
+connected. In one [matched camera pair](changes/observations.md#fresh-and-connected-menu)
+the first sample past halfway arrived at 120–168 ms connected and
+404–457 ms fresh. Keep the client open for consecutive keys. Both
+openings used the same installed Settings file.
 
 In paired emulator observations on HDMI-1, the median repeat opening
 fell by 775 ms. On HDMI-5 the menu also opened sooner. On the

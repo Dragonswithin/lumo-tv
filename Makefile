@@ -6,7 +6,7 @@ CHECKS := panel switch hold wifi bluetooth focus hdmi hdmi5 motion audio restart
 .PHONY: reproduce review review-changes review-candidates test-stock test-lab
 help:
 	@echo 'Lumo TV for the existing M60-D1 SmartCast system'
-	@echo 'make reproduce        Compare the physical Settings, Exit and storage checks plus saved guest timings'
+	@echo 'make reproduce        Compare Settings, Exit, storage, PC commands, camera results and guest timings'
 	@echo 'make review           Compare saved Settings timings and visible HDMI return'
 	@echo 'make review-changes   Check navigation, controls, storage sessions and rollback'
 	@echo 'make review-candidates  Compare CPU, callbacks and first and repeat openings'
@@ -22,6 +22,8 @@ review:
 review-candidates:
 	@echo 'Physical M60-D1 on HDMI-5, 1080p120 SDR with both accepted changes'
 	@python3 -sB tools/m60_latency.py examples/m60-tv-menu.json
+	@echo
+	@python3 -sB tools/m60_menu_pair.py
 	@echo
 	@python3 -sB tools/m60_windows.py examples/m60-tv-hdmi5-idle.csv
 	@python3 -sB tools/m60_windows.py examples/m60-tv-hdmi5-repeat.csv

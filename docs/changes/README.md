@@ -10,8 +10,8 @@ confirmed the shorter Settings transition on three openings.
 The [storage check](storage.md#physical-process-comparison) found
 one daemon and no recurring sleep process after a separate restart.
 The system mount is read-only. Keep both changes in future controls.
-Wait for the owner's decision before moving on. The paired timings
-are from the emulator. The two existing
+Wait for the owner's decision before moving on. The comparisons
+between Settings files used the emulator. The two existing
 [service fixes](../apps.md#existing-service-changes) in the `current`
 comparison stayed in place.
 
@@ -26,7 +26,9 @@ the PC.
 
 The [later controller work](../remote.md#faster-pc-commands) changed
 the PC client and web remote. Both installed TV files stayed in place.
-The shorter command times have no paired camera result.
+In one [camera pair](observations.md#fresh-and-connected-menu),
+Settings reached the same threshold at 120–168 ms connected and
+404–457 ms fresh. Both Exit presses restored HDMI-5.
 
 | Change | Only component varied | What to check | Current decision |
 | --- | --- | --- | --- |

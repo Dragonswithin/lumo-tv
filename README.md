@@ -51,8 +51,13 @@ now reads status in **305 ms** at the median, down from **1,243 ms**
 with the full information page. All six values matched across twelve
 reads. Use `lumo-cli remote` for repeated keys. On an open connection,
 Menu completed in **26.5 ms** versus **164.7 ms** from a fresh command.
-These measure the PC response. The [controller comparison](docs/remote.md#faster-pc-commands)
-explains how to repeat the reads and why the screen needs separate timing.
+These are [PC response times](docs/remote.md#faster-pc-commands).
+
+On screen, Settings reached the same visible threshold in **120–168 ms
+connected** and **404–457 ms fresh** in one [camera comparison](docs/changes/observations.md#fresh-and-connected-menu).
+Both Exit presses restored the HDMI-5 picture. Open the
+[interactive comparison](docs/changes/menu-comparison.html) locally
+to see how the time between frames affects the result.
 
 ## Settings and storage
 

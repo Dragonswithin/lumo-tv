@@ -22,9 +22,16 @@ from a fresh process. Use `status --full` for the original information
 page or `input` for just the source. In a connected client, Menu
 completed in 26.5 ms and Exit in 29.2 ms. The PC web remote was
 restarted and checked. The TV was left on HDMI-5 with no value changes.
-No camera was used for these comparisons.
+Those command measurements ended at the PC.
 
-The [timed opening](changes/observations.md#opening-delay)
+The [camera comparison](changes/observations.md#fresh-and-connected-menu)
+is complete. The phone first saw Settings past halfway at 120–168 ms
+connected and 404–457 ms fresh. Both Exit presses restored the card.
+One earlier pair failed its final return check and stays excluded.
+The temporary app was removed. Run `python3 -sB tools/m60_menu_pair.py`
+to verify the comparison offline.
+
+The earlier [timed opening](changes/observations.md#opening-delay)
 used a static card after movement invalidated a previous capture.
 All five strips crossed halfway on frame 34, **573–630 ms** after
 the PC started Menu. One Exit restored the card. The temporary app
@@ -40,8 +47,8 @@ The Settings resource matched all 608 installed bytes
 [after one restart](changes/settings.md#after-a-normal-restart). On
 HDMI-5 at 1080p120 the [three new recordings](changes/settings.md#camera-check-after-restart)
 showed the panel appearing at full width. The prior five-position
-slide was gone. Exit and Back restored video. Only the later static
-card test bounded the delay from the PC request. No further restart
+slide was gone. Exit and Back restored video. The static card tests
+bounded the delay from the PC request. No further restart
 is needed.
 The private record holds the measurements, backup, exact digests
 and reversal procedure.

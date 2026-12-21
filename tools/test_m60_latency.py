@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 import m60_latency as lab
+import m60_menu_pair as pair
 
 
 def capture(frames=(23, 23, 23, 23, 23)):
@@ -18,6 +19,71 @@ def capture(frames=(23, 23, 23, 23, 23)):
             result[group].append([v*lab.MS for v in (start-delay, start+450, start+offset)])
             start += 80
     return result
+
+
+class TestMenuPair(unittest.TestCase):
+    def setUp(self):
+        self.data = json.loads(pair.SAMPLE.read_bytes())
+
+    def test_matching_real_captures(self):
+        result = pair.compare(self.data)
+        for run, estimate, frame in zip(self.data["runs"], (result.fresh, result.connected), (28, 19)):
+            raw = run["capture"]
+            self.assertEqual(estimate.crossings, (frame,) * 5)
+            self.assertTrue(all(max(row) < .35 for row in raw["progress"][:frame]))
+            self.assertTrue(all(.50 <= x < .65 for x in raw["progress"][frame]))
+            self.assertTrue(all(min(row) >= .65 for row in raw["progress"][frame + 1:]))
+            probes = raw["before"] + raw["after"]
+            first = max(phone - end for _, phone, end in probes) - lab.SLACK
+            last = min(phone - start for start, phone, _ in probes) + lab.SLACK
+            for i, interval in ((frame, estimate.halfway_ms), (frame - 1, estimate.previous_ms)):
+                stamp = raw["sensor_ns"][i]
+                self.assertEqual(interval, ((stamp - last) / lab.MS, (stamp - first) / lab.MS))
+        for bounds, expected in ((result.sample_difference, (236.855992, 336.066599)),
+                                 (result.transition_difference, (203.43068, 369.283474))):
+            for actual, wanted in zip(bounds, expected):
+                self.assertAlmostEqual(actual, wanted)
+        text = pair.report(self.data)
+        for span in ("120 to 168 ms", "404 to 457 ms", "236 to 337 ms", "203 to 370 ms"):
+            self.assertIn(span, text)
+        self.data["runs"].reverse()
+        self.assertEqual(result, pair.compare(self.data))
+
+    def test_intervals_are_signed_and_can_overlap(self):
+        before = pair.compare(self.data)
+        for run in self.data["runs"]:
+            run["client"] = "fresh" if run["client"] == "connected" else "connected"
+        self.assertEqual(pair.compare(self.data).sample_difference, tuple(-x for x in before.sample_difference[::-1]))
+        same = pair.Pair(before.fresh, before.fresh)
+        self.assertLess(same.transition_difference[0], 0)
+        self.assertGreater(same.transition_difference[1], 0)
+
+    def test_pair_viewer_matches_both_captures(self):
+        path = pair.SAMPLE.parents[1] / "docs/changes/menu-comparison.html"
+        page = path.read_text(encoding="utf-8")
+        marker = '<script type="application/json" id="pair">'
+        self.assertEqual(page.count(marker), 1)
+        self.assertEqual(json.loads(page.split(marker, 1)[1].split("</script>", 1)[0]), self.data)
+        self.assertIn('data-cut="50" aria-pressed="true"', page)
+        self.assertIn('id="between"', page)
+        self.assertIn("236–337 ms", page)
+        self.assertIn("203–370 ms", page)
+        self.assertIn("default-src 'none'", page)
+        self.assertNotIn("<script src=", page)
+
+    def test_incomplete_pairs_are_rejected(self):
+        for change in (dict(client="fresh"), dict(crop_xy=[236, 114]), dict(menu_ack=False), dict(exit_ack=False),
+                       dict(preflight_frames=104), dict(preflight_frames=105.0),
+                       dict(open_delta=8), dict(return_delta=16.52),
+                       dict(return_delta=10), dict(return_delta=float("nan")), dict(open_delta=12, return_delta=6),
+                       dict(capture=self.data["runs"][0]["capture"]), dict(extra="unreviewed")):
+            with self.subTest(field=next(iter(change))), self.assertRaises(ValueError):
+                raw = deepcopy(self.data)
+                raw["runs"][1].update(change)
+                pair.compare(raw)
+        for change in (dict(signal="1080p60"), dict(runs=[]), dict(settings="original")):
+            with self.assertRaises(ValueError):
+                pair.compare(dict(self.data, **change))
 
 
 class TestMenuLatency(unittest.TestCase):

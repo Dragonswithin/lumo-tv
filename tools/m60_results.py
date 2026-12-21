@@ -8,6 +8,7 @@ import sys
 
 import m60_controller as controller
 import m60_latency as latency
+import m60_menu_pair as menu_pair
 import m60_windows as windows
 import stock_review as review
 
@@ -179,6 +180,8 @@ def main():
     print(timed_opening(json.loads((folder/"m60-tv-menu.json").read_text(encoding="ascii"))))
     print()
     controller.main()
+    print()
+    print(menu_pair.report(json.loads(menu_pair.SAMPLE.read_bytes())))
     print()
     rows = list(review.read_rows(review.SAMPLE, review.SETTINGS))
     print(review.settings_report(rows, "video1 current"))

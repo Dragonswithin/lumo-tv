@@ -200,18 +200,20 @@ nearest ms across the three trials in each group. Other UI work
 can contribute to the same counter. One connected trial also had
 a tick in the preceding 300 ms.
 
-**Visible opening time remains unmeasured for the connected client.**
-A TV reply and CPU activity cannot confirm a drawn panel or the
-picture after Exit. No camera was used in these six trials. The
-[573–630 ms camera result](changes/observations.md#opening-delay)
-comes from a different run. Subtracting the command savings from
-it would not give a measured screen time.
+These six trials measured replies and CPU activity. In a separate
+[camera comparison](changes/observations.md#fresh-and-connected-menu)
+the first frame past halfway arrived **120–168 ms** after sending
+Menu to the open client and **404–457 ms** after starting a fresh
+command. Both Exit presses restored the test card. Only one pair
+passed both return checks. The earlier [573–630 ms opening](changes/observations.md#opening-delay)
+was a separate observation with a different client revision.
 
 ### Repeat the controller comparison
 
 ```sh
 # In lumo-tv, entirely offline
 python3 -sB tools/m60_controller.py
+python3 -sB tools/m60_menu_pair.py
 
 # In the paired lumo-cli checkout, read-only on a steady input
 python3 compare_reads.py --paired-tv

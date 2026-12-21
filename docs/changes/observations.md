@@ -269,10 +269,9 @@ delay attributable to the TV alone remain unknown. The earlier
 had no matching clock data. There is no paired hardware speedup
 or repeat median from this observation.
 
-The later [PC command comparison](../remote.md#faster-pc-commands)
-used a connected client and a fresh process on the same input.
-It measured command completion and sampled CPU activity without
-a camera. Keep those numbers separate from the frame timings here.
+The [PC command comparison](../remote.md#faster-pc-commands) measured
+replies and CPU activity. A [separate camera pair](#fresh-and-connected-menu)
+compared the two clients on screen. Neither used this opening as a control.
 
 ### Reproduce the timing
 
@@ -339,5 +338,58 @@ sensor timestamp of the matching camera frame. It includes the
 controller, transport and TV. Exposure duration, rolling shutter and
 the gaps between frames limit its precision. Do not subtract emulator
 times or infer a physical button-to-photon measurement.
+
+## Fresh and connected Menu
+
+**Keeping the PC client connected brought Settings into view sooner.**
+On HDMI-5 at 1080p120 SDR the first camera sample past halfway arrived
+at **120–168 ms** with an open connection and **404–457 ms** with a
+fresh command. Both Exit presses restored the test card. This is one
+complete pair on one M60-D1 with the same one-step Settings file and
+waiting storage launcher throughout.
+
+| In capture order | Previous sample | First sample past halfway | Frames at 35% / 50% / 65% | Card difference after Exit |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh command | 371–423 ms | 404–457 ms | 28 / 28 / 29 | 8.75 |
+| Connected client | 87–135 ms | 120–168 ms | 19 / 19 / 20 | 8.72 |
+
+Subtracting opposite ends of the unrounded intervals puts the first
+matching samples **236–337 ms** apart. The screen can change between
+exposures. Using each preceding sample as the earliest possible start
+widens the difference to **203–370 ms**. These bounds cover clock
+alignment and sampling in this pair. They cannot predict the next
+opening or isolate time spent drawing the panel.
+
+### Repeat the comparison
+
+Run `python3 -sB tools/m60_menu_pair.py` on the [saved pair](../../examples/m60-tv-menu-pair.json)
+or open the [interactive comparison](menu-comparison.html) locally.
+Try each score with and without the time between exposures. Both
+openings moved one frame later at 65%. The ordering stayed the same.
+
+1. Use the [same static card and clock method](#reproduce-the-timing)
+   for both openings. Keep the signal, framing and [Lumo CLI revision](https://github.com/Dragonswithin/lumo-cli/tree/b67be1d1164a00a281c2912d20b391fc61f9683b)
+   fixed. Run a separate 105-frame check without keys before each
+   105-frame measurement. Use the same 55 × 55 square for both.
+2. For the fresh command start timing immediately before launching
+   `lumo-cli key menu`. For the connected client run `lumo-cli remote`
+   and confirm HDMI-5 with `input` first. Start timing immediately
+   before writing `key menu`. Each trial sent Menu once after twelve
+   frames. The score compares each strip with its settled appearance.
+   Frame numbers start at zero in each recording.
+3. Require an acknowledged Menu and one acknowledged native Exit.
+   Start a short return check about 850 ms after the Exit reply. In
+   the same square compare the eighth sample with the initial card
+   using the absolute luminance difference on a 0–255 scale. Require
+   an opening difference of at least 10 and a return difference below
+   both 10 and 45% of the opening difference. The openings measured
+   169.63 and 166.12 respectively.
+
+An earlier pair ran connected first. It showed 134–189 ms connected
+and 402–462 ms fresh. The last return difference was 16.52, above
+the limit of 10. The TV acknowledged Exit, but the picture check
+was inconclusive. The entire earlier pair is excluded. The temporary
+camera app was removed after each pair. The saved data omit images,
+identifiers and absolute times.
 
 [Lab comparisons](../build.md) · [Change records](README.md) · [Current decisions](../handoff.md)

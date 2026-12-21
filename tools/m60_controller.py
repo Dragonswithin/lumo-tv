@@ -71,7 +71,7 @@ def report(data):
         lines.append(comparison(f"Status {client}, page vs fields",
                                 *(times([t for k, t in rows if k == method], 3) for method in ("full", "fields"))))
     lines.append("The six status fields agreed across 12 replies. No stored signal values were reused.")
-    lines.append("Menu and Exit end at PC command completion. Screen timing needs a separate camera check.")
+    lines.append("Menu and Exit end at PC command completion. Run tools/m60_menu_pair.py for the separate camera results.")
     return "\n".join(lines)
 
 

@@ -25,8 +25,16 @@ origin. The two sets of clock readings put the PC command start
 504.303–559.466 ms after that exposure. Subtract those bounds in
 reverse order from frame 34 at 1,133.318 ms. Rounding outward
 gives 573–630 ms. The [original observation](../examples/m60-tv-followup.json)
-keeps its rejected timing empty. Only the [static picture](../examples/m60-tv-menu.json)
-supplied a usable delay.
+keeps its rejected timing empty. The [static picture](../examples/m60-tv-menu.json)
+supplied a usable delay for that measurement.
+
+Run `python3 -sB tools/m60_menu_pair.py` to compare the later
+[fresh and connected commands](changes/observations.md#fresh-and-connected-menu).
+The reader checks [two independent streams](../examples/m60-tv-menu-pair.json),
+the shared sample area, both acknowledged keys and the return to the
+card. It reports the difference between matching exposures and a wider
+range allowing for the preceding frames. The [offline chart](changes/menu-comparison.html)
+shows both ranges at three thresholds.
 
 Run `python3 -sB tools/m60_controller.py` for the separate
 [PC command comparison](remote.md#faster-pc-commands). The

@@ -297,6 +297,8 @@ timing limits and how to check them from the numbers alone.
 This gives one time range with both changes already active. The
 earlier three recordings had no shared clock. They cannot supply
 an original time range or a physical speedup percentage.
+The later [PC client comparison](observations.md#fresh-and-connected-menu)
+kept this same Settings resource in both openings.
 
 ## Undo and decision
 
