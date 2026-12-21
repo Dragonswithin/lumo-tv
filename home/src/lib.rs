@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod fastcgi;
+pub mod inputs;
 pub mod remote;
 pub mod render;
 

@@ -63,6 +63,46 @@ fn long_field_sizes_and_empty_values_survive_record_boundaries() {
 }
 
 #[test]
+fn readbacks_have_exact_length_and_no_request_metadata() {
+    use serde_json::{Value, json};
+    let wire = message(b"\x09\x04HTTP_AUTHtest", b"");
+    let leaf = json!({"STATUS":{"RESULT":"SUCCESS"},
+        "ITEMS":[{"CNAME":"current_input","VALUE":"HDMI-4","HASHVAL":192}]});
+    let mut out = Vec::new();
+    Request::read(&mut wire.as_slice())
+        .unwrap()
+        .reply_readback(&mut out, &leaf)
+        .unwrap();
+    let n = usize::from(u16::from_be_bytes([out[4], out[5]]));
+    let (head, body) = std::str::from_utf8(&out[8..8 + n])
+        .unwrap()
+        .split_once("\r\n\r\n")
+        .unwrap();
+    assert!(head.starts_with("Status: 200 OK\r\n"));
+    assert!(head.contains(&format!("Content-Length: {}", body.len())));
+    assert!(head.contains("Cache-Control: no-store"));
+    assert!(!head.contains("HTTP_AUTH"));
+    assert_eq!(serde_json::from_str::<Value>(body).unwrap(), leaf);
+    assert_eq!(&out[n + 8..n + 16], &[1, 6, 1, 2, 0, 0, 0, 0]);
+    for bad in [
+        Value::Null,
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[]}),
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{"CNAME":"x","VALUE":"a".repeat(32768)}]}),
+        json!({"STATUS":{"RESULT":"FAILURE"},"ITEMS":[{"CNAME":"x","VALUE":1}]}),
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{"CNAME":"x","VALUE":1}],"unexpected":true}),
+    ] {
+        let mut buf = Vec::new();
+        assert!(
+            Request::read(&mut wire.as_slice())
+                .unwrap()
+                .reply_readback(&mut buf, &bad)
+                .is_err()
+        );
+        assert!(buf.is_empty());
+    }
+}
+
+#[test]
 fn bad_framing_does_not_issue_an_action() {
     let bytes = message(b"\x0e\x01CONTENT_LENGTH2", b"{}");
     for end in 0..bytes.len() {

@@ -20,6 +20,7 @@ stock guest comparison independently checked the displayed pixels.
 | Control Home with the existing Lumo Remote actions | Avoid requiring a pointer, keyboard or additional remote. | Home, arrows, OK, Back and Exit reached every tile. Back returned to the previous app tile. Exit dismissed the screen. |
 | Wait for display confirmation before accepting OK | Rapid keys could activate a tile the viewer had never seen. | An unpresented or stale revision could not activate a selection. |
 | Separate HDMI selection from video presence | An acknowledged command or empty port can otherwise give an incorrect result. | The guest confirmed HDMI-5 and HDMI-1 before either empty port settled on No Signal. |
+| Check the current input before issuing a switch | A name can change and a delayed request can arrive after someone selects a different source. | The offline service rejected stale tokens, hidden and disabled ports, changed lists and requests with an editable name in place of the input name. |
 | Replace the API manager in the guest | Find dependencies that could be hidden if the original process kept running. | One replacement answered health checks and delivered authenticated test events with the original absent. The stock Settings screen remained usable. |
 | Wait for work between events | Avoid a periodic idle loop. | The reference Home process slept with zero additional CPU ticks and no unsolicited frame over a 450 ms host sample. No TV CPU or power saving is inferred. |
 
@@ -36,8 +37,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 19 Rust tests covering navigation, requests, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 19 tests passed on Cortex-A9 under QEMU. All 12 complete 1920×1080 BGRA frames matched the reference. |
+| `make test-home` | 24 Rust tests covering navigation, source consistency, requests, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
+| `make check-home-arm` | The same 24 tests passed on Cortex-A9 under QEMU. All 12 complete 1920×1080 BGRA frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each service completed 23 HTTPS requests on a local Wi-Fi stand-in and 23 on a simulated Bluetooth link. The phone reconnected while all three accessories stayed connected. |

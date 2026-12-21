@@ -48,6 +48,23 @@ the JSON shape does not identify an Android phone.
 | Menu, volume, power, playback, text and digits | Ownership and request tests. Power and signal readings in the fixture are examples. | Preserve the full native behavior including screen wake. |
 | Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual phone service](bluetooth.md) exercises pairing independently. | Preserve device identity, certificate checks, revocation, paired access and actual device operations. |
 
+### Keeping input commands current
+
+The [input service](../home/src/inputs.rs) reconciles two lists with
+a separate current-source reading between them. Both lists must agree
+on one selected source and match that reading. Hidden inputs can still
+report their status. The service will only select an enabled, visible
+HDMI input by its original name.
+
+The handset reads `current_inputs`, gets `HASHVAL` from `current_input`,
+then uses that token in its existing `MODIFY` request. Two readers can
+share an unchanged version. A command consumes it before dispatch so
+a missing response cannot cause a retry with that same version.
+Losing the feed or observing a different selection, label or permission
+also invalidates the version, even if the old state returns. The service
+can detect changes only when the platform reports them. Selection still
+requires a fresh readback. A token grants no pairing privileges.
+
 Run `make check-home-remote` with the [documented client checkout](../home/README.md#android-compatibility).
 The test transport models the platform. An ownership result does not
 implement the downstream service. The disconnected replacement is

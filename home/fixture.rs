@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One synthetic platform shared by the Android and virtual phone checks.
-use lumo_home::{Home, Message, PORTS, Page, Reply, number, port, remote::*, render};
+use lumo_home::{
+    Home, Message, PORTS, Page, Reply,
+    inputs::{Input, Snapshot, Sources},
+    number,
+    remote::*,
+    render,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -18,7 +24,7 @@ pub struct Fixture {
     pub home: Home,
     seq: u64,
     selected: u8, // 0 is the apps input in this synthetic fixture.
-    version: u64,
+    sources: Sources,
     app: Value,
 }
 
@@ -40,46 +46,43 @@ impl Fixture {
             home: Home::new(Duration::from_secs(8)),
             seq: 0,
             selected: 1,
-            version: 10,
+            sources: Sources::new(10),
             app: Value::Null,
         };
         lab.select(1, None);
         lab
     }
 
-    fn list(&self) -> Value {
+    fn snapshot(&self) -> Snapshot {
         let mut rows: Vec<_> = PORTS
             .into_iter()
-            .map(|n| {
-                json!({
-                    "CNAME":format!("hdmi{n}"),"NAME":format!("HDMI-{n}"),
-                    "CUSTOM_NAME":if n==5 {"Desk"} else {""},
-                    "ENABLED":n!=3,"VISIBLE":n!=2,"SELECTED":self.selected==n
-                })
+            .map(|n| Input {
+                cname: format!("hdmi{n}"),
+                name: format!("HDMI-{n}"),
+                custom_name: if n == 5 { "Desk" } else { "" }.into(),
+                enabled: n != 3,
+                visible: n != 2,
+                selected: self.selected == n,
             })
             .collect();
-        rows.push(json!({"CNAME":"cast","NAME":"SmartCast","ENABLED":"TRUE",
-                         "SELECTED":if self.selected==0 {"TRUE"}else{"FALSE"}}));
-        items(vec![item("current_inputs", rows.into())])
-    }
-
-    fn current(&self) -> Value {
-        let value = if self.selected == 0 {
-            "SmartCast".into()
-        } else {
-            format!("HDMI-{}", self.selected)
-        };
-        items(vec![
-            json!({"CNAME":"current_input","VALUE":value,"HASHVAL":self.version,
-                         "READONLY":"FALSE","ENABLED":"TRUE"}),
-        ])
+        rows.push(Input {
+            cname: "cast".into(),
+            name: "SmartCast".into(),
+            custom_name: String::new(),
+            enabled: true,
+            visible: true,
+            selected: self.selected == 0,
+        });
+        let active = rows.iter().find(|row| row.selected).unwrap();
+        Snapshot::reconcile(rows.clone(), &active.cname, &rows).unwrap()
     }
 
     fn select(&mut self, n: u8, id: Option<u64>) -> Reply {
         self.selected = n;
-        self.version += 1;
         self.seq += 1;
-        let view = observe(&self.list()).unwrap();
+        let snapshot = self.snapshot();
+        self.sources.observe(Some(&snapshot));
+        let view = snapshot.view();
         self.home.handle(
             Message::Observe {
                 seq: self.seq,
@@ -136,8 +139,8 @@ impl Fixture {
         let ordinary = |r| ("fixture", r);
         match (cmd.method.as_str(), cmd.path.as_str()) {
             ("GET", POWER) => ordinary(items(vec![item("power_mode", 1.into())])),
-            ("GET", INPUTS) => ordinary(self.list()),
-            ("GET", INPUT) => ordinary(self.current()),
+            ("GET", INPUTS) => ordinary(self.snapshot().list()),
+            ("GET", INPUT) => ordinary(self.sources.current(&self.snapshot()).unwrap()),
             ("GET", INFO) => ordinary(items(vec![
                 item(
                     "source_type",
@@ -155,15 +158,10 @@ impl Fixture {
             }
             ("PUT", KEYS) => (self.press(cmd), ok()),
             ("PUT", INPUT) => {
-                let list = self.list();
-                let current = self.current();
-                let found = PORTS.into_iter().find(|&n| {
-                    switch_body(&list, &current, &list, port(n)).as_ref() == Some(&cmd.body)
-                });
-                let Some(n) = found else {
+                let Some(target) = self.sources.request(&self.snapshot(), &cmd.body) else {
                     return blocked();
                 };
-                self.select(n, None);
+                self.select(number(target), None);
                 ordinary(ok())
             }
             ("PUT", LAUNCH) => {
@@ -176,7 +174,7 @@ impl Fixture {
                 self.select(0, None);
                 let mut r = ok();
                 r["ITEM"] = item("current", self.app.clone());
-                assert!(reported_app(&self.list(), &r, &self.app));
+                assert!(reported_app(&self.snapshot().list(), &r, &self.app));
                 ordinary(ok())
             }
             // Remaining paths are never consumed by Home. Let the test

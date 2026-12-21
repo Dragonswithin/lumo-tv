@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Input list and current-leaf responses for an already authenticated client.
+//! The platform supplies fresh observations. This module has no I/O and
+//! never assumes that returning a command changed the selected source.
+use crate::{Observation, remote};
+use lumo_manager::{Port, Source};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+/// Only fields understood by the handset may cross this boundary.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub struct Input {
+    pub cname: String,
+    pub name: String,
+    pub custom_name: String,
+    pub enabled: bool,
+    pub visible: bool,
+    pub selected: bool,
+}
+
+/// One list reconciled against a separate current-source reading.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Snapshot {
+    rows: Vec<Input>,
+    selected: usize,
+}
+
+fn label(value: &str) -> bool {
+    value.len() <= 128 && !value.chars().any(char::is_control)
+}
+
+impl Snapshot {
+    /// The adapter must bracket the current source with two independent
+    /// lists. Never repair a mismatch by guessing which source won.
+    pub fn reconcile(before: Vec<Input>, current: &str, after: &[Input]) -> Option<Self> {
+        if before.is_empty() || before.len() > 32 || before != after {
+            return None;
+        }
+        let mut selected = None;
+        let mut ids = BTreeSet::new();
+        for (i, row) in before.iter().enumerate() {
+            if row.cname.is_empty()
+                || row.cname.len() > 64
+                || !row.cname.bytes().all(|b| {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-')
+                })
+                || !ids.insert(row.cname.as_str())
+                || row.name.trim().is_empty()
+                || !label(&row.name)
+                || !label(&row.custom_name)
+            {
+                return None;
+            }
+            if row.selected && (row.cname != current || selected.replace(i).is_some()) {
+                return None;
+            }
+        }
+        Some(Self {
+            selected: selected?,
+            rows: before,
+        })
+    }
+
+    pub fn list(&self) -> Value {
+        json!({"STATUS":{"RESULT":"SUCCESS"},
+               "ITEMS":[{"CNAME":"current_inputs","VALUE":self.rows}]})
+    }
+
+    pub fn view(&self) -> Observation {
+        // Reconciliation guarantees a single selection and typed flags.
+        remote::observe(&self.list()).expect("validated input list")
+    }
+
+    fn leaf(&self, hash: u64) -> Value {
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{
+            "CNAME":"current_input","VALUE":self.rows[self.selected].name,
+            "ENABLED":"TRUE","READONLY":"FALSE","HASHVAL":hash
+        }]})
+    }
+}
+
+/// A leaf issued by this process may authorize at most one attempt.
+/// HASHVAL is a version for concurrency control, never an identity check.
+/// Start a new instance with a fresh seed on every service start.
+pub struct Sources {
+    serial: u64,
+    issued: Option<Snapshot>,
+}
+
+impl Sources {
+    pub fn new(seed: u64) -> Self {
+        Self {
+            serial: seed,
+            issued: None,
+        }
+    }
+
+    /// Invalidate a pending leaf after any observed source or list change.
+    /// Include observation loss, even if the previous source later reappears.
+    pub fn observe(&mut self, snapshot: Option<&Snapshot>) {
+        if self.issued.as_ref() != snapshot {
+            self.issued = None;
+        }
+    }
+
+    /// Consecutive readers of the same state share a token. A status refresh
+    /// on a second phone should not invalidate a pending action by itself.
+    pub fn current(&mut self, snapshot: &Snapshot) -> Option<Value> {
+        self.observe(Some(snapshot));
+        if self.issued.is_none() {
+            self.serial = self.serial.checked_add(1)?;
+            self.issued = Some(snapshot.clone());
+        }
+        Some(snapshot.leaf(self.serial))
+    }
+
+    /// Return a typed destination exactly once. Refuse stale lists, hidden
+    /// inputs, labels standing in for canonical names and extra fields.
+    /// Even an uncertain transport outcome consumes the supplied token.
+    pub fn request(&mut self, fresh: &Snapshot, body: &Value) -> Option<Port> {
+        self.observe(Some(fresh));
+        let issued = self.issued.as_ref()?;
+        let name = body.get("VALUE")?.as_str()?;
+        let row = issued.rows.iter().find(|row| row.name == name)?;
+        let Source::Hdmi(target) = remote::source(&row.cname) else {
+            return None;
+        };
+        let list = issued.list();
+        let current = issued.leaf(self.serial);
+        if remote::switch_body(&list, &current, &list, target).as_ref() != Some(body) {
+            return None;
+        }
+        self.issued = None;
+        Some(target)
+    }
+}

@@ -113,6 +113,11 @@ separates these results from the TV's installed software and hardware.
 - [Input management](../manager/README.md) separates a request from an
   acknowledgment and an observed change. The [test harness](lab.py) supplies
   synthetic evidence. An actual platform adapter remains to be built.
+- The [input service](src/inputs.rs) checks that a list and the current
+  source agree before accepting one versioned HDMI request. It provides
+  the same readbacks to the Kotlin and virtual phone tests. Its
+  [negative cases](tests/inputs.rs) cover renaming, visibility, unavailable
+  ports, stale requests and losing the feed during a switch.
 - [App input](src/accessories.rs) has its own receiver. It cannot send
   phone keys. The [phone test service](phone/src/main.rs) shares
   challenge handling and HTTPS code with the separate virtual system.

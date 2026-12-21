@@ -11,6 +11,7 @@ const STDIN: u8 = 5;
 const STDOUT: u8 = 6;
 const PARAM_LIMIT: usize = 16384;
 const BODY_LIMIT: usize = 4096;
+const REPLY_LIMIT: usize = 32768;
 
 pub struct Request {
     id: u16,
@@ -118,6 +119,32 @@ impl Request {
             Outcome::Unavailable => ("503 Service Unavailable", "BUSY"),
         };
         let body = format!(r#"{{"STATUS":{{"RESULT":"{result}"}}}}"#);
+        self.respond(writer, http, &body)
+    }
+
+    /// Only an authenticated route may supply its own freshly generated
+    /// readback. Do not forward a raw device response or request metadata.
+    pub fn reply_readback(
+        self,
+        writer: &mut impl Write,
+        reply: &serde_json::Value,
+    ) -> io::Result<()> {
+        valid(
+            reply.as_object().is_some_and(|obj| obj.len() == 2)
+                && reply["STATUS"] == serde_json::json!({"RESULT":"SUCCESS"})
+                && reply["ITEMS"].as_array().is_some_and(|items| {
+                    !items.is_empty()
+                        && items.iter().all(|row| {
+                            row["CNAME"].as_str().is_some_and(|s| !s.is_empty())
+                                && row.get("VALUE").is_some()
+                        })
+                }),
+        )?;
+        self.respond(writer, "200 OK", &reply.to_string())
+    }
+
+    fn respond(self, writer: &mut impl Write, http: &str, body: &str) -> io::Result<()> {
+        valid(body.len() <= REPLY_LIMIT)?;
         let data = format!(
             "Status: {http}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\r\n{body}",
             body.len()

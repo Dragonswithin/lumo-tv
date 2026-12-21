@@ -125,6 +125,20 @@ class LumoHomeContractTest {
         press("ok")
         page("closed")
         assertEquals("hdmi4", device.inputs().single { it.selected }.id)
+
+        // A later return to the original port must not revive an old request.
+        assertTrue(device.selectInput("hdmi1"))
+        assertEquals("BLOCKED", assertThrows(RemoteException::class.java) {
+            device.modify(INPUT, stale, "HDMI-5")
+        }.result)
+        val current = device.leaf(INPUT)
+        assertEquals(current.get("HASHVAL"), device.leaf(INPUT).get("HASHVAL"))
+        for (label in listOf("Desk", "HDMI-2", "HDMI-3")) {
+            assertEquals("BLOCKED", assertThrows(RemoteException::class.java) {
+                device.modify(INPUT, current, label)
+            }.result)
+        }
+        assertEquals("hdmi1", device.inputs().single { it.selected }.id)
     }
 
     @Test

@@ -67,7 +67,7 @@ fn flag(row: &Value, name: &str, fallback: bool) -> Option<bool> {
     }
 }
 
-fn source(id: &str) -> Source {
+pub(crate) fn source(id: &str) -> Source {
     match id {
         "cast" | "smartcast" => Source::Apps,
         _ => PORTS
