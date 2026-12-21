@@ -18,7 +18,7 @@
 <main>
   <p><a href="/remote/">← Lumo Remote</a></p>
   <h1>Privacy policy</h1>
-  <p class="tagline">Last updated December 20, 2026 at 10:24 a.m. Pacific</p>
+  <p class="tagline">Last updated December 20, 2026 at 11:29 p.m. Pacific</p>
 
   <p>Lumo Remote collects no personal information automatically. The app contains no analytics, ads,
     crash reporting, or tracking SDK. You can use the remote without an account.</p>
@@ -94,10 +94,14 @@
     <li><strong>Local network</strong> — discovery advertises a service query and listens for compatible
       TVs and soundbars. Pairing and controls communicate with the device you select. A Wi-Fi password
       entered during TV or soundbar setup is sent only to the selected device and is never saved by the app.</li>
-    <li><strong>scfs.vizio.com</strong> — after you pair a TV, the app downloads the U.S. app catalog and
-      periodically checks for updates. You can also request an update.</li>
-    <li><strong>image-api-prod.smartcasttv.com</strong> — the app downloads and caches catalog artwork as
-      you view it.</li>
+    <li><strong>scfs.vizio.com</strong> — The built-in app list works offline. Only when you confirm a
+      download does the phone request the U.S. app list and launch instructions from Vizio. Vizio can see
+      your public IP address. Lumo sends no pairing credentials or viewing history. There are no automatic
+      catalog updates.</li>
+    <li><strong>image-api-prod.smartcasttv.com</strong> — TV app icon downloads are off by default. If
+      enabled, viewing apps or pins can request icons from this server, which sees your public IP address
+      and the images requested. Clear downloads in App download settings removes the downloaded list and
+      saved artwork and turns off both icon download options.</li>
     <li><strong>Jellyfin servers you add</strong> — Each shortcut stores its API address and key in app-private
       storage. The phone uses HTTPS to test access, read active sessions and control playback. Lumo refuses API
       redirects. The TV receives the separate HTTPS player URL you entered. Older HTTP connections remain on the
@@ -108,12 +112,14 @@
     <li><strong>policies.google.com</strong> — tapping Review Google’s Privacy Policy opens
       https://policies.google.com/privacy in your phone browser. Lumo adds no device information or
       credentials to the link. Opening the page leaves your TV settings unchanged.</li>
-    <li><strong>Sites you save as custom shortcuts</strong> — Lumo searches the built-in Chromecast suggestions
-      locally. Browsing a suggestion does not contact that site. The phone can request the page and its icon over
-      HTTPS. Removing a shortcut clears its cached artwork when no other shortcut uses it. Opening a shortcut sends
-      its HTTPS address to your browser or TV, according to your selection. In TV mode via Cast, Lumo loads the page
-      over HTTPS on your phone. That page can load resources from other HTTPS sites. Its cookies, sign-ins and site
-      storage stay in app-private storage until you clear the app’s storage. Lumo gives the page no pairing data,
+    <li><strong>Sites you save as custom shortcuts</strong> — Lumo searches the built-in Chromecast
+      suggestions locally. Browsing a suggestion does not contact that site. Website icons are off by
+      default. If enabled, displaying a saved shortcut can request its page and icon over HTTPS, exposing
+      your public IP address and the requested paths to the site. Removing a shortcut clears its cached
+      artwork when no other shortcut uses it. Opening a shortcut sends its HTTPS address to your browser
+      or TV, according to your selection. In TV mode via Cast, Lumo loads the page over HTTPS on your
+      phone. That page can load resources from other HTTPS sites. Its cookies, sign-ins and site storage
+      stay in app-private storage until you clear the app’s storage. Lumo gives the page no pairing data,
       keys or file access.</li>
     <li><strong>Google Cast on your TV</strong> — When you cast a page, Lumo matches the paired TV’s Cast
       ID and local address and automatically sends it the picture and supported sound over an encrypted
