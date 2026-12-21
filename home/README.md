@@ -27,9 +27,10 @@ make check-home-arm
   `armv7-unknown-linux-musleabihf` standard library. For rustup, use
   `rustup target add armv7-unknown-linux-musleabihf`. The project cache
   also supports the locked Rust 1.99.1 archive with bsdtar. The test
-  compares 24 complete frames against an emulated Cortex-A9. Twelve
-  cover navigation and HDMI, four cover app launch and dismissal, and
-  eight cover changes on the Signal info page. It
+  compares 33 complete frames against an emulated Cortex-A9. Twelve
+  cover navigation and HDMI, four cover app launch and dismissal,
+  eight cover changes on the Signal info page and nine cover
+  interrupted input switches. It
   separately compares the complete first pairing screen. With
   virtual radio dependencies present it also tests ARM app input.
 

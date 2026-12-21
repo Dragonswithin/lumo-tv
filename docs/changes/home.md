@@ -40,7 +40,7 @@ expected output for the emulated processor.
 | Check | Result |
 | --- | --- |
 | `make test-home` | 48 Rust tests covering first setup, navigation, launches, HDMI selection and timing, FastCGI framing and app input. The scripted key sequence confirmed HDMI-5 → HDMI-4 → HDMI-5. |
-| `make check-home-arm` | The same 48 tests passed on Cortex-A9 under QEMU. The first setup screen and all 24 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make check-home-arm` | The same 48 tests passed on Cortex-A9 under QEMU. The first setup screen and all 33 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 33 HTTPS requests. All ten Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
@@ -230,6 +230,41 @@ browser, drawing and disk checks passed. Each boot refused one
 unpaired key. The two runs also refused 19 and five other local reads
 respectively. Those callers still need a compatibility check. This
 comparison did not measure audio or video from HDMI-5.
+
+### Input and signal readback in the stock guest
+
+A phone can read the correct HDMI number and still show stale details
+from another source. Repeat the [two switches](#direct-hdmi-switching)
+with a paired test client. Request TV information at the start and
+again after each title and picture settle. Require the input lists and
+current selection to agree before and after the four timing reads.
+Keep the same Home program and change only the web adapter and reader.
+
+With both inputs empty, the first test stopped when the web adapter
+discarded the empty reply. The original disk was restored. After the
+[response correction](https://github.com/Dragonswithin/lumo-tv/commit/677c458e1e53bcde0b66377fe4d61a677a778eaa),
+all three replies contained zero timing fields. The separate No Signal
+screens confirmed the absence of a picture. All twelve frames, both
+switches, Settings and disk restoration passed.
+
+On the second boot, connect 1080p120 after the first empty HDMI-1
+title. The receiver and visible display both showed the source chart.
+The guest API reported 1080p at 120 Hz in SDR on HDMI-1, no timing on
+HDMI-5 and the original timing after the chart returned to HDMI-1.
+The chart returned again after Settings. The same twelve frames,
+service checks and full disk comparison passed. This measures the
+guest API with a virtual source. It does not test the physical HDMI
+port, sound or a real phone.
+
+### Interrupted switches in the public test
+
+An input command can succeed even if the reply arrives late. The
+[offscreen test](../../home/lab.py) requests HDMI-2 from HDMI-1.
+In one run the input feed stops. Exit closes Home and a new read
+finds HDMI-2. In the other, an independent selection of HDMI-3 closes
+Home immediately. Both ignore a late acknowledgment and a late
+HDMI-2 result. On reopening, Home highlights the last independent
+reading. The two runs added nine matching frames on ARM.
 
 ### Local requests while switching
 

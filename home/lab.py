@@ -181,6 +181,40 @@ def launches(command):
         return lab.frames
 
 
+def interrupted_switches(command):
+    frames = []
+    for cause, selected in (("lost", 2), ("overridden", 3)):
+        with Lab(command) as lab:
+            lab.observe(1)
+            for key in ("home", "right"):
+                require(lab.key(key) == "home", "HDMI-2 unreachable")
+            switch = lab.send(press("ok"))
+            require(switch["event"] == "switch" and switch["port"] == 2, "Wrong request")
+            request_id = switch["id"]
+            if cause == "lost":
+                require(lab.send({"op": "lost"})["event"] == "lost", "Lost feed ignored")
+                require(lab.screen["pending"] is None and lab.screen["input"] is None,
+                        "Input survived a lost feed")
+                require(lab.key("exit") == "closed", "Lost feed trapped the user")
+                # The platform may already have acted. Only a fresh read can tell.
+                require(lab.observe(selected)["event"] == "snapshot", "Unconfirmed after reconnect")
+            else:
+                require(lab.observe(selected)["event"] == "overridden", "Missed external change")
+            after = lab.screen
+            require(after["page"] == "closed" and after["pending"] is None,
+                    "Pending overlay after interruption")
+            late = lab.send({"op": "ack", "id": request_id, "accepted": True})
+            require(late["event"] == "ignored" and lab.observe(2, request_id)["event"] == "ignored"
+                    and lab.screen == after, "Late switch reply changed the input")
+            require(lab.key("home") == "home" and lab.screen["focus"] == {"hdmi": selected},
+                    "Reopened on an unconfirmed input")
+            require(lab.key("back") == "closed" and not lab.history, "Unexpected retry")
+            frames.extend(lab.frames)
+    require(len(frames) == 9, "Missing interrupted switch frames")
+    print("Disconnected and overridden HDMI requests ignored late replies and reopened on fresh inputs.")
+    return frames
+
+
 def idle(command):
     with Lab(command) as lab:
         lab.observe(5)
@@ -204,8 +238,10 @@ def main():
     parser.add_argument("binary")
     parser.add_argument("runner", nargs="*")
     args = parser.parse_args()
+
     def exercise(command):
-        return walkthrough(command) + launches(command) + signal_frames(command)
+        return (walkthrough(command) + launches(command) + signal_frames(command)
+                + interrupted_switches(command))
 
     frames = exercise([args.binary])
     if args.mode == "arm":
