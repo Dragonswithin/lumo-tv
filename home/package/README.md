@@ -25,9 +25,16 @@ test has no live installer, television connection or release identity.
    its preference file, space and the simulated target details.
    A transfer signed by the other identity must fail before any
    backup or change.
-5. Each route runs five independent [rollback cases](../../docs/install.md#what-we-tested).
+5. Each route runs six independent [rollback cases](../../docs/install.md#what-we-tested).
    Every successful undo must restore both files and receive a reply
    from the previous ARM program. A second resume must do nothing.
+
+One check holds the display open after the first 1,024 bytes of an
+8,294,400-byte Home picture. The independent test process interrupts
+the blocked display check at its deadline. It stops and collects only
+its own child and checks that the change still needs approval. The
+test uses two seconds to exercise this path. The ordinary trial allows
+15 seconds. These are lab limits, not proposed TV timeouts.
 
 ## Test format
 

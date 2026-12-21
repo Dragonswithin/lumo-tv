@@ -72,33 +72,49 @@ or elevated privileges are used.
 | Different signing key, damaged, appended or truncated package | Refused before backup | Refused before backup |
 | Accept after Home, Signal info, Back and Exit, then request rollback | Previous app answered | Previous app answered |
 | New app exits before first presentation | Previous app answered | Previous app answered |
+| Display stops reading the first picture before approval | Timed out and previous app answered | Timed out and previous app answered |
 | Installer stops after changing the executable, before migrating preferences | Previous app answered | Previous app answered |
 | Healthy app without timely approval | Previous app answered | Previous app answered |
 | Undo stops after restoring the executable, before restoring preferences | Undo resumed once and the previous app answered | Undo resumed once and the previous app answered |
 | Missing privilege flag, different model, build or group, low space, symlink, hard link or existing backup | Refused | Refused |
 | Incomplete backup or later independent preference change | Acceptance and restore refused | Acceptance and restore refused |
 
-All ten restorations checked the previous executable and preference
+All twelve restorations checked the previous executable and preference
 bytes, owner, group and modes. The SSH test used an unprivileged,
 disposable account and a pinned temporary host key over local pipes.
 FAT32 file copying and SSH transfer were real. Access and compatibility
 checks used synthetic inputs. The [package lab](../home/package/README.md)
 uses a fresh test key per run. A separate process resumed an interrupted
 activation and an interrupted rollback from the on-disk record. The
-late-approval case advances the test past its deadline. Power loss was
-outside the experiment.
+late-approval case advances the test past its deadline. The blocked
+display case waits for a real two-second deadline and verifies that
+the guard collected the child before undo. Power loss was outside the
+experiment.
 
-The [stock guest comparison](changes/home.md#stock-firmware-guest)
-separately verified app substitution and restoration by the emulator
-host. Neither comparison exercises a released TV installer.
+### Returning to the original manager without restarting the guest
+
+The [stock guest comparison](changes/home.md#rollback-in-the-running-guest)
+tested a different part of the plan. A separate supervisor temporarily
+placed the Lumo API manager at the original program's path while the
+underlying system stayed read-only. Only one manager ran at a time.
+Removing the temporary mount restored the original file. The controller
+started that manager and verified its power readback before the guest shut
+down. Settings also opened and closed. This worked after an intentional
+failure to start Home, after a normal Home session and after a
+display stall that left the API responsive.
+
+The emulator host checked the full disk afterward. Neither the temporary
+mount nor the package exercise demonstrates an installed update surviving
+reboot. Combining transfer, authenticated control, rollback and the real
+app's settings in one transaction remains open.
 
 ## Before release
 
 The test key is discarded after each run. A release still needs a
 trusted distribution path for its public key, version policy and a
 plan for replacing that key. Other open items include a verified
-USB launch method, a supported SSH transfer method on the target, an
-independent rollback controller in the running stock guest, preservation
-of target filesystem metadata and confirmation of the complete
+USB launch method, a supported SSH transfer method on the target,
+rollback of an installed application with its filesystem metadata
+and confirmation of the complete
 [phone API](remote.md#lumo-home-control-contract). The project will
 publish installation steps only after those paths have been tested.

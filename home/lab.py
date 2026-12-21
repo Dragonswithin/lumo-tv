@@ -51,6 +51,9 @@ class Lab:
         if kind is None:
             require(code == 0, "Home exited unexpectedly")
 
+    def read_frame(self, size):
+        return self.child.stdout.read(size)
+
     def send(self, msg):
         self.child.stdin.write(json.dumps(msg, separators=(",", ":")).encode() + b"\n")
         self.child.stdin.flush()
@@ -60,7 +63,7 @@ class Lab:
         require(size in (0, SIZE), "Invalid display size")
         if size:
             require("current_app" not in response, "Reported an app before presenting it")
-            surface = self.child.stdout.read(size)
+            surface = self.read_frame(size)
             require(len(surface) == size and not self.screen["ready"], "Bad display transfer")
             self.surface = surface
             self.frames.append(hashlib.sha256(surface).hexdigest())

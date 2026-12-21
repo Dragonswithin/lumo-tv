@@ -5,18 +5,20 @@ Both sides of the transfer are local. The account is synthetic and unprivileged.
 No command takes a device, package, account or target path from a TV owner.
 """
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 
-from lab import Lab, require
+from lab import Lab, SIZE, require
 
 
 def run(*args, data=None, timeout=10):
@@ -97,6 +99,45 @@ class Refused(Exception):
     pass
 
 
+class PresentationTimeout(Refused):
+    pass
+
+
+@contextlib.contextmanager
+def time_limit(until):
+    """Interrupt a blocked display check inside this single-purpose lab process."""
+    def expired(*_):
+        raise PresentationTimeout
+
+    if until is None or until <= time.monotonic():
+        raise PresentationTimeout
+    require(signal.getitimer(signal.ITIMER_REAL) == (0, 0), "Another alarm is active")
+    prior = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, max(0.000001, until - time.monotonic()))
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, prior)
+
+
+class StoppedDisplay(Lab):
+    """Leave the pipe open without taking the rest of the first picture."""
+    stalled = False
+
+    def read_frame(self, size):
+        stream = self.child.stdout
+        require(size == SIZE and self.screen["page"] == "home" and not self.screen["ready"],
+                "Expected Home's first frame")
+        require(len(stream.read(1024)) == 1024 and self.child.poll() is None,
+                "Missing the first part of the picture")
+        capacity = fcntl.fcntl(stream.fileno(), fcntl.F_GETPIPE_SZ)
+        require(capacity + 65536 < size, "A complete frame could fit in the pipe")
+        self.stalled = True
+        while True:
+            signal.pause()
+
+
 def verify(runner, source):
     """Read once from private staging. Never use a public key from the transfer."""
     maximum = 4 * 1024 * 1024 + 256
@@ -171,23 +212,29 @@ class Trial:
     def snapshot_ok(self):
         return regular(self.old, self.reference, 0o600) and regular(self.saved, self.before, 0o600)
 
-    def verify_home(self):
+    def verify_home(self, display=Lab):
         require(regular(self.active, self.next, 0o755), "Unexpected candidate")
-        with Lab(self.arm) as app:
-            app.observe(1)
-            for key, page in (("home", "home"), ("down", "home"), ("ok", "signal"),
-                              ("back", "home"), ("exit", "closed")):
-                require(app.key(key) == page, "Unhealthy candidate")
-            require(len(app.frames) == 4 and not app.history, "Unexpected presentation")
+        with display(self.arm) as app:
+            try:
+                with time_limit(self.deadline):
+                    app.observe(1)
+                    for key, page in (("home", "home"), ("down", "home"), ("ok", "signal"),
+                                      ("back", "home"), ("exit", "closed")):
+                        require(app.key(key) == page, "Unhealthy candidate")
+                    require(len(app.frames) == 4 and not app.history, "Unexpected presentation")
+            except PresentationTimeout:
+                app.child.kill()
+                app.child.wait(timeout=3)
+                raise
 
-    def commit(self, *, approved):
+    def commit(self, *, approved, display=Lab):
         def eligible():
             return (approved and self.deadline is not None and time.monotonic() < self.deadline
                     and regular(self.marker, b"pending", 0o600) and self.snapshot_ok()
                     and regular(self.active, self.next, 0o755) and regular(self.prefs, self.after, 0o600))
         if not eligible():
             raise Refused
-        self.verify_home()
+        self.verify_home(display)
         if not eligible():
             raise Refused
         write(self.marker, b"accepted")
@@ -277,6 +324,18 @@ def check_route(path, package, runner, original, candidate):
         require(failed.returncode == 2 and not failed.stdout, "Expected failed startup")
         require(trial.resume(), "Failed launch did not roll back")
     with scenario() as trial:
+        trial.install(path)
+        screen = StoppedDisplay(trial.arm)
+        trial.deadline = time.monotonic() + 2
+        try:
+            trial.commit(approved=True, display=lambda _: screen)
+        except PresentationTimeout:
+            require(screen.stalled and screen.child.returncode == -signal.SIGKILL and
+                    regular(trial.marker, b"pending", 0o600), "Missing display stall")
+        else:
+            raise AssertionError("Accepted a partial screen")
+        require(trial.resume() and not trial.resume(), "Display stall did not roll back once")
+    with scenario() as trial:
         child = os.fork()
         if child == 0:
             try:
@@ -345,8 +404,8 @@ def main():
         incoming = method(source)
         check_route(incoming, package, sys.argv[1], original, candidate)
         print(method.__name__.upper(), "identical signed payload, ARM verification, startup, manual rollback, failed launch,"
-              " late approval, interrupted activation, interrupted undo and refusal checks passed.")
-    print("Original ARM process answered after all ten restorations. No physical device used.")
+              " stalled display, late approval, interrupted activation, interrupted undo and refusal checks passed.")
+    print("Original ARM process answered after all twelve restorations. No physical device used.")
 
 
 if __name__ == "__main__":

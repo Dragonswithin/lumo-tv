@@ -44,7 +44,7 @@ expected output for the emulated processor.
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 624 JVM tests. The separate 1.1.2 run passed 618. Each included five Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | The standard test uses 31 HTTPS requests on a local Wi-Fi stand-in and 31 on a simulated Bluetooth link. The phone reconnected while all three accessories stayed connected. |
-| `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [ten application rollbacks](../install.md#what-we-tested). |
+| `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [twelve application rollbacks](../install.md#what-we-tested), including two blocked displays. |
 
 The Android checks exercise 23 named keys, ten digits, typing batches,
 input labels and change tokens, app identity and two forms of 254
@@ -92,11 +92,48 @@ runtime dependency or a repeated service start were excluded. The
 accepted cases required visible pixels, correct library dependencies
 and a real health exchange with the running replacement.
 
+## Rollback in the running guest
+
+A failed Home screen cannot be responsible for bringing the
+previous app back. A new boot could also hide a failed rollback.
+
+The control and replacement used the same offline installation on
+empty HDMI-1. A supervisor separate from Home ran two scheduled stops
+and starts of the API service in one boot. Only the middle interval
+changed. In the replacement trials the supervisor temporarily mounted
+one executable over the manager's name. It removed the mount and
+verified the original file identity before starting the last interval.
+The original system filesystem remained read-only.
+
+| Middle interval | Process samples | Startup storage samples | Result |
+| --- | ---: | ---: | --- |
+| Original manager again | 183 | 187 | Original power readback in all three intervals. |
+| Lumo manager, Home deliberately exits before drawing | 183 | 186 | Lumo answered three health requests after startup. The original manager answered again after rollback. |
+| Lumo manager, normal Home session | 204 | 192 | Nine accepted keys produced seven matching frames. The original manager answered again after rollback. |
+| Lumo manager, display stops reading the first frame | 212 | 196 | The API still answered. The supervisor stopped the stuck Home process and restored the original manager. |
+
+The stalled display consumed only the first 1,024 bytes. The UI stayed
+alive without making progress for four guest seconds. It took 16.03
+wall seconds for the supervisor to stop and collect that process at
+clock divisor four. A successful API request alone would have missed
+the frozen picture.
+
+Check the service identities before, between and after the two stops.
+The original UI, browser and Cast processes must stay present. Verify
+the power readback before and after, then open Settings, reach Audio
+and return to HDMI-1. Each accepted run also passed the watchdog,
+graphics, empty input queue and complete disk comparison.
+
+One screen trial briefly showed an extra browser process before the
+replacement was mounted. It failed the continuity check. A separate
+trial stopped before the UI ran. Neither contributes a result.
+These checks cover a running emulator with a temporary substitution.
+They do not establish rollback of a persistent installation on hardware.
+
 ## Remaining work
 
 The guest adapter handles a limited set of keys. It cannot replace
 all SmartCast operations yet. Preserve the Android API, implement the
 remaining platform operations, verify active video and native input
-changes, then exercise the [app rollback plan](../install.md) in the
-running guest. The emulator host's ability to restore its own disk
-does not establish rollback on a TV.
+changes, then combine [package verification and app rollback](../install.md)
+with the full service in the guest.
