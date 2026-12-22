@@ -24,7 +24,7 @@
 
   <div class="status">
     <strong><a href="https://github.com/Dragonswithin/lumo-remote/releases/latest/download/Lumo-Remote.apk">Download Lumo Remote for Android</a></strong><br>
-    Version 1.3.0 · Android 17 or newer. Open the downloaded APK on your phone to install it.
+    Version 1.3.1 · Android 17 or newer. Open the downloaded APK on your phone to install it.
     If you installed an earlier version from GitHub, choose <strong>Update</strong> to keep your pairings and saved settings.
     <p class="links">
       <a href="https://github.com/Dragonswithin/lumo-remote/releases/latest">Release notes and checksum</a>
@@ -36,15 +36,33 @@
     The M60-D1 is the only TV tested and confirmed with Lumo Remote.
     The other models in the guide are untested.</p>
 
-  <h2>New in 1.3.0</h2>
+  <h2>Help test it on Google Play</h2>
+  <p>Google asks for at least 12 testers who stay in the test for 14 days in a row. You need a phone with
+    Android 17 or newer and a Google Play account in the United States.</p>
+  <ol>
+    <li><a href="https://groups.google.com/g/lumo-remote-testers">Join the testers group</a> with the Google account
+      you use in Google Play.</li>
+    <li>Open the <a href="https://play.google.com/apps/testing/app.lumoremote">test page</a> with the same account
+      and choose <strong>Become a tester</strong>.</li>
+    <li>Install Lumo Remote from the Google Play link on that page.</li>
+  </ol>
+  <p>Already using Lumo Remote from GitHub? Keep it. Google Play uses the same signing key, so it can
+    update the app and keep your pairings. The group’s managers can see your email address.
+    Other testers can’t.</p>
+
+  <h2>Recent changes</h2>
   <ul>
-    <li>A phone assistant can control your TV if you turn on <strong>Allow phone assistants</strong> in
-      <strong>Settings → App settings</strong>. The switch starts off. Few assistants support this so far,
-      and Gemini can’t use Lumo yet.</li>
-    <li>An allowed assistant can read the current input and app, switch inputs, open apps, press keys,
-      type, and change power or volume. It can’t pair devices, change settings or reset anything.</li>
-    <li>Only assistants that Android trusts can send requests. Lumo keeps no record of them.
-      <a href="/remote/privacy/">Read the privacy policy</a>.</li>
+    <li>Version 1.3.1 removes the phone assistant option that 1.3.0 added. Few assistants supported it,
+      and Gemini couldn’t use it.</li>
+    <li>Some TVs always start on the same input. Turn on <strong>Return this TV to its last input</strong>
+      in <strong>Settings → Background controls</strong>, and Lumo switches the TV back after it turns on
+      or restarts, even after using the TV’s own remote.</li>
+    <li>Several phones can share one TV. Whoever picks an input first after startup wins, and the other
+      phones keep that choice instead of switching back.</li>
+    <li>Setup explains that a TV already on your network doesn’t show setup Wi-Fi. Choose it from the
+      search results or enter its IP address.</li>
+    <li>Pins without a downloaded icon show just the app’s name. <strong>App download settings</strong>
+      appears after you download the full app list, because TV app icons come from that list.</li>
   </ul>
 
   <h2>Did Lumo work with your TV?</h2>
