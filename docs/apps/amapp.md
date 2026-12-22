@@ -24,6 +24,8 @@ the decompiled sweep; source file names visible in strings:
   `amapp_InitAllKeyGrab` implement the router: 100 hotkeys go to
   `sysapp`, one (KeyId `0x10005B`) to `mmapp` (not running at sample
   time). `amapp_keyhandle_addAppEvent` forwards app-scoped key events.
+  Volume, mute, Input, Info and the microphone key visit
+  [the browser first](browser-stacks.md#remote-keys).
 - **Process supervision.** "sawman process_added/removed" logging,
   `AmAppCheckAppProcessState`, `amapp_CheckAppState_Timer*` — it watches
   registered apps, kills and restarts them ("APPHANDLING: Killed app %s

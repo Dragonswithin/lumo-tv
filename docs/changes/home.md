@@ -1,6 +1,6 @@
 # Lumo Home and the TV control service
 
-**M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 21, 2026**
+**M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 22, 2026**
 
 Lumo Home displayed five inputs and two local pages in a disposable
 stock guest. It still worked after the original API manager was removed
@@ -294,8 +294,8 @@ six [Settings keys](#settings-through-the-phone-api). All 16 readings
 agreed on volume 80, mute Off, speakers Auto and volume display On.
 The original infrared controls and the full disk comparison passed.
 This confirms readback at one saved setting. Auto leaves the actual
-output unknown. The [volume key problem](#volume-in-the-stock-guest)
-is still open. A second boot read the level and mute state from the
+output unknown. The [volume keys](#volume-in-the-stock-guest) have a
+comparison of their own. A second boot read the level and mute state from the
 platform's separate audio service. All four groups of readings agreed
 with the Settings menu run. Both boots restored the original disk.
 
@@ -586,26 +586,67 @@ General focus routing and control by a paired physical phone remain open.
 
 ## Volume in the stock guest
 
-**Keep the original manager on the TV.** With the replacement in the
-guest, the platform acknowledged Volume Down but no volume bar
-appeared. This occurred on empty HDMI-1 and with a visible
-1080p120 chart. In both runs the first read 350 guest milliseconds
-after dispatch still reported 80 unmuted.
+**Fixed in the guest on December 22.** All 13 controls now match the
+original manager. Nothing changed on a TV.
 
-To isolate the manager, use the same saved settings, one-step
-Settings panel, waiting storage launcher and HDMI-1 chart. Leave
-Home and the paired client out of both runs. Send one virtual
-infrared Volume Down. Require the speaker icon and complete volume
-bar before sending the next key.
+**What went wrong.** With Lumo's manager the platform accepted every
+volume key, but no volume bar appeared and the level stayed at 80.
 
-| Manager | Observation |
-| --- | --- |
-| Original | The [13-key control](settings.md#volume-mute-and-back-from-a-submenu) matched 79, 80, muted 80, 81 and 80. Both Back presses, all nine screen fingerprints and the return to video passed. |
-| Lumo | The window manager received the first press. No volume bar appeared within six guest seconds. A separate sixteen-second check also stopped after that one press. The manager continued answering health requests. |
+**Why.** The TV gives these keys to its browser first, because an
+invisible page of the stock software may use them. The original manager
+tells the browser at every start where that page is. Lumo's manager did
+not. The browser waited for a page that could not start, and kept the
+key. The load of the PC and the phone's path had nothing to do with it.
+[Remote keys](../apps/browser-stacks.md#remote-keys) describes the way.
 
-The guest restored the original services and disk after each run.
-These comparisons measure service behavior and screen output.
-Audible sound and external receivers remain unverified.
+**What changed.** Lumo does not need the page. When its manager starts,
+it [turns the page off](../../home/src/browser.rs) in the TV's list of
+what it can do. The browser then hands the keys back at once. Only this
+one entry changes, and no other stock program writes that list.
+
+**What is missing now.** The page also shows messages over the picture,
+such as a lost network or a Bluetooth remote with a low battery. With
+Lumo's manager [they no longer appear](../apps/browser-stacks.md#remote-keys).
+Lumo needs its own.
+
+Compare the managers with the same saved settings, one-step Settings
+panel, waiting storage launcher and HDMI-1 chart. Send one virtual
+infrared key at a time. Require the speaker icon and the complete volume
+bar before the next key. Counters in the emulator show which programs a
+key has reached. The times are those of the guest's own clock.
+
+| Manager | From the key to the volume bar | [13-key control](settings.md#volume-mute-and-back-from-a-submenu) |
+| --- | --- | --- |
+| Original | 3.1 to 3.4 seconds. The browser first had to start its page. | Passed |
+| Lumo before | No bar within six seconds, nor within sixteen in a separate check. The key stayed in the browser. | Stopped at the first key |
+| Lumo now | 0.4 to 0.9 seconds. The browser started no page. | Passed |
+| Original again, on the same virtual TV | 3.1 to 3.3 seconds. The browser started its page again. | Passed |
+
+A pass means the levels 79, 80, muted 80, 81 and 80, both Back presses,
+all nine screen fingerprints and the return to video.
+
+**From the phone.** The virtual phone sent the same five volume and mute
+keys through the guest's web server after Home had closed. The bar and
+the TV's own reading agreed every time. Home, Signal info, Remote guide,
+the original Settings and the return to video passed in the same run.
+
+**Input list.** The Input key takes the same way, so the last two rows of
+the table include it. The list opened with HDMI-1 first, after 0.8 seconds
+with Lumo's manager and 3.5 with the original. The pictures were identical.
+
+**While the browser runs.** In these starts the list changed before the
+browser was up. In a separate start it changed only after the browser had
+already started its page. The next key still came back at once, and all
+13 controls passed. So this change needs no restart of the TV.
+
+**Going back needs no step of its own.** The original manager writes the
+whole list again when it starts. Afterwards the list had the same bytes
+as before and the browser used its page again.
+
+The guest has no network, so the original page cannot stay open there.
+A TV with a network may not show the original's delay. These comparisons
+measure service behavior and screen output. Audible sound and external
+receivers remain unverified.
 
 ## Rollback in the running guest
 

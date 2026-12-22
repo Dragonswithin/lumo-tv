@@ -215,6 +215,10 @@ The output contains no code or device details.
   The test changes the mode from 1080p at 120 Hz to 4K at 59.94 Hz,
   drops the timing, stops video and disconnects the input reader.
   Back and Exit still work after the last observation is lost.
+- The stock browser gets volume and mute before any other program.
+  [This module](src/browser.rs) makes it hand them back. Its [tests](tests/browser.rs)
+  cover a damaged list, a power cut and a failed write. The
+  [guest comparison](../docs/changes/home.md#volume-in-the-stock-guest) shows the effect.
 - [App input](src/accessories.rs) has its own receiver. It cannot send
   phone keys. The [phone test service](phone/src/main.rs) shares
   challenge handling and HTTPS code with the separate virtual system.

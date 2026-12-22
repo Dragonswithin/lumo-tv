@@ -1,6 +1,6 @@
 # Lumo TV roadmap
 
-**December 21, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
+**December 22, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
 
 Replace the stock programs in a disconnected emulator, one role at a time.
 The bootloader, Linux 3.10 kernel, base libraries and drivers stay as they
@@ -25,7 +25,7 @@ cost. Each row is several separate changes.
 | Order | Stock part | State |
 | --- | --- | --- |
 | 1 | SmartCast Home | [Lumo Home](../home/README.md) works in the guest. |
-| 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | The [Lumo manager](../manager/README.md) handles navigation, inputs, health and pairing in the guest. Volume fails its comparison. Other operations are open. |
+| 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | The [Lumo manager](../manager/README.md) handles navigation, inputs, volume, health and pairing in the guest. Other operations are open. |
 | 3 | Independent services: [storage](apps/storaged.md), [discovery](apps/mdns-app.md), [clock](apps/sntpd.md), [app installer](apps/install-manager.md), [first setup](apps/cirrent.md), [messages](apps/viziosdkd.md), logging | Not started. |
 | 4 | [Web server, app browsers](apps/browser-stacks.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
 | 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need the [starter](board.md#replace-these-last) and a test of their own. |
@@ -68,10 +68,10 @@ presentation receipt arrived. Check unsolicited changes and external
 app readiness separately.
 
 The [guest volume comparison](changes/home.md#volume-in-the-stock-guest)
-blocks a manager rollout. Restore the original volume and mute
-sequence before combining the service with an installer. The
-[audio meter](changes/home.md#reading-the-audio-meter) passed separate
-readback checks with a synthetic phone and in the stock guest.
+passes since December 22, so the manager can be combined with an
+installer. The [audio meter](changes/home.md#reading-the-audio-meter)
+passed separate readback checks with a synthetic phone and in the
+stock guest.
 
 | Stage | Reason | Evidence to keep |
 | --- | --- | --- |
@@ -107,6 +107,7 @@ functions outside Home. Check one dependency at a time.
 | --- | --- | --- |
 | Source, picture, audio and power | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Confirm the resulting source or value, playback and return after errors. |
 | Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
+| Messages over the picture | The browser's [system UI page](apps/browser-stacks.md#remote-keys), off while Lumo's manager runs | Show a lost network and a Bluetooth remote's battery, pairing and update without it. |
 | Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
 | Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify the real client contract, protected key storage and Wi-Fi and Bluetooth transitions. |
 
@@ -132,7 +133,8 @@ it off or remove it, and phones notice nothing.
 
 1. **Give the real phone service the same rules.** It must tell anyone the
    serial number and [refuse with the right status](remote.md#what-to-preserve).
-   The volume first has to pass its open comparison.
+   A volume number comes next. The volume keys
+   [match the original](changes/home.md#volume-in-the-stock-guest).
 2. **Offer Lumo's own apps.** Home Assistant downloads its list of apps from
    VIZIO, so Lumo Player will not be in it. Find a way that needs no add-on.
 3. **Then consider the other direction.** A camera picture, a notification or a

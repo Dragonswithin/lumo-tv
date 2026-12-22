@@ -40,8 +40,8 @@ The owner decides this on the TV with the phone's arrows and OK, under
 
 ## Limits
 
-- **A volume number is refused.** Volume up, down and mute work. The rest waits
-  for the [volume comparison](../../docs/changes/home.md#volume-in-the-stock-guest).
+- **A volume number is refused.** Volume up, down and mute work. Setting a
+  number is not built yet.
 - **Lumo's own apps are missing from its list of apps.** Home Assistant loads
   that list from VIZIO.
 - **Lumo forgets the choice when it ends.** Before this goes on a TV, a part that

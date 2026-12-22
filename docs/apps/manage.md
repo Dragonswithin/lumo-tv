@@ -34,6 +34,11 @@ program in one disconnected image. The stock launcher also expects a
 startup callback and ongoing health replies from its manager. A working
 key request alone is insufficient to keep the service running.
 
+At every start the original also writes [two files for the browser](browser-stacks.md#remote-keys).
+They decide whether volume and mute come back from there. No request
+asks for them, so a replacement that only answers requests loses these
+keys.
+
 The [input read test](../changes/home.md#native-input-control)
 used the guest web server, Lumo's manager and the TV platform in
 one boot. It read power and HDMI-1 before and after the Home session.

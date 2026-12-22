@@ -1,6 +1,6 @@
 # Lumo TV handoff
 
-**December 21, 2026** · Build replacement apps for the M60-D1 in the
+**December 22, 2026** · Build replacement apps for the M60-D1 in the
 emulator. Read the [project rules](../AGENTS.md) and [what may change and
 when](board.md) first. Leave the working TV, existing USB storage and
 bootloader alone.
@@ -47,13 +47,13 @@ refused.
 The owner action exists only in the lab. No new phone commands or
 physical controls were added.
 
-Leave the original API manager on the physical TV. The
-[guest volume comparison](changes/home.md#volume-in-the-stock-guest)
-failed with the replacement even when Home was absent. The original
-manager passed all thirteen controls. The [audio meter](changes/home.md#reading-the-audio-meter)
-matched all 16 readings in a separate stock guest check. The volume
-display preference was On and speakers were set to Auto. Volume and
-mute keys still need their own successful comparison.
+Leave the original API manager on the physical TV. In the guest the
+replacement passes the [volume comparison](changes/home.md#volume-in-the-stock-guest)
+since December 22. All thirteen controls match the original manager.
+The [audio meter](changes/home.md#reading-the-audio-meter) matched all
+16 readings in a separate stock guest check. The volume display
+preference was On and speakers were set to Auto. Other operations of
+the original manager are still open.
 
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or

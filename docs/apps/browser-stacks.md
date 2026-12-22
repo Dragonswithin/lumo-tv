@@ -94,6 +94,48 @@ on top of the open cast shell:
   against the pack's `.info` CSV. The pack holds stock cast_shell UI
   resources — the Vizio JS glue lives in the compiled bindings, not the pak.
 
+### Remote keys
+
+The app manager [amapp](amapp.md) gives volume, mute, Input, Info, the
+microphone key and two more to the browser before any other program. An
+invisible page of the stock software, the system UI, may react to them.
+The browser hands back every key that this page has not asked for. Only
+then does the [TV interface](sysapp.md) get it and change the volume.
+
+Two files decide what the browser does. It reads each one again as soon
+as it changes.
+
+| File | Meaning | Written by the [original manager](manage.md) |
+| --- | --- | --- |
+| `/tmp/system_ui.dat` | Where the page is | At every start |
+| `/data/tv/save/scpl.capabilities.json` | What this TV can do. `CONJURE_SYSTEM_UI` turns the page on or off. | At every start and after a change of its settings |
+
+| Page | What happens to a volume key |
+| --- | --- |
+| On and running | The page may use it. Otherwise it goes back at once. |
+| On but not running | The browser starts the page and keeps the key until the page is ready. |
+| On, but the first file is missing | There is no page to start. The key never comes back. |
+| Off, or the second file is missing | It goes back at once. |
+
+The guest showed the second and third case and the page turned off. The
+others were read in the program.
+
+The page saved from this TV asks for keys only while it shows something,
+and then for the arrows, OK, Back and the digits. An overlay that belongs
+to an app may ask for more. Volume, mute, Input and Info normally come
+back unused.
+
+A program that replaces the original manager therefore has to supply the
+page or turn it off. [Lumo turns it off](../../home/src/browser.rs) and
+changes nothing else in that file, because sysapp reads other entries of
+it. The [volume comparison](../changes/home.md#volume-in-the-stock-guest)
+shows both cases.
+
+**What is missing without the page.** Its messages over the picture: the
+network is lost or back, a Bluetooth remote pairs, runs low or needs an
+update, and the answers to voice requests. The overlays of a few apps
+belong to it, too. sysapp draws the volume bar and the input list itself.
+
 ## cobalt — the second browser stack
 
 - Its own app image, loop-mounted at `/system/bin/cobalt` (loop0).
