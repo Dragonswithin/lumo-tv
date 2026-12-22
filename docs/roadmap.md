@@ -34,7 +34,9 @@ cost. Each row is several separate changes.
 The locked start stays. Cast and the streaming players are
 [managed, not rewritten](#managing-cast-and-streaming-apps). Everything that
 Lumo adds beyond this table is [an extra](board.md#the-base-and-the-extras) that
-can be turned off or removed.
+can be turned off or removed. The [page for it](changes/home.md#what-changed-and-why)
+works in the lab. It still has to remember the choice after a restart.
+
 Nothing in this table goes on a TV before the installer, the undo and the
 backup login work there.
 

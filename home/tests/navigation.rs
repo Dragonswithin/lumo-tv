@@ -259,7 +259,7 @@ fn remote_takeover_closes_the_overlay_and_discards_stale_confirmations() {
     );
     assert_eq!(h.screen(), snapshot);
     assert_eq!(h.handle(key(4, 3), t), Reply::Pass);
-    assert!(render::frame(snapshot).iter().all(|&p| p == 0));
+    assert!(render::frame(snapshot, &[]).iter().all(|&p| p == 0));
 }
 
 #[test]

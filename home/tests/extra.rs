@@ -18,7 +18,8 @@ use std::{
 
 /// Longer than `PATIENCE`, with room for a busy computer.
 const LATE: Duration = Duration::from_secs(2);
-const ABOUT: &str = r#"{"name":"Lab","serves":"lab","program":"run"}"#;
+const ABOUT: &str = r#"{"name":"Lab","does":"It is a lab.","without":"The lab ends.",
+                        "serves":"lab","program":"run"}"#;
 
 /// An extra in a folder of its own, which goes away with it.
 struct Lab(Extra, PathBuf);
@@ -93,27 +94,52 @@ fn a_part_that_is_missing_or_off_is_never_started() {
     // Its client is still known, so that Lumo can decline for it.
     assert!(off.serves("lab") && !off.serves("phone") && !off.available(now));
     assert_eq!((ask(&mut off, now), off.process()), (None, None));
-    assert_eq!(off.about().unwrap().name, "Lab");
+    assert_eq!(&*off.about().unwrap().name, "Lab");
 }
 
 #[test]
 fn an_incomplete_or_strange_folder_is_not_an_installed_part() {
-    for text in [
-        "",
-        "{}",
-        r#"{"name":"Lab","serves":"","program":"run"}"#,
-        r#"{"name":"Lab","serves":"lab","program":"/bin/sh"}"#,
-        r#"{"name":"Lab","serves":"lab","program":"other"}"#,
-        r#"{"name":"Lab","serves":"lab","program":"run","more":1}"#,
+    let mut texts = vec![String::new(), "{}".into()];
+    for (key, value) in [
+        ("name", Value::Null),
+        ("serves", "".into()),
+        ("program", "/bin/sh".into()),
+        ("program", "other".into()),
+        ("more", 1.into()),
+        // The owner's page could not show these.
+        ("name", "x".repeat(25).into()),
+        ("does", "two\nlines".into()),
+        ("without", " ".into()),
     ] {
+        let mut about: Value = serde_json::from_str(ABOUT).unwrap();
+        about[key] = value;
+        texts.push(about.to_string());
+    }
+    for text in texts {
         let lab = lab("cat");
         assert!(lab.available(Instant::now()));
-        fs::write(lab.1.join("extra.json"), text).unwrap();
+        fs::write(lab.1.join("extra.json"), &text).unwrap();
         assert!(
             lab.about().is_none() && !lab.available(Instant::now()),
             "{text}"
         );
     }
+}
+
+#[test]
+fn the_owner_sees_the_choice_and_whether_the_program_works() {
+    let now = Instant::now();
+    let mut extra = lab("exit 0");
+    let state = |extra: &Extra| extra.row(now).map(|row| (row.on, row.works));
+    assert_eq!(state(&extra), Some((true, true)));
+    for _ in 0..TRIES {
+        ask(&mut extra, now);
+    }
+    assert_eq!(state(&extra), Some((true, false)));
+    extra.turn(false);
+    assert_eq!(state(&extra), Some((false, true)));
+    fs::remove_dir_all(&extra.1).unwrap();
+    assert_eq!(state(&extra), None);
 }
 
 #[test]

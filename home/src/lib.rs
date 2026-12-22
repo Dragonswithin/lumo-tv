@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Lumo's local screen. A screen is separate from the underlying TV input.
 //! Only an explicit request to change HDMI can create a switch intent.
+//! The page for optional parts (extra/page.rs) likewise only names a choice.
+//! The adapter around Home carries it out.
 #![forbid(unsafe_code)]
 
 pub mod audio;
@@ -14,6 +16,7 @@ pub mod render;
 pub mod setup;
 pub mod signal;
 
+use extra::page::{Change, Installed, Place, Row};
 use lumo_manager::{Event, Input, Manager, Mode, Port, Signal, Source, Target, View};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
@@ -38,6 +41,7 @@ pub enum Page {
     Home,
     Signal,
     Guide,
+    Extras,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Copy, Clone)]
@@ -46,6 +50,7 @@ pub enum Choice {
     Hdmi(Port),
     Signal,
     Guide,
+    Extras,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Copy, Clone)]
@@ -69,6 +74,10 @@ pub enum Notice {
     Unconfirmed,
     Unavailable,
     NoSource,
+    /// A change of an extra is on its way, was not confirmed, or removed it.
+    Changing,
+    Unchanged,
+    Removed,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
@@ -156,6 +165,12 @@ pub enum Message {
     Foreground {
         request: std::num::NonZeroU64,
     },
+    /// Every installed extra, in the order of the page. The trusted adapter
+    /// sends a higher number each time, also after a change it has refused.
+    Extras {
+        report: u64,
+        rows: Vec<Row>,
+    },
     Lost,
     Status,
 }
@@ -164,18 +179,37 @@ pub enum Message {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Reply {
     Snapshot,
-    Foreground { request: std::num::NonZeroU64 },
+    Foreground {
+        request: std::num::NonZeroU64,
+    },
     Paint,
     Ready,
     Closed,
     Pass,
     Ignored,
-    Switch { id: u64, port: Port },
+    Switch {
+        id: u64,
+        port: Port,
+    },
+    /// The owner's choice for one row of the latest report of extras.
+    Change {
+        report: u64,
+        row: u8,
+        change: Change,
+    },
     Waiting,
-    Confirmed { id: u64 },
-    Refused { id: u64 },
-    Unconfirmed { id: u64 },
-    Overridden { id: u64 },
+    Confirmed {
+        id: u64,
+    },
+    Refused {
+        id: u64,
+    },
+    Unconfirmed {
+        id: u64,
+    },
+    Overridden {
+        id: u64,
+    },
     Lost,
 }
 
@@ -189,12 +223,16 @@ pub struct Screen {
     pub input: Option<Observation>,
     pub pending: Option<Port>,
     pub notice: Option<Notice>,
+    /// Empty while no extra is installed. Home then has no tile for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extras: Option<Place>,
 }
 
 pub struct Home {
     pub(crate) screen: Screen,
     manager: Manager,
     launched: Option<launch::Launch>,
+    installed: Installed,
     timeout: Duration,
     requests: u64,
     column: u8,
@@ -205,6 +243,7 @@ impl Home {
         Self {
             manager: Manager::new(Mode::Simulate, Default::default(), timeout),
             launched: None,
+            installed: Installed::default(),
             timeout,
             screen: Screen {
                 page: Page::Closed,
@@ -214,6 +253,7 @@ impl Home {
                 input: None,
                 pending: None,
                 notice: None,
+                extras: None,
             },
             column: 1,
             requests: 0,
@@ -224,9 +264,12 @@ impl Home {
         self.screen
     }
     pub fn deadline(&self) -> Option<Instant> {
-        self.manager
-            .deadline()
-            .or_else(|| self.launched.as_ref()?.deadline)
+        let launched = self.launched.as_ref().and_then(|app| app.deadline);
+        let changing = self.installed.deadline();
+        [self.manager.deadline(), launched, changing]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn paint(&mut self, reply: Reply) -> Reply {
@@ -297,6 +340,7 @@ impl Home {
         use Choice::*;
         use Key::*;
         let before = self.screen.focus;
+        let extras = self.screen.extras.is_some();
         match (before, key) {
             (Hdmi(p), Left | Right) => {
                 let left = key == Left;
@@ -314,10 +358,19 @@ impl Home {
                     self.focus_port(q);
                 }
             }
-            (Hdmi(p), Down) => self.screen.focus = if number(p) < 4 { Signal } else { Guide },
-            (Signal | Guide, Up) => self.focus_port(port(self.column)),
-            (Signal, Right) => self.screen.focus = Guide,
+            // The tile below, with two or three of them in the row.
+            (Hdmi(p), Down) => {
+                self.screen.focus = match number(p) {
+                    3 if extras => Guide,
+                    1..=3 => Signal,
+                    _ if extras => Extras,
+                    _ => Guide,
+                }
+            }
+            (Signal | Guide | Extras, Up) => self.focus_port(port(self.column)),
+            (Signal, Right) | (Extras, Left) => self.screen.focus = Guide,
             (Guide, Left) => self.screen.focus = Signal,
+            (Guide, Right) if extras => self.screen.focus = Extras,
             _ => {}
         }
         if before == self.screen.focus {
@@ -337,6 +390,9 @@ impl Home {
         }
         if self.screen.pending.is_some() {
             return Reply::Ignored;
+        }
+        if self.screen.page == Page::Extras {
+            return self.extras_key(key, now);
         }
         if self.screen.page != Page::Home {
             if key != Key::Back {
@@ -380,11 +436,12 @@ impl Home {
                 }
             }
             choice => {
-                self.screen.page = if choice == Choice::Signal {
-                    Page::Signal
-                } else {
-                    Page::Guide
+                self.screen.page = match choice {
+                    Choice::Signal => Page::Signal,
+                    Choice::Extras => Page::Extras,
+                    _ => Page::Guide,
                 };
+                self.screen.extras = self.screen.extras.map(|_| Place::default());
                 self.screen.notice = None;
                 self.paint(Reply::Paint)
             }
@@ -429,6 +486,9 @@ impl Home {
         {
             return Some(self.close(Reply::Closed));
         }
+        if let Some(event) = self.extras_expire(now) {
+            return Some(event);
+        }
         let expired = self.manager.expire(now)?;
         Some(self.complete(expired))
     }
@@ -440,6 +500,7 @@ impl Home {
         match msg {
             Message::Status => Reply::Snapshot,
             Message::Foreground { request } => Reply::Foreground { request },
+            Message::Extras { report, rows } => self.extras_report(report, rows),
             Message::Launch { app } => self.launch_local(&app, now),
             Message::Ended { revision } => self.end_local(revision),
             Message::Remote { method, path, body } => {

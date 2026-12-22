@@ -15,12 +15,18 @@
 //! empty environment and is handed nothing else. The caller answers its
 //! questions with the rights that the client has anyway.
 //!
+//! The owner turns an extra on or off and removes it on the page in
+//! extra/page.rs. `Extra::row` is its line there.
+//!
 //! The caller serves other clients too, so a request waits at most `PATIENCE`
 //! for the program in total, and writing to it never blocks. A program that is
 //! late, ends or breaks the format is stopped. The next request starts it
 //! again, but after `TRIES` failures in a row it gets a `PAUSE` before each
 //! further try. A program that was only slow recovers by itself that way, and
 //! a broken one costs the other clients next to nothing.
+pub mod page;
+
+use page::{Name, Row, Sentence};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -46,8 +52,10 @@ const LINE: usize = 65536;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct About {
-    /// What the owner sees, for example in a question before removal.
-    pub name: String,
+    pub name: Name,
+    /// The two sentences for the owner. `Row` says where they appear.
+    does: Sentence,
+    without: Sentence,
     /// The `DEVICE_ID` with which its client pairs.
     pub serves: String,
     /// A file name in the same folder.
@@ -173,6 +181,18 @@ impl Extra {
         let about: About = serde_json::from_slice(&text).ok()?;
         let plain = !about.serves.is_empty() && !about.program.contains('/');
         (plain && self.folder.join(&about.program).is_file()).then_some(about)
+    }
+
+    /// Its line on the page for extras.
+    pub fn row(&self, now: Instant) -> Option<Row> {
+        let about = self.about()?;
+        Some(Row {
+            name: about.name,
+            does: about.does,
+            without: about.without,
+            on: self.on,
+            works: !self.on || self.available(now),
+        })
     }
 
     /// Whether a client with this ID belongs to it, even while it is off.

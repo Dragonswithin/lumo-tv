@@ -18,6 +18,9 @@ struct Output {
     bytes: usize,
 }
 
+/// The longest message, which is a full list of extras (extra/page.rs).
+const LINE: usize = 8192;
+
 struct Display<W> {
     out: W,
     frames: bool,
@@ -29,7 +32,7 @@ impl<W: Write> Display<W> {
         let screen = home.screen();
         let pixels =
             if self.frames && self.revision != screen.revision && screen.page != Page::Closed {
-                render::frame(screen)
+                render::frame(screen, home.extras())
             } else {
                 Vec::new()
             };
@@ -74,7 +77,7 @@ fn serve(frames: bool) -> io::Result<()> {
         };
         for &b in &input[..size] {
             if b != b'\n' {
-                if line.len() < input.len() {
+                if line.len() < LINE {
                     line.push(b);
                 } else {
                     discard = true;

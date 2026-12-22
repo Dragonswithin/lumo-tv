@@ -24,6 +24,7 @@ stock guest comparison independently checked the displayed pixels.
 | Separate HDMI selection from video presence | An acknowledgment cannot confirm the picture. | Both empty ports settled on No Signal after selection. With a virtual 1080p120 source on HDMI-1, the chart returned after the switch back and after Settings closed. |
 | Check the current input before issuing a switch | A name can change and a delayed request can arrive after someone selects a different source. | The offline service rejected stale tokens, hidden and disabled ports, changed lists and requests with an editable name in place of the input name. |
 | Replace the API manager in the guest | Find dependencies that could be hidden if the original process kept running. | One replacement answered health checks and delivered authenticated test events with the original absent. The stock Settings screen remained usable. |
+| Let the owner turn [optional parts](../board.md#the-base-and-the-extras) off and remove them | Nothing that Lumo adds to the base system may be forced on anyone. | The **Extras** page lists each installed part. In the lab a phone's keys turned one off, turned it on again and removed it after a question. The page shows a change only after it has happened. Without an optional part Home has no such tile, and its 51 other test frames stayed the same. |
 | Wait for work between events | Avoid a periodic idle loop. | The reference Home process slept with zero additional CPU ticks and no unsolicited frame over a 450 ms host sample. No TV CPU or power saving is inferred. |
 
 The [manager](manager.md) rejects stale observations and lets an
@@ -39,8 +40,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 76 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing, app input and [optional parts](../../home/assistant/README.md). Both the video round trip and the empty five-input circuit passed. |
-| `make check-home-arm` | The same 76 tests passed on Cortex-A9 under QEMU. The first setup screen and all 51 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 91 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing, app input, [optional parts](../../home/assistant/README.md) and their page. Both the video round trip and the empty five-input circuit passed. |
+| `make check-home-arm` | The same 91 tests passed on Cortex-A9 under QEMU. The first setup screen and all 64 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 625 JVM tests. The separate 1.1.2 run passed 619. Each included six Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 45 HTTPS requests, 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone) and 23 for [service restarts](../bluetooth.md#service-restarts). All 18 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |

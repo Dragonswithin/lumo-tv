@@ -131,12 +131,14 @@ remove everything that Lumo adds to it. Nothing in the base needs an extra.
 | **Base** | What a TV needs to be a TV: starting, picture and sound, inputs, menus and settings, the remote and phone control, the network. Here Lumo replaces a stock program with its own. The way back to the stock program stays. |
 | **Extras** | Lumo Player, Home Assistant, Bluetooth accessories, AI control, automatic updates, the protection service, the backup login, Cast and the streaming players. |
 
-Every extra follows these rules:
+The owner finds them on the TV under **Home → Extras**. That page
+[works in the lab](changes/home.md#what-changed-and-why). Every extra follows
+these rules:
 
 - **It is separate.** It has its own program, settings and permissions. The
   base starts and works without it and never waits for it.
 - **Off means off.** It does not run, uses no memory, opens no port and has no
-  tile. Its settings stay for later.
+  tile. It stays off after a restart. Its settings are kept for later.
 - **Removed means gone.** Its program, settings, sign-ins and permissions are
   deleted. It can be installed again.
 - **No surprises.** Before removal, Lumo says what else would stop working. For

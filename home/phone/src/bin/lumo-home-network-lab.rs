@@ -12,9 +12,13 @@
 //! permission. A client that belongs to an installed extra goes through that
 //! extra. While the extra is off, its client is declined and cannot pair.
 //!
+//! The owner turns the extra off or removes it on its page in Home, with the
+//! keys of a paired phone. `Service::settle` carries that out and then reports
+//! what is installed, so the page always shows the result and not the wish.
+//!
 //! The harness hands over a listening loopback socket as standard input and one
 //! end of an anonymous socket pair as standard output. This program opens no
-//! address itself. The pair stands for the owner in front of the TV: `Owner`
+//! address itself. The pair stands for someone in front of the TV: `Owner`
 //! lists the commands, one JSON line each. Every reply shows what the TV really
 //! does, so a check never has to trust what a client was told.
 //!
@@ -43,7 +47,10 @@ mod tv {
 
 use fixture::{Exchange, Fixture};
 use handset::{Grant, Pairing};
-use lumo_home::{extra::Extra, remote};
+use lumo_home::{
+    extra::{Extra, page::Change},
+    remote,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -65,18 +72,12 @@ const PAIR: &str = "REQUIRES_PAIRING";
 /// Not now. The client can try again later with the same permission.
 const BUSY: &str = "BUSY";
 
-/// What the owner can do at the TV. The page for it is not built yet.
+/// What someone in front of the TV can do without a phone.
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 enum Owner {
     Look,
-    /// Turn the extra on or off. Its client keeps its permission.
-    Turn {
-        on: bool,
-    },
-    /// Remove the extra: its folder and the permission of its client.
-    Remove,
-    /// Remove one client.
+    /// Remove one client. The page for this is not built yet.
     Forget {
         client: String,
     },
@@ -120,16 +121,20 @@ fn status(reason: &str) -> &'static str {
 }
 
 impl Television {
+    /// The display confirms at once. The phone lab tests late receipts.
+    fn show(&mut self) {
+        if let Some((revision, _)) = self.lab.take_frame() {
+            assert!(self.lab.presented(revision));
+        }
+    }
+
     fn request(&mut self, method: &str, path: &str, body: &Value) -> Value {
         let (owner, reply) = self.lab.exchange(Exchange {
             method: method.into(),
             path: path.into(),
             body: body.clone(),
         });
-        // The display confirms at once. The phone lab tests late receipts.
-        if let Some((revision, _)) = self.lab.take_frame() {
-            assert!(self.lab.presented(revision));
-        }
+        self.show();
         if owner != "platform" {
             return reply;
         }
@@ -219,26 +224,38 @@ impl Service {
         }
     }
 
-    fn owner(&mut self, command: Owner) -> io::Result<Value> {
-        match command {
-            Owner::Look => {}
-            Owner::Turn { on } => self.extra.turn(on),
-            Owner::Forget { client } => self.clients.retain(|known| known.id != client),
-            Owner::Remove => {
+    /// Carry out what the owner has chosen on the page for extras, then report
+    /// what is installed now. This runs after a request has been answered: it
+    /// may have been the extra's own client that pressed the key.
+    fn settle(&mut self) {
+        match self.tv.lab.take_change() {
+            Some((_, Change::Remove)) => {
                 // First the permission, so it is gone even if deleting fails.
+                // The report says whether the folder is still there.
                 self.clients.retain(|known| !self.extra.serves(&known.id));
                 self.extra.turn(false);
-                fs::remove_dir_all(&self.folder)?;
+                let _ = fs::remove_dir_all(&self.folder);
             }
+            Some((_, change)) => self.extra.turn(change == Change::On),
+            None => {}
+        }
+        let installed = self.extra.row(Instant::now());
+        self.tv.lab.report(installed.into_iter().collect());
+        self.tv.show();
+    }
+
+    fn owner(&mut self, command: Owner) -> Value {
+        if let Owner::Forget { client } = command {
+            self.clients.retain(|known| known.id != client);
         }
         let clients: Vec<_> = self.clients.iter().map(|client| &client.id).collect();
-        Ok(json!({
+        let screen = self.tv.lab.home.screen();
+        json!({
             "pin": self.flow.pin(), "clients": clients, "input": self.tv.input(),
-            "page": self.tv.lab.home.screen().page, "keys": std::mem::take(&mut self.tv.keys),
-            "extra": {"name": self.extra.about().map(|about| about.name),
-                      "available": self.extra.available(Instant::now()),
-                      "process": self.extra.process()}
-        }))
+            "page": screen.page, "notice": screen.notice,
+            "extras": self.tv.lab.home.extras(), "process": self.extra.process(),
+            "keys": std::mem::take(&mut self.tv.keys)
+        })
     }
 }
 
@@ -278,6 +295,7 @@ fn main() -> io::Result<()> {
     };
     let limit = Some(Duration::from_secs(5));
     loop {
+        service.settle();
         // The owner comes first if a client asks at the same moment.
         let ready = lumo_wait::readable([monitor.as_fd(), listener.as_fd()], service.deadline())?;
         let now = Instant::now();
@@ -289,7 +307,7 @@ fn main() -> io::Result<()> {
                 if commands.read_line(&mut line)? == 0 {
                     return Ok(());
                 }
-                let seen = service.owner(serde_json::from_str(&line)?)?;
+                let seen = service.owner(serde_json::from_str(&line)?);
                 writeln!(monitor, "{seen}")?;
             }
             Some(_) => {

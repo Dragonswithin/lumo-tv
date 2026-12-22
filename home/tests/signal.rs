@@ -193,9 +193,9 @@ fn timing_round_trips_and_fits_the_signal_row() {
     let mut screen = Home::new(Duration::from_secs(2)).screen();
     screen.page = Page::Signal;
     screen.input = Some(view);
-    let full = render::frame(screen);
+    let full = render::frame(screen, &[]);
     screen.input = Some(Observation::hdmi(1, Signal::Present));
-    let generic = render::frame(screen);
+    let generic = render::frame(screen, &[]);
     let changes = full
         .as_chunks::<4>()
         .0

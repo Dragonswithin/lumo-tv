@@ -3,6 +3,7 @@
 use lumo_home::{
     Home, Message, PORTS, Page, Reply,
     audio::{self, Field},
+    extra::page::{Change, Row},
     inputs::{Input, Snapshot, Sources},
     launch::{LaunchPlan, LocalApp, LocalPage, current_reply},
     number,
@@ -30,6 +31,8 @@ pub struct Fixture {
     sources: Sources,
     catalog: [LocalApp; 2],
     sent: Option<u64>,
+    report: u64,
+    change: Option<(u8, Change)>,
 }
 
 fn ok() -> Value {
@@ -64,6 +67,8 @@ impl Fixture {
                 ),
             ],
             sent: None,
+            report: 0,
+            change: None,
         };
         lab.select(1, None);
         lab
@@ -142,6 +147,15 @@ impl Fixture {
         if event == Reply::Pass {
             return "platform";
         }
+        if let Reply::Change {
+            report,
+            row,
+            change,
+        } = event
+        {
+            assert_eq!(report, self.report, "a choice from an older list");
+            self.change = Some((row, change));
+        }
         if let Reply::Switch { id, port } = event {
             // An emulated driver acknowledges once. A separate input list
             // observation must confirm the same port.
@@ -156,6 +170,21 @@ impl Fixture {
         "lumo"
     }
 
+    /// The owner's choice on the page for extras, once. The caller carries it
+    /// out and then reports what is installed. Only one lab has extras.
+    #[allow(dead_code)]
+    pub fn take_change(&mut self) -> Option<(u8, Change)> {
+        self.change.take()
+    }
+
+    #[allow(dead_code)]
+    pub fn report(&mut self, rows: Vec<Row>) {
+        self.report += 1;
+        let report = self.report;
+        self.home
+            .handle(Message::Extras { report, rows }, Instant::now());
+    }
+
     /// HTTP success does not make a screen visible. Only the separate
     /// display can acknowledge a revision after receiving the full frame.
     pub fn take_frame(&mut self) -> Option<(u64, Vec<u8>)> {
@@ -163,7 +192,7 @@ impl Fixture {
         if screen.page == Page::Closed || screen.ready || self.sent == Some(screen.revision) {
             return None;
         }
-        let frame = render::frame(screen);
+        let frame = render::frame(screen, self.home.extras());
         assert_eq!(frame.len(), lumo_home::PIXEL_BYTES);
         assert!(frame.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
         self.sent = Some(screen.revision);

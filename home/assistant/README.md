@@ -35,7 +35,8 @@ like a request from a paired phone.
 | **Program fails** | Loses that request after half a second at most. After three failures in a row the program rests for ten minutes. | No difference |
 | **Removed** | Loses its permission. The program and its folder are deleted. Afterwards it is like any device without a permission. | No difference |
 
-The page where the owner chooses this does not exist yet.
+The owner decides this on the TV with the phone's arrows and OK, under
+**Home → Extras → Home Assistant**. The TV asks before it removes anything.
 
 ## Limits
 
@@ -43,6 +44,8 @@ The page where the owner chooses this does not exist yet.
   for the [volume comparison](../../docs/changes/home.md#volume-in-the-stock-guest).
 - **Lumo's own apps are missing from its list of apps.** Home Assistant loads
   that list from VIZIO.
+- **Lumo forgets the choice when it ends.** Before this goes on a TV, a part that
+  was turned off must stay off after a restart.
 - **It needs a user without rights on a TV.** In the lab it runs as the same
   user as Lumo.
 - **Not tested:** finding the TV by itself, the sound mode, a complete Home
@@ -62,7 +65,7 @@ Its lab has a network of its own with nothing but the loopback address.
 
 | File | What it is for |
 | --- | --- |
-| `extra.json` | The part's name, the client it serves and its program |
+| `extra.json` | The part's name, two sentences for the Extras page, the client it serves and its program |
 | `src/lib.rs` | The differences from the phone API |
 | `src/main.rs` | The connection to Lumo, one line per message |
 | `lab.py` | The checks. A phone must see the same TV in every state. |

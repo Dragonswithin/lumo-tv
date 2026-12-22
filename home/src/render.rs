@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A complete 1080p BGRA surface on demand. No device files, GPU, animation
-//! clock or desktop font server. Fixed labels and validated HDMI values only.
+//! clock or desktop font server. Fixed labels, validated HDMI values and the
+//! checked texts of installed extras only.
+mod extras;
+
+use crate::extra::page::Row;
 use crate::setup::{Link, Setup, Step};
 use crate::{Choice, HEIGHT, Notice, PIXEL_BYTES, PORTS, Page, Screen, WIDTH, number, port};
 use lumo_manager::{Signal, Source};
@@ -12,6 +16,7 @@ const WHITE: u32 = 0xf4f5ef;
 const SOFT: u32 = 0xb0c5cf;
 const MINT: u32 = 0x72edc6;
 const GOLD: u32 = 0xffbf80;
+const SKY: u32 = 0x9cc9ff;
 
 #[derive(Clone, Copy)]
 enum Font {
@@ -28,6 +33,24 @@ fn blend(a: u32, b: u32, k: u32) -> u32 {
     let rb = ((a & 0xff00ff) * inv + (b & 0xff00ff) * k) >> 8;
     let g = ((a & 0x00ff00) * inv + (b & 0x00ff00) * k) >> 8;
     (rb & 0xff00ff) | (g & 0xff00)
+}
+
+/// The table entry of one printable character, and how far it moves the pen.
+fn glyph(font: Font, ch: u8) -> (&'static [u8], i32) {
+    let i = (font as usize * 95 + usize::from(ch - 32)) * 9;
+    let g = &MASKS[i..i + 9];
+    let closer = match font {
+        Title => 3,
+        Name => 2,
+        Label => 1,
+        _ => 0,
+    };
+    (g, i32::from(g[8]) - closer)
+}
+
+/// How wide `Canvas::text` draws this line, in pixels.
+fn width(font: Font, s: &str) -> usize {
+    s.bytes().map(|ch| glyph(font, ch).1).sum::<i32>().max(0) as usize
 }
 
 struct Canvas(Vec<u8>);
@@ -73,8 +96,7 @@ impl Canvas {
     fn text(&mut self, x: usize, base: usize, font: Font, s: &str, c: u32) {
         let mut pen = x as i32;
         for ch in s.bytes() {
-            let i = (font as usize * 95 + usize::from(ch - 32)) * 9;
-            let g = &MASKS[i..i + 9];
+            let (g, step) = glyph(font, ch);
             let off = 5 * 95 * 9 + u32::from_le_bytes(g[..4].try_into().unwrap()) as usize;
             let (w, h) = (g[4] as usize, g[5] as usize);
             let x = pen + i32::from(g[6] as i8);
@@ -93,13 +115,7 @@ impl Canvas {
                     );
                 }
             }
-            pen += i32::from(g[8])
-                - match font {
-                    Title => 3,
-                    Name => 2,
-                    Label => 1,
-                    _ => 0,
-                };
+            pen += step;
         }
     }
     fn brand(&mut self) {
@@ -184,6 +200,7 @@ impl Canvas {
             Choice::Hdmi(p) => format!("HDMI-{}", number(p)),
             Choice::Signal => "Signal info".into(),
             Choice::Guide => "Remote guide".into(),
+            Choice::Extras => "Extras".into(),
         };
         let hint = match s.focus {
             Choice::Hdmi(p) if Some(Source::Hdmi(p)) == s.input.map(|v| v.source) => {
@@ -196,6 +213,7 @@ impl Canvas {
             Choice::Hdmi(_) => "Press OK to switch to this input.",
             Choice::Signal => "Check the current input and its video signal.",
             Choice::Guide => "Learn the controls for Lumo Home.",
+            Choice::Extras => "Turn off or remove what you do not need.",
         };
         self.text(104, 191, Tag, "HOME", MINT);
         self.text(100, 274, Title, &title, WHITE);
@@ -226,29 +244,39 @@ impl Canvas {
             }
         }
         self.text(104, 730, Label, "Apps", WHITE);
-        for (i, choice, name, sub, tint) in [
+        // The third tile is there only while an extra is installed.
+        let (count, wide) = match s.extras {
+            Some(_) => (3, 558),
+            None => (2, 847),
+        };
+        let tiles = [
             (
-                0,
                 Choice::Signal,
                 "Signal info",
                 "Input and video status",
                 MINT,
             ),
             (
-                1,
                 Choice::Guide,
                 "Remote guide",
                 "Buttons and navigation",
                 GOLD,
             ),
-        ] {
-            let x = 104 + i * 865;
+            (Choice::Extras, "Extras", "Turn off or remove", SKY),
+        ];
+        for (i, (choice, name, sub, tint)) in tiles.into_iter().take(count).enumerate() {
+            let x = 104 + i * (1712 - wide) / (count - 1);
             let focus = s.focus == choice;
             if focus {
-                self.rect(x - 5, 758, 857, 170, 29, MINT);
+                self.rect(x - 5, 758, wide + 10, 170, 29, MINT);
             }
-            self.rect(x, 763, 847, 160, 25, if focus { 0x203e46 } else { TILE });
-            self.app_icon(x + 44, 807, i == 0, tint);
+            let bg = if focus { 0x203e46 } else { TILE };
+            self.rect(x, 763, wide, 160, 25, bg);
+            if choice == Choice::Extras {
+                self.extras_icon(x + 44, 807, tint, bg);
+            } else {
+                self.app_icon(x + 44, 807, i == 0, tint);
+            }
             self.text(x + 150, 834, Label, name, WHITE);
             self.text(x + 150, 881, Body, sub, SOFT);
         }
@@ -473,7 +501,8 @@ fn source_label(s: Screen) -> String {
 }
 
 /// Closed is transparent. The compositor can release the window outright.
-pub fn frame(s: Screen) -> Vec<u8> {
+/// `rows` are the installed extras from `Home::extras`.
+pub fn frame(s: Screen, rows: &[Row]) -> Vec<u8> {
     let mut c = Canvas(vec![0; PIXEL_BYTES]);
     if s.page == Page::Closed {
         return c.0;
@@ -490,10 +519,10 @@ pub fn frame(s: Screen) -> Vec<u8> {
         if s.input.is_some() { MINT } else { GOLD },
     );
     c.text(1564, 85, Body, &source_label(s), WHITE);
-    if s.page == Page::Home {
-        c.home(s);
-    } else {
-        c.app(s);
+    match s.page {
+        Page::Home => c.home(s),
+        Page::Extras => c.extras(s.extras.unwrap_or_default(), rows),
+        _ => c.app(s),
     }
     let hint = match s.notice {
         Some(Notice::Switching) => "Switching input...",
@@ -501,6 +530,10 @@ pub fn frame(s: Screen) -> Vec<u8> {
         Some(Notice::Unavailable) => "Input unavailable. Choose another input.",
         Some(Notice::NoSource) => "Waiting for input information. Local apps are available.",
         Some(Notice::Unconfirmed) => "Input unconfirmed. Waiting for a fresh reading.",
+        Some(Notice::Changing) => "One moment...",
+        Some(Notice::Unchanged) => "The TV did not confirm this change.",
+        Some(Notice::Removed) => "Removed. The rest of the TV stays the same.",
+        None if s.page == Page::Extras => extras::keys(s.extras),
         None if s.page == Page::Home => {
             "Arrows   Move                     OK   Select                     Exit   Close"
         }

@@ -9,8 +9,9 @@ cannot reach a real TV, VIZIO or a Home Assistant server.
 `HomeAssistant` makes the calls of the built-in VIZIO integration in the same
 order (homeassistant/components/vizio with vizaio 0.7.1, read on 2026-12-21).
 Home Assistant itself is not installed. `Phone` is a plain client of the same
-API. `Television` starts the service and stands for the owner in front of the TV.
-It reports what the TV does. The checks compare that and not a reply alone.
+API. Its owner turns the extra on and off and removes it on the TV's own page,
+with the keys of the remote. `Television` starts the service and reports what
+the TV does. The checks compare that and not a reply alone.
 
 The main question is the rule in docs/board.md: the TV and the phone must not
 notice whether this extra is missing, turned off, broken or removed.
@@ -41,9 +42,10 @@ from vizaio.discovery import async_is_tv, async_resolve_host
 
 HOST, PORT = "127.0.0.1", 7345
 SERIAL, FIRMWARE = "LAB0000001", "0.0.1-lab"
-INPUTS, KEYS = "/menu_native/dynamic/tv_settings/devices/current_inputs", "/key_command/"
-HOME = {"KEYLIST": [{"CODESET": 4, "CODE": 15, "ACTION": "KEYPRESS"}]}
-EXIT = {"KEYLIST": [{"CODESET": 4, "CODE": 3, "ACTION": "KEYPRESS"}]}
+INPUTS = "/menu_native/dynamic/tv_settings/devices/current_inputs"
+KEYS = {"home": (4, 15), "down": (3, 0), "right": (3, 7), "ok": (3, 2), "exit": (4, 3)}
+# From any screen to the page of the first extra. A key too many does nothing.
+PAGE = ("home", "down", "right", "right", "ok", "ok")
 # home/src/extra.rs: how long Lumo waits, and how many failures it accepts.
 PATIENCE, TRIES = 0.5, 3
 # Room for a busy computer.
@@ -83,7 +85,7 @@ class Television:
         return json.loads(self.lines.readline())
 
     def arrived(self):
-        """The keys that reached the TV itself since the last command."""
+        """The keys that Home left to the TV since the last command."""
         return [(key["CODESET"], key["CODE"]) for batch in self.tell()["keys"] for key in batch]
 
     def close(self):
@@ -117,14 +119,20 @@ class Phone:
         done = await self.request("PUT", "/pairing/pair", {**who, **start["ITEM"], "RESPONSE_VALUE": pin})
         self.token, self.known = done["ITEM"]["AUTH_TOKEN"], await self.about()
 
+    async def press(self, *names):
+        """Keys of the remote, one by one. Returns what the TV shows then."""
+        for name in names:
+            codeset, code = KEYS[name]
+            key = {"CODESET": codeset, "CODE": code, "ACTION": "KEYPRESS"}
+            await self.request("PUT", "/key_command/", {"KEYLIST": [key]})
+        return self.television.tell()
+
     async def unchanged(self):
         """The same TV, six inputs, and a Home page that opens and closes."""
         same = await self.about() == self.known
         listed = await self.request("GET", INPUTS)
-        await self.request("PUT", KEYS, HOME)
-        opened = self.television.tell()["page"]
-        await self.request("PUT", KEYS, EXIT)
-        closed = self.television.tell()["page"]
+        opened = (await self.press("home"))["page"]
+        closed = (await self.press("exit"))["page"]
         return (same, len(listed["ITEMS"][0]["VALUE"]), opened, closed) == (True, 6, "home", "closed")
 
 
@@ -239,6 +247,11 @@ class Folder:
         shutil.copyfile(self.about, self.path / self.about.name)
 
 
+def state(seen):
+    """What the page says about the only extra: its name, the choice, whether it works."""
+    return next(((row["name"], row["on"], row["works"]) for row in seen["extras"]), None)
+
+
 def alive(process):
     return process is not None and Path(f"/proc/{process}").exists()
 
@@ -266,7 +279,7 @@ async def without(television, phone, assistant, folder):
     done = await assistant.set_up()
     check("and its setup form needs a new PIN although it is paired", done == "paired", done)
     seen = television.tell()
-    check("nothing extra runs", seen["extra"] == {"name": None, "available": False, "process": None}, seen)
+    check("nothing extra runs, and Home has no page for it", (seen["extras"], seen["process"]) == ([], None), seen)
 
 
 async def installed(television, phone, assistant, folder):
@@ -275,7 +288,7 @@ async def installed(television, phone, assistant, folder):
     shown = await assistant.poll()
     check("without a new PIN, Home Assistant now lists the inputs", shown == SHOWN, shown)
     seen = television.tell()
-    check("the owner sees what it is called", seen["extra"]["name"] == "Home Assistant", seen["extra"])
+    check("the owner sees it on the TV", state(seen) == ("Home Assistant", True, True), seen["extras"])
     check("both permissions exist side by side", seen["clients"] == ["phone", "pyvizio"], seen["clients"])
     done = await assistant.set_up()
     check("its setup form accepts the same permission again", done == "no PIN needed", done)
@@ -328,11 +341,13 @@ async def control(television, phone, assistant, folder):
 
 
 async def off(television, phone, assistant, folder):
-    print("The owner turns it off")
-    process = television.tell()["extra"]["process"]
+    print("The owner turns it off, with the keys of the phone")
+    process = television.tell()["process"]
     check("the program was running", alive(process), process)
-    seen = television.tell("turn", on=False)
-    check("it stops at once", seen["extra"]["process"] is None and not alive(process), seen["extra"])
+    seen = await phone.press(*PAGE, "ok")
+    check("the page shows that it is off", (seen["page"], state(seen)) == ("extras", ("Home Assistant", False, True)), seen)
+    check("it stopped at once", seen["process"] is None and not alive(process), seen)
+    await phone.press("exit")
     errors = await assistant.outcomes()
     check("Home Assistant shows the TV as not available, not as off", errors == (GONE, GONE), errors)
     done = await assistant.set_up()
@@ -340,18 +355,29 @@ async def off(television, phone, assistant, folder):
     check("it cannot pair again, and no PIN appears", (done, seen["pin"]) == ("cannot connect", None), (done, seen))
     check("the phone sees the same TV and works", await phone.unchanged())
     check("the permission is kept and nothing runs",
-          (seen["clients"], seen["extra"]["process"]) == (["phone", "pyvizio"], None), seen)
-    television.tell("turn", on=True)
+          (seen["clients"], seen["process"]) == (["phone", "pyvizio"], None), seen)
+    await phone.press(*PAGE, "ok", "exit")
     shown = await assistant.poll()
     check("turned on again, it works without a new PIN", shown["sources"] == SHOWN["sources"], shown)
+    # Its remote has the same keys. The last one ends its own program.
+    await assistant.tv.launch_app(APP_HOME.name)
+    for key in ("DOWN", "RIGHT", "RIGHT", "OK", "OK"):
+        await assistant.tv.send_key(key)
+    error = await assistant.outcome(assistant.tv.send_key("OK"))
+    seen = television.tell()
+    check("it can even turn itself off, and still gets its answer",
+          (error, state(seen), seen["process"]) == (None, ("Home Assistant", False, True), None), (error, seen))
+    await phone.press("exit", *PAGE, "ok", "exit")
 
 
 async def broken(television, phone, assistant, folder):
     print("The program fails")
-    os.kill(television.tell()["extra"]["process"], signal.SIGKILL)
+    # The program starts with the first request.
+    await assistant.poll()
+    os.kill(television.tell()["process"], signal.SIGKILL)
     errors = await assistant.outcome(), await assistant.outcome()
     check("after a crash one update is lost, and the next one works", errors == (GONE, None), errors)
-    os.kill(television.tell()["extra"]["process"], signal.SIGSTOP)
+    os.kill(television.tell()["process"], signal.SIGSTOP)
     # The first try meets a program that hangs. The next ones start a program
     # that never says a word.
     folder.program("exec sleep 60")
@@ -362,33 +388,37 @@ async def broken(television, phone, assistant, folder):
         check(f"failure {number} of {TRIES}: Lumo gives up after half a second",
               error is GONE and PATIENCE <= waited < PATIENCE + SLACK, (error, waited))
         check("the phone sees the same TV and works", await phone.unchanged())
-    seen = television.tell()["extra"]
-    check("then the program gets a rest", (seen["available"], seen["process"]) == (False, None), seen)
+    seen = television.tell()
+    check("then the program gets a rest, and the page says that it does not work",
+          (state(seen), seen["process"]) == (("Home Assistant", True, False), None), seen)
     began = time.monotonic()
     error = await assistant.outcome()
     check("and nobody waits for it", error is GONE and time.monotonic() - began < PATIENCE, error)
     folder.program()
-    television.tell("turn", on=True)
+    await phone.press(*PAGE, "ok", "ok", "ok", "exit")
     error = await assistant.outcome()
-    check("repaired and turned on, it works again", error is None, error)
+    check("repaired, turned off and on again, it works", error is None, error)
 
 
 async def removed(television, phone, assistant, folder):
-    print("The owner removes it")
+    print("The owner removes it, with the keys of the phone")
     television.tell("forget", client="pyvizio")
     errors = await assistant.outcomes()
     check("without its permission, Home Assistant asks to pair again", errors == (PAIR, PAIR), errors)
     done = await assistant.set_up()
     check("that works", done == "paired", done)
     await assistant.poll()
-    await phone.request("PUT", KEYS, HOME)
-    process = television.tell()["extra"]["process"]
+    process = television.tell()["process"]
     check("the program runs again", alive(process), process)
-    seen = television.tell("remove")
+    seen = await phone.press(*PAGE, "down", "ok", "ok")
+    check("the TV asks first, and OK alone keeps it",
+          (state(seen), alive(process), folder.path.exists()) == (("Home Assistant", True, True), True, True), seen)
+    seen = await phone.press("down", "ok", "down", "ok")
     check("its folder, its process and its permission are gone",
-          (folder.path.exists(), alive(process), seen["clients"], seen["extra"]["name"])
-          == (False, False, ["phone"], None), seen)
-    check("the page that the phone had opened stays open", seen["page"] == "home", seen["page"])
+          (folder.path.exists(), alive(process), seen["clients"], seen["extras"])
+          == (False, False, ["phone"], []), seen)
+    check("Home says so and has no page for it any more", (seen["page"], seen["notice"]) == ("home", "removed"), seen)
+    await phone.press("exit")
     errors = await assistant.outcomes()
     check("Home Assistant has no access without a new PIN", errors == (PAIR, PAIR), errors)
     check("the phone sees the same TV and works", await phone.unchanged())

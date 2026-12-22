@@ -249,6 +249,40 @@ def interrupted_switches(command):
     return frames
 
 
+def extras(command):
+    # The lab plays the adapter: it reports what is installed and decides
+    # when a removal has happened.
+    def row(name, on, works):
+        return {"name": name, "does": f"{name} does something.", "without": f"{name} stops.",
+                "on": on, "works": works}
+
+    rows = [row("First", True, True), row("Second", False, True), row("Third", True, False)]
+    with Lab(command) as lab:
+        def report(number, rows):
+            return lab.send({"op": "extras", "report": number, "rows": rows})["event"]
+
+        lab.observe(5)
+        require(report(1, rows) == "snapshot" and not lab.frames, "Drew extras on a closed screen")
+        for key, page, step in (("home", "home", "list"), ("down", "home", "list"), ("ok", "extras", "list"),
+                                ("down", "extras", "list"), ("down", "extras", "list"), ("ok", "extras", "extra"),
+                                ("down", "extras", "extra"), ("ok", "extras", "remove"),
+                                ("down", "extras", "remove")):
+            require(lab.key(key) == page and lab.screen["extras"]["step"] == step, f"Unexpected step after {key}")
+        wish = lab.send(press("ok"))
+        require((wish["event"], wish["report"], wish["row"], wish["change"]) == ("change", 1, 2, "remove"),
+                "Wrong request")
+        require(lab.screen["notice"] == "changing", "Claimed a result without a report")
+        require(report(2, rows[:2]) == "paint" and lab.screen["notice"] == "removed", "Missed the removal")
+        require(lab.key("back") == "home" and report(3, []) == "paint" and "extras" not in lab.screen,
+                "The tile outlived the last extra")
+        require(lab.key("exit") == "closed" and not lab.history, "Unexpected input switch")
+        # Home looks the same before and after the visit.
+        require(len(lab.frames) == 13 and lab.frames[1] == lab.frames[11] and len(set(lab.frames)) == 12,
+                "Wrong frames for extras")
+        print("Extras listed, one removed after a question. Home had no tile without them.")
+        return lab.frames
+
+
 def idle(command):
     with Lab(command) as lab:
         lab.observe(5)
@@ -275,7 +309,7 @@ def main():
 
     def exercise(command):
         return (walkthrough(command) + all_inputs(command) + launches(command) + signal_frames(command)
-                + interrupted_switches(command))
+                + interrupted_switches(command) + extras(command))
 
     frames = exercise([args.binary])
     if args.mode == "arm":

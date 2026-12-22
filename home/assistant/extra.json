@@ -1,1 +1,7 @@
-{"name": "Home Assistant", "serves": "pyvizio", "program": "lumo-assistant"}
+{
+  "name": "Home Assistant",
+  "does": "Home Assistant can control this TV.",
+  "without": "Home Assistant loses its access to this TV.",
+  "serves": "pyvizio",
+  "program": "lumo-assistant"
+}
