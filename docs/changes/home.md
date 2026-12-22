@@ -634,6 +634,7 @@ The original system filesystem remained read-only.
 | Request undo from a fresh root SSH login | 269 | 257 | Seven separate logins used the stock SSH server. The TV refused another key, a stale trial, a request for Home and a duplicate. It recorded the current request and restored the manager. All 58 saved entries matched. |
 | Block that login during the trial | 367 | 290 | The login was refused, so no request arrived. The trial expired and the original manager returned. The next login worked and all 58 saved entries matched. |
 | Approve the trial from a new root SSH login | 482 | 323 | Nine logins. An approval over a connection from before the change was refused. A new login's approval was recorded once, and Lumo stayed in place 20 wall seconds past the deadline. An undo from another login then restored the manager. All 58 saved entries matched. |
+| Block the owner's login and use Lumo's [backup login](../../home/fallback/README.md) | 485 | 324 | Nine logins. The owner's own server refused their key during the trial. The backup server refused another key and a stale approval, then carried an approval and an undo. Both servers accepted the owner again afterwards. All 58 saved entries matched. |
 
 For the two owner request runs, close Home after the same nine keys and seven
 matching frames. Keep the Lumo service running and verify the active
@@ -654,7 +655,7 @@ same day served as its control. Both read the drive 32 times and
 wrote nothing, and both passed every guest check. The console still
 stands in for an authenticated channel.
 
-The last three runs replace it with SSH. The guest has no network, so
+The last four runs replace it with SSH. The guest has no network, so
 the encrypted bytes of each login cross the emulator console. A real
 OpenSSH client on the PC talks to the stock SSH server in the guest.
 Its access was set up before the trial and stands for the access an

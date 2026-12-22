@@ -63,5 +63,8 @@ client's input ends, so `ssh -tt tv command < /dev/null` stops early.
 Commands without `-tt` and ordinary terminals are unaffected.
 
 QEMU user mode cannot run the step in which Dropbear re-executes itself for
-each connection. The server logs that and continues without it. The stock
-kernel, Wi-Fi and a physical TV have not run this program.
+each connection. The server logs that and continues without it. The
+[running guest](../../docs/changes/home.md#rollback-in-the-running-guest)
+used the same program on the stock kernel and logged no such failure. There
+it listened on loopback and let the owner in while their own login was
+blocked. Wi-Fi and a physical TV have not carried a login to it.

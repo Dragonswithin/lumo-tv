@@ -51,7 +51,8 @@ approval from a fresh root login, and expiry when that login is blocked.
    server. It is started independently of Home and the Lumo manager,
    so a broken app cannot take it down. Its boot start must not block
    or alter normal startup. A verified start method is still open. The
-   [server itself](../home/fallback/README.md) passes its lab checks.
+   [server itself](../home/fallback/README.md) works in the lab and the
+   running guest.
 4. **Approve only from a fresh root login.** A trial becomes permanent
    only after the owner approves it from a **new** root login. Their own
    SSH server and the backup login both count. If neither works, approval
@@ -221,6 +222,7 @@ its own mounted filesystem before the original manager stops.
 | Undo over a fresh root SSH login | The stock SSH server accepted the owner's key and refused another one. The receiver recorded the current request once. The original manager returned with its own pairing record and other saved data unchanged. |
 | Block the owner's SSH login during a trial | No request could arrive. The trial expired and the original manager returned. The owner's next login worked. |
 | Approve a trial over SSH | A connection from before the change was refused, and a new login was accepted once. Lumo stayed in place after the deadline that restores the original. The owner then undid it from another login. |
+| Use the backup login while the owner's own login is blocked | The [backup server](../home/fallback/README.md) let the owner in with the same key, with the stock account file unchanged. It carried an approval and an undo. The original manager and the owner's own login returned. |
 
 Each run recorded 28 to 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
@@ -228,9 +230,9 @@ disk after each run. The manager did not consume the test preference.
 The administrator in the three tests before the SSH rows used a private
 emulator console. The SSH logins crossed that console too because the
 guest has no network. Every test used a supervisor already in place. The
-drive supplied data only. No change was kept after a trial. The backup login
-in the guest, starting an installer on an owner's running TV and persistent activation
-still require independent verification.
+drive supplied data only. No change was kept after a trial. Starting the
+backup login at boot, starting an installer on an owner's running TV and
+persistent activation still require independent verification.
 
 ## Before release
 
