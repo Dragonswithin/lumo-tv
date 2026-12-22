@@ -110,28 +110,32 @@ functions outside Home. Check one dependency at a time.
 
 ### Home Assistant
 
-**Required. Not tested yet.** Home Assistant should find and control a TV with
-Lumo without an add-on. Its built-in
+**Works in the lab, with the library that Home Assistant uses.** Its built-in
 [VIZIO SmartCast integration](https://www.home-assistant.io/integrations/vizio/)
-already does this for the stock software, inside the home network. It uses the
-same phone API that Lumo keeps for Lumo Remote.
+needs no add-on and stays inside the home network. It uses the same phone API
+that Lumo keeps for Lumo Remote.
 
-| In Home Assistant | What Lumo must keep |
-| --- | --- |
-| The TV appears by itself | Its `_viziocast._tcp` name on the network |
-| Pairing | The PIN on the screen and a separate permission for each client |
-| On and off, remote keys | The power state and the same key numbers |
-| Volume, mute and sound mode | The audio settings and their readback |
-| Inputs and apps | The input list, the current input, app launch and the current app |
+**Lumo never depends on it.** Home Assistant is one more remote control, like a
+phone, and [an extra](board.md#the-base-and-the-extras). What Lumo adds for it
+is [a small program of its own](../home/assistant/README.md). The owner can turn
+it off or remove it, and phones notice nothing.
 
-1. **Test with its own library.** Run [vizaio](https://pypi.org/project/vizaio/),
-   which the integration uses, against the Lumo service in the lab, next to the
-   Lumo Remote checks. It sends a few requests that Lumo Remote does not, such
-   as `/state_extended`. Volume first has to pass its open comparison.
+| In Home Assistant | What Lumo must keep | In the lab |
+| --- | --- | --- |
+| The TV appears by itself | Its `_viziocast._tcp` name on the network | Open. Entering the address works. |
+| Pairing | The PIN on the screen and a separate permission for each client | Works |
+| On and off, remote keys | The power state and the same key numbers | The right keys arrive |
+| Volume, mute and sound mode | The audio settings and their readback | Up, down and mute work. A volume number and the sound mode are open. |
+| Inputs and apps | The input list, the current input, app launch and the current app | Works. Lumo's own apps are missing from its list. |
+
+1. **Give the real phone service the same rules.** It must tell anyone the
+   serial number and [refuse with the right status](remote.md#what-to-preserve).
+   The volume first has to pass its open comparison.
 2. **Offer Lumo's own apps.** Home Assistant downloads its list of apps from
    VIZIO, so Lumo Player will not be in it. Find a way that needs no add-on.
 3. **Then consider the other direction.** A camera picture, a notification or a
-   page with chosen devices on the TV. The scope of this part is still open.
+   page with chosen devices on the TV. It would be an extra that the owner turns
+   on. The scope of this part is still open.
 
 ### Managing Cast and streaming apps
 

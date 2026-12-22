@@ -39,8 +39,8 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 69 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing and app input. Both the video round trip and the empty five-input circuit passed. |
-| `make check-home-arm` | The same 69 tests passed on Cortex-A9 under QEMU. The first setup screen and all 51 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make test-home` | 76 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing, app input and [optional parts](../../home/assistant/README.md). Both the video round trip and the empty five-input circuit passed. |
+| `make check-home-arm` | The same 76 tests passed on Cortex-A9 under QEMU. The first setup screen and all 51 complete 1920×1080 BGRA Home frames matched the reference. |
 | `make check-home-remote` | Lumo Remote 1.2.0 passed 625 JVM tests. The separate 1.1.2 run passed 619. Each included six Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
 | `make check-home-phone` and `make check-home-phone-arm` | Each link carried 45 HTTPS requests, 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone) and 23 for [service restarts](../bluetooth.md#service-restarts). All 18 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |

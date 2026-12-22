@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod audio;
+pub mod extra;
 pub mod fastcgi;
 pub mod foreground;
 pub mod inputs;

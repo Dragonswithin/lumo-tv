@@ -443,6 +443,8 @@ in separate boots, including all five volume and mute readings.
 | Exit from Settings | The menu closes and the selected video or expected No Signal screen is visible. |
 | Input, volume and mute | The intended control remains available across a menu transition. Keep external audio equipment unchanged. |
 | Paired phone | Existing local control still works without replacing pairing data. |
+| Finding a known TV | `GET /state/device/deviceinfo` gives anyone in the home network the model and the serial number, as the stock TV does. Lumo Remote looks for the serial number when the TV's address has changed, before it sends its key. The number must never depend on [an extra](board.md#the-base-and-the-extras). |
+| Refused request | A missing or removed permission gets the HTTP status 403 and `REQUIRES_PAIRING`. A client that sees the status 200 may show a wrong state instead: [Home Assistant](../home/assistant/README.md) reports a TV that is off. |
 
 In the [active HDMI-1 comparison](hdmi.md#reaching-audio-quickly)
 Down followed the Menu handler and IR completion by at most 100 ms.

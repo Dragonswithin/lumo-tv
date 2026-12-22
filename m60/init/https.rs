@@ -22,6 +22,22 @@ pub struct Request {
     pub body: Value,
 }
 
+/// A reply with its HTTP status. The stock web server also refuses with 403,
+/// and some clients look at nothing else. Plain JSON goes out as 200.
+pub struct Reply {
+    pub status: &'static str,
+    pub body: Value,
+}
+
+impl From<Value> for Reply {
+    fn from(body: Value) -> Self {
+        Self {
+            status: "200 OK",
+            body,
+        }
+    }
+}
+
 fn parse(stream: &mut impl Read, link: Link) -> Option<Request> {
     const HEAD: usize = 4096;
     const BODY: usize = 4096;
@@ -100,22 +116,22 @@ fn parse(stream: &mut impl Read, link: Link) -> Option<Request> {
     })
 }
 
-pub fn handle(
+pub fn handle<R: Into<Reply>>(
     socket: impl Read + Write,
     link: Link,
     config: Arc<ServerConfig>,
-    reply: &mut impl FnMut(Request) -> Value,
+    reply: &mut impl FnMut(Request) -> R,
 ) -> io::Result<()> {
     let conn = ServerConnection::new(config).map_err(io::Error::other)?;
     let mut tls = StreamOwned::new(conn, socket);
-    let body = parse(&mut tls, link)
-        .map(reply)
-        .unwrap_or_else(|| json!({"STATUS":{"RESULT":"INVALID_PARAMETER"}}))
-        .to_string();
+    let Reply { status, body } = match parse(&mut tls, link) {
+        Some(request) => reply(request).into(),
+        None => json!({"STATUS":{"RESULT":"INVALID_PARAMETER"}}).into(),
+    };
+    let body = body.to_string();
     let message = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
-        body.len(),
-        body
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{body}",
+        body.len()
     );
     tls.write_all(message.as_bytes())?;
     tls.conn.send_close_notify();

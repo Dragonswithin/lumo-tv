@@ -79,18 +79,19 @@ def rust(dest, fetch, scratch):
             raise ValueError(f"Cargo.lock changed for {name}")
 
 
-def radio(dest, scratch, fetch):
-    # Run the phone from its own target directory. No installs in the
-    # caller's Python, no real host Bluetooth adapter or USB access.
-    requirements = TOOLS / "radio-requirements.txt"
-    target = dest / "phone"
+def wheels(dest, scratch, fetch, name, task):
+    # Python packages for one lab, in a directory of their own. Nothing is
+    # installed in the caller's Python. The virtual phone gets no real host
+    # Bluetooth adapter or USB access.
+    requirements = TOOLS / f"{task}-requirements.txt"
+    target = dest / name
     digest = hashlib.sha256(requirements.read_bytes()).hexdigest()
     if target.is_symlink():
-        raise ValueError("Use a regular phone directory")
+        raise ValueError(f"Use a regular {name} directory")
     if not target.exists():
         if not fetch:
-            raise ValueError("Missing phone dependencies. Run make fetch-home-radio.")
-        stage = scratch / "phone"
+            raise ValueError(f"Missing {name} dependencies. Run make fetch-home-{task}.")
+        stage = scratch / name
         subprocess.run([
             "uv", "pip", "install", "--no-config", "--no-cache", "--only-binary", ":all:",
             "--python", "/usr/bin/python3", "--require-hashes", "--target", stage,
@@ -99,7 +100,7 @@ def radio(dest, scratch, fetch):
         (stage / ".requirements").write_text(digest)
         shutil.move(stage, target)
     if (target / ".requirements").read_text() != digest:
-        raise ValueError("The lab's phone requirements have changed. Use a fresh sources directory.")
+        raise ValueError(f"The lab's {name} requirements have changed. Use a fresh sources directory.")
 
 
 def main():
@@ -108,6 +109,7 @@ def main():
     parser.add_argument("scratch", type=Path)
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--radio", action="store_true")
+    parser.add_argument("--assistant", action="store_true")
     parser.add_argument("--fallback", action="store_true")
     parser.add_argument("--jellyfin", action="store_true")
     parser.add_argument("--sender", action="store_true")
@@ -120,8 +122,12 @@ def main():
     with tempfile.TemporaryDirectory(dir=args.scratch) as temp:
         scratch = Path(temp)
         if args.radio:
-            radio(dest, scratch, args.fetch)
+            wheels(dest, scratch, args.fetch, "phone", "radio")
             print("Verified the virtual phone requirements marker.")
+            return
+        if args.assistant:
+            wheels(dest, scratch, args.fetch, "assistant", "assistant")
+            print("Verified the Home Assistant library requirements marker.")
             return
         if args.fallback:
             archives(dest, args.fetch, scratch, "fallback.lock")
@@ -137,7 +143,7 @@ def main():
         archives(dest, args.fetch, scratch)
         rust(dest, args.fetch, scratch)
         if args.fetch:
-            radio(dest, scratch, True)
+            wheels(dest, scratch, True, "phone", "radio")
     print("Verified public archives and locked Cargo source versions.")
 
 

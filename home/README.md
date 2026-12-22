@@ -72,6 +72,14 @@ network. `make fetch-home-fallback` downloads its four locked sources.
 Lumo program with the TV. Its lab checks that the original program returns
 after a crash, a hang or a power cut. It needs the ARM tools above.
 
+## Home Assistant check
+
+`make check-home-assistant` controls a lab TV with the library that Home
+Assistant uses, through an [optional part](assistant/README.md) of Lumo. Then
+the owner turns that part off, its program fails, and the owner removes it. A
+phone must work the same in every state. The check needs the ARM tools above
+and once `make fetch-home-assistant`.
+
 ## Android compatibility
 
 Use an existing [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)

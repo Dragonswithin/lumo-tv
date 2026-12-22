@@ -45,6 +45,8 @@ case "${1:-}" in
         bash handset.sh ;;
     fetch-home-radio)
         python3 -Bs "$root/tools/sources.py" "$sources" "$work" --radio --fetch ;;
+    fetch-home-assistant)
+        python3 -Bs "$root/tools/sources.py" "$sources" "$work" --assistant --fetch ;;
     fetch-home-fallback)
         python3 -Bs "$root/tools/sources.py" "$sources" "$work" --fallback --fetch ;;
     check-home-accessories)
@@ -54,7 +56,7 @@ case "${1:-}" in
         cargo test "${flags[@]}" --manifest-path phone/Cargo.toml
         cargo build "${flags[@]}" --manifest-path phone/Cargo.toml
         radio phone_lab.py "$CARGO_TARGET_DIR/debug/lumo-home-phone-lab" ;;
-    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback|check-home-starter)
+    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback|check-home-starter|check-home-assistant)
         cpu=armv7-unknown-linux-musleabihf
         kit=rust-std-1.99.1-$cpu.tar.xz
         runner=$(command -v qemu-arm-static || command -v qemu-arm)
@@ -113,6 +115,19 @@ case "${1:-}" in
             cp "$CARGO_TARGET_DIR/$cpu/release/"{lumo-starter,examples/line,examples/standin} "$work/starter/"
             timeout 90 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
                 python3 -IBs starter/lab.py "$runner" "$work/starter"
+            exit
+        fi
+        if [[ $1 == check-home-assistant ]]; then
+            python3 -Bs "$root/tools/sources.py" "$sources" "$work" --assistant
+            cargo test "${flags[@]}" --test extra
+            cargo test "${flags[@]}" --lib --manifest-path assistant/Cargo.toml
+            cargo build "${flags[@]}" --manifest-path phone/Cargo.toml --bin lumo-home-network-lab
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path assistant/Cargo.toml
+            arm="$CARGO_TARGET_DIR/$cpu/release/lumo-assistant"
+            printf 'ARM executable bytes: %s\n' "$(stat -c %s "$arm")"
+            HOME="$work" PYTHONPATH="$sources/assistant" timeout 90 \
+                unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
+                python3 -Bsu assistant/lab.py "$CARGO_TARGET_DIR/debug/lumo-home-network-lab" "$runner" "$arm"
             exit
         fi
         if [[ $1 == check-home-phone-arm ]]; then

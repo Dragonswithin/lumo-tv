@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! One optional part of Lumo, such as home/assistant, and its program.
+//!
+//! Only the base system is required (docs/board.md, The base and the extras).
+//! An extra is a folder with a program and `extra.json`, which holds its name
+//! and the ID of the client that it serves. The base works the same when that
+//! folder is missing, when the owner has turned the extra off and when its
+//! program fails. This module knows no particular extra. The caller deletes
+//! the folder and the client's permission when the owner removes one.
+//!
+//! The program gets only requests of its own client, after the caller has
+//! checked that client's permission. The two sides exchange one JSON value per
+//! line over the program's standard input and output;
+//! home/assistant/src/main.rs shows the messages. The program starts with an
+//! empty environment and is handed nothing else. The caller answers its
+//! questions with the rights that the client has anyway.
+//!
+//! The caller serves other clients too, so a request waits at most `PATIENCE`
+//! for the program in total, and writing to it never blocks. A program that is
+//! late, ends or breaks the format is stopped. The next request starts it
+//! again, but after `TRIES` failures in a row it gets a `PAUSE` before each
+//! further try. A program that was only slow recovers by itself that way, and
+//! a broken one costs the other clients next to nothing.
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, ErrorKind, Read, Write},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
+};
+
+pub const PATIENCE: Duration = Duration::from_millis(500);
+pub const PAUSE: Duration = Duration::from_secs(600);
+pub const TRIES: u8 = 3;
+/// Questions that one request may need.
+const QUESTIONS: usize = 4;
+const LINE: usize = 65536;
+
+/// `extra.json`, checked.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    /// What the owner sees, for example in a question before removal.
+    pub name: String,
+    /// The `DEVICE_ID` with which its client pairs.
+    pub serves: String,
+    /// A file name in the same folder.
+    program: String,
+}
+
+pub struct Extra {
+    folder: PathBuf,
+    on: bool,
+    failures: u8,
+    /// No further try before this moment.
+    rest: Option<Instant>,
+    running: Option<Running>,
+}
+
+struct Running {
+    child: Child,
+    /// The program's standard input and output.
+    link: UnixStream,
+    /// Read, but not yet used.
+    buffer: Vec<u8>,
+}
+
+impl Drop for Running {
+    /// It holds nothing worth saving, so it can be stopped at any point.
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Running {
+    fn start(program: &Path) -> io::Result<Self> {
+        let (link, theirs) = UnixStream::pair()?;
+        link.set_nonblocking(true)?;
+        let child = Command::new(program)
+            .env_clear()
+            .current_dir("/")
+            .stdin(OwnedFd::from(theirs.try_clone()?))
+            .stdout(OwnedFd::from(theirs))
+            .stderr(Stdio::null())
+            .spawn()?;
+        Ok(Self {
+            child,
+            link,
+            buffer: Vec::new(),
+        })
+    }
+
+    /// Fails at once if the program has left too many earlier lines unread.
+    fn send(&mut self, value: &Value) -> io::Result<()> {
+        let line = format!("{value}\n");
+        if line.len() > LINE {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        self.link.write_all(line.as_bytes())
+    }
+
+    /// One line. The time spent waiting for it is taken off `left`.
+    fn receive(&mut self, left: &mut Duration) -> io::Result<Value> {
+        let began = Instant::now();
+        let end = loop {
+            if let Some(end) = self.buffer.iter().position(|&byte| byte == b'\n') {
+                break end;
+            }
+            if self.buffer.len() > LINE {
+                return Err(ErrorKind::InvalidData.into());
+            }
+            let ready = lumo_wait::readable([self.link.as_fd()], Some(began + *left))?;
+            ready.ok_or(ErrorKind::TimedOut)?;
+            let mut chunk = [0; 4096];
+            let read = self.link.read(&mut chunk)?;
+            if read == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            self.buffer.extend_from_slice(&chunk[..read]);
+        };
+        *left = left.saturating_sub(began.elapsed());
+        let line: Vec<u8> = self.buffer.drain(..=end).collect();
+        Ok(serde_json::from_slice(&line)?)
+    }
+
+    fn answer(
+        &mut self,
+        request: &Value,
+        base: &mut impl FnMut(&Value) -> Value,
+    ) -> io::Result<Value> {
+        let mut left = PATIENCE;
+        self.send(request)?;
+        for _ in 0..=QUESTIONS {
+            let mut message = self.receive(&mut left)?;
+            if let Some(reply) = message.get_mut("reply") {
+                // Anything after the answer would be taken for the next one.
+                return match self.buffer.is_empty() {
+                    true => Ok(reply.take()),
+                    false => Err(ErrorKind::InvalidData.into()),
+                };
+            }
+            let question = message.get("ask").ok_or(ErrorKind::InvalidData)?;
+            let reply = base(question);
+            self.send(&reply)?;
+        }
+        Err(ErrorKind::InvalidData.into())
+    }
+}
+
+impl Extra {
+    /// Starts nothing yet. `on` is the owner's saved choice.
+    pub fn new(folder: PathBuf, on: bool) -> Self {
+        Self {
+            folder,
+            on,
+            failures: 0,
+            rest: None,
+            running: None,
+        }
+    }
+
+    /// Read from the folder each time, so it is never out of date. `None` means
+    /// that the extra is not installed, or not completely.
+    pub fn about(&self) -> Option<About> {
+        let text = fs::read(self.folder.join("extra.json")).ok()?;
+        let about: About = serde_json::from_slice(&text).ok()?;
+        let plain = !about.serves.is_empty() && !about.program.contains('/');
+        (plain && self.folder.join(&about.program).is_file()).then_some(about)
+    }
+
+    /// Whether a client with this ID belongs to it, even while it is off.
+    pub fn serves(&self, id: &str) -> bool {
+        self.about().is_some_and(|about| about.serves == id)
+    }
+
+    /// Whether a request would reach it: installed, turned on and not resting.
+    pub fn available(&self, now: Instant) -> bool {
+        self.program(now).is_some()
+    }
+
+    fn program(&self, now: Instant) -> Option<PathBuf> {
+        let ready = self.on && self.rest.is_none_or(|end| now >= end);
+        let about = ready.then(|| self.about()).flatten()?;
+        Some(self.folder.join(about.program))
+    }
+
+    /// The process number, for checks that nothing is left running.
+    pub fn process(&self) -> Option<u32> {
+        self.running.as_ref().map(|running| running.child.id())
+    }
+
+    /// The owner's switch. Off stops the program at once. On also ends a rest.
+    pub fn turn(&mut self, on: bool) {
+        self.on = on;
+        self.failures = 0;
+        self.rest = None;
+        self.running = None;
+    }
+
+    /// Let the program answer one request of its client. `None` means that it
+    /// is missing, off, resting or has failed. The caller then has to decline.
+    pub fn answer(
+        &mut self,
+        now: Instant,
+        method: &str,
+        path: &str,
+        body: &Value,
+        mut base: impl FnMut(&Value) -> Value,
+    ) -> Option<Value> {
+        let running = self.running.take();
+        let program = self.program(now)?;
+        let request = json!({"method":method,"path":path,"body":body});
+        let running = running.map_or_else(|| Running::start(&program), Ok);
+        let result = running.and_then(|mut running| {
+            let reply = running.answer(&request, &mut base)?;
+            Ok((running, reply))
+        });
+        match result {
+            Ok((running, reply)) => {
+                self.failures = 0;
+                self.running = Some(running);
+                Some(reply)
+            }
+            Err(_) => {
+                self.failures = self.failures.saturating_add(1);
+                self.rest = (self.failures >= TRIES).then(|| now + PAUSE);
+                None
+            }
+        }
+    }
+}

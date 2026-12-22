@@ -115,7 +115,9 @@ impl Pairing {
         now: Instant,
     ) -> Result<(Grant, Value), &'static str> {
         self.expire(Some(link), now);
-        let id = identity(body)?;
+        // Only the start carries a name. Like the stock software, accept a
+        // reply without one: Home Assistant sends just the ID here.
+        let id = body["DEVICE_ID"].as_str().ok_or(BAD)?;
         let c = self.challenge.as_mut().ok_or(DENIED)?;
         if c.id != id || body["PAIRING_REQ_TOKEN"] != c.request || body["CHALLENGE_TYPE"] != 1 {
             return Err(DENIED);
