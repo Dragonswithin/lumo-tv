@@ -184,6 +184,42 @@ The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 5. **Keep the sign-in on the TV,** where only Lumo can read it. The owner can
    add several servers, sign out and remove each one.
 
+### Protecting the old kernel
+
+**Planned. Nothing is built.** The TV's kernel is part of the
+[locked start](board.md#never-change), so Lumo cannot update it. It reports
+itself as Linux 3.10.0, the first release of its series. That series received
+[108 updates](https://cdn.kernel.org/pub/linux/kernel/v3.x/) with about 6,700
+fixes until 2017. VIZIO may have added some of them without changing the number.
+
+**No service can add those fixes.** Linux can replace kernel code while it
+runs only [since version 4.0](https://kernelnewbies.org/Linux_4.0), and still
+not on 32-bit ARM like this TV. This kernel does allow small hooks, but a
+wrong one crashes the whole TV. Keep that for one serious, well understood
+fault, if ever, and only in the emulator until then.
+
+**A service can keep attacks away from the old code.** The first three steps
+use features that this kernel already contains:
+
+| Step | What it does |
+| --- | --- |
+| Firewall | Only the home network reaches the few ports that the phone, Cast and SSH need. The kernel has one built in. The TV has no tool to set it up. |
+| Stricter settings | After startup, allow no further drivers and hide the kernel's internal addresses. These settings end with a restart. |
+| Fewer rights | Give each Lumo program its own user and only the access it needs. In a saved list 38 of 72 stock programs run as root. |
+| Newer programs | Replace what touches the internet first: the encryption library from 2016, the browser and the Wi-Fi software. |
+| Stability | Restart a program that hangs, and limit the memory that one program can take. |
+
+1. **Measure first.** Record which ports, drivers and settings the stock
+   software uses in every state, or a rule will break Cast, updates or SSH.
+2. **Build it as a separate service** after the
+   [launcher with a way back](board.md#replace-these-last). If it fails, the TV
+   continues without it.
+3. **Add one rule at a time in the emulator,** which runs the same kernel. The
+   owner's SSH login must stay open under every rule.
+
+This lowers the risk. It does not make the kernel current. Keep the TV behind
+the home router and never open its ports to the internet.
+
 ### Undo from a USB drive
 
 **Planned. Nothing is built.** Every way into the TV needs its network today.
