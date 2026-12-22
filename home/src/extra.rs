@@ -21,7 +21,9 @@
 //! The caller serves other clients too, so a request waits at most `PATIENCE`
 //! for the program in total, and writing to it never blocks. A program that is
 //! late, ends or breaks the format is stopped, with all that it has started
-//! itself. The next request starts it again, but after `TRIES` failures in a
+//! itself. So is one that has said more than its answer, as soon as the next
+//! request comes, because Lumo could take that for the next answer. The request
+//! after a failure starts the program again, but after `TRIES` failures in a
 //! row it gets a `PAUSE` before each further try. A program that was only slow
 //! recovers by itself that way, and a broken one costs the other clients next
 //! to nothing.
@@ -101,6 +103,14 @@ impl Running {
         })
     }
 
+    /// Fails if the program has said anything since its last answer.
+    fn silent(&mut self) -> io::Result<()> {
+        let more = self.link.read(&mut [0]);
+        let nothing = matches!(&more, Err(error) if error.kind() == ErrorKind::WouldBlock);
+        let silent = nothing && self.buffer.is_empty();
+        silent.then_some(()).ok_or(ErrorKind::InvalidData.into())
+    }
+
     /// Fails at once if the program has left too many earlier lines unread.
     fn send(&mut self, value: &Value) -> io::Result<()> {
         let line = format!("{value}\n");
@@ -140,15 +150,12 @@ impl Running {
         base: &mut impl FnMut(&Value) -> Value,
     ) -> io::Result<Value> {
         let mut left = PATIENCE;
+        self.silent()?;
         self.send(request)?;
         for _ in 0..=QUESTIONS {
             let mut message = self.receive(&mut left)?;
             if let Some(reply) = message.get_mut("reply") {
-                // Anything after the answer would be taken for the next one.
-                return match self.buffer.is_empty() {
-                    true => Ok(reply.take()),
-                    false => Err(ErrorKind::InvalidData.into()),
-                };
+                return Ok(reply.take());
             }
             let question = message.get("ask").ok_or(ErrorKind::InvalidData)?;
             let reply = base(question);

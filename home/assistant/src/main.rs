@@ -8,7 +8,7 @@
 //! 1. Lumo sends a request of Home Assistant with `method`, `path` and `body`.
 //! 2. The program may ask Lumo with `{"ask":REQUEST}`. It reads the reply as
 //!    one line. It can do so again.
-//! 3. It ends the request with `{"reply":ANSWER}`.
+//! 3. It ends the request with `{"reply":ANSWER}` and says nothing until the next.
 //!
 //! home/src/extra.rs is the other end. It limits the time and the number of
 //! questions. The end of the input or a broken line ends this program. Lumo

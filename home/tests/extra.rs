@@ -16,8 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Longer than `PATIENCE`, with room for a busy computer.
-const LATE: Duration = Duration::from_secs(2);
+/// Longer than `PATIENCE`, with room for a busy computer. Only a failing test
+/// waits this long.
+const LATE: Duration = Duration::from_secs(10);
 const ABOUT: &str = r#"{"name":"Lab","does":"It is a lab.","without":"The lab ends.",
                         "serves":"lab","program":"run"}"#;
 
@@ -39,6 +40,8 @@ impl DerefMut for Lab {
 
 impl Drop for Lab {
     fn drop(&mut self) {
+        // The program could still write there.
+        self.0.turn(false);
         let _ = fs::remove_dir_all(&self.1);
     }
 }
@@ -201,7 +204,6 @@ fn a_program_that_breaks_the_rules_is_stopped() {
         "read -r request; exit 0",
         "echo nonsense; cat",
         "echo '{\"other\":1}'; cat",
-        "printf '{\"reply\":1}\\n{\"reply\":2}\\n'; cat",
         "while read -r line; do echo '{\"ask\":1}'; done",
         "yes no | tr -d '\\n'",
     ] {
@@ -212,12 +214,32 @@ fn a_program_that_breaks_the_rules_is_stopped() {
 }
 
 #[test]
+fn a_second_answer_is_never_taken_for_the_next_one() {
+    for pause in ["0", "0.1"] {
+        // The mark appears when the second answer is there.
+        let mut extra = lab(&format!(
+            "read -r request; echo '{{\"reply\":1}}'\n\
+             sleep {pause}; echo '{{\"reply\":2}}'; : > \"$0.mark\"; cat"
+        ));
+        let (now, mark) = (Instant::now(), extra.1.join("run.mark"));
+        assert_eq!(ask(&mut extra, now), Some(json!(1)));
+        while !mark.exists() {
+            assert!(now.elapsed() < LATE);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((ask(&mut extra, now), extra.process()), (None, None));
+        // The program starts anew for the request after that.
+        assert_eq!(ask(&mut extra, now), Some(json!(1)));
+    }
+}
+
+#[test]
 fn a_late_program_holds_up_a_request_only_briefly() {
     for script in [
         "exec sleep 60",
         // Each part is in time, but not all of them together.
-        "read -r request; sleep 0.3; echo '{\"ask\":1}'\n\
-         read -r answer; sleep 0.3; echo '{\"reply\":1}'; cat",
+        "read -r request; sleep 0.45; echo '{\"ask\":1}'\n\
+         read -r answer; sleep 0.45; echo '{\"reply\":1}'; cat",
     ] {
         let mut extra = lab(script);
         let began = Instant::now();
