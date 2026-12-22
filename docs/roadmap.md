@@ -165,6 +165,44 @@ using the TV decides about each one on Lumo's Apps page with Lumo Remote.
 5. **Check protected video on a TV,** because the emulator cannot play it. Play
    something in each app before Lumo is installed and again afterwards.
 
+### Locked apps
+
+**Planned. Nothing is built.** This will be Lumo's parental control. The original
+software can only lock TV channels by age rating, and has no such menu on this
+TV. Lumo locks apps instead, as phones and tablets do. It is
+[an extra](board.md#the-base-and-the-extras): nothing is locked until the owner
+chooses a PIN.
+
+| Question | Plan |
+| --- | --- |
+| What can be locked? | Each app on Lumo's Apps page, casting, and inputs such as the one with a game console |
+| What happens then? | A page asks for the PIN instead of opening the app. Lumo Remote enters it. |
+| How long does it stay open? | Until the app is closed or the TV turns off |
+| What else needs the PIN? | Changing a lock or the PIN, removing apps and turning off this extra |
+| What if the PIN is forgotten? | The owner's root login can remove it. A lock never touches that login. |
+
+**What streaming apps need.** Each app decides itself which film suits whom.
+Its profiles, age limits and own PIN are part of the app or the account.
+VIZIO's helper for apps has no question about them, and VIZIO's home screen only
+shows an age rating. So the TV locks the whole app, the app limits what is
+inside, and Lumo has to keep everything that the app has saved.
+
+1. **Find every way in.** Lumo Home, phones, Home Assistant and the app buttons
+   of the infrared remote ask the manager, which can refuse. A cast from a phone
+   does not ask it, and neither does the TV when it brings back its last program.
+   The TV reports each new app, so Lumo may still cover it. Try all of them in
+   the guest.
+2. **Tell a remote why.** The phone interface already has a word for "this needs
+   the PIN". Lumo Remote needs a message for it.
+3. **Give Lumo a PIN of its own.** The TV has one for its factory reset, but the
+   original software keeps it in readable form and does not count wrong guesses.
+   Lumo's cannot be read back. Each wrong guess makes the next one wait longer,
+   also after a restart.
+4. **Try each app's own limits.** A child's profile must be the same after a lock,
+   a restart and an update.
+5. **Say what it cannot do.** It keeps children out of an app. It does not stop
+   anyone who plugs in another device or has the root login.
+
 ### Lumo Player
 
 **Planned. Nothing is built for the TV.** One player for films, music and

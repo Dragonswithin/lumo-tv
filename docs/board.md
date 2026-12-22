@@ -130,7 +130,7 @@ remove everything that Lumo adds to it. Nothing in the base needs an extra.
 | | What belongs to it |
 | --- | --- |
 | **Base** | What a TV needs to be a TV: starting, picture and sound, inputs, menus and settings, the remote and phone control, the network. Here Lumo replaces a stock program with its own. The way back to the stock program stays. |
-| **Extras** | Lumo Player, Home Assistant, Bluetooth accessories, AI control, automatic updates, the protection service, the backup login, Cast and the streaming players. |
+| **Extras** | Lumo Player, Home Assistant, Bluetooth accessories, AI control, automatic updates, the protection service, the backup login, locked apps, Cast and the streaming players. |
 
 The owner finds them on the TV under **Home → Extras**. That page
 [works in the lab](changes/home.md#what-changed-and-why). Every extra follows
