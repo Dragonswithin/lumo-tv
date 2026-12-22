@@ -108,6 +108,7 @@ def main():
     parser.add_argument("scratch", type=Path)
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--radio", action="store_true")
+    parser.add_argument("--fallback", action="store_true")
     parser.add_argument("--jellyfin", action="store_true")
     parser.add_argument("--sender", action="store_true")
     args = parser.parse_args()
@@ -121,6 +122,10 @@ def main():
         if args.radio:
             radio(dest, scratch, args.fetch)
             print("Verified the virtual phone requirements marker.")
+            return
+        if args.fallback:
+            archives(dest, args.fetch, scratch, "fallback.lock")
+            print("Verified the backup login sources.")
             return
         if args.jellyfin or args.sender:
             if args.sender:

@@ -60,6 +60,12 @@ role. It holds no app, package or manager files.
 The [rollback report](../docs/install.md#what-we-tested)
 describes which errors must leave the previous app available.
 
+## Backup login check
+
+`make check-home-fallback` builds the key-only
+[backup root login](fallback/README.md) and tests it on a private loopback
+network. `make fetch-home-fallback` downloads its four locked sources.
+
 ## Android compatibility
 
 Use an existing [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)

@@ -50,12 +50,14 @@ approval from a fresh root login, and expiry when that login is blocked.
    uses its own port and never replaces or reconfigures the owner's
    server. It is started independently of Home and the Lumo manager,
    so a broken app cannot take it down. Its boot start must not block
-   or alter normal startup. A verified start method is still open.
+   or alter normal startup. A verified start method is still open. The
+   [server itself](../home/fallback/README.md) passes its lab checks.
 4. **Approve only from a fresh root login.** A trial becomes permanent
-   only after the owner approves it from a **new** root session over
-   either channel. If the change broke root access, approval cannot
-   arrive. The trial then expires and the independent supervisor
-   restores the previous app.
+   only after the owner approves it from a **new** root login. Their own
+   SSH server and the backup login both count. If neither works, approval
+   cannot arrive. The trial then expires and the independent supervisor
+   restores the previous app. An approval through the backup does not
+   show that the owner's own server still works.
 5. **Undo without Lumo.** Undo and uninstall are fixed commands for a
    root shell, handled by the independent supervisor. They work when
    Home, the Lumo manager or the phone service is broken.
@@ -152,7 +154,8 @@ Keeping the app needs a separate
 [approval from a new login](../home/package/README.md#approval-from-a-new-login).
 In both transfer tests the lab opened an SSH connection before the change.
 An approval over that connection was refused. A login made after the
-change was accepted once, and an earlier undo blocked approval. The
+change was accepted once, and an earlier undo blocked approval. A
+separate lab accepted it through the [backup login](../home/fallback/README.md) too. The
 [running guest](#usb-delivery-in-the-running-guest) repeated this with the
 stock SSH server.
 
@@ -225,8 +228,8 @@ disk after each run. The manager did not consume the test preference.
 The administrator in the three tests before the SSH rows used a private
 emulator console. The SSH logins crossed that console too because the
 guest has no network. Every test used a supervisor already in place. The
-drive supplied data only. No change was kept after a trial. The fallback SSH server,
-starting an installer on an owner's running TV and persistent activation
+drive supplied data only. No change was kept after a trial. The backup login
+in the guest, starting an installer on an owner's running TV and persistent activation
 still require independent verification.
 
 ## Before release

@@ -7,7 +7,8 @@ CHECKS := panel switch hold wifi bluetooth focus hdmi hdmi5 motion audio restart
 .PHONY: manager-demo manager-replay test-manager check-manager-arm
 .PHONY: manager-status manager-view install-manager-view remove-manager-view
 home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
-              fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm
+              fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm \
+              fetch-home-fallback check-home-fallback
 .PHONY: $(home_tasks)
 help:
 	@echo 'Lumo TV development checks for the existing M60-D1 firmware'
@@ -18,6 +19,8 @@ help:
 	@echo 'make fetch-home-radio   Fetch only the virtual Bluetooth dependencies'
 	@echo 'make check-home-accessories   Pair three virtual Bluetooth devices with the app test'
 	@echo 'make check-home-phone   Pair, control Home and reconnect with three accessories'
+	@echo 'make fetch-home-fallback   Fetch only the backup root login sources'
+	@echo 'make check-home-fallback   Build the key-only backup login and test it on loopback'
 	@echo 'make check-home-phone-arm   Run the same phone test with an ARMv7 service'
 	@echo 'make manager-demo     Simulate switching, launching an app and returning to HDMI'
 	@echo 'make manager-replay   Observe saved Lumo CLI status JSON on standard input'

@@ -51,9 +51,11 @@ A change that breaks root login must not become permanent. The
 [approval receiver](src/bin/lumo-lab-keep.rs) therefore needs an SSH
 connection that started after the change. The supervisor writes two
 facts to the private directory once the change is active: the time since
-boot and the name of the SSH server program the owner used before it.
-The [login check](src/login.rs) follows the receiver's parent processes
-to the nearest one with that name and compares its start time.
+boot and the names of the SSH servers that may carry the approval. These
+are the one the owner used before the change and Lumo's
+[backup login](../fallback/README.md). The [login check](src/login.rs)
+follows the receiver's parent processes to the nearest one with such a
+name and compares its start time.
 
 The test opens an SSH connection, installs the app and then sends the
 approval over the open connection. The receiver refuses it, although the
@@ -64,7 +66,8 @@ approval lets the test supervisor keep the app, and an undo still works
 afterwards.
 
 The check guards against a mistake. SSH authenticates the owner, and root
-could bypass it. Owners who reach root without SSH need another proof.
+could bypass it. An approval through the backup login shows that the
+backup works. It does not show that the owner's own server still does.
 The [running guest](../../docs/changes/home.md#rollback-in-the-running-guest)
 repeated it with the TV's stock SSH server and an independent supervisor.
 

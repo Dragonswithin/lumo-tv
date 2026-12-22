@@ -27,6 +27,7 @@ PY
 fi
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
 export QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$work"
+builds=()
 cd home
 host="$CARGO_TARGET_DIR/release/lumo-home"
 radio() {
@@ -44,6 +45,8 @@ case "${1:-}" in
         bash handset.sh ;;
     fetch-home-radio)
         python3 -Bs "$root/tools/sources.py" "$sources" "$work" --radio --fetch ;;
+    fetch-home-fallback)
+        python3 -Bs "$root/tools/sources.py" "$sources" "$work" --fallback --fetch ;;
     check-home-accessories)
         cargo build "${flags[@]}" --release --example accessory_app
         radio hid_lab.py "$CARGO_TARGET_DIR/release/examples/accessory_app" ;;
@@ -51,7 +54,7 @@ case "${1:-}" in
         cargo test "${flags[@]}" --manifest-path phone/Cargo.toml
         cargo build "${flags[@]}" --manifest-path phone/Cargo.toml
         radio phone_lab.py "$CARGO_TARGET_DIR/debug/lumo-home-phone-lab" ;;
-    check-home-arm|check-home-phone-arm|check-home-rollback)
+    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback)
         cpu=armv7-unknown-linux-musleabihf
         kit=rust-std-1.99.1-$cpu.tar.xz
         runner=$(command -v qemu-arm-static || command -v qemu-arm)
@@ -66,7 +69,7 @@ case "${1:-}" in
         fi
         export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="$opts"
         export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER="$runner -cpu cortex-a9"
-        if [[ $1 == check-home-rollback || $1 == check-home-phone-arm ]]; then
+        if [[ $1 != check-home-arm ]]; then
             export CC_armv7_unknown_linux_musleabihf=clang AR_armv7_unknown_linux_musleabihf=llvm-ar
             export CFLAGS_armv7_unknown_linux_musleabihf="-ffreestanding -nostdlibinc"
         fi
@@ -83,6 +86,22 @@ case "${1:-}" in
             rm -rf -- "$work/control" "$work/receipt"
             echo "Independent Control role recorded one approval from a new login and one undo. It refused a login from before the change, other requests and a shared directory."
             bash rollback.sh "$runner" "$CARGO_TARGET_DIR/$cpu/release"
+            exit
+        fi
+        if [[ $1 == check-home-fallback ]]; then
+            python3 -Bs "$root/tools/sources.py" "$sources" "$work" --fallback
+            for copy in one two; do
+                mkdir -p "$work/$copy/build" "$work/$copy/out"
+                (cd "$work/$copy/build" && bash "$root/home/fallback/build.sh" "$sources" "$work/$copy/out") &
+                builds+=($!)
+            done
+            for build in "${builds[@]}"; do wait "$build"; done
+            diff -r "$work/one/out" "$work/two/out"
+            printf 'Backup login bytes: %s, the same from two builds\n' "$(stat -c %s "$work/one/out/lumo-fallback")"
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml --bin lumo-lab-keep
+            cp "$CARGO_TARGET_DIR/$cpu/release/lumo-lab-keep" "$work/one/out/"
+            timeout 90 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
+                python3 -IBs fallback/lab.py "$runner" "$work/one/out"
             exit
         fi
         if [[ $1 == check-home-phone-arm ]]; then
