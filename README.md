@@ -65,7 +65,7 @@ These changes are already installed independently of Lumo Home.
 Start with [Home tests](home/README.md) for the app and phone checks.
 The [reproduction guide](docs/reproduce.md) covers the earlier changes
 and the [change records](docs/changes/README.md) explain each result.
-The [system boundaries](docs/board.md), [service inventory](docs/apps.md)
+The [limits](docs/board.md), [service inventory](docs/apps.md)
 and [handoff](docs/handoff.md) track dependencies, evidence and open work.
 
 The [emulator](https://github.com/Dragonswithin/lumo-tv-emulator) is a

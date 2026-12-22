@@ -1,9 +1,8 @@
 # Working on Lumo TV
 
-Lumo TV targets the existing SmartCast userspace on the M60-D1. Treat
-the locked bootloader, stock Linux 3.10 kernel, boot images, drivers and
-base OS as fixed. Start with [the handoff](docs/handoff.md) and the
-[current roadmap](docs/roadmap.md).
+Lumo TV replaces the SmartCast userspace on the M60-D1. Start with
+[what may change and when](docs/board.md), [the handoff](docs/handoff.md)
+and the [current roadmap](docs/roadmap.md).
 
 The product is a set of TV apps for installation from USB or over SSH
 on an already rooted M60-D1 running its own stock firmware. Root access must
@@ -12,10 +11,30 @@ links or support. Never remove or break the owner's root access; see
 [keeping root access](docs/install.md#keeping-root-access). Lumo may
 add a key-only SSH fallback for root on a TV that already has root.
 It never obtains root and never changes the owner's existing access.
-Do not ship a desktop version, replacement OS, boot
+Do not ship a desktop version, replacement kernel or boot image, boot
 media or stock firmware. Keep the emulator for development only.
 Plan and test app rollback from outside the changed app while the TV
 is running. Lumo TV does not offer device recovery.
+
+## What may change
+
+[The limits](docs/board.md) are binding for every session. In short:
+
+- **Goal.** Replace every stock program that our own code can replace. The
+  project is not finished before that.
+- **Never.** The bootloader, its settings, the signed boot image (Linux 3.10
+  kernel, `init`, `init.rc`, `/lib`, `/sbin`, drivers), the picture and sound
+  firmware in `mboot`, recovery, partition layout, factory and protected data.
+  Secure boot is on and stays on.
+- **Yes.** Everything on the system partition, including the stock startup
+  scripts. No signature protects it.
+- **Last.** Programs that the TV needs to stay on, and network programs. They
+  need a tested way back to the stock program first.
+- **Managed, not rewritten.** The Cast receiver, streaming players and other
+  companies' apps. The person using the TV turns them on or off, removes or
+  updates them. Leave chip firmware as it is.
+- **When.** In the emulator at any time. On the TV only one change at a time,
+  after its guest checks passed and the owner approved that change by name.
 
 ## Protect the TV
 
@@ -29,7 +48,9 @@ is running. Lumo TV does not offer device recovery.
   on hardware.
 - Preserve normal startup, administrative access, local remote control,
   Cast, HDMI, audio, privacy preferences and update choices. Do not make
-  startup depend on a new tool. An idle service may still be necessary.
+  startup depend on a new tool before the [launcher with a way
+  back](docs/board.md#replace-these-last) is proven. An idle service may
+  still be necessary.
 - Keep Bluetooth phone pairing exclusive to Lumo TV's virtual setup.
   Do not resume stock proximity tests or change the stock radio. In
   that virtual setup the TV advertises the Lumo service and the virtual
@@ -45,9 +66,12 @@ after every comparison. Nothing here authorizes a physical rollout.
 
 Design the primary UI for Lumo Remote alone. Every page and escape path
 must work with its existing controls. Preserve the Android client's API,
-including key meanings, pairing and readbacks. Keep keyboard, mouse and
-gamepad events inside an app that explicitly accepts them. The rear buttons
-above are for first pairing, before a phone is available.
+including key meanings, pairing and readbacks. Home Assistant's built-in
+VIZIO integration uses the same API and
+[must keep working](docs/roadmap.md#home-assistant) without an add-on. Keep
+keyboard, mouse and gamepad events inside an app that explicitly accepts
+them. The rear buttons above are for first pairing, before a phone is
+available.
 
 Prefer `make reproduce`, `make review` and `make test` for the host tools.
 Use the shortest check that answers the question. For a new experiment,

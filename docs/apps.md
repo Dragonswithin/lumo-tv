@@ -181,4 +181,4 @@ controller bridge. The [short inventory](changes/observations.md#service-ownersh
 checks ownership without changing it.
 
 [Roadmap](roadmap.md) · [Receiver behavior](playback.md) ·
-[System boundaries](board.md)
+[What may change and when](board.md)

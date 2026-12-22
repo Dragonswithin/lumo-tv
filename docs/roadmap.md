@@ -2,11 +2,12 @@
 
 **December 21, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
 
-Replace applications in a disconnected emulator, one role at a time.
-Keep the bootloader, Linux 3.10 kernel, drivers, panel control and base
-libraries fixed. The guest can run the original or a replacement at
-the same path. A comparison starts from a known reference and ends by
-restoring it. There is no requirement to ship two copies.
+Replace the stock programs in a disconnected emulator, one role at a time.
+The bootloader, Linux 3.10 kernel, base libraries and drivers stay as they
+are. [What may change and when](board.md) sets the limits. The guest can run
+the original or a replacement at the same path. A comparison starts from a
+known reference and ends by restoring it. There is no requirement to ship
+two copies.
 
 The [installation target](install.md) is a running M60-D1 with existing
 root access and stock firmware. USB and SSH deliver the same package.
@@ -14,6 +15,26 @@ Lumo provides app rollback planning, no rooting assistance and no
 device recovery. It must [keep the owner's root access](install.md#keeping-root-access),
 add a key-only SSH fallback and accept a change only from a fresh root
 login. The physical TV remains on its working software.
+
+## Finish line
+
+**The project is finished when every stock program that our own code can
+replace has been replaced.** The table is ordered by what a failure would
+cost. Each row is several separate changes.
+
+| Order | Stock part | State |
+| --- | --- | --- |
+| 1 | SmartCast Home | [Lumo Home](../home/README.md) works in the guest. |
+| 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | The [Lumo manager](../manager/README.md) handles navigation, inputs, health and pairing in the guest. Volume fails its comparison. Other operations are open. |
+| 3 | Independent services: [storage](apps/storaged.md), [discovery](apps/mdns-app.md), [clock](apps/sntpd.md), [app installer](apps/install-manager.md), [first setup](apps/cirrent.md), [messages](apps/viziosdkd.md), logging | Not started. |
+| 4 | [Web server, app browsers](apps/browser-stacks.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
+| 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need a [launcher that returns to the stock program](board.md#replace-these-last). |
+| 6 | [Picture, sound and panel service](apps/plf-app.md) and the [controller link](apps/rs232-server.md) | Not started. The driver interfaces must be understood first. |
+
+The locked start stays. Cast and the streaming players are
+[managed, not rewritten](#managing-cast-and-streaming-apps).
+Nothing in this table goes on a TV before the installer, the undo and the
+backup login work there.
 
 ## First application — inputs and launches
 
@@ -82,6 +103,103 @@ functions outside Home. Check one dependency at a time.
 | Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
 | Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
 | Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify the real client contract, protected key storage and Wi-Fi and Bluetooth transitions. |
+
+### Home Assistant
+
+**Required. Not tested yet.** Home Assistant should find and control a TV with
+Lumo without an add-on. Its built-in
+[VIZIO SmartCast integration](https://www.home-assistant.io/integrations/vizio/)
+already does this for the stock software, inside the home network. It uses the
+same phone API that Lumo keeps for Lumo Remote.
+
+| In Home Assistant | What Lumo must keep |
+| --- | --- |
+| The TV appears by itself | Its `_viziocast._tcp` name on the network |
+| Pairing | The PIN on the screen and a separate permission for each client |
+| On and off, remote keys | The power state and the same key numbers |
+| Volume, mute and sound mode | The audio settings and their readback |
+| Inputs and apps | The input list, the current input, app launch and the current app |
+
+1. **Test with its own library.** Run [vizaio](https://pypi.org/project/vizaio/),
+   which the integration uses, against the Lumo service in the lab, next to the
+   Lumo Remote checks. It sends a few requests that Lumo Remote does not, such
+   as `/state_extended`. Volume first has to pass its open comparison.
+2. **Offer Lumo's own apps.** Home Assistant downloads its list of apps from
+   VIZIO, so Lumo Player will not be in it. Find a way that needs no add-on.
+3. **Then consider the other direction.** A camera picture, a notification or a
+   page with chosen devices on the TV. The scope of this part is still open.
+
+### Managing Cast and streaming apps
+
+**Planned. Nothing is built.** Lumo does not write its own versions. The person
+using the TV decides about each one on Lumo's Apps page with Lumo Remote.
+
+| Action | Result |
+| --- | --- |
+| Turn off | It stops, does not start with the TV and its tile is hidden. Its files and sign-in stay. |
+| Turn on | It works as before. |
+| Remove | Its files are deleted to free space. A checked copy allows it to be restored. |
+| Update | The maker's newest version for this TV is installed and the result is shown. Automatic updates can be on or off for each one. |
+
+1. **Learn each one first.** Record what starts it, where its files and
+   sign-in are, what it shares with others and where its updates come from.
+   Cast starts from a script on the system partition, which gives its switch a
+   place.
+2. **Protect the others.** Players share browser and protected-playback files.
+   Removing one must not break another. Say so before the choice is made.
+3. **Use only the maker's updates.** Check the signature or digest that the
+   stock installer checks. A failed update leaves the old version working.
+4. **Test each action in the guest,** across a restart and with a power cut.
+   Playback of protected video needs a separate check on a TV.
+
+### Lumo Player
+
+**Planned. Nothing is built for the TV.** One player for films, music and
+audiobooks from the owner's own server. It is a TV program, not a web page in
+the TV's old browser. It adds to the streaming players above and does not
+replace them.
+
+| Service | Used by | For | Sign-in |
+| --- | ---: | --- | --- |
+| Jellyfin | 61% | Films, series, music | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
+| Plex | 30% | Films, series, music | [Through plex.tv](https://developer.plex.tv/pms/). Its rules for other players still need a check. |
+| Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
+| Navidrome | 16% | Music | [The Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
+| Emby | 4% | Films, series, music | [Name and password](https://dev.emby.media/doc/restapi/User-Authentication.html) |
+
+The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
+4,081 people who run their own servers. They could name more than one.
+
+1. **Prove playback first.** The stock USB player hands an address to a shared
+   media service, which uses the decoder chip. The program files show open,
+   play, pause, seek, stop, audio tracks and subtitles. Nobody has tried them
+   from Lumo yet. Check them, and that the input returns afterwards. The guest
+   can check the requests. The picture needs a TV.
+2. **Finish one service.** Start with Jellyfin. The earlier
+   [lab app](../apps/jellyfin/main.js) already lists films, resumes them and
+   offers a quality choice in the emulator.
+3. **Add the others one at a time.** The player and its controls stay the same.
+   A connector only signs in, lists titles and returns an address to play.
+4. **Let the server convert** a file that the TV cannot play.
+5. **Keep the sign-in on the TV,** where only Lumo can read it. The owner can
+   add several servers, sign out and remove each one.
+
+### Undo from a USB drive
+
+**Planned. Nothing is built.** Every way into the TV needs its network today.
+If a change breaks the network while the TV still starts, the owner should be
+able to undo it with a USB drive.
+
+1. **Make an undo file on the owner's computer.** It names one TV and one
+   change, and the owner signs it with their own key.
+2. **Let Lumo read it.** The independent supervisor looks for this one file on
+   a drive and checks the signature. It accepts only its own fixed undo
+   command and never runs a program from the drive.
+3. **Test it in the guest.** Include a wrong key, an old file, another TV, a
+   damaged drive and a drive that is removed too early.
+
+It cannot help a TV that no longer starts. Until it has passed,
+[keep the drive empty](board.md#if-ssh-is-lost).
 
 ### Updating Lumo TV from GitHub
 

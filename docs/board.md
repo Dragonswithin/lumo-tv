@@ -1,27 +1,161 @@
-# M60-D1 system boundaries
+# What Lumo TV may change on the M60-D1
 
-The working baseline is one VIZIO M60-D1 on SmartCast 11.0.120.1-1,
-firmware group 215. Treat the bootloader as locked and the installed
-Linux 3.10 base as fixed. Lumo TV works above that boundary. Root on
-a running OS provides access to software state. It cannot repair a TV
-that never starts the services providing that access.
+These are the rules for every session, contributor and repository: what may
+be changed on the TV, what may not, and when. They cover one VIZIO M60-D1 on
+SmartCast 11.0.120.1-1, firmware group 215.
 
-The [installation plan](install.md) assumes existing root access.
-USB or SSH delivers an app package to the running TV. Lumo's rollback
-scope is the previous app and its own settings. Historical boot
-observations below document limits. Device recovery is outside the project.
+**The goal.** The project is finished when every stock program that our own
+code can replace has been replaced.
 
-## What belongs where
+**The limit.** The TV must always still start. Lumo never touches the locked
+start and never makes a change on a real TV that could keep it from starting.
 
-| Layer | Project decision |
-| --- | --- |
-| Bootloader, boot settings, kernel, recovery and partition layout | Leave intact. No startup dependency on a PC or USB stick. |
-| Drivers, system libraries, panel, storage and audio hardware | Keep the interfaces used by SmartCast. No replacement of common libraries across the system. |
-| Native Settings, app manager, per-service behavior | Compare one narrowly scoped change in a disposable guest. Track what else uses the same resource. |
-| Original Lumo applications | Test one complete replacement per disposable guest. Keep physical startup and normal operation unchanged. |
-| Bluetooth | The [saved driver inventory](bluetooth.md) describes the shared USB device. Use a software radio for Lumo pairing and app input. |
-| Owner settings, local remote, Cast, HDMI and privacy controls | Preserve the existing behavior and choices. Verify regressions separately. |
-| Review tools | Run on the owner's computer against redacted records. No device address, password or elevated host privileges required. |
+| Part of the TV | May it change? | When, or why not |
+| --- | --- | --- |
+| [The locked start](#never-change): loader, its settings, kernel, drivers and recovery | **Never** | Secure boot is on, and nothing can repair it. |
+| Factory data, protected data and the partition layout | **Never** | They belong to this one TV. |
+| The owner's [root access](install.md#keeping-root-access) | **Never** | It is the only way in. Lumo adds its own backup login beside it, with one startup line. |
+| [Stock programs, startup scripts and apps](#what-lumo-can-replace) | **Yes** | One at a time, through the [three steps](#when-a-change-is-allowed). |
+| [Programs the TV needs to stay on](#replace-these-last) | **Yes, last** | Only behind a launcher that returns to the stock program by itself. |
+| Wi-Fi and network programs | **Yes, last** | Only once an undo works without a network. |
+| [Cast, streaming players and other companies' apps](#managed-not-rewritten) | **Managed, not rewritten** | The person using the TV turns each one on or off, removes it or updates it. |
+| [Chip firmware and secure hardware](#managed-not-rewritten) | **No** | It is closed and does not run on the main processor. |
+
+## Never change
+
+**Secure boot is on and cannot be turned off.** The setting is burned into
+the TV's chip. The TV is built to start only images signed by VIZIO, and
+nobody outside VIZIO has that key.
+
+| Never write to | What it holds | Why |
+| --- | --- | --- |
+| Hardware boot areas | The loader | Without it nothing starts, and no repair is known. |
+| `mboot` | Firmware for the picture and sound processors | The loader checks it and starts it before Linux. |
+| `env` | The loader's settings | It is not signed, but it is read first. With both copies damaged the emulated TV no longer started. |
+| `boot` | One signed image: the Linux 3.10 kernel, `init`, its start list `init.rc`, the base libraries in `/lib`, the tools in `/sbin` and the drivers | Any change breaks the signature. What this TV would do then is unknown. The owner has ruled out that test. |
+| `recoveryA`, `recoveryB` | VIZIO's installer | Stock updates need it. |
+| `factory`, `protected`, the reserved areas and the secure storage area | Data that belongs to this one TV | It cannot be made again. |
+
+A stock firmware update replaces the system partition. It would remove Lumo
+and its backup login. Update choices stay with the owner.
+
+## What Lumo can replace
+
+**The lock ends where the system partition begins.** The stock startup
+programs are on our side of it. Three findings support this:
+
+- **The kernel does not check these files.** The saved kernel contains no
+  disk verification, no file signatures and no driver signatures. `init`
+  mounts the partition like an ordinary disk.
+- **The reference TV already runs this way.** It has 19 changed stock files
+  there, including the script that starts the TV software. It has restarted
+  normally several times since.
+- **The start list points at files we can replace.** It names 46 services,
+  and 44 of them start from the system partition. The list and its order are
+  locked. The programs in those 44 places are not. Three of them belong to
+  Cast and Amazon's player, which Lumo [manages](#managed-not-rewritten)
+  instead. That leaves 41 for Lumo.
+
+| Kind | Examples | Plan |
+| --- | --- | --- |
+| Screens and control | SmartCast Home, the phone API, Settings, app switching | Write our own. |
+| Background services | Storage, discovery, clock, app installer, logging | Write our own. Leave a function out only if the owner agrees. |
+| Standard open-source programs | Wi-Fi, DHCP, web server, app browsers | Build a current version ourselves. A rewrite would add risk without a benefit. |
+| Hardware services | Picture, sound and panel control, the link to the power controller | Write our own last. They talk to closed drivers whose rules we first have to learn. |
+
+The [service inventory](apps/index.md) lists the programs. The
+[roadmap](roadmap.md#finish-line) tracks what has been replaced.
+
+While stock programs remain, keep what they share. Leave the common system
+libraries in place until nothing stock uses them. The owner's settings,
+remote, HDMI, sound, Cast and privacy choices must work as before. Bluetooth
+work uses a [software radio](bluetooth.md) only.
+
+## Replace these last
+
+**A program can be replaceable and still stop the TV.** A separate controller
+cuts the power when the TV software stops reporting. In the emulator each of
+these alone caused an endless restart loop when it could not run:
+
+- the script that starts the TV software, `dcp_sys.sh`
+- the TV interface, `sysapp`
+- the launcher of the platform service, `run_plfapp.sh`
+
+Recovery never started by itself. The emulator could be repaired only from
+the computer that runs it. A real TV has no such help.
+
+- **Assume that a program belongs here** until a guest test shows that the TV
+  stays on without it. The cleanup script that starts the backup login passed
+  that test.
+- **Build the way back first.** Put a small launcher in the program's place.
+  It starts our version, and after one failed start it uses the stock program
+  again without any help. Startup then depends on that launcher, so it must
+  stay tiny and fall back to the stock program on any error of its own. It
+  does not exist yet.
+
+## Managed, not rewritten
+
+**Lumo does not write its own Cast receiver or streaming players.** The person
+using the TV should be able to turn each one on or off, remove it, bring it
+back or update it. The [roadmap](roadmap.md#managing-cast-and-streaming-apps)
+describes that feature. It does not exist yet. A separate
+[Lumo Player](roadmap.md#lumo-player) is planned for media from the owner's
+own server.
+
+Secure boot does not protect these files, so managing them is possible. A
+rewritten version would most likely be refused:
+
+| Part | Why it is not rewritten | Where updates come from |
+| --- | --- | --- |
+| Google Cast | Phones need a certificate that Google issues to the TV maker. | Google. The installer accepts only packages signed by Google. |
+| Netflix, Prime Video and other protected streaming | The services accept only licensed players, whose keys are tied to this TV. | VIZIO's app and firmware updates for this model. |
+
+Lumo cannot offer a version that the maker does not publish for this TV.
+
+Two other parts stay exactly as they are. Firmware for the picture, sound,
+HDMI and Wi-Fi chips is closed, including its copies on the system partition.
+Programs inside the secure hardware are signed and run outside Linux.
+
+## When a change is allowed
+
+1. **In the emulator: any time.** Everything outside the locked start may
+   change without asking. Work on [one change at a time](changes/README.md)
+   and confirm that the original is back afterwards.
+2. **Ready for a TV: when all of this has passed in the guest.**
+   - It does the original's whole job, including the phone's existing keys.
+   - The TV starts, stays on and returns to its input. Other services behave
+     as before.
+   - A power cut at any moment of adding or undoing it leaves a TV that
+     starts.
+   - The undo works from outside the changed program and brings the original
+     back byte for byte.
+   - A new login works through the owner's own SSH server and through the
+     backup login.
+   - A program from the "last" list returns to the stock version by itself.
+3. **On the owner's TV: only after the owner approves that one change by
+   name.** Neither an emulator pass nor an approval for another change
+   counts. Save the original on the PC and on the TV, and open a new login
+   first. Change one thing and restart at most once. Then check the file, the
+   services and the screen before anything else.
+
+**Today:** no Lumo program is installed on the TV. Experiments on it have been
+paused since December 20, 2026, and only the owner can lift that.
+
+## If SSH is lost
+
+Every way in needs a TV that starts and has a working network. That is true
+for the owner's SSH server and for the backup login. Beyond them **there is
+no proven repair**.
+
+**Keep a USB drive in the TV empty.** The loader checks the top USB port each
+time the TV starts and can act on files there before Linux runs. In the [recovery tests](#what-the-recovery-tests-established)
+no drive repaired a TV whose system was missing. In a separate test recovery
+erased the owner's data before it looked for the installer. A recovery file
+belongs on the drive only after it has passed in the guest. An
+[undo from USB](roadmap.md#undo-from-a-usb-drive) that Lumo itself reads is
+planned.
+
+## Before building a replacement
 
 The recorded CPU is a four-core ARM Cortex-A9. Before considering a
 userspace component, check its architecture, calling convention, dynamic
@@ -39,6 +173,10 @@ executable processed two PC-supplied observations on the M60-D1
 and was removed. Direct hardware control remains untested.
 
 ## What the recovery tests established
+
+Root on a running TV gives access to its software. It cannot repair a TV
+that never starts the services providing that access. Recovering a device is
+outside this project.
 
 **No independent physical recovery procedure is verified.** In a
 disposable stock emulator the OS filesystem was absent while the

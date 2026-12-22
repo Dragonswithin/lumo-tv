@@ -1,8 +1,10 @@
 # Stock user-space application survey
 
 Use this inventory to identify the functions each Lumo app must
-preserve. The [input and app manager](../changes/manager.md) is the
-first comparison. No stock process is scheduled for removal.
+preserve. The goal is to replace every program here that our own code can
+replace. [What may change and when](../board.md) sets the limits and the
+[roadmap](../roadmap.md#finish-line) the order. The [input and app
+manager](../changes/manager.md) is the first comparison.
 
 This is a survey of the user-space programs that run on the M60-D1
 (firmware 11.0.120.1-1 SX7A, product name `dragonfly`). It exists so

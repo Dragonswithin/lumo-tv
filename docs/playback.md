@@ -68,4 +68,4 @@ availability. Keep service-specific capabilities separate and retain
 the working playback stack.
 
 [Application changes](apps.md) · [Remote controls](remote.md) ·
-[System boundaries](board.md)
+[What may change and when](board.md)

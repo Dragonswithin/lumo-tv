@@ -460,5 +460,5 @@ for the evidence needed from each boot.
 Keep existing credentials and pairing records private. Preserve the
 working stock Bluetooth configuration. Do not start proximity tests,
 restart services or change the real TV to check a remote feature.
-Keep Android changes in the phone project. See [system boundaries](board.md)
+Keep Android changes in the phone project. See [what may change and when](board.md)
 and the [playback checks](playback.md).

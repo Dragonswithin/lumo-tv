@@ -1,8 +1,9 @@
 # Lumo TV handoff
 
 **December 21, 2026** · Build replacement apps for the M60-D1 in the
-emulator. Read the [project rules](../AGENTS.md) first. Leave the
-working TV, existing USB storage, bootloader and installed base alone.
+emulator. Read the [project rules](../AGENTS.md) and [what may change and
+when](board.md) first. Leave the working TV, existing USB storage and
+bootloader alone.
 
 ## Start here
 
@@ -180,5 +181,5 @@ evidence before scheduling a test. Stop a run if it cannot distinguish
 the proposed outcomes. A failed control or incomplete capture belongs
 in the limitations, outside the comparison.
 
-[Roadmap](roadmap.md) · [System boundaries](board.md) ·
+[Roadmap](roadmap.md) · [What may change and when](board.md) ·
 [Application and service findings](apps.md)
