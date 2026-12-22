@@ -83,6 +83,16 @@ fn alive(process: Option<u32>) -> bool {
     process.is_some_and(|id| Path::new("/proc").join(id.to_string()).exists())
 }
 
+/// A program that Lumo has not started itself is cleared away by the system,
+/// which takes a moment.
+fn ends(process: Option<u32>) -> bool {
+    let began = Instant::now();
+    while alive(process) && began.elapsed() < LATE {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    !alive(process)
+}
+
 #[test]
 fn a_part_that_is_missing_or_off_is_never_started() {
     let now = Instant::now();
@@ -163,6 +173,25 @@ fn one_program_answers_all_requests_and_its_questions_reach_the_base() {
     let last = extra.process();
     fs::remove_dir_all(&extra.1).unwrap();
     assert!(alive(last) && ask(&mut extra, now).is_none() && !alive(last));
+}
+
+#[test]
+fn what_a_part_has_started_ends_together_with_it() {
+    // The helper neither reads nor writes, so nothing else would end it.
+    for (rest, off) in [("cat", true), ("read -r next; exit 0", false)] {
+        let mut extra = lab(&format!(
+            "sleep 60 > /dev/null & read -r request; echo \"{{\\\"reply\\\":$!}}\"; {rest}"
+        ));
+        let now = Instant::now();
+        let reply = ask(&mut extra, now).and_then(|reply| reply.as_u64());
+        let helper = reply.and_then(|id| u32::try_from(id).ok());
+        assert!(alive(helper), "{rest}");
+        match off {
+            true => extra.turn(false),
+            false => assert_eq!(ask(&mut extra, now), None),
+        }
+        assert!(extra.process().is_none() && ends(helper), "{rest}");
+    }
 }
 
 #[test]

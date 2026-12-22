@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Sleep until a local descriptor needs service or a deadline expires.
-//! No worker thread, timer tick or descriptor ownership transfer.
+//! The two Linux calls that Lumo needs and Rust's library does not offer yet.
+//! They are apart from their users so that those can forbid unsafe code.
+//!
+//! `readable` sleeps until a local descriptor needs service or a deadline
+//! expires. No worker thread, timer tick or descriptor ownership transfer.
+//! `Group` in group.rs ends a program with everything that it has started.
+mod group;
+
+pub use group::Group;
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::time::Instant;

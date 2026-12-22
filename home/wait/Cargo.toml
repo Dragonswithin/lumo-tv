@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "GPL-2.0-or-later"
-description = "Wait for an app input or a monotonic deadline on Linux"
+description = "Wait for an app input or a deadline, and end a program with its helpers, on Linux"
 
 [dependencies]
 libc = "0.2"

@@ -20,12 +20,14 @@
 //!
 //! The caller serves other clients too, so a request waits at most `PATIENCE`
 //! for the program in total, and writing to it never blocks. A program that is
-//! late, ends or breaks the format is stopped. The next request starts it
-//! again, but after `TRIES` failures in a row it gets a `PAUSE` before each
-//! further try. A program that was only slow recovers by itself that way, and
-//! a broken one costs the other clients next to nothing.
+//! late, ends or breaks the format is stopped, with all that it has started
+//! itself. The next request starts it again, but after `TRIES` failures in a
+//! row it gets a `PAUSE` before each further try. A program that was only slow
+//! recovers by itself that way, and a broken one costs the other clients next
+//! to nothing.
 pub mod page;
 
+use lumo_wait::Group;
 use page::{Name, Row, Sentence};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -37,7 +39,7 @@ use std::{
         unix::net::UnixStream,
     },
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -71,35 +73,29 @@ pub struct Extra {
     running: Option<Running>,
 }
 
+/// It holds nothing worth saving, so it can be dropped at any point.
 struct Running {
-    child: Child,
+    program: Group,
     /// The program's standard input and output.
     link: UnixStream,
     /// Read, but not yet used.
     buffer: Vec<u8>,
 }
 
-impl Drop for Running {
-    /// It holds nothing worth saving, so it can be stopped at any point.
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 impl Running {
     fn start(program: &Path) -> io::Result<Self> {
         let (link, theirs) = UnixStream::pair()?;
         link.set_nonblocking(true)?;
-        let child = Command::new(program)
-            .env_clear()
-            .current_dir("/")
-            .stdin(OwnedFd::from(theirs.try_clone()?))
-            .stdout(OwnedFd::from(theirs))
-            .stderr(Stdio::null())
-            .spawn()?;
+        let program = Group::start(
+            Command::new(program)
+                .env_clear()
+                .current_dir("/")
+                .stdin(OwnedFd::from(theirs.try_clone()?))
+                .stdout(OwnedFd::from(theirs))
+                .stderr(Stdio::null()),
+        )?;
         Ok(Self {
-            child,
+            program,
             link,
             buffer: Vec::new(),
         })
@@ -213,10 +209,11 @@ impl Extra {
 
     /// The process number, for checks that nothing is left running.
     pub fn process(&self) -> Option<u32> {
-        self.running.as_ref().map(|running| running.child.id())
+        self.running.as_ref().map(|running| running.program.id())
     }
 
-    /// The owner's switch. Off stops the program at once. On also ends a rest.
+    /// The owner's switch. Off stops the program and its helpers at once. On
+    /// also ends a rest.
     pub fn turn(&mut self, on: bool) {
         self.on = on;
         self.failures = 0;

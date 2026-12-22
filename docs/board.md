@@ -137,8 +137,9 @@ these rules:
 
 - **It is separate.** It has its own program, settings and permissions. The
   base starts and works without it and never waits for it.
-- **Off means off.** It does not run, uses no memory, opens no port and has no
-  tile. It stays off after a restart. Its settings are kept for later.
+- **Off means off.** Neither the part nor a program that it has started runs.
+  It uses no memory, opens no port and has no tile. It stays off after a
+  restart. Its settings are kept for later.
 - **Removed means gone.** Its program, settings, sign-ins and permissions are
   deleted. It can be installed again.
 - **No surprises.** Before removal, Lumo says what else would stop working. For
