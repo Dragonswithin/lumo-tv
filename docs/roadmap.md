@@ -27,14 +27,14 @@ cost. Each row is several separate changes.
 | 1 | SmartCast Home | [Lumo Home](../home/README.md) works in the guest. |
 | 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | The [Lumo manager](../manager/README.md) handles navigation, inputs, volume, health and pairing in the guest. Other operations are open. |
 | 3 | Independent services: [storage](apps/storaged.md), [discovery](apps/mdns-app.md), [clock](apps/sntpd.md), [app installer](apps/install-manager.md), [first setup](apps/cirrent.md), [messages](apps/viziosdkd.md), logging | Not started. |
-| 4 | [Web server, app browsers](apps/browser-stacks.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
+| 4 | [Web server](apps/index.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
 | 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need the [starter](board.md#replace-these-last) and a test of their own. |
 | 6 | [Picture, sound and panel service](apps/plf-app.md) and the [controller link](apps/rs232-server.md) | Not started. The driver interfaces must be understood first. |
 
-The locked start stays. Cast and the streaming players are
-[managed, not rewritten](#managing-cast-and-streaming-apps). Everything that
-Lumo adds beyond this table is [an extra](board.md#the-base-and-the-extras) that
-can be turned off or removed. The [page for it](changes/home.md#what-changed-and-why)
+The locked start stays. Cast, the streaming players and the browsers that they
+run in are [managed, not rewritten](#managing-cast-and-streaming-apps).
+Everything that Lumo adds beyond this table is
+[an extra](board.md#the-base-and-the-extras) that can be turned off or removed. The [page for it](changes/home.md#what-changed-and-why)
 works in the lab. It still has to remember the choice after a restart.
 
 Nothing in this table goes on a TV before the installer, the undo and the
@@ -162,7 +162,8 @@ using the TV decides about each one on Lumo's Apps page with Lumo Remote.
 3. **Use only the maker's updates.** Check the signature or digest that the
    stock installer checks. A failed update leaves the old version working.
 4. **Test each action in the guest,** across a restart and with a power cut.
-   Playback of protected video needs a separate check on a TV.
+5. **Check protected video on a TV,** because the emulator cannot play it. Play
+   something in each app before Lumo is installed and again afterwards.
 
 ### Lumo Player
 
@@ -218,7 +219,7 @@ use features that this kernel already contains:
 | Firewall | Only the home network reaches the few ports that the phone, Cast and SSH need. The kernel has one built in. The TV has no tool to set it up. |
 | Stricter settings | After startup, allow no further drivers and hide the kernel's internal addresses. These settings end with a restart. |
 | Fewer rights | Give each Lumo program its own user and only the access it needs. In a saved list 38 of 72 stock programs run as root. |
-| Newer programs | Replace what touches the internet first: the encryption library from 2016, the browser and the Wi-Fi software. |
+| Newer programs | Replace what touches the internet first: the encryption library from 2016 and the Wi-Fi software. The browsers of the streaming apps [stay as they are](board.md#managed-not-rewritten). |
 | Stability | Restart a program that hangs, and limit the memory that one program can take. |
 
 1. **Measure first.** Record which ports, drivers and settings the stock

@@ -61,7 +61,7 @@ programs are on our side of it. Three findings support this:
 | --- | --- | --- |
 | Screens and control | SmartCast Home, the phone API, Settings, app switching | Write our own. |
 | Background services | Storage, discovery, clock, app installer, logging | Write our own. Leave a function out only if the owner agrees. |
-| Standard open-source programs | Wi-Fi, DHCP, web server, app browsers | Build a current version ourselves. A rewrite would add risk without a benefit. |
+| Standard open-source programs | Wi-Fi, DHCP, web server | Build a current version ourselves. A rewrite would add risk without a benefit. |
 | Hardware services | Picture, sound and panel control, the link to the power controller | Write our own last. They talk to closed drivers whose rules we first have to learn. |
 
 The [service inventory](apps/index.md) lists the programs. The
@@ -114,6 +114,7 @@ rewritten version would most likely be refused:
 | --- | --- | --- |
 | Google Cast | Phones need a certificate that Google issues to the TV maker. | Google. The installer accepts only packages signed by Google. |
 | Netflix, Prime Video and other protected streaming | The services accept only licensed players, whose keys are tied to this TV. | VIZIO's app and firmware updates for this model. |
+| The [browsers](apps/browser-stacks.md) that streaming apps run in | Most of these apps are web pages. Protected video in them needs closed parts that were built for exactly these browsers. | VIZIO's app and firmware updates for this model. |
 
 Lumo cannot offer a version that the maker does not publish for this TV.
 
