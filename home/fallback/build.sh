@@ -29,7 +29,7 @@ sed "s#/build/sysroot#$work/sysroot#g" "$root/tools/armcc.sh" > cc
 chmod 700 cc
 cd dropbear
 cp "$here/localoptions.h" .
-../cc -Os -Wall -Wextra -Werror -DLUMO_ACCESS='"/data/lumo/access"' -c "$here/account.c" -o account.o
+../cc -Os -Wall -Wextra -Werror -DLUMO_ACCESS='"/system/lumo/access"' -c "$here/account.c" -o account.o
 ./configure --host=arm-linux-musleabihf CC="$work/cc" AR=llvm-ar RANLIB=llvm-ranlib \
     CFLAGS='-Os -ffunction-sections -fdata-sections' --enable-static --enable-bundled-libtom \
     --disable-zlib --disable-syslog --disable-lastlog --disable-utmp --disable-utmpx \

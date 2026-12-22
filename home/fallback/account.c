@@ -7,9 +7,9 @@
  * Dropbear refuses, and Lumo must not edit that file.
  *
  * LUMO_ACCESS is the absolute directory of authorized_keys. As the home
- * directory it is also where Dropbear's owner and mode checks stop. The TV
- * makes /data writable by everyone at each boot, so a check that went
- * further up would refuse every key. */
+ * directory it is also where Dropbear's owner and mode checks stop. It is
+ * under /system because the TV makes /data writable by everyone at each
+ * boot, so any program there could replace the whole directory. */
 #include <pwd.h>
 #include <shadow.h>
 #include <string.h>

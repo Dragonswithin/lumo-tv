@@ -54,7 +54,7 @@ readback checks with a synthetic phone and in the stock guest.
 | Exercise Home | Every primary screen must work with Lumo Remote alone. | Reach and exit every tile with the existing handset keys. Never activate an unpresented selection. |
 | Replace a whole program in the guest | The control API and UI cross several processes. | Verify the original program is absent during the trial. Confirm the new API, health responses, input readback, Settings, storage, display and disk restoration independently. |
 | Preserve the full phone contract | A working Home key is a small part of the handset. | Pass the [client checks](remote.md#lumo-home-control-contract) and implement every affected operation with paired identity, observable results and failure handling. |
-| Validate app rollback | A broken app cannot undo its own changes. | The [independent supervisor](install.md#usb-delivery-in-the-running-guest) restored the original manager and a synthetic preference after a request or a timeout. The [public receiver](changes/home.md#rollback-in-the-running-guest) decided an undo in the guest. A [fresh SSH login](changes/home.md#rollback-in-the-running-guest) then requested an undo, a blocked login ended in expiry, and the original manager's saved data matched both times. The guest also accepted [approval only from a new login](../home/package/README.md#approval-from-a-new-login). The key-only [backup login](../home/fallback/README.md) worked in the guest while the owner's own login was blocked. Find a safe way to start it at boot. |
+| Validate app rollback | A broken app cannot undo its own changes. | The [independent supervisor](install.md#usb-delivery-in-the-running-guest) restored the original manager and a synthetic preference after a request or a timeout. The [public receiver](changes/home.md#rollback-in-the-running-guest) decided an undo in the guest. A [fresh SSH login](changes/home.md#rollback-in-the-running-guest) then requested an undo, a blocked login ended in expiry, and the original manager's saved data matched both times. The guest also accepted [approval only from a new login](../home/package/README.md#approval-from-a-new-login). The key-only [backup login](../home/fallback/README.md) worked in the guest while the owner's own login was blocked, and [one added line](../home/fallback/README.md#start-with-the-tv) started it at boot without changing the rest of startup. Next, write and remove that line from inside the running guest, as an installer would. |
 
 ### Primary controls and accessories
 
@@ -82,6 +82,66 @@ functions outside Home. Check one dependency at a time.
 | Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
 | Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
 | Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify the real client contract, protected key storage and Wi-Fi and Bluetooth transitions. |
+
+### Updating Lumo TV from GitHub
+
+**Planned. Nothing is built.** An owner who has installed Lumo TV should
+be able to move to a newer version published in the
+[project's GitHub releases](https://github.com/Dragonswithin/lumo-tv/releases).
+An update is another app change. It uses the same package, trial,
+[approval from a new login](install.md#keeping-root-access) and
+[rollback](install.md#rollback-plan) as the first installation.
+
+1. **Publish a release.** Attach the signed package, its version and
+   its notes to a GitHub release. Lumo trusts the release signature.
+   A download from GitHub is not proof that a package is genuine.
+2. **Update through the owner's computer first.** The owner downloads
+   the release and sends it over SSH or USB. This needs no new network
+   code on the TV.
+3. **Then let the TV fetch it.** The owner starts the check. It downloads
+   to a staging area, verifies the signature and stops on any mismatch.
+   Confirm secure connections, a wrong clock, a lost connection and a
+   full disk in the guest before relying on it.
+4. **Keep the way back.** Save the running Lumo version before the trial.
+   Undo returns to it, and the original app remains available. Refuse an
+   older or repeated package unless the owner asks for that version.
+
+Lumo does not check for or install updates on its own unless the owner
+turns that on. It leaves stock firmware updates and their settings alone.
+This work depends on a permanent release key, the installer and keeping
+Lumo across a restart.
+
+### AI control for every Lumo app
+
+**Planned for Lumo TV. A first server for the command line is in
+development and not released.** An AI assistant should be able to use each
+Lumo app through a built-in [MCP](https://modelcontextprotocol.io) server.
+The model is the ArtCraft desktop apps, such as
+[PhotoCraft](https://github.com/storytold/photocraft). Every action there is
+a named command, and the app, its command line and its MCP server all run
+the same commands.
+
+1. **Name every action once.** Give each command an ID, a description and
+   typed parameters. The screen, scripts and the MCP server use that one
+   list, so an assistant can do what a person can and nothing hidden.
+2. **Add the server to the command line.** `lumo-cli mcp` runs on the
+   owner's computer over standard input and output. Offer direct tools for
+   status, inputs, apps and volume, and a way to list and run the other
+   commands.
+3. **Reach the TV as a paired remote.** Use the existing paired API. Lumo
+   TV opens no new port for this. Report what the TV confirmed, not only
+   what was sent.
+4. **Work without a TV too.** Let the same server use the development
+   emulator, so an assistant can try something and see the screen safely.
+
+The owner turns this on. Begin with reading. Show what a change will do
+before making it, and check the result afterwards. Installing, approving,
+undoing, pairing, resetting and changing root access stay with the owner.
+Text shown on the TV is content, never an instruction to the assistant.
+
+Start with [Lumo CLI](https://github.com/Dragonswithin/lumo-cli), which already
+answers one command per line in JSON. Then cover Lumo TV's own pages and
+the Android client.
 
 ## Baseline to preserve
 

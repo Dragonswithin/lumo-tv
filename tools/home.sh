@@ -98,8 +98,9 @@ case "${1:-}" in
             for build in "${builds[@]}"; do wait "$build"; done
             diff -r "$work/one/out" "$work/two/out"
             printf 'Backup login bytes: %s, the same from two builds\n' "$(stat -c %s "$work/one/out/lumo-fallback")"
-            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml --bin lumo-lab-keep
-            cp "$CARGO_TARGET_DIR/$cpu/release/lumo-lab-keep" "$work/one/out/"
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path package/Cargo.toml \
+                --bin lumo-lab-keep --bin lumo-lab-start
+            cp "$CARGO_TARGET_DIR/$cpu/release/"lumo-lab-{keep,start} "$work/one/out/"
             timeout 90 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
                 python3 -IBs fallback/lab.py "$runner" "$work/one/out"
             exit

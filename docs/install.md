@@ -37,10 +37,12 @@ approval from a fresh root login, and expiry when that login is blocked.
 1. **Leave the owner's access alone.** Before changing anything the
    installer records how it was started: the SSH server program, its
    configuration, host and authorized keys, listening port and start-up
-   entry, or the owner's other root method. Those files, user accounts,
-   shells and the stock start-up scripts are protected. Lumo never
-   writes them, stops their processes or takes their ports. After
-   activation the installer checks they are unchanged.
+   entry, or the owner's other root method. Those files, user accounts
+   and shells are protected. Lumo never writes them, stops their
+   processes or takes their ports. After activation the installer checks
+   they are unchanged. The one exception is a single added line in one
+   stock start-up script, described in rule 3. All other bytes of that
+   script stay as they were, including the owner's own additions.
 2. **Keep the network with the stock software.** SSH depends on Wi-Fi
    or Ethernet. Before an app is replaced, confirm that it does not
    bring up or configure the network. Refuse to replace one that does.
@@ -50,9 +52,10 @@ approval from a fresh root login, and expiry when that login is blocked.
    uses its own port and never replaces or reconfigures the owner's
    server. It is started independently of Home and the Lumo manager,
    so a broken app cannot take it down. Its boot start must not block
-   or alter normal startup. A verified start method is still open. The
-   [server itself](../home/fallback/README.md) works in the lab and the
-   running guest.
+   or alter normal startup. One [background line](../home/fallback/README.md#start-with-the-tv)
+   in a stock start-up script does this in the guest, and removing it
+   restores the script exactly. The program and its keys stay on the
+   system partition, because every program on the TV can write to `/data`.
 4. **Approve only from a fresh root login.** A trial becomes permanent
    only after the owner approves it from a **new** root login. Their own
    SSH server and the backup login both count. If neither works, approval
@@ -223,6 +226,7 @@ its own mounted filesystem before the original manager stops.
 | Block the owner's SSH login during a trial | No request could arrive. The trial expired and the original manager returned. The owner's next login worked. |
 | Approve a trial over SSH | A connection from before the change was refused, and a new login was accepted once. Lumo stayed in place after the deadline that restores the original. The owner then undid it from another login. |
 | Use the backup login while the owner's own login is blocked | The [backup server](../home/fallback/README.md) let the owner in with the same key, with the stock account file unchanged. It carried an approval and an undo. The original manager and the owner's own login returned. |
+| Start the backup login with the TV | One [added line](../home/fallback/README.md#start-with-the-tv) in a stock startup script started it 1.69 seconds after the kernel, and the owner logged in. The screens and all 26 service states matched an unchanged boot, also with the server missing or cut in half. |
 
 Each run recorded 28 to 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
@@ -230,9 +234,10 @@ disk after each run. The manager did not consume the test preference.
 The administrator in the three tests before the SSH rows used a private
 emulator console. The SSH logins crossed that console too because the
 guest has no network. Every test used a supervisor already in place. The
-drive supplied data only. No change was kept after a trial. Starting the
-backup login at boot, starting an installer on an owner's running TV and
-persistent activation still require independent verification.
+drive supplied data only. No change was kept after a trial. The
+startup line was added while the guest was off. Writing it on a running TV,
+starting an installer on an owner's TV and persistent activation still
+require independent verification.
 
 ## Before release
 

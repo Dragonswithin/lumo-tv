@@ -6,11 +6,13 @@ tools/home.sh starts this file in new user, mount, process and network namespace
 where "root" is an unprivileged host user and only loopback exists. Here a
 small root directory copies what matters about the TV: root's stock account
 line with the shell /bin/false, and a /data that everyone can write. An
-OpenSSH server on port 22 stands for the owner's own access.
+OpenSSH server on port 22 stands for the owner's own access. The last part
+starts the server from a changed startup script, as the TV would at boot.
 
 usage: lab.py EMULATOR PROGRAMS
 EMULATOR is a static qemu-arm. PROGRAMS holds the output of build.sh and the
-ARM build of lumo-lab-keep, the approval receiver (home/package).
+ARM builds of two programs from home/package: lumo-lab-keep, the approval
+receiver, and lumo-lab-start, which adds the startup line to a script.
 """
 import os
 import shutil
@@ -21,13 +23,16 @@ import time
 from pathlib import Path
 
 STOCK = "root:x:0:0:UserRoot:/:/bin/false\n"
-ACCESS = Path("/data/lumo/access")
+ACCESS = Path("/system/lumo/access")
+SERVER = ACCESS.parent / "lumo-fallback"
 KEYS = ACCESS / "authorized_keys"
 LAB = Path("/lab")
 OWN, BACKUP = 22, 2222
 # lumo-lab-keep's directory in the running guest, and its request.
 TRIAL = Path("/data/lumochk/owner")
 KEEP = "KEEP C 0000000000000002\n"
+# A stock-like startup script, then an owner's addition without a last newline.
+SCRIPT = b"#!/bin/sh\nrm /data/old/*\n\n\n\n(umask; echo own) >/lab/ran"
 KINDS = {"owner": "ed25519", "ecdsa": "ecdsa", "rsa": "rsa", "stranger": "ed25519"}
 
 
@@ -46,7 +51,7 @@ def enter(emulator, programs):
     """Move into a private root directory with the TV's relevant layout."""
     new = Path("/mnt")
     must("mount", "-t", "tmpfs", "-o", "mode=755", "tmpfs", new)
-    for name in ("usr", "proc", "dev", "etc", "run/sshd", "data", "lab"):
+    for name in ("usr", "proc", "dev", "etc", "run/sshd", "data", "system", "lab"):
         (new / name).mkdir(parents=True)
     for name in ("bin", "lib", "lib64", "sbin"):
         (new / name).symlink_to("usr/" + os.readlink(f"/{name}").split("/")[-1])
@@ -60,7 +65,7 @@ def enter(emulator, programs):
         (new / "dev" / name).touch()
         must("mount", "--bind", f"/dev/{name}", new / "dev" / name)
     (new / "lab/arm").mkdir()
-    for name in ("lumo-fallback", "lumo-hostkey", "lumo-lab-keep"):
+    for name in ("lumo-fallback", "lumo-hostkey", "lumo-lab-keep", "lumo-lab-start"):
         shutil.copyfile(Path(programs) / name, new / "lab/arm" / name)
         # Linux names an emulated process after the emulator's own file.
         shutil.copyfile(emulator, new / "lab" / name)
@@ -257,10 +262,45 @@ class Lab:
                    self.owned() == self.before, names)
 
 
+    def startup(self):
+        """The startup line works, and no fault of the server delays the script."""
+        script, wrapper = LAB / "startup", f"#!/bin/sh\nexec {' '.join(program('lumo-fallback'))} \"$@\"\n".encode()
+
+        def change(action, data):
+            return subprocess.run(program("lumo-lab-start", action), input=data, capture_output=True, timeout=10)
+
+        changed = change("add", SCRIPT)
+        self.check("startup line added", changed.returncode == 0 and len(changed.stdout) > len(SCRIPT), changed)
+        self.check("startup line removed exactly", change("remove", changed.stdout).stdout == SCRIPT)
+        self.check("second startup line refused", change("add", changed.stdout).returncode == 3)
+        script.write_bytes(changed.stdout)
+        script.chmod(0o755)
+        arm = (LAB / "arm/lumo-fallback").read_bytes()
+        faults = {"missing": None, "empty": b"", "cut off": arm[: len(arm) // 2], "a few bytes": arm[:100],
+                  "hanging": b"#!/bin/sh\nexec sleep 1000\n", "failing": b"#!/bin/sh\nexit 9\n", "working": wrapper}
+        for name, data in faults.items():
+            SERVER.unlink(missing_ok=True)
+            if data is not None:
+                SERVER.write_bytes(data)
+                SERVER.chmod(0o755)
+            Path("/data/old").mkdir(exist_ok=True)
+            Path("/data/old/log").touch()
+            (LAB / "ran").unlink(missing_ok=True)
+            began = time.monotonic()
+            # A login must not inherit this one.
+            done = run(script, umask=0)
+            seen = done.returncode, (LAB / "ran").read_text(), Path("/data/old/log").exists()
+            self.check(f"startup script with a {name} server", seen == (0, "0000\nown\n", False) and
+                       time.monotonic() - began < 2 and not done.stderr, (seen, done.stderr))
+        ready(BACKUP)
+        done = ssh("id -u; umask")
+        self.check("login to the server from the startup script", done.stdout == "0\n0022\n", done)
+
+
 def main():
     enter(*sys.argv[1:])
     lab = Lab()
-    for part in (lab.logins, lab.refusals, lab.key_file, lab.approval, lab.alongside):
+    for part in (lab.logins, lab.refusals, lab.key_file, lab.approval, lab.alongside, lab.startup):
         part()
     print(f"Backup root login: {lab.passed} checks passed, {lab.failed} failed")
     sys.exit(1 if lab.failed else 0)

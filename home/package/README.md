@@ -78,6 +78,15 @@ its own child and checks that the change still needs approval. The
 test uses two seconds to exercise this path. The ordinary trial allows
 15 seconds. These are lab limits, not proposed TV timeouts.
 
+## Starting the backup login with the TV
+
+[src/start.rs](src/start.rs) adds one line to a stock startup script, or
+removes it. It only transforms bytes, so it runs the same in the tests, the
+[backup login's lab](../fallback/README.md#start-with-the-tv) and a trial.
+[lumo-lab-start](src/bin/lumo-lab-start.rs) applies it to standard input.
+It refuses a file that is not a `#!/bin/sh` script, a script that already
+mentions Lumo's folder, and a removal when the exact line is not in place.
+
 ## App-owned preferences
 
 An executable rollback can leave the old app unable to read a new

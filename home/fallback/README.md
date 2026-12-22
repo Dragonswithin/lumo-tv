@@ -5,7 +5,7 @@ already has root. It exists so that a Lumo change cannot lock the owner
 out. It never obtains root and never changes the owner's own access. See
 [keeping root access](../../docs/install.md#keeping-root-access).
 
-**This is a lab build. Nothing installs or starts it on a TV yet.**
+**This is a lab build. Nothing installs it on a TV yet.**
 
 ## What it is
 
@@ -20,19 +20,40 @@ program of about 270 KB. Two files make it Lumo's:
   gives root the shell `/bin/false`, which Dropbear refuses. Lumo must not
   edit the TV's account file, so this program does not read it.
 
-It keeps everything in `/data/lumo/access`: the owner's `authorized_keys`,
+It keeps everything in `/system/lumo/access`: the owner's `authorized_keys`,
 a host key made on that TV and its public half. The directory needs mode
 0700 and the key file must not be writable by others, or every login is
 refused. It writes no PID file, since the owner's server may be Dropbear
 too and use the same path.
 
 ```sh
-lumo-hostkey -t ed25519 -f /data/lumo/access/host_key
-lumo-fallback -F -p 2222 -r /data/lumo/access/host_key -D /data/lumo/access
+lumo-hostkey -t ed25519 -f /system/lumo/access/host_key
+lumo-fallback -p 2222 -r /system/lumo/access/host_key -D /system/lumo/access
 ```
 
-The lab uses port 2222. The port, the way to start at boot and the
-installer are still open.
+**Keep the program and its keys out of `/data`.** The TV makes that
+directory writable by every program at each boot. Any of them could then
+replace the folder, and root would run the replacement at the next start.
+
+A login gets a short, fixed environment. A few of the TV's own tools, such
+as `curl`, first need `export LD_LIBRARY_PATH=/system/lib:/lib`.
+
+The lab uses port 2222. The port and the installer are still open.
+
+## Start with the TV
+
+The stock system has no place for an owner's own startup programs. The
+[startup line](../package/src/start.rs) goes into a stock startup script,
+directly after `#!/bin/sh`. It is one background command:
+
+- The script does not wait for it. A missing, damaged or hanging server
+  does not stop the rest of the script.
+- Its place does not depend on what the owner added to the script. Their
+  lines stay as they are.
+- Removing it restores the previous script byte for byte. If the exact
+  line is not there, the script is left alone.
+
+If the server stops later, nothing restarts it before the next boot.
 
 ## Check it
 
@@ -54,6 +75,7 @@ server stands for the owner's own access.
 | Key file | Wrong modes, an empty file and a missing file refuse every login. Repairing it needs no restart. |
 | Owner's access | Their server answers beside it. Its files, the account file and the other PID file stay unchanged. The backup works with that server stopped. |
 | Approval | A new login to either server can [approve a change](../package/README.md#approval-from-a-new-login). A connection from before the change cannot. |
+| Startup line | A changed script starts the server and still does its own work. It does so too with a missing, empty, cut-off, hanging or failing server. |
 
 An open session continues if the listener stops. Without its host key the
 server does not start.
@@ -63,8 +85,17 @@ client's input ends, so `ssh -tt tv command < /dev/null` stops early.
 Commands without `-tt` and ordinary terminals are unaffected.
 
 QEMU user mode cannot run the step in which Dropbear re-executes itself for
-each connection. The server logs that and continues without it. The
-[running guest](../../docs/changes/home.md#rollback-in-the-running-guest)
-used the same program on the stock kernel and logged no such failure. There
-it listened on loopback and let the owner in while their own login was
-blocked. Wi-Fi and a physical TV have not carried a login to it.
+each connection. The server logs that and continues without it. In the
+[running guest](../../docs/changes/home.md#rollback-in-the-running-guest),
+on the stock kernel, it logged no such failure. There it listened on loopback
+and let the owner in while their own login was blocked.
+
+In four more boots of the guest the startup line started the server 1.69
+seconds after the kernel. The TV's screens and service states matched an
+unchanged boot, also with the server missing or cut in half. One further boot
+with the cut server is excluded, because the TV's storage service stopped and
+was replaced after 20 seconds. This emulator has
+[done that with a stock startup](../../docs/changes/storage.md#following-the-first-retry),
+and three other boots with the cut server did not show it. The cause is open.
+
+Wi-Fi and a physical TV have not carried a login to this server.
