@@ -33,6 +33,9 @@ is running. Lumo TV does not offer device recovery.
 - **Managed, not rewritten.** The Cast receiver, streaming players and other
   companies' apps. The person using the TV turns them on or off, removes or
   updates them. Leave chip firmware as it is.
+- **Optional.** Only the [base system](docs/board.md#the-base-and-the-extras) is
+  required. The person using the TV can turn off or remove everything Lumo adds
+  to it. Build each extra as its own part. The base never needs one.
 - **When.** In the emulator at any time. On the TV only one change at a time,
   after its guest checks passed and the owner approved that change by name.
 

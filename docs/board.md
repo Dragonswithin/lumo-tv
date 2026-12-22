@@ -19,6 +19,7 @@ start and never makes a change on a real TV that could keep it from starting.
 | [Programs the TV needs to stay on](#replace-these-last) | **Yes, last** | Only behind a starter that returns to the stock program by itself. |
 | Wi-Fi and network programs | **Yes, last** | Only once an undo works without a network. |
 | [Cast, streaming players and other companies' apps](#managed-not-rewritten) | **Managed, not rewritten** | The person using the TV turns each one on or off, removes it or updates it. |
+| [Anything Lumo adds to the base system](#the-base-and-the-extras) | **Always optional** | The person using the TV can turn it off or remove it. |
 | [Chip firmware and secure hardware](#managed-not-rewritten) | **No** | It is closed and does not run on the main processor. |
 
 ## Never change
@@ -119,6 +120,29 @@ Lumo cannot offer a version that the maker does not publish for this TV.
 Two other parts stay exactly as they are. Firmware for the picture, sound,
 HDMI and Wi-Fi chips is closed, including its copies on the system partition.
 Programs inside the secure hardware are signed and run outside Linux.
+
+## The base and the extras
+
+**Only the base system is required.** The person using the TV can turn off or
+remove everything that Lumo adds to it. Nothing in the base needs an extra.
+
+| | What belongs to it |
+| --- | --- |
+| **Base** | What a TV needs to be a TV: starting, picture and sound, inputs, menus and settings, the remote and phone control, the network. Here Lumo replaces a stock program with its own. The way back to the stock program stays. |
+| **Extras** | Lumo Player, Home Assistant, Bluetooth accessories, AI control, automatic updates, the protection service, the backup login, Cast and the streaming players. |
+
+Every extra follows these rules:
+
+- **It is separate.** It has its own program, settings and permissions. The
+  base starts and works without it and never waits for it.
+- **Off means off.** It does not run, uses no memory, opens no port and has no
+  tile. Its settings stay for later.
+- **Removed means gone.** Its program, settings, sign-ins and permissions are
+  deleted. It can be installed again.
+- **No surprises.** Before removal, Lumo says what else would stop working. For
+  the backup login it says whether another tested way in remains.
+- **It is tested that way.** The base must pass its checks with each extra
+  missing, turned off, removed and crashed.
 
 ## When a change is allowed
 
