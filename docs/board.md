@@ -16,7 +16,7 @@ start and never makes a change on a real TV that could keep it from starting.
 | Factory data, protected data and the partition layout | **Never** | They belong to this one TV. |
 | The owner's [root access](install.md#keeping-root-access) | **Never** | It is the only way in. Lumo adds its own backup login beside it, with one startup line. |
 | [Stock programs, startup scripts and apps](#what-lumo-can-replace) | **Yes** | One at a time, through the [three steps](#when-a-change-is-allowed). |
-| [Programs the TV needs to stay on](#replace-these-last) | **Yes, last** | Only behind a launcher that returns to the stock program by itself. |
+| [Programs the TV needs to stay on](#replace-these-last) | **Yes, last** | Only behind a starter that returns to the stock program by itself. |
 | Wi-Fi and network programs | **Yes, last** | Only once an undo works without a network. |
 | [Cast, streaming players and other companies' apps](#managed-not-rewritten) | **Managed, not rewritten** | The person using the TV turns each one on or off, removes it or updates it. |
 | [Chip firmware and secure hardware](#managed-not-rewritten) | **No** | It is closed and does not run on the main processor. |
@@ -87,11 +87,15 @@ the computer that runs it. A real TV has no such help.
 - **Assume that a program belongs here** until a guest test shows that the TV
   stays on without it. The cleanup script that starts the backup login passed
   that test.
-- **Build the way back first.** Put a small launcher in the program's place.
-  It starts our version, and after one failed start it uses the stock program
-  again without any help. Startup then depends on that launcher, so it must
-  stay tiny and fall back to the stock program on any error of its own. It
-  does not exist yet.
+- **Use the way back.** Lumo's [starter](../home/starter/README.md) runs our
+  version in the program's place. After one failed start the stock program
+  runs again without any help. The stock startup line stays where it is, so a
+  missing or damaged starter changes nothing. In the guest it has carried the
+  phone API's manager through restarts, a crash, a hang and a power cut.
+- **Test each of these programs for itself.** It must not report success
+  before the TV has stayed on for a while. If it reports too early and then
+  takes the TV down, the next start tries it again. None of them has used the
+  starter yet.
 
 ## Managed, not rewritten
 

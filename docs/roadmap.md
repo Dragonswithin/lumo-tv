@@ -28,7 +28,7 @@ cost. Each row is several separate changes.
 | 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | The [Lumo manager](../manager/README.md) handles navigation, inputs, health and pairing in the guest. Volume fails its comparison. Other operations are open. |
 | 3 | Independent services: [storage](apps/storaged.md), [discovery](apps/mdns-app.md), [clock](apps/sntpd.md), [app installer](apps/install-manager.md), [first setup](apps/cirrent.md), [messages](apps/viziosdkd.md), logging | Not started. |
 | 4 | [Web server, app browsers](apps/browser-stacks.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
-| 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need a [launcher that returns to the stock program](board.md#replace-these-last). |
+| 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need the [starter](board.md#replace-these-last) and a test of their own. |
 | 6 | [Picture, sound and panel service](apps/plf-app.md) and the [controller link](apps/rs232-server.md) | Not started. The driver interfaces must be understood first. |
 
 The locked start stays. Cast and the streaming players are
@@ -76,7 +76,8 @@ readback checks with a synthetic phone and in the stock guest.
 | Replace a whole program in the guest | The control API and UI cross several processes. | Verify the original program is absent during the trial. Confirm the new API, health responses, input readback, Settings, storage, display and disk restoration independently. |
 | Preserve the full phone contract | A working Home key is a small part of the handset. | Pass the [client checks](remote.md#lumo-home-control-contract) and implement every affected operation with paired identity, observable results and failure handling. |
 | Validate app rollback | A broken app cannot undo its own changes. | The [independent supervisor](install.md#usb-delivery-in-the-running-guest) restored the original manager and a synthetic preference after a request or a timeout. The [public receiver](changes/home.md#rollback-in-the-running-guest) decided an undo in the guest. A [fresh SSH login](changes/home.md#rollback-in-the-running-guest) then requested an undo, a blocked login ended in expiry, and the original manager's saved data matched both times. The guest also accepted [approval only from a new login](../home/package/README.md#approval-from-a-new-login). |
-| Keep root access | An owner who is locked out cannot undo anything. | The key-only [backup login](../home/fallback/README.md) worked in the guest while the owner's own login was blocked, and [one added line](../home/fallback/README.md#start-with-the-tv) starts it with the TV. [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added and removed it in the running guest, also after a power cut. Next, build the [starter with a way back](board.md#replace-these-last), so that Lumo can stay after a restart. |
+| Keep root access | An owner who is locked out cannot undo anything. | The key-only [backup login](../home/fallback/README.md) worked in the guest while the owner's own login was blocked, and [one added line](../home/fallback/README.md#start-with-the-tv) starts it with the TV. [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added and removed it in the running guest, also after a power cut. |
+| Start with the TV | Lumo must survive a restart and never keep the TV from working. | The [starter](../home/starter/README.md#in-the-running-guest) ran Lumo's manager at two starts in a row. After a power cut, a crash and a hang the original ran again by itself. Next, let one installer add the program, the starter and the backup login, and keep an approved trial across a restart. |
 
 ### Primary controls and accessories
 
@@ -213,7 +214,7 @@ use features that this kernel already contains:
 1. **Measure first.** Record which ports, drivers and settings the stock
    software uses in every state, or a rule will break Cast, updates or SSH.
 2. **Build it as a separate service** after the
-   [launcher with a way back](board.md#replace-these-last). If it fails, the TV
+   [starter with a way back](board.md#replace-these-last). If it fails, the TV
    continues without it.
 3. **Add one rule at a time in the emulator,** which runs the same kernel. The
    owner's SSH login must stay open under every rule.

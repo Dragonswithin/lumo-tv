@@ -22,8 +22,9 @@ alone does not guarantee permission to replace an app. USB storage
 provides files, not authorization or automatic execution. A way for an
 owner to launch the USB installer without SSH still needs to be verified
 on the target system. This plan leaves firmware update paths and the
-bootloader untouched. Startup changes are limited to the one optional,
-non-blocking entry described below.
+bootloader untouched. Startup changes are limited to two kinds of added lines.
+One starts the [backup login](#keeping-root-access) in the background. The
+other lets the [starter](#staying-after-a-restart) run a Lumo program.
 
 ## Keeping root access
 
@@ -101,6 +102,23 @@ drive. Only one version of the app runs.
 Rollback depends on a running OS and an independent way to manage
 the app. A failed userspace change could still interrupt the UI, SSH
 or other services. **Lumo TV does not offer device recovery.**
+
+### Staying after a restart
+
+An approved app has to start with the TV without putting the start at risk.
+The [starter](../home/starter/README.md) does this for one program at a time.
+One line goes into the stock script directly before the command that starts the
+program, and that command stays as it is.
+
+- **One failed start is enough.** The original program then runs again by
+  itself and stays until the owner decides. A crash, a hang and a power cut
+  during the start all count.
+- **The starter can be missing or damaged.** The script then goes on with the
+  original program.
+- **The owner decides over SSH.** One command allows the next try, and one
+  returns to the TV's own program.
+
+It works in the running guest. No installer uses it yet.
 
 ## What we tested
 
@@ -229,6 +247,8 @@ its own mounted filesystem before the original manager stops.
 | Start the backup login with the TV | One [added line](../home/fallback/README.md#start-with-the-tv) in a stock startup script started it 1.69 seconds after the kernel, and the owner logged in. The screens and all 26 service states matched an unchanged boot, also with the server missing or cut in half. |
 | Add and remove the backup login on the running TV | [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added it in 0.25 guest seconds. The TV started it at the next boot and the owner logged in. The command refused a removal from inside that login, then removed it in 0.32 seconds and restored every file. The owner's own startup line ran in all six boots. |
 | Cut the power during that change | The partition was rebuilt after each of 1,872 blocks of 512 bytes that the TV wrote. Every state had an undamaged partition with the old or the new startup script. Three of these states also started the TV. |
+| Start Lumo's manager with the TV | One [added line](../home/starter/README.md#in-the-running-guest) let the starter run it at two starts in a row. It reported success 12 seconds after its start both times. Without the line and the files, every file on the system partition was the original one. |
+| Let that start fail | After a power cut, a manager that ended at once and one that hung, the original manager ran again without any help. That took 1.5 seconds after the crash and 33 seconds after the hang. |
 
 Each run recorded 28 to 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
@@ -238,8 +258,8 @@ emulator console. The SSH logins crossed that console too because the
 guest has no network. Every test used a supervisor already in place. The
 drive supplied data only. No change was kept after a trial. The
 emulated card has no cache of its own, so a power cut on a real card needs
-more care. Starting an installer on an owner's TV and persistent activation
-still require independent verification.
+more care. Starting an installer on an owner's TV and keeping an approved app
+there still require independent verification.
 
 ## Before release
 

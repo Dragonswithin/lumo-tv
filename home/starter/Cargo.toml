@@ -1,0 +1,17 @@
+[package]
+name = "lumo-starter"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+description = "Starts Lumo's program in a stock program's place and returns to the stock one after a failure"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

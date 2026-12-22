@@ -48,9 +48,9 @@ is running. Lumo TV does not offer device recovery.
   on hardware.
 - Preserve normal startup, administrative access, local remote control,
   Cast, HDMI, audio, privacy preferences and update choices. Do not make
-  startup depend on a new tool before the [launcher with a way
-  back](docs/board.md#replace-these-last) is proven. An idle service may
-  still be necessary.
+  startup depend on a new tool. Use the [starter with a way
+  back](docs/board.md#replace-these-last), which leaves the stock startup
+  line in place. An idle service may still be necessary.
 - Keep Bluetooth phone pairing exclusive to Lumo TV's virtual setup.
   Do not resume stock proximity tests or change the stock radio. In
   that virtual setup the TV advertises the Lumo service and the virtual

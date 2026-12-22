@@ -54,7 +54,7 @@ case "${1:-}" in
         cargo test "${flags[@]}" --manifest-path phone/Cargo.toml
         cargo build "${flags[@]}" --manifest-path phone/Cargo.toml
         radio phone_lab.py "$CARGO_TARGET_DIR/debug/lumo-home-phone-lab" ;;
-    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback)
+    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback|check-home-starter)
         cpu=armv7-unknown-linux-musleabihf
         kit=rust-std-1.99.1-$cpu.tar.xz
         runner=$(command -v qemu-arm-static || command -v qemu-arm)
@@ -103,6 +103,16 @@ case "${1:-}" in
             cp "$CARGO_TARGET_DIR/$cpu/release/"lumo-lab-{keep,start} "$work/one/out/"
             timeout 90 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
                 python3 -IBs fallback/lab.py "$runner" "$work/one/out"
+            exit
+        fi
+        if [[ $1 == check-home-starter ]]; then
+            cargo test "${flags[@]}" --lib --manifest-path starter/Cargo.toml
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path starter/Cargo.toml \
+                --bin lumo-starter --example line --example standin
+            mkdir "$work/starter"
+            cp "$CARGO_TARGET_DIR/$cpu/release/"{lumo-starter,examples/line,examples/standin} "$work/starter/"
+            timeout 90 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
+                python3 -IBs starter/lab.py "$runner" "$work/starter"
             exit
         fi
         if [[ $1 == check-home-phone-arm ]]; then
