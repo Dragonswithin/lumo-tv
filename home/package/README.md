@@ -65,7 +65,8 @@ afterwards.
 
 The check guards against a mistake. SSH authenticates the owner, and root
 could bypass it. Owners who reach root without SSH need another proof.
-The stock TV's SSH server and a real supervisor have not run it.
+The [running guest](../../docs/changes/home.md#rollback-in-the-running-guest)
+repeated it with the TV's stock SSH server and an independent supervisor.
 
 One check holds the display open after the first 1,024 bytes of an
 8,294,400-byte Home picture. The independent test process interrupts
