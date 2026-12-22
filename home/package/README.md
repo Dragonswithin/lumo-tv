@@ -87,6 +87,36 @@ removes it. It only transforms bytes, so it runs the same in the tests, the
 It refuses a file that is not a `#!/bin/sh` script, a script that already
 mentions Lumo's folder, and a removal when the exact line is not in place.
 
+[lumo-lab-backup](src/bin/lumo-lab-backup.rs) does the whole job on a running
+TV. `add` copies the login to the system partition and adds the line.
+`remove` takes both away. The partition is writable only during the change.
+
+[src/backup.rs](src/backup.rs) keeps the order safe if the power fails:
+
+1. Adding writes and checks every file before the script mentions it.
+2. The script is replaced in one step by a finished copy, so the TV finds
+   the old or the new script and never a part of one.
+3. Removing changes the script first, then stops the server, then deletes
+   the files. A deleted program that still runs would keep the partition
+   writable.
+4. Files left by an interrupted change are unused. Running `add` or `remove`
+   again finishes the job.
+
+It deletes only the files that it added. A removal from inside a backup
+login is refused, because it would end that login halfway.
+
+In the running guest adding took 0.25 seconds and removing 0.32. The
+partition was then rebuilt on the computer after each of the 1,872 blocks of
+512 bytes that the TV wrote. Every state had an undamaged partition and either
+the old or the new script, with a complete login whenever the script starts
+it. Three of these states also started the TV. Running the command again
+completed the two changes that were unfinished.
+
+- **The emulated card has no cache of its own.** A real card can lose
+  finished writes when the power fails. This does not cover that.
+- **A lost connection can leave the partition writable** until the next
+  restart, unless the caller ignores the hangup signal.
+
 ## App-owned preferences
 
 An executable rollback can leave the old app unable to read a new

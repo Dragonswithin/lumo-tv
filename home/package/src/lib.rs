@@ -5,6 +5,7 @@
 
 use ring::{digest, signature};
 
+pub mod backup;
 pub mod login;
 pub mod owner;
 pub mod preferences;

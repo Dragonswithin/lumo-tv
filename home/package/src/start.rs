@@ -25,7 +25,7 @@ const FOLDER: &[u8] = b"/system/lumo/";
 pub const LINE: &[u8] = b"(umask 022; exec /system/lumo/lumo-fallback -p 2222 \
 -r /system/lumo/access/host_key -D /system/lumo/access) >/dev/null 2>&1 &\n";
 
-fn mentions(script: &[u8]) -> bool {
+pub fn mentions(script: &[u8]) -> bool {
     script.windows(FOLDER.len()).any(|part| part == FOLDER)
 }
 
@@ -68,7 +68,13 @@ mod tests {
 
     #[test]
     fn other_files_are_refused() {
-        for script in [&b""[..], b"#!/bin/sh", b"#!/bin/bash\nid\n", b"\n#!/bin/sh\n", b"\x7fELF"] {
+        for script in [
+            &b""[..],
+            b"#!/bin/sh",
+            b"#!/bin/bash\nid\n",
+            b"\n#!/bin/sh\n",
+            b"\x7fELF",
+        ] {
             assert_eq!(add(script), None);
         }
         let once = add(STOCK).unwrap();

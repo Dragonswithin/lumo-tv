@@ -61,9 +61,13 @@ def enter(emulator, programs):
     (new / "dev/pts").mkdir()
     must("mount", "-t", "devpts", "-o", "newinstance,ptmxmode=0666,mode=620,gid=5", "devpts", new / "dev/pts")
     (new / "dev/ptmx").symlink_to("pts/ptmx")
+    # Nobody can delete a mount point, which would hide a program that tries.
+    # These links can be deleted, as root can delete the TV's own devices.
+    (new / "lab/dev").mkdir()
     for name in ("null", "zero", "random", "urandom", "tty"):
-        (new / "dev" / name).touch()
-        must("mount", "--bind", f"/dev/{name}", new / "dev" / name)
+        (new / "lab/dev" / name).touch()
+        must("mount", "--bind", f"/dev/{name}", new / "lab/dev" / name)
+        (new / "dev" / name).symlink_to(f"/lab/dev/{name}")
     (new / "lab/arm").mkdir()
     for name in ("lumo-fallback", "lumo-hostkey", "lumo-lab-keep", "lumo-lab-start"):
         shutil.copyfile(Path(programs) / name, new / "lab/arm" / name)
@@ -251,8 +255,11 @@ class Lab:
                                  "UserKnownHostsFile=/lab/known", "-T", "root@127.0.0.1", "echo in; read x; echo $x"],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         first = held.stdout.readline()
+        devices = sorted(os.listdir("/dev"))
         self.backup.terminate()
         self.backup.wait(10)
+        left = sorted(os.listdir("/dev"))
+        self.check("a stopped server deletes nothing in /dev", left == devices, left)
         rest, _ = held.communicate("out\n", timeout=20)
         self.check("open session outlives the listener", (first, rest) == ("in\n", "out\n"), rest)
         lost = self.serve(ACCESS / "missing")

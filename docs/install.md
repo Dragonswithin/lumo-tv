@@ -227,6 +227,8 @@ its own mounted filesystem before the original manager stops.
 | Approve a trial over SSH | A connection from before the change was refused, and a new login was accepted once. Lumo stayed in place after the deadline that restores the original. The owner then undid it from another login. |
 | Use the backup login while the owner's own login is blocked | The [backup server](../home/fallback/README.md) let the owner in with the same key, with the stock account file unchanged. It carried an approval and an undo. The original manager and the owner's own login returned. |
 | Start the backup login with the TV | One [added line](../home/fallback/README.md#start-with-the-tv) in a stock startup script started it 1.69 seconds after the kernel, and the owner logged in. The screens and all 26 service states matched an unchanged boot, also with the server missing or cut in half. |
+| Add and remove the backup login on the running TV | [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added it in 0.25 guest seconds. The TV started it at the next boot and the owner logged in. The command refused a removal from inside that login, then removed it in 0.32 seconds and restored every file. The owner's own startup line ran in all six boots. |
+| Cut the power during that change | The partition was rebuilt after each of 1,872 blocks of 512 bytes that the TV wrote. Every state had an undamaged partition with the old or the new startup script. Three of these states also started the TV. |
 
 Each run recorded 28 to 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole
@@ -235,9 +237,9 @@ The administrator in the three tests before the SSH rows used a private
 emulator console. The SSH logins crossed that console too because the
 guest has no network. Every test used a supervisor already in place. The
 drive supplied data only. No change was kept after a trial. The
-startup line was added while the guest was off. Writing it on a running TV,
-starting an installer on an owner's TV and persistent activation still
-require independent verification.
+emulated card has no cache of its own, so a power cut on a real card needs
+more care. Starting an installer on an owner's TV and persistent activation
+still require independent verification.
 
 ## Before release
 

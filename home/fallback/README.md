@@ -23,8 +23,8 @@ program of about 270 KB. Two files make it Lumo's:
 It keeps everything in `/system/lumo/access`: the owner's `authorized_keys`,
 a host key made on that TV and its public half. The directory needs mode
 0700 and the key file must not be writable by others, or every login is
-refused. It writes no PID file, since the owner's server may be Dropbear
-too and use the same path.
+refused. It has no PID file, since the owner's server may be Dropbear too
+and use the same path.
 
 ```sh
 lumo-hostkey -t ed25519 -f /system/lumo/access/host_key
@@ -74,6 +74,7 @@ server stands for the owner's own access.
 | Refusals | Another key, passwords, other accounts, forwarding in both directions and SFTP. |
 | Key file | Wrong modes, an empty file and a missing file refuse every login. Repairing it needs no restart. |
 | Owner's access | Their server answers beside it. Its files, the account file and the other PID file stay unchanged. The backup works with that server stopped. |
+| Stopping it | Everything in `/dev` stays. Dropbear deletes its PID file when it stops, so that setting must not name a real file. |
 | Approval | A new login to either server can [approve a change](../package/README.md#approval-from-a-new-login). A connection from before the change cannot. |
 | Startup line | A changed script starts the server and still does its own work. It does so too with a missing, empty, cut-off, hanging or failing server. |
 
@@ -97,5 +98,10 @@ with the cut server is excluded, because the TV's storage service stopped and
 was replaced after 20 seconds. This emulator has
 [done that with a stock startup](../../docs/changes/storage.md#following-the-first-retry),
 and three other boots with the cut server did not show it. The cause is open.
+
+[One command](../package/README.md#starting-the-backup-login-with-the-tv) has
+also added this login to the running guest and removed it. The first removal
+found a fault: an earlier build named `/dev/null` as its PID file and deleted
+the device when it was stopped. The lab above now checks that.
 
 Wi-Fi and a physical TV have not carried a login to this server.

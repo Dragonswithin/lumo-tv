@@ -14,8 +14,11 @@
 #define DROPBEAR_SFTPSERVER 0
 #define DO_MOTD 0
 
-/* The owner's server may also be Dropbear. Never write its PID file. */
-#define DROPBEAR_PIDFILE "/dev/null"
+/* No PID file. The owner's server may also be Dropbear and use the usual name.
+ * Dropbear creates this file when it starts and deletes it when it is stopped,
+ * so it must not name a real file such as /dev/null. Nobody can create or
+ * delete a name below a file. */
+#define DROPBEAR_PIDFILE "/dev/null/pid"
 
 /* Where the stock system keeps its programs. */
 #define DEFAULT_PATH "/system/bin:/system/usr/bin:/bin:/sbin"
