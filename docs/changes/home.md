@@ -40,19 +40,20 @@ expected output for the emulated processor.
 
 | Check | Result |
 | --- | --- |
-| `make test-home` | 91 Rust tests covering first setup, navigation, launches, audio readings, HDMI selection and timing, FastCGI framing, app input, [optional parts](../../home/assistant/README.md) and their page. Both the video round trip and the empty five-input circuit passed. |
-| `make check-home-arm` | The same 91 tests passed on Cortex-A9 under QEMU. The first setup screen and all 64 complete 1920×1080 BGRA Home frames matched the reference. |
-| `make check-home-remote` | Lumo Remote 1.2.0 passed 625 JVM tests. The separate 1.1.2 run passed 619. Each included six Rust integration tests. |
+| `make test-home` | 119 Rust tests covering first setup, navigation, launches, [settings, keys and apps](../phone-api.md), HDMI selection and timing, FastCGI framing, app input, [optional parts](../../home/assistant/README.md) and their page. Both the video round trip and the empty five-input circuit passed. |
+| `make check-home-arm` | The same 119 tests passed on Cortex-A9 under QEMU. The first setup screen and all 64 complete 1920×1080 BGRA Home frames matched the reference. |
+| `make check-home-remote` | Lumo Remote 1.2.0 passed 628 JVM tests. The separate 1.1.2 run passed 622. Each included nine Rust integration tests. |
 | `make check-home-accessories` | Keyboard, mouse and Xbox-style input reached the foreground test app over three virtual Bluetooth links. |
-| `make check-home-phone` and `make check-home-phone-arm` | Each link carried 45 HTTPS requests, 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone) and 23 for [service restarts](../bluetooth.md#service-restarts). All 18 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
+| `make check-home-phone` and `make check-home-phone-arm` | Each link carried 46 HTTPS requests, 12 for [replacing a phone](../bluetooth.md#replacing-a-lost-phone) and 23 for [service restarts](../bluetooth.md#service-restarts). All 18 Home frames matched across the Wi-Fi stand-in and simulated Bluetooth. An old display receipt could not confirm a launch. |
 | `make check-home-rollback` | The ARM verifier accepted the same signed test package over both routes. The previous program resumed after each of [twelve application rollbacks](../install.md#what-we-tested), including two blocked displays. |
 | `python3 -sB tools/m60_manager_idle.py` | Recompute the [guest idle comparison](#idle-cost-before-opening-home) from the five aggregate rows. The totals include Lumo's platform helper. |
 
 The Android checks exercise 23 named keys, ten digits, typing batches,
-input labels and change tokens, app identity and two forms of 254
-Settings paths. The test uses the client's request builders and reply
-reader. It distinguishes actions owned by Home from those the platform
-must still handle. See the [control contract](../remote.md#lumo-home-control-contract).
+input labels and change tokens, app identity, and the names, types, choices
+and ranges of 254 Settings paths. The client's own menus change settings, and
+it opens a streaming app from a made-up list. The test uses the client's
+request builders and reply reader. It distinguishes actions owned by Home
+from those of the TV. See the [control contract](../remote.md#lumo-home-control-contract).
 
 The [virtual phone](../bluetooth.md) tests enrollment, cancellation,
 credential checks and reconnect separately. The guest comparison uses
@@ -269,23 +270,19 @@ require complete entries. The existing authorization checks apply.
 
 The phone reads the volume and mute state together. It reads the TV
 speaker setting separately to choose an output. Returning a missing
-mute flag as Off could show the wrong state. The [audio reader](../../home/src/audio.rs)
-rejects incomplete values and preserves Auto as a distinct speaker
-setting. It accepts whole volume levels from 0 through 100.
+mute flag as Off could show the wrong state. The [settings](../phone-api.md)
+leave out a value that the TV did not give and preserve Auto as a distinct
+speaker setting. A phone can set whole volume levels from 0 through 100.
 
 Run `make check-home-remote` for the Android client and
 `make check-home-phone-arm` for the two virtual transports.
 The synthetic TV reports volume 80, mute On, speakers Auto and
 volume display On. Compare the static and dynamic audio menus with
 all four individual fields. Both clients decoded a muted level of
-80. The pairing check denied a read without a grant and refused a
-direct volume write. Home kept its selection throughout.
-
-These four settings are read-only in the fixture. Volume presses
-still belong to the platform. The FastCGI checks accept static entries without
-a live value only when the requested audio menu matches exactly. They
-reject unexpected fields, wrong paths, bodies on a read and writable
-entries. A decoded value cannot establish how a speaker responds.
+80. The pairing check denied a read without a grant. A volume number
+was accepted once and refused with an outdated reading. Home kept its
+selection throughout. Volume presses still belong to the platform.
+A decoded value cannot establish how a speaker responds.
 
 The disconnected stock guest used **mute Off**. With the replacement
 manager on empty HDMI-1, read the static menu, the live menu and the
@@ -731,8 +728,8 @@ They do not establish rollback of a persistent installation on hardware.
 
 ## Remaining work
 
-The guest adapter handles a limited set of keys. It cannot replace
-all SmartCast operations yet. Preserve the Android API, implement the
-remaining platform operations, verify app visibility and playback,
-then combine [package delivery and app rollback](../install.md)
+The guest adapter for Home handles a limited set of keys, and the
+[answers to a phone's other requests](../phone-api.md) run in a manager
+of their own. Join both with pairing, answer [what the TV itself asks](../roadmap.md#what-the-tv-asks-of-the-manager),
+verify app visibility and playback, then combine [package delivery and app rollback](../install.md)
 with app-owned settings and the full service in the guest.

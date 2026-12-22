@@ -71,7 +71,7 @@ layer, reply with headers the front end expects.
 | --- | --- | --- |
 | `menu_native/`, `menu_grouped/` | MenuNative, MenuGrouped | Settings menu reads/writes |
 | `key_command/` | KeyCommand | Remote key injection (`KEYLIST`) |
-| `state/`, `system/`, `uli/`, `pin/` | State, System, ULI, SystemPIN | Device state and system properties |
+| `state/`, `system/`, `uli/`, `pin/` | State, System, ULI, SystemPIN | Device state and system properties. `state/device/deviceinfo` needs no pairing and includes VIZIO's number for the TV and its advertising number. |
 | `pairing/`, `bluetooth/`, `bluetooth_headphone/` | Pairing, Bluetooth views | Bluetooth pairing sessions |
 | `homekit/`, `airplay/` | Semaphore | Casting gates |
 | `app/`, `event/`, `factory/`, `autocal/`, `oobe/` | App, Event, Factory, AutoCal, OOBE | App launch, events, factory paths, first-run |
@@ -88,6 +88,42 @@ backend (`ProxyDSL`) or a mock (`ProxyTest`) from settings, and keeps a
 small do-not-log list so WiFi passwords, AirPlay passwords and remote
 logging never reach the request log — deliberate secret handling worth
 noting, and a reminder that anything the manager logs is sensitive.
+
+## How it answers a phone
+
+Measured in the disconnected guest with the original manager. [Lumo's
+answers](../phone-api.md) were compared with these.
+
+**Settings.** The manager has the names, ranges and choices. The values belong
+to the TV's main program, [`sysapp`](sysapp.md). Every entry has a number, the
+32-bit FNV-1a hash of its path, its value and whether it can be used. A change
+must repeat the number that the phone has seen. The manager reaches the values
+through a library of the TV, and three things about it matter to any
+replacement:
+
+- **Its reset call damages memory** that the TV's programs share. After one
+  reset and two more changes the manager ends, and a restarted one ends too
+  until the TV restarts.
+- **It prints its own messages to standard output,** with the values in them. A
+  helper program must not use that as its channel.
+- **A failed read can still carry the TV's reason,** such as a color table that
+  is blocked at the moment. That reason is what the phone gets.
+
+**Keys.** The manager checks each key against its table and hands the list to
+`sysapp`. It leaves out keys that it does not know.
+
+**Apps.** A phone names an app by a kind and a number. The manager then
+
+1. replaces apps that have moved to another kind, such as those of the TV's
+   older browser,
+2. looks up the web address in VIZIO's list, a file that it downloads,
+3. checks that the terms for apps have been accepted and otherwise opens
+   VIZIO's home screen, still reporting success,
+4. pauses the recognition of the picture for apps and starts it again for HDMI,
+5. hands the app to `sysapp`, which opens it and changes the input.
+
+It adds start parameters for Netflix and YouTube only on certain chips. The one
+in the M60-D1 is not among them.
 
 ## Why the manager changed
 

@@ -218,9 +218,10 @@ class HomeAssistant:
         return now, await self.outcome()
 
 
-# Like on any TV without the extra: power, sound and the current input.
-SIMPLE = {"on": True, "mute": "On", "volume": 80, "source": "HDMI-1", "sources": None}
-SHOWN = {**SIMPLE, "sources": ["HDMI-1", "HDMI-4", "HDMI-5", "SmartCast"], "app": "_NO_APP_RUNNING"}
+# Like on any TV without the extra: every input that has a name.
+SIMPLE = {"on": True, "mute": "On", "volume": 80, "source": "HDMI-1", "app": None,
+          "sources": ["CAST", "HDMI-1", "HDMI-2", "HDMI-3", "HDMI-4", "HDMI-5", "COMP"]}
+SHOWN = {**SIMPLE, "sources": ["HDMI-1", "HDMI-4", "HDMI-5", "SmartCast"]}
 
 
 class Folder:
@@ -266,18 +267,21 @@ async def without(television, phone, assistant, folder):
     done = await assistant.set_up(wrong=True)
     check("Home Assistant can pair like a phone. It needs the right PIN from the TV", done == "paired", done)
     shown = await assistant.poll()
-    check("it then sees power, volume, mute and the current input", shown == SIMPLE, shown)
+    check("it then sees power, volume, mute and every input", shown == SIMPLE, shown)
     await assistant.tv.volume_up()
     keys = television.arrived()
-    check("and its keys work", keys == [(5, 1)], keys)
-    error = await assistant.outcome(assistant.tv.set_input("HDMI-5"))
+    check("its keys work", keys == [(5, 1)], keys)
+    for name, chosen in (("HDMI-5", "hdmi5"), ("HDMI-1", "hdmi1")):
+        await assistant.tv.set_input(name)
+        check(f"and it switches to {name}", television.tell()["input"] == chosen)
+    error = await assistant.outcome(assistant.tv.set_input("HDMI-2"))
     seen = television.tell()
-    check("but it cannot choose an input", error and seen["input"] == "hdmi1", (error, seen["input"]))
+    check("an input that the owner has hidden is refused", error and seen["input"] == "hdmi1", (error, seen["input"]))
     error = await assistant.outcome(assistant.tv.launch_app(APP_HOME.name))
     page = television.tell()["page"]
-    check("or open its SmartCast Home", error and page == "closed", (error, page))
+    check("and so is its SmartCast Home", error and page == "closed", (error, page))
     done = await assistant.set_up()
-    check("and its setup form needs a new PIN although it is paired", done == "paired", done)
+    check("its setup form accepts the same permission again", done == "no PIN needed", done)
     seen = television.tell()
     check("nothing extra runs, and Home has no page for it", (seen["extras"], seen["process"]) == ([], None), seen)
 
@@ -286,7 +290,7 @@ async def installed(television, phone, assistant, folder):
     print("The extra is installed")
     folder.install()
     shown = await assistant.poll()
-    check("without a new PIN, Home Assistant now lists the inputs", shown == SHOWN, shown)
+    check("without a new PIN, Home Assistant now lists only the inputs that it can choose", shown == SHOWN, shown)
     seen = television.tell()
     check("the owner sees it on the TV", state(seen) == ("Home Assistant", True, True), seen["extras"])
     check("both permissions exist side by side", seen["clients"] == ["phone", "pyvizio"], seen["clients"])
@@ -327,16 +331,24 @@ async def control(television, phone, assistant, folder):
         await action
         keys = television.arrived()
         check(f"the TV gets the right key for {name}", keys == codes, keys)
-    names = sorted(tv.available_keys)
-    for name in names:
-        await tv.send_key(name)
-    sent, wanted = television.arrived(), [tuple(tv.profile.keymap[name]) for name in names]
-    check(f"all {len(wanted)} keys of its remote arrive unchanged", sent == wanted, (sent, wanted))
+    # Its digits are keys of TVs with a tuner. This one only takes them as typed text.
+    codes = {name: tuple(tv.profile.keymap[name]) for name in sorted(tv.available_keys)}
+    wanted = [code for code in codes.values() if code[0] != 0]
+    for name, code in codes.items():
+        if code in wanted:
+            await tv.send_key(name)
+    sent = television.arrived()
+    check(f"the other {len(wanted)} keys of its remote arrive unchanged", sent == wanted, (sent, wanted))
+    error = await assistant.outcome(tv.send_key("NUM_1"))
+    sent = television.arrived()
+    check("a key that this TV does not have is refused", error and not sent, (error, sent))
     await tv.send_text("Hi")
     typed = "".join(chr(code) for codeset, code in television.arrived() if codeset == 0)
     check("typed text arrives", typed == "Hi", typed)
-    error = await assistant.outcome(tv.set_volume(20))
-    check("still open: a volume number is refused and not reported as done", error, error)
+    await tv.set_volume(20)
+    shown = await assistant.poll()
+    check("a volume number arrives", shown["volume"] == 20, shown)
+    await tv.set_volume(SIMPLE["volume"])
     check("the phone sees the same TV and works", await phone.unchanged())
 
 

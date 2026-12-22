@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Checks the FastCGI codec on records in memory. Input may come in pieces, bad input
+//! never becomes a request, and a reply is complete and repeats nothing of the
+//! request except its path. No socket, web server or TV takes part.
 use lumo_home::fastcgi::{Outcome, Request};
 
 fn record(kind: u8, body: &[u8]) -> Vec<u8> {
@@ -24,6 +27,7 @@ fn fragmented_input_and_complete_response() {
     let data = message(b"\x0e\x03REQUEST_METHODPUT\x0e\x01CONTENT_LENGTH2", b"{}");
     for (outcome, status, result) in [
         (Outcome::Accepted, "200 OK", "SUCCESS"),
+        (Outcome::Unpaired, "403 Forbidden", "REQUIRES_PAIRING"),
         (Outcome::Refused, "403 Forbidden", "BLOCKED"),
         (Outcome::Unsupported, "400 Bad Request", "FAILURE"),
         (Outcome::Unavailable, "503 Service Unavailable", "BUSY"),
@@ -87,7 +91,7 @@ fn readbacks_have_exact_length_and_no_request_metadata() {
     for bad in [
         Value::Null,
         json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[]}),
-        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{"CNAME":"x","VALUE":"a".repeat(32768)}]}),
+        json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{"CNAME":"x","VALUE":"a".repeat(131_072)}]}),
         json!({"STATUS":{"RESULT":"FAILURE"},"ITEMS":[{"CNAME":"x","VALUE":1}]}),
         json!({"STATUS":{"RESULT":"SUCCESS"},"ITEMS":[{"CNAME":"x","VALUE":1}],"unexpected":true}),
     ] {
@@ -171,63 +175,48 @@ fn typed_current_app_is_a_single_item_or_null() {
 }
 
 #[test]
-fn audio_menus_and_leaves_match_the_requested_view() {
-    use lumo_home::audio::{DYNAMIC, Field, Query, STATIC};
-    use serde_json::json;
+fn a_smartcast_reply_names_its_path_and_may_fill_several_records() {
+    use lumo_home::tv::Reply;
+    use serde_json::{Value, json};
 
-    for prefix in [STATIC, DYNAMIC] {
-        for suffix in [
-            "",
-            "/volume",
-            "/mute",
-            "/tv_speakers",
-            "/volume_control_display",
-        ] {
-            let path = format!("{prefix}{suffix}");
-            let reply = Query::get(&path)
-                .unwrap()
-                .reply(|field| {
-                    Some(match field {
-                        Field::Volume => json!(0),
-                        Field::Speakers => json!("Auto"),
-                        Field::Indicator | Field::Mute => json!("Off"),
-                    })
-                })
-                .unwrap();
-            let mut out = Vec::new();
-            request("GET", &path, b"")
-                .reply_readback(&mut out, &reply)
-                .unwrap();
-            assert_eq!(success_body(&out), reply);
+    let path = "/menu_native/static/tv_settings";
+    let options = format!("{path}?FLAT=FALSE");
+    let body = json!({"URI": path, "ITEMS": ["é".repeat(50_000)]});
+    let mut out = Vec::new();
+    request("GET", &options, b"")
+        .reply_smartcast(
+            &mut out,
+            &Reply {
+                code: 200,
+                body: body.clone(),
+            },
+        )
+        .unwrap();
+    let (mut rest, mut text, mut records) = (&out[..], Vec::new(), 0);
+    while rest[1] == 6 {
+        let size = usize::from(u16::from_be_bytes([rest[4], rest[5]]));
+        text.extend_from_slice(&rest[8..8 + size]);
+        rest = &rest[8 + size..];
+        records += 1;
+    }
+    assert_eq!((records, rest.len()), (3, 16));
+    let text = String::from_utf8(text).unwrap();
+    let (head, found) = text.split_once("\r\n\r\n").unwrap();
+    assert!(head.contains(&format!("Content-Length: {}", found.len())));
+    assert_eq!(serde_json::from_str::<Value>(found).unwrap(), body);
 
-            let mut extra = reply.clone();
-            extra["ITEMS"][0]["unrelated"] = json!(true);
-            let mut changed = reply.clone();
-            changed["ITEMS"][0]["VALUE"] = json!(101);
-            let mut writeable = reply.clone();
-            writeable["ITEMS"][0]["READONLY"] = json!(false);
-            for (verb, uri, body, value) in [
-                ("PUT", path.as_str(), "", &reply),
-                ("GET", path.as_str(), "{}", &reply),
-                ("GET", path.as_str(), "", &extra),
-                ("GET", path.as_str(), "", &changed),
-                ("GET", path.as_str(), "", &writeable),
-                (
-                    "GET",
-                    if prefix == STATIC { DYNAMIC } else { STATIC },
-                    "",
-                    &reply,
-                ),
-            ] {
-                let mut buf = Vec::new();
-                assert!(
-                    request(verb, uri, body.as_bytes())
-                        .reply_readback(&mut buf, value)
-                        .is_err()
-                );
-                assert!(buf.is_empty());
-            }
-        }
+    for (uri, code) in [
+        ("/menu_native/static/tv_settings/audio", 200),
+        ("/key_command/", 200),
+        (path, 500),
+    ] {
+        let mut out = Vec::new();
+        let reply = Reply {
+            code,
+            body: body.clone(),
+        };
+        let answered = request("GET", uri, b"").reply_smartcast(&mut out, &reply);
+        assert!(answered.is_err() && out.is_empty());
     }
 }
 

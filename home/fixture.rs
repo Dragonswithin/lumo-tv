@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One synthetic platform shared by the Android and virtual phone checks.
+//! What Lumo's launcher leaves gets Lumo's own answers (`lumo_home::smartcast`)
+//! about the TV in `synthetic.rs`. Each reply comes with its owner: `lumo` for a
+//! key that the launcher took, `fixture` or `declined` for its other answers,
+//! `settings` for a listing or a change, and `platform` for everything else.
+//! Pairing is not here. A lab that needs it answers those paths first.
+#[path = "synthetic.rs"]
+mod synthetic;
+
 use lumo_home::{
     Home, Message, PORTS, Page, Reply,
-    audio::{self, Field},
     extra::page::{Change, Row},
     inputs::{Input, Snapshot, Sources},
     launch::{LaunchPlan, LocalApp, LocalPage, current_reply},
@@ -10,10 +17,13 @@ use lumo_home::{
     remote::*,
     render,
     signal::Video,
+    smartcast,
+    tv::Tv,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+use synthetic::{INPUTS as ROWS, Synthetic};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +39,7 @@ pub struct Fixture {
     seq: u64,
     selected: u8, // 0 is the apps input in this synthetic fixture.
     sources: Sources,
+    tv: Synthetic,
     catalog: [LocalApp; 2],
     sent: Option<u64>,
     report: u64,
@@ -58,6 +69,7 @@ impl Fixture {
             seq: 0,
             selected: 1,
             sources,
+            tv: Synthetic::new(),
             catalog: [
                 LocalApp::new(5, "demo".to_owned().try_into().unwrap(), LocalPage::Guide),
                 LocalApp::new(
@@ -71,6 +83,16 @@ impl Fixture {
             change: None,
         };
         lab.select(1, None);
+        // A muted TV with Auto speakers distinguishes real decoding
+        // from a client that defaults missing fields to false or Off.
+        for (name, value) in [
+            ("volume", json!(80)),
+            ("mute", json!("On")),
+            ("volume_control_display", json!("On")),
+        ] {
+            lab.tv.set(&format!("tv_settings/audio/{name}"), value);
+        }
+        lab.tv.set("tv_settings/cast/tos_accepted", "FALSE".into());
         lab
     }
 
@@ -116,6 +138,12 @@ impl Fixture {
 
     fn select(&mut self, n: u8, id: Option<u64>) -> Reply {
         self.selected = n;
+        let input = if n == 0 {
+            "cast".to_owned()
+        } else {
+            format!("hdmi{n}")
+        };
+        self.tv.select(&input);
         self.seq += 1;
         let snapshot = self.snapshot();
         self.sources.observe(Some(&snapshot));
@@ -230,23 +258,6 @@ impl Fixture {
     pub fn exchange(&mut self, cmd: Exchange) -> (&'static str, Value) {
         let blocked = || ("declined", json!({"STATUS":{"RESULT":"BLOCKED"}}));
         let ordinary = |r| ("fixture", r);
-        if cmd.method == "GET"
-            && let Some(query) = audio::Query::get(&cmd.path)
-        {
-            if !cmd.body.is_null() {
-                return blocked();
-            }
-            // A muted TV with Auto speakers distinguishes real decoding
-            // from a client that defaults missing fields to false or Off.
-            let meter = query.reply(|field| {
-                Some(match field {
-                    Field::Volume => 80.into(),
-                    Field::Mute | Field::Indicator => "On".into(),
-                    Field::Speakers => "Auto".into(),
-                })
-            });
-            return ordinary(meter.expect("complete synthetic audio settings"));
-        }
         match (cmd.method.as_str(), cmd.path.as_str()) {
             ("GET", POWER) => ordinary(items(vec![item("power_mode", 1.into())])),
             ("GET", INPUTS) => ordinary(self.snapshot().list()),
@@ -256,16 +267,29 @@ impl Fixture {
                 .map(ordinary)
                 .unwrap_or_else(blocked),
             ("GET", INFO) => ordinary(self.information()),
-            ("GET", APP) if cmd.body.is_null() => {
+            ("GET", APP) if self.home.visible_local().is_some() => {
                 ordinary(current_reply(self.home.visible_local()))
             }
-            ("PUT", KEYS) => (self.press(cmd), ok()),
+            ("PUT", KEYS) => {
+                let body = cmd.body.to_string();
+                match self.press(cmd) {
+                    "platform" => self.platform("PUT", KEYS, &body),
+                    owner => (owner, ok()),
+                }
+            }
             ("PUT", INPUT) => {
                 let Some(target) = self.sources.request(&self.snapshot(), &cmd.body) else {
                     return blocked();
                 };
                 self.select(number(target), None);
                 ordinary(ok())
+            }
+            ("PUT", LAUNCH) if LocalApp::resolve(&self.catalog, &cmd.body).is_none() => {
+                let answer = self.platform("PUT", LAUNCH, &cmd.body.to_string());
+                if success(&answer.1) {
+                    self.follow();
+                }
+                answer
             }
             ("PUT", LAUNCH) => {
                 let Some(plan) = LaunchPlan::begin(&self.catalog, &cmd.body, self.snapshot())
@@ -288,9 +312,37 @@ impl Fixture {
                 assert!(self.home.visible_local().is_none());
                 ordinary(ok())
             }
-            // Remaining paths are never consumed by Home. Let the test
-            // identify them, without manufacturing a successful read/write.
-            _ => ("platform", Value::Null),
+            (method, path) => {
+                let body = if cmd.body.is_null() {
+                    String::new()
+                } else {
+                    cmd.body.to_string()
+                };
+                self.platform(method, path, &body)
+            }
         }
+    }
+
+    /// The TV has opened an app or another input, so Lumo's own page goes away.
+    fn follow(&mut self) {
+        let rows = self.tv.read(ROWS).expect("a list of inputs").value;
+        let mut rows = rows.as_array().into_iter().flatten();
+        let row = rows.find(|row| row["SELECTED"] == true);
+        let input = row.expect("an input in use")["CNAME"].as_str();
+        let input = input.expect("a name");
+        let port = input.strip_prefix("hdmi").and_then(|n| n.parse().ok());
+        self.select(port.unwrap_or(0), None);
+        self.home.release_control();
+    }
+
+    /// Everything that Lumo's launcher leaves. The caller has checked the pairing.
+    fn platform(&mut self, method: &str, path: &str, body: &str) -> (&'static str, Value) {
+        let reply = smartcast::answer(&mut self.tv, true, method, path, body.as_bytes());
+        let owner = if path.starts_with("/menu_native/") {
+            "settings"
+        } else {
+            "platform"
+        };
+        (owner, reply.expect("an answer for a paired phone").body)
     }
 }

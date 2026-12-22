@@ -8,6 +8,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+/// The TV's word for the current input once it has slept, until the next change.
+/// Its list of inputs is right all the same.
+const UNKNOWN: &str = "unknown";
+
 /// Only fields understood by the handset may cross this boundary.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -20,8 +24,9 @@ pub struct Input {
     pub selected: bool,
 }
 
-/// A verified logical selection. A normal input needs an agreeing leaf.
-/// Only a scoped Cast launch can use the separate physical HDMI-1 check.
+/// A verified logical selection. A normal input needs an agreeing leaf, or a TV that
+/// has no name for its current input after sleep. Only a scoped Cast launch can use
+/// the separate physical HDMI-1 check.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Snapshot {
     rows: Vec<Input>,
@@ -45,7 +50,8 @@ fn label(value: &str) -> bool {
 
 impl Snapshot {
     /// The adapter must bracket the current source with two independent
-    /// lists. Never repair a mismatch by guessing which source won.
+    /// lists. Never repair a mismatch by guessing which source won. A TV that
+    /// says "unknown" contradicts nothing, so the two lists decide alone.
     pub fn reconcile(before: Vec<Input>, current: &str, after: &[Input]) -> Option<Self> {
         if before.is_empty() || before.len() > 32 || before != after {
             return None;
@@ -65,7 +71,8 @@ impl Snapshot {
             {
                 return None;
             }
-            if row.selected && (row.cname != current || selected.replace(i).is_some()) {
+            let agrees = current == row.cname || current == UNKNOWN;
+            if row.selected && (!agrees || selected.replace(i).is_some()) {
                 return None;
             }
         }
@@ -212,8 +219,9 @@ impl Sources {
         Some(snapshot.leaf(self.serial))
     }
 
-    /// Return a typed destination exactly once. Refuse stale lists, hidden
-    /// inputs, labels standing in for canonical names and extra fields.
+    /// Return a typed destination exactly once. The input goes by its name or,
+    /// as for the original service, by its short ID. Refuse stale lists, hidden
+    /// inputs, the owner's labels and extra fields.
     /// Even an uncertain transport outcome consumes the supplied token.
     pub fn request(&mut self, fresh: &Snapshot, body: &Value) -> Option<Port> {
         self.begin(fresh, body).map(|request| request.target())
@@ -224,14 +232,17 @@ impl Sources {
     pub fn begin(&mut self, fresh: &Snapshot, body: &Value) -> Option<PendingSwitch> {
         self.observe(Some(fresh));
         let issued = self.issued.as_ref()?;
-        let name = body.get("VALUE")?.as_str()?;
-        let row = issued.rows.iter().find(|row| row.name == name)?;
+        let wanted = body.get("VALUE")?.as_str()?;
+        let mut rows = issued.rows.iter();
+        let row = rows.find(|row| row.name == wanted || row.cname == wanted)?;
+        let mut body = body.clone();
+        body["VALUE"] = row.name.as_str().into();
         let Source::Hdmi(target) = remote::source(&row.cname) else {
             return None;
         };
         let list = issued.list();
         let current = issued.leaf(self.serial);
-        if remote::switch_body(&list, &current, &list, target).as_ref() != Some(body) {
+        if remote::switch_body(&list, &current, &list, target) != Some(body) {
             return None;
         }
         Some(PendingSwitch {

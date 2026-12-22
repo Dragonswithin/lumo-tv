@@ -135,18 +135,11 @@ impl Television {
             body: body.clone(),
         });
         self.show();
-        if owner != "platform" {
-            return reply;
-        }
-        if method == "PUT" && path == remote::KEYS {
+        let taken = owner == "platform" && reply["STATUS"]["RESULT"] == "SUCCESS";
+        if taken && path == remote::KEYS {
             self.keys.push(body["KEYLIST"].clone());
-            return reply;
         }
-        // The stock word for a path that this TV does not have. A client can
-        // then use another one instead of taking the reply for a state.
-        let mut missing = refused("URI_NOT_FOUND");
-        missing["URI"] = path.into();
-        missing
+        reply
     }
 
     fn input(&mut self) -> Value {

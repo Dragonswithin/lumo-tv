@@ -98,13 +98,15 @@ LUMO_REMOTE_REV=c4b1052edb1c4b2be4dc0ede5e10b3191763afd2 make check-home-remote
 
 The default pins [1.2.0](https://github.com/Dragonswithin/lumo-remote/commit/8ad1c4162bc0b5bd901eb7e8a16be844108d8b10).
 The second command checks [1.1.2](https://github.com/Dragonswithin/lumo-remote/commit/c4b1052edb1c4b2be4dc0ede5e10b3191763afd2).
-Six [JVM checks](tests/LumoHomeContractTest.kt) exercise the actual
+Nine [JVM checks](tests/LumoHomeContractTest.kt) exercise the actual
 client request builders and response parser against a Rust fixture.
 They cover navigation, key ownership, typing batches, input readback,
-app launch, foreground identity, audio readback and the two forms of 254 menu paths.
-The harness checks
-which operations must pass through unchanged. A route marked `platform`
-still needs a real handler. See the [control contract](../docs/remote.md#lumo-home-control-contract).
+app launch, foreground identity, audio readback, the names, types, choices
+and ranges of 254 menu paths, changing settings through the client's own menus
+and opening a streaming app. The fixture answers settings, keys and apps with
+the modules of a real manager over a [made-up TV](synthetic.rs). A route marked
+`platform` belongs to the TV or to pairing. See the
+[control contract](../docs/remote.md#lumo-home-control-contract).
 
 The [local launch tests](tests/launch.rs) separate an exact catalog
 match, a confirmed apps input and the visible frame. The phone fixture
@@ -142,7 +144,7 @@ make check-home-phone-arm
 | Check | Expected result |
 | --- | --- |
 | Accessories | Virtual keyboard, mouse and Xbox-style pad pair at once. The foreground test app receives one matching event per device after neutral input. All three links close. |
-| Phone | A disposable Lumo phone completes 45 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, audio reads, reconnect and HDMI-4 readback. Compare twelve full Home frames per link. A stale receipt leaves Remote guide unconfirmed until timeout. Launch it again, reject a changed message, switch to Signal info and confirm the identity clears on Back and stays empty on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
+| Phone | A disposable Lumo phone completes 46 HTTPS exchanges per transport. Check the rear buttons, link changes during pairing, cancellation, enrollment, refused keys, navigation, audio reads, reconnect and HDMI-4 readback. Compare twelve full Home frames per link. A stale receipt leaves Remote guide unconfirmed until timeout. Launch it again, reject a changed message, switch to Signal info and confirm the identity clears on Back and stays empty on Exit. Three virtual accessories stay connected across the Bluetooth reconnect. |
 | [Replace a lost phone](../docs/bluetooth.md#replacing-a-lost-phone) | The phone test adds twelve requests and two Home frames per link. Only the independent lab monitor can remove a pairing. Check that a new phone needs fresh pairing and cannot use the previous input version. |
 | [Restart the service](../docs/bluetooth.md#service-restarts) | The same test adds 23 requests and four matching Home frames per link. Stop the service three times. Verify that paired phones reconnect, removed phones stay blocked, an interrupted pairing ends and an earlier HDMI request cannot change the selected source. |
 | [Restart the whole TV](../docs/bluetooth.md#complete-tv-restarts) | The same test adds 18 requests and three matching Home frames per link. Start the TV three times, the last two after a power cut with only the stored records. The replacement phone and, on Bluetooth, the three accessories resume from stored bonds. The removed phone, an earlier HDMI request and a replayed record are refused. One save the supervisor never recorded is recovered. |
@@ -198,6 +200,11 @@ The output contains no code or device details.
   synthetic evidence. The separate [stock guest comparison](../docs/changes/home.md#native-input-control)
   reads power and input state, then tests direct HDMI switching through
   a private platform adapter.
+- [The phone interface](../docs/phone-api.md) has one entry, `answer` in
+  [smartcast.rs](src/smartcast.rs), which also decides who may ask. Behind it
+  are [settings](src/settings.rs), [keys](src/keys.rs), [the TV's state](src/state.rs)
+  and [apps](src/apps.rs). They do no I/O of their own. A manager implements
+  [`Tv`](src/tv.rs) to connect them to the TV's settings service.
 - [Idle cost](../docs/changes/home.md#idle-cost-before-opening-home)
   includes the platform helper. Run `python3 -sB tools/m60_manager_idle.py`
   from the project root to check the saved per-role measurements.

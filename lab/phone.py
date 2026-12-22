@@ -74,13 +74,18 @@ class Phone:
                 stream.sendall(header.encode("ascii") + b"\r\n" + payload)
                 with http.client.HTTPResponse(stream) as response:
                     response.begin()
-                    if response.status != 200 or response.length is None or not 0 < response.length <= 8192:
+                    status = response.status
+                    if status not in (200, 403) or response.length is None or not 0 < response.length <= 8192:
                         raise ValueError("Unexpected HTTP response")
                     result = json.loads(response.read())
                 if stream.recv(1):
                     raise ValueError("Unexpected trailing data")
-        if result["STATUS"]["RESULT"] != "SUCCESS":
-            raise Declined(result["STATUS"]["RESULT"])
+        outcome = result["STATUS"]["RESULT"]
+        # Some clients look at the HTTP status alone to notice a missing pairing.
+        if (status == 403) != (outcome == "REQUIRES_PAIRING"):
+            raise ValueError("The HTTP status does not fit the result")
+        if outcome != "SUCCESS":
+            raise Declined(outcome)
         self.certificate = current
         return result
 

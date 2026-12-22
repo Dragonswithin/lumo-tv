@@ -11,17 +11,15 @@ Assistant uses. It is not on a TV, and no installer uses it yet.
 
 ## What it does
 
-Home Assistant uses the same API as Lumo Remote, with a few differences. The
-part translates only those. Lumo answers everything else as for a phone.
+Home Assistant uses [the same interface](../../docs/phone-api.md) as Lumo
+Remote, and Lumo answers it like a phone. The part changes only two things:
 
 | Home Assistant | Without this part | With it |
 | --- | --- | --- |
-| Asks for the list of inputs | Finds none | Gets the inputs that can be chosen |
-| Chooses an input | Cannot | Lumo switches to it |
+| Shows the list of inputs | Every input, also the hidden ones | Only the inputs that can be chosen |
 | Opens SmartCast Home | Refused | Lumo Home opens |
-| Checks in its setup form whether it is still paired | Needs a new PIN | Keeps its permission |
 
-The part is one program of 372 KB. It opens no port and no file and gets no
+The part is one program of 366 KB. It opens no port and no file and gets no
 permission or serial number. It can only ask Lumo, which treats the question
 like a request from a paired phone.
 
@@ -29,7 +27,7 @@ like a request from a paired phone.
 
 | | Home Assistant | Phones |
 | --- | --- | --- |
-| **Not installed** | Can pair with the PIN on the screen, like any device. It then has power, volume, mute and the remote's keys. | No difference |
+| **Not installed** | Can pair with the PIN on the screen, like any device. It then has power, volume, inputs, apps and the remote's keys. | No difference |
 | **Installed** | Also has what the table above lists. No new PIN. | No difference |
 | **Turned off** | Has no access and shows the TV as not available. It cannot pair, and no PIN appears. Its permission is kept for later. | No difference |
 | **Program fails** | Loses that request after half a second at most. After three failures in a row the program rests for ten minutes. | No difference |
@@ -40,16 +38,17 @@ The owner decides this on the TV with the phone's arrows and OK, under
 
 ## Limits
 
-- **A volume number is refused.** Volume up, down and mute work. Setting a
-  number is not built yet.
 - **Lumo's own apps are missing from its list of apps.** Home Assistant loads
   that list from VIZIO.
 - **Lumo forgets the choice when it ends.** Before this goes on a TV, a part that
   was turned off must stay off after a restart.
 - **It needs a user without rights on a TV.** In the lab it runs as the same
   user as Lumo.
-- **Not tested:** finding the TV by itself, the sound mode, a complete Home
-  Assistant server, the stock guest and a TV. Entering the TV's address works.
+- **No sound mode and no digits.** Home Assistant looks for the sound mode under
+  a name that this TV does not have. Its digit keys are for TVs with a tuner.
+  The stock manager refuses both as well. Digits work as typed text.
+- **Not tested:** finding the TV by itself, a complete Home Assistant server,
+  the stock guest and a TV. Entering the TV's address works.
 
 ## Check it
 

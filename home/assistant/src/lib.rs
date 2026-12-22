@@ -13,9 +13,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const MENUS: &str = "/menu_native/dynamic/tv_settings";
 const NAMES: &str = "/menu_native/dynamic/tv_settings/devices/name_input";
-const INPUT: &str = "/menu_native/dynamic/tv_settings/devices/current_input";
 const INPUTS: &str = "/menu_native/dynamic/tv_settings/devices/current_inputs";
 const LAUNCH: &str = "/app/launch";
 const KEYS: &str = "/key_command/";
@@ -69,16 +67,6 @@ fn names(list: Value) -> Value {
     items(named.collect())
 }
 
-/// Home Assistant names an input by its short ID, such as `hdmi1`. Lumo takes
-/// the displayed name. Anything else stays as it is, for Lumo to refuse.
-fn by_name(list: &Value, mut body: Value) -> Value {
-    let row = rows(list).and_then(|rows| rows.iter().find(|row| row["CNAME"] == body["VALUE"]));
-    if let Some(row) = row {
-        body["VALUE"] = row["NAME"].clone();
-    }
-    body
-}
-
 /// VIZIO's own home screen, which Home Assistant always offers as an app.
 fn is_home(body: &Value) -> bool {
     body["VALUE"]["APP_ID"] == "1" && body["VALUE"]["NAME_SPACE"] == 4
@@ -87,17 +75,7 @@ fn is_home(body: &Value) -> bool {
 /// Answer one request. `None` means that Lumo did not reply to a question.
 pub fn answer(wanted: Request, ask: &mut impl FnMut(Request) -> Option<Value>) -> Option<Value> {
     match (wanted.method.as_str(), wanted.path.as_str()) {
-        // Asked only to see whether the permission is still valid. Lumo has
-        // checked that already. These are the two menus with replies.
-        ("GET", MENUS) => Some(items(vec![
-            json!({"CNAME":"audio","NAME":"Audio","TYPE":"T_MENU_V1"}),
-            json!({"CNAME":"devices","NAME":"Devices","TYPE":"T_MENU_V1"}),
-        ])),
         ("GET", NAMES) => Some(names(ask(request("GET", INPUTS, Value::Null))?)),
-        ("PUT", INPUT) => {
-            let list = ask(request("GET", INPUTS, Value::Null))?;
-            ask(request("PUT", INPUT, by_name(&list, wanted.body)))
-        }
         ("PUT", LAUNCH) if is_home(&wanted.body) => {
             let home = json!({"KEYLIST":[{"CODESET":4,"CODE":15,"ACTION":"KEYPRESS"}]});
             ask(request("PUT", KEYS, home))
@@ -164,16 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn a_short_input_id_becomes_the_name_and_nothing_else_changes() {
-        for (value, sent) in [("hdmi5", "HDMI-5"), ("HDMI-5", "HDMI-5"), ("Desk", "Desk")] {
-            let body = |value| json!({"REQUEST":"MODIFY","HASHVAL":7,"VALUE":value});
-            let (_, asked) = exchange(request("PUT", INPUT, body(value)));
-            assert_eq!(asked.len(), 2);
-            assert_eq!(asked[1], request("PUT", INPUT, body(sent)));
-        }
-    }
-
-    #[test]
     fn the_stock_home_screen_opens_lumo_home_and_other_apps_pass_through() {
         let app = |id, space| json!({"VALUE":{"APP_ID":id,"NAME_SPACE":space,"MESSAGE":null}});
         let (_, asked) = exchange(request("PUT", LAUNCH, app("1", 4)));
@@ -192,7 +160,11 @@ mod tests {
             ("GET", "/state/device/power_mode"),
             ("GET", "/state_extended"),
             ("GET", "/app/current"),
-            ("GET", INPUT),
+            ("GET", "/menu_native/dynamic/tv_settings"),
+            (
+                "PUT",
+                "/menu_native/dynamic/tv_settings/devices/current_input",
+            ),
             ("PUT", KEYS),
             ("PUT", NAMES),
         ] {
@@ -203,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_missing_answer_from_lumo_is_never_replaced_by_a_guess() {
-        for (method, path) in [("GET", NAMES), ("PUT", INPUT), ("PUT", KEYS)] {
+        for (method, path) in [("GET", NAMES), ("PUT", KEYS)] {
             let wanted = request(method, path, Value::Null);
             assert_eq!(answer(wanted, &mut |_| None), None);
         }

@@ -45,17 +45,17 @@ the JSON shape does not identify an Android phone.
 | Navigation | The original Kotlin key builders drive the Rust screen. The guest compares complete output frames. A virtual phone paired and reconnected in a separate test. | Combine real handset authentication, the guest's service and the displayed Home screen. |
 | Inputs | The client uses the list, current leaf, `MODIFY` with `NAME` and `HASHVAL`, then fresh list readback. The [stock guest](changes/home.md#direct-hdmi-switching) switched in both directions. [Interrupted switches](changes/home.md#interrupted-switches-on-the-stock-guest) respected independent selections without replaying a key. | Check other ports and unsolicited input changes. |
 | HDMI information | The [guest API](changes/home.md#input-and-signal-readback-in-the-stock-guest) and [Home screen](changes/home.md#signal-info-on-the-stock-guest-display) matched the chart and cleared the values on the empty input. A [disconnect and reconnect](changes/home.md#disconnect-and-reconnect-on-hdmi-1) updated the open page without a port change. | Check automatic refresh and changes between two video modes in the guest. |
-| Launch and current app | In the [stock guest](changes/home.md#switching-between-local-apps), each local page became current after its own display confirmation. Back cleared both. Exit cleared the guide. An [independent HDMI selection](changes/home.md#leaving-an-app-from-another-control) won before and after the guide's receipt. | Validate external app readiness and exit separately. |
-| Audio | Both clients [read the meter and speaker setting](changes/home.md#reading-the-audio-meter) on the synthetic service. The paired guest API returned the same four readings before and after Settings. | Volume and mute keys [match the original](changes/home.md#volume-in-the-stock-guest) in the guest. Accept a volume number. Check external audio separately. |
-| Menu, power, playback, text and digits | Six [Settings presses](changes/home.md#settings-through-the-phone-api) through the guest web server matched the original screens after Home closed. Power reads succeeded. | Generalize focus routing and preserve power changes, playback, text, digits and screen wake. |
-| Pairing, discovery, Settings and management | The JVM test checks which paths Home must leave alone, including both menu forms. The [virtual service](bluetooth.md#service-restarts) kept its certificate, allowed a paired phone to reconnect and kept a removed phone blocked after restart. The same held across [two complete TV restarts](bluetooth.md#complete-tv-restarts), with bonds restored from storage. | Choose protected key storage on the TV and implement actual device operations. |
+| Launch and current app | In the [stock guest](changes/home.md#switching-between-local-apps), each local page became current after its own display confirmation. Back cleared both. Exit cleared the guide. An [independent HDMI selection](changes/home.md#leaving-an-app-from-another-control) won before and after the guide's receipt. Streaming apps [open by their number](phone-api.md#apps) like with the original. | Check on a TV that a streaming app really shows its page. The guest has no network. |
+| Audio | Both clients [read the meter and speaker setting](changes/home.md#reading-the-audio-meter) on the synthetic service. The paired guest API returned the same four readings before and after Settings. Volume and mute keys [match the original](changes/home.md#volume-in-the-stock-guest) in the guest, and a volume number [does too](phone-api.md). | Check external audio separately. |
+| Menu, power, playback, text and digits | Six [Settings presses](changes/home.md#settings-through-the-phone-api) through the guest web server matched the original screens after Home closed. The TV gets [all other keys](phone-api.md) as with the original: power, playback, text and digits. | Generalize focus routing. In the guest the dark screen and its wake key also gave the same answers. Check on a TV that the picture returns, and playback in an app. |
+| Pairing, discovery, Settings and management | [All 271 settings](phone-api.md) read the same as with the original, and changing 133 of them had the same result. The JVM test changes some through the client's own menus. The [virtual service](bluetooth.md#service-restarts) kept its certificate, allowed a paired phone to reconnect and kept a removed phone blocked after restart. The same held across [two complete TV restarts](bluetooth.md#complete-tv-restarts), with bonds restored from storage. | Choose protected key storage on the TV. Join pairing and settings in one service. |
 
 ### Confirming a local app
 
 The virtual service matches the complete `VALUE` in `PUT /app/launch`
 against its own catalog. The namespace, app ID and message must all
-match. An unknown entry, duplicate match or changed message leaves the
-foreground app alone. The [launch plan](../home/src/launch.rs) needs
+match. A duplicate match leaves the foreground app alone. Anything else is
+an app of the TV and [goes there](phone-api.md#apps). The [launch plan](../home/src/launch.rs) needs
 exactly one visible, enabled apps input. A custom label cannot identify
 it. The fixture simulates switching only if needed. A fresh observation
 must then show the apps input with the original names, order and
@@ -66,8 +66,9 @@ accepts the same revision. An old receipt or exit cannot confirm or
 dismiss a newer screen. During a redraw the identity disappears until
 the new frame is shown. Repeated observations cannot extend the
 deadline indefinitely. The phone still checks the active input first
-and skips the app lookup on HDMI. These tests use a synthetic catalog
-and do not start an external player.
+and skips the app lookup on HDMI. The TV's own apps are read back the same
+way, but the TV reports them without a display receipt. These tests use a
+synthetic catalog and do not start an external player.
 
 The virtual phone test sends each complete Home frame to a separate
 display. A deliberate receipt for an older image left the foreground
@@ -89,9 +90,11 @@ request bodies stay the same.
 
 The [input service](../home/src/inputs.rs) reconciles two lists with
 a separate current-source reading between them. Both lists must agree
-on one selected source and match that reading. Hidden inputs can still
+on one selected source and match that reading. A TV that has slept
+[says "unknown"](phone-api.md#the-requests) there. Then the lists decide
+alone. Hidden inputs can still
 report their status. The service will only select an enabled, visible
-HDMI input by its original name.
+HDMI input by its original name or its short ID.
 
 The handset reads `current_inputs`, gets `HASHVAL` from `current_input`,
 then uses that token in its existing `MODIFY` request. Two readers can
@@ -118,7 +121,7 @@ Run `make check-home-remote` with the [documented client checkout](../home/READM
 The test transport models the platform. An ownership result does not
 implement the downstream service. The disconnected replacement is
 intentionally limited to its exercised operations. It is unsuitable for
-installation while these remaining requirements are open.
+installation while the remaining requirements are open.
 
 ## Exit on the M60-D1
 

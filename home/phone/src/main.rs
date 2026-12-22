@@ -21,7 +21,7 @@ mod tv {
 
 use fixture::{Exchange, Fixture};
 use handset::{Grant, Pairing};
-use https::Request;
+use https::{Reply, Request};
 use lumo_home::inputs::Sources;
 use lumo_home::render::setup_frame;
 use lumo_home::setup::{Button, Setup};
@@ -34,6 +34,9 @@ use tv::Link;
 use zeroize::Zeroizing;
 
 type Result<T> = std::result::Result<T, &'static str>;
+
+/// No permission, or one that the owner has removed. The phone has to pair again.
+const PAIR: &str = "REQUIRES_PAIRING";
 
 struct Service {
     transport: Link,
@@ -143,28 +146,32 @@ impl Service {
             .zip(q.auth.as_deref())
             .is_some_and(|(grant, value)| grant.accepts(q.link, value))
         {
-            return Err("INVALID_AUTH");
+            return Err(PAIR);
         }
-        let (owner, response) = self.lab.exchange(Exchange {
+        let (_, response) = self.lab.exchange(Exchange {
             method: q.method,
             path: q.path,
             body: q.body,
         });
-        if owner == "platform" {
-            return Err("NOT_SUPPORTED");
-        }
         Ok(response)
     }
 
-    fn reply(&mut self, request: Request) -> Value {
+    fn reply(&mut self, request: Request) -> Reply {
         match self.run(request, Instant::now()) {
             Ok(mut response) => {
                 if response.get("STATUS").is_none() {
                     response["STATUS"] = json!({"RESULT":"SUCCESS"});
                 }
-                response
+                response.into()
             }
-            Err(error) => json!({"STATUS":{"RESULT":error}}),
+            Err(error) => Reply {
+                status: if error == PAIR {
+                    "403 Forbidden"
+                } else {
+                    "200 OK"
+                },
+                body: json!({"STATUS":{"RESULT":error}}),
+            },
         }
     }
 

@@ -287,23 +287,21 @@ class WiredPhone(Phone):
 
 
 async def check_meter(server, phone):
-    """Read the same TV settings as the phone, without changing a value."""
+    """Read the TV settings of the phone's meter. Refused changes leave them alone."""
     dynamic = "/menu_native/dynamic/tv_settings/audio"
     static = "/menu_native/static/tv_settings/audio"
-    await server.call(phone.request, dynamic, denied="INVALID_AUTH")
+    await server.call(phone.request, dynamic, denied="REQUIRES_PAIRING")
     definitions = await server.call(phone.request, static, authorized=True)
     meter = await server.call(phone.request, dynamic, authorized=True)
-    expected = {"volume": 80, "mute": "On", "tv_speakers": "Auto", "volume_control_display": "On"}
-    check(len(definitions["ITEMS"]) == len(meter["ITEMS"]) == len(expected), "Missing meter entry")
-    for fixed, live in zip(definitions["ITEMS"], meter["ITEMS"], strict=True):
-        name = live["CNAME"]
-        check("VALUE" not in fixed and "HASHVAL" not in live and live["READONLY"] is True
-              and live == {**fixed, "VALUE": expected.pop(name)}, "Inconsistent meter definition")
+    fixed, live = ({item["CNAME"]: item for item in menu["ITEMS"]} for menu in (definitions, meter))
+    check(list(fixed) == list(live), "The two forms of the menu disagree")
+    for name, value in {"volume": 80, "mute": "On", "tv_speakers": "Auto", "volume_control_display": "On"}.items():
+        check(live[name]["VALUE"] == value and "VALUE" not in fixed[name], "Inconsistent meter")
         leaf = await server.call(phone.request, dynamic + "/" + name, authorized=True)
-        check(leaf["ITEMS"] == [live], "Meter and leaf disagree")
-    check(not expected, "Missing meter fields")
-    await server.call(phone.request, dynamic + "/volume", {"VALUE": 20},
-                      authorized=True, denied="NOT_SUPPORTED")
+        check(leaf["ITEMS"] == [live[name]], "Meter and leaf disagree")
+    for body, denied in (({"VALUE": 20}, "INVALID_PARAMETER"),
+                         ({"REQUEST": "MODIFY", "VALUE": 20, "HASHVAL": 1}, "HASHVAL_ERROR")):
+        await server.call(phone.request, dynamic + "/volume", body, authorized=True, denied=denied)
 
 
 async def replace_owner(server, board, original, entry):
@@ -321,7 +319,7 @@ async def replace_owner(server, board, original, entry):
     server.writer.write(b"r")
     await server.writer.drain()
     await asyncio.wait_for(server.choose(), 12)
-    await server.call(original.key, *CODES["home"], denied="INVALID_AUTH")
+    await server.call(original.key, *CODES["home"], denied="REQUIRES_PAIRING")
     closed = server.page("closed")
     check(not server.last["paired"] and server.last["pin"] is None and
           closed["revision"] > old_screen["revision"] and closed["input"] == old_screen["input"],
@@ -332,7 +330,7 @@ async def replace_owner(server, board, original, entry):
     await server.call(replacement.pair, server.last["pin"])
     check(server.last["paired"] and server.last["pin"] is None and
           original.certificate == replacement.certificate, "Re-enrollment changed the TV identity")
-    await server.call(original.reconnect, board, denied="INVALID_AUTH")
+    await server.call(original.reconnect, board, denied="REQUIRES_PAIRING")
     check(server.page("closed") == closed, "Reconnecting the old phone changed the screen")
     current = await server.call(replacement.request, "/app/current", authorized=True)
     check(current["ITEM"]["VALUE"] is None, "Replacement inherited an open page")
@@ -359,7 +357,7 @@ async def flow(server, connection, channels, reconnect):
     # Inspect the virtual service first, then send a key with no identity.
     await server.call(phone.request, "/state/device/deviceinfo")
     home = press("home")
-    await server.call(phone.request, home["path"], home["body"], denied="INVALID_AUTH")
+    await server.call(phone.request, home["path"], home["body"], denied="REQUIRES_PAIRING")
     check(not server.last["paired"], "Unexpected enrollment")
     server.page("closed")
     await server.call(phone.start, rows=2, change_link=True)
@@ -384,7 +382,7 @@ async def flow(server, connection, channels, reconnect):
     check(server.last["paired"] and server.last["pin"] is None, "Incomplete remote enrollment")
     await server.call(phone.request, "/pairing/start", phone.identity, denied="PAIRING_DENIED")
     # Discovery of a service or knowledge of the API does not grant control.
-    await server.call(phone.request, home["path"], home["body"], denied="INVALID_AUTH")
+    await server.call(phone.request, home["path"], home["body"], denied="REQUIRES_PAIRING")
     server.page("closed")
     for key, page in (("home", "home"), ("down", "home"), ("ok", "signal"),
                       ("back", "home"), ("right", "home"), ("ok", "guide"),
@@ -438,7 +436,7 @@ async def flow(server, connection, channels, reconnect):
     await server.call(phone.request, "/app/launch", {"VALUE": entry}, authorized=True)
     server.page("guide")
     await server.call(phone.request, "/app/launch", {"VALUE": dict(entry, MESSAGE="other")},
-                      authorized=True, denied="BLOCKED")
+                      authorized=True, denied="INVALID_PARAMETER")
     server.page("guide")
     current = await server.call(phone.request, "/app/current", authorized=True)
     check(current["ITEM"]["VALUE"] == entry, "Wrong local app on display")
@@ -457,7 +455,7 @@ async def flow(server, connection, channels, reconnect):
     check(current["ITEM"]["VALUE"] is None, "Stale app after Exit")
     expected = (10 if channels else 11) + 2 * expire
     check(server.setup_frames == expected, "Unexpected setup redraws")
-    check(server.count == 45 + 2 * expire, "Unexpected phone request count")
+    check(server.count == 46 + 2 * expire, "Unexpected phone request count")
     check(len(server.frames) == 12 and server.frames[-4] == server.frames[-3]
           and len(set(server.frames[-3:])) == 3,
           "Unexpected Home frames or inconsistent launch retry")
@@ -538,14 +536,14 @@ async def restart_owner(path, commands, mode, mobile=None):
             await asyncio.wait_for(server.choose(), 12)
             state.generation += 1
             state.paired = False
-            await server.call(owner.key, *CODES["home"], denied="INVALID_AUTH")
+            await server.call(owner.key, *CODES["home"], denied="REQUIRES_PAIRING")
             server.page("closed")
             waiting = type(owner)(board, owner.bluetooth)
             await server.call(waiting.start, rows=2)
             previous_code = server.last["pin"]
 
         async with boot() as (server, board):
-            await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+            await server.call(owner.reconnect, board, denied="REQUIRES_PAIRING")
             check(not server.last["paired"] and server.last["pin"] is None,
                   "Interrupted enrollment survived")
             waiting.attach(board)
@@ -558,7 +556,7 @@ async def restart_owner(path, commands, mode, mobile=None):
             server.page("home")
 
         async with boot() as (server, board):
-            await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+            await server.call(owner.reconnect, board, denied="REQUIRES_PAIRING")
             await server.call(replacement.reconnect, board)
             server.page("closed")
             check(server.setup_frames == 0, "Lost replacement owner on restart")
@@ -676,7 +674,7 @@ async def full_restart(path, commands, mode):
                 server.page("closed")
                 check(server.setup_frames == 0, "Asked the replacement to pair again")
                 check(owner.certificate == replacement.certificate, "TV identity changed")
-                await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+                await server.call(owner.reconnect, board, denied="REQUIRES_PAIRING")
                 current = (await server.call(replacement.request, leaf, authorized=True))["ITEMS"][0]
                 check(current["VALUE"] == before["VALUE"] and current["HASHVAL"] != before["HASHVAL"],
                       "Old input version was issued again")
@@ -690,7 +688,7 @@ async def full_restart(path, commands, mode):
 
             async with boot(last=True) as (server, board, tv):
                 check(state.generation == keys.load().generation, "Recovered save not recorded")
-                await server.call(owner.reconnect, board, denied="INVALID_AUTH")
+                await server.call(owner.reconnect, board, denied="REQUIRES_PAIRING")
                 await server.call(replacement.reconnect, board)
                 server.page("closed")
                 check(server.setup_frames == 0, "Lost the replacement after recovery")

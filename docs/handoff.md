@@ -50,10 +50,10 @@ physical controls were added.
 Leave the original API manager on the physical TV. In the guest the
 replacement passes the [volume comparison](changes/home.md#volume-in-the-stock-guest)
 since December 22. All thirteen controls match the original manager.
-The [audio meter](changes/home.md#reading-the-audio-meter) matched all
-16 readings in a separate stock guest check. The volume display
-preference was On and speakers were set to Auto. Other operations of
-the original manager are still open.
+Settings, keys, power and apps [answer a phone](phone-api.md) like the
+original in the same guest. They still have to be joined with Home, inputs
+and pairing in one manager. What [the TV itself asks](roadmap.md#what-the-tv-asks-of-the-manager)
+of the original manager is open.
 
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or

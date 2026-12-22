@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+//! Checks the input service on invented lists of inputs: which one counts as selected,
+//! which change may go to the TV, and that each version of the selection is good for
+//! one change only, also after a restart.
 use lumo_home::{
     PORTS,
     inputs::{Input, PendingSwitch, Selection, Snapshot, Sources},
@@ -133,7 +136,7 @@ fn inactive_hidden_renamed_and_unknown_commands_do_not_switch() {
     let mut service = Sources::new(19);
     let data = snapshot(1);
     let leaf = service.current(&data).unwrap();
-    for name in ["HDMI-1", "HDMI-2", "HDMI-3", "Desk", "hdmi5", "HDMI-6"] {
+    for name in ["HDMI-1", "hdmi1", "HDMI-2", "hdmi3", "Desk", "HDMI-6"] {
         assert_eq!(service.request(&data, &command(&leaf, name)), None);
     }
     let mut body = command(&leaf, "HDMI-5");
@@ -142,10 +145,11 @@ fn inactive_hidden_renamed_and_unknown_commands_do_not_switch() {
     body = command(&leaf, "HDMI-5");
     body["HASHVAL"] = "20".into();
     assert_eq!(service.request(&data, &body), None);
-    assert_eq!(
-        service.request(&data, &command(&leaf, "HDMI-5")),
-        Some(port(5))
-    );
+    // Home Assistant sends the short ID instead of the name.
+    for name in ["HDMI-5", "hdmi5"] {
+        let leaf = service.current(&data).unwrap();
+        assert_eq!(service.request(&data, &command(&leaf, name)), Some(port(5)));
+    }
 }
 
 #[test]
@@ -213,10 +217,17 @@ fn two_matching_lists_and_a_unique_selected_id_are_required() {
             _ => bad.clear(),
         }
         assert_eq!(Snapshot::reconcile(bad.clone(), "hdmi1", &bad), None);
+        assert_eq!(Snapshot::reconcile(bad.clone(), "unknown", &bad), None);
     }
     let mut revised = original.clone();
     revised[3].custom_name = "Changed".into();
-    assert_eq!(Snapshot::reconcile(original, "hdmi1", &revised), None);
+    for current in ["hdmi1", "unknown"] {
+        let read = original.clone();
+        assert_eq!(Snapshot::reconcile(read, current, &revised), None);
+    }
+    // After sleep the TV has no name for its current input. Two lists that agree are enough.
+    let awake = Snapshot::reconcile(original.clone(), "unknown", &original);
+    assert_eq!(awake, Some(snapshot(1)));
     let other = Snapshot::reconcile(revised.clone(), "hdmi1", &revised).unwrap();
     let mut service = Sources::new(1);
     let body = command(&service.current(&snapshot(1)).unwrap(), "HDMI-5");

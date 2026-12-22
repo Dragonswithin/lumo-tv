@@ -5,17 +5,23 @@
 //! The adapter around Home carries it out.
 #![forbid(unsafe_code)]
 
-pub mod audio;
+pub mod apps;
 pub mod browser;
 pub mod extra;
 pub mod fastcgi;
 pub mod foreground;
 pub mod inputs;
+pub mod keys;
 pub mod launch;
 pub mod remote;
 pub mod render;
+pub mod settings;
 pub mod setup;
 pub mod signal;
+pub mod smartcast;
+pub mod state;
+pub mod status;
+pub mod tv;
 
 use extra::page::{Change, Installed, Place, Row};
 use lumo_manager::{Event, Input, Manager, Mode, Port, Signal, Source, Target, View};
@@ -288,9 +294,10 @@ impl Home {
         self.paint(reply)
     }
 
-    /// The local owner removed the controlling phone. Dismiss the page
-    /// and its receipt without switching the source or retrying an input
-    /// command already sent to the platform. This is not a remote key.
+    /// The local owner removed the controlling phone, or the phone opened one of
+    /// the TV's own apps. Dismiss the page and its receipt without switching the
+    /// source or retrying an input command already sent to the platform. This is
+    /// not a remote key.
     pub fn release_control(&mut self) {
         if self.screen.page != Page::Closed {
             self.close(Reply::Closed);

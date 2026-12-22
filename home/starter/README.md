@@ -60,6 +60,9 @@ first seconds of a start also counts as a failed one.
   the starter could not remember a failure.
 - Every program on the TV can write to `/data` and `/tmp`. A forged mark can
   only choose between the two installed programs.
+- **A factory reset deletes the mark and keeps Lumo.** It empties `/data` and
+  leaves the system partition alone. Lumo would start again, even if you had
+  chosen `stock`. The [installer has to change that](../../docs/roadmap.md#what-the-tv-asks-of-the-manager).
 - **The backup login must be added first and removed last.** Both use the folder
   `/system/lumo`, and [its command](../package/README.md#starting-the-backup-login-with-the-tv)
   still expects that folder for itself.

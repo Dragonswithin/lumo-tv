@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Bounded, single-request FastCGI responder codec. No network, logging,
 //! authentication policy or dispatch. See FastCGI spec sections 3–6.
+use crate::status::Refusal;
 use std::collections::BTreeMap;
 use std::io::{self, ErrorKind, Read, Write};
 
@@ -11,7 +12,10 @@ const STDIN: u8 = 5;
 const STDOUT: u8 = 6;
 const PARAM_LIMIT: usize = 16384;
 const BODY_LIMIT: usize = 4096;
-const REPLY_LIMIT: usize = 32768;
+/// The nested listing of all settings has about 45 KB.
+const REPLY_LIMIT: usize = 131_072;
+/// The largest record that keeps its content aligned to eight bytes.
+const RECORD_LIMIT: usize = 65_528;
 
 pub struct Request {
     id: u16,
@@ -112,14 +116,15 @@ impl Request {
 
     /// One response, then close. Never echo parameters, request data or errors.
     pub fn reply(self, writer: &mut impl Write, status: Outcome) -> io::Result<()> {
-        let (http, result) = match status {
-            Outcome::Accepted => ("200 OK", "SUCCESS"),
-            Outcome::Refused => ("403 Forbidden", "BLOCKED"),
-            Outcome::Unsupported => ("400 Bad Request", "FAILURE"),
-            Outcome::Unavailable => ("503 Service Unavailable", "BUSY"),
+        let (http, status) = match status {
+            Outcome::Accepted => ("200 OK", Refusal::SUCCESS),
+            Outcome::Unpaired => ("403 Forbidden", Refusal::REQUIRES_PAIRING),
+            Outcome::Refused => ("403 Forbidden", Refusal::BLOCKED),
+            Outcome::Unsupported => ("400 Bad Request", Refusal::FAILURE),
+            Outcome::Unavailable => ("503 Service Unavailable", Refusal::BUSY),
         };
-        let body = format!(r#"{{"STATUS":{{"RESULT":"{result}"}}}}"#);
-        self.respond(writer, http, &body)
+        let body = serde_json::json!({"STATUS": status.words()});
+        self.respond(writer, http, &body.to_string())
     }
 
     /// Only an authenticated route may supply its own freshly generated
@@ -129,18 +134,6 @@ impl Request {
         writer: &mut impl Write,
         reply: &serde_json::Value,
     ) -> io::Result<()> {
-        if let Some(query) = self
-            .field("REQUEST_URI")
-            .and_then(|uri| std::str::from_utf8(uri).ok())
-            .and_then(crate::audio::Query::get)
-        {
-            valid(
-                self.field("REQUEST_METHOD") == Some(b"GET")
-                    && self.body().is_empty()
-                    && query.accepts(reply),
-            )?;
-            return self.respond(writer, "200 OK", &reply.to_string());
-        }
         // The TV information query may have no recognized HDMI fields.
         // Other readbacks still require at least one complete item.
         let allow_empty = self.field("REQUEST_METHOD") == Some(b"GET")
@@ -158,6 +151,24 @@ impl Request {
                 }),
         )?;
         self.respond(writer, "200 OK", &reply.to_string())
+    }
+
+    /// An answer from smartcast.rs, which has decided that this client may have it.
+    /// It must name the path that was asked for, without its options.
+    pub fn reply_smartcast(
+        self,
+        writer: &mut impl Write,
+        reply: &crate::tv::Reply,
+    ) -> io::Result<()> {
+        let uri = self.field("REQUEST_URI").unwrap_or_default();
+        let path = uri.split(|&byte| byte == b'?').next();
+        valid(path == reply.body["URI"].as_str().map(str::as_bytes))?;
+        let http = match reply.code {
+            200 => "200 OK",
+            400 => "400 Bad Request",
+            _ => return Err(ErrorKind::InvalidData.into()),
+        };
+        self.respond(writer, http, &reply.body.to_string())
     }
 
     /// Send a local application identity from the trusted display owner.
@@ -186,11 +197,9 @@ impl Request {
             body.len()
         );
         let [high, low] = self.id.to_be_bytes();
-        for (kind, payload) in [
-            (STDOUT, data.as_bytes()),
-            (STDOUT, &[][..]),
-            (END, &[0; 8][..]),
-        ] {
+        let records = data.as_bytes().chunks(RECORD_LIMIT);
+        let end = [(STDOUT, &[][..]), (END, &[0; 8][..])];
+        for (kind, payload) in records.map(|part| (STDOUT, part)).chain(end) {
             let [a, b] = u16::try_from(payload.len())
                 .map_err(|_| ErrorKind::InvalidData)?
                 .to_be_bytes();
@@ -204,6 +213,8 @@ impl Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Accepted,
+    /// The client has no pairing, or the owner has removed it.
+    Unpaired,
     Refused,
     Unsupported,
     Unavailable,

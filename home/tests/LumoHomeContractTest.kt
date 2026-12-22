@@ -151,7 +151,7 @@ class LumoHomeContractTest {
         page("guide")
         assertTrue(app.payload.matches(device.visibleApp()))
         assertFalse(AppPayload(3, "demo", null).matches(device.visibleApp()))
-        assertEquals("BLOCKED", assertThrows(RemoteException::class.java) {
+        assertEquals("APP_NOT_FOUND", assertThrows(RemoteException::class.java) {
             device.launch("other", apps)
         }.result)
         page("guide")
@@ -175,6 +175,33 @@ class LumoHomeContractTest {
         assertEquals(listOf("GET ${INPUT}s"), calls)
     }
 
+    /** The numbers come from a list that only this synthetic TV has. */
+    @Test
+    fun aStreamingAppTakesTheScreenOnceTheTermsAreAccepted() {
+        val apps = mapOf("10" to CatalogApp("Films", AppPayload(2, "10", null)),
+            "page" to CatalogApp("Own page", AppPayload(4, "17", "https://page.example/")),
+            "news" to CatalogApp("Other page", AppPayload(4, "17", "https://news.example/")))
+        press("home")
+        assertEquals(TvTerms.PENDING, device.readTvTerms())
+        assertEquals("APP_NOT_AUTHORIZED", assertThrows(RemoteException::class.java) {
+            device.launch("10", apps)
+        }.result)
+        page("home")
+        // The owner accepts them on the TV. Lumo Remote only reads them.
+        val terms = "/menu_native/dynamic/tv_settings/$TV_TERMS_PATH"
+        device.modify(terms, device.leaf(terms), "TRUE")
+        assertEquals(TvTerms.ACCEPTED, device.readTvTerms())
+        for (id in listOf("10", "page", "news")) {
+            press("home")
+            assertTrue(device.launch(id, apps))
+            page("closed")
+            assertTrue(device.inputs().single { it.selected }.smartCast)
+            assertEquals(id, identifyApp(device.visibleApp(), apps))
+        }
+        assertTrue(device.selectInput("hdmi1"))
+        assertEquals(0, device.visibleApp().length())
+    }
+
     @Test
     fun audioReadbackUsesBothMenusAndLeavesTheVolumeKeysWithThePlatform() {
         press("home")
@@ -188,9 +215,11 @@ class LumoHomeContractTest {
         val level = device.leaf(TV_AUDIO + "volume")
         assertEquals(80, level.getInt("VALUE"))
         assertFalse(writable(level))
-        assertFalse(level.has("HASHVAL"))
-        assertEquals("platform", exchange("PUT", TV_AUDIO + "volume", json("VALUE" to 20))
-            .getString("owner"))
+        device.modify(TV_AUDIO + "volume", level, 33)
+        assertEquals(VolumeReading(33, 100, true), device.readVolume("tv"))
+        assertEquals("HASHVAL_ERROR", assertThrows(RemoteException::class.java) {
+            device.modify(TV_AUDIO + "volume", level, 34)
+        }.result)
         press("volume-down", "platform")
         press("mute", "platform")
         page("home")
@@ -198,26 +227,59 @@ class LumoHomeContractTest {
         page("closed")
     }
 
+    /** The inventory comes from a real M60-D1. A dash stands for a field that the TV left out. */
     @Test
-    fun menusPairingAndDeviceManagementStayOutsideHome() {
-        val paths = File(requireNotNull(System.getenv("LUMO_TV_MENU"))).readLines()
-            .drop(1).map { it.substringBefore('\t') }
-        assertEquals(254, paths.toSet().size)
-        for (name in paths) {
-            for (kind in listOf("static", "dynamic")) {
-                val path = "/menu_native/$kind/tv_settings/$name"
-                val result = exchange("GET", path)
-                val simulated = name in setOf("audio", "audio/volume", "audio/mute",
-                    "audio/tv_speakers", "audio/volume_control_display") || path in listOf(INPUT, INPUT + "s",
-                    "/menu_native/dynamic/tv_settings/system/system_information/tv_information")
-                assertEquals(if (simulated) "fixture" else "platform", result.getString("owner"))
-                if (!simulated) assertTrue(result.isNull("reply"))
+    fun everyMenuOfTheTvHasItsNameTypeChoicesAndRange() {
+        val rows = File(requireNotNull(System.getenv("LUMO_TV_MENU"))).readLines().drop(1).map { it.split('\t') }
+        assertEquals(254, rows.map { it[0] }.toSet().size)
+        val keys = listOf("NAME", "TYPE", "ELEMENTS", "MINIMUM", "MAXIMUM", "INCREMENT")
+        for (row in rows) {
+            val fixed = exchange("GET", "/menu_native/static/tv_settings/${row[0]}")
+            assertEquals("settings", fixed.getString("owner"))
+            val menu = fixed.getJSONObject("reply")
+            val item = if (menu.has("TYPE")) menu else menu.firstItem()
+            for ((key, expected) in keys.zip(row.drop(1))) {
+                if (expected == "—") continue
+                val found = item.optJSONArray(key)?.values()?.joinToString() ?: item.get(key).toString()
+                assertEquals("${row[0]} $key", expected, found)
             }
+            val live = "/menu_native/dynamic/tv_settings/${row[0]}"
+            val simulated = live in listOf(INPUT, INPUT + "s",
+                "/menu_native/dynamic/tv_settings/system/system_information/tv_information")
+            assertEquals(if (simulated) "fixture" else "settings", exchange("GET", live).getString("owner"))
         }
+    }
+
+    @Test
+    fun theMenusOfTheRemoteChangeSettingsAndConfirmThem() {
+        val menus = Menus(device, "tv")
+        assertEquals(listOf("picture", "audio", "network", "timers", "closed_captions", "devices", "system", "cast"),
+            menus.browse("").map { it.name })
+        assertEquals(44, menus.change("picture", "brightness", 44))
+        assertEquals(-5, menus.change("picture", "tint", -5))
+        assertEquals("On", menus.change("audio", "surround_sound", "On"))
+        assertFalse(menus.browse("audio").single { it.name == "equalizer" }.enabled)
+        assertEquals("Dynamic", menus.change("audio/equalizer", "audio_mode", "Dynamic"))
+        assertEquals("Desk", menus.change("devices/hdmi2", "name_input", "Desk"))
+        assertEquals("Lounge", menus.change("system", "cast_name", "Lounge"))
+        assertEquals(QuickStartState.VERIFIED, device.enableQuickStart())
+        assertEquals("Vivid", PictureModes(device).select("Vivid"))
+
+        // Automatic brightness takes the backlight away from the owner.
+        assertEquals(20, menus.change("picture", "backlight", 20))
+        assertEquals("High", menus.change("picture", "auto_brightness_control", "High"))
+        assertFalse(menus.browse("picture").single { it.name == "backlight" }.enabled)
+        assertTrue(menus.action(EDIT_MODES, SAVE_MODE, valueName = "Mine"))
+        assertEquals("Mine", device.value(PICTURE_MODE_PATH))
+        assertFalse(menus.browse(EDIT_MODES).single { it.name == SAVE_MODE }.enabled)
+    }
+
+    @Test
+    fun pairingAndDeviceManagementStayOutsideHome() {
         for (name in listOf("start", "pair", "cancel")) {
             val result = exchange("PUT", "/pairing/$name", JSONObject())
             assertEquals("platform", result.getString("owner"))
-            assertTrue(result.isNull("reply"))
+            assertEquals("URI_NOT_FOUND", result.getJSONObject("reply").getJSONObject("STATUS").getString("RESULT"))
         }
         assertEquals("platform", exchange("GET", "/state/device/deviceinfo").getString("owner"))
     }

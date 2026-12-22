@@ -1,0 +1,383 @@
+# The settings of the M60-D1, in the order and with the words of its SmartCast
+# interface. home/src/settings/table.rs reads this file.
+#
+# One line for each entry, with two spaces for each folder around it:
+#   name "Label | Etiqueta | Libellé" kind flags [group]
+#
+# A label has its English, Spanish and French words, or one part if they agree.
+# The lists below work the same way.
+#
+# Kinds:
+#   menu, matrix, header, row   a folder; the entries below it follow
+#   list NAME                   one word of a list from the top of this file
+#   open                        one word of a list that only the TV knows
+#   A..B                        a number
+#   scale A..B Low/High         a number around 0; the names of its ends are optional
+#   action                      something to start. A type follows if it needs a value
+#   T_...                       any other value, by its type on the wire
+#
+# Flags: readonly, disabled and hidden. Where the last two depend on other values,
+# home/src/settings/rules.rs decides, and the flag is not here.
+#
+# Groups are the TV's own and hold for the entries below as well. [>G_X] is only
+# for the entries below, and [-] means none.
+list analog_audio = Fixed/Variable | Fijo/Variable | Fixe/Variable
+list audio_presets = Flat/Dynamic/Center/Bass Boost/Bright | Plano/Dinámico/Central/Impulso de Bajos/Nítido | Plat/Dynamique/Centré/Booster de Basse/Clair
+list auto_on_off = Auto/On/Off | Automático/Activado/Apagado | Automatique/Activé/Arrêté
+list cec = Disabled/ARC Only/Enabled | Desactivado/ARC Solamente/Activado | Désactivé/ARC Seulement/Activé
+list clock = 12 hour/24 hour | 12 horas/24 horas | 12 heures/24 heures
+list color_spaces = Auto/YCbCr/RGB | Automático/YCbCr/RGB | Automatique/YCbCr/RGB
+list color_tables = Factory/Custom | Fábrica/Personalizar | Usine/Personnalisé
+list connected = Connected/Disconnected | Conectado/Desconectado | Connecté/Déconnecté
+list countries = USA/Mexico/Canada/Unknown | EE.UU./México/Canadá/Desconocido | USA/Mexique/Canada/Inconnu
+list dhcp = On/Off/Manual DNS | Activado/Apagado/DNS Manual | Activé/Arrêté/DNS Manuelle
+list digital_audio = Auto/PCM/Dolby D/Bitstream | Automático/PCM/Dolby D/Bitstream | Automatique/PCM/Dolby D/Bitstream
+list enabled = Enabled/Disabled | Activado/Desactivado | Activée/Désactivée
+list gammas = 1.8/2.0/2.1/2.2/2.4
+list greys = Off/10%/20%/30%/40%/50%/60%/70%/80%/90%/100% | Apagado/10%/20%/30%/40%/50%/60%/70%/80%/90%/100% | Arrêté/10%/20%/30%/40%/50%/60%/70%/80%/90%/100%
+list languages = English/Español/Français
+list levels = Off/Low/Medium/High | Apagado/Bajo/Medio/Alto | Arrêté/Bas/Moyen/Élevé
+list network_types = Ethernet/Wi-Fi
+list no_yes = No/Yes | No/Sí | Non/Oui
+list off_on = Off/On | Apagado/Activado | Arrêté/Activé
+list picture_presets = Standard/Calibrated/Calibrated Dark/Vivid/Game/Computer | Estándar/Calibrado/Oscuro Calibrado/Vívido/Juego/Computadora | Standard/Calibré/Calibré Foncé/Vif/Jeu/Ordinateur
+list power_modes = Eco Mode/Quick Start | Modo de Eco/Inicio Rápido | Mode Éco/Démarrage Rapide
+list power_off_timer = 10 minutes/Off | 10 minutos/Apagado | 10 minutes/Arrêté
+list ramps = Off/White/Red/Green/Blue | Apagado/Blanco/Rojo/Verde/Azul | Arrêté/Blanc/Rouge/Vert/Bleu
+list sleep_timer = Off/30 minutes/60 minutes/90 minutes/120 minutes/180 minutes | Apagado/30 minutos/60 minutos/90 minutos/120 minutos/180 minutos | Arrêté/30 minutes/60 minutes/90 minutes/120 minutes/180 minutes
+list timezones = HST (GMT-10)/AKST (GMT-9)/PST (GMT-8)/MST (GMT-7)/CST (GMT-6)/EST (GMT-5)/AST (GMT-4)/ART (GMT-3)/AT (GMT-2)/WAT (GMT-1)/GMT (GMT+0)/CET (GMT+1)/EET (GMT+2)/MSK (GMT+3)/AMT (GMT+4)/PKT (GMT+5)/OMSK (GMT+6)/KRAT (GMT+7)/CST (GMT+8)/JST (GMT+9)/AEST (GMT+10)/SAKT (GMT+11)/NZST (GMT+12)/IDLW (GMT-12)/NT (GMT-11)
+list visible = Visible/Hidden | Visible/Escondido | Visible/Masqué
+
+picture "Picture | Imagen | Image" menu [G_PICTURE]
+  picture_mode "Picture Mode | Modo de Imagen | Mode Image" open [-]
+  auto_brightness_control "Auto Brightness Control | Control Automático de Brillo | Auto Contrôle de Luminosité" list levels
+  backlight "Backlight | Luz de Fondo | Rétroéclairage" 0..100
+  brightness "Brightness | Brillo | Luminosité" 0..100
+  contrast "Contrast | Contraste | Contraste" 0..100
+  color "Color | Color | Couleur" 0..100
+  tint "Tint | Tono | Teinte" scale -32..32 Red/Green
+  sharpness "Sharpness | Nitidez | Netteté" 0..100
+  more_picture "More Picture | Más Imagen | Plus d'Image" menu
+    color_temperature "Color Temperature | Temperatura del Color | Température de Couleur" open
+    black_detail "Black Detail | Detalle del Negro | Détail du Noir" list levels
+    active_led_zones "Active Full Array™" list off_on
+    reduce_judder "Reduce Judder | Reducir Vibración | Réduisez les Saccades" 0..10
+    reduce_motion_blur "Reduce Motion Blur | Reducir efecto de fluido | Réduisez l’Effet de Flou" 0..10
+    clear_action "Clear Action | Acción Clara | Action Claire" list off_on
+    reduce_signal_noise "Signal Noise | Ruido de Señal | Bruit du Signal" list levels
+    reduce_block_noise "Block Noise | Ruido de Bloque | Bruit du Bloc" list levels
+    game_low_latency "Game Low Latency | Baja Latencia Para Juegos | Faible Latence Pour Jeux" list off_on
+    film_mode "Film Mode | Modo de Película | Mode Film" list off_on
+    color_space "Color Space | Espacio de Color | Espace de Couleur" list color_spaces
+    gamma "Gamma" list gammas
+  picture_mode_edit "Picture Mode Edit | Editar Modo Imagen | Modifiez le Mode Image" menu [G_PICTURE_MODE_EDIT]
+    save_picture_mode "Save Picture Mode | Guardar Modo de Imagen | Sauvegardez le Mode Image" action
+    lock_unlock_picture_mode "Lock Picture Mode | Bloquear Modo de Imagen | Verrouillez le Mode Image" list off_on
+    delete_picture_mode "Delete Picture Mode | Borrar Modo de Imagen | Effacez le Mode Image" action
+    reset_picture_mode "Reset Picture Mode | Restaurar Modo de Imagen | Réinitialisez le Mode Image" action
+  color_calibration "Color Calibration | Calibración de Color | Calibrage des Couleurs" menu [G_COLOR_CALIBRATION]
+    picture_mode "Picture Mode | Modo de Imagen | Mode Image" T_STRING_V1 readonly
+    color_temperature "Color Temperature | Temperatura del Color | Température de Couleur" T_STRING_V1 readonly
+    color_tuner "Color Tuner | Sintonizador de Color | Tuner de Couleur" menu [>G_COLOR_TUNER]
+      color_tuner_table "Color Tuner | Sintonizador de Color | Tuner de Couleur" matrix
+        header "Primary Color Enabled | Color Primario Habilitado | Couleur Primaire Activée" header
+          red "Red | Rojo | Rouge" list off_on
+          green "Green | Verde | Vert" list off_on
+          blue "Blue | Azul | Bleu" list off_on
+        hue "Hue | Matiz | Teinte" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+          cyan "Cyan | Cian | Cyan" -50..50
+          magenta "Magenta" -50..50
+          yellow "Yellow | Amarillo | Jaune" -50..50
+        saturation "Saturation | Saturación | Saturation" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+          cyan "Cyan | Cian | Cyan" -50..50
+          magenta "Magenta" -50..50
+          yellow "Yellow | Amarillo | Jaune" -50..50
+        brightness "Brightness | Brillo | Luminosité" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+          cyan "Cyan | Cian | Cyan" -50..50
+          magenta "Magenta" -50..50
+          yellow "Yellow | Amarillo | Jaune" -50..50
+        offset "Offset | Compensar | Décalages" row
+          red "Red | Rojo | Rouge" -100..100
+          green "Green | Verde | Vert" -100..100
+          blue "Blue | Azul | Bleu" -100..100
+        gain "Gain | Aumento | Gain" row
+          red "Red | Rojo | Rouge" -100..100
+          green "Green | Verde | Vert" -100..100
+          blue "Blue | Azul | Bleu" -100..100
+      11_point_balance "11 Point White Balance | Balance de Blanco de 11 Puntos | 11 Points de Balance des Blancs" matrix [G_WHITE_BALANCE]
+        5_ire "5%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        10_ire "10%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        20_ire "20%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        30_ire "30%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        40_ire "40%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        50_ire "50%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        60_ire "60%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        70_ire "70%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        80_ire "80%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        90_ire "90%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+        100_ire "100%" row
+          red "Red | Rojo | Rouge" -50..50
+          green "Green | Verde | Vert" -50..50
+          blue "Blue | Azul | Bleu" -50..50
+    reset_color_tuner "Reset Color Tuner | Restaurar Sintonizador de Color | Réinitialisez le Tuner de Couleur" action
+    calibration_tests "Calibration Tests | Pruebas de Calibración | Tests de Calibrage" menu
+      smpte_test_pattern "SMPTE Test Pattern | Patrón de Prueba SMPTE | Mire de Test SMPTE" list off_on
+      flat_test_pattern "Flat Test Pattern | Patrón de Prueba Plana | Mire de Test Fixe" list greys
+      ramp_test_pattern "Ramp Test Pattern | Patrón de Prueba Rampa | Mire de Test de Dégradés" list ramps
+      uniformity_analyzer_test_pattern "Uniformity Analyzer Test Pattern | Patrón de Prueba de Analizador de Uniformidad | Mire de Test Analyseur d'Uniformité" list off_on
+    lut_selection_normal "3D LUT Custom Normal | 3D LUT Personalizado Normal | LUT 3D Normale Personnalisée" list color_tables
+    lut_selection_computer "3D LUT Custom Computer | 3D LUT Personalizado Computadora | LUT 3D Ordinateur Personnalisée" list color_tables
+    lut_selection_cool "3D LUT Custom Cool | 3D LUT Personalizado Frío | LUT 3D Froid Personnalisée" list color_tables
+audio "Audio" menu [G_AUDIO]
+  tv_speakers "Speakers | Altavoces | Haut-Parleurs" list auto_on_off
+  volume_control_display "Volume Control Display | Visualizar el control de volumen | Affichage du Contrôle de Volume" list off_on
+  surround_sound "Surround Sound | Sonido Envolvente | Son Surround" list off_on
+  volume_leveling "Volume Leveling | Nivelación de Volumen | Niveau du Volume" list off_on
+  balance "Balance" scale -50..50 Left/Right
+  lip_sync "Lip Sync | Sinc. de Audio | Synch Image/Son" 0..5
+  digital_audio_out "Digital Audio Out | Salida Audio Digital | Sortie Son Numérique" list digital_audio
+  analog_audio_out "Analog Audio Out | Salida Audio Analógico | Sortie Son Analogue" list analog_audio
+  volume "Volume | Volumen | Volume" 0..100 disabled
+  mute "Mute | Silencio | Sourdine" list off_on disabled
+  equalizer "Equalizer | Ecualizador | Égaliseur" menu [>G_AUDIO_MODE]
+    audio_mode "Audio Mode | Modo de Audio | Mode Audio" open
+    100_hz "100 Hz" scale -12..12
+    300_hz "300 Hz" scale -12..12
+    1k_hz "1 KHz" scale -12..12
+    3k_hz "3 KHz" scale -12..12
+    10k_hz "10 KHz" scale -12..12
+  delete_audio_mode "Delete Audio Mode | Borrar Modo de Audio | Effacez le Mode Audio" action
+network "Network | Red | Réseau" menu [G_NETWORK]
+  connection_type "Connection Type | Tipo de conexión | Type de connexion" T_STRING_V1 readonly disabled hidden
+  connection_status "Connection Status | Estado de Conexión | Statut de la connexion" list connected readonly disabled hidden
+  dhcp_mode "DHCP" list dhcp readonly disabled hidden
+  current_ssid_name "Current SSID | SSID Actual | SSID Actuel" T_STRING_V1 readonly hidden
+  ip_address "IP Address | Dirección IP | Adresse IP" T_IP_ADDRESS_V1 readonly disabled hidden
+  wireless_access_points "Wireless Access Points | Puntos de Acceso Inalámbricos | Points d'Accès Sans Fil" T_APS_V1 [G_NETWORK_AP]
+  current_access_point "Current Access Point | Punto de Acceso Actual | Point d'Accès Actuel" T_AP_V1 disabled [G_NETWORK_AP]
+  forget_wifi_network "Forget Saved Network | Olvide Red Salvada | Oubliez le réseau sauvé" action hidden
+  manual_setup "Manual Setup | Configuración Manual | Configuration Manuelle" T_MANUAL_IP_CONFIG_V1 hidden
+  manual_setup_info "Manual Setup | Configuración Manual | Configuration Manuelle" menu
+    dhcp "DHCP" list dhcp
+    ip_address "IP Address | Dirección IP | Adresse IP" T_IP_ADDRESS_V1
+    subnet_mask "Subnet Mask | Máscara de subred | Masque de Sous-Réseau" T_IP_ADDRESS_V1
+    default_gateway "Default Gateway | Pasarela predeterminada | Passerelle par défaut" T_IP_ADDRESS_V1
+    pref_dns_server "Pref. DNS Server | Servidor DNS pref. | Serveur DNS Préféré" T_IP_ADDRESS_V1
+    alt_dns_server "Alt. DNS Server | Servidor DNS alt. | Autre Serveur DNS" T_IP_ADDRESS_V1
+    rj45_mac_address "RJ45 MAC | MAC RJ45 | MAC RJ45" T_MAC_ADDRESS_V1
+    wireless_mac_address "Wireless MAC | MAC Inalámbrico | MAC Sans Fil" T_MAC_ADDRESS_V1
+  hidden_network "Hidden Network | Red Escondida | Réseau Masqué" T_AP_V1 hidden
+  hidden_network_info "Hidden Network | Red Escondida | Réseau Masqué" menu
+    name "Name | Nombre | Nom" T_STRING_V1
+    password "Password | Contraseña | Mot de Passe" T_PASSWORD_V1
+  test_connection "Test Connection | Probar Conexión | Test de la Connexion" menu
+    test_connection "Test Connection | Probar Conexión | Test de la Connexion" action hidden
+    test_connection_results "Test Connection Results | Resultados de Probar Conexión | Résultats du Test de la Connexion" T_TEST_CONNECTION_V1
+    retest "Retest | Volver a Probar | Recommencez un Test" action
+  start_ap_search "Start AP Search | Iniciar Búsqueda AP | Lancez la recherche d'un Point d'Accès" action hidden
+  stop_ap_search "Stop AP Search | Detener Búsqueda AP | Arrêtez la recherche d'un Point d'Accès" action hidden
+  set_wifi_password "Set Wi-Fi password | Programar palabra clave de Wi-Fi | Créez un mot de passe Wi-Fi" T_STRING_V1 hidden
+timers "Timers | Temporizador | Minuteries" menu [G_TIMERS]
+  sleep_timer "Sleep Timer | Temporizador de Reposo | Arrêt Différé" list sleep_timer
+  auto_power_off_timer "Auto Power Off | Apague Automático | Éteindre Automatiquement" list power_off_timer
+  blank_screen "Blank Screen | Pantalla en Blanco | Écran Vide" action
+closed_captions "Closed Captions | Subtítulos | Sous-Titres" menu [G_CLOSED_CAPTIONS]
+  closed_captions_enabled "Closed Captions | Subtítulos | Sous-Titres" list off_on
+devices "Input Settings | Parámetros de las Entradas | Paramètres des Entrées" menu [G_DEVICES]
+  name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" menu hidden
+    cast "CAST" T_DEVICE_V1 readonly disabled
+    hdmi1 "HDMI-1" T_DEVICE_V1 disabled
+    hdmi2 "HDMI-2" T_DEVICE_V1 disabled
+    hdmi3 "HDMI-3" T_DEVICE_V1 disabled
+    hdmi4 "HDMI-4" T_DEVICE_V1 disabled
+    hdmi5 "HDMI-5" T_DEVICE_V1 disabled
+    comp "COMP" T_DEVICE_V1 disabled
+  hdmi1 "HDMI-1" menu
+    name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" T_DEVICE_V1
+    hdmi_color "Full UHD Color | UHD Color Completo | Couleur UHD Complète" list off_on
+    picture_size "Picture Size | Tamaño de Imagen | Taille de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Size | Tamaño Horizontal | Taille Horizontale" -50..50
+      vertical "Vertical Size | Tamaño Vertical | Taille Verticale" -50..50
+    picture_position "Picture Position | Posición de Imagen | Position de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Position | Posición Horizontal | Position Horizontale" -50..50
+      vertical "Vertical Position | Posición Vertical | Position Verticale" -50..50
+    hide_input "Hide From Input List | Esconder de la Lista de Entrada | Masquez de la Liste d'Entrée" list visible
+  hdmi2 "HDMI-2" menu
+    name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" T_DEVICE_V1
+    picture_size "Picture Size | Tamaño de Imagen | Taille de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Size | Tamaño Horizontal | Taille Horizontale" -50..50
+      vertical "Vertical Size | Tamaño Vertical | Taille Verticale" -50..50
+    picture_position "Picture Position | Posición de Imagen | Position de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Position | Posición Horizontal | Position Horizontale" -50..50
+      vertical "Vertical Position | Posición Vertical | Position Verticale" -50..50
+    hide_input "Hide From Input List | Esconder de la Lista de Entrada | Masquez de la Liste d'Entrée" list visible
+  hdmi3 "HDMI-3" menu
+    name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" T_DEVICE_V1
+    picture_size "Picture Size | Tamaño de Imagen | Taille de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Size | Tamaño Horizontal | Taille Horizontale" -50..50
+      vertical "Vertical Size | Tamaño Vertical | Taille Verticale" -50..50
+    picture_position "Picture Position | Posición de Imagen | Position de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Position | Posición Horizontal | Position Horizontale" -50..50
+      vertical "Vertical Position | Posición Vertical | Position Verticale" -50..50
+    hide_input "Hide From Input List | Esconder de la Lista de Entrada | Masquez de la Liste d'Entrée" list visible
+  hdmi4 "HDMI-4" menu
+    name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" T_DEVICE_V1
+    picture_size "Picture Size | Tamaño de Imagen | Taille de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Size | Tamaño Horizontal | Taille Horizontale" -50..50
+      vertical "Vertical Size | Tamaño Vertical | Taille Verticale" -50..50
+    picture_position "Picture Position | Posición de Imagen | Position de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Position | Posición Horizontal | Position Horizontale" -50..50
+      vertical "Vertical Position | Posición Vertical | Position Verticale" -50..50
+    hide_input "Hide From Input List | Esconder de la Lista de Entrada | Masquez de la Liste d'Entrée" list visible
+  hdmi5 "HDMI-5" menu
+    name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" T_DEVICE_V1
+    hdmi_color "Full UHD Color | UHD Color Completo | Couleur UHD Complète" list off_on
+    hide_input "Hide From Input List | Esconder de la Lista de Entrada | Masquez de la Liste d'Entrée" list visible
+  comp "COMP" menu
+    name_input "Name Input | Nombre la Entrada | Paramètres des Entrées" T_DEVICE_V1
+    picture_size "Picture Size | Tamaño de Imagen | Taille de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Size | Tamaño Horizontal | Taille Horizontale" -50..50
+      vertical "Vertical Size | Tamaño Vertical | Taille Verticale" -50..50
+    picture_position "Picture Position | Posición de Imagen | Position de l'Image" menu [G_SIZE_POSITION]
+      horizontal "Horizontal Position | Posición Horizontal | Position Horizontale" -50..50
+      vertical "Vertical Position | Posición Vertical | Position Verticale" -50..50
+    hide_input "Hide From Input List | Esconder de la Lista de Entrada | Masquez de la Liste d'Entrée" list visible
+  current_input "Current Input |  | " T_STRING_V1 disabled hidden
+  current_inputs "Current Inputs |  | " T_LIST_CURRENT_INPUTS_V1 disabled hidden
+system "System | Sistema | Système" menu [G_SYSTEM]
+  service_check "Check for Updates | Revise las Actualizaciones | Vérifiez les Mises à Jour" action
+  system_information "System Information | Información del Sistema | Informations du Système" menu
+    tv_information "Display Information | Información de Pantalla | Informations L'écran" menu
+      cast_name "Cast Name | Nombre del Cast | Nom du Cast" T_STRING_V1 readonly
+      serial_number "Serial Number | Número de Serie | Numéro de Série" T_STRING_V1 readonly
+      model_name "Model Name | Nombre del Modelo | Nom du Modèle" T_STRING_V1 readonly
+      version "Version | Versión | Version" T_STRING_V1 readonly
+      cast_version "Cast Version | Versión de Cast | Version de Cast" T_STRING_V1 readonly
+      chromium_version "Chromium Version | Versión de Chromium | Version de Chromium" T_STRING_V1 readonly
+      scpl_version "SCPL Version | Versión de SCPL | Version de SCPL" T_STRING_V1 readonly
+      airplay_version "AirPlay Version | Versión de AirPlay | Version de AirPlay" T_STRING_V1 readonly
+      appletv_version "Apple TV Version | Versión de Apple TV | Version de Apple TV" T_STRING_V1 readonly
+      viziondk_version "Vizio NDK Version | Versión de Vizio NDK | Version de Vizio NDK" T_STRING_V1 readonly
+      source_type "Source Type | Tipo de Fuente | Type de Source" T_STRING_V1 readonly
+      resolution "Resolution | Resolución | Résolution" T_STRING_V1 readonly
+      vertical_frequency "Vertical Frequency | Frecuencia Vertical | Fréquence Verticale" T_VALUE_V1 readonly
+      audio_type "Audio Type | Tipo de Audio | Type Audio" T_STRING_V1 readonly
+      audio_type_out "Audio Type Out | Salida Tipo de Audio | Sortie Type Audio" T_STRING_V1 readonly
+      frc_version "FRC Version | Versión FRC | Version FRC" T_STRING_V1 readonly
+      hdr "HDR" T_STRING_V1 readonly
+      netflix_esn "Netflix ESN" T_STRING_V1 readonly
+      netflix_esn2 "Netflix ESN2" T_STRING_V1 readonly
+      device_instance_id "DID" T_STRING_V1 readonly
+    network_information "Network Information | Información de la Red | Informations du Réseau" menu [>G_SYSTEM_NETWORK]
+      connection_type "Connection Type | Tipo de conexión | Type de connexion" T_STRING_V1 readonly
+      ssid "SSID" T_STRING_V1 readonly
+      security_type "Security Type | Tipo de Seguridad | Type de Sécurité" T_STRING_V1 readonly
+      ip_address "IP Address | Dirección IP | Adresse IP" T_IP_ADDRESS_V1 readonly
+      gateway "Default Gateway | Pasarela predeterminada | Passerelle par défaut" T_IP_ADDRESS_V1 readonly
+      subnet_mask "Subnet Mask | Máscara de subred | Masque de Sous-Réseau" T_IP_ADDRESS_V1 readonly
+      preferred_dns_server "Pref. DNS Server | Servidor DNS pref. | Serveur DNS Préféré" T_IP_ADDRESS_V1 readonly
+      alternate_dns_server "Alt. DNS Server | Servidor DNS alt. | Autre Serveur DNS" T_IP_ADDRESS_V1 readonly
+      download_speed "Download Speed | Descarga | Télécharger" T_STRING_V1 readonly
+      wifi_signal_strength "Wi-Fi Signal Strength | Wi-Fi Intensidad de Señal | Force du Signal Wi-Fi" T_STRING_V1 readonly
+      rssi "RSSI" T_STRING_V1 readonly
+      wifi_channel "Wi-Fi Channel | Canal de Wi-Fi | Canal du Wi-Fi" T_STRING_V1 readonly
+      rj45_mac_address "RJ45 MAC | MAC RJ45 | MAC RJ45" T_MAC_ADDRESS_V1 readonly
+      wlan_mac_address "WLAN MAC | MAC Inalámbrico | MAC Sans Fil" T_MAC_ADDRESS_V1 readonly
+      wifi_module "WiFi Module | Módulo WiFi | Module WiFi" T_STRING_V1 readonly
+    uli_information "ULI Information | Información del ULI | Informations de ULI" menu [>G_SYSTEM_ULI]
+      esn "ESN" T_STRING_V1 readonly
+      da "DA" T_STRING_V1 readonly
+      uid "UID" T_VALUE_V1 readonly
+      mv "MV" T_VALUE_V1 readonly
+      sv "SV" T_VALUE_V1 readonly
+      reg "REG" list no_yes readonly
+      fet "FET" list no_yes readonly
+      lt "LT" T_VALUE_V1 readonly
+      np "NP" T_VALUE_V1 readonly
+      ldt "LDT" T_DATE_V1 readonly
+      ldm "LDM" T_STRING_V1 readonly
+      ec "EC" T_VALUE_V1 readonly
+      le "LE" T_VALUE_V1 readonly
+      let "LET" T_DATE_V1 readonly
+      mg "MG" T_STRING_V1 readonly hidden
+  menu_language "Menu Language | Idioma del Menú | Langue du Menu" list languages
+  local_time_settings "Time & Local Settings | Hora y Configuración Locales | Heure et Paramètres Locaux" menu [G_SYSTEM_TIME]
+    date_time "Date & Time | Fecha y Hora | Date et Heure" T_IETF_2822_STRING_V1 disabled
+    automatic_time "Automatic Time | Hora Automática | Heure automatique" list enabled
+    timezone "Time Zone | Zona Horaria | Fuseau Horaire" list timezones
+    daylight_savings_time "Daylight Savings Time | Horario de Verano | Heure d'été (avancée)" list auto_on_off
+    time_format "Time Format | Formato de Horaria | Format de l'Heure" list clock
+    country "Country | País | Pays" list countries hidden
+  cec "CEC" menu [G_SYSTEM_CEC]
+    cec_function "CEC" list cec
+    device_discovery "Device Discovery | Descubrir Dispositivos | Recherche de Périphériques" T_LIST_CEC_DEVICE_V1
+  power_mode "Power Mode | Modo de Encendido | Mode d'Alimentation" list power_modes
+  aspect_ratio "Aspect Ratio | Relación de Aspecto | Ratio d'Aspect" open
+  cast_name "Display Name | Nombre de la Pantalla | Nom de l'Écran" T_TEXT_ENTRY_V1
+  mobile_devices "Mobile Devices | Aparatos Móviles | Appareils Mobiles" menu [G_MOBILE_DEVICES]
+    paired_devices "Paired Devices | Aparatos Sincronizados | Appareils Couplés" T_LIST_PAIRED_DEVICES_V1
+    delete_paired_device "Delete Paired Device | Borrar Aparatos Sincronizados | Supprimez un appareil couplé" action T_STRING_V1 hidden
+  reset_and_admin "Reset & Admin | Reiniciar y Administrar | Réinitialisation & Admin" menu [>G_SYSTEM_ADMIN]
+    factory_reset "Reset to Factory Settings | Reprogramar a la Configuración de Fábrica | Réinitialisez aux Paramètres Usine" action
+    service_reset "Reboot TV | Reiniciar TV | Redémarrez la TV" action
+    power_indicator "Power Indicator | Indicador de Corriente | Indicateur d'Alimentation" list off_on
+    system_pin "System PIN code | Código NIP de Sistema | Code PIN Système" T_PIN_V1
+    smart_interactivity "Viewing Data | Datos de Visualización | Données de Visualisation" list off_on
+    advertising "Advertising | Anuncios | Publicité" menu
+      limit_ad_tracking "Limited Ad Tracking | Rastreao de anuncios limitado | Suivi limité des annonces" list off_on
+      tvad_id_reset "Reset TV Advertiser ID | Reprogramar el identificador de anuncios de TV | Réinitialiser l’identifiant de l’annonceur TV" action
+      ad_replacement "Ad Replacement | Reemplazo de Anuncio | Remplacement d'Annonce" list off_on
+    vizio_privacy_policy "VIZIO Privacy Policy | Política de Privacidad | Politique de Confidentialité" action
+    store_demo "Store Demo | Presentación en la Tienda | Démo Magasin" list enabled
+cast "Cast Settings" menu [G_CAST_SETTINGS]
+  device_name "Cast Device Name" T_STRING_V1
+  session_device_id "Cast Session Device ID" T_STRING_V1 readonly
+  google_cast_id "Google Cast ID" T_STRING_V1 readonly
+  google_cast_cd "Google Cast CD" T_STRING_V1 readonly
+  google_privacy_policy "Google User Opt-In Privacy Policy" T_STRING_V1
+  tos_accepted "Cast TOS Accepted" T_STRING_V1
+  soft_ap_config "SoftAP Configuration" T_SOFTAP_CONFIG_V1 readonly
+  start_soft_ap "Start SoftAP" action
+  stop_soft_ap "Stop SoftAP" action
+  soft_ap_status "SoftAP Status" list off_on readonly
+  soft_ap_mode "SoftAP Mode" T_VALUE_V1
+  state "Cast State" T_VALUE_V1 readonly
