@@ -13,7 +13,7 @@ and no installer uses it yet.
 | Program | What it does | If it fails |
 | --- | --- | --- |
 | `lumo-manager` | Everything that Lumo decides, in one thread. Written in Rust. | The TV starts its service again, and the [starter](../starter/README.md) gives it the stock manager until the TV restarts. |
-| `lumo-bridge` | Calls the TV's settings service. Only the TV's own library knows the way there. 5.5 KB, written in C. | `lumo-manager` ends, with the same result. |
+| `lumo-bridge` | Calls the TV's settings service. Only the TV's own library knows the way there. 5.4 KB, written in C. | `lumo-manager` ends, with the same result. |
 | `lumo-window` | Shows the pictures of Lumo Home, and takes the TV's connection for picture and sound like an app. Only the TV's own libraries can do either. 3.5 KB, written in C. | Lumo Home closes, and the next Home key starts the program again. After three failures in a row the Home key does nothing for a minute. |
 | `lumo-color` | Asks the TV how the colors of its picture arrive and which picture mode is on, for [the picture of a PC](#the-picture-of-a-pc). Only another library of the TV knows. It starts with the first question and ends after a minute without one. 2.7 KB, written in C. | One setting stays free that should be locked. Nobody waits longer than three seconds for an answer, and nobody asks again for a minute. |
 
@@ -172,6 +172,10 @@ after turning it off in the TV's own menu. They were gone within 0.7 seconds, an
 the screen that the setting is on. With Lumo's manager paused they stayed. After a new input
 and after turning the TV on, the TV had the setting on before the first picture. On HDMI-5 it was
 always free, and off stayed off.
+
+**In another start the small programs ran without a manager.** Each of them ended at once. Then
+the manager was killed while it had all three running. They were gone a second later, and the
+stock manager took over.
 
 Each picture of Lumo Home matched the one from the PC in every pixel. The PIN was in no
 message of Lumo.

@@ -546,6 +546,32 @@ def faults(lab):
     check("a killed manager takes its helpers along", until(gone))
 
 
+def latecomers(lab):
+    """The manager may end while a helper is still starting (parts/manager.h).
+
+    The helper must not get as far as the TV's library then, because that may hang. The one
+    of lumo-bridge cannot do that in this lab, but the helper's code shows where it ended."""
+    def closed(kind):
+        ours, theirs = socket.socketpair(type=kind)
+        ours.close()
+        return theirs
+    lab.start()
+    lab.stop()
+    FAULT.write_text("stuck create")
+    lab_color.NUMBERS.write_text("stuck")
+    known = lab_color.KNOWN | dict.fromkeys(("DIRECTFBPATH", "DFBARGS", "FSARGS"), "")
+    # The first connection of each helper, as in src/. Only lumo-bridge has a second one.
+    for name, kind in ("bridge", socket.SOCK_DGRAM), ("color", socket.SOCK_STREAM), ("window", socket.SOCK_STREAM):
+        with closed(kind) as first, closed(socket.SOCK_STREAM) as second:
+            helper = subprocess.Popen([f"/system/lumo/lumo-{name}"], stdin=first, stdout=second,
+                                      stderr=subprocess.DEVNULL, env=known)
+        until(lambda: helper.poll() is not None, 3)
+        lab.check(f"lumo-{name} does not outlive a manager that was faster", helper.returncode == 1, helper.returncode)
+        helper.kill()
+        helper.wait()
+    lab_color.NUMBERS.unlink()
+
+
 def refusals(lab):
     """Starts that must fail, so that the stock manager takes over."""
     tv, check = lab.tv, lab.check
@@ -617,6 +643,7 @@ def main():
         falling_asleep(lab)
         faults(lab)
         lab_color.together(lab)
+        latecomers(lab)
         refusals(lab)
         lazy()
     finally:

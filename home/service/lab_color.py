@@ -34,14 +34,12 @@ IDLE = range(60, 75)
 
 class Alone:
     """The program without a manager."""
-    def __init__(self, numbers=None, program=PROGRAM, gone=False):
+    def __init__(self, numbers=None, program=PROGRAM):
         NUMBERS.unlink(missing_ok=True)
         if numbers:
             NUMBERS.write_text(numbers)
         self.link, theirs = socket.socketpair()
         self.link.settimeout(5)
-        if gone:
-            self.link.close()
         self.began = time.monotonic()
         with theirs:
             self.process = subprocess.Popen([program], stdin=theirs, stdout=subprocess.DEVNULL,
@@ -96,9 +94,6 @@ def alone(check):
     check("a library that hangs gives no answer", seen == "nothing", seen)
     stuck.process.kill()
     stuck.ended()
-    late = Alone("stuck", gone=True)
-    check("it does not outlive a manager that has ended before it", late.ended() == 1)
-    late.process.kill()
 
     def later():
         code = idle.ended(IDLE.stop)

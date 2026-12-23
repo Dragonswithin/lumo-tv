@@ -30,7 +30,7 @@
     /* Lumo calls nothing here. The libraries CONNECTION and PICTURE need it. */
     names trid_debug_log
 #elif defined(LIBC)
-    names __libc_start_main, __errno_location, getpid, getppid, prctl
+    names __libc_start_main, __errno_location, getpid, prctl
     names open, close, dup, dup2, ioctl, poll, unlink
     names socketpair, send, sendmsg, recv, mmap64, munmap
     names snprintf, strlen, strnlen, strspn, strstr, memcpy, memset

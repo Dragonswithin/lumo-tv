@@ -28,6 +28,7 @@
  * The end of the stream, or anything unexpected on it, ends this program. The
  * manager then has to end as well. Nothing here is ever written to a log.
  */
+#include "manager.h"
 #include "tv.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -38,7 +39,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <unistd.h>
@@ -184,8 +184,7 @@ static int call(void) {
 }
 
 int main(void) {
-    pid_t manager = getppid();
-    if (prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0) || getppid() != manager) return 1;
+    if (!has_manager(STDOUT_FILENO, SIGTERM)) return 1;
     if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, questions) || !keep_calls()) return 2;
     if (Dsl_REST_Init(0, 0)) return 3;
     if (Dsl_REST_SetNotifyFunc(notice, 0) || Dsl_REST_SetNotifyFunc(notice, 1)) return 4;

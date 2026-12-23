@@ -22,13 +22,13 @@
  * other programs may have to wait for it. The end of the stream, or any error,
  * ends this program, and the window goes with it.
  */
+#include "manager.h"
 #include "tv.h"
 #include <errno.h>
 #include <signal.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -109,8 +109,7 @@ static int carry_out(char order) {
 }
 
 int main(void) {
-    pid_t manager = getppid();
-    if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) || getppid() != manager) return 1;
+    if (!has_manager(ORDERS, SIGKILL)) return 1;
     if (!start()) return 2;
     unsigned char order[ORDER];
     while (take(order, ORDER)) {

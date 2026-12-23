@@ -17,11 +17,11 @@
  * The end of the stream ends this program, and so does IDLE without a question.
  * The manager then starts it again when it needs it.
  */
+#include "manager.h"
 #include "tv.h"
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
-#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -53,12 +53,9 @@ static unsigned char mode(void) {
 }
 
 int main(void) {
-    struct pollfd source = {.fd = QUESTIONS, .events = POLLIN};
-    /* From here on this program ends with its manager. If the manager was faster, its
-     * end of the socket is closed by now. The library may never look at that. */
-    if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0)) return 1;
-    if (poll(&source, 1, 0) < 0 || source.revents & POLLHUP) return 1;
+    if (!has_manager(QUESTIONS, SIGKILL)) return 1;
     if (!start()) return 2;
+    struct pollfd source = {.fd = QUESTIONS, .events = POLLIN};
     while (poll(&source, 1, IDLE) > 0) {
         unsigned char question;
         if (recv(QUESTIONS, &question, 1, 0) != 1) break;
