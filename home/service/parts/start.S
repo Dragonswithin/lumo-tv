@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later
- * The first instructions of lumo-bridge and lumo-window.
+ * The first instructions of lumo-bridge, lumo-color and lumo-window.
  *
  * They start the TV's C library, which runs main() and then ends the program
  * with its result. A usual build takes this file from the C library, but that

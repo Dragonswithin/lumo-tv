@@ -3,7 +3,8 @@
 //!
 //! An event is a path of the TV's settings service with a new value. Lumo keeps no
 //! copy of any value, so most events only mean that something has to be read again,
-//! or nothing at all. The TV also hands over what it leaves to its manager: the Home
+//! or nothing at all. The same goes for the keys that the TV has already used itself.
+//! The TV also hands over what it leaves to its manager: the Home
 //! key of its own remote, and an app to open. That comes from the button of an app, or
 //! from the TV itself when SmartCast becomes its input.
 //!
@@ -14,6 +15,8 @@ use serde_json::Value;
 
 /// The set and the code of the Home key.
 const HOME: (u64, u64) = (4, 15);
+/// The same for the keys that can change a setting in the TV's own menu: Left, OK and Right.
+const CHANGES: [(u64, u64); 3] = [(3, 1), (3, 2), (3, 7)];
 
 #[derive(Debug, PartialEq)]
 pub enum Event {
@@ -29,6 +32,10 @@ pub enum Event {
     Power(bool),
     /// The TV has opened a menu of its own, which it draws below Lumo Home, or closed it.
     Menu(bool),
+    /// The picture may change now. The TV goes to another picture mode, whoever has chosen
+    /// it, or someone has pressed a key that can change a setting in the TV's own menu. The
+    /// TV does not say more about the second one. The key may come from a phone as well.
+    Picture,
     /// Events were lost, so everything has to be read again.
     Missed,
 }
@@ -47,12 +54,12 @@ impl Event {
             .or_else(|error| serde_json::from_slice(&tidy(text).ok_or(error)?))
             .ok()?;
         let value = &event["VALUE"];
+        let code = |key: &Value| key["CODESET"].as_u64().zip(key["CODE"].as_u64());
         Some(match event["URI"].as_str()? {
             "key_command" => {
                 let keys = value["KEYLIST"]
                     .as_array()
                     .filter(|keys| !keys.is_empty())?;
-                let code = |key: &Value| key["CODESET"].as_u64().zip(key["CODE"].as_u64());
                 match keys.iter().find(|key| code(key) == Some(HOME)) {
                     // One press may come as two events. The first one counts.
                     Some(key) if key["ACTION"] == "KEYUP" => return None,
@@ -65,6 +72,8 @@ impl Event {
             // 0 is the standby of Quick Start, and 2 the way into Eco Mode.
             POWER => Self::Power(*value == 1),
             "system_menu/enabled" => Self::Menu(*value == 1),
+            "tv_settings/picture/picture_mode" => Self::Picture,
+            "ir_command" if CHANGES.contains(&code(&value["KEY"])?) => Self::Picture,
             _ => return None,
         })
     }

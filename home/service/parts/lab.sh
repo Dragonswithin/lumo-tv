@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build lumo-bridge and lumo-window for this PC, for home/service/lab.py.
+# Build lumo-bridge, lumo-color and lumo-window for this PC, for home/service/lab.py.
 #
 # usage: lab.sh OUTPUT, an empty private directory.
 # The sources are those of build.sh. The libraries in OUTPUT/lib come from lab.c
@@ -20,3 +20,4 @@ program() {
 }
 program bridge SERVICE libDslRestClient.so
 program window GRAPHICS libdirectfb-1.4.so.0
+program color PICTURE libtplfavctrlClient.so

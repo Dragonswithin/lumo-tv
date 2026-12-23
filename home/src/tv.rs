@@ -15,6 +15,14 @@ use serde_json::{Map, Value};
 /// The TV's list of its inputs.
 pub(crate) const INPUTS: &str = "system/input/list";
 
+/// What the picture of the input in use is like. `FULL_COLOR` is true if its signal has a
+/// color of its own for each pixel, as many PCs send it (RGB or 4:4:4). `COMPUTER` is true
+/// in the picture mode of that name and in the owner's modes that were made from it.
+///
+/// The TV's service has no such path. The manager finds this out in another way
+/// (home/service/src/color.rs). Without an answer nothing is locked because of it.
+pub const COLOR: &str = "lumo/color";
+
 /// The input in use, by the TV's list. The TV can also be asked for the current input
 /// alone, but that answer is often wrong. It is "unknown" once the TV has slept, until
 /// the next change, and it is still the old input when an app has just opened.

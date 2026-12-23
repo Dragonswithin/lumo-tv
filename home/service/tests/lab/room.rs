@@ -13,6 +13,7 @@ use lumo_service::extras::Extras;
 use lumo_service::launcher::Launcher;
 use lumo_service::pairing::Pairing;
 use lumo_service::phones::Phones;
+use lumo_service::picture::Picture;
 use lumo_service::programs::Programs;
 use lumo_service::service::Service;
 use lumo_service::window::Window;
@@ -69,6 +70,7 @@ impl Room {
             programs,
             extras: Extras::new(folder),
             pairing: Pairing::default(),
+            picture: Picture::default(),
         };
         Self {
             service,

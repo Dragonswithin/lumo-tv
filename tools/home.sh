@@ -137,9 +137,9 @@ case "${1:-}" in
             cargo test "${flags[@]}" --test '*' --target "$cpu" --manifest-path service/Cargo.toml -- --test-threads=1
             cargo build "${flags[@]}" --release --target "$cpu" --manifest-path service/Cargo.toml
             cp "$CARGO_TARGET_DIR/$cpu/release/lumo-manager" "$work/service/"
-            printf 'ARM bytes: manager %s, bridge %s, window %s\n' \
+            printf 'ARM bytes: manager %s, bridge %s, color %s, window %s\n' \
                 "$(stat -c %s "$work/service/lumo-manager")" "$(stat -c %s "$work/one/out/lumo-bridge")" \
-                "$(stat -c %s "$work/one/out/lumo-window")"
+                "$(stat -c %s "$work/one/out/lumo-color")" "$(stat -c %s "$work/one/out/lumo-window")"
             timeout 180 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
                 python3 -IBsu service/lab.py "$runner" "$work/service"
             exit

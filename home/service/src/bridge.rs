@@ -3,7 +3,8 @@
 //!
 //! Only the TV's own library knows the way there, so a small program with that library
 //! makes the calls (parts/bridge.c, which also describes the messages). `Bridge` starts
-//! it and is Lumo's `Tv`.
+//! it and is Lumo's `Tv`. One reading does not come from that service, and color.rs gets it
+//! in another way.
 //!
 //! The TV asks for a sign of life every ten seconds, and restarts a manager that does
 //! not answer. The question comes all the way here, so the TV notices a manager that is
@@ -28,11 +29,12 @@
 //! If the program with the library ends, breaks the format or takes longer than `LIMIT`,
 //! `lost` says so. Every later call fails, and the manager has to end. The TV then starts
 //! its service again (home/starter).
+use crate::color::Color;
 use crate::event::Event;
 use crate::television::{Host, POWER};
 use lumo_home::apps::List;
 use lumo_home::status::Refusal;
-use lumo_home::tv::{Reading, Tv};
+use lumo_home::tv::{COLOR, Reading, Tv};
 use lumo_wait::{Group, readable};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -95,6 +97,7 @@ enum Power {
 pub struct Bridge {
     /// Ends the program when this is dropped.
     _program: Group,
+    color: Color,
     calls: UnixStream,
     notices: UnixDatagram,
     events: VecDeque<Event>,
@@ -116,7 +119,11 @@ pub struct Bridge {
 impl Bridge {
     /// Start the program. The caller has chosen its file and its environment, and knows how
     /// to find out whether the TV's interface program runs.
-    pub fn start(command: &mut Command, runs: impl Fn() -> bool + 'static) -> io::Result<Self> {
+    pub fn start(
+        command: &mut Command,
+        color: Color,
+        runs: impl Fn() -> bool + 'static,
+    ) -> io::Result<Self> {
         let (notices, theirs) = UnixDatagram::pair()?;
         let (calls, commands) = UnixStream::pair()?;
         notices.set_write_timeout(Some(LIMIT))?;
@@ -131,6 +138,7 @@ impl Bridge {
         )?;
         Ok(Self {
             _program: program,
+            color,
             calls,
             notices,
             events: VecDeque::new(),
@@ -343,6 +351,9 @@ impl Bridge {
 
 impl Tv for Bridge {
     fn read(&mut self, path: &str) -> Result<Reading, Refusal> {
+        if path == COLOR {
+            return self.color.read(Instant::now());
+        }
         let reply = self.call(QUESTION, path, "")?;
         let reading =
             Reading::parse(&serde_json::from_slice(&reply).map_err(|_| Refusal::FAILURE)?)?;

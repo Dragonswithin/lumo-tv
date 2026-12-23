@@ -75,7 +75,7 @@ after a crash, a hang or two power cuts in a row. It needs the ARM tools above.
 
 ## Manager check
 
-`make check-home-service` builds [Lumo's manager](service/README.md) with its two
+`make check-home-service` builds [Lumo's manager](service/README.md) with its three
 small programs and runs it against a TV that exists only in the lab. Home, phones,
 pairing, optional parts and the TV's own programs all use this one manager. The lab
 then ends its helpers in every way that matters. It needs the ARM tools above.

@@ -20,11 +20,13 @@
 use lumo_home::browser::{CAPABILITIES, return_keys};
 use lumo_home::fastcgi::Request;
 use lumo_service::bridge::{Bridge, Stage};
+use lumo_service::color::Color;
 use lumo_service::extras::Extras;
 use lumo_service::file::Folder;
 use lumo_service::launcher::Launcher;
 use lumo_service::pairing::Pairing;
 use lumo_service::phones::{Phones, Trouble};
+use lumo_service::picture::Picture;
 use lumo_service::programs::Programs;
 use lumo_service::properties::Properties;
 use lumo_service::service::Service;
@@ -43,7 +45,8 @@ use std::time::{Duration, Instant};
 
 const PARTS: &str = "/system/lumo";
 const LIBRARIES: &str = "/system/lib:/lib";
-/// What the TV's graphics library needs to find its own files.
+/// What the TV's graphics library needs to find its own files. The library that knows the
+/// colors of the picture is built on parts of it.
 const GRAPHICS: [(&str, &str); 3] = [
     ("DIRECTFBPATH", "/system/misc"),
     ("DFBARGS", "module-dir=/system/lib/directfb-1.4-0"),
@@ -80,6 +83,13 @@ fn part(name: &str) -> Command {
     command
 }
 
+/// One of them that needs the TV's graphics library or parts of it.
+fn graphic(name: &str) -> Command {
+    let mut command = part(name);
+    command.envs(GRAPHICS);
+    command
+}
+
 /// The TV starts its manager before its interface. The original is so slow that it
 /// never notices.
 fn connect() -> io::Result<Bridge> {
@@ -102,7 +112,8 @@ fn connect() -> io::Result<Bridge> {
         let all = properties.as_ref();
         all.is_ok_and(|all| all.is(RUNS.0, RUNS.1))
     };
-    let mut bridge = Bridge::start(&mut part("lumo-bridge"), runs)?;
+    let color = Color::new(|| graphic("lumo-color"));
+    let mut bridge = Bridge::start(&mut part("lumo-bridge"), color, runs)?;
     while bridge.stage() == Stage::Starting {
         readable(bridge.sources(), Some(Instant::now() + START))?.ok_or(ErrorKind::TimedOut)?;
         bridge.notice();
@@ -157,11 +168,7 @@ fn run() -> io::Result<()> {
     if let Err(error) = programs.publish(Path::new(SIGN_IN), ANNOUNCER) {
         note(format!("phones cannot find the TV by themselves: {error}"));
     }
-    let window = Program::new(|| {
-        let mut command = part("lumo-window");
-        command.envs(GRAPHICS);
-        command
-    });
+    let window = Program::new(|| graphic("lumo-window"));
     let mut service = Service {
         tv,
         launcher: Launcher::new(window),
@@ -169,6 +176,7 @@ fn run() -> io::Result<()> {
         programs,
         extras: Extras::new(folder),
         pairing: Pairing::default(),
+        picture: Picture::default(),
     };
     // When to look next, until this start counts as a good one.
     let mut look = Some(Instant::now());

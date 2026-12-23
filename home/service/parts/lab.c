@@ -15,9 +15,14 @@
  * connection for picture and sound is here as well, although the TV has a
  * library of its own for it.
  *
- * CHECKS belongs into lumo-bridge and lumo-window themselves, which are built
- * with the compiler's checks here. A memory error ends them and leaves a report
- * in /lab.
+ * PICTURE has the numbers of /lab/color: the encoding, the picture mode and the
+ * one that it was made from. A question whose number is below 0 fails and writes
+ * nonsense, like the original. Without the file the start fails. With `stuck` in it,
+ * the start or the next question never ends. Each start becomes a line in
+ * /lab/colors, and like the original it leaves a file in /tmp.
+ *
+ * CHECKS belongs into Lumo's small programs themselves, which are built with the
+ * compiler's checks here. A memory error ends them and leaves a report in /lab.
  */
 #include "tv.h"
 #include <fcntl.h>
@@ -233,5 +238,53 @@ int Tplf_CONMGR_Init(int *count, char ***arguments) {
 int Tplf_CONMGR_SwitchSource(unsigned who, int picture, int source) {
     if (!connected || who != TV_AN_APP || picture != TV_LARGE || source != TV_APPS) abort();
     return step("connect", source);
+}
+
+#elif defined(PICTURE)
+enum { ENCODING, MODE, ORIGINAL, NONSENSE = 0x5a5a5a5a };
+static int started;
+
+/* One of the three numbers. Returns -1 if there is no file. */
+static int look(int which, int *number) {
+    char text[64] = "";
+    int all[3], fd = open("/lab/color", O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    if (read(fd, text, sizeof(text) - 1) < 0) abort();
+    close(fd);
+    if (!strncmp(text, "stuck", 5)) pause();
+    if (sscanf(text, "%d %d %d", &all[ENCODING], &all[MODE], &all[ORIGINAL]) != 3) abort();
+    *number = all[which];
+    return 0;
+}
+
+static int say(int which, unsigned who, int *number) {
+    if (!started || who != TV_ITSELF || look(which, number)) abort();
+    if (*number >= 0) return 0;
+    *number = NONSENSE;
+    return 1;
+}
+
+int Tplf_VCTRL_Init(int *count, char ***arguments) {
+    char notes[64];
+    int unused, fd = open("/lab/colors", O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (count || arguments || started || fd < 0 || write(fd, "start\n", 6) != 6 || close(fd)) abort();
+    if (look(ENCODING, &unused)) return 1;
+    snprintf(notes, sizeof(notes), TV_NOTES, (int)getpid());
+    fd = open(notes, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (fd < 0) abort();
+    started = 1;
+    return 0;
+}
+
+int Tplf_VCTRL_GetSignalFormat(unsigned who, int *encoding) { return say(ENCODING, who, encoding); }
+int Tplf_VCTRL_GetPictureMode(unsigned who, int picture, int *mode) {
+    if (picture != TV_LARGE) abort();
+    return say(MODE, who, mode);
+}
+
+int Tplf_VCTRL_GetOriginalPictureMode(unsigned who, int picture, int mode, int *original) {
+    int now;
+    if (picture != TV_LARGE || look(MODE, &now) || mode != now) abort();
+    return say(ORIGINAL, who, original);
 }
 #endif

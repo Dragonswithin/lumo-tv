@@ -15,10 +15,11 @@ and no installer uses it yet.
 | `lumo-manager` | Everything that Lumo decides, in one thread. Written in Rust. | The TV starts its service again, and the [starter](../starter/README.md) gives it the stock manager until the TV restarts. |
 | `lumo-bridge` | Calls the TV's settings service. Only the TV's own library knows the way there. 5.5 KB, written in C. | `lumo-manager` ends, with the same result. |
 | `lumo-window` | Shows the pictures of Lumo Home, and takes the TV's connection for picture and sound like an app. Only the TV's own libraries can do either. 3.5 KB, written in C. | Lumo Home closes, and the next Home key starts the program again. After three failures in a row the Home key does nothing for a minute. |
+| `lumo-color` | Asks the TV how the colors of its picture arrive and which picture mode is on, for [the picture of a PC](#the-picture-of-a-pc). Only another library of the TV knows. It starts with the first question and ends after a minute without one. 2.7 KB, written in C. | One setting stays free that should be locked. Nobody waits longer than three seconds for an answer, and nobody asks again for a minute. |
 
-The two small programs use libraries of the TV, which stay on the TV. The build
+The three small programs use libraries of the TV, which stay on the TV. The build
 needs no file of VIZIO, only [empty stand-ins](parts/stand_in.S) with the same
-names. Both programs decide nothing and write nothing to a log.
+names. They decide nothing and write nothing to a log.
 
 **A start has to prove itself.** The starter goes back to the stock manager unless
 Lumo's reports within a minute that the TV accepts it. A TV that is on asks for a
@@ -96,6 +97,30 @@ The TV hands over a few more keys. They go back to it, and it then does what it 
 without a manager. A Home key never goes back. The TV would only hide its input and ask
 Lumo for SmartCast Home.
 
+## The picture of a PC
+
+On HDMI 1 to 4 a PC's picture can break: it moves aside, with green bars where it was.
+That takes three things at once:
+
+- The signal has a color of its own for each pixel (RGB or 4:4:4), as from many PCs.
+- The picture mode is Computer, or one that the owner has made from it.
+- **Game Low Latency** is off.
+
+The TV leads such a picture past its image processing, but without that setting it still
+waits for the processing. So Lumo keeps the setting on for as long as the other two are true:
+
+- **A phone sees it as locked.** A request to turn it off all the same is refused.
+- **A new picture mode can have it off.** The TV keeps a value for each mode. Lumo looks
+  a second after the TV has changed the mode, and turns the setting on if the picture needs it.
+- **The TV's own menu can turn it off.** The TV does not say so, but it names the key.
+  Lumo looks a second after Left, Right or OK, from the TV's remote or a phone.
+
+It looks once more three seconds later, and never without one of these reasons.
+
+**HDMI-5 is never limited.** Its picture takes another way through the TV and is right in both
+cases. Nothing is locked, hidden or changed there. On HDMI 1 to 4 the setting is free
+with every other signal and picture mode.
+
 ## What it keeps
 
 Everything is in `/data/lumo`, which only root can read.
@@ -140,11 +165,20 @@ picture. The picture was free again after Lumo Home, after an app button of the 
 remote and after SmartCast. The TV had put no color in its place, and neither a menu nor
 Lumo Home was above it.
 
+**Five more starts had [a PC](#the-picture-of-a-pc) on HDMI-2,** the emulator's test picture.
+A phone found Game Low Latency locked with RGB and 4:4:4, and free with 4:2:2 and with 4K at
+60 Hz in 4:2:0. The bars came after choosing a saved picture mode that had the setting off, and
+after turning it off in the TV's own menu. They were gone within 0.7 seconds, and the TV said on
+the screen that the setting is on. With Lumo's manager paused they stayed. After a new input
+and after turning the TV on, the TV had the setting on before the first picture. On HDMI-5 it was
+always free, and off stayed off.
+
 Each picture of Lumo Home matched the one from the PC in every pixel. The PIN was in no
 message of Lumo.
 
 **It needs less memory.** After a start Lumo's programs used 2.2 MB, and 13.5 MB once Lumo
-Home had been open. The stock manager used 50.5 MB.
+Home had been open. `lumo-color` adds 1.5 MB until a minute after the last question about a
+picture. The stock manager used 50.5 MB.
 
 ## Limits
 
@@ -165,6 +199,15 @@ Home had been open. The stock manager used 50.5 MB.
   apps draw there. It was clear in the start with a device, and black in an earlier one before
   anybody had opened Lumo Home. [The stock programs do the same](../../docs/hdmi.md#why-the-hdmi-5-preview-went-black).
   The emulator cannot tell whether a TV shows that layer.
+- **The TV's own menu still offers to turn Game Low Latency off** for a [PC](#the-picture-of-a-pc).
+  The picture is then broken for about a second until Lumo turns the setting on again. The same can
+  happen once with a picture mode that has it off. Lumo's own menu will follow the same rule
+  as a phone.
+- **A PC that sends HDR** is treated the same. Nobody has tried that yet, because the emulator has
+  no such source.
+- **A picture mode of the owner's has one value for all inputs.** The TV stores it that way.
+  If Lumo has to turn Game Low Latency on for a PC on HDMI-2, it is on in this mode for HDMI-5
+  too, and can be turned off again there.
 - **A damaged part that is on** cannot say whose part it is once the TV has
   restarted. Until it is installed again, its client counts as a phone.
 - **While the TV carries out a change, Lumo answers nobody else.** The stock manager
@@ -188,7 +231,7 @@ Home had been open. The stock manager used 50.5 MB.
 make check-home-service
 ```
 
-This builds all three programs, runs the tests on the PC and on an emulated
+This builds all four programs, runs the tests on the PC and on an emulated
 Cortex-A9, and then starts the manager in private namespaces with a TV that
 exists only in the lab. That TV presses keys, asks for signs of life, sends too
 much and too little, starts into standby, and restarts. The lab ends the helpers
@@ -205,8 +248,9 @@ and the archives of `make fetch`.
 | [src/programs.rs](src/programs.rs) | The TV's own programs |
 | [src/launcher.rs](src/launcher.rs), [src/window.rs](src/window.rs) | Lumo Home on this TV |
 | [src/extras.rs](src/extras.rs) | The optional parts and the owner's choice |
+| [src/color.rs](src/color.rs), [src/picture.rs](src/picture.rs) | What the picture is like, and when to look after it |
 | [src/bridge.rs](src/bridge.rs), [src/event.rs](src/event.rs), [src/television.rs](src/television.rs) | The connection to the TV |
 | [src/properties.rs](src/properties.rs) | The flag that tells when the TV has started |
 | [src/file.rs](src/file.rs) | Files that survive a power cut |
-| [parts](parts) | The two small programs and how they are built |
-| [lab.py](lab.py) | The lab |
+| [parts](parts) | The three small programs and how they are built |
+| [lab.py](lab.py) | The lab. [lab_tv.py](lab_tv.py) is its TV, and [lab_color.py](lab_color.py) checks `lumo-color`. |

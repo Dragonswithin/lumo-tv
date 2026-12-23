@@ -4,8 +4,8 @@
  * None of them came with headers for others. These declarations are written
  * from scratch. They hold only names, positions and numbers, which a program
  * needs in order to call the library at all. bridge.c uses the first part,
- * window.c the other two. stand_in.S has the same names for building, lab.c
- * for tests.
+ * window.c the next two and color.c the last one. stand_in.S has the same names
+ * for building, lab.c for tests.
  */
 #ifndef LUMO_TV_H
 #define LUMO_TV_H
@@ -125,4 +125,25 @@ enum {
 };
 extern int Tplf_CONMGR_Init(int *, char ***);
 extern int Tplf_CONMGR_SwitchSource(unsigned who, int picture, int source);
+
+/* libtplfavctrlClient.so, the way to the program that shapes the picture. It
+ * also calls libUtility.so without naming it. All functions return 0 if they
+ * worked. Otherwise the number that they have written means nothing. The first
+ * one waits until that program is there. `who` is what the library calls
+ * itself, because that is allowed to ask everything. */
+enum { TV_ITSELF = 0xfffffffe };
+enum {
+    /* Encodings come in groups of three, for 8, 10 and 12 bits: RGB, 4:4:4,
+     * 4:2:2 and 4:2:0. From this number on the TV knows none. */
+    TV_NO_ENCODING = 12,
+    /* The first picture mode that belongs to the owner. The six before it are
+     * the TV's own, and the last of those is Computer. */
+    TV_OWN_MODES = 6,
+};
+/* The library counts its calls in this file, by the number of the process. */
+#define TV_NOTES "/tmp/VCtrlClient.%d"
+extern int Tplf_VCTRL_Init(int *, char ***);
+extern int Tplf_VCTRL_GetSignalFormat(unsigned who, int *encoding);
+extern int Tplf_VCTRL_GetPictureMode(unsigned who, int picture, int *mode);
+extern int Tplf_VCTRL_GetOriginalPictureMode(unsigned who, int picture, int mode, int *original);
 #endif

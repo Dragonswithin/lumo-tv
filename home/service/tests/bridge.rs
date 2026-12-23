@@ -5,8 +5,9 @@
 //! The lab (home/service/lab.py) runs the real one, which keeps to the format. These
 //! scripts break it, or answer more than they were asked.
 use lumo_home::status::Refusal;
-use lumo_home::tv::Tv;
+use lumo_home::tv::{COLOR, Tv};
 use lumo_service::bridge::{Bridge, MOMENT, OPENING, SETTLE, Stage};
+use lumo_service::color::Color;
 use lumo_service::event::Event;
 use lumo_service::television::POWER;
 use serde_json::json;
@@ -42,7 +43,13 @@ const STARTS: &str = r"
 
 fn start(script: &str, runs: impl Fn() -> bool + 'static) -> Bridge {
     let script = format!("{POWERED}{script}");
-    Bridge::start(Command::new("/bin/sh").args(["-c", &script]), runs).unwrap()
+    let shell = |script: &str| {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        command
+    };
+    let color = Color::new(move || shell(r"head -c 1 <&0 >/dev/null; printf '\0\5' >&0"));
+    Bridge::start(&mut shell(&script), color, runs).unwrap()
 }
 
 /// A TV whose interface program runs.
@@ -276,4 +283,13 @@ fn what_ends_the_wait_is_not_lost() {
     assert!(tv.read(POWER).is_ok() && tv.read(POWER).is_ok());
     assert_eq!(tv.press(&json!({"KEYLIST": []})), Ok(()));
     assert_eq!(tv.event(), Some(Event::Power(false)));
+}
+
+/// The TV's service has no such path, and has to answer all other questions meanwhile.
+#[test]
+fn the_colors_of_the_picture_come_from_somewhere_else() {
+    let mut tv = bridge("says 1");
+    let color = tv.read(COLOR).unwrap().value;
+    assert_eq!(color, json!({"FULL_COLOR": true, "COMPUTER": true}));
+    assert_eq!(tv.read(POWER).map(|power| power.value), Ok(json!(1)));
 }

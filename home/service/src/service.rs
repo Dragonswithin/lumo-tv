@@ -21,6 +21,7 @@ use crate::extras::Extras;
 use crate::launcher::Launcher;
 use crate::pairing::{self, Pairing};
 use crate::phones::Phones;
+use crate::picture::Picture;
 use crate::programs::Programs;
 use crate::television::{Host, Television};
 use crate::window::Window;
@@ -42,6 +43,7 @@ pub struct Service<T, W> {
     pub programs: Programs,
     pub extras: Extras,
     pub pairing: Pairing,
+    pub picture: Picture,
 }
 
 /// A paired phone's request, or one that an optional part makes for its client.
@@ -103,6 +105,7 @@ impl<T: Host, W: Window> Service<T, W> {
             programs,
             extras,
             pairing,
+            picture: _,
         } = self;
         let mut tv = Television { tv, phones };
         if local && let Some(reply) = programs.answer(&mut tv, key, (method, uri)) {
@@ -176,7 +179,11 @@ impl<T: Host, W: Window> Service<T, W> {
             Event::Screen => return launcher.changed(&mut tv, now),
             Event::Power(on) => return launcher.power(on, now),
             Event::Menu(open) => return launcher.menu(open, now),
-            Event::Missed => return launcher.missed(&mut tv, now),
+            Event::Picture => return self.picture.changed(now),
+            Event::Missed => {
+                self.picture.changed(now);
+                return launcher.missed(&mut tv, now);
+            }
         };
         // Whatever happens, the TV gets its key only once.
         let _ = self.tv.give_back(&returned);
@@ -195,7 +202,11 @@ impl<T: Host, W: Window> Service<T, W> {
     }
 
     pub fn deadline(&self) -> Option<Instant> {
-        let times = [self.pairing.deadline(), self.launcher.deadline()];
+        let times = [
+            self.pairing.deadline(),
+            self.launcher.deadline(),
+            self.picture.deadline(),
+        ];
         times.into_iter().flatten().min()
     }
 
@@ -205,6 +216,7 @@ impl<T: Host, W: Window> Service<T, W> {
             return;
         }
         self.pairing.expire(&mut self.tv, now);
+        self.picture.expire(&mut self.tv, now);
         let mut tv = Television {
             tv: &mut self.tv,
             phones: &mut self.phones,

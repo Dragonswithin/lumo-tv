@@ -14,6 +14,9 @@
 //! say nothing about their contents. A failed reading marks its own entry and leaves
 //! the others alone.
 //!
+//! One change is refused because it breaks the picture of a PC. `keep_picture` is for the
+//! case that a new picture mode or the TV's own menu has brought the TV into the same state.
+//!
 //! The interface also has a request to give an entry its first value (`RESET`).
 //! It is refused here. The TV's own library damages memory that it shares with
 //! the TV's interface when it carries out that call, and after two more changes
@@ -28,7 +31,7 @@ mod table;
 use crate::status::Refusal;
 use crate::tv::{INPUTS, Reading, Reply, Tv};
 use check::check;
-use rules::{Facts, State, label, state};
+use rules::{Facts, State, allowed, label, remedy, state};
 use serde_json::{Map, Value, json};
 use table::{ACTION, Entry, Kind, ROOT, table};
 
@@ -88,6 +91,16 @@ pub fn answer(tv: &mut impl Tv, method: &str, uri: &str, body: &[u8]) -> Option<
 pub(crate) fn picture_modes(tv: &mut impl Tv) -> &'static [&'static str] {
     let language = Facts::new(tv).language();
     table().words("picture_presets", language)
+}
+
+/// Turn Game Low Latency on if the picture on the screen is broken without it. Whoever
+/// notices a new picture mode has to call this, because each mode has its own value for it,
+/// and also whoever notices that someone uses the TV's own menu, which knows no `allowed`.
+pub fn keep_picture(tv: &mut impl Tv) -> Result<(), Refusal> {
+    match remedy(&mut Facts::new(tv)) {
+        Some((entry, on)) => store(tv, entry, &on, &[]),
+        None => Ok(()),
+    }
 }
 
 /// The interface writes truth values as words.
@@ -380,6 +393,7 @@ fn change<T: Tv>(
         }
         _ => {
             check(entry, &value, &words)?;
+            allowed(&mut facts, entry, &value)?;
             store(tv, entry, &value, &words)?;
         }
     }

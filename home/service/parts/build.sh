@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build lumo-bridge and lumo-window, which use the TV's own libraries.
+# Build lumo-bridge, lumo-color and lumo-window, which use the TV's own libraries.
 #
 # usage: build.sh SOURCES OUTPUT, from an empty private directory.
 # SOURCES holds the locked archive of musl. Only its headers are used, because
-# they describe the kernel's side of each call and need no TV. bridge.c and
-# window.c avoid the few functions whose arguments differ from the TV's C
-# library. No file of the TV is needed here, and none goes into OUTPUT.
+# they describe the kernel's side of each call and need no TV. The programs avoid
+# the few functions whose arguments differ from the TV's C library. No file of the
+# TV is needed here, and none goes into OUTPUT.
 set -euo pipefail
 umask 077
 [[ $# == 2 && -d $1 && -d $2 && -z $(ls -A) ]]
@@ -25,6 +25,7 @@ stand_in() {
 stand_in SERVICE libDslRestClient.so
 stand_in GRAPHICS libdirectfb-1.4.so.0
 stand_in CONNECTION libtplfconmgrClient.so
+stand_in PICTURE libtplfavctrlClient.so
 stand_in TOOLS libUtility.so
 stand_in LIBC libc.so.6
 # Its name, then the libraries that it uses.
@@ -44,3 +45,4 @@ program() {
 }
 program bridge libDslRestClient.so
 program window libdirectfb-1.4.so.0 libtplfconmgrClient.so libUtility.so
+program color libtplfavctrlClient.so libUtility.so

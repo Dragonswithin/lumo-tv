@@ -100,6 +100,7 @@ refuses changes as `BUSY`.
 | A request that it does not understand | Sometimes opens VIZIO's home screen, sometimes answers with a web page about its own error | `INVALID_PARAMETER` |
 | A change that the TV accepts but does not carry out | Gives the number of the wish | Gives the number of the value that the TV has |
 | Color settings of an HDMI input after the TV has slept | Locks them until someone chooses another input | Keeps them usable. The TV took each change. |
+| Game Low Latency off for [a PC](../home/service/README.md#the-picture-of-a-pc) on HDMI 1 to 4 | Allows it, and the picture breaks | Locks the setting while the picture needs it. HDMI-5 is always free. |
 | Ad replacement | Shows it as off while viewing data is off | Shows what is set |
 | Two Spanish and French time zones | Runs both names together, so no phone can choose either | Keeps them apart |
 

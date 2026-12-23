@@ -6,9 +6,13 @@
 //! has no Wi-Fi name. `state` decides that for one entry from the readings of
 //! the same request, so an answer never depends on earlier questions. A reading
 //! that fails counts as "no" and changes nothing by itself.
+//!
+//! The TV takes a new value for an entry that it shows as disabled, and so does Lumo.
+//! `allowed` refuses only the one value that breaks the picture, and `remedy` finds the
+//! way back if the TV got there without anybody's wish. `needs_low_latency` has the reason.
 use super::table::{Entry, ROOT, table};
 use crate::status::Refusal;
-use crate::tv::{INPUTS, Reading, Tv, selected};
+use crate::tv::{COLOR, INPUTS, Reading, Tv, selected};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -18,7 +22,8 @@ const MOTION: [&str; 2] = [
     "picture/more_picture/reduce_motion_blur",
 ];
 const LOCK: &str = "picture/picture_mode_edit/lock_unlock_picture_mode";
-/// Values of `CONTENT_FORMAT` and `CHROMA_SUBSAMPLING` in the TV's display report.
+/// Values of `CONTENT_FORMAT` and `CHROMA_SUBSAMPLING` in the TV's display report. It names
+/// full chroma only together with a kind of Dolby Vision, and never for the SDR of a PC.
 const SDR: u64 = 0;
 const FORMATS: [(u64, &str); 4] = [(1, "Dolby Vision"), (2, "HDR10"), (3, "HLG"), (4, "HDR10+")];
 const FULL_CHROMA: u64 = 2;
@@ -100,15 +105,17 @@ impl<'a, T: Tv> Facts<'a, T> {
         at.unwrap_or(0)
     }
 
+    /// A choice of a fixed list, named in English, as the TV's menus spell it now.
+    fn word(&mut self, place: &str, choice: &str) -> Option<&'static str> {
+        let entry = table().find(&format!("{ROOT}/{place}"))?;
+        let mut english = table().choices(entry, 0)?.iter();
+        let at = english.position(|word| *word == choice)?;
+        Some(table().choices(entry, self.language())?[at])
+    }
+
     /// Whether a setting with a fixed list has this choice, named in English.
     fn is(&mut self, place: &str, choice: &str) -> bool {
-        let entry = table().find(&format!("{ROOT}/{place}"));
-        let Some(english) = entry.and_then(|entry| table().choices(entry, 0)) else {
-            return false;
-        };
-        let words = entry.and_then(|entry| table().choices(entry, self.language()));
-        let wanted = english.iter().position(|word| *word == choice);
-        let word = wanted.zip(words).map(|(at, words)| words[at]);
+        let word = self.word(place, choice);
         word.is_some() && self.setting(place).as_ref().and_then(Value::as_str) == word
     }
 
@@ -130,6 +137,18 @@ impl<'a, T: Tv> Facts<'a, T> {
 
     fn full_chroma(&mut self) -> bool {
         self.display("CHROMA_SUBSAMPLING") == Some(FULL_CHROMA.into())
+    }
+
+    /// Whether the picture stays whole only with Game Low Latency on.
+    ///
+    /// In picture mode Computer the TV leads the full color of a PC past its image
+    /// processing. That processing takes time. Without Game Low Latency the TV waits for it
+    /// all the same, so every line starts too late: the picture moves aside, with green
+    /// where it was. HDMI-5 gets its picture another way and shows it right in both cases.
+    fn needs_low_latency(&mut self) -> bool {
+        matches!(self.input().as_str(), "hdmi1" | "hdmi2" | "hdmi3" | "hdmi4")
+            && truth(self.field(COLOR, "FULL_COLOR"))
+            && truth(self.field(COLOR, "COMPUTER"))
     }
 
     fn dvi(&mut self) -> bool {
@@ -253,7 +272,14 @@ pub fn state<T: Tv>(facts: &mut Facts<T>, entry: &Entry) -> State {
         "picture/more_picture/reduce_signal_noise" | "picture/more_picture/reduce_block_noise" => {
             state.show(!(facts.is(GAME, "On") || facts.full_chroma()));
         }
-        GAME => state.show(!facts.full_chroma()),
+        // On HDMI-5 every choice works at any time, so nothing locks or hides it there.
+        GAME if facts.input() != "hdmi5" => {
+            state.show(!facts.full_chroma());
+            // If it is off, it can always be turned on again.
+            if state.enabled && facts.is(GAME, "On") {
+                state.enabled = !facts.needs_low_latency();
+            }
+        }
         "picture/more_picture/film_mode" => state.show(facts.film()),
         // HDR video brings its own color space.
         "picture/more_picture/color_space" => {
@@ -349,4 +375,23 @@ pub fn state<T: Tv>(facts: &mut Facts<T>, entry: &Entry) -> State {
         _ => {}
     }
     state
+}
+
+/// Refuse a value that breaks the picture. A client may not have looked at `ENABLED`, or
+/// asks for it on purpose, so a locked entry alone does not prevent this.
+pub fn allowed<T: Tv>(facts: &mut Facts<T>, entry: &Entry, value: &Value) -> Result<(), Refusal> {
+    let off = entry.place() == GAME && value.as_str() != facts.word(GAME, "On");
+    if off && facts.needs_low_latency() {
+        return Err(Refusal::READ_ONLY_ERROR);
+    }
+    Ok(())
+}
+
+/// The change that makes a broken picture whole again, if it is broken now.
+pub fn remedy<T: Tv>(facts: &mut Facts<T>) -> Option<(&'static Entry, Value)> {
+    if facts.is(GAME, "On") || !facts.needs_low_latency() {
+        return None;
+    }
+    let entry = table().find(&format!("{ROOT}/{GAME}"))?;
+    Some((entry, facts.word(GAME, "On")?.into()))
 }
