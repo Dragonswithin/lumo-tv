@@ -89,10 +89,11 @@ the computer that runs it. A real TV has no such help.
   stays on without it. The cleanup script that starts the backup login passed
   that test.
 - **Use the way back.** Lumo's [starter](../home/starter/README.md) runs our
-  version in the program's place. After one failed start the stock program
-  runs again without any help. The stock startup line stays where it is, so a
-  missing or damaged starter changes nothing. In the guest it has carried the
-  phone API's manager through restarts, a crash, a hang and a power cut.
+  version in the program's place. After a failed start the stock program
+  runs again without any help. Only a power cut gives our version one second
+  try. The stock startup line stays where it is, so a missing or damaged
+  starter changes nothing. In the guest it has carried the phone API's manager
+  through restarts, a crash, a hang and power cuts.
 - **Test each of these programs for itself.** It must not report success
   before the TV has stayed on for a while. If it reports too early and then
   takes the TV down, the next start tries it again. None of them has used the

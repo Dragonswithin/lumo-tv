@@ -111,8 +111,8 @@ One line goes into the stock script directly before the command that starts the
 program, and that command stays as it is.
 
 - **One failed start is enough.** The original program then runs again by
-  itself and stays until the owner decides. A crash, a hang and a power cut
-  during the start all count.
+  itself and stays until the owner decides. A crash and a hang count at once.
+  After a power cut during the start, Lumo gets one second try.
 - **The starter can be missing or damaged.** The script then goes on with the
   original program.
 - **The owner decides over SSH.** One command allows the next try, and one
@@ -248,7 +248,8 @@ its own mounted filesystem before the original manager stops.
 | Add and remove the backup login on the running TV | [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added it in 0.25 guest seconds. The TV started it at the next boot and the owner logged in. The command refused a removal from inside that login, then removed it in 0.32 seconds and restored every file. The owner's own startup line ran in all six boots. |
 | Cut the power during that change | The partition was rebuilt after each of 1,872 blocks of 512 bytes that the TV wrote. Every state had an undamaged partition with the old or the new startup script. Three of these states also started the TV. |
 | Start Lumo's manager with the TV | One [added line](../home/starter/README.md#in-the-running-guest) let the starter run it at two starts in a row. It reported success 12 seconds after its start both times. Without the line and the files, every file on the system partition was the original one. |
-| Let that start fail | After a power cut, a manager that ended at once and one that hung, the original manager ran again without any help. That took 1.5 seconds after the crash and 33 seconds after the hang. |
+| Let that start fail | After a manager that ended at once and one that hung, the original manager ran again without any help. That took 1.1 seconds after the crash and 33 seconds after the hang. |
+| Cut the power during that start | Lumo's manager started once more and confirmed. After two power cuts in a row the original manager ran and stayed. |
 
 Each run recorded 28 to 32 reads and zero writes to the drive. The original
 Settings panel returned to HDMI-1. The emulator host checked the whole

@@ -71,7 +71,7 @@ network. `make fetch-home-fallback` downloads its four locked sources.
 
 `make check-home-starter` builds the [starter](starter/README.md) that runs a
 Lumo program with the TV. Its lab checks that the original program returns
-after a crash, a hang or a power cut. It needs the ARM tools above.
+after a crash, a hang or two power cuts in a row. It needs the ARM tools above.
 
 ## Manager check
 

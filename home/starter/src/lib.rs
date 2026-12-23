@@ -9,15 +9,20 @@
 //!
 //! Two files hold the state of a program:
 //!
-//! - `/data/lumo-NAME.hold` is on the card. While it exists, the TV uses the
-//!   stock program. `ask` creates it empty before every start of Lumo's
-//!   program, and that program deletes it with `confirm` once it works. After
-//!   a failed start, a hang or a power cut it is still there. The owner can
-//!   delete it to try Lumo again, or write any text into it to go back to the
-//!   stock program. `confirm` never deletes a file with text in it.
+//! - `/data/lumo-NAME.hold` is on the card. `ask` creates it empty before every
+//!   start of Lumo's program, and that program deletes it with `confirm` once
+//!   it works. If it is still there at the next start of the TV and still
+//!   empty, nobody asked again after that start: the power went off, or the
+//!   whole TV restarted. Lumo's program then gets one second try, which `ask`
+//!   writes into the file first. With any other text in it, the TV uses the
+//!   stock program. The owner can delete the file to try Lumo again, or write
+//!   a text into it to go back to the stock program. `confirm` never deletes
+//!   what the owner wrote.
 //! - `/tmp/lumo-NAME.ran` is in memory and disappears when the TV restarts.
 //!   The TV starts these programs once. A second question means that Lumo's
-//!   program ended, so the stock one takes over until the next restart.
+//!   program ended, so the stock one takes over until the next restart. If
+//!   that program had not worked yet, `ask` notes this in the first file, and
+//!   there is no second try.
 //!
 //! Every program on the TV can write to /data and /tmp. A forged or deleted
 //! mark can only choose between the two installed programs. Marks are created
@@ -25,7 +30,7 @@
 use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, OpenOptions},
-    io::{self, ErrorKind},
+    io::{self, ErrorKind, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -53,6 +58,10 @@ pub const MANAGER: Program = Program {
 };
 const PROGRAMS: [&Program; 1] = [&MANAGER];
 
+/// What this starter writes into a hold.
+const SECOND: &str = "second try\n";
+const FAILED: &str = "failed\n";
+
 fn valid(ok: bool) -> io::Result<()> {
     ok.then_some(()).ok_or(ErrorKind::InvalidData.into())
 }
@@ -70,6 +79,24 @@ fn mark(path: &Path) -> io::Result<()> {
     };
     // The TV's log then names the file that holds Lumo's program back.
     create().map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
+}
+
+/// Write into a hold that exists. Cut off halfway, it is empty or has a text
+/// that means no.
+fn note(hold: &Path, text: &str) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(hold)?;
+    file.write_all(text.as_bytes())?;
+    file.set_len(text.len() as u64)?;
+    file.sync_all()
+}
+
+/// Whether a hold has exactly this text. A link or a folder never has.
+fn says(hold: &Path, text: &str) -> bool {
+    fs::symlink_metadata(hold).is_ok_and(|info| info.is_file() && info.len() == text.len() as u64)
+        && fs::read(hold).is_ok_and(|content| content == text.as_bytes())
 }
 
 fn sync(directory: &Path) -> io::Result<()> {
@@ -123,8 +150,18 @@ impl Program {
     pub fn ask(&self, root: &Path) -> io::Result<()> {
         let info = fs::symlink_metadata(self.file(root))?;
         valid(info.is_file() && info.mode() & 0o111 != 0)?;
-        mark(&self.ran(root))?;
-        mark(&self.hold(root))
+        let hold = self.hold(root);
+        mark(&self.ran(root)).inspect_err(|error| {
+            if error.kind() == ErrorKind::AlreadyExists && (says(&hold, "") || says(&hold, SECOND))
+            {
+                // If this cannot be written, the next restart may try once more.
+                let _ = note(&hold, FAILED);
+            }
+        })?;
+        match mark(&hold) {
+            Err(_) if says(&hold, "") => note(&hold, SECOND),
+            answer => answer,
+        }
     }
 
     /// Turn this process into Lumo's program with the stock program's
@@ -144,9 +181,9 @@ impl Program {
         end_after(0);
         let hold = self.hold(root);
         match fs::symlink_metadata(&hold) {
+            Ok(_) if says(&hold, "") || says(&hold, SECOND) => fs::remove_file(hold)?,
             // The owner decided during this start. That is not ours to undo.
-            Ok(info) if info.len() > 0 => return Ok(()),
-            Ok(_) => fs::remove_file(hold)?,
+            Ok(_) => return Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
@@ -190,6 +227,10 @@ mod tests {
         fn held(&self) -> bool {
             fs::symlink_metadata(MANAGER.hold(&self.0)).is_ok()
         }
+
+        fn text(&self) -> String {
+            fs::read_to_string(MANAGER.hold(&self.0)).unwrap()
+        }
     }
 
     impl Drop for Tv {
@@ -224,6 +265,57 @@ mod tests {
     }
 
     #[test]
+    fn a_power_cut_during_a_start_gets_one_second_try() {
+        let tv = Tv::new("cut");
+        assert!(tv.lumo() && tv.text().is_empty());
+        tv.restart();
+        assert!(tv.lumo() && tv.text() == SECOND);
+        for _ in 0..3 {
+            tv.restart();
+            assert!(!tv.lumo() && tv.text() == SECOND);
+        }
+    }
+
+    #[test]
+    fn a_second_try_that_works_counts_like_the_first() {
+        let tv = Tv::new("second");
+        for _ in 0..2 {
+            assert!(tv.lumo());
+            tv.restart();
+            assert!(tv.lumo());
+            MANAGER.confirm(&tv.0).unwrap();
+            assert!(!tv.held());
+            tv.restart();
+        }
+    }
+
+    #[test]
+    fn a_program_that_ends_before_it_works_gets_no_second_try() {
+        for cuts in [0, 1] {
+            let tv = Tv::new("ended");
+            for _ in 0..cuts {
+                assert!(tv.lumo());
+                tv.restart();
+            }
+            assert!(tv.lumo());
+            assert!(!tv.lumo() && tv.text() == FAILED);
+            // The program can still be running when the TV asks again.
+            MANAGER.confirm(&tv.0).unwrap();
+            tv.restart();
+            assert!(!tv.lumo() && tv.text() == FAILED);
+        }
+    }
+
+    #[test]
+    fn a_second_try_that_cannot_be_noted_does_not_start() {
+        let tv = Tv::new("unnoted");
+        assert!(tv.lumo());
+        tv.restart();
+        fs::set_permissions(MANAGER.hold(&tv.0), fs::Permissions::from_mode(0o400)).unwrap();
+        assert!(!tv.lumo() && tv.text().is_empty());
+    }
+
+    #[test]
     fn a_program_that_ends_later_returns_with_the_next_restart() {
         let tv = Tv::new("later");
         assert!(tv.lumo());
@@ -237,14 +329,21 @@ mod tests {
 
     #[test]
     fn the_owner_can_hold_lumo_back_at_any_time() {
-        let tv = Tv::new("owner");
-        assert!(tv.lumo());
-        fs::write(MANAGER.hold(&tv.0), "stock").unwrap();
-        MANAGER.confirm(&tv.0).unwrap();
-        tv.restart();
-        let error = MANAGER.ask(&tv.0).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
-        assert!(error.to_string().contains("/data/lumo-manager.hold: "));
+        for cuts in [0, 1] {
+            let tv = Tv::new("owner");
+            for _ in 0..cuts {
+                assert!(tv.lumo());
+                tv.restart();
+            }
+            assert!(tv.lumo());
+            fs::write(MANAGER.hold(&tv.0), "stock").unwrap();
+            MANAGER.confirm(&tv.0).unwrap();
+            assert!(!tv.lumo() && tv.text() == "stock");
+            tv.restart();
+            let error = MANAGER.ask(&tv.0).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+            assert!(error.to_string().contains("/data/lumo-manager.hold: "));
+        }
     }
 
     #[test]
