@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 CODES = {"home": (4, 15), "up": (3, 8), "down": (3, 0), "left": (3, 1),
          "right": (3, 7), "ok": (3, 2), "back": (4, 0), "exit": (4, 3)}
@@ -292,6 +293,10 @@ def idle(command):
             status = Path(f"/proc/{lab.child.pid}/stat").read_text().rsplit(")", 1)[1].split()
             return status[0], int(status[11]) + int(status[12])
         import select
+        # On a busy computer the program can still be on its way to sleep.
+        until = time.monotonic() + 5
+        while sample()[0] != "S" and time.monotonic() < until:
+            time.sleep(.01)
         before, ticks = sample()
         require(not select.select([lab.child.stdout], [], [], .45)[0], "Unsolicited frame")
         after, end = sample()

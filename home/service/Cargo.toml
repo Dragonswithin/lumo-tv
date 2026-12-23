@@ -1,0 +1,26 @@
+[package]
+name = "lumo-service"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+description = "Lumo's manager. It stands in for the TV's own one and serves phones, Lumo Home and optional parts."
+
+[[bin]]
+name = "lumo-manager"
+path = "src/main.rs"
+
+[dependencies]
+lumo-home = { path = ".." }
+lumo-starter = { path = "../starter" }
+lumo-wait = { path = "../wait" }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

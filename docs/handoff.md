@@ -51,9 +51,10 @@ Leave the original API manager on the physical TV. In the guest the
 replacement passes the [volume comparison](changes/home.md#volume-in-the-stock-guest)
 since December 22. All thirteen controls match the original manager.
 Settings, keys, power and apps [answer a phone](phone-api.md) like the
-original in the same guest. They still have to be joined with Home, inputs
-and pairing in one manager. What [the TV itself asks](roadmap.md#what-the-tv-asks-of-the-manager)
-of the original manager is open.
+original in the same guest. [One manager](../home/service/README.md) now joins
+them with Home, inputs, pairing and the optional parts. Some of what
+[streaming apps and the TV itself ask](roadmap.md#what-the-tv-asks-of-the-manager)
+is still open.
 
 The [PC status viewer](../manager/README.md#pc-status-view) is
 installed for the owner. Open **Lumo TV Status** in Applications or
@@ -161,7 +162,7 @@ explains how to review another redacted capture.
 | App rollback | Twelve Home package restorations passed, including two display timeouts. In the [running guest](install.md#usb-delivery-in-the-running-guest) an owner request, an expired trial and an undo over a [fresh SSH login](changes/home.md#rollback-in-the-running-guest) each restored the original manager after Home exited. Its saved data stayed the same. | Keep the supervisor independent of Home. Repeat the undo for every new program. |
 | Root access | The guest refused an approval over an old connection and accepted one from a [new login](../home/package/README.md#approval-from-a-new-login). The key-only [backup login](../home/fallback/README.md) passed 44 lab checks and worked while the owner's own login was blocked. [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added it to the running guest and removed it again, and the TV started it by itself. No recorded moment of a power cut left a damaged partition. | Meet [keeping root access](install.md#keeping-root-access) in an installer. |
 | Start with the TV | In the guest the [starter](../home/starter/README.md#in-the-running-guest) ran Lumo's manager at two starts in a row. After a power cut, a program that ended at once and one that hung, the original manager ran by itself. | Let one installer add the program, the starter and the backup login, and keep an approved trial across a restart. The login's command must first accept other files in `/system/lumo`. Programs [the TV needs to stay on](board.md#replace-these-last) need a test of their own. |
-| Optional parts | The [Home Assistant part](../home/assistant/README.md) is the first [extra](board.md#the-base-and-the-extras). In the lab, Home Assistant's own library controlled the TV through it. A phone noticed no difference while the part was missing, on, off, failing or removed. Its keys turned the part off and removed it on [a page of Home](changes/home.md#what-changed-and-why). | Build every later extra the same way. Keep the owner's choice after a restart. Give the real phone service the same [serial number and refusals](remote.md#what-to-preserve). |
+| Optional parts | The [Home Assistant part](../home/assistant/README.md) is the first [extra](board.md#the-base-and-the-extras). In the lab, Home Assistant's own library controlled the TV through it. A phone noticed no difference while the part was missing, on, off, failing or removed. Its keys turned the part off and removed it on [a page of Home](changes/home.md#what-changed-and-why). In the running guest that choice survived a restart. | Build every later extra the same way. |
 | Phone keys after Home closes | The guest matched [six Settings frames](changes/home.md#settings-through-the-phone-api) through the Lumo service. Infrared navigation still worked. A separate check [grouped all 19 refused reads](changes/home.md#local-requests-while-switching). | Validate focus changes and the effects of refusing pairing and information requests. Preserve authentication. |
 | Input changes | Lumo [switched inputs directly](changes/home.md#direct-hdmi-switching) in two boots. The HDMI-1 chart at 1080p120 returned after the round trip and after Settings. | Check independent changes, audio and interrupted commands. The HDMI-5 destination was empty both times. |
 

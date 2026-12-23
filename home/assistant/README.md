@@ -6,8 +6,9 @@ of Lumo. With it, Home Assistant's built-in
 can control the TV without an add-on. Lumo does not need it, and the owner can
 turn it off or remove it at any time.
 
-It has run only in a lab on a PC so far, against the library that Home
-Assistant uses. It is not on a TV, and no installer uses it yet.
+It has run against the library that Home Assistant uses in a lab on a PC, and in
+[Lumo's manager](../service/README.md) in the emulator with the stock firmware. It is
+not on a TV, and no installer uses it yet.
 
 ## What it does
 
@@ -40,15 +41,13 @@ The owner decides this on the TV with the phone's arrows and OK, under
 
 - **Lumo's own apps are missing from its list of apps.** Home Assistant loads
   that list from VIZIO.
-- **Lumo forgets the choice when it ends.** Before this goes on a TV, a part that
-  was turned off must stay off after a restart.
 - **It needs a user without rights on a TV.** In the lab it runs as the same
   user as Lumo.
 - **No sound mode and no digits.** Home Assistant looks for the sound mode under
   a name that this TV does not have. Its digit keys are for TVs with a tuner.
   The stock manager refuses both as well. Digits work as typed text.
-- **Not tested:** finding the TV by itself, a complete Home Assistant server,
-  the stock guest and a TV. Entering the TV's address works.
+- **Not tested:** finding the TV by itself, a complete Home Assistant server and a
+  TV. Entering the TV's address works.
 
 ## Check it
 

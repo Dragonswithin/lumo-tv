@@ -72,7 +72,7 @@ layer, reply with headers the front end expects.
 | `menu_native/`, `menu_grouped/` | MenuNative, MenuGrouped | Settings menu reads/writes |
 | `key_command/` | KeyCommand | Remote key injection (`KEYLIST`) |
 | `state/`, `system/`, `uli/`, `pin/` | State, System, ULI, SystemPIN | Device state and system properties. `state/device/deviceinfo` needs no pairing and includes VIZIO's number for the TV and its advertising number. |
-| `pairing/`, `bluetooth/`, `bluetooth_headphone/` | Pairing, Bluetooth views | Bluetooth pairing sessions |
+| `pairing/`, `bluetooth/`, `bluetooth_headphone/` | Pairing, Bluetooth views | Phones that pair with a PIN, the sign-in of the TV's own programs, Bluetooth sessions |
 | `homekit/`, `airplay/` | Semaphore | Casting gates |
 | `app/`, `event/`, `factory/`, `autocal/`, `oobe/` | App, Event, Factory, AutoCal, OOBE | App launch, events, factory paths, first-run |
 | `audio/`, `voice/`, `conjure/`, `inscape/`, `dlm/`, `cm/`, `config/`, `locker/` | per-domain views | Audio tree, voice, browser, analytics, DLM, config |
@@ -124,6 +124,20 @@ replacement:
 
 It adds start parameters for Netflix and YouTube only on certain chips. The one
 in the M60-D1 is not among them.
+
+**Pairing.** The manager makes the PIN and hands it to the TV, which draws the window.
+It takes one phone at a time for two minutes and allows three wrong PINs. The list of up
+to 30 phones is a file with their names and keys in plain text. A phone that asks to
+pair again loses its old key with that request, not only after the new PIN.
+
+**The TV's own programs** use the same interface from the TV's own address. They sign in
+with a word that the manager leaves in a file at each start, and share one key. The
+[network announcement](mdns-app.md) is one of them.
+
+**What the TV hands over.** The TV asks its manager for a sign of life every ten seconds.
+It also tells it about each change of input, app and power. Two things it leaves to the
+manager completely: what the Home key of the TV's own remote opens, and apps that were
+not started by a phone, such as those behind the remote's app buttons.
 
 ## Why the manager changed
 

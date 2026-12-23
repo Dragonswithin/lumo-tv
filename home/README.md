@@ -73,6 +73,13 @@ network. `make fetch-home-fallback` downloads its four locked sources.
 Lumo program with the TV. Its lab checks that the original program returns
 after a crash, a hang or a power cut. It needs the ARM tools above.
 
+## Manager check
+
+`make check-home-service` builds [Lumo's manager](service/README.md) with its two
+small programs and runs it against a TV that exists only in the lab. Home, phones,
+pairing, optional parts and the TV's own programs all use this one manager. The lab
+then ends its helpers in every way that matters. It needs the ARM tools above.
+
 ## Home Assistant check
 
 `make check-home-assistant` controls a lab TV with the library that Home
@@ -204,7 +211,8 @@ The output contains no code or device details.
   [smartcast.rs](src/smartcast.rs), which also decides who may ask. Behind it
   are [settings](src/settings.rs), [keys](src/keys.rs), [the TV's state](src/state.rs)
   and [apps](src/apps.rs). They do no I/O of their own. A manager implements
-  [`Tv`](src/tv.rs) to connect them to the TV's settings service.
+  [`Tv`](src/tv.rs) to connect them to the TV's settings service. The
+  [real one](service/README.md) does that with the TV's own library.
 - [Idle cost](../docs/changes/home.md#idle-cost-before-opening-home)
   includes the platform helper. Run `python3 -sB tools/m60_manager_idle.py`
   from the project root to check the saved per-role measurements.

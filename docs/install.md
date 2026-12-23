@@ -265,7 +265,9 @@ there still require independent verification.
 
 The test key is discarded after each run. A release still needs a
 trusted distribution path for its public key, version policy and a
-plan for replacing that key. Other open items include a verified
+plan for replacing that key. The same source also has to give the same
+program for everyone. Today the path of the builder's folder is still in
+the Rust programs. Other open items include a verified
 USB launch method, a supported SSH transfer method on the target,
 rollback of an installed application with its filesystem metadata
 and confirmation of the complete

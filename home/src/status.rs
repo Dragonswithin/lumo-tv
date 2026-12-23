@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Refusal(i64);
 
-const WORDS: [(i64, &str, &str); 20] = [
+const WORDS: [(i64, &str, &str); 24] = [
     (-1, "FAILURE", "Failure"),
     (0, "SUCCESS", "Success"),
     (1, "BLOCKED", "Operation blocked"),
@@ -21,6 +21,18 @@ const WORDS: [(i64, &str, &str); 20] = [
     (9, "URI_NOT_FOUND", "URI not found"),
     (10, "READ_ONLY_ERROR", "Attempt to modify read only"),
     (11, "REQUIRES_PAIRING", "Pairing is required"),
+    (
+        12,
+        "TOO_MANY_PAIRED_DEVICES",
+        "Reached limit of paired device",
+    ),
+    (13, "PAIRING_DENIED", "Pairing request denied"),
+    (14, "CHALLENGE_INCORRECT", "Challenge incorrect"),
+    (
+        15,
+        "MAX_CHALLENGES_EXCEEDED",
+        "Too many challenge responses attempted",
+    ),
     (
         18,
         "REQUIRES_SYSTEM_PIN",
@@ -62,6 +74,10 @@ impl Refusal {
     pub const URI_NOT_FOUND: Self = Self(9);
     pub const READ_ONLY_ERROR: Self = Self(10);
     pub const REQUIRES_PAIRING: Self = Self(11);
+    pub const TOO_MANY_PAIRED_DEVICES: Self = Self(12);
+    pub const PAIRING_DENIED: Self = Self(13);
+    pub const CHALLENGE_INCORRECT: Self = Self(14);
+    pub const MAX_CHALLENGES_EXCEEDED: Self = Self(15);
     pub const REQUIRES_SYSTEM_PIN: Self = Self(18);
     pub const REQUIRES_NEW_SYSTEM_PIN: Self = Self(20);
     pub const NOT_SUPPORTED: Self = Self(22);

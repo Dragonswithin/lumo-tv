@@ -11,9 +11,9 @@
 //! The program gets only requests of its own client, after the caller has
 //! checked that client's permission. The two sides exchange one JSON value per
 //! line over the program's standard input and output;
-//! home/assistant/src/main.rs shows the messages. The program starts with an
-//! empty environment and is handed nothing else. The caller answers its
-//! questions with the rights that the client has anyway.
+//! home/assistant/src/main.rs shows the messages. The program starts in its own
+//! folder with an empty environment and is handed nothing else. The caller answers
+//! its questions with the rights that the client has anyway.
 //!
 //! The owner turns an extra on or off and removes it on the page in
 //! extra/page.rs. `Extra::row` is its line there.
@@ -85,13 +85,16 @@ struct Running {
 }
 
 impl Running {
-    fn start(program: &Path) -> io::Result<Self> {
+    /// `program` is a file name in `folder`. The way there may lead through an open
+    /// file of this process, which ends when the program starts. A script finds itself
+    /// all the same, because its folder is the current one.
+    fn start(folder: &Path, program: &str) -> io::Result<Self> {
         let (link, theirs) = UnixStream::pair()?;
         link.set_nonblocking(true)?;
         let program = Group::start(
-            Command::new(program)
+            Command::new(Path::new(".").join(program))
                 .env_clear()
-                .current_dir("/")
+                .current_dir(folder)
                 .stdin(OwnedFd::from(theirs.try_clone()?))
                 .stdout(OwnedFd::from(theirs))
                 .stderr(Stdio::null()),
@@ -208,10 +211,9 @@ impl Extra {
         self.program(now).is_some()
     }
 
-    fn program(&self, now: Instant) -> Option<PathBuf> {
+    fn program(&self, now: Instant) -> Option<String> {
         let ready = self.on && self.rest.is_none_or(|end| now >= end);
-        let about = ready.then(|| self.about()).flatten()?;
-        Some(self.folder.join(about.program))
+        Some(ready.then(|| self.about()).flatten()?.program)
     }
 
     /// The process number, for checks that nothing is left running.
@@ -241,7 +243,7 @@ impl Extra {
         let running = self.running.take();
         let program = self.program(now)?;
         let request = json!({"method":method,"path":path,"body":body});
-        let running = running.map_or_else(|| Running::start(&program), Ok);
+        let running = running.map_or_else(|| Running::start(&self.folder, &program), Ok);
         let result = running.and_then(|mut running| {
             let reply = running.answer(&request, &mut base)?;
             Ok((running, reply))

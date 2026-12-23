@@ -3,10 +3,11 @@
 **M60-D1 · SmartCast 11.0.120.1-1 · December 22, 2026 · emulator only**
 
 Lumo Remote, Home Assistant and other remotes ask the TV through one
-interface. The stock program behind it is [`manage`](apps/manage.md). This page
-says which requests Lumo answers in its place, where it differs on purpose and
-how both were compared. [Remote control](remote.md#lumo-home-control-contract)
-describes the part that Lumo Home handles itself.
+interface. The stock program behind it is [`manage`](apps/manage.md), and Lumo's is
+[one manager](../home/service/README.md) for everything. This page says which
+requests it answers, where it differs on purpose and how both were compared.
+[Remote control](remote.md#lumo-home-control-contract) describes the part that Lumo
+Home handles itself.
 
 Nothing here is installed on a TV.
 
@@ -20,9 +21,10 @@ Nothing here is installed on a TV.
 | `/state/device/deviceinfo` | Finds a known TV by its serial number | Answers anyone, but [with less](#where-lumo-differs-on-purpose). |
 | `/app/current` | Shows what is open | Names the app, or the input that is on the screen. |
 | `/app/launch` | Opens an app or a web page | Looks up the address and hands it to the TV. See [apps](#apps). |
+| `/pairing/` | Asks for a permission | Shows a PIN on the TV and gives the phone a key of its own. See [pairing](#pairing). |
 
-Everything except the two `/state/` questions needs a paired phone. Anyone else
-gets the HTTP status 403 and `REQUIRES_PAIRING`.
+Everything except the two `/state/` questions and pairing needs a paired phone.
+Anyone else gets the HTTP status 403 and `REQUIRES_PAIRING`.
 
 Lumo keeps no copy of a setting. A change names the value that the phone has
 seen, by its number (`HASHVAL`). If the value has changed since, Lumo refuses
@@ -33,6 +35,22 @@ the request and the phone has to look again.
 opened. The original manager remembers changes and names the right input, but
 after a sleep it goes on locking what only an HDMI input has. Lumo looks at the
 TV's list of inputs instead, which is right in both cases.
+
+## Pairing
+
+A phone pairs as before: it asks, the TV shows a PIN, and someone types it into the
+phone. **Phones from before Lumo stay paired,** because Lumo reads the original's list
+at each start.
+
+| Request | What the phone sends | What it gets |
+| --- | --- | --- |
+| `start` | Its name and a name for itself that never changes | The PIN appears on the TV. The answer has a number for this attempt. |
+| `pair` | Both, the PIN and that number | A key for all further requests |
+| `cancel` | The same without a PIN | The TV closes its window |
+
+The window closes after two minutes and after three wrong PINs. Then nobody can try
+again for 90 seconds, and longer each time this happens. Lumo saves a fingerprint of the
+key, not the key. [More about it](../home/service/README.md#who-may-ask-what).
 
 ## Apps
 
@@ -61,10 +79,19 @@ Falling asleep takes a while. Six seconds after the key the TV still said that i
 was on. A second key at that time got its answer only after seven seconds. Two
 quick presses of a key that switches both ways left the TV on.
 
+In the end it says that it is off up to a second before it can take a key again. It
+can drop one that comes in between, and the phone would wait half a minute for its answer.
+Lumo keeps the key back until the TV is ready.
+
+After a restart the TV answers questions before it can take a change. Until then Lumo
+refuses changes as `BUSY`.
+
 ## Where Lumo differs on purpose
 
 | Request | Original | Lumo |
 | --- | --- | --- |
+| A known phone pairs again | Its old key ends with the request | Its old key works until the new PIN is confirmed |
+| Wrong PINs | The fourth closes the window, and the next attempt can start at once | The third does, and then there is a pause |
 | `deviceinfo` | Also gives anyone VIZIO's number for the TV and its advertising number | Leaves both out |
 | Give a setting its first value (`RESET`) | Damages memory that the TV's programs share. Two changes later no manager works until the TV restarts. | Refuses. Known clients do not send it. |
 | A key that the TV does not have, in a text | Leaves it out and reports success | Refuses the whole text |
@@ -110,9 +137,8 @@ in [synthetic.rs](../home/synthetic.rs).
 
 ## What is missing
 
-- **One manager.** Home, inputs, health and pairing work in lab builds of their
-  own. They have to be joined with these answers.
-- **What the TV asks.** Streaming apps, the remote's app buttons and the TV's
-  own programs [use the manager too](roadmap.md#what-the-tv-asks-of-the-manager).
-  Until that works, a phone needs the TV's address.
+- **What the TV asks.** Streaming apps, the first setup and more of the TV's own
+  programs [use the manager too](roadmap.md#what-the-tv-asks-of-the-manager).
+- **A page for the paired phones.** Nobody can see or remove one on the TV yet, except
+  the client of an [optional part](../home/assistant/README.md).
 - **A newer list of addresses.** Lumo reads the TV's list and does not renew it.

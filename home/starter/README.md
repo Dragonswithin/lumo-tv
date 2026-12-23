@@ -66,8 +66,10 @@ first seconds of a start also counts as a failed one.
 - **The backup login must be added first and removed last.** Both use the folder
   `/system/lumo`, and [its command](../package/README.md#starting-the-backup-login-with-the-tv)
   still expects that folder for itself.
-- **Not tested:** a start that goes straight to standby, and a real card, which
-  can have a cache of its own.
+- **A start straight into standby is up to the program.** The TV asks nothing of
+  it then, so it has to find its own proof. [Lumo's manager](../service/README.md#the-parts)
+  asks the TV whether it is on.
+- **Not tested:** a real card, which can have a cache of its own.
 
 ## In the running guest
 

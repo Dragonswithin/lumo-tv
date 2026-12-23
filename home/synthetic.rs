@@ -7,6 +7,7 @@
 //! app is on the screen as soon as it starts, and the list of apps is invented
 //! too. Only the list of inputs says which one is in use. A question about the
 //! current input alone fails here, because a real TV often answers it wrongly.
+//! `next` lets something happen between two questions.
 //! `fixture.rs` (the Android and virtual phone checks) and the tests of settings,
 //! keys, state and apps use this TV.
 use lumo_home::apps::List;
@@ -19,8 +20,13 @@ use std::collections::BTreeMap;
 
 pub const INPUTS: &str = "system/input/list";
 const SOURCE: &str = "system/input/current_input";
+/// The same input as a setting, by the name that people see.
+const NAMED: &str = "tv_settings/devices/current_input";
 const MODE: &str = "tv_settings/picture/picture_mode";
 const EDIT: &str = "tv_settings/picture/picture_mode_edit";
+
+/// Something that happens to the TV. An error is its answer to the question.
+type Happens = fn(&mut Synthetic) -> Result<(), Refusal>;
 
 #[derive(Default)]
 pub struct Synthetic {
@@ -31,6 +37,8 @@ pub struct Synthetic {
     pub keys: Vec<Value>,
     /// The TV's list of apps, in the form of its file.
     pub apps: Value,
+    /// What happens once, just before the next question for this path has its answer.
+    pub next: Option<(&'static str, Happens)>,
 }
 
 impl Synthetic {
@@ -50,7 +58,7 @@ impl Synthetic {
             ("usb", "USB", 1),
             ("watchfree", "WatchFree+", 1),
         ];
-        let rows = rows.map(|(id, name, kind)| json!({"CNAME": id, "NAME": name, "CUSTOM_NAME": name, "INPUT_TYPE": kind, "VISIBLE": true}));
+        let rows = rows.map(|(id, name, kind)| json!({"CNAME": id, "NAME": name, "CUSTOM_NAME": name, "INPUT_TYPE": kind, "ENABLED": true, "VISIBLE": true}));
         tv.set(INPUTS, json!(rows));
         tv.select("hdmi1");
         tv.set(
@@ -144,6 +152,9 @@ impl Synthetic {
 
 impl Tv for Synthetic {
     fn read(&mut self, path: &str) -> Result<Reading, Refusal> {
+        if let Some((_, happens)) = self.next.take_if(|(at, _)| *at == path) {
+            happens(self)?;
+        }
         let found = self.values.get(path).cloned();
         found.unwrap_or(Err(Refusal::URI_NOT_FOUND))
     }
@@ -162,6 +173,12 @@ impl Tv for Synthetic {
             row.ok_or(Refusal::OUT_OF_RANGE)?["VISIBLE"] = value["VALUE"].clone();
         } else if path == SOURCE {
             self.select(value.as_str().unwrap_or_default());
+        } else if path == NAMED {
+            let mut rows = self.inputs().iter();
+            let row = rows.find(|row| row["NAME"] == *value);
+            let name = row.ok_or(Refusal::OUT_OF_RANGE)?["CNAME"].clone();
+            self.select(name.as_str().unwrap_or_default());
+            self.set(path, value.clone());
         } else if path == "app/launch" {
             self.set("app/current", value.clone());
             self.select("cast");

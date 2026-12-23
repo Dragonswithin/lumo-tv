@@ -2,7 +2,7 @@
 //! The two Linux calls that Lumo needs and Rust's library does not offer yet.
 //! They are apart from their users so that those can forbid unsafe code.
 //!
-//! `readable` sleeps until a local descriptor needs service or a deadline
+//! `readable` and `ready` sleep until a local descriptor needs service or a deadline
 //! expires. No worker thread, timer tick or descriptor ownership transfer.
 //! `Group` in group.rs ends a program with everything that it has started.
 mod group;
@@ -18,12 +18,21 @@ pub fn readable<const N: usize>(
     inputs: [BorrowedFd<'_>; N],
     until: Option<Instant>,
 ) -> io::Result<Option<usize>> {
+    ready(inputs.map(|input| (input, false)), until)
+}
+
+/// The same, but a descriptor with `true` next to it is also ready when it takes more
+/// output. The caller then has to try both.
+pub fn ready<const N: usize>(
+    links: [(BorrowedFd<'_>, bool); N],
+    until: Option<Instant>,
+) -> io::Result<Option<usize>> {
     if N == 0 {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let mut fds = inputs.map(|fd| libc::pollfd {
+    let mut fds = links.map(|(fd, output)| libc::pollfd {
         fd: fd.as_raw_fd(),
-        events: libc::POLLIN,
+        events: libc::POLLIN | if output { libc::POLLOUT } else { 0 },
         revents: 0,
     });
     loop {
@@ -56,7 +65,7 @@ pub fn readable<const N: usize>(
             return Ok(None);
         }
         for (index, fd) in fds.iter().enumerate() {
-            if fd.revents & (libc::POLLIN | libc::POLLHUP) != 0 {
+            if fd.revents & (libc::POLLIN | libc::POLLOUT | libc::POLLHUP) != 0 {
                 return Ok(Some(index));
             }
             if fd.revents != 0 {

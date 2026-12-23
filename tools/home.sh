@@ -30,6 +30,11 @@ export QT_QPA_PLATFORM=offscreen XDG_RUNTIME_DIR="$work"
 builds=()
 cd home
 host="$CARGO_TARGET_DIR/release/lumo-home"
+# Check one archive against the public lock.
+locked() {
+    awk -v name="/$1" -v file="$sources/$1" 'index($3, name) {print $1 "  " file}' "$root/tools/sources.lock" |
+        sha256sum --quiet --strict --check
+}
 radio() {
     python3 -Bs "$root/tools/sources.py" "$sources" "$work" --radio
     [[ -d $sources/phone/bumble ]] || { echo 'Missing the locked Bumble sources' >&2; exit 1; }
@@ -56,14 +61,13 @@ case "${1:-}" in
         cargo test "${flags[@]}" --manifest-path phone/Cargo.toml
         cargo build "${flags[@]}" --manifest-path phone/Cargo.toml
         radio phone_lab.py "$CARGO_TARGET_DIR/debug/lumo-home-phone-lab" ;;
-    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback|check-home-starter|check-home-assistant)
+    check-home-arm|check-home-phone-arm|check-home-rollback|check-home-fallback|check-home-starter|check-home-service|check-home-assistant)
         cpu=armv7-unknown-linux-musleabihf
         kit=rust-std-1.99.1-$cpu.tar.xz
         runner=$(command -v qemu-arm-static || command -v qemu-arm)
         opts="-C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096 -C target-feature=+crt-static"
         if [[ $(rustc --version | cut -d' ' -f2) == 1.99.1 && -f $sources/$kit ]]; then
-            sha=$(awk -v name="/$kit" 'index($3, name) {print $1}' "$root/tools/sources.lock")
-            echo "$sha  $sources/$kit" | sha256sum --quiet --check
+            locked "$kit"
             mkdir "$work/arm"
             bsdtar -xf "$sources/$kit" --strip-components=2 -C "$work/arm" --include "*/rust-std-$cpu/lib/*"
             export RUSTDOCFLAGS="--sysroot $work/arm"
@@ -115,6 +119,29 @@ case "${1:-}" in
             cp "$CARGO_TARGET_DIR/$cpu/release/"{lumo-starter,examples/line,examples/standin} "$work/starter/"
             timeout 90 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
                 python3 -IBs starter/lab.py "$runner" "$work/starter"
+            exit
+        fi
+        if [[ $1 == check-home-service ]]; then
+            locked musl-1.2.5.tar.gz
+            for copy in one two; do
+                mkdir -p "$work/$copy/build" "$work/$copy/out"
+                (cd "$work/$copy/build" && bash "$root/home/service/parts/build.sh" "$sources" "$work/$copy/out") &
+                builds+=($!)
+            done
+            mkdir "$work/service"
+            bash service/parts/lab.sh "$work/service" &
+            builds+=($!)
+            for build in "${builds[@]}"; do wait "$build"; done
+            diff -r "$work/one/out" "$work/two/out"
+            cargo test "${flags[@]}" --test '*' --manifest-path service/Cargo.toml
+            cargo test "${flags[@]}" --test '*' --target "$cpu" --manifest-path service/Cargo.toml -- --test-threads=1
+            cargo build "${flags[@]}" --release --target "$cpu" --manifest-path service/Cargo.toml
+            cp "$CARGO_TARGET_DIR/$cpu/release/lumo-manager" "$work/service/"
+            printf 'ARM bytes: manager %s, bridge %s, window %s\n' \
+                "$(stat -c %s "$work/service/lumo-manager")" "$(stat -c %s "$work/one/out/lumo-bridge")" \
+                "$(stat -c %s "$work/one/out/lumo-window")"
+            timeout 180 unshare --map-auto --map-root-user --mount --net --pid --fork --mount-proc \
+                python3 -IBsu service/lab.py "$runner" "$work/service"
             exit
         fi
         if [[ $1 == check-home-assistant ]]; then

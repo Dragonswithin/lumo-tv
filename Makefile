@@ -8,7 +8,7 @@ CHECKS := panel switch hold wifi bluetooth focus hdmi hdmi5 motion audio restart
 .PHONY: manager-status manager-view install-manager-view remove-manager-view
 home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
               fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm \
-              fetch-home-fallback check-home-fallback check-home-starter \
+              fetch-home-fallback check-home-fallback check-home-starter check-home-service \
               fetch-home-assistant check-home-assistant
 .PHONY: $(home_tasks)
 help:
@@ -23,6 +23,7 @@ help:
 	@echo 'make fetch-home-fallback   Fetch only the backup root login sources'
 	@echo 'make check-home-fallback   Build the key-only backup login and test it on loopback'
 	@echo 'make check-home-starter   Test starting with the TV and the return to the stock program'
+	@echo 'make check-home-service   Run the manager with a made-up TV, break its parts and restart it'
 	@echo 'make fetch-home-assistant   Fetch only the library that Home Assistant uses'
 	@echo 'make check-home-assistant   Control the lab with that library, then turn the extra off and remove it'
 	@echo 'make check-home-phone-arm   Run the same phone test with an ARMv7 service'

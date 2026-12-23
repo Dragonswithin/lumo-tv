@@ -25,7 +25,7 @@ cost. Each row is several separate changes.
 | Order | Stock part | State |
 | --- | --- | --- |
 | 1 | SmartCast Home | [Lumo Home](../home/README.md) works in the guest. |
-| 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | Settings, keys, power and apps [match the original](phone-api.md) in the guest. Navigation, inputs, health and pairing work in separate lab builds. One manager has to join them, and [apps on the TV](#what-the-tv-asks-of-the-manager) need answers too. |
+| 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | [One manager](../home/service/README.md) does it all in the guest: Lumo Home, [every phone request](phone-api.md), pairing, optional parts and the TV's announcement. The original one is not running then. [Apps on the TV](#what-the-tv-asks-of-the-manager) and the first setup still need answers. The web server is still the original. |
 | 3 | Independent services: [storage](apps/storaged.md), [discovery](apps/mdns-app.md), [clock](apps/sntpd.md), [app installer](apps/install-manager.md), [first setup](apps/cirrent.md), [messages](apps/viziosdkd.md), logging | Not started. |
 | 4 | [Web server](apps/index.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
 | 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need the [starter](board.md#replace-these-last) and a test of their own. |
@@ -35,7 +35,7 @@ The locked start stays. Cast, the streaming players and the browsers that they
 run in are [managed, not rewritten](#managing-cast-and-streaming-apps).
 Everything that Lumo adds beyond this table is
 [an extra](board.md#the-base-and-the-extras) that can be turned off or removed. The [page for it](changes/home.md#what-changed-and-why)
-works in the lab. It still has to remember the choice after a restart.
+works in the guest, and the choice survives a restart.
 
 Nothing in this table goes on a TV before the installer, the undo and the
 backup login work there.
@@ -78,7 +78,7 @@ stock guest.
 | Observe | A stale app ID can survive a change to HDMI. | Match unique selections and discard ambiguous results. The earlier temporary physical observer passed and was removed. |
 | Exercise Home | Every primary screen must work with Lumo Remote alone. | Reach and exit every tile with the existing handset keys. Never activate an unpresented selection. |
 | Replace a whole program in the guest | The control API and UI cross several processes. | Verify the original program is absent during the trial. Confirm the new API, health responses, input readback, Settings, storage, display and disk restoration independently. |
-| Preserve the full phone contract | A working Home key is a small part of the handset. | [Settings, keys, power and apps](phone-api.md) answer like the original in the guest and pass the [client checks](remote.md#lumo-home-control-contract). Next, join them with Home, inputs and pairing in one manager. |
+| Preserve the full phone contract | A working Home key is a small part of the handset. | [Settings, keys, power, apps and pairing](phone-api.md) work like the original in the guest and pass the [client checks](remote.md#lumo-home-control-contract), all in [one manager](../home/service/README.md). Phones that were paired before Lumo stay paired. Next, a phone on a real network. |
 | Validate app rollback | A broken app cannot undo its own changes. | The [independent supervisor](install.md#usb-delivery-in-the-running-guest) restored the original manager and a synthetic preference after a request or a timeout. The [public receiver](changes/home.md#rollback-in-the-running-guest) decided an undo in the guest. A [fresh SSH login](changes/home.md#rollback-in-the-running-guest) then requested an undo, a blocked login ended in expiry, and the original manager's saved data matched both times. The guest also accepted [approval only from a new login](../home/package/README.md#approval-from-a-new-login). |
 | Keep root access | An owner who is locked out cannot undo anything. | The key-only [backup login](../home/fallback/README.md) worked in the guest while the owner's own login was blocked, and [one added line](../home/fallback/README.md#start-with-the-tv) starts it with the TV. [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added and removed it in the running guest, also after a power cut. |
 | Start with the TV | Lumo must survive a restart and never keep the TV from working. | The [starter](../home/starter/README.md#in-the-running-guest) ran Lumo's manager at two starts in a row. After a power cut, a crash and a hang the original ran again by itself. Next, let one installer add the program, the starter and the backup login, and keep an approved trial across a restart. After a [factory reset](#what-the-tv-asks-of-the-manager) the original must run. |
@@ -107,9 +107,10 @@ functions outside Home. Check one dependency at a time.
 | --- | --- | --- |
 | Source, picture, audio and power | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Confirm the resulting source or value, playback and return after errors. |
 | Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
+| Lumo Home without a phone | [Key routing](apps/amapp.md) | The Home key of the TV's own remote opens and closes it. Its arrows stay with the TV. A program can ask the TV for a copy of every key, which has not been tried yet. |
 | Messages over the picture | The browser's [system UI page](apps/browser-stacks.md#remote-keys), off while Lumo's manager runs | Show a lost network and a Bluetooth remote's battery, pairing and update without it. |
 | Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
-| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify the real client contract, protected key storage and Wi-Fi and Bluetooth transitions. |
+| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Lumo's manager](../home/service/README.md) pairs phones with the TV's own PIN window and saves no key. [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify Wi-Fi and Bluetooth transitions. |
 
 ### Home Assistant
 
@@ -125,16 +126,15 @@ it off or remove it, and phones notice nothing.
 
 | In Home Assistant | What Lumo must keep | In the lab |
 | --- | --- | --- |
-| The TV appears by itself | Its `_viziocast._tcp` name on the network | Open. The TV's program for it [waits for the manager](#what-the-tv-asks-of-the-manager). Entering the address works. |
+| The TV appears by itself | Its `_viziocast._tcp` name on the network | The TV announces the same name, model and serial number as with the stock manager. Home Assistant's own search has not run against it. |
 | Pairing | The PIN on the screen and a separate permission for each client | Works |
 | On and off, remote keys | The power state and the same key numbers | The right keys arrive |
 | Volume and mute | The audio settings and their readback | Works, also with a volume number |
 | Inputs and apps | The input list, the current input, app launch and the current app | Works. Lumo's own apps are missing from its list. |
 
-1. **Try it on the stock guest.** The lab uses a made-up TV. Its
-   [answers](phone-api.md) come from the same code that has been compared with
-   the original manager: anyone may ask for the serial number, and a refusal has
-   [the right status](remote.md#what-to-preserve).
+1. **Try a complete Home Assistant server.** Its library controls the TV in the
+   lab, and the TV's announcement and [answers](phone-api.md) work in the stock
+   guest. Neither has a network with a real server in it.
 2. **Offer Lumo's own apps.** Home Assistant downloads its list of apps from
    VIZIO, so Lumo Player will not be in it. Find a way that needs no add-on.
 3. **Then consider the other direction.** A camera picture, a notification or a
@@ -205,22 +205,22 @@ inside, and Lumo has to keep everything that the app has saved.
 
 ### What the TV asks of the manager
 
-**Planned. Nothing is built.** Phones are not the only ones that talk to the
-manager. Lumo's cannot take over on a real TV before these work too:
+Phones are not the only ones that talk to the manager. Lumo's cannot take over on a
+real TV before these work too:
 
 | Who | What is missing |
 | --- | --- |
-| Streaming apps | They use a helper from VIZIO that can ask the manager for 82 things. Lumo has no answer for 37 of them, such as the sign-in token, what an app has saved, and consent and advertising. The TV's own web server offers this helper to the apps and has to go on doing so. |
-| The TV's own programs | The menus, the network announcement, the Bluetooth remote, VIZIO's helper for installed programs and the picture recognition sign in with a word that the manager leaves for them after each start. They ask for 30 things that Lumo does not know. The announcement waits for the word without a limit, so a phone cannot find the TV by itself until Lumo leaves one. |
-| App buttons on the infrared remote | The TV reports the button and leaves it to the manager to open the app. |
+| Streaming apps | They use a helper from VIZIO that can ask the manager for 82 things. Lumo has no answer for 37 of them, such as the sign-in token, what an app has saved, and consent and advertising. It also keeps a connection open, over which the manager reports changes and keys. Lumo has no such connection yet. The TV's own web server offers this helper to the apps and has to go on doing so. |
+| Back and Exit in an app | The manager decides what these keys do if the app does not want them. The original one opens SmartCast Home. Lumo gives them back to the TV so far, and has to open Lumo Home. |
+| The TV's own programs | The menus, the Bluetooth remote, VIZIO's helper for installed programs and the picture recognition sign in with a word that the manager leaves for them after each start. Lumo answers what the [network announcement](apps/mdns-app.md) needs. It does not know 25 other things that they ask for, and names each one in the TV's log. AirPlay and HomeKit, where they are installed, use the manager too. |
 | The list of app addresses | Most streaming apps are web pages. The original manager downloads VIZIO's list of their addresses. With the current one Lumo finds 342 of the 353 apps in VIZIO's directory, with the one in the firmware 55. |
 | The owner | The terms for apps are accepted on VIZIO's home screen, which Lumo replaces. Lumo Home needs a page for them. It never answers for the owner. |
 | The first setup after a factory reset | VIZIO's setup pages ask the manager how far they are. A reset keeps Lumo's programs, because it does not touch the system partition. |
 
 1. **Record what each program and app asks** in the guest, as for the phone.
-2. **Answer it in Lumo's manager,** and only on the TV's own address. Begin with the
-   word for the TV's own programs. Give the recognition nothing that the owner
-   has not agreed to.
+2. **Answer it in Lumo's manager,** and only on the TV's own address. The sign-in for
+   the TV's own programs [is there](../home/service/README.md#who-may-ask-what). Give
+   the recognition nothing that the owner has not agreed to.
 3. **Renew the list** only as far as the owner wants it, and keep the last good
    one if a download fails.
 4. **Let a factory reset bring back the TV's own software.** The reset empties

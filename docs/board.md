@@ -133,8 +133,8 @@ remove everything that Lumo adds to it. Nothing in the base needs an extra.
 | **Extras** | Lumo Player, Home Assistant, Bluetooth accessories, AI control, automatic updates, the protection service, the backup login, locked apps, Cast and the streaming players. |
 
 The owner finds them on the TV under **Home → Extras**. That page
-[works in the lab](changes/home.md#what-changed-and-why). Every extra follows
-these rules:
+[works in the guest](../home/service/README.md#in-the-running-guest), and the
+owner's choice survives a restart. Every extra follows these rules:
 
 - **It is separate.** It has its own program, settings and permissions. The
   base starts and works without it and never waits for it.
