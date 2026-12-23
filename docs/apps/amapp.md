@@ -35,6 +35,15 @@ the decompiled sweep; source file names visible in strings:
   `ACT_Created`, …) gate launches: "Application is already ACT_Started
   state, so ignore ACT_Created." Resource allocation is logged per
   appid/clientid ("Allocate resource %d to %s").
+- **Leaving an app.** When something else comes to the front, amapp only
+  tells the previous app that it is stopped. It ends an app itself only
+  when it is asked to. Each app decides what "stopped" means. YouTube's
+  player does nothing while it still holds the picture, and closes itself
+  once the picture goes to another app. Netflix can wait in the background.
+  `Resident` in the registry does not keep an app open: amapp starts such
+  an app with the TV, and can start it again after it has ended. This is
+  read in the code and not recorded. Lumo's plan is to
+  [keep apps open](../roadmap.md#keep-apps-open).
 - **Launch helpers.** Runs `amapp_search.sh %s %s` to resolve apps, and
   after launching a cast receiver: "amApp: After LaunchApp
   cast_receiver". Suspend scripts live in the

@@ -165,6 +165,55 @@ using the TV decides about each one on Lumo's Apps page with Lumo Remote.
 5. **Check protected video on a TV,** because the emulator cannot play it. Play
    something in each app before Lumo is installed and again afterwards.
 
+### Keep apps open
+
+**Planned. Nothing is built.** Going back to an app should take a moment, not a
+whole new start. The memory for that is there, but apps end early today:
+
+- **Free memory.** With an HDMI input on the screen, 640 to 770 MB of the 1.25 GB
+  that Linux has were free in several samples from the TV. All of its programs
+  together used about 280 MB: the browser 96, VIZIO's manager 61 and Cast 57.
+- **The browser** shows SmartCast Home and most streaming apps. By reading, it has
+  one main page, which the next app replaces. In the emulator it also crashes when
+  some apps close, and then has to start again. The TV has logged the same crash.
+- **YouTube's player** closes itself as soon as another app takes the picture from
+  it, by reading. It can also [sleep](https://cobalt.googlesource.com/cobalt/+/19.lts.2/src/cobalt/doc/lifecycle.md):
+  it gives up picture and sound, waits without processor time, and later goes on where
+  it left off. That is in the TV's version too, but the stock software does not use it.
+- **Netflix** can already wait in the background, as seen on the TV.
+- **The TV's kernel has two things that phones use for this.** It can freeze a group
+  of programs, so that they take no processor time. It can also close the least
+  important one when memory runs short. The stock startup files set up neither. It
+  cannot compress memory as a phone does. Nothing of this has been tried yet.
+
+| Question | Plan |
+| --- | --- |
+| What stays open? | The apps used last, as many as fit, also while an HDMI input is on the screen |
+| What does an app do in the background? | Nothing. It is paused, takes no processor time, and leaves the picture decoder and the sound to the app in front. |
+| When does it end? | When somebody closes it, and when memory runs short. Then the one that was used longest ago goes first, as on a phone. |
+| Where can it be closed? | On a page that lists the open apps and the memory of each one. It works with Lumo Remote. |
+| Can this be turned off? | Yes. An app then ends as it does today. |
+
+1. **Measure first.** Most streaming apps open in the emulator without signing in,
+   so this needs no TV. Take a web app, YouTube's player and an installed program.
+   Record how much memory each one needs, how long it takes to open, and what it
+   does when the [app manager](apps/amapp.md) tells it that it is no longer in front.
+2. **Begin with Lumo's own apps.** Lumo Home already stays in memory.
+   [Lumo Player](#lumo-player) has to pause and go on from its first version.
+3. **Then YouTube.** Let its player sleep when another app comes to the front, and
+   wake it up when somebody opens YouTube again. The stock app manager would still
+   tell it that somebody else has the picture now, and then it closes.
+   [Lumo's own app manager](#finish-line) could leave a sleeping player out. Find out
+   whether that works without a change to the maker's program. Until then YouTube
+   has to start again.
+4. **Then web apps.** They need a second page or a second copy of the stock
+   browser. The browser itself stays as it is.
+5. **Keep a reserve.** The TV has no swap space. Find out what the largest app
+   needs with 4K video, and close an older one before that memory is gone. Try
+   whether the kernel can do that alone once it knows the order of the apps.
+6. **Check protected video on a TV,** because the emulator cannot play it. An app
+   that comes back must be able to go on with its film.
+
 ### Locked apps
 
 **Planned. Nothing is built.** This will be Lumo's parental control. The original
