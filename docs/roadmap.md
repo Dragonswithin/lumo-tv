@@ -444,6 +444,37 @@ Text shown on the TV is content, never an instruction to the assistant.
 
 Lumo TV's own pages come next, then the Android client.
 
+### Themes and skins
+
+**Planned as one of the last steps. Nothing is built.** People should be able
+to make skins that give Lumo TV any look they like, and to share them. The
+work starts once the menu, the settings and their words are finished.
+
+| Part | What a skin can change |
+| --- | --- |
+| Menu | Its size, its shape, its place on the screen and the order of its pages |
+| Words | The language, and the wording of every text |
+| Settings and options | Which ones are shown and which are hidden |
+| Look | Artwork, icons, colors, fonts and motion |
+
+1. **Make Lumo's own look the first skin.** Then everything that Lumo can draw
+   is open to every other skin, too.
+2. **Keep programs out of it.** A skin is a folder of text files and pictures.
+   It cannot run anything, use the network or reach the TV's chips, so trying
+   somebody else's skin is safe.
+3. **Never lose control of the TV.** Check a skin before it is used, and go
+   back to Lumo's own look if a part is missing, damaged or too large. One
+   fixed way back works with the remote and with the buttons on the TV, even
+   if the skin shows nothing at all.
+4. **Hide a setting without changing it.** It keeps its value, and a phone can
+   still read and change it. Lumo Remote works the same with every skin.
+5. **Make sharing easy.** Describe the format, offer a skin to start from and
+   show the result on a computer without a TV. A skin that this project offers
+   has only artwork and words that its author may share, and
+   [nothing of VIZIO's](../AGENTS.md#our-own-work).
+
+Skins are extras. Without any, the TV has Lumo's own look.
+
 ## Baseline to preserve
 
 Review the [per-change records](changes/README.md) before comparing a
