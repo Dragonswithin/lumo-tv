@@ -190,6 +190,10 @@ planned.
 
 ## Before building a replacement
 
+Write it from the job it has to do. The stock program may only show how to talk
+to the hardware and to a phone. The [project rules](../AGENTS.md#our-own-work)
+say what that allows.
+
 The recorded CPU is a four-core ARM Cortex-A9. Before considering a
 userspace component, check its architecture, calling convention, dynamic
 loader, required libraries and system calls against the stock guest.

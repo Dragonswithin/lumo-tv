@@ -16,6 +16,32 @@ media or stock firmware. Keep the emulator for development only.
 Plan and test app rollback from outside the changed app while the TV
 is running. Lumo TV does not offer device recovery.
 
+## Our own work
+
+**Lumo reuses nothing of VIZIO's.** No code, data, text or artwork, whether it
+is copied, translated or changed a little. This binds every program, test and
+tool, every session and every helper.
+
+- **What the stock files may teach.** How to talk to the TV's chips and to a
+  phone: names and numbers of calls, registers and messages, what they take
+  and answer, units, pins, electrical limits, the order that a chip needs, and
+  the paths, words and key codes of the phone interface. A research page may
+  quote a few words of a stock message.
+- **Our own programs.** Write each one from the job it has to do, never from a
+  decompiled function.
+- **Our own choices.** Picture modes, sound presets, brightness curves, picture
+  sizes, messages and layouts follow from what they are for. Write the reason
+  next to the value. "The original has it" is not a reason.
+- **Values of one TV stay on it.** Calibration and identifiers are read there.
+  They are never in the source or a download.
+- **When in doubt, ask.** If a value can be neither worked out nor read on the
+  TV, the owner decides before it is used.
+
+Run `make own-work` in `lumo-tv-vizio` before each commit. It compares the
+source with the saved files of the TV and finds copied tables, texts and files.
+It cannot see a translated function or a rounded value. The author and the
+reviewer have to.
+
 ## What may change
 
 [The limits](docs/board.md) are binding for every session. In short:
