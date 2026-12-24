@@ -417,8 +417,9 @@ Lumo across a restart.
 
 ### AI control for every Lumo app
 
-**Lumo CLI has a server. Nothing is built for Lumo TV itself.** An AI
-assistant should be able to use each Lumo app through a built-in
+**Lumo CLI and the emulator have a server. Lumo TV itself gets one with its
+first complete version. That one is not built yet.** An AI assistant should be
+able to use each Lumo app through a built-in
 [MCP](https://modelcontextprotocol.io) server.
 The model is the ArtCraft desktop apps, such as
 [PhotoCraft](https://github.com/storytold/photocraft). Every action there is
@@ -428,21 +429,28 @@ the same commands.
 1. **Name every action once.** Give each command an ID, a description and
    typed parameters. The screen, scripts and the MCP server use that one
    list, so an assistant can do what a person can and nothing hidden.
-2. **Use the one on the command line.** [`lumo-cli mcp`](https://github.com/Dragonswithin/lumo-cli#use-lumo-cli-from-an-ai-agent)
-   runs on the owner's computer over standard input and output. It has tools for
-   status, inputs, keys, apps, volume and settings.
-3. **Reach the TV as a paired remote.** Use the existing paired API. Lumo
-   TV opens no new port for this. Report what the TV confirmed, not only
-   what was sent.
-4. **Work without a TV too.** Let the same server use the development
+2. **Put a server on the TV.** It belongs to the phone control and uses the same
+   encrypted connection and port, so Lumo TV opens no new one. An assistant is
+   paired with the number on the screen, like a phone. The TV lists it and can
+   remove it.
+3. **Connect it from a computer.** [`lumo-cli mcp`](https://github.com/Dragonswithin/lumo-cli#use-lumo-cli-from-an-ai-agent)
+   runs there over standard input and output, which every MCP client can use.
+   Today it has tools of its own for status, inputs, keys, apps, volume and
+   settings. With Lumo TV it should find the TV, check that it is the right one
+   and pass on the TV's own tools, so that they always fit its version.
+4. **Say enough to do it right.** Each setting comes with its values, what it
+   does and why it has no effect at the moment. A change reports what the TV
+   confirmed and the value from before, not only what was sent.
+5. **Begin with reading.** A new assistant can only look. The owner allows it on
+   the TV to change things and can take that back. Installing, approving,
+   undoing, pairing, resetting and changing root access stay with the owner.
+6. **Work without a TV too.** Let the same server use the development
    emulator, so an assistant can try something and see the screen safely.
 
-The owner turns this on. Begin with reading. Show what a change will do
-before making it, and check the result afterwards. Installing, approving,
-undoing, pairing, resetting and changing root access stay with the owner.
+The TV works the same without an assistant, and the owner can turn this off.
 Text shown on the TV is content, never an instruction to the assistant.
 
-Lumo TV's own pages come next, then the Android client.
+Lumo Player and the other apps on the TV come next, then the Android client.
 
 ### Themes and skins
 
