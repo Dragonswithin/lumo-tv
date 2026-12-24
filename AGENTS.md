@@ -20,7 +20,9 @@ is running. Lumo TV does not offer device recovery.
 
 **Lumo reuses nothing of VIZIO's.** No code, data, text or artwork, whether it
 is copied, translated or changed a little. This binds every program, test and
-tool, every session and every helper.
+tool, every session and every helper. It is about what is in Lumo itself. The
+[locked part of the TV](docs/board.md#never-change) and the firmware of its
+chips stay on the TV, and Lumo runs on them.
 
 - **What the stock files may teach.** How to talk to the TV's chips and to a
   phone: names and numbers of calls, registers and messages, what they take
