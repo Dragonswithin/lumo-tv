@@ -344,6 +344,32 @@ use features that this kernel already contains:
 This lowers the risk. It does not make the kernel current. Keep the TV behind
 the home router and never open its ports to the internet.
 
+### Managing root access
+
+**Planned. Nothing is built.** Lumo TV keeps the owner's root access. The owner
+should also be able to manage it on the TV itself, turn it on and off as
+needed and see who may use it. The [backup login](../home/fallback/README.md)
+is the part that exists. It accepts only keys, never a password.
+
+| Question | Plan |
+| --- | --- |
+| Where is it? | On a page of Lumo's settings. The remote is enough to use it. |
+| What does off mean? | The login stops, opens no port and stays off after a restart. The saved keys are kept. |
+| How does it come back? | With the same switch, without a network or a computer. |
+| Who may log in? | The page names each computer with a saved key and can remove it. |
+| What if Lumo has a fault? | The login starts on its own. It does not need the picture, the menu or the phone control. |
+
+1. **Have it before the stock startup goes.** An owner's present login can depend
+   on a script of the system partition. Lumo's own login must have worked from
+   another computer before that script is replaced.
+2. **Say what remains.** Before it turns off the last way in, the page says so.
+3. **Decide what a fault may do.** If Lumo fails to start several times while
+   the login is off, it could open the login by itself, still only for the
+   saved keys. The owner chooses this before it is built.
+4. **Test it in the guest.** Turn it on and off across a restart and standby.
+   Stop every other Lumo program and log in. Try a lost network, a full disk
+   and a damaged key file.
+
 ### Undo from a USB drive
 
 **Planned. Nothing is built.** Every way into the TV needs its network today.
