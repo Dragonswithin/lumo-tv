@@ -165,14 +165,20 @@ class Board:
             return
         if count != len(self.expected) or os.pread(self.link, count, header.size) != self.expected:
             raise ValueError("The guest uploaded unexpected controller code")
-        cmd, keep = self.stack.enter_context(isolated.sandbox(
-            self.engines["ucsim_51"], {"rom.hex": controller.intel_hex(self.expected)},
-            ["-q", "-b", "-R", "1", "-t", "C52", "-S", "out=/dev/stderr,raw", "/inputs/rom.hex"],
-        ))
+        own = "lumo-controller" in self.engines
+        if own:
+            engine, inputs = "lumo-controller", {"program.bin": self.expected}
+            args = ["/inputs/program.bin"]
+        else:
+            # An older emulator has uCsim, which waits for a word before it runs the program.
+            engine, inputs = "ucsim_51", {"rom.hex": controller.intel_hex(self.expected)}
+            args = ["-q", "-b", "-R", "1", "-t", "C52", "-S", "out=/dev/stderr,raw", "/inputs/rom.hex"]
+        cmd, keep = self.stack.enter_context(isolated.sandbox(self.engines[engine], inputs, args))
         i = cmd.index("--")
         cmd[i:i] = ["--setenv", "LUMO_MCU_FD", str(self.link), "--setenv", "LUMO_PANEL_FD", str(self.io)]
         self.cpu51 = process.launch_isolated(self.stack, cmd, (*keep, self.link, self.io))
-        self.cpu51.stdin.write(b"run\n")
+        if not own:
+            self.cpu51.stdin.write(b"run\n")
 
     def start_display(self):
         # This guest has no AV program. The display entry alone releases
