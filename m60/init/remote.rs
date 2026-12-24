@@ -141,9 +141,10 @@ impl Remote {
                 let value = &b["VALUE"];
                 match req.path.as_str() {
                     INPUT if b["HASHVAL"] == tv.input_revision => {
+                        // Lumo Remote up to 1.4.0 sends the name, and later the short ID.
                         let id = INPUTS
                             .iter()
-                            .position(|&(_, name)| value == name)
+                            .position(|&(id, name)| value == id || value == name)
                             .ok_or(BAD)?;
                         tv.select(id)
                     }

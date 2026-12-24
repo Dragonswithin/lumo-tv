@@ -80,13 +80,21 @@ fn contract(link: Link) -> Value {
     let current = call(INPUT, Value::Null);
     assert_eq!(current["ITEMS"][0]["VALUE"], "HDMI-2");
     let modify = json!({
-        "REQUEST":"MODIFY","VALUE":"HDMI-5","HASHVAL":current["ITEMS"][0]["HASHVAL"]
+        "REQUEST":"MODIFY","VALUE":"hdmi5","HASHVAL":current["ITEMS"][0]["HASHVAL"]
     });
     assert_eq!(call(INPUT, modify.clone()), success);
     let selected = call(&inputs, Value::Null);
     assert_eq!(selected["ITEMS"][0]["VALUE"][4]["SELECTED"], true);
     let stale = call(INPUT, modify.clone());
     assert_eq!(stale["STATUS"]["RESULT"], "INVALID_HASHVAL");
+    // Released versions, up to 1.4.0, send the name in place of the ID.
+    for (name, place) in [("HDMI-1", 0), ("HDMI-5", 4)] {
+        let hash = call(INPUT, Value::Null)["ITEMS"][0]["HASHVAL"].take();
+        let named = json!({"REQUEST":"MODIFY","VALUE":name,"HASHVAL":hash});
+        assert_eq!(call(INPUT, named), success);
+        let rows = call(&inputs, Value::Null);
+        assert_eq!(rows["ITEMS"][0]["VALUE"][place]["SELECTED"], true, "{name}");
+    }
     let volume = key(5, 1);
     let home = key(4, 15);
     assert_eq!(call(KEYS, volume.clone()), success);
