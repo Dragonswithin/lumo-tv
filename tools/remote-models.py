@@ -39,8 +39,8 @@ def render(source, page):
         raise ValueError("Update the series navigation to match the model list")
     tested = [r["Model"] for r in rows if r["Lumo Remote status"] == "Tested and confirmed"]
     other = [r for r in rows if r["Lumo Remote status"] == "Untested"]
-    if tested != ["M60-D1"] or len(other) != len(rows) - 1:
-        raise ValueError("Review the confirmed TV, status text and metadata before publishing")
+    if tested != ["M60-D1", "V555-H1"] or len(other) != len(rows) - len(tested):
+        raise ValueError("Review the confirmed TVs, status text and metadata before publishing")
     shared = {r["Model"] for r in other if GROUP_215 in r.values()}
     if f"These {len(other)} TVs" not in page or f"The {len(shared)} TVs marked" not in page:
         raise ValueError("Update the counts in the guide before publishing")
