@@ -75,7 +75,7 @@ fn the_tv_names_its_model_and_nothing_private() {
     let mut ask = |path| answer(&mut tv, false, "GET", path, b"").unwrap().body;
     assert_eq!(
         ask(POWER),
-        json!({"STATUS": {"RESULT": "SUCCESS", "DETAIL": "Success"}, "URI": POWER, "ITEMS": [
+        json!({"STATUS": {"RESULT": "SUCCESS", "DETAIL": "Done."}, "URI": POWER, "ITEMS": [
             {"CNAME": "power_mode", "TYPE": "T_VALUE_V1", "NAME": "Power Mode", "VALUE": 1}]})
     );
     let device = ask(DEVICE)["ITEMS"][0].take();
