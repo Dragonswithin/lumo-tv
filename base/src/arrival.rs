@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A signal on its way through the picture processor, until it is a picture.
+//!
+//! What a device sends is nothing to the processor at first, then something unknown, and a
+//! picture after about a second. Its firmware can fail on this way. Both cases are known from
+//! 1080p with 100 or 120 pictures per second over DVI after a 4K picture:
+//! - It never finds out what arrives.
+//! - It knows the picture, but sends it on with lines as long as those of 4K. That takes
+//!   twice the time, and the converter does not know such a picture. `link` finds this out.
+//!
+//! Neither ends by itself, and it does not help to choose the same source again. But if the
+//! processor has no source in between, it forgets the signal and begins from the start, and
+//! then the picture is right. A device can also send what the TV cannot show at all, and
+//! nothing helps against that. So each signal gets one new start and not more.
+//!
+//! `Arrival` only keeps count and decides. `picture` tells it what the processor sees and
+//! gives the orders.
+use crate::signal::Seen;
+use std::time::{Duration, Instant};
+
+/// How long a signal may be unknown. In ordinary changes it took the processor in the TV up
+/// to 1.7 seconds.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// What arrives within this time after an interruption by Lumo is the signal from before.
+const COME_BACK: Duration = Duration::from_secs(10);
+
+pub struct Arrival {
+    seen: Seen,
+    /// Since when it is like that.
+    since: Instant,
+    /// Whether the socket has sent anything yet.
+    has_sent: bool,
+    /// Whether this signal has had its new start, and whether that did not help.
+    is_second: bool,
+    is_lost: bool,
+    /// When Lumo has interrupted the signal, until something arrives again.
+    interrupted: Option<Instant>,
+}
+
+impl Arrival {
+    /// Somebody has just chosen a socket.
+    pub fn new(now: Instant) -> Self {
+        Self {
+            seen: Seen::Nothing,
+            since: now,
+            has_sent: false,
+            is_second: false,
+            is_lost: false,
+            interrupted: None,
+        }
+    }
+
+    /// Take the next look at the socket.
+    pub fn look(&mut self, seen: Seen, now: Instant) {
+        if seen == self.seen {
+            return;
+        }
+        let has_failed = self.is_lost || self.is_second && self.is_stuck(now);
+        self.is_second = match (self.seen, seen) {
+            // What comes next decides whether it is the same signal.
+            (_, Seen::Nothing) => self.is_second,
+            (Seen::Nothing, _) => {
+                let interrupted = self.interrupted.take();
+                self.is_second && interrupted.is_some_and(|since| now - since < COME_BACK)
+            }
+            // The processor has found out what it is.
+            (Seen::Unknown, _) => self.is_second,
+            (Seen::Picture(_), _) => false,
+        };
+        self.is_lost = self.is_second && has_failed;
+        self.has_sent |= seen != Seen::Nothing;
+        (self.seen, self.since) = (seen, now);
+    }
+
+    /// Whether the processor should know by now what arrives.
+    pub fn is_stuck(&self, now: Instant) -> bool {
+        self.seen == Seen::Unknown && now - self.since >= PATIENCE
+    }
+
+    /// Whether this signal has not had its new start yet.
+    pub fn is_first(&self) -> bool {
+        !self.is_second
+    }
+
+    /// Whether only others can still help a socket without a picture: the processor sees
+    /// nothing, or its new start has changed nothing.
+    pub fn needs_others(&self) -> bool {
+        self.seen == Seen::Nothing || self.is_second
+    }
+
+    /// The signal gets its new start now.
+    pub fn start_again(&mut self, now: Instant) {
+        *self = Self {
+            has_sent: true,
+            is_second: true,
+            interrupted: Some(now),
+            ..Self::new(now)
+        };
+    }
+
+    /// Something else has interrupted the signal. It does not become another one by that.
+    pub fn interrupt(&mut self, now: Instant) {
+        self.interrupted = Some(now);
+    }
+
+    /// Whether a picture can still come of what the device sends. Many stop for a moment before
+    /// they send something else.
+    pub fn has_hope(&self, now: Instant) -> bool {
+        match self.seen {
+            Seen::Picture(_) => true,
+            _ => self.has_sent && !self.is_lost && now - self.since < PATIENCE,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture() -> Seen {
+        Seen::from_chip([0x0057_00e3, 0, 0x0078_0001, 0, 0])
+    }
+
+    /// Tenths of a second.
+    fn at(tenth: u64) -> Duration {
+        Duration::from_millis(100 * tenth)
+    }
+
+    /// Look at a socket ten times per second for as long as `seen` says and return when its
+    /// signal got a new start, and when a picture could still come.
+    fn follow(tenths: u64, seen: impl Fn(u64) -> Seen) -> (Vec<u64>, Vec<bool>) {
+        let begin = Instant::now();
+        let mut arrival = Arrival::new(begin);
+        let (mut starts, mut hopes) = (Vec::new(), Vec::new());
+        for tenth in 0..tenths {
+            let now = begin + at(tenth);
+            arrival.look(seen(tenth), now);
+            if arrival.is_first() && arrival.is_stuck(now) {
+                arrival.start_again(now);
+                starts.push(tenth);
+            }
+            hopes.push(arrival.has_hope(now));
+        }
+        (starts, hopes)
+    }
+
+    #[test]
+    fn an_ordinary_signal_has_the_time_that_it_needs() {
+        let (starts, hopes) = follow(100, |tenth| match tenth {
+            0..5 => Seen::Nothing,
+            5..22 => Seen::Unknown,
+            _ => picture(),
+        });
+        assert!(starts.is_empty());
+        assert_eq!(hopes.iter().position(|hope| *hope), Some(5));
+        assert!(hopes[5..].iter().all(|hope| *hope));
+    }
+
+    #[test]
+    fn a_signal_that_the_tv_cannot_show_gets_one_new_start_and_then_no_more_hope() {
+        let (starts, hopes) = follow(1000, |tenth| match tenth {
+            // The processor sees it again half a second after its new start.
+            5..36 | 40.. => Seen::Unknown,
+            _ => Seen::Nothing,
+        });
+        assert_eq!(starts, [35]);
+        let hope = |tenth: usize| (5..70).contains(&tenth);
+        assert!((0..1000).all(|tenth| hopes[tenth] == hope(tenth)));
+    }
+
+    #[test]
+    fn a_device_that_stops_for_a_moment_gives_no_reason_to_give_up() {
+        let (_, hopes) = follow(200, |tenth| match tenth {
+            10..20 | 45..55 => Seen::Unknown,
+            20..25 | 55..100 => picture(),
+            _ => Seen::Nothing,
+        });
+        // The last time it does not come back.
+        let hope = |tenth: usize| (10..130).contains(&tenth);
+        assert!((0..200).all(|tenth| hopes[tenth] == hope(tenth)));
+    }
+
+    #[test]
+    fn what_comes_after_a_pause_or_a_picture_is_another_signal() {
+        let (starts, _) = follow(300, |tenth| match tenth {
+            5..60 | 70..90 | 120.. => Seen::Unknown,
+            100..120 => picture(),
+            _ => Seen::Nothing,
+        });
+        // The one from 70 on was too short.
+        assert_eq!(starts, [35, 150]);
+        let (starts, _) = follow(300, |tenth| match tenth {
+            5..60 | 70.. => Seen::Unknown,
+            _ => Seen::Nothing,
+        });
+        assert_eq!(starts, [35, 100]);
+    }
+
+    #[test]
+    fn an_interruption_by_lumo_does_not_make_another_signal() {
+        let begin = Instant::now();
+        let mut arrival = Arrival::new(begin);
+        // Nothing has been tried yet, so that is still possible afterwards.
+        arrival.interrupt(begin);
+        arrival.look(Seen::Unknown, begin + at(5));
+        assert!(arrival.is_first() && !arrival.needs_others());
+        arrival.start_again(begin + at(40));
+        for (tenth, has_hope) in [(50, true), (90, false)] {
+            arrival.look(Seen::Unknown, begin + at(tenth));
+            assert!(!arrival.is_first() && arrival.needs_others());
+            assert_eq!(arrival.has_hope(begin + at(tenth)), has_hope);
+            arrival.interrupt(begin + at(tenth + 30));
+            arrival.look(Seen::Nothing, begin + at(tenth + 31));
+            // It has failed twice, so nobody needs to wait for it again.
+            assert!(!arrival.has_hope(begin + at(tenth + 31)));
+        }
+        arrival.look(picture(), begin + at(130));
+        assert!(!arrival.is_first() && arrival.has_hope(begin + at(130)));
+        // After a long time it is something else.
+        arrival.interrupt(begin + at(200));
+        arrival.look(Seen::Nothing, begin + at(201));
+        arrival.look(picture(), begin + at(301));
+        assert!(arrival.is_first());
+    }
+}

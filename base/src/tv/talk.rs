@@ -1,0 +1,440 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What the other programs of Lumo can ask the TV for, and what they hear.
+//!
+//! `clients` brings each line and takes the answer back, in the form that `lumo_line`
+//! describes. These are the orders:
+//!
+//! - `{"order":"state"}` asks for everything that the TV shows and what is set.
+//! - `{"order":"set","path":"picture/backlight","value":71}` changes a setting.
+//! - `{"order":"do","path":"timers/blank_screen"}` starts something: that one turns the
+//!   screen off. `reset_picture_mode`, `delete_picture_mode` and `save_picture_mode` below
+//!   `picture/picture_mode_edit/` are about the present picture mode. The last one has the
+//!   new name as its `value`. `picture/color_calibration/reset_color_tuner` gives the white
+//!   balance and the color tuner of that mode their usual values again.
+//!   `system/reset_and_admin/factory_reset` makes the TV as new. The answer comes first, and
+//!   then all programs of Lumo end and start again. `service_reset` next to it restarts the
+//!   whole TV and keeps everything.
+//! - `{"order":"press","key":"menu"}` is a short press of a key, see `Key::named`. `hold`
+//!   says that it is down or still down, and `release` that it came up.
+//! - `{"order":"type","text":"..."}` writes into the text that the TV asks for at the
+//!   moment. A backspace, `\u0008`, takes the letter before it away.
+//! - `{"order":"pin","pin":"1234"}` shows the number that a person has to type into a new
+//!   phone. Without a `pin` it goes away.
+//! - `{"order":"say","text":"..."}` shows a sentence for a few seconds.
+//! - `{"order":"time","ms":1798125931000}` sets the clock, in milliseconds since the
+//!   beginning of 1970 in UTC. It fails if a person has decided to set it by hand. Without
+//!   `ms` it asks whether the TV wants the time now. It fails as long as the clock is right,
+//!   too.
+//! - `{"order":"settings"}` and `{"order":"screen"}` describe the TV for somebody who
+//!   cannot see it, see `report`.
+//!
+//! Some programs act for an assistant and not for a person with a phone. These fields are
+//! for them:
+//!
+//! - `"by":"assistant"` in any order leaves to a person what cannot be taken back, and what
+//!   decides who controls the TV.
+//! - `"from":70` in `set` is the value that the setting must still have.
+//! - `"seen":"1f00c2ab"` in `press`, `hold` and `type` is the `mark` of the screen that the
+//!   key is meant for.
+//!
+//! The answer to `state` is `{"state":{...}}` with these parts:
+//!
+//! - `name`: the name of the TV.
+//! - `on`: whether the TV is on. While it only looks switched off, it still answers. What
+//!   is set then counts from the next time on.
+//! - `screen`: whether the screen is on. The sound goes on without it.
+//! - `time`: the day and the time where the TV is, in the form of e-mails (RFC 2822). It is
+//!   null if the TV does not know both the time and its time zone.
+//! - `picture`: `width`, `height`, `interlaced` and `rate` of the picture that comes in, or
+//!   null. `hdr` has the name of its kind if it is an HDR picture, and null if not.
+//! - `sound`: the `format` of the sound that comes in, and the one that `leaves` the TV for a
+//!   sound bar or the optical socket. It is null without sound, and stays the same through
+//!   pauses.
+//! - `inputs`: for each one its `id` and whether a device is `connected`, which is null as
+//!   long as nobody knows.
+//! - `devices`: everybody who has told the TV a name over HDMI-CEC. `address` is the number that
+//!   it has there, `input` the `id` of the socket that leads to it, and `name` what it calls
+//!   itself. A device without HDMI-CEC is not in this list.
+//! - `settings`: a `path` and a `value` for each. `obstacle` says why a setting has no
+//!   effect at the moment. The picture mode also has its `choices`, because people can
+//!   save more.
+//!
+//! A path is the place below `tv_settings/` in the TV's network interface, and a value is
+//! the one that the interface has: a number for a level and a word for everything else.
+//! Names are settings here, too.
+use super::{Order, PIN_STAYS, Tv};
+use crate::input::Input;
+use crate::keys::Key;
+use crate::settings::modes::Refused;
+use crate::settings::{Kind, Setting, all};
+use crate::signal::Hdr;
+use lumo_line::json::{Value, read};
+use std::time::Instant;
+
+pub(super) const TV_NAME: &str = "system/cast_name";
+const INPUT_NAME: &str = "devices/*/name_input";
+const SCREEN_OFF: &str = "timers/blank_screen";
+const SAVE_MODE: &str = "picture/picture_mode_edit/save_picture_mode";
+const RESET_MODE: &str = "picture/picture_mode_edit/reset_picture_mode";
+const DELETE_MODE: &str = "picture/picture_mode_edit/delete_picture_mode";
+const RESET_TUNER: &str = "picture/color_calibration/reset_color_tuner";
+const RESET_TV: &str = "system/reset_and_admin/factory_reset";
+const RESTART_TV: &str = "system/reset_and_admin/service_reset";
+/// The longest sentence and the longest PIN, in letters.
+const LONGEST_TEXT: usize = 80;
+const LONGEST_PIN: usize = 8;
+
+pub(super) type Outcome = Result<Option<Order>, &'static str>;
+
+const NO_ORDER: &str = "no such order";
+const NO_SETTING: &str = "no such setting";
+pub(super) const NO_VALUE: &str = "not one of its values";
+const FOR_OWNER: &str = "only a person can do that";
+const OTHER_VALUE: &str = "it has another value now";
+const OTHER_SCREEN: &str = "the screen has changed";
+
+/// The fields of an order.
+struct Fields(Vec<(String, Value)>);
+
+impl Fields {
+    fn get(&self, name: &str) -> Option<&Value> {
+        let field = self.0.iter().find(|(known, _)| known == name);
+        field.map(|(_, value)| value)
+    }
+
+    fn text(&self, name: &str) -> Option<&str> {
+        match self.get(name)? {
+            Value::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// A path with an input in the place of its `*`.
+pub(super) fn path_for(path: &str, input: Input) -> String {
+    path.replace('*', &id(input))
+}
+
+/// The path of the name of an input.
+pub(super) fn name_path(input: Input) -> String {
+    path_for(INPUT_NAME, input)
+}
+
+/// The name of an input in a path.
+pub(super) fn id(input: Input) -> String {
+    format!("hdmi{}", input.number())
+}
+
+/// The setting with this path, and the input that the path names.
+fn find(path: &str) -> Option<(&'static Setting, Option<Input>)> {
+    all().find_map(|setting| {
+        if !setting.path.contains('*') {
+            return (setting.path == path).then_some((setting, None));
+        }
+        let mut inputs = Input::ALL.into_iter();
+        let input = inputs.find(|input| path_for(setting.path, *input) == path)?;
+        setting.is_for(input).then_some((setting, Some(input)))
+    })
+}
+
+impl Tv {
+    /// Answer a line of another program, and do what it asks for.
+    pub fn answer(&mut self, line: &str, now: Instant) -> (Vec<String>, Option<Order>) {
+        let fields = Fields(read(line).unwrap_or_default());
+        let order = fields.text("order").unwrap_or_default();
+        let mut answer = Vec::new();
+        let words = match order {
+            "state" => Some(("state", self.state())),
+            "settings" => Some(("settings", self.describe_settings())),
+            "screen" => Some(("screen", self.describe_screen())),
+            _ => None,
+        };
+        answer.extend(words.map(|words| Value::Object(vec![words]).to_string()));
+        let outcome = match self.refuse(order, &fields) {
+            Some(why) => Err(why),
+            None => self.obey(order, &fields, now),
+        };
+        // These come from a person or an assistant. The others are of the programs themselves.
+        if outcome.is_ok() && matches!(order, "set" | "do" | "type" | "pin") {
+            self.timers.used(now);
+        }
+        // Everything else is about what can be seen or heard, which is nothing while the TV
+        // is off.
+        let always = |order: &Order| {
+            use Order::{Clock, Off, Reset, Sleep};
+            matches!(order, Off | Sleep | Clock(_) | Reset)
+        };
+        let counts = |order: &Order| !self.asleep || always(order);
+        let end = match outcome {
+            Ok(_) => vec![("done", order.into())],
+            Err(why) => vec![("failed", order.into()), ("why", why.into())],
+        };
+        answer.push(Value::Object(end).to_string());
+        (answer, outcome.ok().flatten().filter(counts))
+    }
+
+    /// Why an order does not count, if it comes from an assistant or if the TV is not as
+    /// its sender has seen it.
+    fn refuse(&self, order: &str, fields: &Fields) -> Option<&'static str> {
+        if fields.text("by") == Some("assistant") && self.is_for_owner(order, fields) {
+            return Some(FOR_OWNER);
+        }
+        let seen = fields.text("seen");
+        if seen.is_some_and(|seen| seen != self.mark()) {
+            return Some(OTHER_SCREEN);
+        }
+        let from = fields.get("from")?;
+        let value = self.present(fields.text("path")?)?;
+        (*from != value).then_some(OTHER_VALUE)
+    }
+
+    fn is_for_owner(&self, order: &str, fields: &Fields) -> bool {
+        let path = fields.text("path").unwrap_or_default();
+        let key = fields.text("key").and_then(Key::named);
+        // A key can have another meaning at the moment, which is what counts.
+        let menu = |key| {
+            let key = self.meaning(key);
+            self.menu().is_some_and(|menu| menu.is_for_owner(key, self))
+        };
+        match order {
+            "set" => self.parts().iter().any(|part| part.path == path),
+            "do" => ![SCREEN_OFF, SAVE_MODE].contains(&path),
+            "press" | "hold" => key.is_some_and(menu),
+            "type" => menu(Key::Ok),
+            "pin" => true,
+            _ => false,
+        }
+    }
+
+    fn obey(&mut self, order: &str, fields: &Fields, now: Instant) -> Outcome {
+        let path = || fields.text("path").ok_or(NO_SETTING);
+        let key = || Key::named(fields.text("key")?);
+        let key = || key().ok_or("no such key");
+        match order {
+            "state" | "settings" | "screen" => Ok(None),
+            "set" => self.set(path()?, fields.get("value"), now),
+            "do" => self.start(path()?, fields.text("value")),
+            "time" => self.take_time(fields.get("ms"), now),
+            "press" => {
+                let order = self.press(key()?, now);
+                self.release();
+                Ok(order)
+            }
+            "hold" => {
+                let key = key()?;
+                if self.held.is_some_and(|held| held.key == key) {
+                    self.hold(now);
+                    return Ok(None);
+                }
+                Ok(self.press(key, now))
+            }
+            "release" => {
+                self.release();
+                Ok(None)
+            }
+            "pin" | "type" | "say" if self.asleep => Err("the TV is off"),
+            "pin" => {
+                let pin = fields.text("pin");
+                let digits = |pin: &str| pin.bytes().all(|digit| digit.is_ascii_digit());
+                if pin.is_some_and(|pin| !digits(pin) || !(1..=LONGEST_PIN).contains(&pin.len())) {
+                    return Err(NO_VALUE);
+                }
+                self.pin = pin.map(|pin| (pin.into(), now + PIN_STAYS));
+                Ok(None)
+            }
+            "type" => {
+                let text = fields.text("text").unwrap_or_default();
+                let menu = self.menu.as_mut();
+                let taken = menu.is_some_and(|menu| menu.take_text(text, now));
+                taken.then_some(None).ok_or("nothing asks for text")
+            }
+            "say" => {
+                let text = fields.text("text").unwrap_or_default();
+                let clean = text.chars().filter(|letter| !letter.is_control());
+                let text: String = clean.take(LONGEST_TEXT).collect();
+                self.say(&text, now);
+                Ok(None)
+            }
+            _ => Err(NO_ORDER),
+        }
+    }
+
+    fn set(&mut self, path: &str, value: Option<&Value>, now: Instant) -> Outcome {
+        let value = value.ok_or(NO_VALUE)?;
+        let mut inputs = Input::ALL.into_iter();
+        let named = inputs.find(|input| name_path(*input) == path);
+        if path == TV_NAME || named.is_some() {
+            let Value::Text(name) = value else {
+                return Err(NO_VALUE);
+            };
+            match named {
+                Some(input) => self.name_input(input, name),
+                None => self.name_tv(name),
+            }
+            return Ok(None);
+        }
+        let (setting, input) = find(path).ok_or(NO_SETTING)?;
+        let input = input.unwrap_or(self.input);
+        let value = self.number(setting, input, value).ok_or(NO_VALUE)?;
+        Ok(self.change_of(setting, input, value, now))
+    }
+
+    /// The value that another program means.
+    fn number(&self, setting: &Setting, input: Input, value: &Value) -> Option<i16> {
+        let (lowest, highest) = self.settings.limits(setting);
+        match (setting.kind, value) {
+            (Kind::Level(..), Value::Number(level)) => {
+                let level = i16::try_from(*level).ok();
+                level.filter(|level| (lowest..=highest).contains(level))
+            }
+            (Kind::Level(..), _) => None,
+            (_, Value::Text(word)) => {
+                // A picture mode is the same one with and without its star.
+                let plain = |word: &str| word.trim_end_matches('*').to_owned();
+                let choices = self.settings.choices(setting, input);
+                let place = choices.iter().position(|known| plain(known) == plain(word));
+                place.map(|place| place as i16)
+            }
+            _ => None,
+        }
+    }
+
+    fn start(&mut self, path: &str, value: Option<&str>) -> Outcome {
+        match path {
+            SCREEN_OFF if self.listening || self.asleep => Ok(None),
+            SCREEN_OFF => Ok(self.listen()),
+            RESET_MODE => Ok(self.reset_mode()),
+            RESET_TUNER => Ok(self.reset_tuner()),
+            DELETE_MODE => Ok(self.delete_mode()),
+            RESET_TV => Ok(Some(Order::Reset)),
+            // It would come back with a picture, although somebody has switched it off.
+            RESTART_TV if self.asleep => Err("the TV is off"),
+            RESTART_TV => Ok(Some(Order::Restart)),
+            SAVE_MODE => {
+                let name = value.unwrap_or_default();
+                let saved = self.save_mode(name);
+                saved.map(Some).map_err(|refused| match refused {
+                    Refused::NoName => "no name",
+                    Refused::Taken => "name is taken",
+                    Refused::Full => "no more room",
+                })
+            }
+            _ => Err(NO_SETTING),
+        }
+    }
+
+    fn state(&self) -> Value {
+        let input = |input: Input| {
+            let connected = self.connected(input);
+            Value::Object(vec![
+                ("id", id(input).into()),
+                ("connected", connected.into()),
+            ])
+        };
+        let device = |(address, input, name): (u8, Input, &str)| {
+            Value::Object(vec![
+                ("address", i64::from(address).into()),
+                ("input", id(input).into()),
+                ("name", name.into()),
+            ])
+        };
+        let devices: Vec<_> = self.players.names().map(device).collect();
+        let picture = self.signal.map(|signal| {
+            Value::Object(vec![
+                ("width", i64::from(signal.width).into()),
+                ("height", i64::from(signal.height).into()),
+                ("interlaced", signal.interlaced.into()),
+                ("rate", i64::from(signal.rate).into()),
+                ("hdr", signal.hdr.map(Hdr::name).into()),
+            ])
+        });
+        let sound = self.sound.map(|sound| {
+            Value::Object(vec![
+                ("format", sound.format.title().into()),
+                ("leaves", sound.leaves().title().into()),
+            ])
+        });
+        Value::Object(vec![
+            ("name", self.settings.tv_name().into()),
+            ("on", (!self.asleep).into()),
+            ("screen", (!self.listening).into()),
+            ("time", self.stamp().into()),
+            ("picture", picture.into()),
+            ("sound", sound.into()),
+            ("inputs", Input::ALL.map(input).to_vec().into()),
+            ("devices", devices.into()),
+            ("settings", self.set_values().into()),
+        ])
+    }
+
+    fn set_values(&self) -> Vec<Value> {
+        let mut values = Vec::new();
+        for setting in all() {
+            if setting.path.contains('*') {
+                for input in Input::ALL
+                    .into_iter()
+                    .filter(|input| setting.is_for(*input))
+                {
+                    let value = self.word(setting, input);
+                    values.push(entry(path_for(setting.path, input), value));
+                }
+                continue;
+            }
+            let mut fields = vec![
+                ("path", setting.path.into()),
+                ("value", self.word(setting, self.input)),
+            ];
+            if let Some(obstacle) = self.obstacle(setting) {
+                fields.push(("obstacle", obstacle.into()));
+            }
+            if let Kind::Mode = setting.kind {
+                let choices = self.settings.choices(setting, self.input).into_iter();
+                fields.push((
+                    "choices",
+                    choices.map(Value::from).collect::<Vec<_>>().into(),
+                ));
+            }
+            values.push(Value::Object(fields));
+        }
+        for input in Input::ALL {
+            let name = self.settings.input_name(input).unwrap_or_default();
+            values.push(entry(name_path(input), name.into()));
+        }
+        values.push(entry(TV_NAME.into(), self.settings.tv_name().into()));
+        values
+    }
+
+    /// The value with this path as `state` has it.
+    fn present(&self, path: &str) -> Option<Value> {
+        if path == TV_NAME {
+            return Some(self.settings.tv_name().into());
+        }
+        let mut inputs = Input::ALL.into_iter();
+        if let Some(input) = inputs.find(|input| name_path(*input) == path) {
+            let name = self.settings.input_name(input);
+            return Some(name.unwrap_or_default().into());
+        }
+        let (setting, input) = find(path)?;
+        Some(self.word(setting, input.unwrap_or(self.input)))
+    }
+
+    /// The value of a setting as the network interface has it.
+    fn word(&self, setting: &Setting, input: Input) -> Value {
+        self.word_for(setting, input, self.value_of(setting, input))
+    }
+
+    /// Any other value in the same form.
+    pub(super) fn word_for(&self, setting: &Setting, input: Input, value: i16) -> Value {
+        match setting.kind {
+            Kind::Level(..) => i64::from(value).into(),
+            _ => self.settings.word(setting, input, value).into(),
+        }
+    }
+}
+
+fn entry(path: String, value: Value) -> Value {
+    Value::Object(vec![("path", path.into()), ("value", value)])
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,24 @@
+[package]
+name = "lumo-base"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "The ground of Lumo TV: keeps the M60-D1 on and gives it a picture, keys and inputs without any stock program"
+
+[dependencies]
+libc = "0.2"
+lumo-line = { path = "../line" }
+lumo-start = { path = "../start" }
+
+[dev-dependencies]
+lumo-line = { path = "../line", features = ["dice"] }
+serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+# The drawing needs half as many instructions as with "s", and the program is an eighth larger.
+opt-level = 3
+strip = true
+panic = "abort"

@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The menu on the pages of other programs: which of them it needs, what their rows do, and
+//! where the focus stays when such a page changes.
+//!
+//! What the programs have said is in `guests`. All other pages are in `pages`.
+use super::pages::{Entry, Place};
+use super::{Menu, Typing};
+use crate::keyboard::Keyboard;
+use crate::settings::Setting;
+use crate::tv::Tv;
+use crate::view::Value;
+use lumo_line::page::{self, Choice, Value as GuestValue};
+use std::time::Instant;
+
+/// Whether the program with this switch has to run.
+pub(super) fn runs(part: &'static Setting, tv: &Tv) -> bool {
+    tv.value(part) != 0 && tv.obstacle(part).is_none()
+}
+
+impl Place {
+    /// The number of the page in `guests`, once somebody has opened it.
+    pub(super) fn guest(self, tv: &Tv) -> Option<usize> {
+        match self {
+            Self::Part(setting) => tv.guests().find(setting, ""),
+            Self::Guest(number) => Some(number),
+            _ => None,
+        }
+    }
+
+    /// The rows that come from its program. `None` if it is switched off or was not asked.
+    pub(super) fn guest_rows(self, tv: &Tv) -> Option<Vec<Entry>> {
+        let number = self.guest(tv)?;
+        if !runs(tv.guests().part(number), tv) {
+            return None;
+        }
+        let page = tv.guests().page(number);
+        let Some(page) = page.filter(|page| !page.rows.is_empty()) else {
+            return Some(vec![Entry::Silent]);
+        };
+        let rows = (0..page.rows.len()).map(|row| Entry::Guest(number, row));
+        Some(rows.collect())
+    }
+
+    /// Whether the page can come on the screen as it will stay there.
+    pub(super) fn is_ready(self, tv: &Tv) -> bool {
+        match self {
+            Self::Part(setting) if !runs(setting, tv) => true,
+            Self::Part(_) | Self::Guest(_) => {
+                let number = self.guest(tv);
+                number.is_some_and(|number| !tv.guests().is_unknown(number))
+            }
+            _ => true,
+        }
+    }
+}
+
+impl Entry {
+    /// What a program says about the row.
+    pub(super) fn guest_row(self, tv: &Tv) -> Option<&page::Row> {
+        match self {
+            Self::Guest(number, row) => tv.guests().row(number, row),
+            _ => None,
+        }
+    }
+
+    /// The name that its program has for the row.
+    pub(super) fn id(self, tv: &Tv) -> Option<&str> {
+        self.guest_row(tv).map(|row| row.id.as_str())
+    }
+
+    pub(super) fn guest_value(self, tv: &Tv) -> Option<&page::Value> {
+        self.guest_row(tv).map(|row| &row.value)
+    }
+
+    /// Tell its program what somebody has done with the row.
+    pub(super) fn tell(self, choice: Choice, tv: &mut Tv) {
+        let id = self.id(tv).map(Into::into);
+        if let (Self::Guest(number, _), Some(id)) = (self, id) {
+            tv.guests_mut().choose(number, id, choice);
+        }
+    }
+}
+
+impl Menu {
+    /// The numbers of the pages in `guests` that somebody looks at, or waits for.
+    pub fn guests(&self, tv: &Tv) -> Vec<usize> {
+        if self.typing.is_some() {
+            return Vec::new();
+        }
+        let opening = self.opening.map(|(place, _)| place);
+        let mut places = vec![self.place()];
+        places.extend(opening);
+        if places[0] == Place::System {
+            // Each row there tells how it goes with a program.
+            places.extend(tv.parts().iter().map(|part| Place::Part(part)));
+        }
+        let numbers = places.iter().filter_map(|place| place.guest(tv));
+        let runs = |number: &usize| runs(tv.guests().part(*number), tv);
+        numbers.filter(runs).collect()
+    }
+
+    /// The names of the rows with the focus, for `refocus`.
+    pub(crate) fn focused_ids(&self, tv: &Tv) -> Vec<Option<String>> {
+        let id = |(place, focus): &(Place, Option<usize>)| {
+            let entry = *place.entries(tv).get((*focus)?)?;
+            entry.id(tv).map(Into::into)
+        };
+        self.pages.iter().map(id).collect()
+    }
+
+    /// Some pages are different now. The focus stays on the row with the same name, or else
+    /// in its place, see `top`. A page that its program does not have any more closes.
+    pub(crate) fn refocus(&mut self, ids: &[Option<String>], tv: &Tv) {
+        for ((place, focus), id) in self.pages.iter_mut().zip(ids) {
+            let Some(id) = id else { continue };
+            let entries = place.entries(tv);
+            let same = entries.iter().position(|entry| entry.id(tv) == Some(id));
+            *focus = same.or(*focus);
+        }
+        let is_gone = |place: Place| {
+            place
+                .guest(tv)
+                .is_some_and(|number| tv.guests().is_gone(number))
+        };
+        while self.pages.len() > 1 && is_gone(self.place()) {
+            self.pages.pop();
+        }
+    }
+
+    /// A program sends the person to one of its pages. Somebody who has left its pages in
+    /// the meantime stays where they are.
+    pub(crate) fn go(&mut self, part: &'static Setting, id: &str, tv: &mut Tv, now: Instant) {
+        let number = tv.guests_mut().number(part, id, now);
+        let guest = |place: Place, tv: &Tv| place.guest(tv);
+        let there = guest(self.place(), tv).map(|number| tv.guests().part(number));
+        if there != Some(part) {
+            return;
+        }
+        let mut pages = self.pages.iter();
+        match pages.rposition(|(place, _)| guest(*place, tv) == Some(number)) {
+            Some(depth) => self.pages.truncate(depth + 1),
+            None => self.show(Place::Guest(number), tv, now),
+        }
+    }
+
+    /// OK on a row of another program.
+    pub(super) fn choose_guest(&mut self, number: usize, row: usize, tv: &mut Tv, now: Instant) {
+        let entry = Entry::Guest(number, row);
+        let choice = match entry.guest_value(tv).cloned() {
+            None | Some(GuestValue::Fact(_)) => return,
+            Some(GuestValue::Leave) => {
+                self.pages.pop();
+                return;
+            }
+            Some(GuestValue::Page { id, .. }) => {
+                let part = tv.guests().part(number);
+                let number = tv.guests_mut().number(part, &id, now);
+                return self.show(Place::Guest(number), tv, now);
+            }
+            Some(GuestValue::Text(question)) => {
+                let length = question.shortest..=question.longest;
+                let keyboard = Keyboard::new(&question.title, question.secret, length);
+                let typing = Typing {
+                    entry,
+                    row: entry.id(tv).map(Into::into),
+                    keyboard: keyboard.with(&question.text),
+                };
+                return self.keep(typing, now);
+            }
+            Some(GuestValue::Switch(on)) => Choice::Switch(!on),
+            Some(GuestValue::Action) => Choice::Action,
+        };
+        entry.tell(choice, tv);
+    }
+}
+
+/// The same for a row of another program.
+pub(super) fn guest_value(value: &page::Value) -> Value {
+    match value {
+        page::Value::Fact(text) => Value::Fact(text.clone()),
+        page::Value::Page { summary, .. } => Value::Page(summary.clone()),
+        page::Value::Switch(on) => Value::Switch(*on),
+        page::Value::Text(question) if question.secret => Value::Page(String::new()),
+        page::Value::Text(question) => Value::Page(question.text.clone()),
+        page::Value::Action | page::Value::Leave => Value::Action,
+    }
+}

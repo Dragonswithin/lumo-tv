@@ -1,0 +1,908 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What the TV is doing, and what each key changes about it.
+//!
+//! `Tv` holds the whole state that a person can see or hear: the input, its picture,
+//! the settings and what is open on the screen. It knows no driver, draws nothing and
+//! asks for no time. The main program passes on keys and news with the time at which
+//! they came, carries out the `Order` that comes back, and shows the state.
+//!
+//! How everybody reads and changes the settings is in `values`, what the keys do in the
+//! menu is in `menu`, what the screen says without a picture is in `missing`, when the TV
+//! turns itself off is in `timers`, what the other programs of Lumo can ask for is in `talk`,
+//! what a sound bar changes is in `bar`, which keys go to the devices at the sockets is in
+//! `wire`, and the clock on the screen is in `clock`.
+use crate::edid::{self, Promise};
+use crate::format::{Format, Formats, Heard};
+use crate::guest::{Ask, Reply};
+use crate::input::Input;
+use crate::keyboard::Keyboard;
+use crate::keys::{Button, Key};
+use crate::look::Looks;
+use crate::menu::Menu;
+use crate::menu::guests::Guests;
+use crate::player::Players;
+use crate::settings::general::{
+    CURRENT_INPUT, FULL_COLOR, HIDE_INPUT, MUTE, PHONE_CONTROL, POWER_INDICATOR, POWER_MODE,
+    SLEEP_TIMER, VOLUME, VOLUME_CONTROL_DISPLAY,
+};
+use crate::settings::{Setting, Settings};
+use crate::signal::Signal;
+use crate::sound_bar::{self, Direction, SoundBar, Wish};
+use crate::tone::Tone;
+use missing::{CHANGE_TAKES, EMPTY_TAKES, Missing};
+use std::time::{Duration, Instant};
+use timers::Timers;
+
+mod bar;
+mod clock;
+mod missing;
+mod report;
+mod talk;
+mod timers;
+mod values;
+mod wire;
+
+/// How long something stays on the screen after the last key for it.
+const VOLUME_STAYS: Duration = Duration::from_millis(1800);
+const LABEL_STAYS: Duration = Duration::from_secs(4);
+const CHOICE_STAYS: Duration = Duration::from_secs(12);
+/// After the last press of a key that moves on from input to input, the TV shows the one with
+/// the focus. Somebody who reads the cards on the way took up to 1.4 seconds for the next press.
+const CHOICE_WAITS: Duration = Duration::from_secs(2);
+const NOTICE_STAYS: Duration = Duration::from_secs(4);
+/// The same at the start of the TV, when the screen still needs some seconds for its light.
+const FIRST_NOTICE_STAYS: Duration = Duration::from_secs(20);
+/// The program for the phones takes a PIN away much earlier, unless it has ended.
+const PIN_STAYS: Duration = Duration::from_secs(300);
+/// A held key repeats after the first time, then faster.
+const FIRST_REPEAT: Duration = Duration::from_millis(400);
+const NEXT_REPEAT: Duration = Duration::from_millis(90);
+/// The controller says again and again that a key is down. Without a word for this long,
+/// the key came up and nobody heard it.
+const SILENCE: Duration = Duration::from_millis(700);
+/// The same if the controller says nothing about held keys at all.
+const LONGEST_HOLD: Duration = Duration::from_secs(12);
+
+/// What the main program has to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    Show(Input),
+    /// `Tv::volume` or `Tv::muted` changed.
+    Volume,
+    /// `Tv::look` changed.
+    Look,
+    /// `Tv::tone` changed.
+    Tone,
+    /// `Tv::promise` changed.
+    Cards,
+    /// Turn the screen on or off. The sound stays.
+    Screen(bool),
+    /// Look switched off, with neither picture nor sound, but stay there for the phones.
+    Sleep,
+    /// End that, or a dark screen, and show an input.
+    Wake(Input),
+    /// Standby, which takes the main processor's power away.
+    Off,
+    /// The same, and a complete start right after it.
+    Restart,
+    /// A start with the TV's original system, see `lumo_start::plan`. Lumo comes back with the
+    /// start after that one, or not at all.
+    Original {
+        once: bool,
+    },
+    /// Forget everything that people have set, and start again, see `reset`.
+    Reset,
+    /// It is this time, counted from the beginning of 1970. All clocks have to know it.
+    Clock(Duration),
+}
+
+/// A key that is down.
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    key: Key,
+    since: Instant,
+    next: Instant,
+    /// When the controller last said that the key is still down.
+    heard: Option<Instant>,
+}
+
+/// The choice of the input on the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// The input that OK would choose, or `None` for the menu.
+    pub focus: Option<Input>,
+    until: Instant,
+    /// Whether it is chosen at that time. Otherwise the cards only go away.
+    by_waiting: bool,
+}
+
+/// The state of the TV.
+#[derive(Clone, Debug)]
+pub struct Tv {
+    /// Whether it looks switched off, see `Order::Sleep`. The same before standby.
+    asleep: bool,
+    settings: Settings,
+    input: Input,
+    /// The input before the current one. `Key::Last` goes back to it.
+    previous: Option<Input>,
+    signal: Option<Signal>,
+    missing: Missing,
+    /// What arrives with the picture, through pauses too.
+    sound: Option<Heard>,
+    /// Unknown at first.
+    connected: Option<[bool; Input::ALL.len()]>,
+    muted: bool,
+    /// Whether the screen is off while the sound goes on.
+    listening: bool,
+    choice: Option<Choice>,
+    menu: Option<Menu>,
+    /// The pages of other programs that the menu has open.
+    guests: Guests,
+    /// One sentence, and until when it is on the screen.
+    notice: Option<(String, Instant)>,
+    /// The sound that nobody plays, until the TV has said so.
+    unplayed: Option<Format>,
+    /// What a person has to type into a phone that wants to control the TV.
+    pin: Option<(String, Instant)>,
+    volume_until: Option<Instant>,
+    label_until: Option<Instant>,
+    held: Option<Held>,
+    timers: Timers,
+    time: clock::Known,
+    /// The talk with a sound bar, and what others have to do for it.
+    bar: SoundBar,
+    work: Vec<sound_bar::Order>,
+    /// The devices at the sockets that take keys.
+    players: Players,
+    /// The switches of Lumo's other programs, as far as these are there.
+    parts: Vec<&'static Setting>,
+    /// Whether the TV's original system is still there, see `lumo_start::cover`.
+    has_original: bool,
+}
+
+impl Tv {
+    pub fn new(mut settings: Settings, now: Instant) -> Self {
+        settings.for_hdr(false);
+        let place = settings.value(&CURRENT_INPUT, Input::ALL[0]);
+        Self {
+            asleep: false,
+            input: Input::ALL[place as usize],
+            settings,
+            previous: None,
+            signal: None,
+            missing: Missing::new(now),
+            sound: None,
+            connected: None,
+            muted: false,
+            listening: false,
+            choice: None,
+            menu: None,
+            guests: Guests::default(),
+            notice: None,
+            unplayed: None,
+            pin: None,
+            volume_until: None,
+            label_until: None,
+            held: None,
+            timers: Timers::new(now),
+            time: clock::Known::default(),
+            bar: SoundBar::default(),
+            work: Vec::new(),
+            players: Players::default(),
+            parts: Vec::new(),
+            has_original: false,
+        }
+    }
+
+    /// Which of the switches in `parts` have a program.
+    pub fn found(&mut self, parts: Vec<&'static Setting>) {
+        self.parts = parts;
+    }
+
+    pub fn parts(&self) -> &[&'static Setting] {
+        &self.parts
+    }
+
+    /// The TV can start its original system, too.
+    pub fn found_original(&mut self) {
+        self.has_original = true;
+    }
+
+    pub fn has_original(&self) -> bool {
+        self.has_original
+    }
+
+    pub(crate) fn guests(&self) -> &Guests {
+        &self.guests
+    }
+
+    pub(crate) fn guests_mut(&mut self) -> &mut Guests {
+        &mut self.guests
+    }
+
+    /// What the programs in `parts` have to hear.
+    pub fn asks(&mut self) -> Vec<Ask> {
+        self.guests.take_asks()
+    }
+
+    /// One of them has answered.
+    pub fn hear_guest(&mut self, reply: &Reply, now: Instant) {
+        let mut menu = self.menu.take();
+        let ids = menu.as_ref().map(|menu| menu.focused_ids(self));
+        let answer = self.guests.hear(reply, now);
+        if let (Some(menu), Some(ids)) = (&mut menu, ids) {
+            menu.refocus(&ids, self);
+            if let Some(id) = answer.as_ref().and_then(|answer| answer.go.as_deref()) {
+                menu.go(reply.ask.part, id, self, now);
+            }
+        }
+        self.menu = menu;
+        match answer.and_then(|answer| answer.why).as_deref() {
+            None => {}
+            Some("") => self.say("That did not work.", now),
+            Some(why) => self.say(why, now),
+        }
+    }
+
+    /// A TV that looks switched off from the start.
+    pub fn asleep(settings: Settings, now: Instant) -> Self {
+        Self {
+            asleep: true,
+            ..Self::new(settings, now)
+        }
+    }
+
+    /// Whether the TV looks switched off.
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    /// Whether the light on the front is on. While the TV looks switched off, that is up to
+    /// the power controller.
+    pub fn light(&self) -> Option<bool> {
+        (!self.asleep).then(|| self.value(&POWER_INDICATOR) == 1)
+    }
+
+    /// What the HDMI sockets tell their devices.
+    pub fn promise(&self) -> Promise {
+        let full = |input: Input| input.has_full_color() && self.value_of(&FULL_COLOR, input) != 0;
+        Promise {
+            full_color: Input::ALL.map(full),
+            sound: match edid::SURROUND {
+                true => self.settings.promised_sound(),
+                false => Formats::NONE,
+            },
+        }
+    }
+
+    /// The same state as after a start, so that both ways to be off forget the same.
+    fn start_again(&mut self, asleep: bool, now: Instant) {
+        *self = Self {
+            asleep,
+            connected: self.connected,
+            time: self.time,
+            bar: std::mem::take(&mut self.bar),
+            work: std::mem::take(&mut self.work),
+            players: std::mem::take(&mut self.players),
+            parts: std::mem::take(&mut self.parts),
+            has_original: self.has_original,
+            ..Self::new(std::mem::take(&mut self.settings), now)
+        };
+    }
+
+    /// Off in the way that a person has chosen. The state is the same for both ways.
+    fn switch_off(&mut self, now: Instant) -> Order {
+        self.leave_sound_bar();
+        self.players.leave();
+        self.note_time();
+        self.start_again(true, now);
+        match self.value(&POWER_MODE) {
+            0 => Order::Off,
+            _ => Order::Sleep,
+        }
+    }
+
+    fn wake(&mut self, input: Option<Input>, now: Instant) -> Order {
+        if let Some(input) = input {
+            self.input = input;
+            self.remember_input();
+        }
+        self.start_again(false, now);
+        Order::Wake(self.input)
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn input(&self) -> Input {
+        self.input
+    }
+
+    /// How the picture has to look, for both kinds of one.
+    pub fn looks(&self) -> Looks {
+        self.settings.looks(self.input)
+    }
+
+    /// How the sound has to be.
+    pub fn tone(&self) -> Tone {
+        self.settings.tone()
+    }
+
+    /// The picture on the screen, if there is one.
+    pub fn signal(&self) -> Option<Signal> {
+        self.signal
+    }
+
+    /// The sound of the chosen input, if there is some.
+    pub fn sound(&self) -> Option<Heard> {
+        self.sound
+    }
+
+    /// Whether the picture is missing for longer than a change of the input takes.
+    pub fn trouble(&self) -> bool {
+        self.missing.needs_words()
+    }
+
+    /// Whether a socket has a device, as far as that is known.
+    pub fn connected(&self, input: Input) -> Option<bool> {
+        let connected = self.connected?;
+        Some(connected[usize::from(input.number()) - 1])
+    }
+
+    /// The volume of the TV's own speakers, see `level`.
+    pub fn volume(&self) -> u8 {
+        self.settings.value(&VOLUME, self.input) as u8
+    }
+
+    /// Whether the TV itself is silent, see `level`.
+    pub fn muted(&self) -> bool {
+        self.muted
+    }
+
+    /// The inputs to choose from. A hidden one is only among them while it is in use.
+    pub fn inputs(&self) -> Vec<Input> {
+        let hidden = |input| self.settings.value(&HIDE_INPUT, input) != 0;
+        let shown = |input: &Input| *input == self.input || !hidden(*input);
+        Input::ALL.into_iter().filter(shown).collect()
+    }
+
+    /// The choice of the input, while it is open.
+    pub fn choice(&self) -> Option<Choice> {
+        self.choice
+    }
+
+    pub fn menu(&self) -> Option<&Menu> {
+        self.menu.as_ref()
+    }
+
+    /// Whether the volume is on the screen.
+    pub fn shows_volume(&self) -> bool {
+        let known = self.level().volume.is_some();
+        known && self.volume_until.is_some() && self.value(&VOLUME_CONTROL_DISPLAY) != 0
+    }
+
+    /// Whether the name of the input is on the screen.
+    pub fn shows_label(&self) -> bool {
+        self.has_label() && self.choice.is_none() && self.menu.is_none()
+    }
+
+    fn has_label(&self) -> bool {
+        self.label_until.is_some() || self.missing.needs_name()
+    }
+
+    /// What Lumo has to say at the moment.
+    pub fn notice(&self) -> Option<&str> {
+        let notice = self.notice.as_ref().map(|(text, _)| text.as_str());
+        self.timers.warning().or(notice)
+    }
+
+    /// The number for a new phone, while there is one.
+    pub fn pin(&self) -> Option<&str> {
+        self.pin.as_ref().map(|(pin, _)| pin.as_str())
+    }
+
+    /// The picture arrived, changed or went away.
+    pub fn picture(&mut self, signal: Option<Signal>, now: Instant) {
+        if signal != self.signal && signal.is_some() {
+            self.label_until = Some(now + LABEL_STAYS);
+        }
+        if signal.is_some() {
+            self.missing.arrive();
+        } else if self.signal.is_some() {
+            self.missing
+                .lose(self.picture_takes(), self.has_label(), now);
+        }
+        // While it is away, a person still changes the values that they have seen it with.
+        if let Some(signal) = signal {
+            self.settings.for_hdr(signal.is_hdr());
+        }
+        self.signal = signal;
+        self.timers.picture(signal.is_some(), now);
+    }
+
+    /// Whether a picture can still come of what the device sends. This is
+    /// `worker::News::Coming`.
+    pub fn coming(&mut self, coming: bool, now: Instant) {
+        self.missing.coming(coming, now);
+    }
+
+    /// The sound of the input begins, something else becomes of it, or it is over. This is
+    /// `worker::News::Sound`.
+    pub fn hears(&mut self, sound: Option<Heard>) {
+        self.sound = sound;
+        let lost = sound.filter(|sound| sound.is_lost());
+        self.unplayed = lost.map(|sound| sound.format);
+    }
+
+    /// Say once why it is silent, as soon as a person can see the words and nothing is muted. With
+    /// the speakers off, somebody can still listen at the optical socket.
+    fn explain_silence(&mut self, now: Instant) {
+        let Some(format) = self.unplayed else { return };
+        if !self.level().muted && !self.listening {
+            self.unplayed = None;
+            let help = "Choose PCM or Dolby Digital on the device.";
+            self.say(&format!("The TV cannot play {format}. {help}"), now);
+        }
+    }
+
+    /// Somebody plugged a device in or out.
+    pub fn plugged(&mut self, connected: [bool; Input::ALL.len()], now: Instant) {
+        let before = Input::ALL.map(|input| self.connected(input));
+        self.connected = Some(connected);
+        for (input, before) in Input::ALL.into_iter().zip(before) {
+            let after = self.connected(input);
+            if (before, after) == (Some(false), Some(true)) {
+                self.players.plugged(input);
+            }
+            if input == self.input && before != after && self.signal.is_none() {
+                self.expect_picture(now);
+            }
+        }
+    }
+
+    /// The chips look for the picture of the input from now on.
+    pub fn expect_picture(&mut self, now: Instant) {
+        self.missing.expect(self.picture_takes(), now);
+    }
+
+    /// How long a device usually needs for its picture.
+    fn picture_takes(&self) -> Duration {
+        match self.connected(self.input) {
+            Some(false) => EMPTY_TAKES,
+            _ => CHANGE_TAKES,
+        }
+    }
+
+    /// A key went down.
+    pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
+        self.release();
+        if self.asleep {
+            return match key {
+                Key::Power | Key::On => Some(self.wake(None, now)),
+                Key::Socket(input) => Some(self.wake(Some(input), now)),
+                _ => None,
+            };
+        }
+        if self.listening {
+            // Nobody can see a warning, so the key does what it always does.
+            self.timers.used(now);
+        } else if self.timers.key(now) && !matches!(key, Key::Power | Key::Off) {
+            self.say("The TV stays on.", now);
+            return None;
+        }
+        let quiet = [
+            Key::Louder,
+            Key::Quieter,
+            Key::Mute,
+            Key::Power,
+            Key::Off,
+            Key::Listen,
+        ];
+        let button = matches!(key, Key::Button(Button::Louder | Button::Quieter));
+        if self.listening && !quiet.contains(&key) && !button {
+            return self.listen();
+        }
+        // A held Back empties the text on the keyboard.
+        let empties = self.meaning(key) == Key::Back && self.is_typing();
+        self.held = (key.repeats() || empties).then_some(Held {
+            key,
+            since: now,
+            next: now + FIRST_REPEAT,
+            heard: None,
+        });
+        self.act(key, None, now)
+    }
+
+    /// The key that went down last is still down.
+    pub fn hold(&mut self, now: Instant) {
+        if let Some(held) = &mut self.held {
+            held.heard = Some(now);
+        }
+    }
+
+    /// Any key came up.
+    pub fn release(&mut self) {
+        self.held = None;
+        self.players.release();
+    }
+
+    /// Let the time pass: repeat a held key once and close what is over.
+    pub fn pass(&mut self, now: Instant) -> Option<Order> {
+        self.time.pass(now);
+        // Everything after this has to know the input.
+        let order = self.end_choice(now);
+        self.follow_sound_bar(now);
+        self.follow_players(now);
+        if self.asleep {
+            return None;
+        }
+        let over = |until: Option<Instant>| until.filter(|until| *until > now);
+        self.volume_until = over(self.volume_until);
+        self.label_until = over(self.label_until);
+        if let Some(mut menu) = self.menu.take() {
+            self.menu = menu.pass(self, now).then_some(menu);
+        }
+        match &self.menu {
+            Some(menu) => {
+                let numbers = menu.guests(self);
+                self.guests.want(&numbers, now);
+            }
+            None => self.guests.close(),
+        }
+        self.explain_silence(now);
+        self.notice = self.notice.take().filter(|(_, until)| *until > now);
+        self.pin = self.pin.take().filter(|(_, until)| *until > now);
+        self.missing.pass(now);
+        if self.timers.pass(&self.settings, now) {
+            return Some(self.switch_off(now));
+        }
+        order.or_else(|| self.repeat(now))
+    }
+
+    fn end_choice(&mut self, now: Instant) -> Option<Order> {
+        let choice = self.choice.filter(|choice| choice.until <= now)?;
+        self.choice = None;
+        choice.by_waiting.then(|| self.choose(choice.focus, now))?
+    }
+
+    fn repeat(&mut self, now: Instant) -> Option<Order> {
+        let held = self.held.filter(|held| held.next <= now)?;
+        let lost = match held.heard {
+            Some(heard) => now - heard >= SILENCE,
+            None => now - held.since >= LONGEST_HOLD,
+        };
+        if lost {
+            self.release();
+            return None;
+        }
+        self.held = Some(Held {
+            next: now + NEXT_REPEAT,
+            ..held
+        });
+        self.act(held.key, Some(now - held.since), now)
+    }
+
+    /// When `pass` has something to do again.
+    pub fn next(&self) -> Option<Instant> {
+        if self.asleep {
+            return self.bar.next();
+        }
+        [
+            self.bar.next(),
+            self.players.next(),
+            self.volume_until,
+            self.label_until,
+            self.missing.next(),
+            self.choice.map(|choice| choice.until),
+            self.menu.as_ref().map(Menu::next),
+            self.menu
+                .as_ref()
+                .and_then(|menu| self.guests.next(&menu.guests(self))),
+            self.notice.as_ref().map(|(_, until)| *until),
+            self.pin.as_ref().map(|(_, until)| *until),
+            self.held.map(|held| held.next),
+            self.timers.next(&self.settings),
+            self.next_minute(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+
+    /// Whether something is open that the keys move in.
+    fn is_open(&self) -> bool {
+        self.choice.is_some() || self.menu.is_some()
+    }
+
+    fn is_typing(&self) -> bool {
+        self.keyboard().is_some()
+    }
+
+    /// The keyboard, while somebody types on the TV.
+    pub fn keyboard(&self) -> Option<&Keyboard> {
+        self.menu.as_ref()?.keyboard()
+    }
+
+    /// What a key means at the moment. The remote control that comes with the TV has neither
+    /// arrows nor OK, and the TV itself has only three buttons. Each of the two has to be
+    /// enough for everything, so their keys move and choose while something is open.
+    ///
+    /// The controller reports Input on the TV only when it comes up, so holding it cannot
+    /// mean anything else.
+    fn meaning(&self, key: Key) -> Key {
+        let open = self.is_open();
+        let is_up = match key {
+            Key::Button(Button::Input) if open => return Key::Ok,
+            Key::Button(Button::Input) => return Key::Input,
+            Key::PlayPause if open => return Key::Ok,
+            Key::Last if open || self.pin.is_some() => return Key::Back,
+            Key::Button(Button::Louder) | Key::ChannelUp => true,
+            Key::Button(Button::Quieter) | Key::ChannelDown => false,
+            key => return key,
+        };
+        let is_channel = matches!(key, Key::ChannelUp | Key::ChannelDown);
+        let [up, down] = if self.is_typing() {
+            // The keyboard has a way of its own for these two.
+            [Button::Louder, Button::Quieter].map(Key::Button)
+        } else if self.menu.as_ref().is_some_and(|menu| !menu.is_list()) {
+            // Only one value is on the screen.
+            [Key::Right, Key::Left]
+        } else if is_channel && self.choice.is_some() {
+            // The inputs are in a row, and channels count upward.
+            [Key::Right, Key::Left]
+        } else if open {
+            [Key::Up, Key::Down]
+        } else if is_channel {
+            return key;
+        } else {
+            [Key::Louder, Key::Quieter]
+        };
+        if is_up { up } else { down }
+    }
+
+    /// Do what a key means. It is `held` for this long if this is a repetition.
+    fn act(&mut self, key: Key, held: Option<Duration>, now: Instant) -> Option<Order> {
+        let on_tv = matches!(key, Key::Button(_));
+        let is_channel = matches!(key, Key::ChannelUp | Key::ChannelDown);
+        let key = self.meaning(key);
+        match key {
+            Key::Power | Key::Off => return Some(self.switch_off(now)),
+            Key::On => return None,
+            Key::Back | Key::Exit if self.pin.is_some() => {
+                self.pin = None;
+                return None;
+            }
+            Key::Listen => return self.listen(),
+            Key::Socket(input) => return self.show(input, now),
+            Key::Louder => return self.turn(Direction::Louder, held.is_some(), now),
+            Key::Quieter => return self.turn(Direction::Quieter, held.is_some(), now),
+            Key::Mute => {
+                self.volume_until = Some(now + VOLUME_STAYS);
+                return self.change(&MUTE, (!self.level().muted).into(), now);
+            }
+            Key::Sleep => {
+                let (_, longest) = self.settings.limits(&SLEEP_TIMER);
+                let next = (self.value(&SLEEP_TIMER) + 1) % (longest + 1);
+                let order = self.change(&SLEEP_TIMER, next, now);
+                let text = self.timers.sleep_text(now);
+                self.say(&text, now);
+                return order;
+            }
+            Key::Link if !self.is_typing() => {
+                if self.parts.contains(&&PHONE_CONTROL) {
+                    (self.choice, self.volume_until) = (None, None);
+                    self.menu = Some(Menu::pairing(self, now));
+                } else {
+                    self.say("Phone Control is not on this TV.", now);
+                }
+                return None;
+            }
+            // A menu has no use for these.
+            Key::Play | Key::Pause | Key::Stop | Key::Rewind | Key::Forward => {
+                self.pass_on(key, now);
+                return None;
+            }
+            _ => {}
+        }
+        if key == Key::Home {
+            // Every way begins at the cards of the inputs, also the one into the menu. The
+            // second press goes back to the picture. A remote control with this key has OK
+            // too, so nothing is chosen by waiting.
+            let were_open = self.choice.take().is_some();
+            self.menu = None;
+            return (!were_open).then(|| self.open(Some(self.input), false, now))?;
+        }
+        if let Some(choice) = self.choice {
+            return self.act_in_choice(choice, key, is_channel, now);
+        }
+        if key == Key::Input {
+            self.menu = None;
+            return self.open(Some(self.input), false, now);
+        }
+        let menu = self.menu.take();
+        if let Some(mut menu) = menu.filter(|menu| !menu.makes_room(key)) {
+            let done = menu.press(key, held, on_tv, self, now);
+            self.menu = done.open.then_some(menu);
+            return done.order;
+        }
+        match key {
+            Key::Menu => {
+                self.menu = Some(Menu::open(now));
+                self.volume_until = None;
+            }
+            Key::PictureMode | Key::Size => match self.obstacle(Menu::setting_of(key)) {
+                Some(why) => self.say(why, now),
+                None => self.menu = Some(Menu::single(key, self, now)),
+            },
+            Key::Info => self.label_until = Some(now + LABEL_STAYS),
+            Key::Back | Key::Exit => {
+                (self.label_until, self.volume_until, self.notice) = (None, None, None);
+                if key == Key::Back {
+                    self.players.press(key, now);
+                }
+            }
+            Key::ChannelUp | Key::ChannelDown | Key::Last if self.players.has_channels() => {
+                self.pass_on(key, now);
+            }
+            // Every input takes some seconds, so a held key would only skip some.
+            Key::ChannelUp | Key::ChannelDown if held.is_some() => {}
+            Key::ChannelUp => return self.next_input(1, now),
+            Key::ChannelDown => return self.next_input(-1, now),
+            Key::Last => match self.input_before() {
+                Some(input) => return self.show(input, now),
+                None => return self.open(Some(self.input), false, now),
+            },
+            _ => self.pass_on(key, now),
+        }
+        None
+    }
+
+    /// The input before the present one, as long as a person can choose it.
+    fn input_before(&self) -> Option<Input> {
+        let inputs = self.inputs();
+        self.previous.filter(|input| inputs.contains(input))
+    }
+
+    /// Show the next input in this direction that has a device, as far as that is known.
+    fn next_input(&mut self, step: isize, now: Instant) -> Option<Order> {
+        let mut inputs = self.inputs();
+        inputs.retain(|input| *input == self.input || self.connected(*input) != Some(false));
+        let place = inputs.iter().position(|input| *input == self.input);
+        let next = place.unwrap_or(0) as isize + step;
+        let next = inputs[next.rem_euclid(inputs.len() as isize) as usize];
+        if next == self.input {
+            self.say("No other input has a device.", now);
+        }
+        self.show(next, now)
+    }
+
+    /// The cards of the inputs are on the screen. The remote control that comes with the TV
+    /// has no OK, so after its keys waiting is enough to choose. Who moves with the arrows
+    /// has an OK beside them and can take their time.
+    fn act_in_choice(
+        &mut self,
+        choice: Choice,
+        key: Key,
+        is_channel: bool,
+        now: Instant,
+    ) -> Option<Order> {
+        let focus = match key {
+            Key::Ok => return self.choose(choice.focus, now),
+            Key::Menu => return self.choose(None, now),
+            Key::Input => self.next_card(choice.focus),
+            Key::Up | Key::Left => self.card(choice.focus, -1),
+            Key::Down | Key::Right => self.card(choice.focus, 1),
+            Key::Back | Key::Exit => {
+                self.choice = None;
+                return None;
+            }
+            _ => return None,
+        };
+        self.open(focus, is_channel || key == Key::Input, now)
+    }
+
+    fn open(&mut self, focus: Option<Input>, by_waiting: bool, now: Instant) -> Option<Order> {
+        let [waits, stays] = [CHOICE_WAITS, CHOICE_STAYS].map(|time| now + time);
+        self.choice = Some(Choice {
+            focus,
+            until: if by_waiting { waits } else { stays },
+            by_waiting,
+        });
+        None
+    }
+
+    /// All cards. The menu is behind the last input.
+    fn cards(&self) -> Vec<Option<Input>> {
+        let inputs = self.inputs().into_iter().map(Some);
+        inputs.chain([None]).collect()
+    }
+
+    /// The card this far from another one.
+    fn card(&self, focus: Option<Input>, step: isize) -> Option<Input> {
+        let cards = self.cards();
+        let place = cards.iter().position(|card| *card == focus);
+        let next = place.unwrap_or(0) as isize + step;
+        cards[next.rem_euclid(cards.len() as isize) as usize]
+    }
+
+    /// The card that Input goes to from this one. It passes the inputs without a device. The
+    /// other keys still reach them, and so does Input if no other input has a device.
+    fn next_card(&self, focus: Option<Input>) -> Option<Input> {
+        let used = |input: &Input| self.connected(*input) != Some(false);
+        let mut others = self
+            .inputs()
+            .into_iter()
+            .filter(|input| *input != self.input);
+        let passes = others.any(|input| used(&input));
+        let mut next = self.card(focus, 1);
+        while passes && next.is_some_and(|input| !used(&input)) {
+            next = self.card(next, 1);
+        }
+        next
+    }
+
+    fn choose(&mut self, focus: Option<Input>, now: Instant) -> Option<Order> {
+        if let Some(input) = focus {
+            return self.show(input, now);
+        }
+        (self.choice, self.menu) = (None, Some(Menu::open(now)));
+        None
+    }
+
+    fn show(&mut self, input: Input, now: Instant) -> Option<Order> {
+        (self.choice, self.menu) = (None, None);
+        self.label_until = Some(now + LABEL_STAYS);
+        if input == self.input {
+            return None;
+        }
+        self.previous = Some(self.input);
+        self.input = input;
+        self.remember_input();
+        (self.signal, self.sound) = (None, None);
+        self.settings.for_hdr(false);
+        self.expect_picture(now);
+        self.timers.another_input(now);
+        // Whoever chooses another input wants to see it, also from a phone or a player.
+        if std::mem::take(&mut self.listening) {
+            return Some(Order::Wake(input));
+        }
+        Some(Order::Show(input))
+    }
+
+    /// Make it louder or quieter. Louder ends the silence of Mute. Quieter keeps it,
+    /// because somebody who wants less sound should not get a sudden one. A sound bar has
+    /// rules of its own for both.
+    fn turn(&mut self, way: Direction, held: bool, now: Instant) -> Option<Order> {
+        self.volume_until = Some(now + VOLUME_STAYS);
+        if self.bar.plays() {
+            let wish = if held { Wish::Hold } else { Wish::Step };
+            self.wish(wish(way), now);
+            return None;
+        }
+        let step = match way {
+            Direction::Louder => 1,
+            Direction::Quieter => -1,
+        };
+        self.muted &= way == Direction::Quieter;
+        self.change(&VOLUME, self.value(&VOLUME) + step, now)
+    }
+
+    fn remember_input(&mut self) {
+        let place = i16::from(self.input.number()) - 1;
+        self.settings.set(&CURRENT_INPUT, self.input, place);
+    }
+
+    /// Show a sentence for a few seconds.
+    pub fn say(&mut self, text: &str, now: Instant) {
+        self.notice = Some((text.into(), now + NOTICE_STAYS));
+    }
+
+    /// The same for somebody who has just switched the TV on.
+    pub fn say_first(&mut self, text: &str, now: Instant) {
+        self.notice = Some((text.into(), now + FIRST_NOTICE_STAYS));
+    }
+}
+
+#[cfg(test)]
+mod tests;

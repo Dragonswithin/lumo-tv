@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The socket over which the other programs of Lumo speak with this one.
+//!
+//! A thread of its own waits for their lines. It hands each line to the main thread, which
+//! owns the state, and brings the answer back before it goes on with the next one. What
+//! the lines mean is in `tv`, and their form is that of `lumo_line`.
+//!
+//! No other program can hold the main thread up: whoever does not read an answer is let
+//! go.
+use crate::note;
+use lumo_line::server::Server;
+use lumo_line::wait;
+use std::fs::DirBuilder;
+use std::io::Result;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
+/// The folder with the socket. It ends with the TV.
+pub const FOLDER: &str = "/tmp/lumo-base";
+/// The main thread answers much faster, unless it is on its way to standby.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A line of another program, for the main thread.
+pub struct Question {
+    pub line: String,
+    answer: Sender<Vec<String>>,
+}
+
+impl Question {
+    /// Send the lines of the answer.
+    pub fn answer(self, lines: Vec<String>) {
+        // Nobody waits for it any more if it comes too late.
+        let _ = self.answer.send(lines);
+    }
+}
+
+/// Open the socket. `ask` hands a question to the main thread, and is false once there is
+/// none.
+pub fn listen(folder: &Path, ask: impl Fn(Question) -> bool + Send + 'static) -> Result<()> {
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
+    let mut server = Server::open(folder)?;
+    let serve = move || {
+        loop {
+            let files: Vec<_> = server.files().collect();
+            if let Err(error) = wait(&files, Duration::MAX) {
+                note!("the socket for other programs: {error}");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            for (client, line) in server.news().lines {
+                let (sender, answer) = channel();
+                let question = Question {
+                    line,
+                    answer: sender,
+                };
+                if !ask(question) {
+                    return;
+                }
+                let lines = answer.recv_timeout(PATIENCE).unwrap_or_default();
+                lines.iter().for_each(|line| server.say(client, line));
+            }
+        }
+    };
+    let thread = std::thread::Builder::new().name("clients".into());
+    thread.spawn(serve).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumo_line::client::Client;
+
+    #[test]
+    fn every_program_gets_the_answer_to_its_own_question() {
+        let folder = format!("lumo-base-clients-{}", std::process::id());
+        let folder = std::env::temp_dir().join(folder);
+        let (sender, questions) = channel::<Question>();
+        listen(&folder, move |question| sender.send(question).is_ok()).unwrap();
+        std::thread::spawn(move || {
+            for question in questions {
+                let news = format!("about {}", question.line);
+                question.answer(vec![news, "{\"done\":\"x\"}".into()]);
+            }
+        });
+        let open = || Client::open(&folder, Duration::from_secs(5)).unwrap();
+        let mut clients = [open(), open()];
+        for (client, order) in [(1, "b"), (0, "a"), (1, "c")] {
+            let answer = clients[client].ask(order).unwrap();
+            assert_eq!(answer, [&format!("about {order}"), "{\"done\":\"x\"}"]);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
