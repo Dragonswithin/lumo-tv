@@ -3,8 +3,8 @@
 //!
 //! A sensor behind the front glass counts the light. `Light` makes a number from it, from 0
 //! for a dark room to 100 for one by day, and `Look::lamps` lowers the backlight with that.
-//! The number follows the room slowly. A shadow that passes the TV moves nothing, and nobody
-//! sees the lamps change.
+//! The number follows the room slowly. A shadow or a lamp that passes the TV moves nothing,
+//! and nobody sees the backlight change.
 //!
 //! The converter could lower the backlight with a sensor by itself. But then it leaves out
 //! what the person has chosen as the backlight, so nobody tells it about the light.
@@ -13,6 +13,7 @@
 //! stays, or 100 if there was none, and `Light` starts the sensor again until it works.
 use crate::bus::Bus;
 use crate::note;
+use std::cmp::Ordering;
 use std::io::Result;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,17 +29,22 @@ const COUNT: [u8; 2] = [6, 7];
 const PAUSE: Duration = Duration::from_millis(900);
 
 /// What the sensor counts in a room by day. In a living room in winter it was 20 at eight
-/// in the morning and 58 at noon. Sunlight can bring far more, but then no lamp helps.
+/// in the morning, 58 at noon and 10 late in the evening. Sunlight can bring far more, but
+/// then no backlight helps.
 const DAY: u16 = 64;
 /// The sensor's last digit is never still, and nobody notices an eighth more light.
 const NOISE: u16 = 1;
 const UNNOTICED: u16 = 8;
-/// How long other light has to stay before it counts. Somebody who passes is faster.
-const STAYS: Duration = Duration::from_secs(3);
-/// The time for one step of 100. A person who comes from a bright room can watch at once
-/// that way, and each step is smaller than what an eye sees.
-const STEP: Duration = Duration::from_millis(100);
-/// After such a break nobody has seen the lamps for a while, so they need no steps.
+/// How many looks count together, about fourteen seconds. The middle one of them is the light
+/// of the room, so whatever is gone after seven seconds moves nothing: somebody who passes, a
+/// hand, the lamp of a phone.
+const LOOKS: usize = 15;
+/// The time for one step of 100. Eyes get used to more light within seconds and to less only
+/// within minutes. So the backlight goes up faster than down, but never so fast that somebody
+/// sees it move: on the TV a step in 0.1 seconds looked like a flash.
+const UP: Duration = Duration::from_millis(400);
+const DOWN: Duration = Duration::from_millis(1000);
+/// After such a break nobody has seen the screen for a while, so it needs no steps.
 const BREAK: Duration = Duration::from_secs(10);
 
 pub struct Light {
@@ -123,20 +129,20 @@ struct Eye {
     moved: Instant,
     /// What the sensor counted when they began to get used to the present light.
     count: u16,
-    /// Since when it has counted clearly more or less.
-    other: Option<Instant>,
+    /// Its last counts, the newest one at the end.
+    counts: [u16; LOOKS],
     /// When it counted the last time.
     seen: Option<Instant>,
 }
 
 impl Default for Eye {
-    /// Nobody knows the room yet, so the lamps are as bright as the person wants them by day.
+    /// Nobody knows the room yet, so the backlight is what the person wants by day.
     fn default() -> Self {
         Self {
             light: 100,
             moved: Instant::now(),
             count: DAY,
-            other: None,
+            counts: [DAY; LOOKS],
             seen: None,
         }
     }
@@ -146,24 +152,33 @@ impl Eye {
     fn see(&mut self, count: u16, now: Instant) {
         let seen = self.seen.replace(now);
         if seen.is_none_or(|seen| now - seen > BREAK) {
-            (self.count, self.other) = (count, None);
+            (self.count, self.counts) = (count, [count; LOOKS]);
             (self.light, self.moved) = (brightness(count), now);
-        } else if count.abs_diff(self.count) <= NOISE.max(self.count / UNNOTICED) {
-            self.other = None;
-        } else if now - *self.other.get_or_insert(now) >= STAYS {
-            (self.count, self.other) = (count, None);
+            return;
+        }
+        self.counts.rotate_left(1);
+        self.counts[LOOKS - 1] = count;
+        let mut counts = self.counts;
+        counts.sort_unstable();
+        let middle = counts[LOOKS / 2];
+        if middle.abs_diff(self.count) > NOISE.max(self.count / UNNOTICED) {
+            self.count = middle;
         }
     }
 
     fn follow(&mut self, now: Instant) {
         let goal = brightness(self.count);
-        if self.light == goal {
-            self.moved = now;
-            return;
-        }
-        let steps = (now - self.moved).as_millis() / STEP.as_millis();
+        let step = match goal.cmp(&self.light) {
+            Ordering::Equal => {
+                self.moved = now;
+                return;
+            }
+            Ordering::Greater => UP,
+            Ordering::Less => DOWN,
+        };
+        let steps = (now - self.moved).as_millis() / step.as_millis();
         let steps = steps.min(100) as u8;
-        self.moved += STEP * u32::from(steps);
+        self.moved += step * u32::from(steps);
         self.light = if self.light < goal {
             goal.min(self.light + steps)
         } else {
@@ -225,29 +240,30 @@ mod tests {
     }
 
     #[test]
-    fn the_lamps_follow_after_a_while_and_slowly() {
+    fn the_backlight_follows_after_a_while_and_slowly() {
         let (mut eye, mut now) = used_to(64);
-        assert_eq!(after(&mut eye, &mut now, 3, 1), 100);
-        let began = after(&mut eye, &mut now, 2, 1);
-        assert!((80..=95).contains(&began), "{began}");
-        assert_eq!(after(&mut eye, &mut now, 10, 1), 0);
-        // The light is on again.
-        assert_eq!(after(&mut eye, &mut now, 15, 64), 100);
+        assert_eq!(after(&mut eye, &mut now, 7, 1), 100);
+        let began = after(&mut eye, &mut now, 10, 1);
+        assert!((89..=91).contains(&began), "{began}");
+        assert_eq!(after(&mut eye, &mut now, 91, 1), 0);
+        // Somebody switches a lamp on.
+        assert_eq!(after(&mut eye, &mut now, 7, 64), 0);
+        assert_eq!(after(&mut eye, &mut now, 41, 64), 100);
     }
 
     #[test]
     fn a_long_round_does_not_lose_time() {
         let (mut eye, now) = used_to(64);
-        for second in 0..5 {
+        for second in 0..10 {
             eye.see(1, now + SECOND * second);
             eye.follow(now + SECOND * second);
         }
         let before = eye.light;
-        eye.follow(now + SECOND * 4 + STEP / 2);
+        eye.follow(now + SECOND * 9 + DOWN / 2);
         assert_eq!(eye.light, before);
-        eye.follow(now + SECOND * 4 + STEP);
+        eye.follow(now + SECOND * 9 + DOWN);
         assert_eq!(eye.light, before - 1);
-        eye.follow(now + SECOND * 30);
+        eye.follow(now + SECOND * 120);
         assert_eq!(eye.light, 0);
     }
 
@@ -258,7 +274,29 @@ mod tests {
             assert_eq!(after(&mut eye, &mut now, 1, count), 98, "{count}");
         }
         let (mut eye, mut now) = used_to(1);
-        assert_eq!(after(&mut eye, &mut now, 9, 2), 0);
-        assert!(after(&mut eye, &mut now, 9, 3) > 0);
+        assert_eq!(after(&mut eye, &mut now, 20, 2), 0);
+        assert!(after(&mut eye, &mut now, 20, 3) > 0);
+    }
+
+    /// Somebody looks for the sensor with a phone's lamp and holds a hand in front of it.
+    #[test]
+    fn a_lamp_and_a_hand_in_the_evening_do_not_flicker() {
+        let (mut eye, mut now) = used_to(10);
+        let counts = [
+            11, 9, 10, 18, 22, 767, 3879, 32, 30, 33, 52, 16, 12, 13, 6, 5, 8, 9, 10, 11, 10, 9,
+            14, 48, 12, 12, 10, 13, 23, 10, 6, 7, 6, 7, 3, 3, 9, 7, 4, 6, 6, 8, 8, 9, 10,
+        ];
+        let lights = counts.map(|count| after(&mut eye, &mut now, 1, count));
+        let steps = lights
+            .windows(2)
+            .map(|two| i16::from(two[1]) - i16::from(two[0]));
+        let mut steps: Vec<_> = steps.filter(|step| *step != 0).collect();
+        assert!(
+            steps.iter().all(|step| (-1..=3).contains(step)),
+            "{lights:?}"
+        );
+        // Once up for the lamp and once down for the hand, not to and fro.
+        steps.dedup_by_key(|step| step.signum());
+        assert!(steps.len() <= 2, "{lights:?}");
     }
 }
