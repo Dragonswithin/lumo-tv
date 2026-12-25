@@ -48,6 +48,9 @@ at each start.
 | `pair` | Both, the PIN and that number | A key for all further requests |
 | `cancel` | The same without a PIN | The TV closes its window |
 
+A program with `"DEVICE_KIND": "assistant"` in its first request is [an AI
+assistant](assistants.md). Its key opens a path of its own and nothing else.
+
 The window closes after two minutes and after three wrong PINs. Then nobody can try
 again for 90 seconds, and longer each time this happens. Lumo saves a fingerprint of the
 key, not the key. [More about it](../home/service/README.md#who-may-ask-what).

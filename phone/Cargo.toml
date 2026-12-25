@@ -1,0 +1,33 @@
+[package]
+name = "lumo-phone"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "Lets phones and other remotes in the home network control Lumo TV, with the commands of the TV's original interface"
+
+[dependencies]
+httparse = "1"
+libc = "0.2"
+lumo-line = { path = "../line" }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+
+[dev-dependencies]
+lumo-base = { path = "../base" }
+lumo-home = { path = "../home" }
+lumo-line = { path = "../line", features = ["dice"] }
+lumo-net = { path = "../net" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"
+
+# The tests compare many thousands of answers, which takes minutes without this.
+[profile.test]
+opt-level = 1

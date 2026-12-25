@@ -1,0 +1,338 @@
+# The settings that phones know from the M60-D1, in the order and with the words of its network
+# interface. src/settings/table.rs reads this file. A phone sees only those entries that this
+# TV has a value for. The others wait for the part of Lumo that will have one. What only the
+# original's own programs and services had is not here.
+#
+# One line for each entry, with two spaces for each folder around it:
+#   name "Label" kind flags
+#
+# Kinds:
+#   menu, matrix, header, row   a folder; the entries below it follow
+#   list NAME                   one word of a list from the top of this file
+#   open NAME                   one word of a list that can become longer. Without a NAME
+#                               only the TV knows the words
+#   A..B                        a number
+#   scale A..B Low/High         a number around 0; the names of its ends are optional
+#   action                      something to start. A type follows if it needs a value
+#   T_...                       any other value, by its type on the wire
+#
+# Flags:
+#   readonly    a phone cannot change it
+#   disabled    shown as out of use, although a change may work
+#   hidden      not meant for a menu
+#   vanishes    also hidden, as long as something else keeps it from working
+#   unlisted    a folder in which nobody can change anything. No other folder lists it, but
+#               who asks for it gets an answer, which is not the same as none
+list analog_audio = Fixed/Variable
+list aspect_ratios = Normal/Stretch/Wide/Zoom
+list audio_modes = Flat/Dynamic/Center/Bass Boost/Bright/Custom
+list auto_on_off = Auto/On/Off
+list cec = Disabled/ARC Only/Enabled
+list clock = 12 hour/24 hour
+list color_spaces = Auto/YCbCr/RGB
+list color_tables = Factory/Custom
+list connected = Connected/Disconnected
+list color_temperatures = Normal/Cool/Computer
+list dhcp = On/Off/Manual DNS
+list digital_audio = Auto/PCM/Dolby D/Bitstream
+list enabled = Enabled/Disabled
+list gammas = 1.8/2.0/2.1/2.2/2.4
+list greys = Off/10%/20%/30%/40%/50%/60%/70%/80%/90%/100%
+list languages = English/Español/Français
+list levels = Off/Low/Medium/High
+list off_on = Off/On
+list picture_presets = Standard/Calibrated/Calibrated Dark/Vivid/Game/Computer
+list power_modes = Eco Mode/Quick Start
+list power_off_timer = 10 minutes/Off
+list ramps = Off/White/Red/Green/Blue
+list sleep_timer = Off/30 minutes/60 minutes/90 minutes/120 minutes/180 minutes
+# The time zones have the names that the menu on the TV has, see base/src/clock/zones.rs.
+list timezones = Not Set/Hawaii/Aleutian Islands/Alaska/Pacific Time/Arizona/British Columbia/Sonora, Sinaloa/Mountain Time/Alberta/Saskatchewan/Mexico City/Central Time/Manitoba/Cancún/Eastern Time/Puerto Rico/Atlantic Time/Newfoundland/Saint-Pierre/Greenland/Guatemala, Managua/Easter Island/Bogotá, Lima/Cuba/Haiti, Bahamas/Santo Domingo/Caracas, La Paz/Chile/Buenos Aires/São Paulo/Fernando de Noronha/Azores/Iceland/London, Dublin/Paris, Berlin, Madrid/Athens, Helsinki, Kyiv/Kaliningrad/Istanbul, Moscow/Samara/Cape Verde/Casablanca, Accra/Lagos, Algiers/Cairo/Johannesburg/Nairobi, Addis Ababa/Mauritius, Seychelles/Jerusalem, Tel Aviv/Gaza, Hebron/Lebanon/Riyadh, Baghdad/Tehran/Dubai, Muscat/Baku, Tbilisi, Yerevan/Kabul/Karachi, Tashkent/Delhi, Mumbai/Nepal/Dhaka, Omsk/Myanmar/Bangkok, Jakarta/Beijing, Singapore/Tokyo, Seoul/Vladivostok/Magadan, Sakhalin/Kamchatka/Perth/Eucla/Palau/Darwin/Adelaide/Brisbane/Sydney, Melbourne/Guam/Lord Howe Island/New Caledonia/Norfolk Island/Fiji, Marshall Islands/New Zealand/Chatham Islands/Samoa, Tonga/Kiritimati/American Samoa/Tahiti, Cook Islands/Marquesas Islands/Gambier Islands/Pitcairn Islands
+list visible = Visible/Hidden
+
+picture "Picture" menu
+  picture_mode "Picture Mode" open
+  auto_brightness_control "Auto Brightness Control" list levels
+  backlight "Backlight" 0..100
+  brightness "Brightness" 0..100
+  contrast "Contrast" 0..100
+  color "Color" 0..100
+  tint "Tint" scale -32..32 Red/Green
+  sharpness "Sharpness" 0..100 vanishes
+  more_picture "More Picture" menu
+    color_temperature "Color Temperature" open color_temperatures
+    black_detail "Black Detail" list levels vanishes
+    active_led_zones "Local Dimming" list off_on
+    reduce_judder "Reduce Judder" 0..10 vanishes
+    reduce_motion_blur "Reduce Motion Blur" 0..10 vanishes
+    clear_action "Motion Clarity" list off_on
+    reduce_signal_noise "Signal Noise" list levels vanishes
+    reduce_block_noise "Block Noise" list levels vanishes
+    game_low_latency "Game Low Latency" list off_on vanishes
+    film_mode "Film Mode" list off_on vanishes
+    color_space "Color Space" list color_spaces
+    gamma "Gamma" list gammas
+  picture_mode_edit "Picture Mode Edit" menu
+    save_picture_mode "Save Picture Mode" action
+    lock_unlock_picture_mode "Lock Picture Mode" list off_on
+    delete_picture_mode "Delete Picture Mode" action
+    reset_picture_mode "Reset Picture Mode" action
+  color_calibration "Color Calibration" menu
+    picture_mode "Picture Mode" T_STRING_V1 readonly
+    color_temperature "Color Temperature" T_STRING_V1 readonly
+    color_tuner "Color Tuner" menu vanishes
+      color_tuner_table "Color Tuner" matrix
+        header "Primary Color Enabled" header
+          red "Red" list off_on
+          green "Green" list off_on
+          blue "Blue" list off_on
+        hue "Hue" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+          cyan "Cyan" -50..50
+          magenta "Magenta" -50..50
+          yellow "Yellow" -50..50
+        saturation "Saturation" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+          cyan "Cyan" -50..50
+          magenta "Magenta" -50..50
+          yellow "Yellow" -50..50
+        brightness "Brightness" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+          cyan "Cyan" -50..50
+          magenta "Magenta" -50..50
+          yellow "Yellow" -50..50
+        offset "Offset" row
+          red "Red" -100..100
+          green "Green" -100..100
+          blue "Blue" -100..100
+        gain "Gain" row
+          red "Red" -100..100
+          green "Green" -100..100
+          blue "Blue" -100..100
+      11_point_balance "11 Point White Balance" matrix
+        5_ire "5%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        10_ire "10%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        20_ire "20%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        30_ire "30%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        40_ire "40%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        50_ire "50%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        60_ire "60%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        70_ire "70%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        80_ire "80%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        90_ire "90%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+        100_ire "100%" row
+          red "Red" -50..50
+          green "Green" -50..50
+          blue "Blue" -50..50
+    reset_color_tuner "Reset Color Tuner" action
+    calibration_tests "Calibration Tests" menu
+      smpte_test_pattern "SMPTE Test Pattern" list off_on
+      flat_test_pattern "Flat Test Pattern" list greys
+      ramp_test_pattern "Ramp Test Pattern" list ramps
+      uniformity_analyzer_test_pattern "Uniformity Analyzer Test Pattern" list off_on
+    lut_selection_normal "3D LUT Custom Normal" list color_tables
+    lut_selection_computer "3D LUT Custom Computer" list color_tables
+    lut_selection_cool "3D LUT Custom Cool" list color_tables
+audio "Audio" menu
+  tv_speakers "Speakers" list auto_on_off
+  volume_control_display "Volume Control Display" list off_on
+  surround_sound "Surround Sound" list off_on
+  volume_leveling "Volume Leveling" list off_on
+  balance "Balance" scale -50..50 Left/Right
+  lip_sync "Lip Sync" 0..5
+  digital_audio_out "Digital Audio Out" list digital_audio
+  analog_audio_out "Analog Audio Out" list analog_audio
+  volume "Volume" 0..100 disabled
+  mute "Mute" list off_on disabled
+  equalizer "Equalizer" menu
+    audio_mode "Audio Mode" open audio_modes
+    100_hz "100 Hz" scale -12..12
+    300_hz "300 Hz" scale -12..12
+    1k_hz "1 kHz" scale -12..12
+    3k_hz "3 kHz" scale -12..12
+    10k_hz "10 kHz" scale -12..12
+  delete_audio_mode "Delete Audio Mode" action
+network "Network" menu
+  connection_type "Connection Type" T_STRING_V1 readonly disabled hidden
+  connection_status "Connection Status" list connected readonly disabled hidden
+  dhcp_mode "DHCP" list dhcp readonly disabled hidden
+  current_ssid_name "Current SSID" T_STRING_V1 readonly hidden
+  ip_address "IP Address" T_IP_ADDRESS_V1 readonly disabled hidden
+  wireless_access_points "Wireless Access Points" T_APS_V1
+  current_access_point "Current Access Point" T_AP_V1 disabled
+  forget_wifi_network "Forget Saved Network" action hidden
+  manual_setup "Manual Setup" T_MANUAL_IP_CONFIG_V1
+  manual_setup_info "Manual Setup" menu
+    dhcp "DHCP" list dhcp
+    ip_address "IP Address" T_IP_ADDRESS_V1
+    subnet_mask "Subnet Mask" T_IP_ADDRESS_V1
+    default_gateway "Default Gateway" T_IP_ADDRESS_V1
+    pref_dns_server "Pref. DNS Server" T_IP_ADDRESS_V1
+    alt_dns_server "Alt. DNS Server" T_IP_ADDRESS_V1
+    rj45_mac_address "Cable MAC" T_MAC_ADDRESS_V1
+    wireless_mac_address "Wi-Fi MAC" T_MAC_ADDRESS_V1
+  hidden_network "Hidden Network" T_AP_V1 hidden
+  hidden_network_info "Hidden Network" menu
+    name "Name" T_STRING_V1
+    password "Password" T_PASSWORD_V1
+  test_connection "Test Connection" menu
+    test_connection "Test Connection" action
+    test_connection_results "Test Connection Results" T_TEST_CONNECTION_V1
+    retest "Retest" action
+  start_ap_search "Start AP Search" action vanishes
+  stop_ap_search "Stop AP Search" action vanishes
+  set_wifi_password "Set Wi-Fi password" T_STRING_V1 hidden
+timers "Timers" menu
+  sleep_timer "Sleep Timer" list sleep_timer
+  auto_power_off_timer "Auto Power Off" list power_off_timer
+  blank_screen "Blank Screen" action
+closed_captions "Closed Captions" menu
+  closed_captions_enabled "Closed Captions" list off_on
+devices "Input Settings" menu
+  name_input "Name Input" menu hidden
+    hdmi1 "HDMI-1" T_DEVICE_V1 disabled
+    hdmi2 "HDMI-2" T_DEVICE_V1 disabled
+    hdmi3 "HDMI-3" T_DEVICE_V1 disabled
+    hdmi4 "HDMI-4" T_DEVICE_V1 disabled
+    hdmi5 "HDMI-5" T_DEVICE_V1 disabled
+    comp "COMP" T_DEVICE_V1 disabled
+  hdmi1 "HDMI-1" menu
+    name_input "Name Input" T_DEVICE_V1
+    hdmi_color "Full UHD Color" list off_on
+    picture_size "Picture Size" menu vanishes
+      horizontal "Horizontal Size" -50..50
+      vertical "Vertical Size" -50..50
+    picture_position "Picture Position" menu vanishes
+      horizontal "Horizontal Position" -50..50
+      vertical "Vertical Position" -50..50
+    hide_input "Hide From Input List" list visible
+  hdmi2 "HDMI-2" menu
+    name_input "Name Input" T_DEVICE_V1
+    picture_size "Picture Size" menu vanishes
+      horizontal "Horizontal Size" -50..50
+      vertical "Vertical Size" -50..50
+    picture_position "Picture Position" menu vanishes
+      horizontal "Horizontal Position" -50..50
+      vertical "Vertical Position" -50..50
+    hide_input "Hide From Input List" list visible
+  hdmi3 "HDMI-3" menu
+    name_input "Name Input" T_DEVICE_V1
+    picture_size "Picture Size" menu vanishes
+      horizontal "Horizontal Size" -50..50
+      vertical "Vertical Size" -50..50
+    picture_position "Picture Position" menu vanishes
+      horizontal "Horizontal Position" -50..50
+      vertical "Vertical Position" -50..50
+    hide_input "Hide From Input List" list visible
+  hdmi4 "HDMI-4" menu
+    name_input "Name Input" T_DEVICE_V1
+    picture_size "Picture Size" menu vanishes
+      horizontal "Horizontal Size" -50..50
+      vertical "Vertical Size" -50..50
+    picture_position "Picture Position" menu vanishes
+      horizontal "Horizontal Position" -50..50
+      vertical "Vertical Position" -50..50
+    hide_input "Hide From Input List" list visible
+  hdmi5 "HDMI-5" menu
+    name_input "Name Input" T_DEVICE_V1
+    hdmi_color "Full UHD Color" list off_on
+    hide_input "Hide From Input List" list visible
+  comp "COMP" menu
+    name_input "Name Input" T_DEVICE_V1
+    picture_size "Picture Size" menu vanishes
+      horizontal "Horizontal Size" -50..50
+      vertical "Vertical Size" -50..50
+    picture_position "Picture Position" menu vanishes
+      horizontal "Horizontal Position" -50..50
+      vertical "Vertical Position" -50..50
+    hide_input "Hide From Input List" list visible
+  current_input "Current Input" T_STRING_V1 disabled
+  current_inputs "Current Inputs" T_LIST_CURRENT_INPUTS_V1 disabled hidden
+system "System" menu
+  system_information "System Information" menu
+    tv_information "Display Information" menu
+      cast_name "Cast Name" T_STRING_V1 readonly
+      serial_number "Serial Number" T_STRING_V1 readonly
+      model_name "Model Name" T_STRING_V1 readonly
+      version "Version" T_STRING_V1 readonly
+      source_type "Source Type" T_STRING_V1 readonly
+      resolution "Resolution" T_STRING_V1 readonly
+      vertical_frequency "Vertical Frequency" T_VALUE_V1 readonly
+      audio_type "Audio Type" T_STRING_V1 readonly
+      audio_type_out "Audio Type Out" T_STRING_V1 readonly
+      frc_version "FRC Version" T_STRING_V1 readonly
+      hdr "HDR" T_STRING_V1 readonly
+    network_information "Network Information" menu
+      connection_type "Connection Type" T_STRING_V1 readonly
+      ssid "SSID" T_STRING_V1 readonly
+      security_type "Security Type" T_STRING_V1 readonly
+      ip_address "IP Address" T_IP_ADDRESS_V1 readonly
+      gateway "Default Gateway" T_IP_ADDRESS_V1 readonly
+      subnet_mask "Subnet Mask" T_IP_ADDRESS_V1 readonly
+      preferred_dns_server "Pref. DNS Server" T_IP_ADDRESS_V1 readonly
+      alternate_dns_server "Alt. DNS Server" T_IP_ADDRESS_V1 readonly
+      wifi_signal_strength "Wi-Fi Signal Strength" T_STRING_V1 readonly
+      rssi "RSSI" T_STRING_V1 readonly
+      wifi_channel "Wi-Fi Channel" T_STRING_V1 readonly
+      rj45_mac_address "Cable MAC" T_MAC_ADDRESS_V1 readonly
+      wlan_mac_address "Wi-Fi MAC" T_MAC_ADDRESS_V1 readonly
+  menu_language "Menu Language" list languages
+  local_time_settings "Time & Local Settings" menu
+    date_time "Date & Time" T_IETF_2822_STRING_V1 disabled
+    automatic_time "Automatic Time" list enabled
+    timezone "Time Zone" list timezones
+    daylight_savings_time "Daylight Savings Time" list auto_on_off vanishes
+    time_format "Time Format" list clock
+  cec "CEC" menu
+    cec_function "CEC" list cec
+    device_discovery "Device Discovery" T_LIST_CEC_DEVICE_V1
+  power_mode "Power Mode" list power_modes
+  aspect_ratio "Aspect Ratio" open aspect_ratios
+  cast_name "Display Name" T_TEXT_ENTRY_V1
+  mobile_devices "Mobile Devices" menu
+    paired_devices "Paired Devices" T_LIST_PAIRED_DEVICES_V1
+    delete_paired_device "Delete Paired Device" action T_STRING_V1 hidden
+  reset_and_admin "Reset & Admin" menu
+    factory_reset "Reset to Factory Settings" action
+    service_reset "Reboot TV" action
+    power_indicator "Power Indicator" list off_on
+    system_pin "System PIN code" T_PIN_V1
+    advertising "Advertising" menu unlisted
+cast "Cast Settings" menu unlisted
+  soft_ap_status "Setup Network" list off_on readonly

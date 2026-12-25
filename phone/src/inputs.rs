@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The inputs of the TV and their three names, and the devices that name themselves.
+//!
+//! Programs use the short one, such as `hdmi1`. The one that is printed on the TV, such as
+//! `HDMI-1`, stands where the present input is told. A person can give an input a name of
+//! its own. Without one, the printed name takes its place.
+use crate::settings::table::{ROOT, table};
+use crate::state::State;
+use serde_json::{Value, json};
+
+const CURRENT: &str = "devices/current_input";
+
+/// The name that is printed on the TV.
+pub fn printed(id: &str) -> Option<&'static str> {
+    let folder = table().find(&format!("{ROOT}/devices/{id}"))?;
+    Some(folder.label)
+}
+
+/// The name for people.
+pub fn name<'a>(tv: &'a State, id: &str) -> Option<&'a str> {
+    let own = tv.word(&format!("devices/{id}/name_input"))?;
+    if own.is_empty() {
+        return printed(id);
+    }
+    Some(own)
+}
+
+/// The printed name of the input that a program means by one of its two fixed names.
+pub fn find(tv: &State, wanted: &str) -> Option<&'static str> {
+    let ids = tv.inputs().filter_map(|input| input["id"].as_str());
+    let mut names = ids.filter_map(|id| Some((id, printed(id)?)));
+    let (_, printed) = names.find(|(id, printed)| wanted == *id || wanted == *printed)?;
+    Some(printed)
+}
+
+/// All inputs, in the form of the interface.
+pub fn list(tv: &State) -> Value {
+    let row = |id: &str| {
+        let printed = printed(id)?;
+        let visible = tv.word(&format!("devices/{id}/hide_input"));
+        Some(json!({
+            "CNAME": id,
+            "NAME": printed,
+            "CUSTOM_NAME": name(tv, id)?,
+            "INPUT_TYPE": 0,
+            "ENABLED": true,
+            "VISIBLE": visible != Some("Hidden"),
+            "SELECTED": tv.word(CURRENT) == Some(printed),
+        }))
+    };
+    let ids = tv.inputs().filter_map(|input| input["id"].as_str());
+    ids.filter_map(row).collect()
+}
+
+/// Everybody who has told the TV a name over HDMI-CEC. The first two fields are those of the
+/// interface. Lumo Remote only reads `NAME`, so that one also has to say where the device is.
+pub fn devices(tv: &State) -> Value {
+    let row = |device: &Value| {
+        let name = device["name"].as_str()?;
+        let socket = printed(device["input"].as_str()?)?;
+        Some(json!({
+            "OSDName": name,
+            "LogicalAddress": device["address"],
+            "NAME": format!("{name} ({socket})"),
+        }))
+    };
+    tv.devices().filter_map(row).collect()
+}
