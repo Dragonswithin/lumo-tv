@@ -1,6 +1,6 @@
 # Lumo TV roadmap
 
-**December 24, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
+**December 25, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
 
 Build Lumo TV [from the ground up](board.md#from-the-ground-up) in a disconnected
 emulator. The bootloader, Linux 3.10 kernel, base libraries, drivers and the
@@ -556,6 +556,13 @@ work starts once the menu, the settings and their words are finished.
 
 Skins are extras. Without any, the TV has Lumo's own look.
 
+### Calibrating the screen
+
+**Planned as an app on Lumo TV and a part of Lumo Remote. The method worked on one
+TV, and neither app is built.** The TV shows test pictures, a phone's camera measures
+them, and Lumo corrects the grays and the sharpness. The person compares before and after
+and decides. [How it works, what it found and what is open](calibration.md).
+
 ### Help for an older screen
 
 **Planned for much later. Nothing is built.** An LED screen changes over the
@@ -573,8 +580,8 @@ The work starts once the picture itself is finished, HDR included.
 
 1. **Find the spots without special tools.** The TV shows plain gray and white
    pictures, and the person evens out one place after the other with the
-   remote. Try out whether a phone's camera can find them faster. A color
-   meter can help and is never required.
+   remote. A phone's camera can [make a map of them](calibration.md#the-test) in
+   less than a minute. A color meter can help and is never required.
 2. **Show the difference.** One key switches between with and without the
    correction. Its strength can be chosen, because a perfectly even screen can
    cost more brightness than somebody wants.
