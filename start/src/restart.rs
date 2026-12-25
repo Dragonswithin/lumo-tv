@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Starts the TV again from a login, in the way that the running system has for it.
+//!
+//! Lumo gets the same order as from its menu. So it can write down what has changed and end
+//! its programs before the power goes. For the original it is the power controller that gets
+//! an order, from the locked tool of the TV that speaks with it. The controller takes the power
+//! from the main board and gives it back a moment later.
+use lumo_line::client::Client;
+use std::io::{Error, Result};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// Where `lumo-base` takes orders.
+pub const BASE: &str = "/tmp/lumo-base";
+const ORDER: &str = "{\"order\":\"do\",\"path\":\"system/reset_and_admin/service_reset\"}";
+/// Lumo answers at once.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+pub const TOOL: &str = "/sbin/MCUCommand";
+/// The last number is the time until the power goes. No shorter one has ever been tried.
+const AGAIN: [&str; 3] = ["0x15", "0x05", "0x02"];
+
+/// Ask the program with this folder for it.
+pub fn lumo(base: &Path) -> Result<()> {
+    let answer = Client::open(base, PATIENCE)?.ask(ORDER)?;
+    match answer.last() {
+        Some(last) if last.starts_with("{\"done\":") => Ok(()),
+        last => Err(Error::other(format!(
+            "Lumo does not start again: {}",
+            last.map_or("", |line| line)
+        ))),
+    }
+}
+
+/// Have the controller do it. Everything is on the card before.
+pub fn original(tool: &Path) -> Result<()> {
+    // SAFETY: This call has no conditions.
+    unsafe { libc::sync() };
+    // It repeats every order in words.
+    let done = Command::new(tool)
+        .args(AGAIN)
+        .stdout(Stdio::null())
+        .status();
+    match done? {
+        done if done.success() => Ok(()),
+        done => {
+            let text = format!("{} ended with {done}", tool.display());
+            Err(Error::other(text))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+    use std::{env, fs, process, thread};
+
+    /// What the caller hears if Lumo gives this answer.
+    fn after(name: &str, answer: &'static str) -> Result<()> {
+        let base = env::temp_dir().join(format!("lumo-restart-{}-{name}", process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let listener = UnixListener::bind(lumo_line::server::socket(&base)).unwrap();
+        let program = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut order = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut order)
+                .unwrap();
+            assert_eq!(order.trim_end(), ORDER);
+            stream.write_all(answer.as_bytes()).unwrap();
+        });
+        let done = lumo(&base);
+        program.join().unwrap();
+        fs::remove_dir_all(&base).unwrap();
+        done
+    }
+
+    #[test]
+    fn lumo_says_whether_it_starts_again() {
+        assert!(after("yes", "{\"done\":\"do\"}\n").is_ok());
+        let refused = after("no", "{\"failed\":\"do\",\"why\":\"the TV is off\"}\n");
+        assert!(refused.unwrap_err().to_string().contains("the TV is off"));
+        assert!(after("gone", "").is_err());
+        assert!(lumo(Path::new("/nothing")).is_err());
+    }
+
+    #[test]
+    fn a_tool_that_fails_is_an_error() {
+        assert!(original(Path::new("/bin/true")).is_ok());
+        assert!(original(Path::new("/bin/false")).is_err());
+        assert!(original(Path::new("/nothing")).is_err());
+    }
+}

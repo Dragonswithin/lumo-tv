@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Makes the folder that lies over /system while Lumo runs. src/lib.rs says how it gets there.
+#
+#   tree.sh PROGRAMS TREE
+#
+# PROGRAMS has Lumo's programs for the TV, see tools/base.sh. TREE must not exist yet. The
+# places are those where the locked `init` looks for a service. It finds only two there:
+#
+#   bin/run_plfapp.sh        lumo-base, which starts everything else of Lumo
+#   bin/clean_debug_log.sh   the original's script of the same name, as if Lumo were not there.
+#                            It is where owners start their SSH server, so that login goes on.
+#
+# The programs of its other services are missing. It says so once in the kernel's log and leaves
+# them out.
+set -euo pipefail
+umask 022
+[[ $# == 2 && ! -e $2 ]] || { echo 'usage: tree.sh PROGRAMS TREE, and TREE is new' >&2; exit 2; }
+mkdir -p -- "$2"/{bin,etc,original}
+install -m 755 -t "$2/bin" -- "$1"/lumo-{base,net,phone,start}
+ln -s lumo-base "$2/bin/run_plfapp.sh"
+# The firmware for the radio chip stays where the maker has put it.
+ln -s /system/original/bin/wifi "$2/bin/wifi"
+# lumo-net writes the name servers of the network there.
+ln -s /tmp/lumo-net/resolv.conf "$2/etc/resolv.conf"
+cat > "$2/bin/clean_debug_log.sh" <<'SCRIPT'
+#!/sbin/ash
+exec /system/bin/lumo-start inside /system/bin/clean_debug_log.sh
+SCRIPT
+chmod 755 -- "$2/bin/clean_debug_log.sh"

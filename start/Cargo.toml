@@ -1,0 +1,18 @@
+[package]
+name = "lumo-start"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "Decides at each start of the M60-D1 whether Lumo's base or the whole original system runs"
+
+[dependencies]
+libc = "0.2"
+lumo-line = { path = "../line" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

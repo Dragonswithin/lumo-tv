@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The versions of Lumo on the data partition, and how one takes the place of another.
+//!
+//! | Folder | What it is |
+//! |---|---|
+//! | `tree` | the version that the TV starts |
+//! | `new` | the one that takes its place at the next start of Lumo |
+//! | `former` | the one before `tree`. It comes back if `tree` fails again and again |
+//! | `failed` | the one that was given up for it, until Lumo has said so |
+//!
+//! A folder is complete before it gets one of these names, and it never changes afterwards. A
+//! name comes and goes in one step, so a power cut at any moment leaves a state that `settle`
+//! can go on from.
+//!
+//! The running version lies over `/system`, and the kernel does not delete a folder that is in
+//! use like that. So everything but `offer` happens while the TV starts, before one is.
+use crate::{TREE, archive, cover};
+use std::fs::{self, File, Permissions};
+use std::io::{ErrorKind, Read, Result};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+const NEW: &str = "new";
+const FORMER: &str = "former";
+const FAILED: &str = "failed";
+/// A new version until it is complete.
+const DRAFT: &str = "new.part";
+
+/// Whether a new version waits for the next start of Lumo.
+pub fn has_new(folder: &Path) -> bool {
+    folder.join(NEW).is_dir()
+}
+
+/// Whether there is a version to go back to.
+pub fn has_former(folder: &Path) -> bool {
+    folder.join(FORMER).is_dir()
+}
+
+/// Read a new version from an archive, and have the next start of Lumo take it. The first one
+/// comes the same way.
+pub fn offer(folder: &Path, archive: &mut impl Read) -> Result<()> {
+    let (draft, new) = (folder.join(DRAFT), folder.join(NEW));
+    match fs::create_dir(folder) {
+        // The login that this runs in can have any `umask`.
+        Ok(()) => fs::set_permissions(folder, Permissions::from_mode(0o755))?,
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => remove(&draft)?,
+    }
+    let whole = archive::unpack(archive, &draft).and_then(|()| cover::check(&draft));
+    if whole.is_err() {
+        remove(&draft)?;
+        return whole;
+    }
+    // SAFETY: The call takes nothing and gives nothing.
+    unsafe { libc::sync() };
+    remove(&new)?;
+    fs::rename(&draft, &new)?;
+    keep(folder)
+}
+
+/// Put the new version into its place if there is one. The present one becomes the former one,
+/// except if it has not worked lately and there is one before it.
+pub fn settle(folder: &Path, present_works: bool) -> Result<()> {
+    let (tree, new, former) = (folder.join(TREE), folder.join(NEW), folder.join(FORMER));
+    if has_new(folder) {
+        if !present_works && has_former(folder) {
+            remove(&tree)?;
+        } else if tree.is_dir() {
+            remove(&former)?;
+            fs::rename(&tree, &former)?;
+        }
+        fs::rename(&new, &tree)?;
+    } else if has_former(folder) && !tree.is_dir() {
+        fs::rename(&former, &tree)?;
+    } else {
+        return Ok(());
+    }
+    keep(folder)
+}
+
+/// Give the present version up for the former one. Call it only if there is one.
+pub fn go_back(folder: &Path) -> Result<()> {
+    let (tree, failed) = (folder.join(TREE), folder.join(FAILED));
+    if tree.is_dir() {
+        remove(&failed)?;
+        fs::rename(&tree, &failed)?;
+    }
+    settle(folder, false)
+}
+
+/// Whether this version runs because a newer one has failed. The answer is only given once.
+pub fn has_gone_back(folder: &Path) -> bool {
+    let failed = folder.join(FAILED);
+    failed.is_dir() && remove(&failed).is_ok()
+}
+
+/// Delete a folder that may be missing.
+fn remove(folder: &Path) -> Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The new names are on the card when this returns.
+fn keep(folder: &Path) -> Result<()> {
+    File::open(folder)?.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    /// Lumo's folder with some versions. Each is a folder with one file that says which one it
+    /// is.
+    struct Card(PathBuf);
+
+    impl Card {
+        fn new(name: &str, versions: &[(&str, &str)]) -> Self {
+            let name = format!("lumo-start-versions-{name}-{}", std::process::id());
+            let card = Self(std::env::temp_dir().join(name));
+            fs::create_dir(&card.0).unwrap();
+            for (folder, version) in versions {
+                fs::create_dir(card.0.join(folder)).unwrap();
+                fs::write(card.0.join(folder).join("version"), version).unwrap();
+            }
+            card
+        }
+
+        /// What is there: each folder with its version.
+        fn has(&self) -> String {
+            let version = |name| fs::read_to_string(self.0.join(name).join("version"));
+            let text = |name| version(name).map(|version| format!("{name} {version}"));
+            let names = [TREE, NEW, FORMER, FAILED];
+            names
+                .into_iter()
+                .flat_map(text)
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    }
+
+    impl Drop for Card {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_version_takes_the_place_and_the_old_one_stays_in_reach() {
+        let card = Card::new("new", &[(TREE, "2"), (NEW, "3"), (FORMER, "1")]);
+        settle(&card.0, true).unwrap();
+        assert_eq!(card.has(), "tree 3, former 2");
+        settle(&card.0, true).unwrap();
+        assert_eq!(card.has(), "tree 3, former 2");
+        assert!(!has_gone_back(&card.0));
+        go_back(&card.0).unwrap();
+        assert_eq!(card.has(), "tree 2, failed 3");
+        assert!(has_gone_back(&card.0) && !has_gone_back(&card.0));
+        assert_eq!(card.has(), "tree 2");
+    }
+
+    #[test]
+    fn the_first_version_needs_no_other() {
+        let card = Card::new("first", &[(NEW, "1")]);
+        settle(&card.0, true).unwrap();
+        assert_eq!(card.has(), "tree 1");
+    }
+
+    #[test]
+    fn a_version_that_does_not_work_never_takes_the_place_of_one_that_did() {
+        let card = Card::new("bad", &[(TREE, "2"), (NEW, "3"), (FORMER, "1")]);
+        settle(&card.0, false).unwrap();
+        assert_eq!(card.has(), "tree 3, former 1");
+        // If there is no other, even that one is better than none.
+        let card = Card::new("only", &[(TREE, "2"), (NEW, "3")]);
+        settle(&card.0, false).unwrap();
+        assert_eq!(card.has(), "tree 3, former 2");
+    }
+
+    /// Every step is one change of the card, and the power can go away after each.
+    #[test]
+    fn a_power_cut_between_two_steps_loses_nothing() {
+        let card = Card::new("cut", &[(NEW, "3"), (FORMER, "2")]);
+        settle(&card.0, true).unwrap();
+        assert_eq!(card.has(), "tree 3, former 2");
+        let card = Card::new("cut-back", &[(FORMER, "2"), (FAILED, "3")]);
+        settle(&card.0, true).unwrap();
+        assert_eq!(card.has(), "tree 2, failed 3");
+    }
+}
