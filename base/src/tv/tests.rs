@@ -620,7 +620,7 @@ fn each_input_has_its_own_look() {
     tv.change(&PICTURE_MODE, 3, now);
     assert_eq!(tv.looks().usual, Look::VIVID);
     assert_eq!(tv.change(&BACKLIGHT, 12, now), Some(Order::Look));
-    tap(&mut tv, now, &[Key::Socket(hdmi(5))]);
+    tap(&mut tv, now, &[Key::Socket(hdmi(4))]);
     assert_eq!(tv.looks().usual, Look::STANDARD);
     tap(&mut tv, now, &[Key::Socket(hdmi(1))]);
     assert_eq!(tv.looks().usual.backlight, 12);

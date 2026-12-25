@@ -34,6 +34,7 @@ the TV and are not a part of Lumo.
 | Picture | All five HDMI sockets up to 4K at 60 Hz and 1080p at 120 Hz, HDR10 and HLG on HDMI-1 to 4 |
 | Sound | The TV's speakers, the optical and the analog socket, and a sound bar on HDMI-1. Dolby Digital plays or passes through to a sound bar, DTS only passes through. |
 | Control | The infrared remote, the buttons on the TV, phones, and the remotes of connected devices |
+| Speed | HDMI-5 begins with Game Low Latency. With 1080p at 120 Hz, a change was seen on a TV 6 ms after it had left the computer, and 39 ms without it. |
 | Menu | Picture modes, light, colors, motion, noise and size. Sound, inputs, network, phones, clock and power |
 | Power | Standby, Quick Start, restart, timers, and a device that turns the TV on |
 | Network | Cable and Wi-Fi with a WPA2 passphrase, fixed addresses, a test of the connection |

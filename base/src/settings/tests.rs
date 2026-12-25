@@ -92,6 +92,30 @@ fn a_usual_value_needs_no_line() {
 }
 
 #[test]
+fn the_socket_for_a_computer_is_quick_in_every_usual_mode() {
+    let is_quick = |settings: &Settings, number| settings.look(hdmi(number)).low_latency;
+    let mut settings = Settings::default();
+    for name in ["Standard", "Calibrated", "Calibrated Dark", "Vivid"] {
+        for number in 1..=5 {
+            choose(&mut settings, hdmi(number), name);
+            assert_eq!(is_quick(&settings, number), number == 5, "{name}, {number}");
+        }
+    }
+    // It can be turned off, and that stays.
+    settings.set(&GAME_LOW_LATENCY, hdmi(5), 0);
+    let mut settings = Settings::read(&settings.text());
+    assert!(!is_quick(&settings, 5) && settings.is_changed_mode(hdmi(5)));
+    settings.reset_mode(hdmi(5));
+    assert!(is_quick(&settings, 5));
+    // A saved mode is the same everywhere.
+    settings.save_mode(hdmi(5), "Work").unwrap();
+    choose(&mut settings, hdmi(1), "Work");
+    assert!(is_quick(&settings, 5) && is_quick(&settings, 1));
+    settings.set(&GAME_LOW_LATENCY, hdmi(1), 0);
+    assert!(!is_quick(&settings, 5) && !is_quick(&settings, 1));
+}
+
+#[test]
 fn a_reset_leaves_the_other_modes_and_inputs_alone() {
     let mut settings = Settings::default();
     settings.set(&BACKLIGHT, hdmi(1), 10);
@@ -241,8 +265,12 @@ fn damaged_lines_give_the_usual_values_and_unknown_ones_stay() {
     assert_eq!(settings.value(&VOLUME, hdmi(1)), 20);
     assert_eq!(settings.value(&CURRENT_INPUT, hdmi(1)), 2);
     assert_eq!(settings.time(&AUTO_POWER_OFF), None);
-    for input in Input::ALL {
-        assert_eq!(settings.look(input), Look::STANDARD);
+    for number in 1..=5 {
+        let usual = Look {
+            low_latency: number == 5,
+            ..Look::STANDARD
+        };
+        assert_eq!(settings.look(hdmi(number)), usual);
     }
     assert_eq!(settings.mode_title(hdmi(3)), "Standard");
     assert_eq!(settings.mode_title(hdmi(4)), "Odd");

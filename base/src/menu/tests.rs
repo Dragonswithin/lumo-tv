@@ -343,7 +343,7 @@ fn a_program_has_a_switch_only_if_it_is_there() {
 }
 
 #[test]
-fn a_new_tv_has_no_dim_row_except_for_each_reset() {
+fn a_new_tv_only_has_dim_rows_for_a_reason() {
     for input in 1..=5 {
         for page in [
             None,
@@ -367,6 +367,9 @@ fn a_new_tv_has_no_dim_row_except_for_each_reset() {
             let dim: Vec<_> = rows.filter(|row| !row.works).map(|row| row.title).collect();
             let expected: &[&str] = match (page, has_size) {
                 (Some("Colors"), _) => &["Reset White and Colors"],
+                // HDMI-5 begins with low latency, which leaves no time for these.
+                (Some("Motion"), false) => &["Reduce Judder", "Reduce Motion Blur"],
+                (Some("Noise"), false) => &["Signal Noise", "Block Noise"],
                 (Some(_), _) => &[],
                 (None, true) => &["Reset Picture Mode"],
                 (None, false) => &["Size and Position", "Reset Picture Mode"],

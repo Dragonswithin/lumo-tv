@@ -80,10 +80,11 @@ fn every_state_has_the_entries_of_the_original() {
         // The original can only set the color of the input that is on the screen.
         (CURRENT_INPUT, "HDMI-4".into(), &[FULL_COLOR]),
         // The picture of this one always fills the screen.
+        // HDMI-5 begins with low latency, so the original hides Film Mode here, too.
         (
             CURRENT_INPUT,
             "HDMI-5".into(),
-            &[FULL_COLOR, "system/aspect_ratio"],
+            &[FULL_COLOR, FILM, "system/aspect_ratio"],
         ),
     ];
     let mut lab = Lab::new("settings-states");
