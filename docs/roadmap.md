@@ -146,6 +146,11 @@ it off or remove it, and phones notice nothing.
 **Planned. Nothing is built.** Lumo does not write its own versions. The person
 using the TV decides about each one on Lumo's Apps page with Lumo Remote.
 
+**The built-in Chromecast must not get lost.** A finished Lumo TV lets a phone cast
+to the TV itself, as it does today and without a device at an HDMI socket. It may
+come late, but the project is not finished without it. It has to be Google's own
+receiver from the TV, because [phones accept no other](board.md#managed-not-rewritten).
+
 | Action | Result |
 | --- | --- |
 | Turn off | It stops, does not start with the TV and its tile is hidden. Its files and sign-in stay. |
@@ -452,6 +457,43 @@ Text shown on the TV is content, never an instruction to the assistant.
 
 Lumo Player and the other apps on the TV come next, then the Android client.
 
+### Settings that choose themselves
+
+**Planned and important. Nothing is built as a whole.** Work with a few users showed
+that most people do not know how to set up a display, what its settings do or which
+of them fit what they watch. So Lumo TV should find out what is connected and what is
+playing, and choose the best settings by itself. That is the default. Everything can
+still be changed.
+
+| What Lumo notices | What it could choose |
+| --- | --- |
+| A computer | Every color of each pixel, the whole picture without cut-off edges, little delay |
+| A game console | The shortest delay, and HDR if the console sends it |
+| A film with 24 pictures per second | Natural colors and no added motion |
+| Television, streams and old devices | The usual picture, and less noise where the signal is weak |
+| HDR | Light and colors that are made for it |
+| A bright or a dark room | More or less light |
+| A sound bar | Sound from the bar, and none from the TV's speakers |
+
+1. **Find out what the TV can know.** A device tells its size, its rate and HDR, often
+   its name and kind, and sometimes whether it shows a film or a game. Write down what
+   of that each socket passes on. HDMI-5 has a chip of its own and may tell less.
+2. **Follow the content, not only the socket.** One streaming player shows menus, films
+   and sports. A change must not turn the screen black or jump in the middle of a
+   scene. If Lumo is not sure, it takes the usual picture.
+3. **Say what was chosen, and why.** A short line on the screen and in the menu is
+   enough, such as "Film: natural colors, no added motion".
+4. **Let the person win.** What somebody changes stays for that input and that kind of
+   picture. "Automatic" brings Lumo's choice back. No setting is hidden or locked
+   because of it.
+5. **Help with the other device, too.** Often the TV is not the problem: the device is
+   in a socket that can do less, sends a small picture or has HDR turned off. Say in one
+   sentence what would look better, and where to change it.
+6. **Write for people who do not know displays.** Each setting says what will look
+   different. The first page has the few that matter, and the others are one step away.
+7. **Try it with such people.** They get the TV without an explanation. Watch what they
+   still have to change, and where they give up.
+
 ### Themes and skins
 
 **Planned as one of the last steps. Nothing is built.** People should be able
@@ -482,6 +524,40 @@ work starts once the menu, the settings and their words are finished.
    [nothing of VIZIO's](../AGENTS.md#our-own-work).
 
 Skins are extras. Without any, the TV has Lumo's own look.
+
+### Help for an older screen
+
+**Planned for much later. Nothing is built.** An LED screen changes over the
+years. It gets dimmer, its white drifts, and some places become brighter,
+darker or browner than the rest. Lumo TV should make up for a part of that.
+The work starts once the picture itself is finished, HDR included.
+
+| What age does | What Lumo can try | What remains |
+| --- | --- | --- |
+| The lamps get dimmer | Count how long and how brightly they were on, and turn them up slowly | Lamps that are at their limit already |
+| Dark and bright pictures look flatter | Adapt the brightness steps, and dim the lamps behind dark areas | The contrast of the panel itself |
+| White gets warmer or cooler | Correct red, green and blue, for dark and for bright shades | Light that the lamps no longer give |
+| Spots, strips or corners stand out | A fine mask over the whole picture that darkens the brighter places | The darkest place sets the limit, so an even screen is a little dimmer |
+| Light leaks through in dark scenes | Dim the lamps behind that place | A mask cannot be darker than black |
+
+1. **Find the spots without special tools.** The TV shows plain gray and white
+   pictures, and the person evens out one place after the other with the
+   remote. Try out whether a phone's camera can find them faster. A color
+   meter can help and is never required.
+2. **Show the difference.** One key switches between with and without the
+   correction. Its strength can be chosen, because a perfectly even screen can
+   cost more brightness than somebody wants.
+3. **Do not wear the TV out.** The lamps stay within the limits that they have
+   today. Lumo draws the mask itself and writes nothing into the memory of the
+   picture chips, so without Lumo the screen is as before.
+4. **Keep the values on their TV.** Every screen ages in its own way. A mask
+   and its measurements never go into a download, and a reset removes them.
+5. **Test it on real hardware first.** A mask must not delay games, and it has
+   to fit in 4K, at 120 Hz and in HDR. The emulator has no aging screen, so it
+   can only show that the mask is drawn in the right place.
+
+This is an extra. A spot can also be a fault, such as a dead lamp or pressure
+on the panel. Lumo can hide it, but not repair it.
 
 ## Baseline to preserve
 
