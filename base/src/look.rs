@@ -197,12 +197,19 @@ impl Look {
 }
 
 /// The usual values of the modes. For brightness, contrast and color, 50 leaves the
-/// picture as the device sends it, and so do 0 for tint and `EVEN_SHARPNESS`.
+/// picture as the device sends it, and so does 0 for tint. The sharpness that does so is not
+/// the same for all modes, see `EVEN_SHARPNESS`.
 impl Look {
-    /// The sharpness that neither blurs an edge nor draws a line beside it. A camera measured
-    /// the light of stripes one pixel wide, at 1080p and 120 Hz: 0 takes a tenth of it away,
-    /// 7 keeps all of it, and from 10 on there is a fifth too much. Not measured with UHD.
-    pub const EVEN_SHARPNESS: u8 = 7;
+    /// The sharpness that neither blurs an edge nor draws a line beside it, in a mode where
+    /// two neighbors share one color. A camera measured the light of upright stripes one pixel
+    /// wide in `CALIBRATED_DARK`, at 1080p and 120 Hz and without dimmed zones: 0 takes a tenth
+    /// of it away, 5 leaves it within 4 percent, and 10 adds a quarter. `GAME` takes the same
+    /// value without a measurement, and nothing was measured with UHD.
+    pub const EVEN_SHARPNESS: u8 = 5;
+
+    /// The same for `COMPUTER`, where every pixel keeps its color: 0 takes a tenth of the light
+    /// away there too, 14 leaves it within 1 percent, and 20 adds a twelfth.
+    pub const EVEN_SHARPNESS_OF_COMPUTER: u8 = 14;
 
     /// Everyday television in a living room, by day and in the evening.
     pub const STANDARD: Self = Self {
@@ -285,6 +292,7 @@ impl Look {
     /// is enough. Dimmed zones would show as clouds around a white window.
     pub const COMPUTER: Self = Self {
         backlight: 40,
+        sharpness: Self::EVEN_SHARPNESS_OF_COMPUTER,
         full_color: true,
         mode: Mode::Computer,
         ..Self::GAME
