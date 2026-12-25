@@ -197,8 +197,13 @@ impl Look {
 }
 
 /// The usual values of the modes. For brightness, contrast and color, 50 leaves the
-/// picture as the device sends it, and so do 0 for tint and sharpness.
+/// picture as the device sends it, and so do 0 for tint and `EVEN_SHARPNESS`.
 impl Look {
+    /// The sharpness that neither blurs an edge nor draws a line beside it. A camera measured
+    /// the light of stripes one pixel wide, at 1080p and 120 Hz: 0 takes a tenth of it away,
+    /// 7 keeps all of it, and from 10 on there is a fifth too much. Not measured with UHD.
+    pub const EVEN_SHARPNESS: u8 = 7;
+
     /// Everyday television in a living room, by day and in the evening.
     pub const STANDARD: Self = Self {
         backlight: 70,
@@ -233,7 +238,7 @@ impl Look {
     pub const CALIBRATED: Self = Self {
         backlight: 60,
         color: 50,
-        sharpness: 0,
+        sharpness: Self::EVEN_SHARPNESS,
         auto_brightness: Level::Off,
         signal_noise: Level::Off,
         block_noise: Level::Off,
@@ -295,7 +300,7 @@ mod tests {
     fn a_calibrated_mode_adds_nothing() {
         for look in [Look::CALIBRATED, Look::CALIBRATED_DARK] {
             assert_eq!([look.brightness, look.contrast, look.color], [50; 3]);
-            assert_eq!((look.tint, look.sharpness), (0, 0));
+            assert_eq!((look.tint, look.sharpness), (0, Look::EVEN_SHARPNESS));
             assert_eq!(look.color_temperature, ColorTemperature::Normal);
             assert_eq!(look.tuner, Tuner::NEUTRAL);
             let off = [
