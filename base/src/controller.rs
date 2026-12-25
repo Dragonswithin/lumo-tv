@@ -44,8 +44,6 @@ const REPORT_IN: u8 = 0x04;
 const PIN: u8 = 0x19;
 /// Asks how a pin is. The answer has its number and then its state.
 const PIN_STATE: u8 = 0x21;
-const USB_POWER: u8 = 0x93;
-const ANALOG_SILENT: u8 = 0x91;
 /// Holds the frame converter in its reset, and for how long Lumo does that. A few milliseconds
 /// are enough for a chip, but its next start takes five seconds anyway.
 const CONVERTER_HELD: u8 = 0x92;
@@ -287,17 +285,6 @@ impl Controller {
     /// second, and another `sign_of_life` in this time would call it off.
     pub fn restart(&self) -> Result<()> {
         self.sign_of_life(SHORTEST_PATIENCE)
-    }
-
-    /// Switch the power of the USB sockets. They have none after the start.
-    pub fn usb_power(&self, on: bool) -> Result<()> {
-        self.command(PIN, &[USB_POWER, on.into()])
-    }
-
-    /// Let the analog sound socket be heard. It clicks when the chip behind it gets or loses
-    /// its power, so open it after the start and silence it before standby.
-    pub fn analog_sound(&self, on: bool) -> Result<()> {
-        self.command(PIN, &[ANALOG_SILENT, (!on).into()])
     }
 
     /// Whether the frame converter is in its reset and cannot start. After a fault, the

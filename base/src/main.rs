@@ -156,7 +156,6 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     });
     keep_time(&controller);
     controller.sleep(asleep)?;
-    controller.usb_power(true)?;
     if settings.is_none()
         && let Err(error) = store::mount()
     {
@@ -538,14 +537,14 @@ fn attempt(what: &str, done: Result<()>) {
 /// Go to standby. The next start is a complete one.
 fn switch_off(controller: &Controller, store: &Store, jobs: &Sender<Job>) -> ! {
     note!("standby");
-    rest(controller, store, jobs);
+    rest(store, jobs);
     insist("standby", || controller.switch_off())
 }
 
 /// The same, but the controller switches the TV on again.
 fn restart(controller: &Controller, store: &Store, jobs: &Sender<Job>) -> ! {
     note!("the TV starts again");
-    rest(controller, store, jobs);
+    rest(store, jobs);
     insist("restart", || controller.restart())
 }
 
@@ -561,13 +560,12 @@ fn insist(what: &str, order: impl Fn() -> Result<()>) -> ! {
 }
 
 /// Get everything ready to lose its power.
-fn rest(controller: &Controller, store: &Store, jobs: &Sender<Job>) {
+fn rest(store: &Store, jobs: &Sender<Job>) {
     let (done, rest) = channel();
     let _ = jobs.send(Job::Off(done));
     store.finish();
     // Chips that do not answer must not keep the TV on.
     let _ = rest.recv_timeout(REST);
-    attempt("analog sound", controller.analog_sound(false));
 }
 
 /// Wait for keys and for the HDMI devices, on a thread of its own. All answers of the

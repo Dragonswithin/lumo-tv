@@ -220,9 +220,6 @@ pub fn start(
     let sound = Sound::start(chip, bus)
         .inspect_err(|error| note!("there is no sound: {error}"))
         .ok();
-    if sound.is_some() {
-        controller.analog_sound(true)?;
-    }
     thread::Builder::new()
         .name("chips".into())
         .spawn(move || work(picture, sound, pulse, &jobs, news))?;
