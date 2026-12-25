@@ -1,0 +1,21 @@
+[package]
+name = "lumo-net"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "The network of Lumo TV: cable, Wi-Fi, address, names and time without any stock program"
+
+[dependencies]
+libc = "0.2"
+lumo-line = { path = "../line" }
+
+[dev-dependencies]
+lumo-line = { path = "../line", features = ["dice"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"
