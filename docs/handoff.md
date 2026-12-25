@@ -1,11 +1,18 @@
 # Lumo TV handoff
 
-**December 22, 2026** · Build replacement apps for the M60-D1 in the
-emulator. Read the [project rules](../AGENTS.md) and [what may change and
+**December 24, 2026** · Build Lumo TV [from the ground up](board.md#from-the-ground-up)
+in the emulator. Read the [project rules](../AGENTS.md) and [what may change and
 when](board.md) first. Leave the working TV, existing USB storage and
 bootloader alone.
 
 ## Start here
+
+[The base](../base/README.md) comes first. It runs a TV without any of the original
+programs, and `make test-base` checks it on a PC. The [order of the
+work](roadmap.md#finish-line) names what is missing.
+
+**Everything below describes the work beside the stock programs** up to December 23,
+2026. It stays as a record, and nothing new is built that way.
 
 [Lumo TV installation](install.md) targets an already rooted M60-D1
 running its stock firmware. USB and existing SSH access are two ways

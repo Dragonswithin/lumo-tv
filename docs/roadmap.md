@@ -1,13 +1,11 @@
 # Lumo TV roadmap
 
-**December 22, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
+**December 24, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
 
-Replace the stock programs in a disconnected emulator, one role at a time.
-The bootloader, Linux 3.10 kernel, base libraries and drivers stay as they
-are. [What may change and when](board.md) sets the limits. The guest can run
-the original or a replacement at the same path. A comparison starts from a
-known reference and ends by restoring it. There is no requirement to ship
-two copies.
+Build Lumo TV [from the ground up](board.md#from-the-ground-up) in a disconnected
+emulator. The bootloader, Linux 3.10 kernel, base libraries, drivers and the
+firmware of the chips stay as they are, and nothing else of the original does.
+[What may change and when](board.md) sets the limits.
 
 The [installation target](install.md) is a running M60-D1 with existing
 root access and stock firmware. USB and SSH deliver the same package.
@@ -18,9 +16,35 @@ login. The physical TV remains on its working software.
 
 ## Finish line
 
-**The project is finished when every stock program that our own code can
-replace has been replaced.** The table is ordered by what a failure would
-cost. Each row is several separate changes.
+**The project is finished when nothing of the original runs after the locked start,
+and Lumo does everything that a TV has to do.** The order is that of a house: each
+row stands on the ones above it.
+
+| Order | Part | State |
+| --- | --- | --- |
+| 1 | Stay on, answer the power controller, standby | [The base](../base/README.md) does it in the emulator, and it did so for 25 minutes on the TV. |
+| 2 | Lumo's own picture and menu | Works in the emulator, and the menu moved smoothly on the TV. |
+| 3 | The remote and the buttons on the TV | Works in the emulator, and on the TV with the small remote that comes with it. |
+| 4 | HDMI inputs with picture and sound | Works in the emulator. On the TV, HDMI-1 and HDMI-5 were right in 4K, with sound at the optical socket. HDR and surround sound have not been tried there. |
+| 5 | Settings, clock and network | Works in the emulator. [Some settings](../base/README.md#what-works-in-the-emulator) are missing. |
+| 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Works in the emulator, with [the interface](phone-api.md) that the TV has now. Lumo Remote also worked with it on the TV. |
+| 7 | [Root access](#managing-root-access) with a login of Lumo's own | Not started on the base. It comes before the first installation. |
+| 8 | Installing the base, and the way back to the whole original | [Works in the emulator](../base/README.md#beside-the-original), also after failed starts. One command on a computer brings Lumo and its Wi-Fi network onto the TV, and another takes it away without a trace. Updates work the same way, with the version before as the first way back. Lumo Remote brings the owner's other settings along. An update from the menu is missing. |
+| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Not started. Google's own receiver has to run on Lumo's base. |
+| 10 | [Lumo Home](../home/README.md), [Lumo Player](#lumo-player) and other extras | Home works beside the stock programs. It moves to the base last. |
+
+Everything that Lumo adds beyond the base is
+[an extra](board.md#the-base-and-the-extras) that can be turned off or removed.
+Nothing in this table goes on a TV before rows 7 and 8 work there. A test is no
+installation: the owner has approved it, it runs from memory or for a single start, and it
+takes everything away again.
+
+### Earlier: one program at a time
+
+Until December 23, 2026 Lumo replaced single stock programs and lived beside the
+others. **Nothing new is built this way.** The results stay useful: they show what
+phones expect, how a signed package gets onto a TV and how it is undone. So the table
+and the sections about the manager, Cast and the streaming apps are kept as they were.
 
 | Order | Stock part | State |
 | --- | --- | --- |
@@ -31,14 +55,8 @@ cost. Each row is several separate changes.
 | 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need the [starter](board.md#replace-these-last) and a test of their own. |
 | 6 | [Picture, sound and panel service](apps/plf-app.md) and the [controller link](apps/rs232-server.md) | Not started. The driver interfaces must be understood first. |
 
-The locked start stays. Cast, the streaming players and the browsers that they
-run in are [managed, not rewritten](#managing-cast-and-streaming-apps).
-Everything that Lumo adds beyond this table is
-[an extra](board.md#the-base-and-the-extras) that can be turned off or removed. The [page for it](changes/home.md#what-changed-and-why)
+The locked start stays. The [page for extras](changes/home.md#what-changed-and-why)
 works in the guest, and the choice survives a restart.
-
-Nothing in this table goes on a TV before the installer, the undo and the
-backup login work there.
 
 ## First application — inputs and launches
 
@@ -143,13 +161,26 @@ it off or remove it, and phones notice nothing.
 
 ### Managing Cast and streaming apps
 
-**Planned. Nothing is built.** Lumo does not write its own versions. The person
-using the TV decides about each one on Lumo's Apps page with Lumo Remote.
-
-**The built-in Chromecast must not get lost.** A finished Lumo TV lets a phone cast
-to the TV itself, as it does today and without a device at an HDMI socket. It may
-come late, but the project is not finished without it. It has to be Google's own
+**The built-in Chromecast has to come back. Nothing is built.** A finished Lumo TV lets
+a phone cast to the TV itself, as it does today and without a device at an HDMI socket.
+It may come late, but the project is not finished without it. It has to be Google's own
 receiver from the TV, because [phones accept no other](board.md#managed-not-rewritten).
+The [bare system](board.md#from-the-ground-up) has none, and the base is not built around
+it:
+
+1. **Learn what the receiver needs.** Its libraries, the certificate that phones ask
+   for, the video decoder, a layer of its own, the sound, the network name and the
+   programs that it talks to. The [program that controls it](apps/cast-control.md) is one
+   that Lumo writes anew.
+2. **Try it on the base in the emulator.** A phone there has to find the TV, start
+   something, pause it and end it. The TV has to come back to its input afterwards.
+3. **Make it an extra like the others.** It can be turned off and updated, and the base
+   works without it.
+4. **Play protected video on a TV,** because the emulator cannot.
+
+**The other streaming apps are on hold.** Lumo does not write its own versions of them
+either. If one comes back as an extra, the person using the TV decides about it on Lumo's
+Apps page with Lumo Remote.
 
 | Action | Result |
 | --- | --- |

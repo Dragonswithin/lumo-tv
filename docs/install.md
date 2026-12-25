@@ -1,5 +1,10 @@
 # Installing Lumo TV
 
+**For Lumo's own system read [Beside the original](../base/README.md#beside-the-original).**
+It has an installer that works in the emulator. This page is the plan from the time when
+Lumo replaced single apps between the stock programs. What it says about
+[root access](#keeping-root-access) holds for both.
+
 **Planned for the VIZIO M60-D1. No installer has been released.**
 Your TV must already have root access and a working stock installation.
 Lumo TV provides no rooting tools, instructions or support. The reference

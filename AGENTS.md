@@ -48,19 +48,24 @@ reviewer have to.
 
 [The limits](docs/board.md) are binding for every session. In short:
 
-- **Goal.** Replace every stock program that our own code can replace. The
-  project is not finished before that.
+- **Goal.** Nothing of the original runs after the locked part, and Lumo does
+  everything that a TV has to do. The project is not finished before that.
+- **From the ground up.** Build on the [bare system](docs/board.md#from-the-ground-up),
+  never around a stock program. That Lumo has no replacement yet is no reason to
+  keep one.
 - **Never.** The bootloader, its settings, the signed boot image (Linux 3.10
   kernel, `init`, `init.rc`, `/lib`, `/sbin`, drivers), the picture and sound
   firmware in `mboot`, recovery, partition layout, factory and protected data.
   Secure boot is on and stays on.
 - **Yes.** Everything on the system partition, including the stock startup
   scripts. No signature protects it.
-- **Last.** Programs that the TV needs to stay on, and network programs. They
-  need a tested way back to the stock program first.
-- **Managed, not rewritten.** The Cast receiver, streaming players and other
-  companies' apps. The person using the TV turns them on or off, removes or
-  updates them. Leave chip firmware as it is.
+- **Last.** On a TV, the programs that it needs to stay on, network programs, and
+  the base as a whole. They need a tested way back to the stock programs first.
+- **Not rewritten.** The Cast receiver, streaming players and other companies'
+  apps. None of them is on the bare system. The built-in Chromecast has to come back
+  before the project is finished, as Google's own receiver on Lumo's base. The others
+  may come back later. Each is an extra that the person using the TV turns on or off,
+  removes or updates. Leave chip firmware as it is.
 - **Optional.** Only the [base system](docs/board.md#the-base-and-the-extras) is
   required. The person using the TV can turn off or remove everything Lumo adds
   to it. Build each extra as its own part. The base never needs one.
@@ -129,9 +134,10 @@ cancellation.
 
 Change each project in its own checkout under `~/Projects`.
 
-- `lumo-tv` holds original Rust applications, public comparison tools,
-  redacted examples and documentation. Start with `make test-home` and
-  `make test-manager`. Use virtual phone events in the automated checks.
+- `lumo-tv` holds the [base](base/README.md), original Rust applications, public
+  comparison tools, redacted examples and documentation. Start with
+  `make test-base`, `make test-home` and `make test-manager`. Use virtual phone
+  events in the automated checks.
 - `lumo-tv-vizio` holds private stock research, hardware observations,
   the stock OS harness and the change and rollback records. Keep the
   copied emulator code frozen.

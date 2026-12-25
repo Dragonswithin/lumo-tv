@@ -4,8 +4,8 @@ These are the rules for every session, contributor and repository: what may
 be changed on the TV, what may not, and when. They cover one VIZIO M60-D1 on
 SmartCast 11.0.120.1-1, firmware group 215.
 
-**The goal.** The project is finished when every stock program that our own
-code can replace has been replaced.
+**The goal.** The project is finished when nothing of the original runs after the
+locked start, and Lumo does everything that a TV has to do.
 
 **The limit.** The TV must always still start. Lumo never touches the locked
 start and never makes a change on a real TV that could keep it from starting.
@@ -16,6 +16,7 @@ start and never makes a change on a real TV that could keep it from starting.
 | Factory data, protected data and the partition layout | **Never** | They belong to this one TV. |
 | The owner's [root access](install.md#keeping-root-access) | **Never** | It is the only way in. Lumo adds its own backup login beside it, with one startup line. |
 | [Stock programs, startup scripts and apps](#what-lumo-can-replace) | **Yes** | One at a time, through the [three steps](#when-a-change-is-allowed). |
+| The whole system partition, for [Lumo's base](#from-the-ground-up) | **In the emulator** | On a TV Lumo [lies over it](../base/README.md#beside-the-original), and everything of the original stays there. That works in the emulator and has not been on a TV. |
 | [Programs the TV needs to stay on](#replace-these-last) | **Yes, last** | Only behind a starter that returns to the stock program by itself. |
 | Wi-Fi and network programs | **Yes, last** | Only once an undo works without a network. |
 | [Cast, streaming players and other companies' apps](#managed-not-rewritten) | **Managed, not rewritten** | The person using the TV turns each one on or off, removes it or updates it. |
@@ -40,6 +41,36 @@ nobody outside VIZIO has that key.
 A stock firmware update replaces the system partition. It would remove Lumo
 and its backup login. Update choices stay with the owner.
 
+## From the ground up
+
+**Everything on the system partition goes, and Lumo is built on what stays.** The
+owner decided this on December 23, 2026. Until then the plan was to replace one
+program at a time beside the others. That made Lumo larger with every program that it
+had to get along with.
+
+- **The bare system** is the locked start above and nothing else: loader, kernel,
+  `init` with its start list, base libraries, the tools in `/sbin`, drivers, and the
+  firmware of the chips. In the emulator the system, Cast, cache and data partitions
+  are empty before Lumo gets there.
+- **A missing part is missing** until Lumo has it. No stock program stays because
+  Lumo has nothing for its job yet.
+- **No stock app stays either.** The built-in Chromecast [has to come
+  back](#managed-not-rewritten) before the project is finished. Others can, as
+  [an extra](#the-base-and-the-extras).
+- **[Lumo's base](../base/README.md)** does the work: it keeps the TV on, then come
+  picture, keys, inputs with sound, settings, standby, network and phones. Home and
+  apps come last.
+- **On a TV nothing is deleted for it.** Lumo [lies over the
+  original](../base/README.md#beside-the-original) while it runs, and the whole
+  original is one restart away. This also leaves the built-in Chromecast on the TV until
+  Lumo can run it.
+- **On a TV this decision alone changes nothing.** The [steps below](#when-a-change-is-allowed)
+  hold for the base too. Before anything of the original is deleted there, two things
+  must have worked: Lumo's [own root login](roadmap.md#managing-root-access) from another
+  computer, and the way back to the whole original.
+
+The rest of this page also covers a TV that still runs its stock programs.
+
 ## What Lumo can replace
 
 **The lock ends where the system partition begins.** The stock startup
@@ -61,8 +92,8 @@ programs are on our side of it. Three findings support this:
 | --- | --- | --- |
 | Screens and control | SmartCast Home, the phone API, Settings, app switching | Write our own. |
 | Background services | Storage, discovery, clock, app installer, logging | Write our own. Leave a function out only if the owner agrees. |
-| Standard open-source programs | Wi-Fi, DHCP, web server | Build a current version ourselves. A rewrite would add risk without a benefit. |
-| Hardware services | Picture, sound and panel control, the link to the power controller | Write our own last. They talk to closed drivers whose rules we first have to learn. |
+| Network | Wi-Fi, DHCP, web server | Our own, in [`lumo-net`](../net) and [`lumo-phone`](../phone). |
+| Hardware services | Picture, sound and panel control, the link to the power controller | Our own, in [`lumo-base`](../base/README.md). They talk to closed drivers whose rules we first had to learn. |
 
 The [service inventory](apps/index.md) lists the programs. The
 [roadmap](roadmap.md#finish-line) tracks what has been replaced.
@@ -101,10 +132,12 @@ the computer that runs it. A real TV has no such help.
 
 ## Managed, not rewritten
 
-**Lumo does not write its own Cast receiver or streaming players.** The person
-using the TV should be able to turn each one on or off, remove it, bring it
-back or update it. The [roadmap](roadmap.md#managing-cast-and-streaming-apps)
-describes that feature. It does not exist yet. A separate
+**Lumo does not write its own Cast receiver or streaming players.** None of them is on
+the [bare system](#from-the-ground-up). The built-in Chromecast has to come back before
+the project is finished: Google's own receiver, running on Lumo's base. The others may
+come back. The person using the TV should be able to turn each one on or off, remove it
+or update it. The [roadmap](roadmap.md#managing-cast-and-streaming-apps) describes both.
+Nothing of it exists yet. A separate
 [Lumo Player](roadmap.md#lumo-player) is planned for media from the owner's
 own server.
 

@@ -1,9 +1,10 @@
 # Lumo TV
 
-**Open-source TV apps written in Rust for the VIZIO M60-D1.** Lumo TV
-replaces SmartCast applications while keeping the firmware, kernel,
-drivers and locked bootloader already on the TV. The first app is
-**Lumo Home**, controlled entirely with [Lumo Remote](https://github.com/Dragonswithin/lumo-remote).
+**Open-source TV software written in Rust for the VIZIO M60-D1.** Lumo TV
+replaces SmartCast and keeps the kernel, drivers, chip firmware and locked
+bootloader already on the TV. [The base](base/README.md) is built from the ground
+up and runs a TV without any of the original programs. **Lumo Home** and other apps
+come on top, controlled with [Lumo Remote](https://github.com/Dragonswithin/lumo-remote).
 
 **In development. No TV installer is available yet.** The reference set
 runs SmartCast 11.0.120.1-1, group 215. Testing takes place in the
@@ -17,24 +18,28 @@ emulator. Compatibility with other models and versions is unverified.
 ## How installation will work
 
 **Your TV must already have root access.** Lumo TV will not provide
-rooting instructions, tools or support. The plan is one package
-containing only Lumo applications, with two ways to deliver it.
+rooting instructions, tools or support.
 
-| Method | What you need |
-| --- | --- |
-| USB | A drive the running TV can read and a way to start the installer with existing root privileges. Inserting a drive alone does not launch it. |
-| SSH | A working SSH login on the TV with the required privileges. Transfer the same package and start installation remotely. No USB drive required. |
+[Installing Lumo](base/README.md#beside-the-original) deletes nothing. The TV's own
+system stays beside it, and at each start one of the two runs.
 
-Both methods leave the bootloader locked and the firmware in place.
-An independent rollback must restore the previous app and its own
-settings while the TV is running. Lumo TV offers no device recovery.
-See the
-[installation and rollback plan](docs/install.md).
+1. **Try it.** One command on a computer that can log in on the TV as root brings Lumo
+   and starts it once.
+2. **Keep it or not.** A second command keeps Lumo. Without it the TV's own system starts
+   the next time.
+3. **Go back at any time,** from Lumo's menu or from the computer. If Lumo fails to start
+   three times in a row, the TV's own system comes back by itself.
+4. **Remove it.** Every file of the TV's system is then as it was before.
+
+This works in the emulator and has not been tried on a TV. The bootloader stays locked and
+the firmware in place. Lumo TV offers no device recovery. An older
+[plan for single apps](docs/install.md) also covers delivery on a USB drive.
 
 ## What works in the emulator
 
 | Change | Why | Result |
 | --- | --- | --- |
+| [The base](base/README.md) | A TV that is built around SmartCast keeps growing around it. | With an empty system partition, three programs of our own give the TV picture, sound, inputs, a menu, standby, network and phone control. |
 | [Lumo Home](docs/changes/home.md) | Reach every screen with the phone alone. | Eight existing buttons cover all five HDMI tiles, Signal info and Remote guide. Back restores focus and Exit returns to the input. |
 | [Input manager](docs/changes/home.md#direct-hdmi-switching) | Confirm the selected source even when there is no video. | Lumo switched the guest from HDMI-1 to HDMI-5 and back through the TV platform. The banner and fresh input list agreed both ways. |
 | [App switching](docs/changes/home.md#switching-between-local-apps) | Keep the remote from showing the previous app as active. | Remote guide switched to Signal info without a second source command. Each page needed its own display confirmation. Back cleared the active app. |
@@ -49,8 +54,8 @@ See the
 | [Bluetooth](docs/bluetooth.md) | Keep primary control on the phone and let apps use accessories. | A virtual phone paired and reconnected alongside a keyboard, mouse and Xbox-style gamepad. Physical radio support remains unverified. |
 | [Rollback](docs/install.md#usb-delivery-in-the-running-guest) | Undo an app change even if Home cannot start or freezes. | The running guest read a signed manager from virtual USB, ran Home and restored the original manager in one boot. All twelve separate Home package restorations passed across FAT32 and isolated SSH. |
 
-Nothing in this table is on a TV yet. The [roadmap](docs/roadmap.md#finish-line)
-lists what is still open.
+All rows after the first run beside the original programs. Nothing in this table is on
+a TV yet. The [roadmap](docs/roadmap.md#finish-line) lists what is still open.
 
 ## Earlier improvements on one M60-D1
 
