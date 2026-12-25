@@ -139,10 +139,19 @@ const READY: Duration = Duration::from_secs(5);
 /// How long the converter works on a new picture after the cover is gone. It keeps a question
 /// waiting until then, in the TV for up to 1.4 seconds, and the sound with it.
 const BUSY: Duration = Duration::from_millis(1500);
-/// What the converter says about its own time for a picture, in milliseconds, without and with low
-/// latency. A TV has said this for 60 pictures per second. It only counts until the first answer
-/// for such a picture.
-const USUAL_DELAYS: [u16; 2] = [85, 10];
+/// What the converter says about its own time for a picture, in milliseconds. A TV has said this
+/// for 24, 30, 60 and 120 pictures per second, and with low latency for 60. The rates between them
+/// have the value of a neighbor. It only counts until the first answer for such a picture, but the
+/// sound may play already then, and a pause for another time would be heard.
+fn usual_delay(rate: u16, is_quick: bool) -> u16 {
+    match rate {
+        _ if is_quick => 10,
+        1..=25 => 130,
+        26..=30 => 137,
+        100.. => 34,
+        _ => 85,
+    }
+}
 /// So many pictures after the converter has heard about another form of the colors, none that it
 /// took in the wrong way is left. For smooth motion it keeps up to 5.1 pictures, at any rate. The
 /// others are a reserve, because nobody knows how soon it follows.
@@ -780,7 +789,7 @@ impl Picture {
         let is_busy = self.is_busy();
         let rate = self.signal.map_or(0, |signal| signal.rate);
         let is_quick = (self.modes.as_ref()).is_some_and(|look| look.low_latency);
-        let usual = USUAL_DELAYS[usize::from(is_quick)];
+        let usual = usual_delay(rate, is_quick);
         let last = self.delays.entry((rate, is_quick)).or_insert(usual);
         if !is_busy {
             let answer = self.chips.converter.ask(converter::DELAY, &[0])?;
@@ -847,6 +856,15 @@ fn wrong_colors(rate: u16) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sound_starts_with_the_time_that_a_tv_has_measured() {
+        let measured = [(24, 130), (30, 137), (60, 85), (120, 34)];
+        for (rate, time) in measured {
+            assert_eq!(usual_delay(rate, false), time);
+        }
+        assert_eq!(usual_delay(60, true), 10);
+    }
 
     #[test]
     fn the_cover_stays_until_the_last_picture_with_wrong_colors_is_gone() {

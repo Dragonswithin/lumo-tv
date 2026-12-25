@@ -7,6 +7,9 @@
 //! socket has a switch. Compressed sound that leaves as it arrived passes the mute, so
 //! `Sound::route` holds it back from the return channel.
 //!
+//! `hush` and `go_on` only use the mute, for a change that takes a moment while sound is playing.
+//! The device at the optical socket keeps its signal then.
+//!
 //! In an emergency there is none. A device can change from plain to compressed sound at any
 //! moment, and compressed sound that is played as plain sound is a noise at full level.
 //! `tone::HELD` keeps every sound inside for long enough to notice that and to shut all doors
@@ -154,6 +157,21 @@ impl Doors {
     /// none either, because the decoder leaves it out. Use this while all doors are closed.
     pub fn decoded(&self, compressed: bool) {
         self.0.lock().watch.decoded = compressed;
+    }
+
+    /// Mute these outputs for a moment and wait until they are silent. They stay open.
+    pub fn hush(&self, outputs: Outputs, ways: Option<Ways>) {
+        if outputs != Outputs::NONE {
+            self.0.fade(outputs, ways, false);
+            sleep(FADE);
+        }
+    }
+
+    /// Let them be heard again, but not those that were shut in the meantime.
+    pub fn go_on(&self, outputs: Outputs, ways: Option<Ways>) {
+        let state = self.0.lock();
+        let still = outputs.without(outputs.without(state.open));
+        self.0.fade(still, ways, true);
     }
 
     /// Open these outputs and close the others. They share the time that the amplifier needs.

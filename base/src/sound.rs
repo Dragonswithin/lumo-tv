@@ -359,8 +359,18 @@ impl Sound {
     }
 
     /// Do something that would click while some outputs are silent.
+    ///
+    /// The mute is enough for sound that is played here. The device at the optical socket gets
+    /// silence then. Without any signal it would have to find a new one, and a sound bar has
+    /// answered that with a loud snap. Compressed sound that leaves as it arrived passes the mute.
     fn quietly(&mut self, outputs: Outputs, work: impl FnOnce(&mut Self)) {
         let open = self.doors.open();
+        if !self.hands_on() {
+            let hushed = open.without(open.without(outputs));
+            self.doors.hush(hushed, self.ways);
+            work(self);
+            return self.doors.go_on(hushed, self.ways);
+        }
         self.doors.turn_to(open.without(outputs), self.ways);
         work(self);
         self.doors.turn_to(open, self.ways);
