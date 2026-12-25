@@ -10,9 +10,14 @@ home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
               fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm \
               fetch-home-fallback check-home-fallback check-home-starter check-home-service \
               fetch-home-assistant check-home-assistant
-.PHONY: $(home_tasks)
+base_tasks := test-base build-base check-base-remote check-base-rights
+.PHONY: $(home_tasks) $(base_tasks)
 help:
 	@echo 'Lumo TV development checks for the existing M60-D1 firmware'
+	@echo 'make test-base        Check format, lints and tests of the base on this computer'
+	@echo 'make build-base OUT=FOLDER   Build the programs of the base for the TV'
+	@echo 'make check-base-remote   Run the tests of Lumo Remote against the phone control'
+	@echo 'make check-base-rights   Check that the phone control gives up root and keeps its files'
 	@echo 'make test-home        Test Home navigation and idle behavior offscreen'
 	@echo 'make check-home-arm   Compare complete native and ARM frames'
 	@echo 'make check-home-remote   Check Lumo Remote compatibility on the JVM'
@@ -44,6 +49,9 @@ help:
 
 $(home_tasks):
 	@bash tools/home.sh $@
+
+$(base_tasks):
+	@bash tools/base.sh $@
 
 manager-demo manager-replay test-manager check-manager-arm manager-status manager-view install-manager-view:
 	@bash tools/manager.sh $@

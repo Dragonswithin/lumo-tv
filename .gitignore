@@ -4,6 +4,11 @@
 /manager/target/
 /home/target/
 /home/phone/target/
+/line/target/
+/start/target/
+/base/target/
+/net/target/
+/phone/target/
 __pycache__/
 *.py[cod]
 
