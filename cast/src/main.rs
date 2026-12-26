@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! `lumo-cast FOLDER MINUTES [OPTION...]`: run Google's Cast receiver, shut in, for a while.
+//! Google's Cast receiver, shut in.
 //!
-//! FOLDER has the receiver in `chrome`, the libraries that it needs besides in `oem`, and its font
-//! and app lists in `etc`. The options go to the receiver. Its messages go to `/tmp/cast.log`.
-//! It ends after the minutes, or when somebody makes the file `/tmp/cast.stop`.
+//! - `lumo-cast settings=FOLDER` is how `lumo-base` starts it, as one of its `parts`. It runs the
+//!   receiver in `INSTALLED` with the owner's choices, see `daily`. It keeps nothing in the folder.
+//! - `lumo-cast FOLDER MINUTES [OPTION...]` is a trial at the login. The options go to the receiver,
+//!   and its messages to `/tmp/cast.log`. It ends after the minutes, or when somebody makes the
+//!   file `/tmp/cast.stop`. Nobody has accepted Google's terms there, so phones do not list it.
+//!
+//! The folder of the receiver has it in `chrome`, the libraries that it needs besides in `oem`, its
+//! font and app lists in `etc`, and this program.
 //!
 //! The receiver is a browser from 2020 that the whole home network can talk to. So it gets
 //! namespaces of its own, a user without rights and nothing of Lumo's:
@@ -16,6 +21,10 @@
 //!
 //! The first process in there is this program again, see `first`. When it ends, the kernel ends
 //! every process of the receiver and takes all of these mounts away.
+mod choices;
+
+use choices::Choices;
+use lumo_line::client::Client;
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, Result};
@@ -25,6 +34,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::ptr::null;
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 /// The folder of the certificate on the TV's protected partition is closed to everybody but this
@@ -52,17 +62,42 @@ const NAMES: &str = "/etc/resolv.conf";
 const ROOM: &str = "size=100m,mode=755";
 /// The first to go when memory runs out, so that the TV itself goes on. 1000 is the most.
 const GO_FIRST: &str = "800";
+/// Where the receiver is on a TV that has it as an extra.
+const INSTALLED: &str = "/system/cast";
+const BASE: &str = "/tmp/lumo-base";
+/// There is no library for the picture yet, so the receiver draws nothing.
+const NO_PICTURE: [&str; 4] = [
+    "--in-process-gpu",
+    "--ozone-platform=headless",
+    "--disable-gpu",
+    "--disable-gpu-compositing",
+];
+/// How long the base has for each line of its answer.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// How often this asks for the choices. Taking the terms back does not wait for it, because the
+/// base ends this program then.
+const LOOK: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1);
+    let args = std::env::args().skip(1);
     if std::process::id() == 1 {
         return first(&args.collect::<Vec<_>>());
     }
-    let (Some(folder), Some(Ok(minutes))) = (args.next(), args.next().map(|m| m.parse())) else {
-        eprintln!("lumo-cast FOLDER MINUTES [OPTION...]");
-        return ExitCode::from(2);
+    let args: Vec<_> = args.collect();
+    let minutes = args.get(1).and_then(|minutes| minutes.parse::<u64>().ok());
+    let end = match (args.as_slice(), minutes) {
+        ([settings], _) if settings.starts_with("settings=") => daily(),
+        ([folder, _, options @ ..], Some(minutes)) => trial(
+            Path::new(folder),
+            Duration::from_secs(minutes * 60),
+            options,
+        ),
+        _ => {
+            eprintln!("lumo-cast settings=FOLDER\nlumo-cast FOLDER MINUTES [OPTION...]");
+            return ExitCode::from(2);
+        }
     };
-    match run(Path::new(&folder), minutes, &args.collect::<Vec<_>>()) {
+    match end {
         Ok(end) => println!("lumo-cast: {end}"),
         Err(error) => {
             eprintln!("lumo-cast: {error}");
@@ -72,10 +107,69 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run(folder: &Path, minutes: u64, options: &[String]) -> Result<String> {
+/// Run until the owner chooses something else. Then the base starts this program again, and the
+/// receiver gets the new choices with its first step.
+fn daily() -> Result<String> {
+    // The receiver's space covers the TV's /tmp. A connection from before goes on working, and it
+    // needs no second thread, which Linux 3.10 refuses to a program that asks for a namespace.
+    let mut base = Client::open(Path::new(BASE), PATIENCE)?;
+    // Without the right time the receiver would make a certificate that phones refuse.
+    let choices = loop {
+        let (choices, has_time) = choices::ask(&mut base)?;
+        if !choices.terms {
+            return Ok("nobody has accepted Google's terms".into());
+        }
+        if has_time {
+            break choices;
+        }
+        sleep(LOOK);
+    };
+    let mut next = Instant::now() + LOOK;
+    let why = || {
+        if Instant::now() < next {
+            return None;
+        }
+        next = Instant::now() + LOOK;
+        match choices::ask(&mut base) {
+            Ok((now, _)) if now == choices => None,
+            Ok(_) => Some("the owner has chosen something else"),
+            Err(_) => Some("the base does not answer"),
+        }
+    };
+    let options = NO_PICTURE.map(String::from);
+    run(
+        Path::new(INSTALLED),
+        choices,
+        &options,
+        Stdio::inherit(),
+        why,
+    )
+}
+
+fn trial(folder: &Path, time: Duration, options: &[String]) -> Result<String> {
     // Both are for the person at the login, so they come from the /tmp that everybody sees.
     let log = File::create("/tmp/cast.log")?;
     let outside = File::open("/tmp")?;
+    let end = Instant::now() + time;
+    let why = || {
+        if Instant::now() >= end {
+            return Some("the time is over");
+        }
+        // SAFETY: the name ends with a 0. The call only succeeds if the file was there.
+        let removed = unsafe { libc::unlinkat(outside.as_raw_fd(), c"cast.stop".as_ptr(), 0) };
+        (removed == 0).then_some("somebody stopped it")
+    };
+    run(folder, Choices::default(), options, log.into(), why)
+}
+
+/// Run the receiver until there is a reason to end it.
+fn run(
+    folder: &Path,
+    choices: Choices,
+    options: &[String],
+    messages: Stdio,
+    mut why: impl FnMut() -> Option<&'static str>,
+) -> Result<String> {
     // The receiver's user has to get into the folders that this program makes, whatever the login
     // says about new ones.
     // SAFETY: the call changes one number of this process.
@@ -84,10 +178,10 @@ fn run(folder: &Path, minutes: u64, options: &[String]) -> Result<String> {
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWPID | libc::CLONE_NEWIPC) })?;
     // Without this, the mounts would show up for all programs.
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    shut_in(folder)?;
+    shut_in(folder, choices)?;
 
     let mut first = Command::new("/cast/lumo-cast");
-    first.args(options).stdin(Stdio::null()).stderr(log);
+    first.args(options).stdin(Stdio::null()).stderr(messages);
     // It ends together with this program, however this one ends. A step like this also makes Rust
     // use `fork`. Its faster way shares the memory for a moment, and Linux 3.10 refuses that to a
     // program that has just asked for a new process namespace.
@@ -95,19 +189,14 @@ fn run(folder: &Path, minutes: u64, options: &[String]) -> Result<String> {
     unsafe { first.pre_exec(end_with_parent) };
     let mut first = first.spawn()?;
 
-    let end = Instant::now() + Duration::from_secs(minutes * 60);
     let said = loop {
         if let Some(status) = first.try_wait()? {
             break format!("the receiver ended by itself: {status}");
         }
-        if Instant::now() >= end {
-            break "the time is over".into();
+        if let Some(why) = why() {
+            break why.into();
         }
-        // SAFETY: the name ends with a 0. The call only succeeds if the file was there.
-        if unsafe { libc::unlinkat(outside.as_raw_fd(), c"cast.stop".as_ptr(), 0) } == 0 {
-            break "somebody stopped it".into();
-        }
-        std::thread::sleep(Duration::from_millis(200));
+        sleep(Duration::from_millis(200));
     };
     let _ = first.kill();
     first.wait()?;
@@ -182,7 +271,7 @@ fn start(options: &[String]) -> Result<Child> {
 }
 
 /// Build what the receiver sees of the TV.
-fn shut_in(folder: &Path) -> Result<()> {
+fn shut_in(folder: &Path, choices: Choices) -> Result<()> {
     // The real list is in Lumo's part of /tmp, which gets covered below. `lumo-net` makes a new file
     // when the network changes. This copy does not follow, which will do for a trial of some minutes.
     let names = fs::read(NAMES);
@@ -221,6 +310,10 @@ fn shut_in(folder: &Path) -> Result<()> {
         DirBuilder::new().mode(0o700).create(name)?;
         chown(name, Some(USER), Some(USER))?;
     }
+    // Both folders are new and only in memory, so this is all that the receiver knows.
+    let settings = format!("/data/chrome/{}", choices::FILE);
+    fs::write(&settings, choices.text())?;
+    chown(&settings, Some(USER), Some(USER))?;
     // Of the system it gets only the programs that the maker's library loads into the sealed part,
     // where the library looks for them, and the name servers. `/etc` leads to `/system/etc`.
     mount("tmpfs", "/system", "tmpfs", own, "size=64k,mode=755")?;
