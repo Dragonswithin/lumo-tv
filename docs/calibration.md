@@ -211,6 +211,23 @@ The price is black: without the zones, a black screen had about 20 times the lig
 white, and the light leaks show. In a comparison without names, the owner of the TV chose the zones off,
 because the deeper black cost too much detail in dark scenes.
 
+### Colors in Computer
+
+At HDMI-5 the mixed colors were too pale and the pure ones too dark. Color alone corrected most of
+both. It went from 50 to 62, and the grays do not depend on it:
+
+| Color | Saturation before | after | Light before | after |
+| --- | ---: | ---: | ---: | ---: |
+| Skin | 84 % | 105 % | 98 % | 98 % |
+| Pale red | 83 % | 103 % | 103 % | 103 % |
+| Pale green | 81 % | 99 % | 93 % | 94 % |
+| Pale blue | 72 % | 88 % | 107 % | 108 % |
+| Pure red | 104 % | 101 % | 69 % | 98 % |
+| Pure green | 99 % | 98 % | 66 % | 80 % |
+
+The mean error of these six went from 11.9 to 4.8. Calibrated Dark at HDMI-1 with SDR did not need this.
+So Color is one more value that belongs to the mode and the input.
+
 ### HDMI-1 with a Chromecast
 
 Mode Calibrated Dark, with its usual backlight: 30 for SDR and 50 for HDR10. Light of dark grays, where 100 % is right:
@@ -292,6 +309,9 @@ exactly one color, it would be 0.82. That is why text belongs in Computer.
   Put them back after an error, a lost connection or a cancel. At the end, the person
   chooses between before and after.
 - **Let the eyes decide.** Show the same picture in turns with the old and the new values.
+- **Give the result a name.** Without one, the person found nothing new in the list of picture modes
+  and did not know how to use it. A saved mode shows it, and holds SDR and HDR together. Say too that
+  each input chooses its mode by itself.
 - **The values stay on their TV.** They are saved like any other setting there. They never go
   into the source, a download or another TV.
 - **No photos of the room.** The phone keeps only the numbers of the screen's grid, in memory,
@@ -320,6 +340,6 @@ command for [AI assistants](roadmap.md#ai-control-for-every-lumo-app).
 - Game, HDMI-2 to 4, HLG, and SDR in UHD.
 - Deep blue in HDR10, and colors deeper than BT.709. Pure P3 red and green looked hardly deeper
   than those of BT.709. The brightest gray field also needs another look.
-- Why pure colors have less light than inside white.
+- Why pure colors have less light than inside white. More Color makes up for most of it in Computer.
 - Other phones. One had a raw picture of 4080 by 3060 cells, with the screen across a third of it.
 - A comparison with a color meter.
