@@ -18,6 +18,7 @@ started from memory and left nothing there. It has not been installed on a TV.
 | [`lumo-net`](../net) | Cable, Wi-Fi, addresses, name servers and the time | Picture, sound and menu go on. It starts again by itself. |
 | [`lumo-phone`](../phone) | Answers [phones](../docs/phone-api.md), Home Assistant and, if the owner wants that, [AI assistants](../docs/assistants.md) | The same |
 | [`lumo-start`](../start/src/lib.rs) | Decides at each start whether [Lumo or the original](#beside-the-original) runs | The original runs. |
+| [`lumo-first`](../first/src/main.rs) | Starts Lumo on a TV that has [nothing else](../docs/alone.md), and restores it from a USB drive | The TV does not start. It is small and never replaced for that reason. |
 | [`lumo-fallback`](../home/fallback) | Lets the owner [log in as root](#two-logins) with a key | It starts again after five seconds. The owner's own login goes on. |
 
 Only `lumo-base` is required. Network and phones can be turned off in the menu under
@@ -75,7 +76,8 @@ controller notices.
 
 ## Beside the original
 
-**Installing Lumo deletes nothing.** The original stays on the system partition as it
+**Installing Lumo deletes nothing.** An owner who wants no other system on the TV can go on to
+[Lumo as the only system](../docs/alone.md) afterwards. The original stays on the system partition as it
 is. Lumo's programs are in a folder of the data partition, about 4 MB. At a start of the
 TV this folder is laid over `/system`, and then `init` finds only Lumo there. No program
 of the original starts, apart from the owner's own SSH login. Lumo adds [a second

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Lumo's own way in for the owner: a small SSH server that takes only their keys.
 //!
-//! The owner's own login goes on beside it, but it starts from a script of the original. This
+//! The owner's own login goes on beside it, but it starts from a script of the original. If Lumo is
+//! the only system, that one is gone, and this one answers on its port. This
 //! one needs nothing of the original. `init` starts it together with Lumo (`tree.sh`), before
 //! that script and apart from `lumo-base`, so neither a fault in a picture nor a missing
 //! original can shut the owner out.
@@ -17,12 +18,14 @@
 //! is the only thing that needs `lumo-base`.
 //!
 //! `shell` is what a login runs. It shows the TV as if Lumo were not there, like the owner's
-//! own login. If the original has no shell any more, it takes the one of the locked part.
+//! own login. If Lumo is the only system, or the original has no shell any more, it takes the one of
+//! the locked part and shows the TV as it is.
 mod keys;
 mod menu;
 
 use crate::cover::{self, ORIGINAL};
 use crate::install::{replace, writable};
+use crate::releases;
 use lumo_line::page::{Order, go};
 use lumo_line::server::Server;
 use lumo_line::wait;
@@ -39,9 +42,11 @@ use std::time::Duration;
 
 /// The name under which `lumo-start` is the shell of a login.
 pub const SHELL: &str = "lumo-shell";
-/// 22 belongs to the owner's own server.
+/// Beside the original 22 belongs to the owner's own server.
 pub const PORT: u16 = 2222;
 const OTHER_PORT: u16 = 22;
+/// If Lumo is the only system, it has the only login, on the port where everybody looks first.
+const ONLY_PORT: u16 = 22;
 /// The folder with the socket for the menu.
 pub const MENU: &str = "/tmp/lumo-login";
 const ACCESS: &str = "lumo/access";
@@ -53,6 +58,9 @@ const OFF: &str = "off";
 const SERVER: &str = "bin/lumo-fallback";
 /// In a version of Lumo, see `versions`.
 const KEY_MAKER: &str = "bin/lumo-hostkey";
+/// The owner's keys in a release that was made for this TV (`lumo-first`). They only count if the
+/// system partition has none.
+const BROUGHT: &str = "owner/authorized_keys";
 /// Dropbear refuses keys in a folder or a file that others can change.
 const ONLY_ROOT: u32 = 0o700;
 const SECRET: u32 = 0o600;
@@ -106,6 +114,23 @@ pub fn allow(system: &Path, version: &Path, draft: &Path, text: &str) -> Result<
         write(&access, &keys)
     })?;
     Ok(keys.len())
+}
+
+/// Give Lumo's own login the key of another server on this TV. That one has made it, in the form of
+/// Dropbear: the lengths and the texts of its kind and of its two halves.
+pub fn take_host_key(system: &Path, key: &[u8]) -> Result<()> {
+    const BEGIN: &[u8] = b"\0\0\0\x0bssh-ed25519\0\0\0\x40";
+    if key.len() != BEGIN.len() + 64 || !key.starts_with(BEGIN) {
+        let text = "this is no Ed25519 key of a Dropbear server";
+        return Err(Error::new(ErrorKind::InvalidData, text));
+    }
+    let access = system.join(ACCESS);
+    writable(system, || {
+        open_folder(&access)?;
+        // The public half belongs to the former key. Nothing needs it.
+        let _ = fs::remove_file(access.join(HOST_NAME));
+        replace(&access.join(HOST_KEY), key, SECRET, None)
+    })
 }
 
 fn open_folder(access: &Path) -> Result<()> {
@@ -183,7 +208,13 @@ pub fn serve(system: &Path, menu: &Path, note: impl Fn(&str)) -> Result<()> {
     // SAFETY: The call takes nothing. It fails for the first process of a group, which has one
     // of its own already.
     unsafe { libc::setsid() };
+    let port = match releases::is_alone(system) {
+        true => ONLY_PORT,
+        false => PORT,
+    };
+    bring_keys(system).unwrap_or_else(|error| note(&format!("the own login: {error}")));
     let mut login = Login {
+        port,
         original: system.join(ORIGINAL),
         program: system.join(SERVER),
         server: None,
@@ -218,7 +249,28 @@ fn open_pages(folder: &Path) -> Result<Server> {
     Ok(pages)
 }
 
+/// Restore mode brings a release, but no `ACCESS`. If that is lost, the login begins anew with the
+/// keys from the release and a new key of the TV.
+fn bring_keys(system: &Path) -> Result<()> {
+    let (brought, original) = (system.join(BROUGHT), system.join(ORIGINAL));
+    if count(&original) > 0 || !brought.is_file() || !is_on(&original) {
+        return Ok(());
+    }
+    // It has to see the partition itself, which this process must not.
+    let program = system.join("bin/lumo-start");
+    let done = Command::new(program)
+        .arg("allow")
+        .stdin(fs::File::open(brought)?)
+        .stdout(Stdio::null())
+        .status()?;
+    match done.success() {
+        true => Ok(()),
+        false => Err(Error::other("the keys of the release do not fit")),
+    }
+}
+
 struct Login<N> {
+    port: u16,
     /// Where the system partition is while Lumo runs.
     original: PathBuf,
     program: PathBuf,
@@ -250,7 +302,7 @@ impl<N: Fn(&str)> Login<N> {
                 Err(error) => return self.say_end(&format!("does not start: {error}")),
             }
             if !self.is_known {
-                (self.note)(&format!("the own login is on port {PORT}"));
+                (self.note)(&format!("the own login is on port {}", self.port));
                 self.is_known = true;
             }
         }
@@ -266,7 +318,7 @@ impl<N: Fn(&str)> Login<N> {
     fn start(&self) -> Result<Child> {
         let access = self.original.join(ACCESS);
         Command::new(&self.program)
-            .args(["-F", "-p", &PORT.to_string(), "-r"])
+            .args(["-F", "-p", &self.port.to_string(), "-r"])
             .arg(access.join(HOST_KEY))
             .arg("-D")
             .arg(&access)
@@ -306,8 +358,9 @@ impl<N: Fn(&str)> Login<N> {
         };
         let state = State {
             is_on: is_on(&self.original),
+            port: self.port,
             keys: read(&self.original),
-            has_other: answers(OTHER_PORT),
+            has_other: self.port != OTHER_PORT && answers(OTHER_PORT),
         };
         let outcome = match &order {
             Order::Page(id) => {
@@ -365,7 +418,8 @@ pub fn shell(system: &Path, arguments: &[OsString]) -> Error {
     // The folder of the keys would be in use otherwise, and `remove` could not take it away.
     let _ = std::env::set_current_dir("/");
     let own = system.join(ORIGINAL).join("bin/sh");
-    if own.symlink_metadata().is_ok() && cover::lift(system).is_ok() {
+    let is_beside = own.symlink_metadata().is_ok() && !releases::is_alone(system);
+    if is_beside && cover::lift(system).is_ok() {
         let _ = Command::new("/bin/sh").args(arguments).exec();
     }
     // The few tools of the locked part look for their library in the original. It is beside them too.

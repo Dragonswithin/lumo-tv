@@ -45,7 +45,7 @@ use lumo_base::store::{self, Store};
 use lumo_base::tv::{Order, Tv};
 use lumo_base::worker::{self, Job, News};
 use lumo_start::plan::{self, Plan, System};
-use lumo_start::{FOLDER, SYSTEM, cover, login, versions};
+use lumo_start::{FOLDER, SYSTEM, cover, login, releases, versions};
 use std::io::{Error, Result};
 use std::path::Path;
 use std::process::ExitCode;
@@ -242,7 +242,8 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         folders.push((&ROOT_ACCESS, login::MENU.into()));
     }
     tv.found(switches);
-    if cover::is_laid(Path::new(SYSTEM)) {
+    let is_beside = cover::is_laid(Path::new(SYSTEM)) && !releases::is_alone(Path::new(SYSTEM));
+    if is_beside {
         tv.found_original();
         if versions::has_gone_back(Path::new(FOLDER)) {
             note!("the new version of Lumo has not worked, so this is the former one");

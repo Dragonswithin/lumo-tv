@@ -64,6 +64,8 @@ had to get along with.
   original](../base/README.md#beside-the-original) while it runs, and the whole
   original is one restart away. This also leaves the built-in Chromecast on the TV until
   Lumo can run it.
+- **The owner can then make Lumo the only system.** [This way](alone.md) deletes everything
+  else and needs a USB drive with a signed release, because no way back stays on the TV.
 - **On a TV this decision alone changes nothing.** The [steps below](#when-a-change-is-allowed)
   hold for the base too. Before anything of the original is deleted there, two things
   must have worked: Lumo's [own root login](roadmap.md#managing-root-access) from another
@@ -217,9 +219,9 @@ no proven repair**.
 time the TV starts and can act on files there before Linux runs. In the [recovery tests](#what-the-recovery-tests-established)
 no drive repaired a TV whose system was missing. In a separate test recovery
 erased the owner's data before it looked for the installer. A recovery file
-belongs on the drive only after it has passed in the guest. An
-[undo from USB](roadmap.md#undo-from-a-usb-drive) that Lumo itself reads is
-planned.
+belongs on the drive only after it has passed in the guest. The
+exception is the drive for [restore mode](alone.md#restore-mode), which only has a file
+that the loader does not know.
 
 ## Before building a replacement
 

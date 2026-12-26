@@ -17,6 +17,12 @@ const ORDER: &str = "{\"order\":\"do\",\"path\":\"system/reset_and_admin/service
 /// Lumo answers at once.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// An error if the program with this folder does not answer. It refuses this order, which is an answer.
+pub fn is_alive(base: &Path) -> Result<()> {
+    let answer = Client::open(base, PATIENCE)?.ask("{\"order\":\"nothing\"}");
+    answer.map(drop)
+}
+
 pub const TOOL: &str = "/sbin/MCUCommand";
 /// The last number is the time until the power goes. No shorter one has ever been tried.
 const AGAIN: [&str; 3] = ["0x15", "0x05", "0x02"];

@@ -6,7 +6,9 @@
 //! `login` runs as long as Lumo does. All other commands are for a login of the owner or for
 //! programs of Lumo. Under the name `login::SHELL` this program is the shell of Lumo's own login.
 use lumo_start::plan::{self, Plan, System};
-use lumo_start::{FOLDER, SYSTEM, TREE, cover, hook, install, login, model, restart, versions};
+use lumo_start::{
+    FOLDER, SYSTEM, TREE, clean, cover, hook, install, login, model, releases, restart, versions,
+};
 use std::io::{Error, ErrorKind, Read, Result, Write, stdin};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
@@ -34,7 +36,22 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
                          they can use Lumo's own login, beside the ones before
   remove                 take all that away again. Lumo's folder on the data partition stays
   choose                 for the start of the TV only
-  login                  the same: Lumo's own login, port 2222, as long as Lumo runs
+
+  Lumo as the only system (docs/alone.md):
+  release                read a release from the standard input. If Lumo is the only system, the
+                         next start has it a single time, and `settle` keeps it
+  settle                 keep the release that runs, and delete all others. A new one has to
+                         work for a minute first
+  hostkey                read the key of an SSH server on this TV (Dropbear) from the standard
+                         input. Lumo's own login then has the same one, so no computer asks again
+  first                  read the first program of the TV (lumo-first with the owner's key) from
+                         the standard input. The next start needs nothing of the original
+  first back             put the original's first program back. Only before `clean now`
+  clean                  name everything that is not part of Lumo. Changes nothing
+  clean now              delete it. There is no way back to the original from here
+
+  login                  the same: Lumo's own login, as long as Lumo runs. Port 2222, or 22 if
+                         Lumo is the only system
 
 root= is for tests. It names a folder that stands for the whole TV.";
 
@@ -46,6 +63,16 @@ const PATIENCE: u32 = 10;
 const COPY: &str = "/dev/lumo-start-remove";
 /// Where a new key of the TV is until it is on the system partition.
 const DRAFT_KEY: &str = "/dev/lumo-host-key";
+/// Where `clean` looks at a partition that Lumo never uses.
+const PLACE: &str = "/dev/lumo-part";
+const PARTITIONS: &str = "/dev/block/platform/sigma-sdhci.0/by-name";
+const UNUSED: [&str; 2] = ["cast", "cache"];
+const DATA: &str = "/data";
+/// In seconds since the kernel has started. The power controller restarts a TV whose `lumo-base` does
+/// not work after about 42.
+const PROOF: u64 = 60;
+/// A release has about 5 MB.
+const LARGEST: u64 = 64 << 20;
 /// More than anybody has keys for, in bytes.
 const MOST_KEYS: u64 = 64 * 1024;
 
@@ -104,6 +131,31 @@ fn main() -> ExitCode {
         ["check"] => examine(&places).map(|()| println!("This TV can have Lumo")),
         ["restart"] if runs_lumo(&places) => restart::lumo(&below(restart::BASE)),
         ["restart"] => restart::original(&below(restart::TOOL)),
+        ["release"] => release(&places),
+        ["settle"] => settled(&places),
+        ["hostkey"] => read(MOST_KEYS).and_then(|key| {
+            cover::lift(&places.system)?;
+            login::take_host_key(&places.system, &key)
+        }),
+        ["first"] => read(LARGEST).and_then(|program| {
+            model::check(&places.root)?;
+            cover::lift(&places.system)?;
+            // The owner's own server does not start any more after this.
+            if !login::is_on(&places.system) || login::count(&places.system) == 0 {
+                return Err(Error::other("Lumo's own login is off or has no key"));
+            }
+            clean::put_first(&places.system, &program)
+        }),
+        ["first", "back"] => {
+            cover::lift(&places.system).and_then(|()| clean::take_first_back(&places.system))
+        }
+        ["clean"] => clean_up(&places, false),
+        ["clean", "now"] => clean_up(&places, true),
+        ["next" | "update" | "install" | "remove" | "inside", ..]
+            if releases::is_alone(&places.seen) =>
+        {
+            Err(Error::other("Lumo is the only system of this TV"))
+        }
         ["next", next] => decide(&places, next, next),
         ["next", next, later] => decide(&places, next, later),
         ["inside", _, ..] => cover::lift(&places.system).and_then(|()| {
@@ -153,16 +205,81 @@ fn examine(places: &Places) -> Result<()> {
     install::check(&places.system)
 }
 
+/// The standard input, as far as it is not too large.
+fn read(largest: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    stdin().lock().take(largest).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn release(places: &Places) -> Result<()> {
+    model::check(&places.root)?;
+    let archive = read(LARGEST)?;
+    cover::lift(&places.system)?;
+    let system = &places.system;
+    let release = match releases::running(system, &places.seen) {
+        Ok(running) => releases::offer(system, &archive, &running)?,
+        Err(_) => releases::replace(system, &archive)?,
+    };
+    let version = releases::version(&release);
+    println!("version {}", version.as_deref().unwrap_or("unknown"));
+    Ok(())
+}
+
+/// A new release has to show first that it works. Its login says nothing about that, because it
+/// does not need `lumo-base`.
+fn settled(places: &Places) -> Result<()> {
+    cover::lift(&places.system)?;
+    let running = releases::running(&places.system, &places.seen)?;
+    if !releases::is_kept(&places.system, &running) {
+        let uptime = fs::read_to_string(places.root.join("proc/uptime"))?;
+        let seconds = uptime.split('.').next().and_then(|text| text.parse().ok());
+        if seconds.is_none_or(|seconds: u64| seconds < PROOF) {
+            let text = format!("a new release has to run for {PROOF} seconds first");
+            return Err(Error::new(ErrorKind::WouldBlock, text));
+        }
+        restart::is_alive(&places.root.join(restart::BASE.trim_start_matches('/')))?;
+    }
+    releases::settle(&places.system, &running)
+}
+
+/// Name or delete what is not part of Lumo, on all partitions that this TV has for its system.
+fn clean_up(places: &Places, is_real: bool) -> Result<()> {
+    model::check(&places.root)?;
+    cover::lift(&places.system)?;
+    let running = releases::running(&places.system, &places.seen)?;
+    let look = |part: &clean::Part, name: &str| {
+        for path in part.list()? {
+            println!("{name}: {}", path.display());
+        }
+        if is_real { part.clean() } else { Ok(()) }
+    };
+    // An error here comes before anything has gone.
+    let system = clean::system(&places.system, &running)?;
+    // The unused partitions come first, and the one that the TV starts from last.
+    let place = Path::new(PLACE);
+    for name in UNUSED {
+        let device = Path::new(PARTITIONS).join(name);
+        cover::with(&device, place, is_real, || look(&clean::empty(place), name))?;
+    }
+    look(&clean::data(Path::new(DATA)), "data")?;
+    if !is_real {
+        return look(&system, "system");
+    }
+    install::writable(&places.system, || look(&system, "system"))
+}
+
 /// Take the owner's keys for Lumo's own login. A version that waits for its start counts first.
 fn allow(places: &Places, draft: &Path) -> Result<usize> {
     model::check(&places.root)?;
     let mut text = String::new();
     stdin().lock().take(MOST_KEYS).read_to_string(&mut text)?;
     cover::lift(&places.system)?;
-    if !install::is_there(&places.system) {
-        return Err(Error::other("Lumo is not installed"));
-    }
-    let version = versions::latest(&places.folder);
+    let version = match releases::running(&places.system, &places.seen) {
+        Ok(release) => release,
+        Err(_) if install::is_there(&places.system) => versions::latest(&places.folder),
+        Err(_) => return Err(Error::other("Lumo is not installed")),
+    };
     login::allow(&places.system, &version, draft, &text)
 }
 
@@ -251,6 +368,9 @@ fn is_same(one: &Path, other: &Path) -> bool {
 }
 
 fn status(places: &Places) {
+    if releases::is_alone(&places.seen) {
+        return status_alone(places);
+    }
     let Plan { next, later, tries } = plan::load(&places.folder);
     let (runs, system) = if runs_lumo(places) {
         (System::Lumo, places.seen.join(cover::ORIGINAL))
@@ -274,6 +394,22 @@ fn status(places: &Places) {
     let (new, former) = (versions::has_new, versions::has_former);
     println!("new version {}", yes(new(&places.folder)));
     println!("former version {}", yes(former(&places.folder)));
+}
+
+/// What a TV says that has nothing but Lumo.
+fn status_alone(places: &Places) {
+    let system = places.seen.join(cover::ORIGINAL);
+    let yes = |is| if is { "yes" } else { "no" };
+    let version = releases::version(&places.seen);
+    let is_kept = releases::running(&system, &places.seen)
+        .is_ok_and(|running| releases::is_kept(&system, &running));
+    println!("runs lumo\nonly system yes");
+    println!("version {}", version.as_deref().unwrap_or("unknown"));
+    println!("kept {}", yes(is_kept));
+    println!("another version waits {}", yes(releases::has_next(&system)));
+    let on = if login::is_on(&system) { "on" } else { "off" };
+    println!("own login {on}");
+    println!("keys for the own login {}", login::count(&system));
 }
 
 fn decide(places: &Places, next: &str, later: &str) -> Result<()> {

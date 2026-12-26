@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The release of Lumo on a system partition that has nothing else, and how another one takes its
+//! place.
+//!
+//! | In `FOLDER` | What it is |
+//! |---|---|
+//! | `r-NAME` | a whole release, a folder as `tree.sh` makes it |
+//! | `current` | a link to the one that the TV starts |
+//! | `next` | a link to one that the TV starts a single time, instead |
+//! | `access` | the owner's keys and the key of the TV, see `login` |
+//!
+//! `offer` writes a new release beside the running one. `begin` starts it once: the link goes
+//! before the release runs, so the start after that has the old one again. Only `settle`, which
+//! somebody calls who has seen the new one work, makes it the one that starts. It deletes all others, so the
+//! TV never keeps a former version. `replace` is for restore mode, where the present release
+//! does not work anyway.
+//!
+//! A release is written under a name that nobody starts, read back from the card and compared
+//! before it gets its own. All links change in one step. So the TV has a whole release after a
+//! power cut at any moment.
+use crate::{archive, cover, install};
+use std::fs::{self, File, Permissions};
+use std::io::{Error, ErrorKind, Result};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::{Component, Path, PathBuf};
+
+/// On the system partition.
+pub const FOLDER: &str = "lumo";
+const CURRENT: &str = "current";
+const NEXT: &str = "next";
+const BEGIN: &str = "r-";
+/// A release until it is complete, and a link until it is in its place.
+const DRAFT: &str = "new.part";
+const LINK: &str = "link.part";
+/// In a release: its name, see `tree.sh`.
+const NAME: &str = "etc/version";
+/// One release can start each time and another one run, so a third name is always free.
+const AGAIN: [&str; 3] = ["", "-2", "-3"];
+
+fn bad(what: impl Into<String>) -> Error {
+    Error::new(ErrorKind::InvalidData, what.into())
+}
+
+/// The release that starts now. It is whole, and nobody but root can have changed it. `system`
+/// is the system partition here and below.
+pub fn begin(system: &Path) -> Result<PathBuf> {
+    let folder = system.join(FOLDER);
+    if let Ok(next) = named(&folder, NEXT) {
+        let gone = install::writable(system, || {
+            fs::remove_file(folder.join(NEXT))?;
+            keep(&folder)
+        });
+        // If the link cannot go, the TV would start this release again and again.
+        if gone.is_ok() && cover::check(&next).is_ok() {
+            return Ok(next);
+        }
+    }
+    let release = named(&folder, CURRENT)?;
+    cover::check(&release).map(|()| release)
+}
+
+/// The release that a link names.
+fn named(folder: &Path, link: &str) -> Result<PathBuf> {
+    let target = fs::read_link(folder.join(link))?;
+    match is_name(&target) {
+        true => Ok(folder.join(target)),
+        false => Err(bad(format!("{} is no release", target.display()))),
+    }
+}
+
+fn is_name(path: &Path) -> bool {
+    let mut parts = path.components();
+    let first = matches!(parts.next(), Some(Component::Normal(name))
+        if name.to_str().is_some_and(|name| name.starts_with(BEGIN)));
+    first && parts.next().is_none()
+}
+
+/// Whether the TV starts a release from here at all.
+pub fn is_there(system: &Path) -> bool {
+    named(&system.join(FOLDER), CURRENT).is_ok_and(|release| release.is_dir())
+}
+
+/// Whether the TV runs a release from here, so Lumo is its only system. `seen` is where the system
+/// partition usually is.
+pub fn is_alone(seen: &Path) -> bool {
+    cover::is_laid(seen) && running(&seen.join(cover::ORIGINAL), seen).is_ok()
+}
+
+/// The name of the version in a folder, as far as it has one.
+pub fn version(tree: &Path) -> Option<String> {
+    let text = fs::read_to_string(tree.join(NAME)).ok()?;
+    let name = text.trim();
+    let is_good = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    is_good.then(|| name.into())
+}
+
+/// The release that `tree` shows, for example the one over `/system`. A mount shows the same
+/// folder of the card.
+pub fn running(system: &Path, tree: &Path) -> Result<PathBuf> {
+    let same = |path: &Path| {
+        fs::metadata(path)
+            .map(|about| (about.dev(), about.ino()))
+            .ok()
+    };
+    let wanted = same(tree);
+    releases(&system.join(FOLDER))?
+        .into_iter()
+        .find(|release| wanted.is_some() && same(release) == wanted)
+        .ok_or_else(|| Error::new(ErrorKind::NotFound, "no release from here runs"))
+}
+
+/// Whether the next start has another release than the ones after it.
+pub fn has_next(system: &Path) -> bool {
+    named(&system.join(FOLDER), NEXT).is_ok()
+}
+
+/// Whether `release` is the one that starts each time.
+pub fn is_kept(system: &Path, release: &Path) -> bool {
+    named(&system.join(FOLDER), CURRENT).is_ok_and(|kept| kept == release)
+}
+
+fn releases(folder: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        if is_name(Path::new(&file.file_name())) {
+            found.push(file.path());
+        }
+    }
+    Ok(found)
+}
+
+/// Write the release of an archive beside the one that runs, and start it a single time. The
+/// answer is its folder.
+pub fn offer(system: &Path, archive: &[u8], running: &Path) -> Result<PathBuf> {
+    bring(system, archive, NEXT, Some(running))
+}
+
+/// Put the release of an archive into the place of the present one, which goes at once. No
+/// release may run.
+pub fn replace(system: &Path, archive: &[u8]) -> Result<PathBuf> {
+    let release = bring(system, archive, CURRENT, None)?;
+    settle(system, &release)?;
+    Ok(release)
+}
+
+fn bring(system: &Path, archive: &[u8], link: &str, running: Option<&Path>) -> Result<PathBuf> {
+    let folder = system.join(FOLDER);
+    let mut release = PathBuf::new();
+    install::writable(system, || {
+        release = write(&folder, archive, running)?;
+        point(&folder, link, &release)
+    })?;
+    Ok(release)
+}
+
+fn write(folder: &Path, archive: &[u8], running: Option<&Path>) -> Result<PathBuf> {
+    match fs::create_dir(folder) {
+        // The login that this runs in can have any `umask`.
+        Ok(()) => fs::set_permissions(folder, Permissions::from_mode(0o755))?,
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
+    }
+    let draft = folder.join(DRAFT);
+    remove(&draft)?;
+    let whole = archive::unpack(&mut &archive[..], &draft)
+        .and_then(|()| cover::check(&draft))
+        .and_then(|()| {
+            // SAFETY: The call takes nothing and gives nothing.
+            unsafe { libc::sync() };
+            // Without this the comparison is still one with the kernel's memory.
+            install::forget();
+            archive::compare(&mut &archive[..], &draft)
+        })
+        .and_then(|()| version(&draft).ok_or_else(|| bad("the release has no name")));
+    let version = match whole {
+        Ok(version) => version,
+        Err(error) => {
+            remove(&draft)?;
+            return Err(error);
+        }
+    };
+    // One with the same name can run, or be the damaged one that this one is for.
+    let kept = named(folder, CURRENT).ok();
+    let is_free = |place: &PathBuf| kept.as_ref() != Some(place) && running != Some(place);
+    let release = AGAIN
+        .map(|end| folder.join(format!("{BEGIN}{version}{end}")))
+        .into_iter()
+        .find(is_free)
+        .ok_or_else(|| bad("no name is free"))?;
+    remove(&release)?;
+    fs::rename(&draft, &release)?;
+    keep(folder)?;
+    Ok(release)
+}
+
+/// Let a link name this release.
+fn point(folder: &Path, link: &str, release: &Path) -> Result<()> {
+    let name = release.file_name().ok_or_else(|| bad("no release"))?;
+    let draft = folder.join(LINK);
+    let _ = fs::remove_file(&draft);
+    symlink(name, &draft)?;
+    fs::rename(&draft, folder.join(link))?;
+    keep(folder)
+}
+
+/// Start this release from now on, and delete everything of all others.
+pub fn settle(system: &Path, release: &Path) -> Result<()> {
+    let folder = system.join(FOLDER);
+    install::writable(system, || {
+        if !is_kept(system, release) {
+            point(&folder, CURRENT, release)?;
+        }
+        for link in [NEXT, LINK] {
+            let _ = fs::remove_file(folder.join(link));
+        }
+        remove(&folder.join(DRAFT))?;
+        for other in releases(&folder)? {
+            if other != release {
+                remove(&other)?;
+            }
+        }
+        keep(&folder)
+    })
+}
+
+/// Delete a folder that may be missing.
+fn remove(folder: &Path) -> Result<()> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// The new names are on the card when this returns.
+fn keep(folder: &Path) -> Result<()> {
+    File::open(folder)?.sync_all()
+}

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Checks the base of Lumo TV (line, start, base, net and phone) and builds it for the TV.
+# Checks the base of Lumo TV (line, start, first, base, net and phone) and builds it for the TV.
 # The Makefile calls it with one of its targets:
 #
-#   test-base           format, lints and tests of the five crates on this computer
+#   test-base           format, lints and tests of the six crates on this computer
 #   build-base          the programs for the TV into the folder OUT, and lumo-system.tar, which
 #                       is all of Lumo's system in the form that start/src/lib.rs describes. It
 #                       has the owner's login from home/fallback.
-#                       install.sh from start/ beside them brings it onto a TV
+#                       install.sh from start/ beside them brings it onto a TV, and alone.sh makes
+#                       it the only system there
 #   check-base-remote   the tests of Lumo Remote, the Android app, against lumo-phone
 #   check-base-rights   whether lumo-phone gives up root and still keeps its files
 #
@@ -48,7 +49,7 @@ stop() {
 
 case "${1:-}" in
     test-base)
-        for crate in line start base net phone; do
+        for crate in line start first base net phone; do
             echo "== $crate"
             manifest=(--manifest-path "$crate/Cargo.toml")
             cargo fmt "${manifest[@]}" --check
@@ -97,7 +98,7 @@ mount --bind "$2" "$3/vendor"
 mount --rbind "$3" /mnt
 cd /mnt/source
 export CARGO_HOME=/mnt/cargo CARGO_TARGET_DIR=/mnt/$4 TMPDIR=/mnt
-for crate in start base net phone; do
+for crate in start first base net phone; do
     cargo build "${@:6}" --release --target "$5" --manifest-path "$crate/Cargo.toml" < /dev/null
 done
 VIEW
@@ -114,7 +115,7 @@ VIEW
             rm -rf "$work/login"
         done
         cd "$work/one/$cpu/release"
-        programs=(lumo-base lumo-net lumo-phone lumo-start lumo-fallback lumo-hostkey)
+        programs=(lumo-base lumo-net lumo-phone lumo-start lumo-first lumo-fallback lumo-hostkey)
         notices=(Dropbear-LICENSE musl-COPYRIGHT)
         for program in "${programs[@]}"; do
             cmp "$program" "$work/two/$cpu/release/$program" ||
@@ -122,7 +123,7 @@ VIEW
             readelf -lWd "$program" > "$work/elf"
             ! grep -Eq 'INTERP|NEEDED' "$work/elf" || stop "$program needs a library."
         done
-        install -m 755 -t "$out" -- "${programs[@]}" "$root/start/install.sh"
+        install -m 755 -t "$out" -- "${programs[@]}" "$root"/start/{install,alone,tree}.sh
         install -m 644 -t "$out" -- "${notices[@]}"
         umask 022
         bash "$root/start/tree.sh" "$out" "$work/tree"

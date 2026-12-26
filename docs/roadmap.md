@@ -51,7 +51,7 @@ and the sections about the manager, Cast and the streaming apps are kept as they
 | 1 | SmartCast Home | [Lumo Home](../home/README.md) works in the guest. |
 | 2 | [Phone API](apps/manage.md): `manage` and `lighttpd` | [One manager](../home/service/README.md) does it all in the guest: Lumo Home, [every phone request](phone-api.md), pairing, optional parts and the TV's announcement. The original one is not running then. [Apps on the TV](#what-the-tv-asks-of-the-manager) and the first setup still need answers. The web server is still the original. |
 | 3 | Independent services: [storage](apps/storaged.md), [discovery](apps/mdns-app.md), [clock](apps/sntpd.md), [app installer](apps/install-manager.md), [first setup](apps/cirrent.md), [messages](apps/viziosdkd.md), logging | Not started. |
-| 4 | [Web server](apps/index.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [undo from USB](#undo-from-a-usb-drive). |
+| 4 | [Web server](apps/index.md) and network programs | Not started. Build current open-source versions. Network programs wait for the [restore from USB](#restore-from-a-usb-drive). |
 | 5 | [Settings](apps/sysapp.md), the [app manager](apps/amapp.md) and the script that starts them | Not started. The TV restarts endlessly without them. They need the [starter](board.md#replace-these-last) and a test of their own. |
 | 6 | [Picture, sound and panel service](apps/plf-app.md) and the [controller link](apps/rs232-server.md) | Not started. The driver interfaces must be understood first. |
 
@@ -404,22 +404,14 @@ off as needed and see who may use it. It accepts only keys, never a password.
 4. **Test it in the guest.** Done: on and off across a restart, an update and standby, a login
    without `lumo-base`, a lost network, a full disk and a damaged key file.
 
-### Undo from a USB drive
+### Restore from a USB drive
 
-**Planned. Nothing is built.** Every way into the TV needs its network today.
-If a change breaks the network while the TV still starts, the owner should be
-able to undo it with a USB drive.
+**Built, and tried on one TV.** A TV with nothing but Lumo has [restore mode](alone.md#restore-mode).
+The owner holds a Volume button while the TV starts, and a small program that needs neither the
+network nor the rest of Lumo takes a signed release from a USB drive. On December 26, 2026 it
+brought the release back on the owner's M60-D1, with the drive in from the start.
 
-1. **Make an undo file on the owner's computer.** It names one TV and one
-   change, and the owner signs it with their own key.
-2. **Let Lumo read it.** The independent supervisor looks for this one file on
-   a drive and checks the signature. It accepts only its own fixed undo
-   command and never runs a program from the drive.
-3. **Test it in the guest.** Include a wrong key, an old file, another TV, a
-   damaged drive and a drive that is removed too early.
-
-It cannot help a TV that no longer starts. Until it has passed,
-[keep the drive empty](board.md#if-ssh-is-lost).
+It cannot help a TV whose system partition cannot be read.
 
 ### Updating Lumo TV from GitHub
 

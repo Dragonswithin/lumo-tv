@@ -100,7 +100,7 @@ fn unknown(script: &Path) -> Error {
 }
 
 /// Do something while the system partition can be written.
-pub(crate) fn writable(system: &Path, change: impl FnOnce() -> Result<()>) -> Result<()> {
+pub fn writable(system: &Path, change: impl FnOnce() -> Result<()>) -> Result<()> {
     mount(None, system, libc::MS_REMOUNT | libc::MS_RELATIME)?;
     let done = change();
     // SAFETY: This call has no conditions.
@@ -113,7 +113,14 @@ pub(crate) fn writable(system: &Path, change: impl FnOnce() -> Result<()>) -> Re
     done.and(closed)
 }
 
-/// Put `bytes` into the place of a file. The new one is on the card before the old one goes.
+/// Have the kernel forget what it has read, so that the next reading comes from the card. Only root
+/// can do that. In a test the reading comes from the memory.
+pub(crate) fn forget() {
+    let _ = fs::write("/proc/sys/vm/drop_caches", "3");
+}
+
+/// Put `bytes` into the place of a file. The new one is on the card, and has been read from there,
+/// before the old one goes.
 /// With `like` it also gets the owner and the time of the old one.
 pub(crate) fn replace(
     path: &Path,
@@ -131,6 +138,11 @@ pub(crate) fn replace(
     }
     file.set_permissions(Permissions::from_mode(rights & 0o777))?;
     file.sync_all()?;
+    forget();
+    if fs::read(&draft)? != bytes {
+        let text = format!("the card has changed {}", draft.display());
+        return Err(Error::new(ErrorKind::InvalidData, text));
+    }
     fs::rename(&draft, path)?;
     path.parent()
         .map_or(Ok(()), |folder| File::open(folder)?.sync_all())

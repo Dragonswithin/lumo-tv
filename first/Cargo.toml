@@ -1,0 +1,19 @@
+[package]
+name = "lumo-first"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "The first program of the M60-D1: starts Lumo, or restores it from a USB drive"
+
+[dependencies]
+libc = "0.2"
+lumo-start = { path = "../start" }
+ring = { version = "0.17", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

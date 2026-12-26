@@ -133,6 +133,29 @@ pub(crate) fn mount(source: Option<&Path>, place: &Path, flags: libc::c_ulong) -
     named(done, place)
 }
 
+/// Do something while the file system of `device` is at `place`, a new folder in memory.
+pub fn with(
+    device: &Path,
+    place: &Path,
+    can_write: bool,
+    act: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let _ = fs::create_dir(place);
+    let flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+    let flags = flags | if can_write { 0 } else { libc::MS_RDONLY };
+    let (from, at) = (text(device)?, text(place)?);
+    // SAFETY: All texts live longer than the call, and ext4 needs no data.
+    let done = unsafe {
+        let nothing = std::ptr::null();
+        libc::mount(from.as_ptr(), at.as_ptr(), c"ext4".as_ptr(), flags, nothing)
+    };
+    named(done, device)?;
+    let done = act();
+    let gone = unmount(place);
+    let _ = fs::remove_dir(place);
+    done.and(gone)
+}
+
 fn unmount(place: &Path) -> Result<()> {
     let text = text(place)?;
     // SAFETY: The text lives longer than the call.

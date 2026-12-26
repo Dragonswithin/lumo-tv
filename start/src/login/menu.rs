@@ -21,6 +21,8 @@ pub const GONE: &str = "This key is not there any more.";
 /// What the pages depend on.
 pub struct State {
     pub is_on: bool,
+    /// Where the login answers while it is on.
+    pub port: u16,
     pub keys: Vec<Key>,
     /// Whether another login answers, most likely the owner's own.
     pub has_other: bool,
@@ -52,10 +54,12 @@ pub fn page(state: &State, id: &str) -> Option<Page> {
 }
 
 fn first(state: &State) -> Page {
-    let switch = Row::new(SWITCH, "Login", Value::Switch(state.is_on)).with_help(
+    let help = format!(
         "While this is on, computers with a key on this page can log in as root over the network, \
-         on port 2222. There is no password.",
+         on port {}. There is no password.",
+        state.port
     );
+    let switch = Row::new(SWITCH, "Login", Value::Switch(state.is_on)).with_help(&help);
     let key = |key: &Key| {
         let page = Value::Page {
             id: format!("{KEY}{}", key.id()),
@@ -166,6 +170,7 @@ mod tests {
 
     fn state(text: &str) -> State {
         State {
+            port: 2222,
             is_on: true,
             keys: keys::list(text),
             has_other: true,

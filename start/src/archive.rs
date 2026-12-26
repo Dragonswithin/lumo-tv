@@ -110,6 +110,53 @@ pub fn unpack(from: &mut impl Read, to: &Path) -> Result<()> {
     }
 }
 
+/// An error if the folder `at` does not have exactly the files of the archive. This reads all of
+/// them.
+pub fn compare(from: &mut impl Read, at: &Path) -> Result<()> {
+    let mut header = Header([0; BLOCK]);
+    let mut names = 0;
+    loop {
+        from.read_exact(&mut header.0)?;
+        if header.0 == [0; BLOCK] {
+            break;
+        }
+        let name = header.name()?;
+        let path = at.join(&name);
+        let is_same = match header.0[KIND] {
+            b'5' => path.is_dir(),
+            b'2' => fs::read_link(&path)? == Path::new(header.text(TARGET)?),
+            _ => {
+                let size = header.number(SIZE)?.min(LARGEST);
+                let mut bytes = vec![0; size.next_multiple_of(BLOCK as u64) as usize];
+                from.read_exact(&mut bytes)?;
+                fs::read(&path)? == bytes[..size as usize]
+            }
+        };
+        if !is_same {
+            let text = format!("{} is not as in the archive", path.display());
+            return Err(Error::new(ErrorKind::InvalidData, text));
+        }
+        names += 1;
+    }
+    match count(at)? {
+        there if there == names => Ok(()),
+        _ => Err(bad("has other files than the folder")),
+    }
+}
+
+/// How many files, links and folders there are, with the folder itself.
+fn count(folder: &Path) -> Result<usize> {
+    fs::read_dir(folder)?.try_fold(1, |sum, file| {
+        let file = file?;
+        Ok(sum
+            + if file.file_type()?.is_dir() {
+                count(&file.path())?
+            } else {
+                1
+            })
+    })
+}
+
 /// One file, and what fills its last block up.
 fn write(from: &mut impl Read, size: u64, path: &Path) -> Result<()> {
     if size > LARGEST {
