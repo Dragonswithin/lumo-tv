@@ -131,6 +131,22 @@ Zones on and off**, because that choice changes it more than anything else.
 3. Measure a dark gray between two bright areas as well. The black picture for it has the same
    bright areas, so that their light in the room and in the lens drops out.
 
+### Colors
+
+A camera does not see colors as an eye does, and its own matrix is only roughly right.
+So the reading needs a second leg:
+
+1. Show red, green, blue, their mixes, three pale colors and a skin tone as fields on black, each
+   with the same exposure, and white before and after them.
+2. Divide by the white of the TV, and turn the result into light, saturation and hue with the
+   matrix that Android gives for the camera.
+3. Send **the same colors as HDR and as SDR.** What the camera gets wrong is the same in both. If
+   only one of them is off, the TV is the cause.
+4. If all colors are too pale, use Color, which leaves white alone. For one color that is too dark,
+   use its brightness in the color table. Try one step first, and calculate the rest from its effect.
+5. Pale colors and skin count more than pure ones, because pictures are made of them. The matrix
+   is least reliable for deep blue, so do not correct that by it.
+
 ### HDR10
 
 HDR has its own values for each mode, so it needs its own round. The method is the same, with
@@ -196,7 +212,7 @@ because the deeper black cost too much detail in dark scenes.
 
 ### HDMI-1 with a Chromecast
 
-Mode Calibrated Dark, backlight 50. Light of dark grays, where 100 % is right:
+Mode Calibrated Dark, with its usual backlight: 30 for SDR and 50 for HDR10. Light of dark grays, where 100 % is right:
 
 | Picture | Before | After |
 | --- | --- | --- |
@@ -209,6 +225,17 @@ Mode Calibrated Dark, backlight 50. Light of dark grays, where 100 % is right:
 
 - **Every input needs its own dark points.** HDMI-1 goes through the picture processor and
   HDMI-5 does not. With the zones off, HDMI-1 was still much too dark in the shadows.
+- **HDR10 colors were too pale,** those of SDR were not. Color and the brightness of green
+  corrected that in three rounds:
+
+  | Color | SDR | HDR10 before | HDR10 after |
+  | --- | --- | --- | --- |
+  | Saturation of skin | 102 % | 84 % | 104 % |
+  | Saturation of pale red, green and blue | 105, 96 and 85 % | 86, 81 and 72 % | 107, 94 and 89 % |
+  | Light of pure green | 72 % | 65 % | 92 % |
+  | Mean error of six colors, in the units of CIELAB | 7.7 | 13.2 | 4.3 |
+
+  The price is deep blue. Its light rose from 121 to 169 %. Pale blue stayed at 108 %.
 - **What is left.** In SDR, red is 9 % too weak at gray 26 and 7 % at gray 38. Gray 13 read
   157 %, but that picture ended after its part of the video, so the number is not reliable.
 - **4K HDR arrives.** Lumo got 3840 by 2160 at 60 Hz as HDR10. The Chromecast also sent a video
@@ -244,6 +271,8 @@ exactly one color, it would be 0.82. That is why text belongs in Computer.
 - **One mode for all.** That 7 was also taken for the other modes, where it is wrong.
 - **One reading.** The error only showed because the same picture came again in another round.
   The app should repeat one picture at the start and the end, and start over if they differ.
+- **Colors changed on the way.** A tool that makes the video may convert raw pictures by itself.
+  Decode the finished video and compare its numbers with the intended ones.
 - **A test that needs a still hand.** See [the way to follow it](#following-a-phone-in-the-hand).
 - **Throwing away a good half.** If the second round fails, keep what the first one has proved.
 - **A phone that moves out of sight,** or another app that takes the camera. Stop, say so, and put the
@@ -285,7 +314,8 @@ command for [AI assistants](roadmap.md#ai-control-for-every-lumo-app).
   itself goes through the same curve and sharpness is not known. If not, it cannot replace a
   picture from the input.
 - Game, HDMI-2 to 4, HLG, and SDR in UHD.
-- HDR colors. Only grays were measured. The brightest field also needs another look.
+- Deep blue in HDR10, and colors deeper than BT.709. Pure P3 red and green looked hardly deeper
+  than those of BT.709. The brightest gray field also needs another look.
 - Why pure colors have less light than inside white.
 - Other phones. One had a raw picture of 4080 by 3060 cells, with the screen across a third of it.
 - A comparison with a color meter.
