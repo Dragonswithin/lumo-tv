@@ -8,6 +8,15 @@ license = "GPL-2.0-or-later"
 name = "cast_media"
 crate-type = ["cdylib"]
 
+# The library belongs to the receiver and its C library, so it is built for gnueabihf. The program
+# needs nothing of the TV and is built for musleabihf, like the others.
+[[bin]]
+name = "lumo-cast"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+
 [profile.release]
 panic = "abort"
 strip = true

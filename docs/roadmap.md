@@ -169,7 +169,8 @@ The [bare system](board.md#from-the-ground-up) has none, and the base is not bui
 it:
 
 So far there is the [library](../cast/src/lib.rs) through which the receiver will play sound and
-video. It still plays nothing. With it the receiver starts in the emulator, without a picture, and
+video, and the [program](../cast/src/main.rs) that shuts the receiver in and ends it. The library still
+plays nothing. With it the receiver starts in the emulator, without a picture, and
 a phone program there connects and gets its status. What is left:
 
 1. **Learn what the receiver needs.** Its libraries, the certificate that phones ask
