@@ -30,7 +30,7 @@ row stands on the ones above it.
 | 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Works in the emulator, with [the interface](phone-api.md) that the TV has now. Lumo Remote also worked with it on the TV. |
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
 | 8 | Installing the base, and the way back to the whole original | [Works in the emulator](../base/README.md#beside-the-original), also after failed starts, and one TV has had Lumo to stay since December 25, 2026. One command on a computer brings Lumo and its Wi-Fi network onto the TV, and another takes it away without a trace. Updates work the same way, with the version before as the first way back. Lumo Remote brings the owner's other settings along. An update from the menu is missing. |
-| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Not started. Google's own receiver has to run on Lumo's base. |
+| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Begun. Google's own receiver starts on Lumo's base in the emulator and answers a phone program there. It plays nothing yet. |
 | 10 | [Lumo Home](../home/README.md), [Lumo Player](#lumo-player) and other extras | Home works beside the stock programs. It moves to the base last. |
 
 Everything that Lumo adds beyond the base is
@@ -161,12 +161,16 @@ it off or remove it, and phones notice nothing.
 
 ### Managing Cast and streaming apps
 
-**The built-in Chromecast has to come back. Nothing is built.** A finished Lumo TV lets
+**The built-in Chromecast has to come back.** A finished Lumo TV lets
 a phone cast to the TV itself, as it does today and without a device at an HDMI socket.
 It may come late, but the project is not finished without it. It has to be Google's own
 receiver from the TV, because [phones accept no other](board.md#managed-not-rewritten).
 The [bare system](board.md#from-the-ground-up) has none, and the base is not built around
 it:
+
+So far there is the [library](../cast/src/lib.rs) through which the receiver will play sound and
+video. It still plays nothing. With it the receiver starts in the emulator, without a picture, and
+a phone program there connects and gets its status. What is left:
 
 1. **Learn what the receiver needs.** Its libraries, the certificate that phones ask
    for, the video decoder, a layer of its own, the sound, the network name and the
