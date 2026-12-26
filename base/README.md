@@ -49,10 +49,11 @@ picture on HDMI-5, and silence. In the second one HDMI-1 and HDMI-5 were right i
 Remote worked too, and at the end the original system came back as it was.
 
 Since then, HDR10 in 4K from a Chromecast has arrived at HDMI-1, and the TV's speakers and a sound
-bar have played.
+bar have played. On December 25, 2026 one TV got Lumo to stay, as an update of a Lumo that ran there
+already. HDMI-5 came back in 1080p at 120 Hz with all settings as before.
 
-**Not tried on a TV yet:** a start of the TV by Lumo itself, HLG, compressed sound, Wi-Fi, lamps that follow the light in the room, and Game Low Latency on HDMI-1
-to 4.
+**Not tried on a TV yet:** a start of the TV by Lumo itself after the plug was out, HLG, compressed
+sound, Wi-Fi, lamps that follow the light in the room, and Game Low Latency on HDMI-1 to 4.
 
 **Still missing:** Lumo Home and its apps, the analog input, captions, a PIN, other
 languages, a page for root access, networks that only take WPA3, and updates from the
@@ -154,8 +155,9 @@ In the emulator another key and a password were refused. The login was back with
 its server had been killed. It went on working when the owner's own server was killed, when `lumo-base` was
 killed, and when the original had lost its shell, which ended the owner's own login. The new login
 then gave the original its shell back with nothing but the locked tools. `keep` refused as long as
-the login did not work. No TV has had it yet, and a page in the menu to turn it off and to see the
-keys is [still planned](../docs/roadmap.md#managing-root-access).
+the login did not work. On the TV both logins have worked beside each other since December 25, 2026.
+None of these failures was tried there. A page in the menu to turn the login off and to see the keys
+is [still planned](../docs/roadmap.md#managing-root-access).
 
 ## What it keeps on the TV
 
