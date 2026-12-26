@@ -45,6 +45,8 @@ So the screen's own white is the reference for everything, and the app never pro
   picture again with half the sensitivity.
 - **One unit for all.** Divide by exposure and sensitivity. Then pictures with different
   exposures can be compared.
+- **Keep the phone awake.** Shortly before its screen turned off, the phone's own face
+  detection took the camera away in the middle of a test. The app has to keep the screen on.
 
 ## Finding the screen
 
@@ -56,14 +58,19 @@ So the screen's own white is the reference for everything, and the app never pro
 4. Correct the falloff of the lens with the map that the camera gives for each picture.
 
 The phone may stand at an angle. It must not move during a round, so **find the screen
-again before every round** and compare the corners at its end.
+again before every round** and compare the corners at its end. Without that comparison, a black
+picture at the same backlight gave seven times the light at the left edge as half a minute
+later, while the middle stayed within 2 %. A phone that moves a little is the likely cause: a
+narrow strip at the edge then shows the frame of the TV. Large areas in the middle hardly change.
 
 ## The room
 
 A darkened room by day still put as much light on the screen as its own black did. So every
 dark gray needs a black picture **with the same exposure right before or after it**, and the
 difference counts. For brighter grays, one black picture per round is enough. For the map of
-light leaks, subtract the same black picture at backlight 0.
+light leaks, subtract the same black picture at backlight 0. Black at three levels of the
+backlight also gives the room's own part: the TV's light follows the level, and the room's
+does not. With a lamp on beside the TV, it was about 1 % of the black in the middle of the screen.
 
 ## The test
 
@@ -98,6 +105,18 @@ and steps 3 to 5 about four.
    **best** round, not the last one. The darkest point can overshoot.
 6. Each picture mode has its own values. Those of one mode are a good start for the next.
 
+### Shadows
+
+The light of dark grays needs its own round, **after the person has chosen between Active LED
+Zones on and off**, because that choice changes it more than anything else.
+
+1. Compare the grays 13, 26 and 51 with gamma 2.2, each above a black picture with the same
+   exposure.
+2. Move red, green and blue of the points 5, 10 and 20 percent, so that the light changes and
+   the tint does not.
+3. Measure a dark gray between two bright areas as well. The black picture for it has the same
+   bright areas, so that their light in the room and in the lens drops out.
+
 ## Results on one TV
 
 These are camera readings of one panel, not values for others.
@@ -114,9 +133,34 @@ These are camera readings of one panel, not values for others.
 - **Active LED Zones.** Close to a white box they cut the glow to a quarter, and far from it to
   a sixth. They also change the steps: middle grays had up to 13 % more light, and dark ones
   about 23 % less. Without them, the steps from gray 77 up were within 4 % of gamma 2.2.
+- **Shadows with Active LED Zones.** Beside bright areas they were too dark, and how much
+  depended on the scene. Raising the dark points helped only in part: what is right for a dark
+  scene is still too dark beside a window, and more would wash out the dark scene.
+- **Black Detail** did not help. Low changed nothing that could be measured with plain grays,
+  and Medium made them 3 to 7 points darker.
 - **Pure colors.** Red, green and blue one by one gave only 70 to 82 % of what they give
   inside white. It was the same in both modes, with and without the zones. The
   cause is open.
+
+### Shadows and the zones
+
+Light of a dark gray, where 100 % is gamma 2.2:
+
+| Setting | Scene | Gray 13 | Gray 26 | Gray 51 |
+| --- | --- | ---: | ---: | ---: |
+| Zones on | The gray alone | 61 % | 73 % | 96 % |
+| Zones on, dark points raised | The gray alone | 99 % | 108 % | 106 % |
+| The same | Beside large bright areas | 67 % | 75 % | 85 % |
+| Zones off, the same points | Beside large bright areas | 157 % | 118 % | 104 % |
+| Zones off, corrected | The gray alone | 99 % | 100 % | 99 % |
+
+With the zones on, gray 26 had 74 % beside large bright areas, 82 % beside a small one and
+96 % beside large weak ones. Without them it had the same light beside bright areas as alone, so one
+correction fits every scene. Between the points, gray 38 was 7 % too dark after the last round.
+
+The price is black: without the zones, a black screen had about 20 times the light, 0.08 % of
+white, and the light leaks show. In a comparison without names, the owner of the TV chose the zones off,
+because the deeper black cost too much detail in dark scenes.
 
 ### Sharpness
 
@@ -143,6 +187,8 @@ exactly one color, it would be 0.82. That is why text belongs in Computer.
   Calibrated Dark: 0.99, but 1.08 in the next round. The zones change the light of middle
   grays and need time to settle, which is the likely cause. Without them, readings came
   back within 1 %.
+- **Only plain grays.** A gray that fills the screen says little about a real scene as long as
+  the zones are on. Always measure one beside bright areas too.
 - **One mode for all.** That 7 was also taken for the other modes, where it is wrong.
 - **One reading.** The error only showed because the same picture came again in another round.
   The app should repeat one picture at the start and the end, and start over if they differ.
@@ -150,6 +196,8 @@ exactly one color, it would be 0.82. That is why text belongs in Computer.
   settings back.
 - **White pictures without a warning.** They hide everything else on the screen. Say before
   how long it takes, and show the progress in the picture.
+- **Starting again by itself.** After a failure, the person may have put the phone down. Every
+  try needs a new yes, a countdown, and a look at whether the phone is unlocked.
 
 ## Rules for both apps
 
