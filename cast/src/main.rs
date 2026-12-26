@@ -8,8 +8,9 @@
 //! The receiver is a browser from 2020 that the whole home network can talk to. So it gets
 //! namespaces of its own, a user without rights and nothing of Lumo's:
 //!
-//! - `/cast` is FOLDER. `/data` and `/tmp` are empty and in memory, so nothing stays. `/system` only
-//!   leads to `xtask` in FOLDER, the programs for the sealed part of the chip.
+//! - `/cast` is FOLDER. `/data` and `/tmp` are empty and in memory, so nothing stays. `/system`
+//!   only leads to `xtask` in FOLDER, the programs for the sealed part of the chip, and has a copy of
+//!   the list of name servers.
 //! - `/dev` has the few devices that `DEVICES` names, and no storage.
 //! - `/protected` is the TV's own data for Cast, see `certificate`. Only this program sees it.
 //!
@@ -44,6 +45,8 @@ const DEVICES: [&str; 7] = [
     "armorgate",
     "hidtvreg",
 ];
+/// The name servers of the network, for every program of the TV.
+const NAMES: &str = "/etc/resolv.conf";
 /// The receiver keeps its settings and the pages' files there. It used less than 20 MB in the
 /// emulator.
 const ROOM: &str = "size=100m,mode=755";
@@ -154,6 +157,10 @@ fn start(options: &[String]) -> Result<Child> {
             "--default-eureka-name-prefix=Lumo-TV-",
             "--app-config-path=/cast/etc/apps.json",
         ])
+        // Phones only talk to it encrypted, for which it makes a certificate that is valid from now
+        // on. By itself it waits for word that the clock is right, and nothing here sends that. So
+        // start it only after `lumo-net` has set the clock.
+        .args(["--initialize-tls-cert-immediately"])
         .args(["--enable-logging=stderr"])
         .args(options)
         .env_clear()
@@ -176,6 +183,9 @@ fn start(options: &[String]) -> Result<Child> {
 
 /// Build what the receiver sees of the TV.
 fn shut_in(folder: &Path) -> Result<()> {
+    // The real list is in Lumo's part of /tmp, which gets covered below. `lumo-net` makes a new file
+    // when the network changes. This copy does not follow, which will do for a trial of some minutes.
+    let names = fs::read(NAMES);
     if let Err(error) = certificate() {
         eprintln!("lumo-cast: no certificate, so phones will refuse the receiver: {error}");
     }
@@ -211,11 +221,16 @@ fn shut_in(folder: &Path) -> Result<()> {
         DirBuilder::new().mode(0o700).create(name)?;
         chown(name, Some(USER), Some(USER))?;
     }
-    // Of the system it gets only the programs that the maker's library loads into the sealed part.
-    // The library looks for them at this place.
+    // Of the system it gets only the programs that the maker's library loads into the sealed part,
+    // where the library looks for them, and the name servers. `/etc` leads to `/system/etc`.
     mount("tmpfs", "/system", "tmpfs", own, "size=64k,mode=755")?;
     fs::create_dir("/system/misc")?;
     symlink("/cast/xtask", "/system/misc/xtask")?;
+    fs::create_dir("/system/etc")?;
+    match names {
+        Ok(names) => fs::write(NAMES, names)?,
+        Err(error) => eprintln!("lumo-cast: no name servers, so no internet: {error}"),
+    }
     Ok(())
 }
 
