@@ -9,8 +9,9 @@ tries, as the base for two programs:
 - **Lumo Remote** gets the other half. It guides the person and measures with the camera.
 
 **Neither is built.** On December 25, 2026, the method worked on one M60-D1 with Lumo's base,
-HDMI-5, 1080p at 120 Hz and SDR. A computer showed the pictures and ran the
-calculations, and a small program on an Android phone took them. It is a part of
+HDMI-5, 1080p at 120 Hz and SDR, and later that day at HDMI-1 with SDR and HDR10 from a
+Chromecast. A computer prepared the pictures and ran the calculations, and a small program on
+an Android phone took them. It is a part of
 [settings that choose themselves](roadmap.md#settings-that-choose-themselves) and the
 first step to [help for an older screen](roadmap.md#help-for-an-older-screen).
 
@@ -62,6 +63,19 @@ again before every round** and compare the corners at its end. Without that comp
 picture at the same backlight gave seven times the light at the left edge as half a minute
 later, while the middle stayed within 2 %. A phone that moves a little is the likely cause: a
 narrow strip at the edge then shows the frame of the TV. Large areas in the middle hardly change.
+
+### Following a phone in the hand
+
+Without a stand, the phone moves too much for one position per round. A gray field on black
+marks its own place, so look for it **in every picture**:
+
+1. Show a field of about a tenth of the screen on black, and take the area around the screen too.
+2. Its middle is the center of the bright area, and the reading comes from there.
+3. For a dark gray between two bright areas, take the point halfway between those two.
+4. If no field is found, use the last place, and say so. A black picture has none.
+
+It held while the picture moved by 71 of the camera's 4080 columns. With one position for the
+whole round, a phone that drifted away gave readings from beside the field.
 
 ## The room
 
@@ -117,6 +131,24 @@ Zones on and off**, because that choice changes it more than anything else.
 3. Measure a dark gray between two bright areas as well. The black picture for it has the same
    bright areas, so that their light in the room and in the lens drops out.
 
+### HDR10
+
+HDR has its own values for each mode, so it needs its own round. The method is the same, with
+these differences:
+
+- **Brightness is absolute.** A code stands for a number of nits. This panel is counted as 330
+  nits. Up to 100 nits, a field of N nits should have N/330 of that light. Above, the picture
+  processor bends the curve to fit the panel, and those fields only show whether it does.
+- **The middle grays set the scale,** not the brightest field. That one had 36 % more light than
+  the field of 400 nits in one round, and 17 % in another. The cause is open.
+- **The pictures have to be HDR.** Here a video with 3840 by 2160 pixels, 10 bits and PQ ran on a
+  Chromecast, with the fields 0, 1, 2, 5, 10, 20, 50, 100, 203, 400 and 1000 nits for 3 seconds
+  each. The state of Lumo says whether the input really gets HDR10.
+- **The zones stay on.** All lamps are at full light, and without the zones black would be gray.
+
+A video cannot wait for the phone. Ask the player for its position, and take each picture at
+least a second after its part has begun.
+
 ## Results on one TV
 
 These are camera readings of one panel, not values for others.
@@ -162,6 +194,26 @@ The price is black: without the zones, a black screen had about 20 times the lig
 white, and the light leaks show. In a comparison without names, the owner of the TV chose the zones off,
 because the deeper black cost too much detail in dark scenes.
 
+### HDMI-1 with a Chromecast
+
+Mode Calibrated Dark, backlight 50. Light of dark grays, where 100 % is right:
+
+| Picture | Before | After |
+| --- | --- | --- |
+| HDR10, fields of 1, 2, 5 and 10 nits, zones on | 74, 65, 63 and 84 % | 95, 90, 79 and 90 % |
+| HDR10, 5 and 20 nits beside bright areas | 73 and 89 % | 91 and 101 % |
+| SDR, grays 26, 38, 51 and 77, zones off | 55, 54, 67 and 80 % | 89, 106, 102 and 99 % |
+| SDR, grays 26 and 51 beside bright areas | 53 and 64 % | 87 and 98 % |
+| Mean tint, HDR10 | 3.5 % | 0.8 % |
+| Mean tint, SDR | 2.6 % with the values of HDMI-5 | 2.2 % |
+
+- **Every input needs its own dark points.** HDMI-1 goes through the picture processor and
+  HDMI-5 does not. With the zones off, HDMI-1 was still much too dark in the shadows.
+- **What is left.** In SDR, red is 9 % too weak at gray 26 and 7 % at gray 38. Gray 13 read
+  157 %, but that picture ended after its part of the video, so the number is not reliable.
+- **4K HDR arrives.** Lumo got 3840 by 2160 at 60 Hz as HDR10. The Chromecast also sent a video
+  with 24 pictures a second like that.
+
 ### Sharpness
 
 The number that changes nothing depends on the mode. Upright stripes one pixel wide,
@@ -192,7 +244,9 @@ exactly one color, it would be 0.82. That is why text belongs in Computer.
 - **One mode for all.** That 7 was also taken for the other modes, where it is wrong.
 - **One reading.** The error only showed because the same picture came again in another round.
   The app should repeat one picture at the start and the end, and start over if they differ.
-- **A phone that moves,** or another app that takes the camera. Stop, say so, and put the
+- **A test that needs a still hand.** See [the way to follow it](#following-a-phone-in-the-hand).
+- **Throwing away a good half.** If the second round fails, keep what the first one has proved.
+- **A phone that moves out of sight,** or another app that takes the camera. Stop, say so, and put the
   settings back.
 - **White pictures without a warning.** They hide everything else on the screen. Say before
   how long it takes, and show the progress in the picture.
@@ -230,7 +284,8 @@ command for [AI assistants](roadmap.md#ai-control-for-every-lumo-app).
 - **The TV's own pictures.** Every picture came through HDMI-5. Whether one that Lumo draws
   itself goes through the same curve and sharpness is not known. If not, it cannot replace a
   picture from the input.
-- Game, HDMI-1 to 4, UHD, 60 Hz and HDR.
+- Game, HDMI-2 to 4, HLG, and SDR in UHD.
+- HDR colors. Only grays were measured. The brightest field also needs another look.
 - Why pure colors have less light than inside white.
 - Other phones. One had a raw picture of 4080 by 3060 cells, with the screen across a third of it.
 - A comparison with a color meter.
