@@ -7,6 +7,10 @@
 # public keys of this computer, and `keep` wants to see it work. `update` leaves the keys and the
 # switch of that login as they are on the TV, and only a TV without any key gets them.
 #
+# `try` and `update` only succeed if the version from here is the one that runs afterwards, and if
+# its login works, unless that is switched off. A version that fails goes back by itself to the
+# one before it, and that one is Lumo, too. So they compare the names, see tree.sh.
+#
 # Beside it have to be the two files of a version: lumo-start and lumo-system.tar.
 # `make build-base` puts all three into one folder.
 set -eu
@@ -62,6 +66,8 @@ on_tv() {
 bring() {
     [ -f "$here/lumo-start" ] && [ -f "$here/lumo-system.tar" ] ||
         stop "lumo-start and lumo-system.tar are not in $here."
+    version=$(tar -xOf "$here/lumo-system.tar" tree/etc/version 2> /dev/null) || version=
+    [ -n "$version" ] || stop 'lumo-system.tar does not say which version it is.' 'Build it again.'
     on_tv "cat > $brought && chmod 700 $brought" "$here/lumo-start"
 }
 
@@ -111,10 +117,22 @@ own_login_works() {
     case $answer in "runs "*) return 0 ;; *) return 1 ;; esac
 }
 
+# After a start: whether Lumo's own login works, or is switched off as `state` says. It can begin
+# a moment after the login that this script came in with.
+own_login_is_right() {
+    case $state in *'own login off'*) return 0 ;; esac
+    for _ in 1 2 3; do
+        own_login_works && return 0
+        sleep 3
+    done
+    return 1
+}
+
 # What lumo-start says about the TV: nothing if Lumo is not there.
 look() { state=$(on_tv "test ! -x $installed || $installed status") || stop "No login on $tv."; }
 
-# Restart the TV and wait for a login. $1 is the system that has to run then.
+# Restart the TV and wait for a login. $1 is the system that has to run then. If it is a certain
+# version of Lumo, $2 is its name.
 restart() {
     start=/proc/sys/kernel/random/boot_id
     before=$(on_tv "cat $start")
@@ -129,7 +147,13 @@ restart() {
         case $now in
             # The power controller can miss the order while the original is still starting.
             "$before"*) [ $((round % 5)) -ne 0 ] || on_tv "$installed restart" || true ;;
-            *"runs $1"*) return ;;
+            *"runs $1"*)
+                [ -n "${2:-}" ] || return 0
+                case $now in *"
+version $2
+"*) return ;; esac
+                stop 'This version has not started. The one before it runs again.' \
+                    "See: $0 $tv status" ;;
             *) stop 'The TV has started its other system.' "See: $0 $tv status" ;;
         esac
     done
@@ -154,7 +178,10 @@ case $2 in
         on_tv "$brought install"
         allow
         on_tv "$installed next lumo original"
-        restart lumo
+        restart lumo "$version"
+        look
+        own_login_is_right || stop "Lumo runs, but its own login on port $port does not work." \
+            'So it cannot be kept. The next time the TV starts its own system.'
         say 'Lumo runs. Look at the picture and the sound, and try the remote.' \
             "Lumo's own login: ssh -p $port $tv" \
             "To keep it: $0 $tv keep" \
@@ -182,11 +209,10 @@ case $2 in
         on_tv "$brought install"
         login=$(on_tv "$installed status")
         case $login in *'for the own login 0'*) allow ;; esac
-        restart lumo
-        case $login in
-            *'own login off'*) ;;
-            *) own_login_works || say "Lumo's own login on port $port does not work." >&2 ;;
-        esac
+        restart lumo "$version"
+        look
+        own_login_is_right || stop 'The new version runs.' \
+            "But Lumo's own login on port $port does not work. Yours still does."
         say 'The new version runs.' ;;
     original | lumo)
         look

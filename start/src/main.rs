@@ -266,6 +266,8 @@ fn status(places: &Places) {
     );
     println!("tries {tries} of {}", plan::MOST);
     println!("the TV asks {}", yes(install::is_there(&system)));
+    let name = versions::name(&places.folder);
+    println!("version {}", name.as_deref().unwrap_or("unknown"));
     let on = if login::is_on(&system) { "on" } else { "off" };
     println!("own login {on}");
     println!("keys for the own login {}", login::count(&system));

@@ -12,6 +12,9 @@
 #                            script of the same name, as if Lumo were not there. It is where
 #                            owners start their SSH server, so that login goes on too.
 #
+# etc/version names the version by its own contents, so the same files always have the same name.
+# `lumo-start status` says it, and install.sh compares it.
+#
 # The programs of its other services are missing. It says so once in the kernel's log and leaves
 # them out.
 set -euo pipefail
@@ -35,3 +38,8 @@ cat > "$2/bin/clean_debug_log.sh" <<'SCRIPT'
 exec /system/bin/lumo-start inside /system/bin/clean_debug_log.sh
 SCRIPT
 chmod 755 -- "$2/bin/clean_debug_log.sh"
+# Twelve digits are enough to tell two versions apart.
+name=$(cd "$2" && export LC_ALL=C &&
+    { find . -type f -print0 | sort -z | xargs -0 sha256sum; find . -type l -printf '%p %l\n' | sort; } |
+    sha256sum)
+echo "${name:0:12}" > "$2/etc/version"

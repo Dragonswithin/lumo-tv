@@ -23,6 +23,8 @@ use std::path::{Path, PathBuf};
 const NEW: &str = "new";
 const FORMER: &str = "former";
 const FAILED: &str = "failed";
+/// In a version: its name, see `tree.sh`.
+const NAME: &str = "etc/version";
 /// A new version until it is complete.
 const DRAFT: &str = "new.part";
 
@@ -39,6 +41,14 @@ pub fn has_former(folder: &Path) -> bool {
 /// The version that the next start of Lumo has, as far as it is here.
 pub fn latest(folder: &Path) -> PathBuf {
     folder.join(if has_new(folder) { NEW } else { TREE })
+}
+
+/// The name of the version that the TV starts, as far as it has one. After `go_back` this is the
+/// former one.
+pub fn name(folder: &Path) -> Option<String> {
+    let text = fs::read_to_string(folder.join(TREE).join(NAME)).ok()?;
+    let name = text.trim();
+    (!name.is_empty()).then(|| name.into())
 }
 
 /// Read a new version from an archive, and have the next start of Lumo take it. The first one

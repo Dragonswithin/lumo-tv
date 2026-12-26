@@ -93,10 +93,10 @@ owner's decision.
 | `./install.sh root@TV check` | Says whether this TV can have Lumo, and changes nothing |
 | `./install.sh root@TV try` | Brings Lumo and starts it once. After that the TV's own system starts again. |
 | `./install.sh root@TV keep` | Starts Lumo from now on. It only works while Lumo runs and after a new login through Lumo's own server. So whoever keeps it has seen it and has two ways in. |
-| `./install.sh root@TV update` | Brings another version to a TV that keeps Lumo, and starts it |
+| `./install.sh root@TV update` | Brings another version to a TV that keeps Lumo, and starts it. It ends with an error if the version before it came back, or if Lumo's login is on and does not work. |
 | `./install.sh root@TV original` | Goes back to the TV's own system. `lumo` goes back to Lumo. |
 | `./install.sh root@TV remove` | Takes Lumo and its settings away. The system partition is the same as before, byte for byte. |
-| `./install.sh root@TV status` | What runs, and what comes next |
+| `./install.sh root@TV status` | What runs, the name of Lumo's version, and what comes next. The name follows from the files, so the same version has the same one everywhere. |
 
 `TV` is the address that the menu of either system shows for the network. Many routers also list
 a TV with Lumo by its name there, `lumo-tv`.

@@ -70,7 +70,7 @@ fn without_a_decision_the_original_starts() {
         $start install; $start choose; is "$(runs)" original
         $start next original; $start choose; is "$(runs)" original
         is "$($start status | tr '\n' ';')" \
-            "runs original;next original;later original;tries 0 of 3;the TV asks yes;own login on;keys for the own login 0;new version no;former version no;"
+            "runs original;next original;later original;tries 0 of 3;the TV asks yes;version unknown;own login on;keys for the own login 0;new version no;former version no;"
         "#,
     );
 }
@@ -254,10 +254,12 @@ const VERSIONS: &str = r#"
 at=$tv/data/lumo-system
 version() {
     rm -rf "$tv/made"; mkdir -p "$tv/made/tree/bin" "$tv/made/tree/original"
+    mkdir "$tv/made/tree/etc"; echo "$1" > "$tv/made/tree/etc/version"
     echo "$1" > "$tv/made/tree/bin/run_plfapp.sh"; chmod 755 "$tv/made/tree/bin/run_plfapp.sh"
     tar --format=ustar --owner=0 --group=0 --sort=name -C "$tv/made" -cf - tree
 }
 restart() { if [ -d "$tv/system/original" ]; then umount -l "$tv/system"; fi; $start choose; runs; }
+named() { $start status | grep '^version'; }
 waits() { $start status | tail -2 | cut -d ' ' -f 3 | tr '\n' ' '; }
 "#;
 
@@ -267,10 +269,12 @@ fn an_update_takes_over_at_the_next_start_and_goes_if_it_fails() {
         r#"{VERSIONS}
         $start next lumo; is "$(restart)" lumo; is "$(waits)" "no no "
         version two | $start update; is "$(runs)" lumo; is "$(waits)" "yes no "
-        is "$(restart)" two; is "$(waits)" "no yes "; is "$(cat "$at/plan")" "lumo 1"
+        is "$(named)" "version unknown"
+        is "$(restart)" two; is "$(named)" "version two"; is "$(waits)" "no yes "; is "$(cat "$at/plan")" "lumo 1"
         # It has three tries, and then the one before it has three.
         is "$(restart)" two; is "$(restart)" two; is "$(cat "$at/plan")" "lumo 3"
         is "$(restart)" lumo; is "$(waits)" "no no "; is "$(cat "$at/plan")" "lumo 1"
+        is "$(named)" "version unknown"
         is "$(cat "$at/failed/bin/run_plfapp.sh")" two
         is "$(restart)" lumo; is "$(restart)" lumo; is "$(restart)" original
         # A person can still choose, and another version has a new chance.
