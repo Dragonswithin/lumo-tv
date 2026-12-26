@@ -25,14 +25,14 @@
 //!   beginning of 1970 in UTC. It fails if a person has decided to set it by hand. Without
 //!   `ms` it asks whether the TV wants the time now. It fails as long as the clock is right,
 //!   too.
+//! - `{"order":"input"}` asks only for the `id` of the input on the screen, or null while the TV
+//!   shows none. `lumo-cast` asks this several times per second.
 //! - `{"order":"settings"}` and `{"order":"screen"}` describe the TV for somebody who
 //!   cannot see it, see `report`.
 //!
-//! Some programs act for an assistant and not for a person with a phone. These fields are
-//! for them:
+//! Some programs act for an assistant and not for a person with a phone. It may do the same.
+//! These fields are for them:
 //!
-//! - `"by":"assistant"` in any order leaves to a person what cannot be taken back, and what
-//!   decides who controls the TV.
 //! - `"from":70` in `set` is the value that the setting must still have.
 //! - `"seen":"1f00c2ab"` in `press`, `hold` and `type` is the `mark` of the screen that the
 //!   key is meant for.
@@ -45,6 +45,7 @@
 //! - `screen`: whether the screen is on. The sound goes on without it.
 //! - `time`: the day and the time where the TV is, in the form of e-mails (RFC 2822). It is
 //!   null if the TV does not know both the time and its time zone.
+//! - `clock`: whether it knows the time, also without a time zone.
 //! - `picture`: `width`, `height`, `interlaced` and `rate` of the picture that comes in, or
 //!   null. `hdr` has the name of its kind if it is an HDR picture, and null if not.
 //! - `sound`: the `format` of the sound that comes in, and the one that `leaves` the TV for a
@@ -65,6 +66,8 @@
 use super::{Order, PIN_STAYS, Tv};
 use crate::input::Input;
 use crate::keys::Key;
+use crate::settings::cast;
+use crate::settings::general::CURRENT_INPUT;
 use crate::settings::modes::Refused;
 use crate::settings::{Kind, Setting, all};
 use crate::signal::Hdr;
@@ -89,7 +92,6 @@ pub(super) type Outcome = Result<Option<Order>, &'static str>;
 const NO_ORDER: &str = "no such order";
 const NO_SETTING: &str = "no such setting";
 pub(super) const NO_VALUE: &str = "not one of its values";
-const FOR_OWNER: &str = "only a person can do that";
 const OTHER_VALUE: &str = "it has another value now";
 const OTHER_SCREEN: &str = "the screen has changed";
 
@@ -122,7 +124,7 @@ pub(super) fn name_path(input: Input) -> String {
 
 /// The name of an input in a path.
 pub(super) fn id(input: Input) -> String {
-    format!("hdmi{}", input.number())
+    input.id()
 }
 
 /// The setting with this path, and the input that the path names.
@@ -147,10 +149,11 @@ impl Tv {
             "state" => Some(("state", self.state())),
             "settings" => Some(("settings", self.describe_settings())),
             "screen" => Some(("screen", self.describe_screen())),
+            "input" => Some(("input", self.shown_input().into())),
             _ => None,
         };
         answer.extend(words.map(|words| Value::Object(vec![words]).to_string()));
-        let outcome = match self.refuse(order, &fields) {
+        let outcome = match self.refuse(&fields) {
             Some(why) => Err(why),
             None => self.obey(order, &fields, now),
         };
@@ -173,12 +176,8 @@ impl Tv {
         (answer, outcome.ok().flatten().filter(counts))
     }
 
-    /// Why an order does not count, if it comes from an assistant or if the TV is not as
-    /// its sender has seen it.
-    fn refuse(&self, order: &str, fields: &Fields) -> Option<&'static str> {
-        if fields.text("by") == Some("assistant") && self.is_for_owner(order, fields) {
-            return Some(FOR_OWNER);
-        }
+    /// Why an order does not count, if the TV is not as its sender has seen it.
+    fn refuse(&self, fields: &Fields) -> Option<&'static str> {
         let seen = fields.text("seen");
         if seen.is_some_and(|seen| seen != self.mark()) {
             return Some(OTHER_SCREEN);
@@ -188,30 +187,12 @@ impl Tv {
         (*from != value).then_some(OTHER_VALUE)
     }
 
-    fn is_for_owner(&self, order: &str, fields: &Fields) -> bool {
-        let path = fields.text("path").unwrap_or_default();
-        let key = fields.text("key").and_then(Key::named);
-        // A key can have another meaning at the moment, which is what counts.
-        let menu = |key| {
-            let key = self.meaning(key);
-            self.menu().is_some_and(|menu| menu.is_for_owner(key, self))
-        };
-        match order {
-            "set" => self.parts().iter().any(|part| part.path == path),
-            "do" => ![SCREEN_OFF, SAVE_MODE].contains(&path),
-            "press" | "hold" => key.is_some_and(menu),
-            "type" => menu(Key::Ok),
-            "pin" => true,
-            _ => false,
-        }
-    }
-
     fn obey(&mut self, order: &str, fields: &Fields, now: Instant) -> Outcome {
         let path = || fields.text("path").ok_or(NO_SETTING);
         let key = || Key::named(fields.text("key")?);
         let key = || key().ok_or("no such key");
         match order {
-            "state" | "settings" | "screen" => Ok(None),
+            "state" | "settings" | "screen" | "input" => Ok(None),
             "set" => self.set(path()?, fields.get("value"), now),
             "do" => self.start(path()?, fields.text("value")),
             "time" => self.take_time(fields.get("ms"), now),
@@ -261,6 +242,12 @@ impl Tv {
 
     fn set(&mut self, path: &str, value: Option<&Value>, now: Instant) -> Outcome {
         let value = value.ok_or(NO_VALUE)?;
+        if cast::ALL
+            .iter()
+            .any(|own| own.path == path && self.lacks_cast_for(own))
+        {
+            return Err(NO_SETTING);
+        }
         let mut inputs = Input::ALL.into_iter();
         let named = inputs.find(|input| name_path(*input) == path);
         if path == TV_NAME || named.is_some() {
@@ -276,6 +263,10 @@ impl Tv {
         let (setting, input) = find(path).ok_or(NO_SETTING)?;
         let input = input.unwrap_or(self.input);
         let value = self.number(setting, input, value).ok_or(NO_VALUE)?;
+        let is_cast = *setting == CURRENT_INPUT && Input::at(value) == Some(Input::CAST);
+        if is_cast && !self.has_cast() {
+            return Err(NO_VALUE);
+        }
         Ok(self.change_of(setting, input, value, now))
     }
 
@@ -323,6 +314,14 @@ impl Tv {
         }
     }
 
+    /// The input whose picture can be seen.
+    fn shown_input(&self) -> Option<String> {
+        if self.asleep || self.listening {
+            return None;
+        }
+        Some(id(self.input))
+    }
+
     fn state(&self) -> Value {
         let input = |input: Input| {
             let connected = self.connected(input);
@@ -339,6 +338,10 @@ impl Tv {
             ])
         };
         let devices: Vec<_> = self.players.names().map(device).collect();
+        let mut inputs = Input::ALL.map(input).to_vec();
+        if self.has_cast() {
+            inputs.push(input(Input::CAST));
+        }
         let picture = self.signal.map(|signal| {
             Value::Object(vec![
                 ("width", i64::from(signal.width).into()),
@@ -359,9 +362,10 @@ impl Tv {
             ("on", (!self.asleep).into()),
             ("screen", (!self.listening).into()),
             ("time", self.stamp().into()),
+            ("clock", self.knows_time().into()),
             ("picture", picture.into()),
             ("sound", sound.into()),
-            ("inputs", Input::ALL.map(input).to_vec().into()),
+            ("inputs", inputs.into()),
             ("devices", devices.into()),
             ("settings", self.set_values().into()),
         ])
@@ -370,6 +374,9 @@ impl Tv {
     fn set_values(&self) -> Vec<Value> {
         let mut values = Vec::new();
         for setting in all() {
+            if self.lacks_cast_for(setting) {
+                continue;
+            }
             if setting.path.contains('*') {
                 for input in Input::ALL
                     .into_iter()

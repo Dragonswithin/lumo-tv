@@ -11,6 +11,7 @@
 //! end together with this program, and the kernel takes them first if the memory runs out.
 use crate::input::Input;
 use crate::note;
+use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::{NETWORK, PHONE_CONTROL};
 use crate::settings::{Setting, Settings};
 use lumo_line::mailbox::{Mailbox, Slot, mailbox};
@@ -26,6 +27,9 @@ use std::time::{Duration, Instant};
 
 struct Program {
     path: &'static str,
+    /// A file without which it is of no use. It is there only if somebody has installed that extra.
+    /// For most programs it is the program itself.
+    needs_file: &'static str,
     /// The folder with its socket.
     folder: &'static str,
     /// The folder with everything that it remembers.
@@ -35,9 +39,10 @@ struct Program {
     needs: &'static Setting,
 }
 
-const PROGRAMS: [Program; 2] = [
+const PROGRAMS: [Program; 3] = [
     Program {
         path: "/system/bin/lumo-net",
+        needs_file: "/system/bin/lumo-net",
         folder: "/tmp/lumo-net",
         settings: "/data/lumo-net",
         switch: &NETWORK,
@@ -45,9 +50,19 @@ const PROGRAMS: [Program; 2] = [
     },
     Program {
         path: "/system/bin/lumo-phone",
+        needs_file: "/system/bin/lumo-phone",
         folder: "/tmp/lumo-phone",
         settings: "/data/lumo-phone",
         switch: &PHONE_CONTROL,
+        needs: &NETWORK,
+    },
+    Program {
+        path: "/system/bin/lumo-cast",
+        // Google's receiver itself, which is not part of Lumo. `lumo-cast` opens it.
+        needs_file: "/data/lumo-extras/cast.img",
+        folder: "/tmp/lumo-cast",
+        settings: "/data/lumo-cast",
+        switch: &GOOGLE_TERMS,
         needs: &NETWORK,
     },
 ];
@@ -92,9 +107,11 @@ struct Reins {
 impl Parts {
     /// Start the programs that a person wants.
     pub fn start(settings: &Settings) -> Self {
-        let there = PROGRAMS
-            .iter()
-            .filter(|program| Path::new(program.path).exists());
+        let there = PROGRAMS.iter().filter(|program| {
+            [program.path, program.needs_file]
+                .iter()
+                .all(|file| Path::new(file).exists())
+        });
         let parts = there.filter_map(|program| {
             let wanted = program.is_wanted(settings);
             let mut command = Command::new(program.path);
@@ -417,8 +434,11 @@ mod tests {
             let settings = Settings::read(lines);
             PROGRAMS.map(|program| program.is_wanted(&settings))
         };
-        assert_eq!(wanted(""), [true, true]);
-        assert_eq!(wanted("phone_control = Off"), [true, false]);
-        assert_eq!(wanted("network = Off"), [false, false]);
+        // Google's software waits until the owner has accepted its terms.
+        assert_eq!(wanted(""), [true, true, false]);
+        assert_eq!(wanted("google_terms = On"), [true; 3]);
+        assert_eq!(wanted("google_terms = On\nnetwork = Off"), [false; 3]);
+        assert_eq!(wanted("phone_control = Off"), [true, false, false]);
+        assert_eq!(wanted("network = Off"), [false; 3]);
     }
 }

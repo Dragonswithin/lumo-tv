@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The program: one thread that waits for whatever happens next and reacts to it.
 //!
-//! The kernel tells when a cable is plugged in or pulled, and the radio's own thread
-//! (`wireless`) when the TV has joined a network. Then `ports` takes care of the addresses,
-//! and the program of the name servers and of the time. A fault in one part is written to
-//! standard error, and everything else goes on.
+//! First it switches on the interface inside the TV, because nothing else does. The kernel
+//! tells when a cable is plugged in or pulled, and the radio's own thread (`wireless`) when the
+//! TV has joined a network. Then `ports` takes care of the addresses, and the program of the
+//! name servers and of the time. A fault in one part is written to standard error, and
+//! everything else goes on.
 //!
 //! The clients on the socket hear the state as `{"state":{...}}` with these parts:
 //!
@@ -103,7 +104,9 @@ impl Program {
     pub fn new(options: Options) -> Result<Self> {
         let end = end_signal()?;
         std::fs::create_dir_all(&options.run)?;
-        let events = Netlink::open(libc::NETLINK_ROUTE)?;
+        let mut events = Netlink::open(libc::NETLINK_ROUTE)?;
+        // Nothing of Lumo needs it, but the page of Google's Cast receiver asks its own program that way.
+        link::switch(&mut events, link::INSIDE, true).unwrap_or_else(complain);
         events.join(link::EVENTS)?;
         let names = [options.cable, options.radio.interface.clone()];
         let ports = Ports::new(names, options.host, &options.radio.settings)?;

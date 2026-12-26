@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The sockets that a picture can come from.
+//! The places that a picture can come from: the sockets, and Chromecast inside the TV.
 //!
 //! Everything that differs between them is here, so that no other module has to know
 //! that HDMI-5 ends at another chip or in which order the board connects the others.
+
+use lumo_line::cast;
 
 /// How a picture reaches the panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,19 +14,48 @@ pub enum Path {
     Chip(u32),
     /// Straight into the frame converter.
     Converter,
+    /// From no socket. A program of the TV draws it into the layer that the picture processor
+    /// has between the picture and Lumo's own layer, see `cast/src/screen.rs`.
+    Inside,
 }
 
-/// An HDMI socket by the number on the back of the TV, 1 to 5.
+/// An HDMI socket by the number on the back of the TV, 1 to 5, or `CAST`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Input(u8);
+
+/// Only sockets go to the chips. A software source can have a card and a
+/// stable remote ID without inventing another HDMI port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Card {
+    Socket(Input),
+    Menu,
+}
+
+impl Card {
+    pub fn id(self) -> String {
+        match self {
+            Self::Socket(input) => input.id(),
+            Self::Menu => "menu".into(),
+        }
+    }
+}
 
 impl Input {
     /// The one with the `retimer`.
     pub const HDMI_1: Self = Self(1);
+    /// The sockets.
     pub const ALL: [Self; 5] = [Self(1), Self(2), Self(3), Self(4), Self(5)];
+    /// What a phone sends to the Chromecast in the TV. It is only there with `lumo-cast`.
+    pub const CAST: Self = Self(6);
 
     pub fn hdmi(number: u8) -> Option<Self> {
         (1..=5).contains(&number).then_some(Self(number))
+    }
+
+    /// The one with this place in `CURRENT_INPUT`, counted from 0.
+    pub fn at(place: i16) -> Option<Self> {
+        let all = Self::ALL.into_iter().chain([Self::CAST]);
+        all.into_iter().nth(usize::try_from(place).ok()?)
     }
 
     /// The processor's number for the first channel of its receiver.
@@ -36,9 +67,17 @@ impl Input {
         matches!(self.0, 1 | 5)
     }
 
-    /// The number on the back of the TV.
+    /// The number on the back of the TV. `CAST` has the next one, which is on no socket.
     pub fn number(self) -> u8 {
         self.0
+    }
+
+    /// The short name in files and for programs.
+    pub fn id(self) -> String {
+        match self {
+            Self::CAST => cast::ID.into(),
+            Self(number) => format!("hdmi{number}"),
+        }
     }
 
     pub fn path(self) -> Path {
@@ -48,7 +87,8 @@ impl Input {
             2 => Path::Chip(0x20),
             3 => Path::Chip(0x21),
             4 => Path::Chip(0x23),
-            _ => Path::Converter,
+            5 => Path::Converter,
+            _ => Path::Inside,
         }
     }
 }
@@ -56,7 +96,10 @@ impl Input {
 /// The name that Lumo Remote shows, too.
 impl std::fmt::Display for Input {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "HDMI-{}", self.0)
+        match *self {
+            Self::CAST => f.write_str(cast::NAME),
+            Self(number) => write!(f, "HDMI-{number}"),
+        }
     }
 }
 
@@ -73,5 +116,12 @@ mod tests {
         assert_eq!(Input::hdmi(0), None);
         assert_eq!(Input::hdmi(6), None);
         assert_eq!(Input(3).to_string(), "HDMI-3");
+        assert_eq!(Input(3).id(), "hdmi3");
+        assert!(!Input::ALL.contains(&Input::CAST));
+        assert_eq!(Input::CAST.path(), Path::Inside);
+        assert_eq!(Input::CAST.id(), "chromecast");
+        assert_eq!(Input::at(0), Input::hdmi(1));
+        assert_eq!(Input::at(5), Some(Input::CAST));
+        assert_eq!([-1, 6].map(Input::at), [None; 2]);
     }
 }

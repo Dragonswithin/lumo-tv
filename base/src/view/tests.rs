@@ -51,7 +51,8 @@ fn choice(name: Option<&str>, chosen: u8, focus: u8) -> Scene {
                 .map(|i| socket(i as u8 + 1, name, states[i]))
                 .collect(),
             chosen: Input::hdmi(chosen).unwrap(),
-            focus: Input::hdmi(focus),
+            focus: Input::hdmi(focus).map_or(crate::input::Card::Menu, crate::input::Card::Socket),
+            has_cast: false,
         }),
         ..Scene::default()
     }
@@ -510,7 +511,12 @@ fn every_choice_fits_on_the_screen() {
             let mut scene = choice(Some(LONG), 5, 6);
             let choice = scene.choice.as_mut().unwrap();
             choice.sockets.drain(..5 - count);
-            choice.focus = choice.sockets.get(place).map(|socket| socket.input);
+            choice.focus = choice
+                .sockets
+                .get(place)
+                .map_or(crate::input::Card::Menu, |socket| {
+                    crate::input::Card::Socket(socket.input)
+                });
             let mut tv = Tv::new();
             tv.rest(&scene);
             let cards = tv.visible();
@@ -525,6 +531,35 @@ fn every_choice_fits_on_the_screen() {
     }
 }
 
+#[test]
+fn chromecast_has_a_card_above_the_sockets() {
+    use crate::input::Card;
+    let sockets = {
+        let mut tv = Tv::new();
+        tv.rest(&choice(None, 1, 5));
+        tv.visible()
+    };
+    let mut tv = Tv::new();
+    let hdmi2 = Card::Socket(Input::hdmi(2).unwrap());
+    let cast = Card::Socket(Input::CAST);
+    // Every way between the two rows.
+    for focus in [hdmi2, cast, Card::Menu, cast, hdmi2] {
+        let mut scene = choice(None, 1, 5);
+        let choice = scene.choice.as_mut().unwrap();
+        (choice.has_cast, choice.focus) = (true, focus);
+        for _ in 0..30 {
+            tv.view.draw(&mut tv.canvas, &scene, tv.now);
+            assert!(tv.is_complete(), "{focus:?}");
+            tv.now += PICTURE;
+        }
+        let visible = tv.visible();
+        assert_eq!(visible.around(SAFE), SAFE);
+        assert!(visible.y < sockets.y, "it is above them");
+        let mut new = Tv::new();
+        new.rest(&scene);
+        assert!(tv.canvas.pixels() == new.canvas.pixels(), "{focus:?}");
+    }
+}
 #[test]
 fn the_middle_shows_one_thing_at_a_time() {
     let mut tv = Tv::new();

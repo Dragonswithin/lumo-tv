@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What the graphics chip's library needs of DirectFB, for one window over the whole screen.
+//!
+//! The maker's `libMali.so` was built for DirectFB 1.4. It asks for a window, for the places of its
+//! three frames, and calls `Flip` for each picture that the chip has finished. This file answers
+//! in the shape of the public `directfb.h`: an object holds two words of its own and then its
+//! functions, in the order of the header. `GetPhysicalAddress` comes after those of version 1.4.2.
+//!
+//! The library also opens the screen device, only to learn where the screen memory is. The
+//! receiver does not have that device. So `__open_2` and `ioctl` stand here as well, and tell the
+//! library about the three frames and nothing else. That works because the receiver names this
+//! library before the C library. Every other call goes on to the kernel.
+//!
+//! The thread of the graphics chip makes all calls. There is one window at a time.
+use crate::cxx::This;
+use crate::frames::{COUNT, FRAME, HEIGHT, MEMORY, OFFSET, ROW, SCREEN, SHOWN, WIDTH};
+use crate::say;
+use std::ffi::{CStr, c_char, c_int, c_ulong};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+
+const OK: i32 = 0;
+const FAILURE: i32 = 1;
+const UNSUPPORTED: i32 = 5;
+/// `DSPF_ARGB`.
+const ARGB: u32 = 0x0041_8c04;
+/// `DSCAPS_TRIPLE`: the library takes as many frames as the surface says.
+const TRIPLE: u32 = 0x200;
+
+/// A function by the number of its arguments. Each argument is one word.
+#[derive(Clone, Copy)]
+union Call {
+    one: unsafe extern "C" fn(This) -> i32,
+    two: unsafe extern "C" fn(This, *mut u32) -> i32,
+    three: unsafe extern "C" fn(This, *mut u32, *mut u32) -> i32,
+    four: unsafe extern "C" fn(This, u32, *mut *mut u32, *mut u32) -> i32,
+    give: unsafe extern "C" fn(This, u32, *mut This) -> i32,
+    give_first: unsafe extern "C" fn(This, *mut This) -> i32,
+}
+
+#[repr(C)]
+struct Thing<const CALLS: usize> {
+    own: [usize; 2],
+    calls: [Call; CALLS],
+}
+
+/// Lets a table be written with the places that the header gives a function, in bytes.
+const fn thing<const CALLS: usize>(known: &[(usize, Call)]) -> Thing<CALLS> {
+    let mut calls = [Call { one: unknown }; CALLS];
+    // Every object can be held and let go. All of them stay.
+    calls[0] = Call { one: fine };
+    calls[1] = Call { one: fine };
+    let mut i = 0;
+    while i < known.len() {
+        calls[known[i].0 / 4 - 2] = known[i].1;
+        i += 1;
+    }
+    Thing { own: [0; 2], calls }
+}
+
+static MAIN: Thing<28> = thing(&[
+    (0x34, Call { give: get_layer }),
+    (0x6c, Call { one: fine }), // WaitIdle
+]);
+static LAYER: Thing<40> = thing(&[
+    (0x28, Call { one: fine }), // SetCooperativeLevel
+    (0x2c, Call { two: get_form }),
+    (0x78, Call { give: make_window }),
+]);
+static WINDOW: Thing<55> = thing(&[
+    (
+        0x24,
+        Call {
+            give_first: get_surface,
+        },
+    ),
+    (0x40, Call { one: fine }), // SetOptions
+    (0x44, Call { two: get_zero }),
+    (0x54, Call { one: fine }), // SetOpacity
+    (0x70, Call { one: fine }), // SetBounds
+]);
+static SURFACE: Thing<68> = thing(&[
+    (0x10, Call { two: get_abilities }),
+    (0x18, Call { three: get_size }),
+    (0x20, Call { two: get_pixels }),
+    (0x34, Call { four: lock }),
+    (0x3c, Call { one: fine }), // Unlock
+    (0x40, Call { one: flip }),
+    (0x48, Call { one: fine }), // Clear: `screen` has done it.
+    (0x114, Call { two: get_place }),
+]);
+
+fn object<const CALLS: usize>(thing: &'static Thing<CALLS>) -> This {
+    (&raw const *thing).cast_mut().cast()
+}
+
+unsafe extern "C" fn fine(_: This) -> i32 {
+    OK
+}
+unsafe extern "C" fn unknown(_: This) -> i32 {
+    say("the graphics library asks DirectFB for something new");
+    UNSUPPORTED
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn DirectFBInit(_: This, _: This) -> i32 {
+    OK
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn DirectFBCreate(out: *mut This) -> i32 {
+    // SAFETY: here and below, the library gives a place for each answer.
+    unsafe { *out = object(&MAIN) };
+    OK
+}
+#[unsafe(no_mangle)]
+unsafe extern "C" fn DirectFBErrorFatal(what: *const c_char, error: i32) -> ! {
+    // SAFETY: the library passes a text of its own.
+    let what = unsafe { CStr::from_ptr(what) }.to_string_lossy();
+    say(&format!("no picture, error {error}: {what}"));
+    std::process::abort()
+}
+
+unsafe extern "C" fn get_layer(_: This, _: u32, out: *mut This) -> i32 {
+    unsafe { *out = object(&LAYER) };
+    OK
+}
+/// `DFBDisplayLayerConfig`: which fields count, width, height, pixels and four more.
+unsafe extern "C" fn get_form(_: This, out: *mut u32) -> i32 {
+    unsafe {
+        out.cast::<[u32; 8]>()
+            .write([7, WIDTH, HEIGHT, ARGB, 0, 0, 0, 0])
+    };
+    OK
+}
+
+/// The frame that the chip draws next. While the library asks for the places, it is the one asked for.
+static NEXT: AtomicU32 = AtomicU32::new(0);
+/// Whether the library knows all places, so that `Flip` means a picture.
+static KNOWS_ALL: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" fn make_window(_: This, _: u32, out: *mut This) -> i32 {
+    NEXT.store(0, Relaxed);
+    KNOWS_ALL.store(false, Relaxed);
+    unsafe { *out = object(&WINDOW) };
+    OK
+}
+unsafe extern "C" fn get_surface(_: This, out: *mut This) -> i32 {
+    unsafe { *out = object(&SURFACE) };
+    OK
+}
+unsafe extern "C" fn get_zero(_: This, out: *mut u32) -> i32 {
+    unsafe { *out = 0 };
+    OK
+}
+unsafe extern "C" fn get_abilities(_: This, out: *mut u32) -> i32 {
+    unsafe { *out = TRIPLE };
+    OK
+}
+unsafe extern "C" fn get_size(_: This, width: *mut u32, height: *mut u32) -> i32 {
+    unsafe { (*width, *height) = (WIDTH, HEIGHT) };
+    OK
+}
+unsafe extern "C" fn get_pixels(_: This, out: *mut u32) -> i32 {
+    unsafe { *out = ARGB };
+    OK
+}
+/// The library only wants to know the length of a row. The processor has no way to the frames.
+unsafe extern "C" fn lock(_: This, _: u32, pixels: *mut *mut u32, row: *mut u32) -> i32 {
+    unsafe { (*pixels, *row) = (std::ptr::null_mut(), ROW) };
+    OK
+}
+unsafe extern "C" fn get_place(_: This, out: *mut u32) -> i32 {
+    let next = NEXT.load(Relaxed);
+    KNOWS_ALL.store(next == COUNT - 1, Relaxed);
+    unsafe { *out = MEMORY + OFFSET + next * FRAME };
+    OK
+}
+
+/// The next frame is finished. Before the first picture, the library also calls this to get from
+/// one frame to the next, and there is nothing to show yet.
+unsafe extern "C" fn flip(_: This) -> i32 {
+    let finished = NEXT.load(Relaxed);
+    NEXT.store((finished + 1) % COUNT, Relaxed);
+    if !KNOWS_ALL.load(Relaxed) || show(finished as u8) {
+        OK
+    } else {
+        FAILURE
+    }
+}
+
+/// Have a frame shown, and wait until it is on the screen.
+fn show(frame: u8) -> bool {
+    let mut answer = !SHOWN;
+    // SAFETY: the kernel reads and writes one byte. If `screen` is gone, both calls end at once.
+    let got = unsafe {
+        libc::send(SCREEN, (&raw const frame).cast(), 1, libc::MSG_NOSIGNAL);
+        libc::recv(SCREEN, (&raw mut answer).cast(), 1, 0)
+    };
+    got == 1 && answer == SHOWN
+}
+
+const DEVICE: &CStr = c"/dev/hidtv2dge";
+/// `FBIOGET_FSCREENINFO`: 68 bytes about the screen memory.
+const ABOUT: c_ulong = 0x4602;
+static STAND_IN: AtomicI32 = AtomicI32::new(-1);
+
+/// `open`, as programs call it that were built with checks.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __open_2(path: *const c_char, flags: c_int) -> c_int {
+    // SAFETY: the caller passes a path that ends with a 0.
+    unsafe {
+        if CStr::from_ptr(path) != DEVICE {
+            return libc::open(path, flags);
+        }
+        // The library maps the memory but does not touch it. This gives it empty memory instead.
+        let file = libc::open(c"/dev/zero".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
+        STAND_IN.store(file, Relaxed);
+        file
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ioctl(file: c_int, request: c_ulong, argument: *mut u32) -> c_int {
+    if request == ABOUT && file == STAND_IN.load(Relaxed) {
+        let mut about = [0; 17];
+        // After a name of 16 bytes: where the memory begins and its length. Then the length of a row.
+        (about[4], about[5], about[11]) = (MEMORY + OFFSET, COUNT * FRAME, ROW);
+        // SAFETY: the caller has room for the answer to this question.
+        unsafe { argument.cast::<[u32; 17]>().write(about) };
+        return 0;
+    }
+    // SAFETY: the caller answers for its own question to the kernel.
+    unsafe { libc::syscall(libc::SYS_ioctl, file, request, argument) as c_int }
+}

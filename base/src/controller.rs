@@ -315,7 +315,7 @@ impl Controller {
                 let pin = PRESENT + (source - Input::FIRST_SOURCE) as u8;
                 self.command(PIN, &[pin, on.into()])
             }
-            Path::Converter => Ok(()),
+            Path::Converter | Path::Inside => Ok(()),
         }
     }
 

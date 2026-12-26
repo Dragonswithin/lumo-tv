@@ -499,6 +499,19 @@ fn all_words_of_the_menu_fit() {
 }
 
 #[test]
+fn the_terms_of_google_fit_on_their_page() {
+    use crate::settings::cast::GOOGLE_TERMS;
+    use crate::settings::general::{CURRENT_INPUT, NETWORK};
+    let now = Instant::now();
+    let mut tv = RealTv::new(Settings::default(), now);
+    tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
+    tv.change(&CURRENT_INPUT, 5, now);
+    let mut seen = Vec::new();
+    walk(&mut tv, now, &mut seen);
+    assert_eq!(seen, ["Use Chromecast?"]);
+}
+
+#[test]
 fn only_volume_and_notice_are_beside_the_menu() {
     let full = || Scene {
         volume: volume(100, false).volume,

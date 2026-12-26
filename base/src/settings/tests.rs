@@ -503,8 +503,20 @@ fn every_setting_is_one_of_the_interface_with_its_words_and_limits() {
     let interface = interface();
     assert!(interface.len() > 250);
     let settings = Settings::default();
-    let own = |setting: &&Setting| setting.path.starts_with("lumo/");
-    assert_eq!(all().filter(own).count(), 2);
+    let own = |setting: &&Setting| {
+        ["lumo/", "cast/google_"]
+            .iter()
+            .any(|own| setting.path.starts_with(own))
+    };
+    assert_eq!(
+        all().filter(own).map(|s| s.path).collect::<Vec<_>>(),
+        [
+            "lumo/network",
+            "lumo/phone_control",
+            "cast/google_terms",
+            "cast/google_reports"
+        ]
+    );
     assert!(!interface.keys().any(|path| path.starts_with("lumo")));
     for setting in all().filter(|setting| !own(setting)) {
         for input in Input::ALL {

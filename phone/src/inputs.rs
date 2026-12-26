@@ -6,18 +6,54 @@
 //! its own. Without one, the printed name takes its place.
 use crate::settings::table::{ROOT, table};
 use crate::state::State;
+use lumo_line::cast;
 use serde_json::{Value, json};
 
 const CURRENT: &str = "devices/current_input";
 
+/// The inputs that are programs, each with its ID and its name.
+const PROGRAMS: [(&str, &str); 1] = [(cast::ID, cast::NAME)];
+
+/// The name of an input that is a program.
+fn program(id: &str) -> Option<&'static str> {
+    let mut all = PROGRAMS.into_iter();
+    all.find_map(|(known, name)| (known == id).then_some(name))
+}
+
+/// The name supplied by the app is fixed. It cannot be renamed using the
+/// physical input editor. Omit it from both trees if the app is absent.
+pub fn program_entries(tv: &State, live: bool, short: bool) -> Vec<Value> {
+    let there = |(id, _): &(&str, &str)| tv.inputs().any(|input| input["id"] == *id);
+    let entry = |(id, name): (&str, &str)| {
+        let mut item = json!({"CNAME": id, "NAME": name, "TYPE": "T_DEVICE_V1"});
+        if live {
+            item["HASHVAL"] = 1.into();
+            if !short {
+                item["VALUE"] = json!({"NAME": name, "METADATA": ""});
+            }
+        }
+        if !live || !short {
+            item["READONLY"] = "TRUE".into();
+        }
+        item
+    };
+    PROGRAMS.into_iter().filter(there).map(entry).collect()
+}
+
 /// The name that is printed on the TV.
 pub fn printed(id: &str) -> Option<&'static str> {
+    if let Some(name) = program(id) {
+        return Some(name);
+    }
     let folder = table().find(&format!("{ROOT}/devices/{id}"))?;
     Some(folder.label)
 }
 
 /// The name for people.
 pub fn name<'a>(tv: &'a State, id: &str) -> Option<&'a str> {
+    if let Some(name) = program(id) {
+        return Some(name);
+    }
     let own = tv.word(&format!("devices/{id}/name_input"))?;
     if own.is_empty() {
         return printed(id);

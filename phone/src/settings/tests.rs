@@ -3,12 +3,13 @@
 //! the TV, and tests what only this TV says: its picture, which phones it knows, and the
 //! number of each entry (`HASHVAL`). A phone names the number on which its change is based,
 //! so that has to stay as long as nothing is different.
-use super::original::{both, differences};
+use super::original::{OWN, both, differences};
 use super::*;
 use crate::api::tests::Lab;
 use lumo_base::format::Format;
 use lumo_base::input::Input;
 use lumo_base::settings::Settings;
+use lumo_base::settings::cast::GOOGLE_TERMS;
 use lumo_base::signal::Hdr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -117,7 +118,8 @@ fn everything(lab: &mut Lab) -> Vec<&'static Entry> {
     let mut found = vec![root.entry];
     let mut next = 0;
     while let Some(entry) = found.get(next) {
-        found.extend(table().below(entry).filter(|e| now.read(e).is_some()));
+        let below = table().below(entry).filter(|e| e.name() != OWN);
+        found.extend(below.filter(|e| now.read(e).is_some()));
         next += 1;
     }
     found
@@ -679,6 +681,37 @@ fn an_app_learns_that_there_is_no_advertising() {
 }
 
 #[test]
+fn a_phone_has_googles_choices_only_with_googles_program() {
+    // Lumo Remote knows by this word that these choices can be there.
+    let mut lab = Lab::new("settings-google");
+    let about = format!("{LIVE}/system/system_information/tv_information/software");
+    assert_eq!(lab.get(&about)["ITEMS"][0]["VALUE"], "Lumo TV");
+    let names = ["terms", "reports"];
+    let paths = names.map(|name| format!("cast/google_{name}"));
+    for path in &paths {
+        let answer = lab.get(&format!("{LIVE}/{path}"));
+        assert_eq!(
+            answer["STATUS"]["RESULT"], "URI_NOT_FOUND",
+            "{path} {answer}"
+        );
+    }
+    lab.base.borrow_mut().tv.found(vec![&GOOGLE_TERMS]);
+    let value =
+        |lab: &mut Lab, path: &str| lab.get(&format!("{LIVE}/{path}"))["ITEMS"][0]["VALUE"].take();
+    for path in &paths {
+        assert_eq!(value(&mut lab, path), "Off", "{path}");
+        lab.set(path, "On");
+        assert_eq!(value(&mut lab, path), "On", "{path}");
+    }
+    // The owner takes it back.
+    lab.set(&paths[0], "Off");
+    assert_eq!(value(&mut lab, &paths[0]), "Off");
+    // SmartCast's own entry would make Lumo Remote refuse to open apps.
+    let terms = lab.get(&format!("{LIVE}/cast/tos_accepted"));
+    assert_eq!(terms["STATUS"]["RESULT"], "URI_NOT_FOUND");
+}
+
+#[test]
 fn an_app_learns_that_there_is_no_setup_network() {
     // Lumo Remote says on its page about the network whether the TV has one.
     let mut lab = Lab::new("settings-cast");
@@ -688,7 +721,4 @@ fn an_app_learns_that_there_is_no_setup_network() {
     let folders = lab.get(LIVE)["ITEMS"].take();
     let mut folders = folders.as_array().unwrap().iter();
     assert!(folders.all(|folder| folder["CNAME"] != "cast"));
-    // There are no terms that anybody could have accepted or not.
-    let terms = lab.get(&format!("{LIVE}/cast/tos_accepted"));
-    assert_eq!(terms["STATUS"]["RESULT"], "URI_NOT_FOUND");
 }

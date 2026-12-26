@@ -20,10 +20,12 @@ pub const KEY: usize = 32;
 
 /// On the system partition. The release that runs stays, too.
 const SYSTEM: [&str; 3] = [FIRST, "lumo/access", "lumo/current"];
-/// On the data partition: what the three programs of Lumo have stored, and the calibration that
-/// the factory has made for this panel.
-const DATA: [&str; 5] = [
+/// On the data partition: what the programs of Lumo have stored, Google's Cast receiver if the owner
+/// has brought it, and the calibration that the factory has made for this panel.
+const DATA: [&str; 7] = [
     "lumo",
+    "lumo-cast",
+    "lumo-extras",
     "lumo-net",
     "lumo-phone",
     "Factory",

@@ -241,7 +241,11 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         switches.push(&ROOT_ACCESS);
         folders.push((&ROOT_ACCESS, login::MENU.into()));
     }
+    let begun = tv.input();
     tv.found(switches);
+    if tv.input() != begun && !asleep {
+        carry_out(Order::Show(tv.input()), &tv, &jobs);
+    }
     let is_beside = cover::is_laid(Path::new(SYSTEM)) && !releases::is_alone(Path::new(SYSTEM));
     if is_beside {
         tv.found_original();

@@ -14,13 +14,14 @@
 use crate::edid::{self, Promise};
 use crate::format::{Format, Formats, Heard};
 use crate::guest::{Ask, Reply};
-use crate::input::Input;
+use crate::input::{Card, Input};
 use crate::keyboard::Keyboard;
 use crate::keys::{Button, Key};
 use crate::look::Looks;
 use crate::menu::Menu;
 use crate::menu::guests::Guests;
 use crate::player::Players;
+use crate::settings::cast;
 use crate::settings::general::{
     CURRENT_INPUT, FULL_COLOR, HIDE_INPUT, MUTE, PHONE_CONTROL, POWER_INDICATOR, POWER_MODE,
     SLEEP_TIMER, VOLUME, VOLUME_CONTROL_DISPLAY,
@@ -109,8 +110,7 @@ struct Held {
 /// The choice of the input on the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
-    /// The input that OK would choose, or `None` for the menu.
-    pub focus: Option<Input>,
+    pub focus: Card,
     until: Instant,
     /// Whether it is chosen at that time. Otherwise the cards only go away.
     by_waiting: bool,
@@ -166,7 +166,7 @@ impl Tv {
         let place = settings.value(&CURRENT_INPUT, Input::ALL[0]);
         Self {
             asleep: false,
-            input: Input::ALL[place as usize],
+            input: Input::at(place).unwrap_or(Input::HDMI_1),
             settings,
             previous: None,
             signal: None,
@@ -194,13 +194,34 @@ impl Tv {
         }
     }
 
-    /// Which of the switches in `parts` have a program.
+    /// Which of the switches in `parts` have a program. The TV may have begun with Chromecast,
+    /// and that may be gone, so the input can be another one after this.
     pub fn found(&mut self, parts: Vec<&'static Setting>) {
         self.parts = parts;
+        if self.input == Input::CAST && !self.may_cast() {
+            self.input = Input::HDMI_1;
+            self.remember_input();
+        }
     }
 
     pub fn parts(&self) -> &[&'static Setting] {
         &self.parts
+    }
+
+    /// Whether this belongs to Google's program, and that is not on this TV.
+    pub(crate) fn lacks_cast_for(&self, setting: &'static Setting) -> bool {
+        cast::ALL.contains(&setting) && !self.has_cast()
+    }
+
+    /// Whether Google's program is on this TV. Then Chromecast is among the inputs, also before
+    /// the owner has accepted Google's terms, because choosing it asks for that.
+    pub fn has_cast(&self) -> bool {
+        self.parts.contains(&&cast::GOOGLE_TERMS)
+    }
+
+    /// Whether that program may run, too.
+    fn may_cast(&self) -> bool {
+        self.has_cast() && self.value(&cast::GOOGLE_TERMS) != 0
     }
 
     /// The TV can start its original system, too.
@@ -344,8 +365,11 @@ impl Tv {
         self.missing.needs_words()
     }
 
-    /// Whether a socket has a device, as far as that is known.
+    /// Whether a socket has a device, as far as that is known. Chromecast is always there.
     pub fn connected(&self, input: Input) -> Option<bool> {
+        if input == Input::CAST {
+            return Some(true);
+        }
         let connected = self.connected?;
         Some(connected[usize::from(input.number()) - 1])
     }
@@ -364,7 +388,15 @@ impl Tv {
     pub fn inputs(&self) -> Vec<Input> {
         let hidden = |input| self.settings.value(&HIDE_INPUT, input) != 0;
         let shown = |input: &Input| *input == self.input || !hidden(*input);
-        Input::ALL.into_iter().filter(shown).collect()
+        let cast = self.has_cast().then_some(Input::CAST);
+        let all = Input::ALL.into_iter().chain(cast);
+        all.filter(shown).collect()
+    }
+
+    /// The same without those that are programs.
+    pub fn visible_sockets(&self) -> impl Iterator<Item = Input> {
+        let inputs = self.inputs().into_iter();
+        inputs.filter(|input| *input != Input::CAST)
     }
 
     /// The choice of the input, while it is open.
@@ -648,9 +680,13 @@ impl Tv {
         } else if self.menu.as_ref().is_some_and(|menu| !menu.is_list()) {
             // Only one value is on the screen.
             [Key::Right, Key::Left]
-        } else if is_channel && self.choice.is_some() {
+        } else if self.choice.is_some() && (is_channel || !self.cards_above().is_empty()) {
             // The inputs are in a row, and channels count upward.
-            [Key::Right, Key::Left]
+            if is_channel {
+                [Key::Right, Key::Left]
+            } else {
+                [Key::Left, Key::Right]
+            }
         } else if open {
             [Key::Up, Key::Down]
         } else if is_channel {
@@ -711,14 +747,14 @@ impl Tv {
             // too, so nothing is chosen by waiting.
             let were_open = self.choice.take().is_some();
             self.menu = None;
-            return (!were_open).then(|| self.open(Some(self.input), false, now))?;
+            return (!were_open).then(|| self.open(Card::Socket(self.input), false, now))?;
         }
         if let Some(choice) = self.choice {
             return self.act_in_choice(choice, key, is_channel, now);
         }
         if key == Key::Input {
             self.menu = None;
-            return self.open(Some(self.input), false, now);
+            return self.open(Card::Socket(self.input), false, now);
         }
         let menu = self.menu.take();
         if let Some(mut menu) = menu.filter(|menu| !menu.makes_room(key)) {
@@ -751,7 +787,7 @@ impl Tv {
             Key::ChannelDown => return self.next_input(-1, now),
             Key::Last => match self.input_before() {
                 Some(input) => return self.show(input, now),
-                None => return self.open(Some(self.input), false, now),
+                None => return self.open(Card::Socket(self.input), false, now),
             },
             _ => self.pass_on(key, now),
         }
@@ -768,6 +804,8 @@ impl Tv {
     fn next_input(&mut self, step: isize, now: Instant) -> Option<Order> {
         let mut inputs = self.inputs();
         inputs.retain(|input| *input == self.input || self.connected(*input) != Some(false));
+        // Nobody wants to come by a question about terms.
+        inputs.retain(|input| *input != Input::CAST || self.may_cast());
         let place = inputs.iter().position(|input| *input == self.input);
         let next = place.unwrap_or(0) as isize + step;
         let next = inputs[next.rem_euclid(inputs.len() as isize) as usize];
@@ -787,10 +825,17 @@ impl Tv {
         is_channel: bool,
         now: Instant,
     ) -> Option<Order> {
+        let above = self.cards_above();
         let focus = match key {
             Key::Ok => return self.choose(choice.focus, now),
-            Key::Menu => return self.choose(None, now),
+            Key::Menu => return self.choose(Card::Menu, now),
             Key::Input => self.next_card(choice.focus),
+            Key::Up if !above.is_empty() && !above.contains(&choice.focus) => above[0],
+            Key::Down if above.contains(&choice.focus) => {
+                let present = self.visible_sockets().find(|input| *input == self.input);
+                let socket = present.or_else(|| self.visible_sockets().next());
+                socket.map_or(Card::Menu, Card::Socket)
+            }
             Key::Up | Key::Left => self.card(choice.focus, -1),
             Key::Down | Key::Right => self.card(choice.focus, 1),
             Key::Back | Key::Exit => {
@@ -802,7 +847,7 @@ impl Tv {
         self.open(focus, is_channel || key == Key::Input, now)
     }
 
-    fn open(&mut self, focus: Option<Input>, by_waiting: bool, now: Instant) -> Option<Order> {
+    fn open(&mut self, focus: Card, by_waiting: bool, now: Instant) -> Option<Order> {
         let [waits, stays] = [CHOICE_WAITS, CHOICE_STAYS].map(|time| now + time);
         self.choice = Some(Choice {
             focus,
@@ -813,13 +858,20 @@ impl Tv {
     }
 
     /// All cards. The menu is behind the last input.
-    fn cards(&self) -> Vec<Option<Input>> {
-        let inputs = self.inputs().into_iter().map(Some);
-        inputs.chain([None]).collect()
+    fn cards(&self) -> Vec<Card> {
+        let sockets = self.visible_sockets().map(Card::Socket);
+        let programs = self.cards_above();
+        sockets.chain(programs).chain([Card::Menu]).collect()
+    }
+
+    /// The inputs that are programs. Their cards are in a row above the sockets.
+    fn cards_above(&self) -> Vec<Card> {
+        let cast = self.has_cast().then_some(Card::Socket(Input::CAST));
+        cast.into_iter().collect()
     }
 
     /// The card this far from another one.
-    fn card(&self, focus: Option<Input>, step: isize) -> Option<Input> {
+    fn card(&self, focus: Card, step: isize) -> Card {
         let cards = self.cards();
         let place = cards.iter().position(|card| *card == focus);
         let next = place.unwrap_or(0) as isize + step;
@@ -828,7 +880,7 @@ impl Tv {
 
     /// The card that Input goes to from this one. It passes the inputs without a device. The
     /// other keys still reach them, and so does Input if no other input has a device.
-    fn next_card(&self, focus: Option<Input>) -> Option<Input> {
+    fn next_card(&self, focus: Card) -> Card {
         let used = |input: &Input| self.connected(*input) != Some(false);
         let mut others = self
             .inputs()
@@ -836,21 +888,25 @@ impl Tv {
             .filter(|input| *input != self.input);
         let passes = others.any(|input| used(&input));
         let mut next = self.card(focus, 1);
-        while passes && next.is_some_and(|input| !used(&input)) {
+        while passes && matches!(next,Card::Socket(input) if !used(&input)) {
             next = self.card(next, 1);
         }
         next
     }
 
-    fn choose(&mut self, focus: Option<Input>, now: Instant) -> Option<Order> {
-        if let Some(input) = focus {
-            return self.show(input, now);
+    fn choose(&mut self, focus: Card, now: Instant) -> Option<Order> {
+        self.choice = None;
+        match focus {
+            Card::Socket(input) => return self.show(input, now),
+            Card::Menu => self.menu = Some(Menu::open(now)),
         }
-        (self.choice, self.menu) = (None, Some(Menu::open(now)));
         None
     }
 
     fn show(&mut self, input: Input, now: Instant) -> Option<Order> {
+        if input == Input::CAST && !self.may_cast() {
+            return self.ask_for_terms(now);
+        }
         (self.choice, self.menu) = (None, None);
         self.label_until = Some(now + LABEL_STAYS);
         if input == self.input {
@@ -868,6 +924,29 @@ impl Tv {
             return Some(Order::Wake(input));
         }
         Some(Order::Show(input))
+    }
+
+    /// Somebody wants Chromecast, but the owner has not accepted Google's terms. The page with
+    /// them comes over the present picture, which stays if nobody accepts.
+    fn ask_for_terms(&mut self, now: Instant) -> Option<Order> {
+        if !self.has_cast() || self.asleep {
+            return None;
+        }
+        (self.choice, self.menu) = (None, Some(Menu::terms(now)));
+        // Somebody has to see the page.
+        std::mem::take(&mut self.listening).then_some(Order::Screen(true))
+    }
+
+    /// The owner accepts them, so Chromecast can come.
+    pub(crate) fn accept_terms(&mut self, now: Instant) -> Option<Order> {
+        self.change(&cast::GOOGLE_TERMS, 1, now);
+        self.show(Input::CAST, now)
+    }
+
+    /// The input after Chromecast has gone.
+    fn leave_cast(&mut self, now: Instant) -> Option<Order> {
+        let before = self.previous.filter(|input| *input != Input::CAST);
+        self.show(before.unwrap_or(Input::HDMI_1), now)
     }
 
     /// Make it louder or quieter. Louder ends the silence of Mute. Quieter keeps it,

@@ -10,6 +10,10 @@ use std::fmt;
 use std::io::Result;
 use std::net::Ipv4Addr;
 
+/// The number that the kernel gives the interface inside the computer. It has 127.0.0.1 as soon as
+/// it is on, and before that a program that asks for this address waits for the router.
+pub const INSIDE: u32 = 1;
+
 /// Events about interfaces come from this group.
 pub const EVENTS: u32 = libc::RTNLGRP_LINK;
 

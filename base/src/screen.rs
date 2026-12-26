@@ -97,9 +97,13 @@ pub(crate) fn scene(tv: &Tv, welcome: bool) -> Scene {
                 muted: tv.level().muted,
             }),
         choice: tv.choice().map(|choice| Choice {
-            sockets: tv.inputs().iter().map(|input| socket(tv, *input)).collect(),
+            sockets: tv
+                .visible_sockets()
+                .map(|input| socket(tv, input))
+                .collect(),
             chosen: tv.input(),
             focus: choice.focus,
+            has_cast: tv.has_cast(),
         }),
         // The words about the trouble already name the input.
         label: (tv.shows_label() && !trouble).then(|| socket(tv, tv.input())),
@@ -110,6 +114,9 @@ pub(crate) fn scene(tv: &Tv, welcome: bool) -> Scene {
             .menu()
             .filter(|menu| !menu.is_hidden())
             .map(|menu| menu.page(tv)),
+        terms: tv
+            .menu()
+            .is_some_and(|menu| !menu.is_hidden() && menu.asks_for_terms(tv)),
     }
 }
 

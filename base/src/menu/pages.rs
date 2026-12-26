@@ -15,6 +15,7 @@ use crate::clock::zones::PARTS;
 use crate::input::Input;
 use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
+use crate::settings::cast;
 use crate::settings::general::{
     AUTO_POWER_OFF, FULL_COLOR, HIDE_INPUT, POWER_INDICATOR, POWER_MODE, ROOT_ACCESS, SLEEP_TIMER,
     VOLUME_CONTROL_DISPLAY,
@@ -32,7 +33,6 @@ use crate::settings::time::{AUTOMATIC_TIME, DAYLIGHT_SAVINGS, TIME_FORMAT, TIME_
 use crate::settings::{Kind, Scope, Setting};
 use crate::tv::Tv;
 use crate::view::{Row, Value};
-use lumo_line::page;
 use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +68,8 @@ pub(super) enum Place {
     /// number in `guests`.
     Part(&'static Setting),
     Guest(usize),
+    /// Google's terms, which come before the first use of Chromecast.
+    Terms,
     /// The system that the TV came with, where it still is.
     Original,
     Reset,
@@ -98,6 +100,9 @@ pub(super) enum Entry {
     OriginalOnce,
     OriginalForGood,
     ResetEverything,
+    /// The answers to `Place::Terms`.
+    Refuse,
+    Accept,
     /// Go back to the page before.
     Leave,
     /// A row of a page in `guests`, by the numbers of both.
@@ -140,6 +145,7 @@ impl Place {
                 Some(page) => return page.title.clone(),
                 None => tv.guests().part(number).title,
             },
+            Self::Terms => "Use Chromecast?",
             Self::Original => "Original System",
             Self::Reset => "Reset This TV?",
             Self::About => "System Information",
@@ -165,6 +171,7 @@ impl Place {
             | Self::System
             | Self::Parts
             | Self::Zones(_)
+            | Self::Terms
             | Self::Original
             | Self::Reset
             | Self::About => tv.own_name(),
@@ -296,10 +303,13 @@ impl Place {
             Self::DateValues(draft, unit) => date::values(draft, unit),
             Self::Part(setting) => {
                 let switch = (*setting != ROOT_ACCESS).then_some(Setting(setting));
+                let is_cast = *setting == cast::GOOGLE_TERMS;
+                let reports = is_cast.then_some(Setting(&cast::GOOGLE_REPORTS));
                 let rows = self.guest_rows(tv).unwrap_or_default();
-                switch.into_iter().chain(rows).collect()
+                switch.into_iter().chain(reports).chain(rows).collect()
             }
             Self::Guest(_) => self.guest_rows(tv).unwrap_or(vec![Entry::Silent]),
+            Self::Terms => vec![Entry::Refuse, Entry::Accept],
             Self::Original => {
                 vec![Entry::Leave, Entry::OriginalOnce, Entry::OriginalForGood]
             }
@@ -335,26 +345,6 @@ impl Place {
 }
 
 impl Entry {
-    /// Whether only a person may choose it, and no program for one. These are things that
-    /// cannot be taken back, and who may control the TV at all.
-    pub(super) fn is_for_owner(self, tv: &Tv) -> bool {
-        match self {
-            Self::DeleteMode
-            | Self::ResetMode
-            | Self::ResetTuner
-            | Self::Restart
-            | Self::OriginalOnce
-            | Self::OriginalForGood
-            | Self::ResetEverything => true,
-            Self::Setting(setting, _) => tv.parts().contains(&setting),
-            Self::Guest(..) => !matches!(
-                self.guest_value(tv),
-                Some(page::Value::Fact(_) | page::Value::Page { .. } | page::Value::Leave)
-            ),
-            _ => false,
-        }
-    }
-
     pub(super) fn row(self, tv: &Tv) -> Row {
         let action = |title: &str| (title.into(), Value::Action);
         let (title, value) = match self {
@@ -395,6 +385,8 @@ impl Entry {
             Self::OriginalOnce => action("Start Once"),
             Self::OriginalForGood => action("Start From Now On"),
             Self::ResetEverything => action("Reset"),
+            Self::Refuse => action("Not Now"),
+            Self::Accept => action("Accept"),
             Self::Leave => action("Cancel"),
             Self::Silent => ("No answer".into(), Value::Fact(String::new())),
             Self::Guest(..) => {
@@ -528,6 +520,14 @@ impl Entry {
             Self::OriginalForGood => {
                 "Restarts the TV with it, and it stays. Only a login over the network can bring \
                  Lumo back."
+            }
+            Self::Refuse => {
+                "Chromecast is Google's software and needs your yes to Google's terms. Until then \
+                 nothing goes to Google."
+            }
+            Self::Accept => {
+                "This accepts Google's Terms of Service and Privacy Policy: \
+                 policies.google.com/terms and /privacy."
             }
             Self::Leave => "Everything stays as it is.",
             Self::ResetEverything | Self::Open(Place::Reset) => {

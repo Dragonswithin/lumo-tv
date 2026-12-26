@@ -11,7 +11,6 @@
 //! - `usual`: the value that it has after a reset. Names have none.
 //! - `scope`: what has a value of its own, one of `TV`, `input`, `picture mode` and `audio
 //!   mode`.
-//! - `owner` is there if only a person can change it.
 //!
 //! `{"order":"screen"}` describes what is on the screen at the moment:
 //!
@@ -73,9 +72,6 @@ impl Tv {
                 };
                 fields.push(("usual", word(settings.usual(setting, input))));
                 fields.push(("scope", scope.into()));
-                if self.parts().contains(&setting) {
-                    fields.push(("owner", true.into()));
-                }
                 let value = word(self.value_of(setting, input));
                 (path_for(setting.path, input), value, fields)
             }
@@ -113,9 +109,10 @@ impl Tv {
         });
         let choice = scene.choice.map(|choice| {
             let sockets = choice.sockets.iter().map(|socket| id(socket.input));
+            let sources = sockets.chain(self.cards_above().into_iter().map(|card| card.id()));
             Value::Object(vec![
-                ("inputs", words(sockets.collect())),
-                ("focus", choice.focus.map_or("menu".into(), id).into()),
+                ("inputs", words(sources.collect())),
+                ("focus", choice.focus.id().into()),
             ])
         });
         let menu = self.menu().filter(|_| !self.is_asleep());
@@ -140,7 +137,7 @@ impl Tv {
     pub(super) fn mark(&self) -> String {
         let mut hash = DefaultHasher::new();
         (self.is_asleep(), self.is_lit(), self.input().number()).hash(&mut hash);
-        let focus = self.choice().map(|choice| choice.focus.map(id));
+        let focus = self.choice().map(|choice| choice.focus.id());
         focus.hash(&mut hash);
         if let Some(menu) = self.menu() {
             let page = menu.page(self);
@@ -170,20 +167,12 @@ fn named(scope: &str) -> Fields {
 
 fn menu_page(menu: &Menu, tv: &Tv) -> Value {
     let page = menu.page(tv);
-    let is_for_owner = menu.rows_for_owner(tv);
-    let rows = page.rows.iter().zip(is_for_owner);
-    let row = |(row, is_for_owner): (&Row, bool)| {
-        let mut fields = row_fields(row);
-        if is_for_owner {
-            fields.push(("owner", true.into()));
-        }
-        Value::Object(fields)
-    };
+    let rows = page.rows.iter().map(|row| Value::Object(row_fields(row)));
     let mut fields = vec![
         ("pages", words(menu.titles(tv))),
         ("about", page.about.into()),
         ("clock", page.clock.into()),
-        ("rows", Value::List(rows.map(row).collect())),
+        ("rows", Value::List(rows.collect())),
         ("focus", page.focus.map(|row| row as i64).into()),
         ("help", page.help.into()),
     ];

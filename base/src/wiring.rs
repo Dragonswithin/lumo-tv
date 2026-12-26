@@ -198,10 +198,11 @@ impl Ways {
     }
 
     /// The ways from an input. HDMI-1 to HDMI-4 share theirs, because the picture
-    /// processor only passes on the sound of the socket that it shows.
+    /// processor only passes on the sound of the socket that it shows. For `Path::Inside` it
+    /// shows none, so nothing arrives there.
     pub fn from(input: Input) -> Self {
         match input.path() {
-            Path::Chip(_) => Self {
+            Path::Chip(_) | Path::Inside => Self {
                 speakers: Way::ChipToSpeakers,
                 optical: Way::PlayedToOptical,
                 analog: Way::ChipToAnalog,

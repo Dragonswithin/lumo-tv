@@ -16,6 +16,7 @@
 //! page is one more place to go to, and OK goes back from there.
 use crate::keyboard::{Keyboard, Typed};
 use crate::keys::Key;
+use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::PHONE_CONTROL;
 use crate::settings::modes::Refused;
 use crate::settings::picture::{self, PICTURE_MODE, SIZE};
@@ -38,6 +39,8 @@ mod visit;
 /// for the text first.
 const STAYS: Duration = Duration::from_secs(30);
 const TYPING_STAYS: Duration = Duration::from_secs(300);
+/// Somebody reads Google's terms on a phone meanwhile, and they are long.
+const READING_STAYS: Duration = Duration::from_secs(1200);
 /// The page comes back this long after the last change of a picture setting.
 const ALONE: Duration = Duration::from_millis(2500);
 /// How long a setting stays that its own key brought up. A person has to read it before the
@@ -147,6 +150,22 @@ impl Menu {
         menu
     }
 
+    /// Ask only for Google's terms, because somebody has chosen Chromecast.
+    pub fn terms(now: Instant) -> Self {
+        Self {
+            pages: vec![(Place::Terms, Some(0))],
+            until: now + READING_STAYS,
+            ..Self::open(now)
+        }
+    }
+
+    /// Whether a person can accept Google's terms on this page, and has not done it yet.
+    pub fn asks_for_terms(&self, tv: &Tv) -> bool {
+        let place = self.pages.last().map(|(place, _)| *place);
+        let asks = [Place::Terms, Place::Part(&GOOGLE_TERMS)].map(Some);
+        asks.contains(&place) && tv.value(&GOOGLE_TERMS) == 0
+    }
+
     /// Whether nobody has seen it yet, because its first page has not come.
     pub fn is_hidden(&self) -> bool {
         self.hidden
@@ -205,12 +224,6 @@ impl Menu {
         self.pages.iter().map(title).collect()
     }
 
-    /// For each row of the page on the screen, whether only a person may choose it.
-    pub fn rows_for_owner(&self, tv: &Tv) -> Vec<bool> {
-        let (_, entries, _) = self.top(tv);
-        entries.iter().map(|entry| entry.is_for_owner(tv)).collect()
-    }
-
     /// Let the time pass. Returns whether the menu stays open.
     pub fn pass(&mut self, tv: &Tv, now: Instant) -> bool {
         if let Some((place, until)) = self.opening
@@ -255,18 +268,6 @@ impl Menu {
         } else {
             self.opening = Some((place, now + ANSWERS));
         }
-    }
-
-    /// Whether this key would do something that only a person may do, see
-    /// `Entry::is_for_owner`.
-    pub fn is_for_owner(&self, key: Key, tv: &Tv) -> bool {
-        if let Some(typing) = &self.typing {
-            return typing.row.is_some() || typing.entry.is_for_owner(tv);
-        }
-        let (_, entries, focus) = self.top(tv);
-        let entry = focus.map(|row| entries[row]);
-        let chooses = matches!(key, Key::Ok | Key::Left | Key::Right);
-        chooses && entry.is_some_and(|entry| entry.is_for_owner(tv))
     }
 
     /// A key went down, or it is `held` for this long already. `on_tv` says that it is one
@@ -332,11 +333,14 @@ impl Menu {
             }
             Key::Ok if entry.obstacle(tv).is_some() => None,
             Key::Ok => {
-                open = entry != Entry::ScreenOff;
+                open = !matches!(entry, Entry::ScreenOff | Entry::Refuse | Entry::Accept);
                 self.choose(entry, tv, now)
             }
             _ => None,
         };
+        if open && self.asks_for_terms(tv) {
+            self.until = now + READING_STAYS;
+        }
         Outcome { open, order }
     }
 
@@ -575,6 +579,8 @@ impl Menu {
                 self.pages.pop();
                 None
             }
+            Entry::Refuse => None,
+            Entry::Accept => tv.accept_terms(now),
             Entry::Restart => Some(Order::Restart),
             Entry::OriginalOnce => Some(Order::Original { once: true }),
             Entry::OriginalForGood => Some(Order::Original { once: false }),

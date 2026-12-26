@@ -60,6 +60,8 @@ const TESTS: [&str; 2] = [
     "network/test_connection/retest",
 ];
 const ABOUT: &str = "system/system_information/tv_information/";
+/// Lumo Remote looks for exactly this before it shows anything that only this system has.
+const SOFTWARE: &str = "Lumo TV";
 
 /// An entry as a phone sees it now.
 pub struct Reading {
@@ -202,6 +204,7 @@ impl Now<'_> {
             "serial_number" => self.device.serial.as_str().into(),
             "model_name" => MODEL.into(),
             "version" => self.device.version.into(),
+            "software" => SOFTWARE.into(),
             "source_type" => "HDMI".into(),
             "resolution" => resolution(picture)?.into(),
             "vertical_frequency" => picture["rate"].as_u64()?.into(),

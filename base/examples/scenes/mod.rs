@@ -108,7 +108,9 @@ pub fn scene(name: &str) -> Option<(Scene, Option<Keyboard>)> {
                 scene.choice = Some(Choice {
                     sockets: sockets.collect(),
                     chosen: Input::hdmi(chosen.parse().ok()?)?,
-                    focus: input,
+                    focus: input
+                        .map_or(lumo_base::input::Card::Menu, lumo_base::input::Card::Socket),
+                    has_cast: false,
                 });
             }
         }

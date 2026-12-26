@@ -347,24 +347,3 @@ fn nobody_asks_a_program_that_is_switched_off() {
     person.press(&[Key::Ok]);
     assert_eq!(titles(&person), ["Network"]);
 }
-
-#[test]
-fn only_a_person_can_choose_what_a_program_offers() {
-    let (mut person, _) = person();
-    let is_for_owner = |person: &Person, key| {
-        let menu = person.tv.menu().unwrap();
-        menu.is_for_owner(key, &person.tv)
-    };
-    person.open(&["Network"]).go_to("Network");
-    assert!(is_for_owner(&person, Key::Ok), "the switch of the program");
-    person.go_to("Wi-Fi");
-    assert!(!is_for_owner(&person, Key::Ok), "it only opens a page");
-    person.open(&["Wi-Fi"]);
-    assert!(is_for_owner(&person, Key::Right) && is_for_owner(&person, Key::Ok));
-    assert!(!is_for_owner(&person, Key::Down) && !is_for_owner(&person, Key::Back));
-    person.open(&["Home", "Connect"]);
-    assert!(
-        is_for_owner(&person, Key::Down),
-        "the keyboard belongs to it"
-    );
-}

@@ -27,7 +27,7 @@ umask 022
 [[ $# == [23] && ! -e $2 ]] ||
     { echo 'usage: tree.sh PROGRAMS TREE [OWNER], and TREE is new' >&2; exit 2; }
 mkdir -p -- "$2"/{bin,etc,original}
-install -m 755 -t "$2/bin" -- "$1"/lumo-{base,net,phone,start,fallback,hostkey}
+install -m 755 -t "$2/bin" -- "$1"/lumo-{base,net,phone,cast,start,fallback,hostkey}
 ln -s lumo-base "$2/bin/run_plfapp.sh"
 # The shell of Lumo's own login, see src/login.rs.
 ln -s lumo-start "$2/bin/lumo-shell"

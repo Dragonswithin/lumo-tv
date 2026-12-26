@@ -7,6 +7,7 @@
 //! bar plays, the volume and Mute belong to it.
 use super::{Order, Tv};
 use crate::input::Input;
+use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::{
     CURRENT_INPUT, FULL_COLOR, MUTE, NETWORK, PHONE_CONTROL, SLEEP_TIMER, VOLUME,
 };
@@ -67,7 +68,7 @@ impl Tv {
         let (lowest, highest) = self.settings.limits(setting);
         let value = value.clamp(lowest, highest);
         if *setting == CURRENT_INPUT {
-            return self.show(Input::ALL[value as usize], now);
+            return Input::at(value).and_then(|input| self.show(input, now));
         }
         if *setting == SLEEP_TIMER {
             self.timers.set_sleep(value, now);
@@ -86,6 +87,9 @@ impl Tv {
             return Some(Order::Volume);
         }
         self.settings.set(setting, self.input, value);
+        if *setting == GOOGLE_TERMS && value == 0 && self.input == Input::CAST {
+            return self.leave_cast(now);
+        }
         if *setting == VOLUME {
             Some(Order::Volume)
         } else if picture::all().any(|known| known == setting) {
@@ -99,6 +103,9 @@ impl Tv {
     pub fn obstacle(&self, setting: &Setting) -> Option<&'static str> {
         if *setting == PHONE_CONTROL && self.value(&NETWORK) == 0 {
             return Some("Phones reach the TV over the network, which is off.");
+        }
+        if *setting == GOOGLE_TERMS && self.value(&NETWORK) == 0 {
+            return Some("Chromecast needs the network, which is off.");
         }
         if *setting == DAYLIGHT_SAVINGS && self.value(&TIME_ZONE) == 0 {
             return Some("The time zone has to be set first.");

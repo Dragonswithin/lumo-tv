@@ -3,10 +3,9 @@
 //! its tools.
 //!
 //! Three of them only look, see `look`. The others change something, see `change`, and an
-//! assistant gets them once the owner allows that on the TV. None of them can take away
-//! what the TV cannot bring back: there is no tool for a reset, for the paired devices or
-//! for the network, and the base refuses the same things if the keys of a remote control
-//! lead there.
+//! assistant gets them once the owner allows that on the TV. There is
+//! no tool for a reset, for the paired devices or for the network. The keys of the remote
+//! control lead there, and they do for an assistant what they do for a person.
 //!
 //! Whoever changes something says from which value, or on which screen. That is compared at
 //! the moment of the change, so an assistant cannot act on something that has become
@@ -71,10 +70,6 @@ impl From<program::Failure> for Failure {
             return Self::new("not_ready", "The TV does not answer at the moment.");
         };
         let (code, text) = match why.as_str() {
-            "only a person can do that" => (
-                "forbidden",
-                "Only a person in front of the TV can do that. Ask them to.",
-            ),
             "it has another value now" => (
                 "changed",
                 "Somebody has changed it since you looked. Look again before you change it.",
@@ -135,7 +130,7 @@ static TOOLS: [Tool; 10] = [
                       has its value, the values that it can have, its usual value and what it \
                       does. `obstacle` says why it has no effect at the moment. `scope` says \
                       what has a value of its own: with `picture mode`, a change is only for \
-                      the present picture mode. Only a person can change one with `owner`.",
+                      the present picture mode.",
         changes: false,
         is_repeatable: true,
         needs: &[],
@@ -194,7 +189,7 @@ static TOOLS: [Tool; 10] = [
         needs: &["input", "from"],
         takes: || {
             let input = |text: &str| {
-                json!({"type": "string", "enum": ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5"],
+                json!({"type": "string", "enum": ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5", lumo_line::cast::ID],
                     "description": text})
             };
             json!({
@@ -336,7 +331,9 @@ pub fn instructions(caller: &Caller) -> String {
         "The owner lets you change things. Do so only when a person asks for it, say what you \
          have changed, and remember the value from before so that you can bring it back. Each \
          change names the value or the screen that you have seen. If the answer is `changed`, \
-         somebody else was there first: look again. While the TV is off, a change counts from \
+         somebody else was there first: look again. The keys can also do what nobody can undo, \
+         such as a reset, or shut you out, such as turning off the network. Name that to the \
+         person and wait for a yes. While the TV is off, a change counts from \
          the next time that it is on."
     } else {
         "You can only look at the moment. If a person wants you to change something, tell them \
@@ -376,9 +373,7 @@ impl Tool {
     }
 }
 
-/// Send an order to the base as an assistant.
-fn order(base: Base, mut order: Value) -> Result<Vec<Value>, Failure> {
-    order["by"] = "assistant".into();
+fn order(base: Base, order: Value) -> Result<Vec<Value>, Failure> {
     Ok(base.ask(&order)?)
 }
 

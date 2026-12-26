@@ -106,6 +106,7 @@ fn the_state_tells_which_sound_arrives_and_which_leaves() {
 #[test]
 fn the_state_has_every_setting_once() {
     let mut program = Program::new("");
+    program.tv.found(vec![&crate::settings::cast::GOOGLE_TERMS]);
     program
         .tv
         .plugged([true, false, true, false, false], program.now);
@@ -121,6 +122,10 @@ fn the_state_has_every_setting_once() {
     assert_eq!(
         state["inputs"][2],
         json!({"id": "hdmi3", "connected": true})
+    );
+    assert_eq!(
+        state["inputs"][5],
+        json!({"id": "chromecast", "connected": true})
     );
     let settings = state["settings"].as_array().unwrap();
     let mut paths: Vec<_> = settings

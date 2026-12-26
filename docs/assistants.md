@@ -16,9 +16,13 @@ code. Nothing here is installed on a TV.
   page in that list allows more, and takes it back.
 - **All of it.** The switch "AI Assistants" keeps every assistant out. The TV works the same
   without them.
-- **What cannot be taken back.** Resets, deleted picture modes, paired devices, networks and
-  the parts of Lumo have no tool. An assistant that goes there with the keys of the remote
-  control gets everywhere, but the TV refuses its last step.
+
+An assistant that may change things can do everything that a person can do with the remote
+control. This includes every extra of Lumo, and Google Chromecast with the terms and reports of
+Google. Resets, deleted picture modes, paired devices with their rights, joining a network and
+installing apps have no tool of their own, but the keys of the remote control lead there. The TV
+does not stop an assistant at the last step. The TV asks each assistant to get a yes first for
+what nobody can undo or what would shut it out, such as turning off the network.
 
 The number for a new phone and secret texts such as a Wi-Fi password never leave the screen.
 

@@ -139,7 +139,7 @@ impl Settings {
             return;
         }
         let from = USUAL[self.mode(input) as usize];
-        for input in Input::ALL {
+        for input in Input::ALL.into_iter().chain([Input::CAST]) {
             if self.mode_line(input) == name {
                 self.lines.insert(line(input), from.into());
             }

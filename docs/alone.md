@@ -13,6 +13,7 @@ brings Lumo back. It is for the owner of an M60-D1 that [already runs Lumo](inst
 | `/system/lumo/r-NAME` | that release, with the firmware for the radio chip and the owner's public keys |
 | `/system/lumo/access` | the keys of the login, on port 22 |
 | `/data/lumo`, `lumo-net`, `lumo-phone` | settings, networks and paired phones |
+| `/data/lumo-extras`, `lumo-cast` | Google's Cast receiver, if the owner has [brought it](#chromecast), what makes it the same device for phones after each start, and the address of Google's page while nobody casts |
 | `/data/Factory`, `FactoryProtect` | the calibration of this one TV |
 
 The partitions `cast` and `cache` are empty. `init` creates some empty folders in `/data` at each start.
@@ -61,3 +62,17 @@ Try restore mode and a start after the plug was out, both after `first` and befo
 
 `prepare` keeps a folder on the computer, `~/.local/share/lumo-tv/owner`. It has the private key that signs the packages, and
 firmware that belongs to the radio's maker. Keep a copy of it, and never publish it.
+
+## Chromecast
+
+Lumo has an input for Google's own Cast receiver. The receiver itself is not part of Lumo, and there is no download of it
+here. It is one squashfs image. An owner who has one brings it with
+
+```sh
+./alone.sh root@TV cast FILE
+```
+
+and takes it away with `cast remove`. Both count after the next start of the TV. Without the image nothing of Chromecast is in
+the menu. With it, **Chromecast** is one more input. Lumo asks for Google's terms when somebody chooses it for the first time,
+and the receiver runs only after a person has accepted them there or in Lumo Remote. `clean`, a new release and a TV made as
+new leave the image alone.

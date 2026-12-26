@@ -6,6 +6,7 @@ use crate::guest::{Ask, Reply};
 use crate::input::Input;
 use crate::keys::Button;
 use crate::look::{Level, Look, Mode};
+use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::{CURRENT_INPUT, MUTE, NETWORK, PHONE_CONTROL, ROOT_ACCESS, VOLUME};
 use crate::settings::picture::BACKLIGHT;
 use crate::settings::{Settings, all};
@@ -340,6 +341,80 @@ fn a_program_has_a_switch_only_if_it_is_there() {
     assert!(!person.row().works && person.page().help.contains("network"));
     // The switch keeps its place for the time when the network is back.
     assert_eq!(person.tv.value(&PHONE_CONTROL), 1);
+}
+
+#[test]
+fn nobody_accepts_the_terms_of_google_by_mistake() {
+    let mut person = Person::new(1);
+    person.tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "Google Chromecast"]);
+    assert_eq!(person.page().focus, Some(1), "the first row accepts them");
+    person.press(&[Key::Up]);
+    let help = person.page().help;
+    assert!(help.contains("accept") && help.contains("policies.google.com/terms"));
+    person.press(&[Key::Ok]);
+    assert_eq!(person.tv.value(&GOOGLE_TERMS), 1);
+    person.press(&[Key::Ok]);
+    assert_eq!(person.tv.value(&GOOGLE_TERMS), 0);
+}
+
+#[test]
+fn chromecast_asks_for_the_terms_before_it_comes() {
+    let mut person = Person::new(5);
+    let chromecast = |person: &mut Person| person.tv.change(&CURRENT_INPUT, 5, person.now);
+    // Without its program there is no such input.
+    assert_eq!(chromecast(&mut person), None);
+    assert!(person.tv.menu().is_none() && !person.tv.inputs().contains(&Input::CAST));
+    person.tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
+    assert!(person.tv.inputs().contains(&Input::CAST));
+    let hdmi5 = Input::hdmi(5).unwrap();
+    // Every way out but one keeps the picture, and so does an OK by mistake.
+    for key in [Key::Ok, Key::Back, Key::Exit] {
+        assert_eq!(chromecast(&mut person), None);
+        assert_eq!(person.page().title, "Use Chromecast?");
+        person.press(&[key]);
+        assert!(person.tv.menu().is_none(), "{key:?}");
+        assert_eq!(person.tv.input(), hdmi5);
+        assert_eq!(person.tv.value(&GOOGLE_TERMS), 0);
+    }
+    chromecast(&mut person);
+    // Somebody reads the terms on a phone meanwhile.
+    let asks = |person: &Person| {
+        person
+            .tv
+            .menu()
+            .is_some_and(|menu| menu.asks_for_terms(&person.tv))
+    };
+    assert!(asks(&person));
+    person.press(&[Key::Down]);
+    person.now += Duration::from_secs(15 * 60);
+    person.tv.pass(person.now);
+    assert!(asks(&person));
+    let help = person.page().help;
+    assert!(help.contains("policies.google.com/terms") && help.contains("privacy"));
+    person.press(&[Key::Ok]);
+    assert_eq!(person.orders, [Order::Show(Input::CAST)]);
+    assert!(person.tv.menu().is_none());
+    assert_eq!(person.tv.value(&GOOGLE_TERMS), 1);
+    // Who takes it back gets the picture from before.
+    let back = person.tv.change(&GOOGLE_TERMS, 0, person.now);
+    assert_eq!(back, Some(Order::Show(hdmi5)));
+}
+
+#[test]
+fn a_tv_without_chromecast_does_not_begin_with_it() {
+    let text = "current_input = Chromecast\n";
+    let begin = |more: &str, parts: Vec<&'static Setting>| {
+        let mut tv = Tv::new(Settings::read(&format!("{text}{more}")), Instant::now());
+        tv.found(parts);
+        tv.input()
+    };
+    let accepted = "google_terms = On\n";
+    assert_eq!(begin(accepted, vec![&GOOGLE_TERMS]), Input::CAST);
+    assert_eq!(begin(accepted, vec![]), Input::HDMI_1);
+    assert_eq!(begin("", vec![&GOOGLE_TERMS]), Input::HDMI_1);
 }
 
 #[test]
@@ -768,7 +843,11 @@ fn collect(person: &mut Person, titles: &mut Vec<String>) {
 #[test]
 fn every_setting_is_on_a_page() {
     let (mut person, mut titles) = (Person::new(1), Vec::new());
-    person.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
+    person.tv.found(vec![
+        &NETWORK,
+        &PHONE_CONTROL,
+        &crate::settings::cast::GOOGLE_TERMS,
+    ]);
     collect(person.press(&[Key::Menu]), &mut titles);
     // These have keys of their own.
     let elsewhere = [&CURRENT_INPUT, &VOLUME, &MUTE];

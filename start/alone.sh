@@ -27,6 +27,9 @@ usage: PROGRAMS=FOLDER ./alone.sh root@TV COMMAND
   clean now      delete it. Afterwards only restore mode can repair the TV
   update         bring a new release to a TV that has nothing but Lumo. If it does not work, the
                  TV has the old one again after its next start
+  cast FILE      bring Google's Cast receiver, a squashfs image that is not part of Lumo. The TV
+                 has it as an input after its next start
+  cast remove    take it away again, also after the next start
   status
 
 SSH can have more options, such as SSH="ssh -i KEY". OWNER is ~/.local/share/lumo-tv/owner if it is
@@ -174,6 +177,13 @@ case $command in
         grep -qxF "version $(name)" <<< "$now" && grep -qx 'kept yes' <<< "$now" ||
             stop 'The new release does not work. The TV has the old one again.'
         echo "Bring the drive up to date, too: $0 $tv drive FOLDER" ;;
+    cast)
+        if [[ $argument == remove ]]; then
+            on_tv "$own extra cast remove"
+        else
+            [[ -f $argument ]] || usage
+            on_tv "$own extra cast" "$argument"
+        fi ;;
     status) on_tv "$own status || /system/lumo/lumo-start status" ;;
     *) usage ;;
 esac

@@ -389,6 +389,8 @@ pub fn obstacle(
         Some("No film hides in more than 60 pictures per second.")
     } else if is_one_of(&SIZE) && input.path() == Path::Converter {
         Some("The picture of HDMI-5 always fills the screen.")
+    } else if is_one_of(&SIZE) && input.path() == Path::Inside {
+        Some("Chromecast always fills the screen.")
     } else {
         None
     }

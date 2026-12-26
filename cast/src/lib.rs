@@ -4,11 +4,15 @@
 //! The receiver (`cast_shell`, Cast 1.50, Chrome 84) loads this as `libcast_media_1.0.so` and
 //! expects the C++ classes of Chromium's `chromecast/public`. This file has their shape: exported
 //! names in the encoding of C++, and one table of functions for each class, see `cxx`. The same
-//! file is also `libcast_sys_info_1.0.so`, see `sys_info`, and `libcast_auth.so`, see `signature`.
+//! file is also `libcast_sys_info_1.0.so`, see `sys_info`, `libcast_auth.so`, see `signature`,
+//! `libcast_graphics_1.0.so`, see `graphics`, and `libdirectfb-1.4.so.0`, see `directfb`.
 //!
 //! First version: it takes sound and video and plays nothing, and the volume changes no
 //! speaker. The receiver calls a decoder from one thread only, and the volume from any.
 mod cxx;
+mod directfb;
+mod frames;
+mod graphics;
 mod old_libc;
 mod signature;
 mod sys_info;

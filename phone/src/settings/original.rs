@@ -322,6 +322,7 @@ pub fn both(
         panic!("the phone is paired");
     };
     level(&mut mine.body);
+    leave_out_own(&mut mine.body);
     level(&mut other.body);
     leave_out(&mut other.body);
     assert_eq!(mine.code, other.code, "{method} {uri}");
@@ -339,6 +340,16 @@ pub fn both(
         items.for_each(|item| rename(path, item));
     }
     (mine.body, other.body, original.changes)
+}
+
+/// The entry by which a phone knows this TV from an original one. That one does not have it.
+pub const OWN: &str = "software";
+
+fn leave_out_own(body: &mut Value) {
+    if let Some(items) = body.get_mut("ITEMS").and_then(Value::as_array_mut) {
+        items.retain(|item| item["CNAME"] != OWN);
+        items.iter_mut().for_each(leave_out_own);
+    }
 }
 
 /// Every entry of a listing with its path, each without the entries below it.

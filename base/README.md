@@ -17,6 +17,7 @@ started from memory and left nothing there. It has not been installed on a TV.
 | `lumo-base` | Keeps the TV on. Picture, sound, inputs, the remote and the buttons, settings, the menu, standby | It starts again within a second. After five failures in a minute the TV restarts. |
 | [`lumo-net`](../net) | Cable, Wi-Fi, addresses, name servers and the time | Picture, sound and menu go on. It starts again by itself. |
 | [`lumo-phone`](../phone) | Answers [phones](../docs/phone-api.md), Home Assistant and, if the owner wants that, [AI assistants](../docs/assistants.md) | The same |
+| [`lumo-cast`](../cast/src/main.rs) | Runs Google's Cast receiver as the input Chromecast, if the owner has [brought that receiver](../docs/alone.md#chromecast) and somebody has accepted Google's terms. Pages only, without sound and video so far | The input stays black. It starts again by itself. |
 | [`lumo-start`](../start/src/lib.rs) | Decides at each start whether [Lumo or the original](#beside-the-original) runs | The original runs. |
 | [`lumo-first`](../first/src/main.rs) | Starts Lumo on a TV that has [nothing else](../docs/alone.md), and restores it from a USB drive | The TV does not start. It is small and never replaced for that reason. |
 | [`lumo-fallback`](../home/fallback) | Lets the owner [log in as root](#two-logins) with a key | It starts again after five seconds. The owner's own login goes on. |

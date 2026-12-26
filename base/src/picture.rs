@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The way of the picture from a socket to the panel.
+//! The way of the picture from a socket, or from a program in the TV, to the panel.
 //!
 //! HDMI-1 to HDMI-4 end at the picture processor, which hands one picture to the frame
 //! converter. HDMI-5 ends at the converter itself. The converter also gets the layer
 //! that Lumo draws on, puts it on top and drives the panel.
+//!
+//! Chromecast has no socket. The processor then has no source and hands on the layer that
+//! `lumo-cast` draws on. That picture is always steady, so it goes the same way as any other
+//! one, see `OWN`.
 //!
 //! After the TV was switched on, `Picture::start` sets the processor up and lets it look for
 //! the first picture at once. The converter needs some seconds for its own start, and
@@ -106,6 +110,15 @@ const ANSWER: usize = 5;
 const FREE: u32 = 7;
 /// The number of no source at all for `chip::SOURCE`.
 const NO_SOURCE: u32 = 9;
+/// The picture without a source: what `cast/src/screen.rs` draws and how often the processor
+/// shows it.
+const OWN: Signal = Signal {
+    width: 1920,
+    height: 1080,
+    interlaced: false,
+    rate: 60,
+    hdr: None,
+};
 /// The first answer of `chip::COLORS` for a form in which neighbors share a color.
 const SHARED: u32 = 6;
 /// The word of the answer of `chip::SHAPE` that has the shape in its second byte, and the
@@ -324,6 +337,13 @@ impl Picture {
                 self.chips.call(chip::SOURCE, &[0, 0, 0]);
                 self.take_from(true);
             }
+            Path::Inside => {
+                if self.from_socket {
+                    self.take_from(false);
+                }
+                self.chips.call(chip::SOURCE, &[NO_SOURCE, 0, 0]);
+                self.chips.run(&self.link.own());
+            }
         }
         self.arrival = Arrival::new(Instant::now());
     }
@@ -391,6 +411,8 @@ impl Picture {
                         self.take_from(true);
                     }
                 }
+                // Not one of the sockets.
+                Path::Inside => {}
             }
         }
     }
@@ -468,7 +490,8 @@ impl Picture {
         self.chips.run(&colors);
         let fit = look.fit;
         self.modes = Some(look);
-        if path != Path::Converter {
+        // Only a source goes through the scaler.
+        if let Path::Chip(_) = path {
             self.place(fit.frame(self.shape(signal)));
         }
         if hide {
@@ -495,6 +518,7 @@ impl Picture {
             // Without Game Low Latency, the processor mixes up the colors of a picture that
             // keeps them for every pixel. Those of a film look almost the same.
             Path::Chip(_) => look.full_color && look.low_latency && self.gets_every_color(),
+            Path::Inside => false,
         };
         match keep {
             true => Colors::Kept,
@@ -719,6 +743,10 @@ impl Picture {
             // Or with other values for black and white.
             self.follow_levels(signal);
         }
+        if path == Path::Inside && !self.is_busy() {
+            // No device sends this picture, so there is nothing to start again.
+            self.link.look_after(&self.chips, signal, false);
+        }
     }
 
     /// If other values mean black and white than until now, both chips have to hear about it.
@@ -769,6 +797,7 @@ impl Picture {
         Ok(Input::ALL.map(|input| match input.path() {
             Path::Chip(source) => lines >> (source - Input::FIRST_SOURCE) & 1 == 1,
             Path::Converter => voltage == [1],
+            Path::Inside => true,
         }))
     }
 
@@ -827,6 +856,10 @@ impl Picture {
                     return Ok(Seen::Nothing);
                 }
                 Ok(Seen::from_chip(answer))
+            }
+            Some(Path::Inside) => {
+                self.of_computer = false;
+                Ok(Seen::Picture(OWN))
             }
             Some(Path::Converter) if self.is_busy() => {
                 Ok(self.signal.map_or(Seen::Nothing, Seen::Picture))

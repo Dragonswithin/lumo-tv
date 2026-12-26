@@ -74,6 +74,10 @@ impl Tv {
         Ok(Some(Order::Clock(time)))
     }
 
+    pub(super) fn knows_time(&self) -> bool {
+        self.time.told.is_some()
+    }
+
     fn zone(&self) -> Option<&'static Zone> {
         zones::find(self.value(&TIME_ZONE))
     }

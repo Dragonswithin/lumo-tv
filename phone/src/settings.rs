@@ -133,7 +133,17 @@ fn below(now: &Now, folder: Place, options: &Options) -> Vec<Value> {
         let place = Place { entry, ..folder };
         Some(item(now, place, &now.read(entry)?, options))
     });
-    items.collect()
+    let mut items: Vec<_> = items.collect();
+    // Home Assistant reads the names folder, while the Android handset
+    // uses current_inputs. A software source has no HDMI settings page.
+    if folder.entry.place() == "devices/name_input" {
+        items.extend(inputs::program_entries(
+            &now.tv,
+            folder.is_live,
+            options.is_short,
+        ));
+    }
+    items
 }
 
 fn item(now: &Now, place: Place, reading: &Reading, options: &Options) -> Value {

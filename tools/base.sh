@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Checks the base of Lumo TV (line, start, first, base, net and phone) and builds it for the TV.
+# Checks the base of Lumo TV (line, start, first, base, net, phone and cast) and builds it for the TV.
 # The Makefile calls it with one of its targets:
 #
-#   test-base           format, lints and tests of the six crates on this computer
+#   test-base           format, lints and tests of the seven crates on this computer
 #   build-base          the programs for the TV into the folder OUT, and lumo-system.tar, which
 #                       is all of Lumo's system in the form that start/src/lib.rs describes. It
 #                       has the owner's login from home/fallback.
@@ -49,7 +49,7 @@ stop() {
 
 case "${1:-}" in
     test-base)
-        for crate in line start first base net phone; do
+        for crate in line start first base net phone cast; do
             echo "== $crate"
             manifest=(--manifest-path "$crate/Cargo.toml")
             cargo fmt "${manifest[@]}" --check
@@ -98,8 +98,9 @@ mount --bind "$2" "$3/vendor"
 mount --rbind "$3" /mnt
 cd /mnt/source
 export CARGO_HOME=/mnt/cargo CARGO_TARGET_DIR=/mnt/$4 TMPDIR=/mnt
-for crate in start first base net phone; do
-    cargo build "${@:6}" --release --target "$5" --manifest-path "$crate/Cargo.toml" < /dev/null
+for crate in start first base net phone cast; do
+    # The library in cast is for another C library, and only that receiver needs it.
+    cargo build "${@:6}" --bins --release --target "$5" --manifest-path "$crate/Cargo.toml" < /dev/null
 done
 VIEW
         done
@@ -115,7 +116,7 @@ VIEW
             rm -rf "$work/login"
         done
         cd "$work/one/$cpu/release"
-        programs=(lumo-base lumo-net lumo-phone lumo-start lumo-first lumo-fallback lumo-hostkey)
+        programs=(lumo-base lumo-net lumo-phone lumo-cast lumo-start lumo-first lumo-fallback lumo-hostkey)
         notices=(Dropbear-LICENSE musl-COPYRIGHT)
         for program in "${programs[@]}"; do
             cmp "$program" "$work/two/$cpu/release/$program" ||

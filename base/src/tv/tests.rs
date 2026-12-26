@@ -135,7 +135,10 @@ fn the_input_and_the_volume_come_back_after_a_new_start() {
 #[test]
 fn input_again_and_again_goes_on_and_waiting_chooses() {
     let (mut tv, now) = tv();
-    let focus = |tv: &Tv| tv.choice().unwrap().focus.map(Input::number);
+    let focus = |tv: &Tv| match tv.choice().unwrap().focus {
+        Card::Socket(input) => Some(input.number()),
+        Card::Menu => None,
+    };
     let presses = |tv: &mut Tv| {
         let press = |_| (tap(tv, now, &[Key::Input]), focus(tv)).1;
         (0..7).map(press).collect::<Vec<_>>()
@@ -158,6 +161,22 @@ fn input_again_and_again_goes_on_and_waiting_chooses() {
     tv.plugged([false, false, false, false, true], now);
     let all = [Some(5), None, Some(1), Some(2), Some(3), Some(4), Some(5)];
     assert_eq!(presses(&mut tv), all);
+}
+
+#[test]
+fn the_buttons_of_the_tv_reach_every_card_beside_chromecast() {
+    let (mut tv, now) = tv();
+    tv.found(vec![&crate::settings::cast::GOOGLE_TERMS]);
+    tap(&mut tv, now, &[Key::Input]);
+    // There are only two buttons to move with, so they cannot change between the rows.
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        seen.push(tv.choice().unwrap().focus);
+        tap(&mut tv, now, &[Key::Button(Button::Quieter)]);
+    }
+    let sockets = Input::ALL.map(Card::Socket);
+    let all = [&sockets[..], &[Card::Socket(Input::CAST), Card::Menu]].concat();
+    assert_eq!(seen, all);
 }
 
 #[test]
@@ -209,7 +228,7 @@ fn home_leads_to_the_cards_from_everywhere_and_back() {
         let (mut tv, now) = tv();
         tap(&mut tv, now, open);
         assert_eq!(tap(&mut tv, now, &[Key::Home]), [], "{open:?}");
-        assert_eq!(tv.choice().unwrap().focus, Some(hdmi(1)));
+        assert_eq!(tv.choice().unwrap().focus, Card::Socket(hdmi(1)));
         assert!(tv.menu().is_none());
         // It waits for a decision, and going back is one.
         assert_eq!(tv.pass(now + CHOICE_WAITS), None);
@@ -228,7 +247,7 @@ fn home_leads_to_the_cards_from_everywhere_and_back() {
 fn the_volume_keys_of_a_remote_control_always_change_the_volume() {
     let (mut tv, now) = tv();
     tap(&mut tv, now, &[Key::Input, Key::Louder]);
-    assert_eq!(tv.choice().unwrap().focus, Some(hdmi(1)));
+    assert_eq!(tv.choice().unwrap().focus, Card::Socket(hdmi(1)));
     tap(&mut tv, now, &[Key::Menu, Key::Louder]);
     assert!(tv.menu().is_some());
     assert_eq!(tv.volume(), 22);
@@ -285,7 +304,7 @@ fn the_last_key_goes_back_to_the_input_before() {
     let (mut tv, now) = tv();
     // Nobody has changed it since the start, so there is only a choice.
     assert_eq!(tap(&mut tv, now, &[Key::Last]), []);
-    assert_eq!(tv.choice().unwrap().focus, Some(hdmi(1)));
+    assert_eq!(tv.choice().unwrap().focus, Card::Socket(hdmi(1)));
     assert_eq!(tap(&mut tv, now, &[Key::Last]), []);
     assert_eq!(tv.choice(), None, "it also leaves what is open");
     tap(&mut tv, now, &[Key::Socket(hdmi(5))]);
@@ -668,7 +687,7 @@ fn a_hidden_input_is_not_among_the_choices() {
     assert_eq!(tv.inputs(), [hdmi(1), hdmi(3), hdmi(5)]);
     // Nobody can go back to it, so there is only a choice.
     assert_eq!(tap(&mut tv, now, &[Key::Last]), []);
-    assert_eq!(tv.choice().unwrap().focus, Some(hdmi(5)));
+    assert_eq!(tv.choice().unwrap().focus, Card::Socket(hdmi(5)));
 }
 
 #[test]

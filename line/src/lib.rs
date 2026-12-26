@@ -15,6 +15,7 @@
 //!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
+pub mod cast;
 pub mod client;
 #[cfg(feature = "dice")]
 pub mod dice;

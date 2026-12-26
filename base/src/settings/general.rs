@@ -5,12 +5,20 @@
 //! is no line for them.
 use super::{Kind, Scope, Setting, Usual};
 
-/// The input to begin with. It is the last one that somebody chose.
+/// The input to begin with. It is the last one that somebody chose. The words are those of
+/// `Input`, in the order of its numbers.
 pub static CURRENT_INPUT: Setting = Setting {
     path: "devices/current_input",
     title: "Current Input",
     help: "",
-    kind: Kind::Choice(&["HDMI-1", "HDMI-2", "HDMI-3", "HDMI-4", "HDMI-5"]),
+    kind: Kind::Choice(&[
+        "HDMI-1",
+        "HDMI-2",
+        "HDMI-3",
+        "HDMI-4",
+        "HDMI-5",
+        "Chromecast",
+    ]),
     scope: Scope::Tv,
     usual: Usual::Value(0),
 };

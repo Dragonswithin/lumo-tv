@@ -28,6 +28,7 @@
 pub mod archive;
 pub mod clean;
 pub mod cover;
+pub mod extra;
 pub mod hook;
 pub mod install;
 pub mod login;

@@ -27,6 +27,7 @@ use crate::keys::Key;
 use crate::look::Looks;
 use crate::menu::Menu;
 use crate::screen::scene;
+use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::{NETWORK, PHONE_CONTROL, POWER_MODE};
 use crate::settings::{Kind, Settings, all};
 use crate::signal::{Hdr, Signal};
@@ -159,7 +160,11 @@ impl Household {
             settings.set(&POWER_MODE, Input::ALL[0], 1);
         }
         self.tv = Tv::new(settings, self.now);
-        self.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
+        let mut parts = vec![&NETWORK, &PHONE_CONTROL];
+        if self.dice.once_in(2) {
+            parts.push(&GOOGLE_TERMS);
+        }
+        self.tv.found(parts);
         if self.dice.once_in(2) {
             self.tv.found_original();
         }
@@ -482,7 +487,7 @@ impl Household {
         ];
         let key = *self.dice.pick(&keys);
         let time = self.dice.below(1 << 31) as u64 * 1000;
-        let mut order = match self.dice.below(16) {
+        let order = match self.dice.below(16) {
             0..=5 => json!({"order": "set", "path": path, "value": value}),
             6 => json!({"order": "set", "path": "system/cast_name", "value": text}),
             7 => {
@@ -497,9 +502,6 @@ impl Household {
             14 => json!({"order": self.dice.pick(&["hold", "press"]), "key": key}),
             _ => json!({"order": "release"}),
         };
-        if self.dice.once_in(6) {
-            order["by"] = "assistant".into();
-        }
         let mut line = order.to_string().into_bytes();
         if self.dice.once_in(12) {
             self.dice.damage(&mut line);

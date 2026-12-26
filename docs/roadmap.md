@@ -30,7 +30,7 @@ row stands on the ones above it.
 | 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Works in the emulator, with [the interface](phone-api.md) that the TV has now. Lumo Remote also worked with it on the TV. |
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
 | 8 | Installing the base, and the way back to the whole original | [Works in the emulator](../base/README.md#beside-the-original), also after failed starts, and one TV has had Lumo to stay since December 25, 2026. One command on a computer brings Lumo and its Wi-Fi network onto the TV, and another takes it away without a trace. Updates work the same way, with the version before as the first way back. Lumo Remote brings the owner's other settings along. An update from the menu is missing. |
-| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Begun. Google's own receiver starts on Lumo's base in the emulator and answers a phone program there. It plays nothing yet. |
+| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Begun. Google's own receiver is an input of Lumo, with its terms on the screen, and can be [brought](alone.md#chromecast) as an extra. Its page shows on the TV, and a phone can connect. There is no sound and no video yet. |
 | 10 | [Lumo Home](../home/README.md), [Lumo Player](#lumo-player) and other extras | Home works beside the stock programs. It moves to the base last. |
 
 Everything that Lumo adds beyond the base is
@@ -168,19 +168,19 @@ receiver from the TV, because [phones accept no other](board.md#managed-not-rewr
 The [bare system](board.md#from-the-ground-up) has none, and the base is not built around
 it:
 
-So far there is the [library](../cast/src/lib.rs) through which the receiver will play sound and
-video, and the [program](../cast/src/main.rs) that shuts the receiver in and ends it. The library still
-plays nothing. With it the receiver starts in the emulator, without a picture, and
-a phone program there connects and gets its status. What is left:
+So far there is the [library](../cast/src/lib.rs) through which the receiver draws and will play sound
+and video, the [program](../cast/src/main.rs) that shuts the receiver in and ends it, and an input
+with the page for Google's terms. On the TV the receiver's page is on that input, and the owner's phone
+has connected and opened YouTube. The library still plays nothing. What is left:
 
-1. **Learn what the receiver needs.** Its libraries, the certificate that phones ask
-   for, the video decoder, a layer of its own, the sound, the network name and the
+1. **Learn what the receiver still needs:** the video decoder, the sound and the
    programs that it talks to. The [program that controls it](apps/cast-control.md) is one
    that Lumo writes anew.
 2. **Try it on the base in the emulator.** A phone there has to find the TV, start
    something, pause it and end it. The TV has to come back to its input afterwards.
-3. **Make it an extra like the others.** It can be turned off and updated, and the base
-   works without it.
+3. **Make it an extra like the others.** An owner can [bring it, renew it and take it
+   away](alone.md#chromecast), and the base works without it. Turning it off is part of the
+   terms: without them it does not run.
 4. **Play protected video on a TV,** because the emulator cannot.
 
 **The other streaming apps are on hold.** Lumo does not write its own versions of them
@@ -473,8 +473,8 @@ the same commands.
    does and why it has no effect at the moment. A change reports what the TV
    confirmed and the value from before, not only what was sent.
 5. **Begin with reading.** A new assistant can only look. The owner allows it on
-   the TV to change things and can take that back. Installing, approving,
-   undoing, pairing, resetting and changing root access stay with the owner.
+   the TV to change things and can take that back. With that right an assistant
+   can do everything that a person can do with the remote control.
 6. **Work without a TV too.** Let the same server use the development
    emulator, so an assistant can try something and see the screen safely.
 

@@ -28,6 +28,7 @@ use std::fmt;
 use std::time::Duration;
 
 pub mod calibration;
+pub mod cast;
 pub mod general;
 pub mod modes;
 pub mod picture;
@@ -114,6 +115,11 @@ impl Setting {
         if *self == general::FULL_COLOR {
             return input.has_full_color();
         }
+        // Chromecast has a name of its own and always fills the screen. Who does not want it can
+        // turn it off.
+        if input == Input::CAST && self.path.contains('*') {
+            return false;
+        }
         // On HDMI-5, a setting without an input in its path says why it does nothing.
         !(picture::SIZE.contains(&self) && self.path.contains('*'))
             || input.path() != Path::Converter
@@ -140,6 +146,7 @@ pub fn all() -> impl Iterator<Item = &'static Setting> {
         .chain(picture::all())
         .chain(sound::ALL)
         .chain(time::ALL)
+        .chain(cast::ALL)
 }
 
 /// The values of all settings.
@@ -344,7 +351,7 @@ fn read(kind: Kind, word: &str) -> Option<i16> {
 
 /// The first part of the lines for an input.
 fn folder(input: Input) -> String {
-    format!("hdmi{}", input.number())
+    input.id()
 }
 
 fn name_line(input: Input) -> String {

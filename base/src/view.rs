@@ -29,6 +29,7 @@ mod pin;
 mod row;
 mod sheet;
 mod style;
+mod terms;
 mod volume;
 mod welcome;
 mod words;
@@ -62,8 +63,11 @@ pub struct Scene {
     /// The number that a person has to type into a new phone. It is visible whatever else
     /// there is.
     pub pin: Option<String>,
-    /// The menu. While it is open, only the volume, the number and a notice are beside it.
+    /// The menu. While it is open, only the volume, the number, a notice and `terms` are
+    /// beside it.
     pub page: Option<Page>,
+    /// Where to read Google's terms, beside a page that asks for them.
+    pub terms: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,10 +82,11 @@ pub struct Volume {
 pub struct Choice {
     /// In the order of their numbers. Some can be missing.
     pub sockets: Vec<Socket>,
-    /// The socket whose picture is on the screen.
+    /// The input whose picture is on the screen.
     pub chosen: Input,
-    /// The socket that OK would choose, or `None` for the card of the menu.
-    pub focus: Option<Input>,
+    pub focus: crate::input::Card,
+    /// Whether Chromecast is there, too.
+    pub has_cast: bool,
 }
 
 /// An HDMI socket, as far as a person has to know it.
@@ -116,6 +121,7 @@ pub struct View {
     volume: Part<volume::Pill>,
     choice: Part<choice::Dock>,
     menu: Part<menu::Menu>,
+    terms: Part<terms::Terms>,
     board: Part<board::Board>,
     /// For the next element that comes or goes.
     spare: Vec<Canvas>,
@@ -171,6 +177,8 @@ impl View {
             self.choice.follow(open.choice.as_ref(), now, &mut change),
             self.label.follow(open.label.as_ref(), now, &mut change),
             self.menu.follow(page, now, &mut change),
+            self.terms
+                .follow(page.filter(|_| scene.terms).map(|_| &()), now, &mut change),
             self.board.follow(keyboard, now, &mut change),
             self.pin.follow(scene.pin.as_ref(), now, &mut change),
             self.notice.follow(note.as_ref(), now, &mut change),
@@ -204,12 +212,13 @@ impl View {
     }
 
     /// Where all elements are now.
-    fn places(&self) -> [Area; 9] {
+    fn places(&self) -> [Area; 10] {
         [
             self.welcome.place(),
             self.trouble.place(),
             self.choice.place(),
             self.menu.place(),
+            self.terms.place(),
             self.board.place(),
             self.label.place(),
             self.pin.place(),
@@ -224,6 +233,7 @@ impl View {
         self.trouble.draw(canvas);
         self.choice.draw(canvas);
         self.menu.draw(canvas);
+        self.terms.draw(canvas);
         self.board.draw(canvas);
         self.label.draw(canvas);
         self.pin.draw(canvas);

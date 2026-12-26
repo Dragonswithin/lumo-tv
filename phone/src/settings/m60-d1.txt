@@ -1,7 +1,8 @@
 # The settings that phones know from the M60-D1, in the order and with the words of its network
 # interface. src/settings/table.rs reads this file. A phone sees only those entries that this
 # TV has a value for. The others wait for the part of Lumo that will have one. What only the
-# original's own programs and services had is not here.
+# original's own programs and services had is not here. `software` and the entries that begin
+# with `google` are Lumo's own. By the first one, a phone knows this TV from an original one.
 #
 # One line for each entry, with two spaces for each folder around it:
 #   name "Label" kind flags
@@ -21,7 +22,7 @@
 #   disabled    shown as out of use, although a change may work
 #   hidden      not meant for a menu
 #   vanishes    also hidden, as long as something else keeps it from working
-#   unlisted    a folder in which nobody can change anything. No other folder lists it, but
+#   unlisted    a folder that has no page of its own on a phone. No other folder lists it, but
 #               who asks for it gets an answer, which is not the same as none
 list analog_audio = Fixed/Variable
 list aspect_ratios = Normal/Stretch/Wide/Zoom
@@ -291,6 +292,7 @@ system "System" menu
       serial_number "Serial Number" T_STRING_V1 readonly
       model_name "Model Name" T_STRING_V1 readonly
       version "Version" T_STRING_V1 readonly
+      software "Software" T_STRING_V1 readonly
       source_type "Source Type" T_STRING_V1 readonly
       resolution "Resolution" T_STRING_V1 readonly
       vertical_frequency "Vertical Frequency" T_VALUE_V1 readonly
@@ -336,3 +338,5 @@ system "System" menu
     advertising "Advertising" menu unlisted
 cast "Cast Settings" menu unlisted
   soft_ap_status "Setup Network" list off_on readonly
+  google_terms "Google's Terms" list off_on
+  google_reports "Reports to Google" list off_on

@@ -3,12 +3,14 @@
 use super::*;
 use crate::format::{Format, Heard};
 use crate::keys::Key;
+use crate::settings::cast;
 use crate::settings::general::{
     AUTO_POWER_OFF, CURRENT_INPUT, MUTE, NETWORK, PHONE_CONTROL, VOLUME,
 };
 use crate::settings::picture::GAMMA;
 use crate::settings::{Settings, all};
 use crate::signal::Signal;
+use crate::tv::Order;
 use serde_json::{Value as Json, json};
 use std::time::Instant;
 
@@ -34,8 +36,7 @@ impl Assistant {
     }
 
     /// Send an order. The answer is what came before its end, or why it has failed.
-    fn ask(&mut self, mut order: Json) -> Result<Json, String> {
-        order["by"] = json!("assistant");
+    fn ask(&mut self, order: Json) -> Result<Json, String> {
         let (answer, _) = self.tv.answer(&order.to_string(), self.now);
         self.tv.pass(self.now);
         let answer: Vec<Json> = answer
@@ -86,6 +87,11 @@ impl Assistant {
 #[test]
 fn everything_in_the_menu_is_described() {
     let mut assistant = Assistant::new("");
+    assistant.tv.found(vec![
+        &NETWORK,
+        &PHONE_CONTROL,
+        &crate::settings::cast::GOOGLE_TERMS,
+    ]);
     let settings = assistant.settings();
     let paths: Vec<_> = settings
         .iter()
@@ -158,6 +164,22 @@ fn a_description_says_where_what_and_why() {
     let blocked = blocked.expect("a mode for games cannot do everything");
     assert_ne!(blocked["help"], blocked["obstacle"]);
     assert_eq!(assistant.setting(AUTO_POWER_OFF.path).get("obstacle"), None);
+}
+
+#[test]
+fn the_inputs_include_the_chromecast_card_only_when_installed() {
+    let mut assistant = Assistant::new("");
+    assistant.press(&["input"]).unwrap();
+    let sockets = json!(["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5"]);
+    assert_eq!(assistant.screen()["choice"]["inputs"], sockets);
+    assistant.press(&["exit"]).unwrap();
+    assistant.tv.found(vec![&cast::GOOGLE_TERMS]);
+    assistant.press(&["input", "up"]).unwrap();
+    let screen = assistant.screen();
+    let cards = &screen["choice"];
+    assert_eq!(cards["focus"], "chromecast");
+    assert_eq!(cards["inputs"][5], cards["focus"]);
+    assert_eq!(screen["input"]["id"], "hdmi1");
 }
 
 #[test]
@@ -289,52 +311,64 @@ fn a_page_says_that_the_next_one_is_on_its_way() {
 }
 
 #[test]
-fn a_person_decides_what_cannot_be_taken_back() {
+fn an_assistant_turns_extras_on_and_off() {
     let mut assistant = Assistant::new("");
-    let owner = Err("only a person can do that".to_owned());
-    for path in [NETWORK.path, PHONE_CONTROL.path] {
-        assert_eq!(assistant.setting(path)["owner"], true);
-        let order = json!({"order": "set", "path": path, "value": "Off"});
-        assert_eq!(assistant.ask(order), owner);
+    // Without Google's program there is nothing to accept, for anybody.
+    for setting in cast::ALL {
+        let order = json!({"order": "set", "path": setting.path, "value": "On"});
+        assert!(assistant.ask(order).is_err());
     }
-    let tuner = "picture/color_calibration/reset_color_tuner";
-    let mode = "picture/picture_mode_edit/delete_picture_mode";
-    let restart = "system/reset_and_admin/service_reset";
-    let everything = "system/reset_and_admin/factory_reset";
-    for order in [
-        json!({"order": "do", "path": tuner}),
-        json!({"order": "do", "path": mode}),
-        json!({"order": "do", "path": restart}),
-        json!({"order": "do", "path": everything}),
-        json!({"order": "pin", "pin": "1234"}),
-    ] {
-        assert_eq!(assistant.ask(order), owner);
+    let extras = [&NETWORK, &PHONE_CONTROL, &cast::GOOGLE_TERMS];
+    assistant.tv.found(extras.to_vec());
+    for setting in extras.into_iter().chain([&cast::GOOGLE_REPORTS]) {
+        assert_eq!(assistant.setting(setting.path)["owner"], Json::Null);
+        for value in ["Off", "On"] {
+            let order = json!({"order": "set", "path": setting.path, "value": value});
+            assistant.ask(order).unwrap();
+            assert_eq!(assistant.setting(setting.path)["value"], value);
+        }
     }
-    assistant
-        .ask(json!({"order": "do", "path": "timers/blank_screen"}))
-        .unwrap();
-    assistant.press(&["on", "menu"]).unwrap();
-    // The same things in the menu: the way there is free, but not the last step.
+    // The keys of the menu do the same.
+    assistant.press(&["menu"]).unwrap();
+    for title in ["System", cast::GOOGLE_TERMS.title] {
+        assistant.go_to(title);
+        assistant.press(&["ok"]).unwrap();
+    }
+    // The page waits for the program, which does not answer here.
+    assistant.now += std::time::Duration::from_secs(1);
+    assistant.tv.pass(assistant.now);
+    // The page begins below the switch.
+    assistant.press(&["up"]).unwrap();
+    for setting in cast::ALL {
+        assistant.go_to(setting.title);
+        assistant.press(&["ok"]).unwrap();
+        assert_eq!(assistant.setting(setting.path)["value"], "Off");
+    }
+}
+
+#[test]
+fn an_assistant_does_what_a_person_can() {
+    let mut assistant = Assistant::new("");
+    let reset = Some(Order::Reset);
+    let everything = r#"{"order":"do","path":"system/reset_and_admin/factory_reset"}"#;
+    assert_eq!(assistant.tv.answer(everything, assistant.now).1, reset);
+    // The same in the menu, with its last step.
+    assistant.press(&["menu"]).unwrap();
+    for title in ["System", "Reset to Factory Settings"] {
+        assistant.go_to(title);
+        assistant.press(&["ok"]).unwrap();
+    }
+    assistant.press(&["down"]).unwrap();
+    let last = r#"{"order":"press","key":"ok"}"#;
+    assert_eq!(assistant.tv.answer(last, assistant.now).1, reset);
+}
+
+#[test]
+fn an_assistant_types_a_name() {
+    let mut assistant = Assistant::new("");
+    assistant.press(&["menu"]).unwrap();
     assistant.go_to("System");
     assistant.press(&["ok"]).unwrap();
-    assistant.go_to("Reset to Factory Settings");
-    assistant.press(&["ok"]).unwrap();
-    assistant.press(&["down"]).unwrap();
-    let menu = assistant.screen()["menu"].clone();
-    assert_eq!(
-        (&menu["rows"][0]["owner"], &menu["rows"][1]["owner"]),
-        (&Json::Null, &json!(true))
-    );
-    // The middle key of the small remote control is OK while a menu is open.
-    for key in ["ok", "right", "play_pause"] {
-        assert_eq!(assistant.press(&[key]), owner, "{key}");
-    }
-    assistant.press(&["up", "ok"]).unwrap();
-    assert_eq!(
-        assistant.screen()["menu"]["pages"],
-        json!(["Menu", "System"])
-    );
-    // A name can be typed.
     assistant.go_to("Name of the TV");
     assistant.press(&["ok"]).unwrap();
     let keyboard = assistant.screen()["keyboard"].clone();

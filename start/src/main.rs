@@ -7,7 +7,8 @@
 //! programs of Lumo. Under the name `login::SHELL` this program is the shell of Lumo's own login.
 use lumo_start::plan::{self, Plan, System};
 use lumo_start::{
-    FOLDER, SYSTEM, TREE, clean, cover, hook, install, login, model, releases, restart, versions,
+    FOLDER, SYSTEM, TREE, clean, cover, extra, hook, install, login, model, releases, restart,
+    versions,
 };
 use std::io::{Error, ErrorKind, Read, Result, Write, stdin};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -50,6 +51,11 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
   clean                  name everything that is not part of Lumo. Changes nothing
   clean now              delete it. There is no way back to the original from here
 
+  Programs of others, which are not part of Lumo:
+  extra cast             read Google's Cast receiver from the standard input, as one squashfs
+                         image. Lumo offers it as an input after its next start
+  extra cast remove      take it away again, also after the next start
+
   login                  the same: Lumo's own login, as long as Lumo runs. Port 2222, or 22 if
                          Lumo is the only system
 
@@ -71,7 +77,7 @@ const DATA: &str = "/data";
 /// In seconds since the kernel has started. The power controller restarts a TV whose `lumo-base` does
 /// not work after about 42.
 const PROOF: u64 = 60;
-/// A release has about 5 MB.
+/// A release has about 5 MB, and the image of the Cast receiver about 51.
 const LARGEST: u64 = 64 << 20;
 /// More than anybody has keys for, in bytes.
 const MOST_KEYS: u64 = 64 * 1024;
@@ -149,6 +155,11 @@ fn main() -> ExitCode {
         ["first", "back"] => {
             cover::lift(&places.system).and_then(|()| clean::take_first_back(&places.system))
         }
+        ["extra", name] => read(LARGEST).and_then(|image| {
+            model::check(&places.root)?;
+            extra::put(&below(extra::FOLDER), name, &image)
+        }),
+        ["extra", name, "remove"] => extra::remove(&below(extra::FOLDER), name),
         ["clean"] => clean_up(&places, false),
         ["clean", "now"] => clean_up(&places, true),
         ["next" | "update" | "install" | "remove" | "inside", ..]

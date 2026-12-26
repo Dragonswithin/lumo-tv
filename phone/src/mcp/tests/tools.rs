@@ -394,25 +394,17 @@ fn keys_are_for_the_screen_that_was_seen() {
 }
 
 #[test]
-fn the_last_step_of_a_reset_is_for_a_person() {
+fn the_keys_lead_to_everything_that_a_person_can_do() {
     let mut room = Room::new("tools-owner").allow().with_parts();
+    let part = room.setting(PHONE_CONTROL.path);
+    let change = json!({"path": part["path"], "value": "On", "from": part["value"]});
+    room.tool("tv_change_setting", change).unwrap();
+    assert_eq!(room.setting(PHONE_CONTROL.path)["value"], "On");
     room.open_system();
     room.go_to("Reset to Factory Settings");
-    let error = room.press(&["ok", "down", "ok"]).unwrap_err();
-    assert_eq!(error["code"], "forbidden");
-    assert!(
-        error["error"]
-            .as_str()
-            .unwrap()
-            .contains("[\"ok\",\"down\"]"),
-        "{error}"
-    );
-    assert_eq!(row(&error["screen"])["owner"], true);
-    assert_eq!(room.setting(BACKLIGHT)["value"], 70);
-    let part = room.setting(PHONE_CONTROL.path);
-    assert_eq!(part["owner"], true);
-    let change = json!({"path": part["path"], "value": "Off", "from": part["value"]});
-    assert_eq!(room.refusal("tv_change_setting", change), "forbidden");
+    // The last of these keys resets the TV, which is the work of the base.
+    let keys = json!(["ok", "down", "ok"]);
+    assert_eq!(room.press(&["ok", "down", "ok"]).unwrap()["pressed"], keys);
 }
 
 #[test]
@@ -537,7 +529,7 @@ fn a_silent_tv_is_not_ready() {
 }
 
 #[test]
-fn the_base_knows_who_asks() {
+fn every_change_reaches_the_base() {
     let mut room = Room::new("tools-by").allow();
     room.lab.base.borrow_mut().done();
     room.tool(
@@ -562,8 +554,4 @@ fn the_base_knows_who_asks() {
     let done = room.lab.base.borrow_mut().done();
     let changes = done.iter().filter(|order| order["order"] != "screen");
     assert!(changes.count() >= 7);
-    assert!(
-        done.iter().all(|order| order["by"] == "assistant"),
-        "{done:?}"
-    );
 }

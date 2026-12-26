@@ -24,6 +24,10 @@
 //! right before, the lanes are disturbed, and measuring them again helps. If it never was,
 //! the processor sends it wrongly, see `arrival`.
 //!
+//! While the processor shows only a layer of its own, no signal tells the number of lanes. The TV
+//! showed that it sends 1080p at 60 Hz then: the converter saw nothing over eight lanes and the
+//! picture over two.
+//!
 //! Both remedies can take a good picture from the screen. So they need an answer that is known
 //! to mean a wrong one, for some seconds. What the converter in the TV says about most
 //! pictures is not known yet, and an unexpected answer only goes into the log. If no remedy
@@ -72,6 +76,8 @@ const SETTLE: Duration = Duration::from_secs(2);
 /// 4K.
 const ALL: u8 = 8;
 const HALF: u8 = 4;
+/// The lanes for every other picture.
+const FEW: u8 = 2;
 /// The sockets whose picture comes over the line.
 const SOCKETS: usize = 4;
 /// How often to check that the converter still sees the picture, and how often while that is in
@@ -221,6 +227,11 @@ impl Link {
         let lanes = lanes(signal);
         self.usual[place(source)] = lanes;
         self.use_lanes(lanes)
+    }
+
+    /// The same for a picture that the processor draws itself.
+    pub fn own(&mut self) -> Vec<Step> {
+        self.use_lanes(FEW)
     }
 
     fn use_lanes(&mut self, lanes: u8) -> Vec<Step> {
@@ -420,7 +431,7 @@ fn lanes(signal: Signal) -> u8 {
     match (signal.height, signal.rate) {
         (2160, _) => ALL,
         (1080, FAST..) if !signal.interlaced => HALF,
-        _ => 2,
+        _ => FEW,
     }
 }
 
