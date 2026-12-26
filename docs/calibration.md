@@ -144,7 +144,8 @@ So the reading needs a second leg:
    only one of them is off, the TV is the cause.
 4. If all colors are too pale, use Color, which leaves white alone. For one color that is too dark,
    use its brightness in the color table. Try one step first, and calculate the rest from its effect.
-5. Pale colors and skin count more than pure ones, because pictures are made of them. The matrix
+5. Look at the pale color too when correcting a pure one. The same control moves both.
+6. Pale colors and skin count more than pure ones, because pictures are made of them. The matrix
    is least reliable for deep blue, so do not correct that by it.
 
 ### HDR10
@@ -235,7 +236,10 @@ Mode Calibrated Dark, with its usual backlight: 30 for SDR and 50 for HDR10. Lig
   | Light of pure green | 72 % | 65 % | 92 % |
   | Mean error of six colors, in the units of CIELAB | 7.7 | 13.2 | 4.3 |
 
-  The price is deep blue. Its light rose from 121 to 169 %. Pale blue stayed at 108 %.
+  The price was deep blue: its light rose from 121 to 169 %. The brightness of blue takes that
+  back, but pale blue loses as much or more. At -20, deep blue had 144 % and pale blue 88 %, and at
+  -29 it was 129 and 82 %. The sky counts more, so it stays at -10, which by calculation
+  leaves pale blue at about 98 % and deep blue at about 156 %. That value was not measured.
 - **What is left.** In SDR, red is 9 % too weak at gray 26 and 7 % at gray 38. Gray 13 read
   157 %, but that picture ended after its part of the video, so the number is not reliable.
 - **4K HDR arrives.** Lumo got 3840 by 2160 at 60 Hz as HDR10. The Chromecast also sent a video
