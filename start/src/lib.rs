@@ -17,6 +17,8 @@
 //! `hook` knows the script and its line, and `install` puts both onto the system partition and
 //! takes them away again. `lumo-base` uses `plan` to say that a start has worked.
 //!
+//! `login` is Lumo's own SSH server for the owner, which needs neither the original nor `lumo-base`.
+//!
 //! A new version of Lumo comes as an `archive` and takes the place of the present one at the
 //! next start. If it does not work, the former one comes back, see `versions`. `restart` is
 //! for a login that wants to see the change now.
@@ -24,6 +26,7 @@ pub mod archive;
 pub mod cover;
 pub mod hook;
 pub mod install;
+pub mod login;
 pub mod model;
 pub mod plan;
 pub mod restart;

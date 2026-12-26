@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Puts the question at the start onto the system partition, and takes it away again.
 //!
-//! It is one new file and one new line in a script, see `hook`. The rest of the partition is
-//! never written, whatever happens to Lumo later. Each step replaces a file as a whole, so the
+//! It is one new file and one new line in a script, see `hook`. Beside the file come the keys of
+//! Lumo's own login, see `login`. The rest of the partition is never written, whatever happens to
+//! Lumo later. Each step replaces a file as a whole, so the
 //! TV starts with the old or the new one after a power cut, and both are good: the program is
 //! there before the line that asks for it, and it goes after the line.
 //!
@@ -99,7 +100,7 @@ fn unknown(script: &Path) -> Error {
 }
 
 /// Do something while the system partition can be written.
-fn writable(system: &Path, change: impl FnOnce() -> Result<()>) -> Result<()> {
+pub(crate) fn writable(system: &Path, change: impl FnOnce() -> Result<()>) -> Result<()> {
     mount(None, system, libc::MS_REMOUNT | libc::MS_RELATIME)?;
     let done = change();
     // SAFETY: This call has no conditions.
@@ -114,7 +115,12 @@ fn writable(system: &Path, change: impl FnOnce() -> Result<()>) -> Result<()> {
 
 /// Put `bytes` into the place of a file. The new one is on the card before the old one goes.
 /// With `like` it also gets the owner and the time of the old one.
-fn replace(path: &Path, bytes: &[u8], rights: u32, like: Option<&Metadata>) -> Result<()> {
+pub(crate) fn replace(
+    path: &Path,
+    bytes: &[u8],
+    rights: u32,
+    like: Option<&Metadata>,
+) -> Result<()> {
     let draft = path.with_extension(DRAFT);
     let mut file = File::create(&draft)?;
     file.write_all(bytes)?;

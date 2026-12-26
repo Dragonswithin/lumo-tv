@@ -3,10 +3,11 @@
 //!
 //! `choose` belongs to the line in the original's script (`hook`). `init` waits for it, so it
 //! must never take long: the kernel ends it after `PATIENCE`, and then the original starts.
-//! All other commands are for a login of the owner or for programs of Lumo.
+//! `login` runs as long as Lumo does. All other commands are for a login of the owner or for
+//! programs of Lumo. Under the name `login::SHELL` this program is the shell of Lumo's own login.
 use lumo_start::plan::{self, Plan, System};
-use lumo_start::{FOLDER, SYSTEM, TREE, cover, hook, install, model, restart, versions};
-use std::io::{Error, ErrorKind, Result, Write, stdin};
+use lumo_start::{FOLDER, SYSTEM, TREE, cover, hook, install, login, model, restart, versions};
+use std::io::{Error, ErrorKind, Read, Result, Write, stdin};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -29,8 +30,11 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
   install                let the TV ask this program at each start. It goes on with its
                          own system until `next` says something else. Only an M60-D1 can
                          have it
-  remove                 take that away again. Lumo's folder on the data partition stays
+  allow                  read public SSH keys from the standard input, one in each line. Only
+                         they can use Lumo's own login, and they replace the ones before
+  remove                 take all that away again. Lumo's folder on the data partition stays
   choose                 for the start of the TV only
+  login                  the same: Lumo's own login, port 2222, as long as Lumo runs
 
 root= is for tests. It names a folder that stands for the whole TV.";
 
@@ -40,6 +44,10 @@ const PATIENCE: u32 = 10;
 /// Where `remove` goes on while it deletes the installed program. This folder is in memory, and
 /// only root can write there.
 const COPY: &str = "/dev/lumo-start-remove";
+/// Where a new key of the TV is until it is on the system partition.
+const DRAFT_KEY: &str = "/dev/lumo-host-key";
+/// More than anybody has keys for, in bytes.
+const MOST_KEYS: u64 = 64 * 1024;
 
 struct Places {
     system: PathBuf,
@@ -51,6 +59,14 @@ struct Places {
 }
 
 fn main() -> ExitCode {
+    let name = env::args_os().next().unwrap_or_default();
+    // The first shell of a login has a dash before its name.
+    let name = Path::new(&name).file_name().and_then(|name| name.to_str());
+    if name.is_some_and(|name| name.trim_start_matches('-') == login::SHELL) {
+        let words: Vec<_> = env::args_os().skip(1).collect();
+        eprintln!("{}", login::shell(Path::new(SYSTEM), &words));
+        return ExitCode::FAILURE;
+    }
     let mut words: Vec<_> = env::args_os().skip(1).collect();
     let mut root = PathBuf::from("/");
     if let Some(other) = words
@@ -101,6 +117,13 @@ fn main() -> ExitCode {
             cover::lift(&places.system)?;
             install::install(&places.system, &program)
         }),
+        ["allow"] => allow(&places, &below(DRAFT_KEY)).map(|keys| match keys {
+            1 => println!("1 key can log in"),
+            _ => println!("{keys} keys can log in"),
+        }),
+        ["login"] => {
+            login::serve(&places.system, note).inspect_err(|error| note(&error.to_string()))
+        }
         ["remove"] => cover::lift(&places.system).and_then(|()| {
             leave(&places)?;
             install::remove(&places.system)
@@ -129,6 +152,19 @@ fn examine(places: &Places) -> Result<()> {
     model::check(&places.root)?;
     cover::lift(&places.system)?;
     install::check(&places.system)
+}
+
+/// Take the owner's keys for Lumo's own login. A version that waits for its start counts first.
+fn allow(places: &Places, draft: &Path) -> Result<usize> {
+    model::check(&places.root)?;
+    let mut text = String::new();
+    stdin().lock().take(MOST_KEYS).read_to_string(&mut text)?;
+    cover::lift(&places.system)?;
+    if !install::is_there(&places.system) {
+        return Err(Error::other("Lumo is not installed"));
+    }
+    let version = versions::latest(&places.folder);
+    login::allow(&places.system, &version, draft, &text)
 }
 
 fn runs_lumo(places: &Places) -> bool {
@@ -231,6 +267,7 @@ fn status(places: &Places) {
     );
     println!("tries {tries} of {}", plan::MOST);
     println!("the TV asks {}", yes(install::is_there(&system)));
+    println!("keys for the own login {}", login::count(&system));
     let (new, former) = (versions::has_new, versions::has_former);
     println!("new version {}", yes(new(&places.folder)));
     println!("former version {}", yes(former(&places.folder)));

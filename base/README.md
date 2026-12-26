@@ -18,6 +18,7 @@ started from memory and left nothing there. It has not been installed on a TV.
 | [`lumo-net`](../net) | Cable, Wi-Fi, addresses, name servers and the time | Picture, sound and menu go on. It starts again by itself. |
 | [`lumo-phone`](../phone) | Answers [phones](../docs/phone-api.md), Home Assistant and, if the owner wants that, [AI assistants](../docs/assistants.md) | The same |
 | [`lumo-start`](../start/src/lib.rs) | Decides at each start whether [Lumo or the original](#beside-the-original) runs | The original runs. |
+| [`lumo-fallback`](../home/fallback) | Lets the owner [log in as root](#two-logins) with a key | It starts again after five seconds. The owner's own login goes on. |
 
 Only `lumo-base` is required. Network and phones can be turned off in the menu under
 **System**, or be missing. They ask for what they need over a small language of their
@@ -47,8 +48,10 @@ picture on HDMI-5, and silence. In the second one HDMI-1 and HDMI-5 were right i
 60 Hz, with sound at the optical socket. The small remote that comes with the TV and Lumo
 Remote worked too, and at the end the original system came back as it was.
 
-**Not tried on a TV yet:** a start of the TV by Lumo itself, HDR, compressed sound, the TV's
-own speakers, Wi-Fi, lamps that follow the light in the room, and Game Low Latency on HDMI-1
+Since then, HDR10 in 4K from a Chromecast has arrived at HDMI-1, and the TV's speakers and a sound
+bar have played.
+
+**Not tried on a TV yet:** a start of the TV by Lumo itself, HLG, compressed sound, Wi-Fi, lamps that follow the light in the room, and Game Low Latency on HDMI-1
 to 4.
 
 **Still missing:** Lumo Home and its apps, the analog input, captions, a PIN, other
@@ -74,10 +77,11 @@ controller notices.
 **Installing Lumo deletes nothing.** The original stays on the system partition as it
 is. Lumo's programs are in a folder of the data partition, about 4 MB. At a start of the
 TV this folder is laid over `/system`, and then `init` finds only Lumo there. No program
-of the original starts, apart from the owner's own SSH login.
+of the original starts, apart from the owner's own SSH login. Lumo adds [a second
+one](#two-logins) that needs nothing of the original.
 
-The system partition gets one new file and one more line in a script that runs before
-all services. The line asks [`lumo-start`](../start/src/lib.rs), and that reads the
+The system partition gets one new file, a folder with [the keys of the login](#two-logins) and one
+more line in a script that runs before all services. The line asks [`lumo-start`](../start/src/lib.rs), and that reads the
 owner's decision.
 
 `make build-base OUT=FOLDER` puts the programs into a folder, and beside them
@@ -87,7 +91,7 @@ owner's decision.
 | --- | --- |
 | `./install.sh root@TV check` | Says whether this TV can have Lumo, and changes nothing |
 | `./install.sh root@TV try` | Brings Lumo and starts it once. After that the TV's own system starts again. |
-| `./install.sh root@TV keep` | Starts Lumo from now on. It only works while Lumo runs. So whoever keeps it has seen it and can still log in as root. |
+| `./install.sh root@TV keep` | Starts Lumo from now on. It only works while Lumo runs and after a new login through Lumo's own server. So whoever keeps it has seen it and has two ways in. |
 | `./install.sh root@TV update` | Brings another version to a TV that keeps Lumo, and starts it |
 | `./install.sh root@TV original` | Goes back to the TV's own system. `lumo` goes back to Lumo. |
 | `./install.sh root@TV remove` | Takes Lumo and its settings away. The system partition is the same as before, byte for byte. |
@@ -128,6 +132,30 @@ In the emulator the original came back each time by itself: with a damaged progr
 without the folder. The power was cut 360 times while the line, the decision and other
 versions were being written. Each time the next start had a whole script and a whole
 version, the old one or the new one.
+
+## Two logins
+
+The owner's own login runs on as before. It starts from a script of the original, so it depends
+on that. Lumo brings a second one, which does not:
+
+| | |
+| --- | --- |
+| Address | `ssh -p 2222 root@TV` |
+| Who gets in | Only the owners of the public keys that the installer brought. There is no password. |
+| Which keys | Those that `ssh` on this computer would use for the TV. `KEYS=FILE ./install.sh ...` names others, and `lumo-start allow` on the TV replaces them. |
+| What starts it | `init`, with Lumo and apart from `lumo-base` ([`login.rs`](../start/src/login.rs)) |
+| What it shows | The whole original, as the owner's own login does. If that has no shell any more, the shell of the locked part. `/sbin/toolbox` has `mount`, `mv`, `ls` and `chmod` for repairs there. |
+| Where its files are | `/system/lumo/access` on the system partition. It is read-only in everyday use, unlike the data partition, where programs of the original write all the time. |
+
+It only runs while Lumo does. **Reset to Factory Settings** leaves it alone, and `remove` takes it
+away with the rest.
+
+In the emulator another key and a password were refused. The login was back within about five seconds after
+its server had been killed. It went on working when the owner's own server was killed, when `lumo-base` was
+killed, and when the original had lost its shell, which ended the owner's own login. The new login
+then gave the original its shell back with nothing but the locked tools. `keep` refused as long as
+the login did not work. No TV has had it yet, and a page in the menu to turn it off and to see the
+keys is [still planned](../docs/roadmap.md#managing-root-access).
 
 ## What it keeps on the TV
 

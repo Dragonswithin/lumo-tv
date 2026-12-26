@@ -6,6 +6,9 @@
  * read nor changed. Stock firmware gives root the shell /bin/false, which
  * Dropbear refuses, and Lumo must not edit that file.
  *
+ * LUMO_SHELL is the shell of a login. The base has one of its own, see
+ * start/src/login.rs.
+ *
  * LUMO_ACCESS is the absolute directory of authorized_keys. As the home
  * directory it is also where Dropbear's owner and mode checks stop. It is
  * under /system because the TV makes /data writable by everyone at each
@@ -14,12 +17,16 @@
 #include <shadow.h>
 #include <string.h>
 
+#ifndef LUMO_SHELL
+#define LUMO_SHELL "/bin/sh"
+#endif
+
 static struct passwd root = {
     .pw_name = "root",
     .pw_passwd = "*", /* No password matches, and it is not blank. */
     .pw_gecos = "",
     .pw_dir = LUMO_ACCESS,
-    .pw_shell = "/bin/sh",
+    .pw_shell = LUMO_SHELL,
 };
 static int listed;
 

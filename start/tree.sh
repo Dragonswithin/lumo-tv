@@ -8,8 +8,9 @@
 # places are those where the locked `init` looks for a service. It finds only two there:
 #
 #   bin/run_plfapp.sh        lumo-base, which starts everything else of Lumo
-#   bin/clean_debug_log.sh   the original's script of the same name, as if Lumo were not there.
-#                            It is where owners start their SSH server, so that login goes on.
+#   bin/clean_debug_log.sh   first Lumo's own login for the owner, which stays. Then the original's
+#                            script of the same name, as if Lumo were not there. It is where
+#                            owners start their SSH server, so that login goes on too.
 #
 # The programs of its other services are missing. It says so once in the kernel's log and leaves
 # them out.
@@ -17,14 +18,20 @@ set -euo pipefail
 umask 022
 [[ $# == 2 && ! -e $2 ]] || { echo 'usage: tree.sh PROGRAMS TREE, and TREE is new' >&2; exit 2; }
 mkdir -p -- "$2"/{bin,etc,original}
-install -m 755 -t "$2/bin" -- "$1"/lumo-{base,net,phone,start}
+install -m 755 -t "$2/bin" -- "$1"/lumo-{base,net,phone,start,fallback,hostkey}
 ln -s lumo-base "$2/bin/run_plfapp.sh"
+# The shell of Lumo's own login, see src/login.rs.
+ln -s lumo-start "$2/bin/lumo-shell"
+# The terms of Dropbear and of its C library ask for their text beside the program.
+mkdir "$2/etc/licenses"
+install -m 644 -t "$2/etc/licenses" -- "$1"/{Dropbear-LICENSE,musl-COPYRIGHT}
 # The firmware for the radio chip stays where the maker has put it.
 ln -s /system/original/bin/wifi "$2/bin/wifi"
 # lumo-net writes the name servers of the network there.
 ln -s /tmp/lumo-net/resolv.conf "$2/etc/resolv.conf"
 cat > "$2/bin/clean_debug_log.sh" <<'SCRIPT'
 #!/sbin/ash
+/system/bin/lumo-start login &
 exec /system/bin/lumo-start inside /system/bin/clean_debug_log.sh
 SCRIPT
 chmod 755 -- "$2/bin/clean_debug_log.sh"

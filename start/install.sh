@@ -3,6 +3,9 @@
 # Brings Lumo onto a TV from a computer that can log in there as root. The work happens on the
 # TV, in lumo-start. This script carries the files, restarts the TV and waits for it.
 #
+# Lumo has a login of its own for the owner, on port 2222 and only with keys. `try` and `update`
+# give it the public keys of this computer, and `keep` wants to see it work.
+#
 # Beside it have to be the two files of a version: lumo-start and lumo-system.tar.
 # `make build-base` puts all three into one folder.
 set -eu
@@ -22,6 +25,8 @@ usage: ./install.sh root@TV COMMAND
   status     which system runs, and what comes next
 
 Switch the TV on first. SSH can have more options, such as SSH="ssh -i KEY".
+Lumo's own login takes the keys that ssh would use here. KEYS=FILE names a file with others,
+one public key in each line.
 TEXT
     exit 2
 }
@@ -33,6 +38,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 brought=/tmp/lumo-start
 installed=/system/lumo/lumo-start
 folder=/data/lumo-system
+access=/system/lumo/access
+port=2222
 # How long the TV may take to start, in rounds of three seconds. It needs 10 to 60 seconds.
 rounds=60
 
@@ -57,6 +64,52 @@ bring() {
     on_tv "cat > $brought && chmod 700 $brought" "$here/lumo-start"
 }
 
+# The public halves of the keys that ssh would try for the TV, as far as the login knows their
+# kind. It refuses a list with any other, such as that of a security key.
+public_keys() {
+    if [ -n "${KEYS:-}" ]; then
+        cat "$KEYS"
+        return
+    fi
+    # shellcheck disable=SC2086 # SSH can have options.
+    ${SSH:-ssh} -G "$tv" | while read -r word file; do
+        [ "$word" = identityfile ] || continue
+        case $file in '~'/*) file=$HOME/${file#'~/'} ;; esac
+        [ ! -f "$file.pub" ] || grep -E '^(ssh-(ed25519|rsa)|ecdsa-sha2-nistp[0-9]+) ' "$file.pub"
+    done
+}
+
+# Give Lumo's own login the keys of this computer.
+allow() {
+    keys=$(mktemp)
+    public_keys > "$keys" || true
+    if [ ! -s "$keys" ]; then
+        rm "$keys"
+        stop 'This computer has no public key for the TV.' 'Name a file with it: KEYS=FILE'
+    fi
+    on_tv "$installed allow" "$keys" || { rm "$keys"; stop "Lumo's own login did not take the keys."; }
+    rm "$keys"
+}
+
+# Whether a new login works through Lumo's own server. The key of that server comes over the
+# login that is known already, so nobody else can answer in its place.
+own_login_works() {
+    known=$(mktemp)
+    own=$(on_tv "cat $access/host_key.pub") || own=
+    host=${tv#*@}
+    printf '[%s]:%s %s\n' "$host" "$port" "$own" > "$known"
+    # Its options come first, because ssh takes the first of two.
+    # shellcheck disable=SC2086 # SSH can have options.
+    set -- ${SSH:-ssh}
+    program=$1
+    shift
+    answer=$("$program" -p "$port" -o UserKnownHostsFile="$known" -o StrictHostKeyChecking=yes \
+        -o HostKeyAlias="[$host]:$port" -o BatchMode=yes -o ControlPath=none -o ConnectTimeout=5 "$@" "$tv" \
+        "$installed status" < /dev/null) || answer=
+    rm "$known"
+    case $answer in "runs "*) return 0 ;; *) return 1 ;; esac
+}
+
 # What lumo-start says about the TV: nothing if Lumo is not there.
 look() { state=$(on_tv "test ! -x $installed || $installed status") || stop "No login on $tv."; }
 
@@ -73,11 +126,15 @@ restart() {
         sleep 3
         now=$(on_tv "cat $start; $installed status" 2> /dev/null) || continue
         case $now in
-            "$before"*) ;;
+            # The power controller can miss the order while the original is still starting.
+            "$before"*) [ $((round % 5)) -ne 0 ] || on_tv "$installed restart" || true ;;
             *"runs $1"*) return ;;
             *) stop 'The TV has started its other system.' "See: $0 $tv status" ;;
         esac
     done
+    case $now in
+        "$before"*) stop 'The TV does not start again by itself. Pull its plug for a moment.' ;;
+    esac
     stop 'No login works any more. Switch the TV off and on again.' \
         'After "try" it then starts its own system.'
 }
@@ -93,16 +150,23 @@ case $2 in
         # that the TV has now.
         on_tv "wifi=/data/wifi/wpa_supplicant.conf
             test ! -f \$wifi || $folder/new/bin/lumo-net carry=\$wifi"
-        on_tv "$brought install && $installed next lumo original"
+        on_tv "$brought install"
+        allow
+        on_tv "$installed next lumo original"
         restart lumo
         say 'Lumo runs. Look at the picture and the sound, and try the remote.' \
+            "Lumo's own login: ssh -p $port $tv" \
             "To keep it: $0 $tv keep" \
             "If you do nothing, the TV's own system starts the next time." ;;
     keep)
         look
         case $state in "runs lumo"*) ;; *) stop 'Lumo does not run now.' "First: $0 $tv try" ;; esac
+        # One way in would be too few for a TV that starts Lumo each time.
+        own_login_works || stop "Lumo's own login on port $port does not work, so nothing has changed." \
+            "Bring the keys again: $0 $tv try"
         on_tv "$installed next lumo"
         say 'The TV starts Lumo from now on.' \
+            "Two logins work: your own, and Lumo's with ssh -p $port $tv" \
             'The way back is in the menu: System, Original System.' \
             "It also works from here: $0 $tv original" ;;
     update)
@@ -114,7 +178,9 @@ case $2 in
         bring
         on_tv "$brought check && $brought update" "$here/lumo-system.tar"
         on_tv "$brought install"
+        allow
         restart lumo
+        own_login_works || say "Lumo's own login on port $port does not work." >&2
         say 'The new version runs.' ;;
     original | lumo)
         look

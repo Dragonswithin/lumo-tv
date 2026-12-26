@@ -36,7 +36,9 @@ other lets the [starter](#staying-after-a-restart) run a Lumo program.
 **Installing Lumo TV must never lock the owner out of root.** Lumo
 does not obtain root or explain how to. It keeps the owner's existing
 access working and adds one independent way back in. These are
-requirements for any installer. No installer implements them yet. The
+requirements for any installer. The one of [Lumo's base](../base/README.md#beside-the-original)
+brings [a login of its own](../base/README.md#two-logins) and only stays after a new login through
+it. The other rules have no installer yet. The
 [running guest](#usb-delivery-in-the-running-guest) has tested undo and
 approval from a fresh root login, and expiry when that login is blocked.
 

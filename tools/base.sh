@@ -5,7 +5,8 @@
 #
 #   test-base           format, lints and tests of the five crates on this computer
 #   build-base          the programs for the TV into the folder OUT, and lumo-system.tar, which
-#                       is all of Lumo's system in the form that start/src/lib.rs describes.
+#                       is all of Lumo's system in the form that start/src/lib.rs describes. It
+#                       has the owner's login from home/fallback.
 #                       install.sh from start/ beside them brings it onto a TV
 #   check-base-remote   the tests of Lumo Remote, the Android app, against lumo-phone
 #   check-base-rights   whether lumo-phone gives up root and still keeps its files
@@ -70,6 +71,11 @@ case "${1:-}" in
         [[ -d $LUMO_SOURCES/vendor && -f $kit ]] ||
             stop 'The locked crates or the locked toolchain are missing. Run make fetch first.'
         echo "$sum  $kit" | sha256sum --quiet --strict --check
+        while read -r sum _ url; do
+            [[ -f $LUMO_SOURCES/${url##*/} ]] ||
+                stop "${url##*/} for the owner's login is missing. Run make fetch-home-fallback first."
+            echo "$sum  $LUMO_SOURCES/${url##*/}" | sha256sum --quiet --strict --check
+        done < tools/fallback.lock
         mkdir -p -- "$out"
         # Cargo mixes the folders of the source into a program. So this build has a view of its
         # own, with everything that it needs in /mnt. The same source gives the same programs
@@ -96,8 +102,20 @@ for crate in start base net phone; do
 done
 VIEW
         done
+        # The owner's own way in is Dropbear, see start/src/login.rs. Under Lumo the system
+        # partition is in this place.
+        export LUMO_ACCESS=/system/original/lumo/access LUMO_SHELL=/system/bin/lumo-shell
+        for copy in one two; do
+            release=$work/$copy/$cpu/release
+            mkdir "$work/login"
+            # The same folder each time, because its name could get into the program.
+            (cd "$work/login" && JOBS=$CARGO_BUILD_JOBS bash "$root/home/fallback/build.sh" \
+                "$LUMO_SOURCES" "$release")
+            rm -rf "$work/login"
+        done
         cd "$work/one/$cpu/release"
-        programs=(lumo-base lumo-net lumo-phone lumo-start)
+        programs=(lumo-base lumo-net lumo-phone lumo-start lumo-fallback lumo-hostkey)
+        notices=(Dropbear-LICENSE musl-COPYRIGHT)
         for program in "${programs[@]}"; do
             cmp "$program" "$work/two/$cpu/release/$program" ||
                 stop "The second build of $program is another one."
@@ -105,6 +123,7 @@ VIEW
             ! grep -Eq 'INTERP|NEEDED' "$work/elf" || stop "$program needs a library."
         done
         install -m 755 -t "$out" -- "${programs[@]}" "$root/start/install.sh"
+        install -m 644 -t "$out" -- "${notices[@]}"
         umask 022
         bash "$root/start/tree.sh" "$out" "$work/tree"
         # Everything belongs to root on the TV, and the same programs give the same archive.

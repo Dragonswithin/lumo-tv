@@ -70,7 +70,7 @@ fn without_a_decision_the_original_starts() {
         $start install; $start choose; is "$(runs)" original
         $start next original; $start choose; is "$(runs)" original
         is "$($start status | tr '\n' ';')" \
-            "runs original;next original;later original;tries 0 of 3;the TV asks yes;new version no;former version no;"
+            "runs original;next original;later original;tries 0 of 3;the TV asks yes;keys for the own login 0;new version no;former version no;"
         "#,
     );
 }
@@ -131,6 +131,38 @@ fn the_question_comes_and_goes_without_a_trace() {
             is "$(runs)" lumo; umount -l "$tv/system"; is "$(all)" "$before"
             is "$(ls "$tv/dev")" ""; fails touch "$tv/system/x"
         done
+        "##,
+    );
+}
+
+#[test]
+fn only_the_named_keys_can_log_in_and_the_tv_keeps_its_own() {
+    passes(
+        r##"
+        maker="$tv/data/lumo-system/tree/bin/lumo-hostkey"
+        printf '#!/bin/sh\necho secret $$ > "$4"; echo public > "$4.pub"\n' > "$maker"; chmod 755 "$maker"
+        key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB owner@desk'
+        allow() { echo "$1" | $start allow; }
+        fails allow "$key"
+        $start install
+        is "$($start status | grep keys)" 'keys for the own login 0'
+        is "$(allow "$key")" '1 key can log in'
+        cd "$tv/system/lumo/access"
+        is "$(stat -c '%a %n' . *)" "$(printf '700 .\n600 authorized_keys\n600 host_key\n644 host_key.pub')"
+        is "$(cat authorized_keys)" "$key"
+        own=$(cat host_key)
+        is "$(ls "$tv/dev")" ''
+        fails allow "$key
+        nonsense"
+        is "$(cat authorized_keys)" "$key"
+        is "$(allow 'ssh-rsa AAAAB3 other')" '1 key can log in'
+        is "$(cat authorized_keys)" 'ssh-rsa AAAAB3 other'
+        is "$(cat host_key)" "$own"
+        fails touch "$tv/system/x"
+        is "$($start status | grep keys)" 'keys for the own login 1'
+        cd /
+        $start remove
+        is "$(all)" "$before"
         "##,
     );
 }

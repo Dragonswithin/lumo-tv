@@ -5,7 +5,9 @@ already has root. It exists so that a Lumo change cannot lock the owner
 out. It never obtains root and never changes the owner's own access. See
 [keeping root access](../../docs/install.md#keeping-root-access).
 
-**This is a lab build. Nothing installs it on a TV yet.**
+[Lumo's base](../../base/README.md#two-logins) brings this server along, with a place for the keys and a shell
+of its own. This page is about the server and about the line that starts it beside the stock
+programs. **No TV has had it yet.**
 
 ## What it is
 

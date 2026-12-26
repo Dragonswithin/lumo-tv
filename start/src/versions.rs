@@ -18,7 +18,7 @@ use crate::{TREE, archive, cover};
 use std::fs::{self, File, Permissions};
 use std::io::{ErrorKind, Read, Result};
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const NEW: &str = "new";
 const FORMER: &str = "former";
@@ -34,6 +34,11 @@ pub fn has_new(folder: &Path) -> bool {
 /// Whether there is a version to go back to.
 pub fn has_former(folder: &Path) -> bool {
     folder.join(FORMER).is_dir()
+}
+
+/// The version that the next start of Lumo has, as far as it is here.
+pub fn latest(folder: &Path) -> PathBuf {
+    folder.join(if has_new(folder) { NEW } else { TREE })
 }
 
 /// Read a new version from an archive, and have the next start of Lumo take it. The first one
