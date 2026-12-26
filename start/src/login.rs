@@ -7,107 +7,149 @@
 //! original can shut the owner out.
 //!
 //! The server and the tool for its key are Dropbear in Lumo's folder, see `home/fallback`. The
-//! keys are on the system partition in `ACCESS`, because every program of the original can
+//! `keys` are on the system partition in `ACCESS`, because every program of the original can
 //! write to the data partition, and whoever changes this folder is root. `allow` puts them there, and
-//! `install::remove` takes them away with the rest of Lumo. A reset leaves them alone.
+//! `install::remove` takes them away with the rest of Lumo. A person can turn the login off,
+//! which is written down in the same folder. A reset leaves all of that alone, so it opens no
+//! port that somebody has closed.
+//!
+//! `serve` keeps the server running and answers for its page in the `menu` of the TV. That page
+//! is the only thing that needs `lumo-base`.
 //!
 //! `shell` is what a login runs. It shows the TV as if Lumo were not there, like the owner's
 //! own login. If the original has no shell any more, it takes the one of the locked part.
+mod keys;
+mod menu;
+
 use crate::cover::{self, ORIGINAL};
 use crate::install::{replace, writable};
+use lumo_line::page::{Order, go};
+use lumo_line::server::Server;
+use lumo_line::wait;
+use menu::{State, Step};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::Duration;
 
 /// The name under which `lumo-start` is the shell of a login.
 pub const SHELL: &str = "lumo-shell";
 /// 22 belongs to the owner's own server.
-pub const PORT: &str = "2222";
+pub const PORT: u16 = 2222;
+const OTHER_PORT: u16 = 22;
+/// The folder with the socket for the menu.
+pub const MENU: &str = "/tmp/lumo-login";
 const ACCESS: &str = "lumo/access";
 const KEYS: &str = "authorized_keys";
 const HOST_KEY: &str = "host_key";
 const HOST_NAME: &str = "host_key.pub";
+/// This file is there while the login is off.
+const OFF: &str = "off";
 const SERVER: &str = "bin/lumo-fallback";
 /// In a version of Lumo, see `versions`.
 const KEY_MAKER: &str = "bin/lumo-hostkey";
-/// The kinds of keys that the server knows.
-const KINDS: [&str; 5] = [
-    "ssh-ed25519",
-    "ssh-rsa",
-    "ecdsa-sha2-nistp256",
-    "ecdsa-sha2-nistp384",
-    "ecdsa-sha2-nistp521",
-];
 /// Dropbear refuses keys in a folder or a file that others can change.
 const ONLY_ROOT: u32 = 0o700;
 const SECRET: u32 = 0o600;
 const PUBLIC: u32 = 0o644;
-/// How long until a server that has ended starts again, and until somebody looks for keys again.
+/// How long until a server that has ended starts again, and until a change by another program
+/// counts.
 const PAUSE: Duration = Duration::from_secs(5);
+
+/// Whether the TV has the server at all. `system` is where the system partition usually is.
+pub fn is_there(system: &Path) -> bool {
+    cover::is_laid(system) && system.join(SERVER).exists()
+}
+
+/// Whether nobody has turned it off. `system` is the system partition here and below.
+pub fn is_on(system: &Path) -> bool {
+    !system.join(ACCESS).join(OFF).exists()
+}
 
 /// How many keys can log in.
 pub fn count(system: &Path) -> usize {
-    let access = system.join(ACCESS);
-    let keys = fs::read_to_string(access.join(KEYS)).unwrap_or_default();
-    match access.join(HOST_KEY).is_file() {
-        true => keys.lines().count(),
+    match system.join(ACCESS).join(HOST_KEY).is_file() {
+        true => read(system).len(),
         false => 0,
     }
 }
 
-/// Let only the owners of these public keys in, one key in each line of `text`. `version` is
+/// Damaged letters only cost the line that they are in.
+fn read(system: &Path) -> Vec<keys::Key> {
+    let text = fs::read(system.join(ACCESS).join(KEYS)).unwrap_or_default();
+    keys::list(&String::from_utf8_lossy(&text))
+}
+
+/// Let the owners of these public keys in, too, one key in each line of `text`. `version` is
 /// the folder of a version of Lumo. `draft` is a new file in a place that is only in memory.
-/// The key of the TV itself is made once and stays, so a computer that knows it is not asked again.
+/// The key of the TV itself stays as long as it is good, so a computer that knows it is not
+/// asked again. The answer is how many keys there are now.
 pub fn allow(system: &Path, version: &Path, draft: &Path, text: &str) -> Result<usize> {
-    let keys = sort_out(text)?;
+    let keys = keys::join(read(system), keys::sort_out(text)?);
     let access = system.join(ACCESS);
-    let own = match access.join(HOST_KEY).is_file() {
+    let maker = version.join(KEY_MAKER);
+    let own = match is_good(&maker, &access.join(HOST_KEY)) {
         true => None,
-        false => Some(make_key(&version.join(KEY_MAKER), draft)?),
+        false => Some(make_key(&maker, draft)?),
     };
     writable(system, || {
-        if !access.is_dir() {
-            DirBuilder::new().mode(ONLY_ROOT).create(&access)?;
-        }
-        fs::set_permissions(&access, Permissions::from_mode(ONLY_ROOT))?;
+        open_folder(&access)?;
         if let Some([secret, public]) = own {
             replace(&access.join(HOST_NAME), &public, PUBLIC, None)?;
             replace(&access.join(HOST_KEY), &secret, SECRET, None)?;
         }
-        replace(&access.join(KEYS), keys.as_bytes(), SECRET, None)
+        write(&access, &keys)
     })?;
-    Ok(keys.lines().count())
+    Ok(keys.len())
 }
 
-/// The lines with keys. Dropbear skips a line that it does not know, and then nobody would
-/// notice before they need it. Options before a key could run a program, so they are refused too.
-fn sort_out(text: &str) -> Result<String> {
-    let mut keys = String::new();
-    let lines = text.lines().map(str::trim);
-    for line in lines.filter(|line| !line.is_empty() && !line.starts_with('#')) {
-        let mut words = line.split_ascii_whitespace();
-        let is_known = words.next().is_some_and(|kind| KINDS.contains(&kind));
-        let is_code = |c: char| c.is_ascii_alphanumeric() || "+/=".contains(c);
-        let is_key = words
-            .next()
-            .is_some_and(|key| key.starts_with("AAAA") && key.chars().all(is_code));
-        if !is_known || !is_key {
-            let text = "One line is not a public key that the login knows";
-            return Err(Error::new(ErrorKind::InvalidData, text));
+fn open_folder(access: &Path) -> Result<()> {
+    if !access.is_dir() {
+        DirBuilder::new().mode(ONLY_ROOT).create(access)?;
+    }
+    fs::set_permissions(access, Permissions::from_mode(ONLY_ROOT))
+}
+
+fn write(access: &Path, keys: &[keys::Key]) -> Result<()> {
+    replace(
+        &access.join(KEYS),
+        keys::text(keys).as_bytes(),
+        SECRET,
+        None,
+    )
+}
+
+fn switch(system: &Path, on: bool) -> Result<()> {
+    let access = system.join(ACCESS);
+    writable(system, || {
+        open_folder(&access)?;
+        match on {
+            false => replace(&access.join(OFF), b"", SECRET, None),
+            true => match fs::remove_file(access.join(OFF)) {
+                Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+                _ => Ok(()),
+            },
         }
-        keys.push_str(line);
-        keys.push('\n');
-    }
-    match keys.is_empty() {
-        true => Err(Error::new(ErrorKind::InvalidData, "There is no key")),
-        false => Ok(keys),
-    }
+    })
+}
+
+fn remove(system: &Path, id: &str) -> Result<()> {
+    let mut keys = read(system);
+    keys.retain(|key| key.id() != id);
+    writable(system, || write(&system.join(ACCESS), &keys))
+}
+
+/// Whether the file has a whole key of the TV. A server with a damaged one ends at once.
+fn is_good(maker: &Path, key: &Path) -> bool {
+    let mut command = Command::new(maker);
+    command.args(["-y", "-f"]).arg(key);
+    let done = command.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    key.is_file() && done.is_ok_and(|status| status.success())
 }
 
 /// The secret and the public half of a new key.
@@ -131,9 +173,9 @@ fn make_key(maker: &Path, draft: &Path) -> Result<[Vec<u8>; 2]> {
     done
 }
 
-/// Keep the server running as long as Lumo runs. It only takes logins once there is a key.
+/// Keep the server running as long as Lumo runs, and answer the menu in the folder `menu`.
 /// `note` writes a line into the kernel's log.
-pub fn serve(system: &Path, note: impl Fn(&str)) -> Result<()> {
+pub fn serve(system: &Path, menu: &Path, note: impl Fn(&str)) -> Result<()> {
     if !cover::is_laid(system) {
         return Err(Error::other("Lumo does not run"));
     }
@@ -141,31 +183,181 @@ pub fn serve(system: &Path, note: impl Fn(&str)) -> Result<()> {
     // SAFETY: The call takes nothing. It fails for the first process of a group, which has one
     // of its own already.
     unsafe { libc::setsid() };
-    let original = system.join(ORIGINAL);
-    let access = original.join(ACCESS);
-    let mut is_known = false;
+    let mut login = Login {
+        original: system.join(ORIGINAL),
+        program: system.join(SERVER),
+        server: None,
+        is_known: false,
+        last_end: String::new(),
+        note,
+    };
+    let mut pages = None;
     loop {
-        if count(&original) > 0 {
-            let server = Command::new(system.join(SERVER))
-                .args(["-F", "-p", PORT, "-r"])
-                .arg(access.join(HOST_KEY))
-                .arg("-D")
-                .arg(&access)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn();
-            if !is_known {
-                note(&format!("the own login is on port {PORT}"));
-                is_known = true;
-            }
-            match server.and_then(|mut server| server.wait()) {
-                Ok(end) => note(&format!("the own login has ended: {end}")),
-                Err(error) => note(&format!("the own login: {error}")),
+        login.follow();
+        // The login has to work without its page, so a fault here is only tried again.
+        pages = pages.or_else(|| open_pages(menu).ok());
+        let files: Vec<_> = pages.iter().flat_map(Server::files).collect();
+        if wait(&files, PAUSE).is_err() {
+            sleep(PAUSE);
+        }
+        if let Some(pages) = &mut pages {
+            for (client, line) in pages.news().lines {
+                let lines = login.answer(&line);
+                lines.iter().for_each(|line| pages.say(client, line));
             }
         }
-        sleep(PAUSE);
     }
+}
+
+/// Only root may ask here. The other programs of Lumo that take part in the group of
+/// `lumo_line` are open to the network, and none of them has to do with this login.
+fn open_pages(folder: &Path) -> Result<Server> {
+    fs::create_dir_all(folder)?;
+    let pages = Server::open(folder)?;
+    fs::set_permissions(folder, Permissions::from_mode(ONLY_ROOT))?;
+    Ok(pages)
+}
+
+struct Login<N> {
+    /// Where the system partition is while Lumo runs.
+    original: PathBuf,
+    program: PathBuf,
+    server: Option<Child>,
+    /// Whether the log has the port, and why the server has ended last. A server that ends again
+    /// and again does not fill the log.
+    is_known: bool,
+    last_end: String,
+    note: N,
+}
+
+impl<N: Fn(&str)> Login<N> {
+    /// Start or end the server, so that it is as the folder says.
+    fn follow(&mut self) {
+        let server = self.server.as_mut();
+        if let Some(end) = server.and_then(|server| server.try_wait().transpose()) {
+            self.server = None;
+            self.say_end(&match end {
+                Ok(status) => format!("has ended: {status}"),
+                Err(error) => format!("is lost: {error}"),
+            });
+        }
+        let is_wanted = is_on(&self.original) && count(&self.original) > 0;
+        if !is_wanted && self.server.is_some() {
+            self.end();
+        } else if is_wanted && self.server.is_none() {
+            match self.start() {
+                Ok(server) => self.server = Some(server),
+                Err(error) => return self.say_end(&format!("does not start: {error}")),
+            }
+            if !self.is_known {
+                (self.note)(&format!("the own login is on port {PORT}"));
+                self.is_known = true;
+            }
+        }
+    }
+
+    fn say_end(&mut self, end: &str) {
+        if self.last_end != end {
+            (self.note)(&format!("the own login {end}"));
+            self.last_end = end.into();
+        }
+    }
+
+    fn start(&self) -> Result<Child> {
+        let access = self.original.join(ACCESS);
+        Command::new(&self.program)
+            .args(["-F", "-p", &PORT.to_string(), "-r"])
+            .arg(access.join(HOST_KEY))
+            .arg("-D")
+            .arg(&access)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+    }
+
+    /// End the server and everybody who is logged in over it. Each of them has a process of the
+    /// same program, which has left the group of the server.
+    fn end(&mut self) {
+        if let Some(mut server) = self.server.take() {
+            let _ = server.kill();
+            let _ = server.wait();
+        }
+        let file = |path: &Path| fs::metadata(path).ok().map(|file| (file.dev(), file.ino()));
+        let program = file(&self.program);
+        for process in fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let id = process.file_name().to_str().and_then(|id| id.parse().ok());
+            if let Some(id) = id
+                && program.is_some()
+                && file(&process.path().join("exe")) == program
+            {
+                // SAFETY: This only sends a signal to a process that has just been there.
+                unsafe { libc::kill(id, libc::SIGKILL) };
+            }
+        }
+        self.is_known = false;
+        (self.note)("the own login is closed");
+    }
+
+    /// Answer a line of the menu.
+    fn answer(&mut self, line: &str) -> Vec<String> {
+        let Some(order) = Order::read(line) else {
+            return vec!["{\"failed\":\"\",\"why\":\"no such order\"}".into()];
+        };
+        let state = State {
+            is_on: is_on(&self.original),
+            keys: read(&self.original),
+            has_other: answers(OTHER_PORT),
+        };
+        let outcome = match &order {
+            Order::Page(id) => {
+                let page = menu::page(&state, id).map(|page| page.lines(id));
+                page.ok_or(menu::GONE)
+            }
+            Order::Choose { page, row, choice } => {
+                menu::choose(&state, page, row, choice).and_then(|step| self.take(step))
+            }
+        };
+        order.answer(outcome)
+    }
+
+    fn take(&mut self, step: Step) -> std::result::Result<Vec<String>, &'static str> {
+        let done = match &step {
+            Step::Show(page) => return Ok(vec![go(page)]),
+            Step::Switch(on) => switch(&self.original, *on),
+            Step::Remove(id) => remove(&self.original, id),
+        };
+        if let Err(error) = done {
+            (self.note)(&format!("the own login cannot save its state: {error}"));
+            return Err("The TV cannot save that.");
+        }
+        // Somebody with the key that has gone can still be logged in.
+        if matches!(step, Step::Remove(_)) && self.server.is_some() {
+            self.end();
+        }
+        self.follow();
+        Ok(vec![go("")])
+    }
+}
+
+/// Whether a program of this TV waits for connections to this port.
+fn answers(port: u16) -> bool {
+    let tables = ["/proc/net/tcp", "/proc/net/tcp6"];
+    let mut texts = tables
+        .iter()
+        .filter_map(|table| fs::read_to_string(table).ok());
+    texts.any(|text| listens(&text, port))
+}
+
+/// The same from the text of one table: the second word is the own address with the port, and the
+/// fourth is the state, both in hexadecimal digits.
+fn listens(table: &str, port: u16) -> bool {
+    const LISTEN: &str = "0A";
+    let port = format!(":{port:04X}");
+    table.lines().any(|line| {
+        let mut words = line.split_ascii_whitespace().skip(1);
+        words.next().is_some_and(|own| own.ends_with(&port)) && words.nth(1) == Some(LISTEN)
+    })
 }
 
 /// Become the shell of a login. This only comes back with an error.
@@ -187,28 +379,13 @@ pub fn shell(system: &Path, arguments: &[OsString]) -> Error {
 mod tests {
     use super::*;
 
-    const KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB owner@desk";
-
     #[test]
-    fn keys_come_through_without_the_rest() {
-        let text = format!("# mine\n\n  {KEY}  \r\nssh-rsa AAAAB3+/=\n");
-        let keys = sort_out(&text).unwrap();
-        assert_eq!(keys, format!("{KEY}\nssh-rsa AAAAB3+/=\n"));
-    }
-
-    #[test]
-    fn a_line_that_is_no_key_stops_everything() {
-        assert!(sort_out("\n# only a remark\n").is_err());
-        for bad in [
-            "ssh-ed25519",
-            "ssh-ed25519 ",
-            "ssh-dss AAAAB3",
-            "ssh-ed25519 secret",
-            "command=\"reboot\" ssh-ed25519 AAAAC3",
-            "-----BEGIN OPENSSH PRIVATE KEY-----",
-        ] {
-            assert!(sort_out(bad).is_err(), "{bad}");
-            assert!(sort_out(&format!("{KEY}\n{bad}")).is_err(), "{bad}");
-        }
+    fn only_a_waiting_program_counts_as_a_login() {
+        let table = "  sl  local_address rem_address   st tx_queue\n   \
+             0: 00000000:0016 00000000:0000 0A 00000000:00000000\n   \
+             1: 0F02A8C0:08AE 0202A8C0:D431 01 00000000:00000000\n";
+        assert!(listens(table, 22));
+        assert!(!listens(table, 2222));
+        assert!(!listens(table, 0x0160) && !listens("", 22));
     }
 }

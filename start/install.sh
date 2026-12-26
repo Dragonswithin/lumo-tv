@@ -3,8 +3,9 @@
 # Brings Lumo onto a TV from a computer that can log in there as root. The work happens on the
 # TV, in lumo-start. This script carries the files, restarts the TV and waits for it.
 #
-# Lumo has a login of its own for the owner, on port 2222 and only with keys. `try` and `update`
-# give it the public keys of this computer, and `keep` wants to see it work.
+# Lumo has a login of its own for the owner, on port 2222 and only with keys. `try` gives it the
+# public keys of this computer, and `keep` wants to see it work. `update` leaves the keys and the
+# switch of that login as they are on the TV, and only a TV without any key gets them.
 #
 # Beside it have to be the two files of a version: lumo-start and lumo-system.tar.
 # `make build-base` puts all three into one folder.
@@ -163,6 +164,7 @@ case $2 in
         case $state in "runs lumo"*) ;; *) stop 'Lumo does not run now.' "First: $0 $tv try" ;; esac
         # One way in would be too few for a TV that starts Lumo each time.
         own_login_works || stop "Lumo's own login on port $port does not work, so nothing has changed." \
+            'Is it on? The TV has a switch for it: System, Root Access.' \
             "Bring the keys again: $0 $tv try"
         on_tv "$installed next lumo"
         say 'The TV starts Lumo from now on.' \
@@ -178,9 +180,13 @@ case $2 in
         bring
         on_tv "$brought check && $brought update" "$here/lumo-system.tar"
         on_tv "$brought install"
-        allow
+        login=$(on_tv "$installed status")
+        case $login in *'for the own login 0'*) allow ;; esac
         restart lumo
-        own_login_works || say "Lumo's own login on port $port does not work." >&2
+        case $login in
+            *'own login off'*) ;;
+            *) own_login_works || say "Lumo's own login on port $port does not work." >&2 ;;
+        esac
         say 'The new version runs.' ;;
     original | lumo)
         look

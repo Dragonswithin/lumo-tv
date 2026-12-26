@@ -31,7 +31,7 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
                          own system until `next` says something else. Only an M60-D1 can
                          have it
   allow                  read public SSH keys from the standard input, one in each line. Only
-                         they can use Lumo's own login, and they replace the ones before
+                         they can use Lumo's own login, beside the ones before
   remove                 take all that away again. Lumo's folder on the data partition stays
   choose                 for the start of the TV only
   login                  the same: Lumo's own login, port 2222, as long as Lumo runs
@@ -121,9 +121,8 @@ fn main() -> ExitCode {
             1 => println!("1 key can log in"),
             _ => println!("{keys} keys can log in"),
         }),
-        ["login"] => {
-            login::serve(&places.system, note).inspect_err(|error| note(&error.to_string()))
-        }
+        ["login"] => login::serve(&places.system, &below(login::MENU), note)
+            .inspect_err(|error| note(&error.to_string())),
         ["remove"] => cover::lift(&places.system).and_then(|()| {
             leave(&places)?;
             install::remove(&places.system)
@@ -267,6 +266,8 @@ fn status(places: &Places) {
     );
     println!("tries {tries} of {}", plan::MOST);
     println!("the TV asks {}", yes(install::is_there(&system)));
+    let on = if login::is_on(&system) { "on" } else { "off" };
+    println!("own login {on}");
     println!("keys for the own login {}", login::count(&system));
     let (new, former) = (versions::has_new, versions::has_former);
     println!("new version {}", yes(new(&places.folder)));

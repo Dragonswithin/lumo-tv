@@ -37,6 +37,7 @@ use lumo_base::parts::{self, Parts};
 use lumo_base::reset;
 use lumo_base::screen::Screen;
 use lumo_base::settings::Settings;
+use lumo_base::settings::general::ROOT_ACCESS;
 use lumo_base::signal::Signal;
 use lumo_base::sound;
 use lumo_base::sound_bar;
@@ -44,7 +45,7 @@ use lumo_base::store::{self, Store};
 use lumo_base::tv::{Order, Tv};
 use lumo_base::worker::{self, Job, News};
 use lumo_start::plan::{self, Plan, System};
-use lumo_start::{FOLDER, SYSTEM, cover, versions};
+use lumo_start::{FOLDER, SYSTEM, cover, login, versions};
 use std::io::{Error, Result};
 use std::path::Path;
 use std::process::ExitCode;
@@ -234,7 +235,13 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
             Parts::default()
         }
     };
-    tv.found(parts.switches());
+    let (mut switches, mut folders) = (parts.switches(), parts.folders());
+    // `init` runs this one, so it is not among the parts.
+    if login::is_there(Path::new(SYSTEM)) {
+        switches.push(&ROOT_ACCESS);
+        folders.push((&ROOT_ACCESS, login::MENU.into()));
+    }
+    tv.found(switches);
     if cover::is_laid(Path::new(SYSTEM)) {
         tv.found_original();
         if versions::has_gone_back(Path::new(FOLDER)) {
@@ -247,7 +254,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         has_worked();
     })?;
     let hear = move |reply| replies.send(Event::Guest(reply)).is_ok();
-    let guests = Guests::start(parts.folders(), hear)?;
+    let guests = Guests::start(folders, hear)?;
     let programs = Programs { parts, guests };
     stay(tv, store, screen, programs, &controller, &jobs, &events)
 }

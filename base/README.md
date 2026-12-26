@@ -56,7 +56,7 @@ already. HDMI-5 came back in 1080p at 120 Hz with all settings as before.
 sound, Wi-Fi, lamps that follow the light in the room, and Game Low Latency on HDMI-1 to 4.
 
 **Still missing:** Lumo Home and its apps, the analog input, captions, a PIN, other
-languages, a page for root access, networks that only take WPA3, and updates from the
+languages, networks that only take WPA3, and updates from the
 menu. Dolby Vision isn't offered, so a device sends HDR10 instead. For now the sockets
 promise only stereo sound. Compressed data on the wrong way is a loud noise, so Lumo has
 to mute it at once. The TV's chip notices it with the first piece, but Lumo looked in the
@@ -143,7 +143,8 @@ on that. Lumo brings a second one, which does not:
 | --- | --- |
 | Address | `ssh -p 2222 root@TV` |
 | Who gets in | Only the owners of the public keys that the installer brought. There is no password. |
-| Which keys | Those that `ssh` on this computer would use for the TV. `KEYS=FILE ./install.sh ...` names others, and `lumo-start allow` on the TV replaces them. |
+| Which keys | Those that `ssh` on this computer would use for the TV. `KEYS=FILE ./install.sh ...` names others, and `lumo-start allow` on the TV adds them. An update leaves the list alone. |
+| On the TV | **System**, **Root Access** turns the login on and off with the remote, names each key and removes it. |
 | What starts it | `init`, with Lumo and apart from `lumo-base` ([`login.rs`](../start/src/login.rs)) |
 | What it shows | The whole original, as the owner's own login does. If that has no shell any more, the shell of the locked part. `/sbin/toolbox` has `mount`, `mv`, `ls` and `chmod` for repairs there. |
 | Where its files are | `/system/lumo/access` on the system partition. It is read-only in everyday use, unlike the data partition, where programs of the original write all the time. |
@@ -151,13 +152,20 @@ on that. Lumo brings a second one, which does not:
 It only runs while Lumo does. **Reset to Factory Settings** leaves it alone, and `remove` takes it
 away with the rest.
 
+Off means that no port is open, also after a restart, an update or a reset. The keys stay, and
+the same switch opens it again without a network. Whoever is logged in over it is out at that
+moment, and also when a key goes. If no other login answers on port 22, the page asks before it
+turns off the last one. The login itself answers for this page ([`login/menu.rs`](../start/src/login/menu.rs)), and
+only `lumo-base` can ask it, not the programs that are open to the network.
+
 In the emulator another key and a password were refused. The login was back within about five seconds after
 its server had been killed. It went on working when the owner's own server was killed, when `lumo-base` was
 killed, and when the original had lost its shell, which ended the owner's own login. The new login
 then gave the original its shell back with nothing but the locked tools. `keep` refused as long as
-the login did not work. On the TV both logins have worked beside each other since December 25, 2026.
-None of these failures was tried there. A page in the menu to turn the login off and to see the keys
-is [still planned](../docs/roadmap.md#managing-root-access).
+the login did not work. With the remote alone, the login went off and came back while no other login
+was left. It also came back after standby and after the cable had been out, and the good key in a damaged file still
+counted. On the TV both logins have worked beside each other since December 25, 2026.
+None of these failures was tried there, and the version on that TV does not have the page yet.
 
 ## What it keeps on the TV
 

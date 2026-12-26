@@ -6,7 +6,7 @@ use crate::guest::{Ask, Reply};
 use crate::input::Input;
 use crate::keys::Button;
 use crate::look::{Level, Look, Mode};
-use crate::settings::general::{CURRENT_INPUT, MUTE, NETWORK, PHONE_CONTROL, VOLUME};
+use crate::settings::general::{CURRENT_INPUT, MUTE, NETWORK, PHONE_CONTROL, ROOT_ACCESS, VOLUME};
 use crate::settings::picture::BACKLIGHT;
 use crate::settings::{Settings, all};
 use crate::signal::{Hdr, Signal};

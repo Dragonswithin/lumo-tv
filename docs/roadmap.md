@@ -28,7 +28,7 @@ row stands on the ones above it.
 | 4 | HDMI inputs with picture and sound | Works in the emulator. On the TV, HDMI-1 and HDMI-5 were right in 4K, with sound at the optical socket. HDR10 in 4K came in at HDMI-1 as well. Surround sound has not been tried there. |
 | 5 | Settings, clock and network | Works in the emulator. [Some settings](../base/README.md#what-works-in-the-emulator) are missing. |
 | 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Works in the emulator, with [the interface](phone-api.md) that the TV has now. Lumo Remote also worked with it on the TV. |
-| 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is missing. |
+| 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV, its page in the menu so far only in the emulator. |
 | 8 | Installing the base, and the way back to the whole original | [Works in the emulator](../base/README.md#beside-the-original), also after failed starts, and one TV has had Lumo to stay since December 25, 2026. One command on a computer brings Lumo and its Wi-Fi network onto the TV, and another takes it away without a trace. Updates work the same way, with the version before as the first way back. Lumo Remote brings the owner's other settings along. An update from the menu is missing. |
 | 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Not started. Google's own receiver has to run on Lumo's base. |
 | 10 | [Lumo Home](../home/README.md), [Lumo Player](#lumo-player) and other extras | Home works beside the stock programs. It moves to the base last. |
@@ -382,14 +382,13 @@ the home router and never open its ports to the internet.
 
 ### Managing root access
 
-**The login exists, the page does not.** Lumo TV keeps the owner's root access. The owner
-should also be able to manage it on the TV itself, turn it on and off as
-needed and see who may use it. [Lumo's own login](../base/README.md#two-logins)
-is the part that exists. It accepts only keys, never a password.
+**The login and its page work in the emulator.** Lumo TV keeps the owner's root access. The owner
+can also manage [Lumo's own login](../base/README.md#two-logins) on the TV itself, turn it on and
+off as needed and see who may use it. It accepts only keys, never a password.
 
-| Question | Plan |
+| Question | Answer |
 | --- | --- |
-| Where is it? | On a page of Lumo's settings. The remote is enough to use it. |
+| Where is it? | In the menu: System, Root Access. The remote is enough to use it. |
 | What does off mean? | The login stops, opens no port and stays off after a restart. The saved keys are kept. |
 | How does it come back? | With the same switch, without a network or a computer. |
 | Who may log in? | The page names each computer with a saved key and can remove it. |
@@ -402,9 +401,8 @@ is the part that exists. It accepts only keys, never a password.
 3. **Decide what a fault may do.** If Lumo fails to start several times while
    the login is off, it could open the login by itself, still only for the
    saved keys. The owner chooses this before it is built.
-4. **Test it in the guest.** Turn it on and off across a restart and standby.
-   Stop every other Lumo program and log in. Try a lost network, a full disk
-   and a damaged key file.
+4. **Test it in the guest.** Done: on and off across a restart, an update and standby, a login
+   without `lumo-base`, a lost network, a full disk and a damaged key file.
 
 ### Undo from a USB drive
 

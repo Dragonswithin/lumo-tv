@@ -129,6 +129,50 @@ fn titles(person: &Person) -> Vec<String> {
 }
 
 #[test]
+fn the_login_has_its_switch_itself() {
+    let mut person = Person::new(1);
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let program = heard.clone();
+    person.programs = Box::new(move |ask| {
+        assert_eq!(ask.part, &ROOT_ACCESS);
+        let mut lines = Vec::new();
+        match &ask.order {
+            Asked::Page(id) => {
+                let is_on = program.borrow().is_empty();
+                let page = Pages {
+                    title: "Root Access".into(),
+                    summary: if is_on { "1 key" } else { "Off" }.into(),
+                    rows: vec![
+                        Line::new("on", "Login", Kind::Switch(is_on)),
+                        Line::new("id", "owner@desk", Kind::Fact(String::new())),
+                    ],
+                    ..Pages::default()
+                };
+                lines = page.lines(id);
+            }
+            Asked::Choose { row, .. } => program.borrow_mut().push(row.clone()),
+        }
+        lines.push(DONE.into());
+        Some(lines)
+    });
+    person.tv.found(vec![&ROOT_ACCESS]);
+    person.press(&[Key::Menu]).open(&["System"]);
+    person.go_to("Root Access");
+    assert_eq!(person.row().value, Value::Page("1 key".into()));
+    person.press(&[Key::Ok]);
+    assert_eq!(titles(&person), ["Login", "owner@desk"]);
+    // Nobody closes it by accident, and no program may do it for a person.
+    assert_eq!(person.row().title, "owner@desk");
+    person.go_to("Login").press(&[Key::Ok]).wait(1500);
+    assert_eq!(*heard.borrow(), ["on"]);
+    assert_eq!(person.row().value, Value::Switch(false));
+    person.press(&[Key::Back]).wait(1500);
+    assert_eq!(person.row().value, Value::Page("Off".into()));
+    // The base has no value of its own for it.
+    assert!(!person.tv.settings().text().contains("root"));
+}
+
+#[test]
 fn a_page_opens_as_its_program_describes_it() {
     let (mut person, radio) = person();
     person.go_to("Network");

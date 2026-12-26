@@ -129,6 +129,17 @@ pub static PHONE_CONTROL: Setting = Setting {
     usual: Usual::Value(1),
 };
 
+/// The page of Lumo's own login, see `lumo_start::login`. That program does not need this one, so
+/// it has its switch itself. This one is always on and in no list, and only names the page.
+pub static ROOT_ACCESS: Setting = Setting {
+    path: "lumo/root_access",
+    title: "Root Access",
+    help: "Which computers can log in to this TV over the network.",
+    kind: Kind::Switch,
+    scope: Scope::Tv,
+    usual: Usual::Value(1),
+};
+
 pub static ALL: [&Setting; 12] = [
     &CURRENT_INPUT,
     &VOLUME,

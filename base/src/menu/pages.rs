@@ -6,7 +6,7 @@
 //! out of date. What the keys do there is the work of `Menu`.
 //!
 //! Each of Lumo's other programs has a page that begins with its switch. All that follows
-//! comes from the program itself, see `visit`. The time zones are in `time`, and `date` has
+//! comes from the program itself, see `visit`. The one of `ROOT_ACCESS` brings the switch, too. The time zones are in `time`, and `date` has
 //! what sets the clock by hand.
 use super::date::{self, Draft, Unit};
 use super::time;
@@ -16,7 +16,7 @@ use crate::input::Input;
 use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
 use crate::settings::general::{
-    AUTO_POWER_OFF, FULL_COLOR, HIDE_INPUT, POWER_INDICATOR, POWER_MODE, SLEEP_TIMER,
+    AUTO_POWER_OFF, FULL_COLOR, HIDE_INPUT, POWER_INDICATOR, POWER_MODE, ROOT_ACCESS, SLEEP_TIMER,
     VOLUME_CONTROL_DISPLAY,
 };
 use crate::settings::picture::{
@@ -295,8 +295,9 @@ impl Place {
             Self::Date(draft) => date::rows(draft),
             Self::DateValues(draft, unit) => date::values(draft, unit),
             Self::Part(setting) => {
+                let switch = (*setting != ROOT_ACCESS).then_some(Setting(setting));
                 let rows = self.guest_rows(tv).unwrap_or_default();
-                std::iter::once(Setting(setting)).chain(rows).collect()
+                switch.into_iter().chain(rows).collect()
             }
             Self::Guest(_) => self.guest_rows(tv).unwrap_or(vec![Entry::Silent]),
             Self::Original => {
@@ -555,6 +556,8 @@ impl Place {
                 let page = self.guest(tv).and_then(|number| tv.guests().page(number));
                 match page.map(|page| page.summary.as_str()) {
                     _ if !runs(setting, tv) => "Off",
+                    // Only its program knows whether it is on.
+                    None if *setting == ROOT_ACCESS => "",
                     None | Some("") => "On",
                     Some(summary) => summary,
                 }
