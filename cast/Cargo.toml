@@ -14,6 +14,17 @@ crate-type = ["cdylib"]
 name = "lumo-cast"
 path = "src/main.rs"
 
+# This one loads the maker's library for the sealed part of the chip, so it is built like the library.
+[[bin]]
+name = "lumo-cast-sign"
+path = "src/bin/lumo-cast-sign.rs"
+required-features = ["sign"]
+test = false
+
+[features]
+# Builds lumo-cast-sign, which needs the TV's C library.
+sign = []
+
 [dependencies]
 libc = "0.2"
 lumo-line = { path = "../line" }

@@ -4,12 +4,13 @@
 //! The receiver (`cast_shell`, Cast 1.50, Chrome 84) loads this as `libcast_media_1.0.so` and
 //! expects the C++ classes of Chromium's `chromecast/public`. This file has their shape: exported
 //! names in the encoding of C++, and one table of functions for each class, see `cxx`. The same
-//! file is also `libcast_sys_info_1.0.so`, see `sys_info`.
+//! file is also `libcast_sys_info_1.0.so`, see `sys_info`, and `libcast_auth.so`, see `signature`.
 //!
 //! First version: it takes sound and video and plays nothing, and the volume changes no
 //! speaker. The receiver calls a decoder from one thread only, and the volume from any.
 mod cxx;
 mod old_libc;
+mod signature;
 mod sys_info;
 
 use cxx::{Object, Table, This, end, free, make};
@@ -182,6 +183,7 @@ static THE_PLANE: Object<Plane, ()> = Object {
 
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib10InitializeERKNSt3__16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEE")]
 extern "C" fn media_initialize(_: This) {
+    signature::keep();
     say("ready");
 }
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib8FinalizeEv")]

@@ -45,7 +45,7 @@ pub union Text {
 unsafe extern "C" {
     /// `operator new` of the receiver, which later frees the memory with its own `operator delete`.
     #[link_name = "_Znwj"]
-    fn new(size: usize) -> *mut u8;
+    pub fn new(size: usize) -> *mut u8;
 }
 
 impl From<&str> for Text {

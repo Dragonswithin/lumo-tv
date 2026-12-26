@@ -16,15 +16,18 @@
 //! - `/cast` is FOLDER. `/data` and `/tmp` are empty and in memory, so nothing stays. `/system`
 //!   only leads to `xtask` in FOLDER, the programs for the sealed part of the chip, and has a copy of
 //!   the list of name servers.
-//! - `/dev` has the few devices that `DEVICES` names, and no storage.
+//! - `/dev` has the few devices that `DEVICES` names, no storage and not the chip. For the
+//!   signature that a phone wants to see, the receiver asks another process, see `signer`.
 //! - `/protected` is the TV's own data for Cast, see `certificate`. Only this program sees it.
 //!
 //! The first process in there is this program again, see `first`. When it ends, the kernel ends
 //! every process of the receiver and takes all of these mounts away.
 mod choices;
+mod signer;
 
 use choices::Choices;
 use lumo_line::client::Client;
+use signer::Chip;
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, Result};
@@ -40,21 +43,11 @@ use std::time::{Duration, Instant};
 /// The folder of the certificate on the TV's protected partition is closed to everybody but this
 /// user, and the partition must not change.
 const USER: u32 = 1000;
-/// What the receiver may open: the usual empty and random devices, and the two through which the maker's
-/// library reaches the sealed part of the chip, which signs for the TV when a phone asks.
-///
-/// `hidtvreg` opens every register of the chip, and that is too much for a browser that the network
-/// can talk to. It will do for a trial of some minutes. Before the receiver runs every day, the
-/// library has to move into a process of its own.
-const DEVICES: [&str; 7] = [
-    "null",
-    "zero",
-    "full",
-    "random",
-    "urandom",
-    "armorgate",
-    "hidtvreg",
-];
+/// What the receiver may open: only the usual empty and random devices. The chip is for `signer`.
+/// So the receiver cannot play what is protected against copying, which would need the chip, too.
+const DEVICES: [&str; 5] = ["null", "zero", "full", "random", "urandom"];
+/// The number of the receiver's connection to `signer`. Its library has the same, see `signature`.
+const SIGNER: i32 = 3;
 /// The name servers of the network, for every program of the TV.
 const NAMES: &str = "/etc/resolv.conf";
 /// The receiver keeps its settings and the pages' files there. It used less than 20 MB in the
@@ -174,14 +167,19 @@ fn run(
     // says about new ones.
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
+    let chip = Chip::find();
     // SAFETY: this program has one thread. The call only changes what it and its children see.
-    check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWPID | libc::CLONE_NEWIPC) })?;
+    check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     // Without this, the mounts would show up for all programs.
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
     shut_in(folder, choices)?;
 
+    let (mut signer, connection) = chip.start()?;
+    // From here on, the next process is the first one in a namespace of its own.
+    // SAFETY: as above.
+    check(unsafe { libc::unshare(libc::CLONE_NEWPID) })?;
     let mut first = Command::new("/cast/lumo-cast");
-    first.args(options).stdin(Stdio::null()).stderr(messages);
+    first.args(options).stdin(connection).stderr(messages);
     // It ends together with this program, however this one ends. A step like this also makes Rust
     // use `fork`. Its faster way shares the memory for a moment, and Linux 3.10 refuses that to a
     // program that has just asked for a new process namespace.
@@ -198,8 +196,10 @@ fn run(
         }
         sleep(Duration::from_millis(200));
     };
-    let _ = first.kill();
-    first.wait()?;
+    for process in [&mut first, &mut signer] {
+        let _ = process.kill();
+        process.wait()?;
+    }
     Ok(said)
 }
 
@@ -209,6 +209,10 @@ fn run(
 /// the receiver itself was the first process, with its many threads, the TV's Linux 3.10 did not
 /// get to the end of it once: it waited in `zap_pid_ns_processes` until the next start of the TV.
 fn first(options: &[String]) -> ExitCode {
+    // `run` can only hand the connection over as the standard input. The receiver gets it under a
+    // number that Chrome does not pass on to the programs of its pages. SAFETY: the call copies an
+    // open file to a free number.
+    unsafe { libc::dup2(0, SIGNER) };
     let receiver = match start(options) {
         Ok(child) => child.id(),
         Err(error) => {
