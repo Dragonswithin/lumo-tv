@@ -39,6 +39,11 @@ fn line(r: &mut impl BufRead, bytes: &mut Vec<u8>, max: usize) -> Result<()> {
     let limit = max.saturating_sub(bytes.len());
     let start = bytes.len();
     let count = r.take(limit as u64).read_until(b'\n', bytes)?;
+    // A connection can end between two chunks, even in the middle of
+    // the next size. An overlong or malformed complete line stays invalid.
+    if count < limit && !bytes[start..].ends_with(b"\n") {
+        return Err(ErrorKind::UnexpectedEof.into());
+    }
     if count < 2 || !bytes[start..].ends_with(b"\r\n") {
         return Err(bad());
     }

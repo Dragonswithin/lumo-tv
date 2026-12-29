@@ -107,6 +107,7 @@ pub struct Controller {
     film: Film,
     stream: Stream,
     change: Option<DecoderLimit>,
+    reopened_after_loss: bool,
     events: VecDeque<Event>,
     paused: bool,
     done: bool,
@@ -164,6 +165,7 @@ impl Controller {
             film,
             stream: Stream::new(number, title.from, false),
             change: None,
+            reopened_after_loss: false,
             events: VecDeque::new(),
             paused: false,
             done: false,
@@ -415,6 +417,29 @@ impl Controller {
         }
     }
 
+    fn restart_from(&self) -> Duration {
+        if self.stream.visible {
+            self.confirmed
+        } else {
+            self.stream.from
+        }
+    }
+
+    /// A new remux or conversion has its own headers and keyframes. Ask
+    /// once per film at the display position, never splice bytes from two
+    /// deliveries. File ranges handle their own reconnects in the client.
+    pub(crate) fn interrupted(&mut self, number: u32, now: Instant) {
+        if self.done || number != self.number() {
+            return;
+        }
+        if self.reopened_after_loss || self.stream.direct {
+            self.fail("Lost the film stream. Check the connection and try again.");
+            return;
+        }
+        self.reopened_after_loss = true;
+        self.jump(self.restart_from(), true, false, now);
+    }
+
     /// A later sequence can exceed the decoder limits after the first
     /// picture was accepted. Only a displayed position can replace the
     /// requested start or seek target. Never use the reader's lead.
@@ -426,13 +451,8 @@ impl Controller {
             self.fail(FAILED);
             return;
         }
-        let from = if self.stream.visible {
-            self.confirmed
-        } else {
-            self.stream.from
-        };
         self.change = Some(limit);
-        self.jump(from, true, true, now);
+        self.jump(self.restart_from(), true, true, now);
     }
 
     pub fn select(&mut self, selected: Selection, now: Instant) {

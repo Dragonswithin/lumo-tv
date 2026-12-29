@@ -80,13 +80,34 @@ impl Read for Channel {
     }
 }
 
+/// Only a lost HTTP body can request a new server delivery. A damaged
+/// container can also return UnexpectedEof, but replaying it cannot help.
+#[derive(Debug)]
+pub(crate) struct StreamLost;
+
+impl std::fmt::Display for StreamLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Jellyfin stream interrupted")
+    }
+}
+impl std::error::Error for StreamLost {}
+
 /// Each film read gets a fresh deadline. Reading through buffered
 /// bytes needs no timeout on the socket.
 pub struct Stream(Body<BufReader<Channel>>);
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         self.0.reader.get_mut().socket().until = Instant::now() + PATIENCE;
-        self.0.read(buf)
+        self.0.read(buf).map_err(|error| match error.kind() {
+            ErrorKind::UnexpectedEof
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::NotConnected
+            | ErrorKind::BrokenPipe
+            | ErrorKind::WouldBlock
+            | ErrorKind::TimedOut => Error::new(error.kind(), StreamLost),
+            _ => error,
+        })
     }
 }
 

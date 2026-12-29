@@ -281,6 +281,7 @@ class Relay(socketserver.BaseRequestHandler):
             with socket.create_connection(("127.0.0.1", 8096), timeout=10) as local:
                 self.request.settimeout(10)
                 peers = {self.request: local, local: self.request}
+                delivered = 0
                 while ready := select.select(list(peers), [], [], 10)[0]:
                     for sock in ready:
                         data = sock.recv(65536)
@@ -288,6 +289,15 @@ class Relay(socketserver.BaseRequestHandler):
                             return
                         if sock is local and not self.server.delivery.wait(5):
                             return
+                        if sock is local and (limit := getattr(self.server, "cut", None)):
+                            # Only the generated film exceeds this size. Break one
+                            # response without parsing or storing the viewer's data.
+                            if delivered + len(data) >= limit:
+                                self.server.cut = None
+                                self.request.sendall(data[:limit - delivered])
+                                print(f"Interrupted the first large response at {limit} bytes.", flush=True)
+                                return
+                            delivered += len(data)
                         peers[sock].sendall(data)
         except OSError:
             # Home and input changes can close an active download at any point.
@@ -410,6 +420,20 @@ def main():
             "Use make check-jellyfin in a private network namespace")
     if sys.argv[1:] == ["--player"]:
         import player_client
+        if os.getenv("LUMO_PLAYER_CHECK") == "interruption":
+            with socketserver.ThreadingTCPServer(("127.0.0.1", 8097), Relay) as bridge:
+                bridge.delivery = threading.Event()
+                bridge.delivery.set()
+                bridge.cut = 150_000
+                thread = threading.Thread(target=bridge.serve_forever)
+                thread.start()
+                try:
+                    player_client.run(server, Library)
+                    require(bridge.cut is None, "Test did not interrupt a stream")
+                finally:
+                    bridge.shutdown()
+                    thread.join()
+            return
         player_client.run(server, Library)
         return
     if sys.argv[1:] in (["--tv"], ["--hd"], ["--stream"], ["--transcode"], ["--sender"], ["--uhd"], ["--uhd-long"], ["--uhd-seek"]):

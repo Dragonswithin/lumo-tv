@@ -365,3 +365,50 @@ fn reconnect_rechecks_the_range_identity_and_stops_after_one_retry() {
     assert_eq!(input.len(), 100_000);
     child.join().unwrap();
 }
+
+#[test]
+fn a_lost_delivery_is_distinct_from_bad_http_and_clean_ends() {
+    for (headers, dropped) in [
+        ("Content-Length: 6\r\n\r\nabc", Some(true)),
+        ("Transfer-Encoding: chunked\r\n\r\n7\r\nabc", Some(true)),
+        ("Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n", Some(true)),
+        (
+            "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n1",
+            Some(true),
+        ),
+        (
+            "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n?\r\n",
+            Some(false),
+        ),
+        (
+            "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+            None,
+        ),
+        ("Content-Length: 3\r\n\r\nabc", None),
+        ("\r\nabc", None),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = Client::new(
+            &listener.local_addr().unwrap().to_string(),
+            "id",
+            Arc::new(RootCertStore::empty()),
+        )
+        .unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(!head(&stream).contains("Range:"));
+            write!(stream, "HTTP/1.1 200 OK\r\n{headers}").unwrap();
+        });
+        let mut stream = client.stream("/film", Instant::now() + PATIENCE).unwrap();
+        let mut bytes = Vec::new();
+        let result = stream.read_to_end(&mut bytes);
+        server.join().unwrap();
+        assert_eq!(bytes, b"abc");
+        assert_eq!(
+            result
+                .err()
+                .map(|e| e.get_ref().is_some_and(|e| e.is::<StreamLost>())),
+            dropped
+        );
+    }
+}

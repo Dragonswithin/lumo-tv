@@ -36,6 +36,7 @@ enum Answer {
 pub(super) enum Refusal {
     Jump(u32),
     Video(u32, DecoderLimit),
+    Interrupted(u32),
 }
 
 fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
@@ -178,6 +179,12 @@ impl Reader {
                         .and_then(|e| e.downcast_ref::<DecoderLimit>())
                     {
                         return Ok(Some(Refusal::Video(number, *limit)));
+                    }
+                    if error
+                        .get_ref()
+                        .is_some_and(|e| e.is::<crate::wire::StreamLost>())
+                    {
+                        return Ok(Some(Refusal::Interrupted(number)));
                     }
                     return Err(error);
                 }

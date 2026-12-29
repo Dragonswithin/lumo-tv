@@ -134,6 +134,22 @@ without a tag can replace a file with another of the same size
 without detection. Metadata and subtitle responses are limited
 to 2 MiB apiece.
 
+A remux or a converted stream can have new headers and different
+keyframes every time. If the HTTP body breaks after the stream
+opens, Player requests one fresh delivery per film at the last
+confirmed display position. Until the first picture of a jump,
+it keeps the jump target instead. It preserves pause, the tracks
+and any conversion already in use. A second loss stops the film.
+An ordinary end, a damaged packet or a refusal to open a stream
+cannot trigger this retry. An unframed response ending with a clean
+socket close cannot be distinguished from a complete one here.
+
+Run `make check-player-interruption` with the lab archives. In the
+isolated library, a 20-second MPEG-4 Part 2 movie requires conversion.
+Cutting the response at 150,000 bytes used to end the film. With the
+repair the Player process reopened at 3.5 seconds and Jellyfin saved
+the test clock's 12 seconds after Pause and Stop.
+
 ### Measurement on Jellyfin 12.4.0
 
 In a disposable network namespace, two synthetic silent ten-second

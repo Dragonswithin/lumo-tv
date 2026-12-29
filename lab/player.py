@@ -175,13 +175,17 @@ def changing_movie():
 
 def run(server, library):
     mode = os.environ["LUMO_PLAYER_CHECK"]
-    if mode not in ("mp4", "portrait", "change"):
+    if mode not in ("mp4", "portrait", "change", "interruption"):
         direct = clip("Fog", "libx264", ".mkv", 36 if mode == "seek" else 10)
         if mode == "seek":
             remove_index(direct)
         direct.with_suffix(".en.srt").write_text("1\n00:00:01,000 --> 00:00:03,000\nFollow the coast.\n")
     convert = mode == "conversion"
-    if mode == "change":
+    if mode == "interruption":
+        # MPEG-4 Part 2 requires Jellyfin to produce a new video stream.
+        clip("Fog", "mpeg4", ".mkv", 20)
+        clip("Rain", "libx264", ".mkv", 2)
+    elif mode == "change":
         changing_movie()
     elif mode == "portrait":
         phone_movies()
@@ -228,9 +232,9 @@ def run(server, library):
         if mode in ("hub", "captions"):
             import player_service
             return player_service.hub(viewer, captions=mode == "captions")
-        if mode in ("service", "seek", "change"):
+        if mode in ("service", "seek", "change", "interruption"):
             import player_service
-            return player_service.run(viewer, unindexed=mode == "seek", change=mode == "change")
+            return player_service.run(viewer, mode)
         command = ["prlimit", "--as=67108864", "--", "/player"] if mode == "uhd" else ["/player"]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
             try:

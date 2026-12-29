@@ -642,3 +642,69 @@ fn a_server_assisted_jump_uses_only_the_current_target_and_one_retry() {
         matches!(c.events.back(),Some(Event::Over{position,finished:false,..}) if *position==sec(3))
     );
 }
+
+#[test]
+fn a_lost_delivery_keeps_the_last_held_picture_tracks_and_conversion() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    c.opened(7, false, true);
+    ready(&mut c, now, 3);
+    c.title.selected = Selection {
+        sound: Some(1),
+        subtitles: Some(4),
+    };
+    c.order(Order::Pause, now);
+    c.hear(&Message::new(7, Kind::Held, 3_215_000), now);
+    let at = Duration::from_millis(3215);
+    c.interrupted(6, now);
+    assert_eq!(c.number(), 7);
+    c.interrupted(7, now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Open { number: 8, wish, convert: true })
+        if wish.from == at && wish.sound == Some(1))
+    );
+    assert_eq!(c.selection().subtitles, Some(4));
+    assert_eq!(saves(&mut c).last(), Some(&(Moment::Ends, at)));
+    c.interrupted(7, now);
+    c.hear(&Message::new(7, Kind::Clock, 4_000_000), now);
+    c.packet(Message::new(8, Kind::Start, 3_215_000));
+    assert!(matches!(c.events.back(), Some(Event::Wire(m)) if m.kind == Kind::Pause));
+    c.hear(&Message::new(8, Kind::VideoReady, 0), now);
+    c.hear(&Message::new(8, Kind::Held, 3_215_000), now);
+    assert_eq!(c.film().state, State::Paused);
+    assert_eq!(c.film().position, at);
+    c.order(Order::Play, now);
+    c.hear(&Message::new(8, Kind::Clock, 7_000_000), now);
+    c.interrupted(8, now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Over { position, finished: false, .. })
+        if *position == sec(7))
+    );
+    assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+}
+
+#[test]
+fn a_lost_delivery_before_a_jump_is_visible_preserves_the_target_and_conversion_budget() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    ready(&mut c, now, 3);
+    c.order(Order::Seek(sec(15)), now);
+    c.opened(8, false, false);
+    c.packet(Message::new(8, Kind::Start, 15_000_000));
+    c.interrupted(8, now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Open { number: 9, wish, convert: false })
+        if wish.from == sec(15))
+    );
+    c.packet(Message::new(9, Kind::Start, 15_000_000));
+    c.hear(&Message::new(9, Kind::VideoRefused, 0), now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Open { number: 10, wish, convert: true })
+        if wish.from == sec(15))
+    );
+    c.interrupted(10, now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Over { position, finished: false, .. })
+        if *position == sec(3))
+    );
+}

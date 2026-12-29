@@ -200,6 +200,7 @@ impl Transport {
         {
             match refusal {
                 reader::Refusal::Jump(n) => p.controller.unsupported_jump(n, now),
+                reader::Refusal::Interrupted(n) => p.controller.interrupted(n, now),
                 reader::Refusal::Video(n, limit) => {
                     p.controller.unsupported_sequence(n, limit, now)
                 }

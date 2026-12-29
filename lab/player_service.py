@@ -408,7 +408,53 @@ def compare_change(times):
         require(max(errors) <= 3, "Converted picture does not match the upright source")
 
 
-def run(viewer, *, unindexed=False, change=False):
+def play_interrupted(door, control, notices):
+    title = detail()
+    page(title)
+    page(title, "play")
+    notice(notices, "film", "opening")
+    with door.accept()[0] as base, base.makefile("rb") as source:
+        base.settimeout(15)
+        active, kind, start = media(source)
+        require((kind, start) == (1, 0), "Missing conversion")
+        feedback(base, active, 14)
+        first = active
+        ready = False
+        held = 0
+        for _ in range(800):
+            number, kind, at = media(source)
+            if number != active:
+                require(number == first + 1 and kind == 1, "Expected one fresh delivery")
+                require(1_000_000 <= at <= held < 12_000_000 and held - at <= 500_000,
+                        f"Wrong restart position {at} us after {held} us")
+                print(f"Reopened at the last display clock of {at} us.", flush=True)
+                active, ready = number, False
+                feedback(base, active, 14)
+            if kind != 3:
+                continue
+            if not ready:
+                feedback(base, active, 10)
+                ready = True
+            if active == first:
+                held = max(held, at // 500_000 * 500_000)
+                feedback(base, active, 7, held)
+            else:
+                feedback(base, active, 7, min(at, 12_000_000))
+                if at >= 12_000_000:
+                    break
+        else:
+            raise RuntimeError("Replacement did not reach 12 s")
+        send(control, order="pause")
+        notice(notices, "film", "paused", taken=1, position=12000)
+        send(control, order="stop")
+        require("why" not in notice(notices, "film", "none"), "Stop failed")
+    return title
+
+
+def run(viewer, mode):
+    unindexed = mode == "seek"
+    change = mode == "change"
+    interrupted = mode == "interruption"
     require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work"), "Use the lab")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
         door.bind(DOOR)
@@ -419,21 +465,29 @@ def run(viewer, *, unindexed=False, change=False):
             with visit() as (control, notices):
                 page(ticket=8, fails=True)
                 require("address" in page(), "Expected a signed-out visit")
-                if not (unindexed or change):
+                if mode == "service":
                     blocked()
-                code = page("home", "address", "127.0.0.1:8096")["code"]["fact"]
+                port = 8097 if interrupted else 8096
+                code = page("home", "address", f"127.0.0.1:{port}")["code"]["fact"]
                 require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
                 require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
                 require("refresh" in page() and "search" in page(), "Missing library")
                 require(LOGIN.stat().st_mode & 0o777 == 0o600, "Login is not private")
-                check = play_change if change else play_unindexed if unindexed else play
+                check, expected = {
+                    "change": (play_change, 70_000_000),
+                    "interruption": (play_interrupted, 120_000_000),
+                    "seek": (play_unindexed, 200_000_000),
+                    "service": (play, 45_000_000),
+                }[mode]
                 title = check(door, control, notices)
-            expected = 70_000_000 if change else 200_000_000 if unindexed else 45_000_000
             saved = f"/Items/{title.split('.')[1]}?userId={viewer.user}"
             end = time.monotonic() + 6
             while viewer.request(saved)["UserData"]["PlaybackPositionTicks"] != expected:
                 require(time.monotonic() < end, "Display time did not reach Jellyfin")
                 time.sleep(.05)
+        if interrupted:
+            print("Converted stream recovered once and saved 12 seconds.")
+            return
         if change:
             print("One conversion, continued past the new sequence, paused and saved 7 s.")
             return
