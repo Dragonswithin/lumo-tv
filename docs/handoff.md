@@ -5,14 +5,22 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `d659bb402b6c` from `6d24113` used normal
+**Installed release** `bf8762814b4a` from `0600ff9`. Player now
+offers **Find Servers → Use Litefin Address** when Litefin is
+enabled, unlocked and configured for HTTPS. The [actual TV](changes/player-install.md#the-configured-choice-on-the-tv)
+showed the offer, retry and manual entry in order by focus read.
+The isolated HTTPS check reached a signed-in library. The TV
+remains signed out. HDMI-5 restored, 1080p120 SDR, low latency on.
+Base is back to one pixel comparison path. No Web package change.
+
+**Previous release** `d659bb402b6c` from `6d24113` used normal
 AVC reporting. The [menu comparison](changes/menu-rows.md#first-4k-visit-with-whole-block-comparisons)
 counted all 18 keys and 1,440 pictures. The first two movements
-remained slow. The next build returns to one comparison path.
+remained slow. The independent writer experiment ended there.
 [Find Servers](changes/player-install.md#finding-a-server-behind-a-proxy)
 received a local reply with a test responder. Without it the TV
 found no local servers. Review of a Litefin address passed the
-isolated library visit. Check the new offer on the TV next.
+isolated library visit.
 
 **Previous release** `b23a9ba462ec` from `3a0729d` kept the
 picture in place through the [seek and return](changes/cast-presentation.md#a-single-placement-through-the-seek-and-return).

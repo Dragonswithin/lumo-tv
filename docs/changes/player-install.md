@@ -986,3 +986,20 @@ review action ahead of Search Again and Server Address. Do not
 open any address or request a code on the household server. Undo
 by removing the Base offer and returning the address validation
 helper to Web. The stored accounts need no migration.
+
+### The configured choice on the TV
+
+The TV kept `bf8762814b4a` from `0600ff9` after one closed guest
+start and seven ARM checks. Only Base and the version changed.
+All eight direct users of the shared library compiled their test
+targets. Player opened from HDMI-5 in about 1.13 s. Pressing
+Find Servers without the temporary responder brought up **Use
+Litefin Address**, then **Search Again** and **Server Address**.
+The first read with results was 2.58 s after the press, including
+control traffic. The same search had previously offered only the
+last two options.
+
+Only focus labels were read. Exit returned to HDMI-5 at 1080p120
+with low latency on. No code requested, no Player sign-in and no
+memory guard event. The test did not check the address, connection
+or sign-in with a household server.
