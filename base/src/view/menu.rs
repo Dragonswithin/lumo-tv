@@ -16,7 +16,7 @@
 use super::page::Page;
 use super::part::{Element, Step};
 use super::sheet::{PANEL, Sheet};
-use super::style::{INK, RIM, SAFE, THICK_GLASS, faded};
+use super::style::{RIM, SAFE, THICK_GLASS, faded};
 use crate::HEIGHT;
 use crate::area::Area;
 use crate::canvas::Canvas;
@@ -39,25 +39,8 @@ pub(super) fn still(canvas: &mut Canvas, sheet: &Sheet, bar: f32) {
     canvas.within(INSIDE, |canvas| sheet.draw(canvas, 1.0, Some(bar)));
 }
 
-/// Draw a `page` that fills the screen, and then the ground for the menu, whose panel is at
-/// `panel` now. Letters and pictures that shine through the glass only disturb those of the
-/// menu, and the TV would need longer for them than one picture of a movement may take. So
-/// below the panel there is only the color of the glass.
 pub(super) fn over(canvas: &mut Canvas, panel: Area, page: impl Fn(&mut Canvas)) {
-    if panel.is_empty() {
-        return page(canvas);
-    }
-    // Outside of the round corners the page is there.
-    let sides = [panel.x, panel.right() - RADIUS];
-    let ends = [panel.y, panel.bottom() - RADIUS];
-    let corners = sides.map(|x| ends.map(|y| Area::new(x, y, RADIUS, RADIUS)));
-    let beside = Area::SCREEN.without(panel);
-    for area in beside.chain(corners.into_iter().flatten()) {
-        if !canvas.visible(area).is_empty() {
-            canvas.within(area, &page);
-        }
-    }
-    canvas.rounded(panel, RADIUS, INK);
+    super::style::behind_panel(canvas, panel, RADIUS, page);
 }
 
 pub struct Menu {

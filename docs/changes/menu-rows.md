@@ -655,3 +655,25 @@ row waits, intervals, movie counts and input chooser against the
 The pixel counts cannot predict the time on the panel. No TV
 measurements on this change yet. Revert the one-time clear and
 its reporting together if it hurts startup or playback.
+
+## A keyboard over an app page
+
+On `6fde645`, letters from the selected row and its explanation
+remained visible through the keyboard when entering a server address.
+A host check placed the same editor over Watch and over a list.
+Inside the key panel, 279,215 of 744,192 pixels changed just from
+changing the page underneath. The region was 1224×608 at 1920×1080.
+It includes the field, header and all five rows and excludes the
+rounded corners.
+
+Base now skips covered parts of the app page. The existing Settings
+panel and the keyboard share the same drawing code with their own
+corner radii. The keyboard keeps its normal translucency over TV video
+alone. Volume and notices still draw above it.
+
+With the change, the two keyboard interiors matched at every pixel.
+Both underlying pages returned exactly on close. A host draw also
+checked the address editor, a moving keyboard, menus, volume, notices
+and partial repaints over changing pages. The render verifies
+composition. Measure response and movement separately on the TV.
+Reverting the Base change restores the earlier see-through overlay.

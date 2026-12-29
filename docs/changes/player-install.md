@@ -851,5 +851,6 @@ address only after it was shown. Back and a digit corrected the port.
 After Clear, four batches of at most sixteen characters submitted
 exactly the new URL on one OK. Clearing and backing out submitted
 nothing. Reopening showed the original address. The English, Spanish
-and French labels fit at 1920×1080. Check the actual phone and panel
+and French labels fit at 1920×1080. A [later drawing change](menu-rows.md#a-keyboard-over-an-app-page)
+keeps the page text from showing through the keys. Check the actual phone and panel
 on a later update. Reverting the Base change restores the old layout.

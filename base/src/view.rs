@@ -458,10 +458,19 @@ impl View {
     fn draw_elements(&self, canvas: &mut Canvas) {
         self.welcome.draw(canvas);
         self.trouble.draw(canvas);
-        self.hub.draw(canvas, self.menu.panel());
-        self.choice.draw(canvas);
-        self.menu.draw(canvas);
-        self.terms.draw(canvas);
+        let below = |canvas: &mut Canvas| {
+            self.hub.draw(canvas, self.menu.panel());
+            self.choice.draw(canvas);
+            self.menu.draw(canvas);
+            self.terms.draw(canvas);
+        };
+        // A keyboard can slide over a Hub page or a Web app. Keep
+        // its usual translucent background over the TV picture alone.
+        if self.hub.shown().is_some() && self.board.is_visible() {
+            style::behind_panel(canvas, self.board.place(), board::RADIUS, below);
+        } else {
+            below(canvas);
+        }
         self.board.draw(canvas);
         self.label.draw(canvas);
         self.pin.draw(canvas);

@@ -265,6 +265,40 @@ fn the_keyboard_moves_alone_over_a_page_that_stays() {
 }
 
 #[test]
+fn the_keyboard_covers_letters_from_the_page_below() {
+    let mut keyboard = Keyboard::new("Server Address", false, 1..=128).with("films.invalid");
+    keyboard.review_address();
+    let inside = |page: Hub| {
+        let mut tv = Tv::new();
+        let original = at_scene(&page);
+        tv.rest(&original);
+        let before = tv.canvas.pixels();
+        tv.keyboard = Some(keyboard.clone());
+        tv.rest(&at_scene(&covered(page)));
+        // The panel is rounded. Compare the rectangle inside both
+        // corners, including the title, text field and all five key rows.
+        let panel = tv.view.board.place();
+        let inside = tv.part(Area::new(
+            panel.x + 48,
+            panel.y + 4,
+            panel.width - 96,
+            panel.height - 8,
+        ));
+        assert!(inside.len() > 700_000);
+        tv.keyboard = None;
+        tv.rest(&original);
+        assert!(tv.canvas.pixels() == before);
+        inside
+    };
+    let first = inside(watch(Some(0)));
+    let other = inside(list("tools", 2, 7));
+    assert_eq!(
+        first.iter().zip(other).filter(|(a, b)| **a != *b).count(),
+        0
+    );
+}
+
+#[test]
 fn it_looks_the_same_whichever_way_a_person_came() {
     let ends = [
         watch(Some(0)),

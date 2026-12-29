@@ -30,6 +30,31 @@ pub const GLASS: u32 = with_alpha(INK, 0xe0);
 pub const THICK_GLASS: u32 = with_alpha(INK, 0xec);
 pub const RIM: u32 = 0xff3a_4f5c;
 
+/// A page under a keyboard or menu shows around the edges, including
+/// the rounded corners. Leave solid ink beneath the panel so the words
+/// of the page cannot mix with the ones on top. Skip the hidden drawing.
+pub(super) fn behind_panel(
+    canvas: &mut Canvas,
+    panel: Area,
+    radius: i32,
+    page: impl Fn(&mut Canvas),
+) {
+    if panel.is_empty() {
+        return page(canvas);
+    }
+    // Outside of the round corners the page is there.
+    let sides = [panel.x, panel.right() - radius];
+    let ends = [panel.y, panel.bottom() - radius];
+    let corners = sides.map(|x| ends.map(|y| Area::new(x, y, radius, radius)));
+    let beside = Area::SCREEN.without(panel);
+    for area in beside.chain(corners.into_iter().flatten()) {
+        if !canvas.visible(area).is_empty() {
+            canvas.within(area, &page);
+        }
+    }
+    canvas.rounded(panel, radius, INK);
+}
+
 /// The dark ground of an element.
 pub fn panel(canvas: &mut Canvas, area: Area, radius: i32) {
     canvas.rounded(area, radius, GLASS);

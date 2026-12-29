@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 /// It is wide enough for eleven keys and as low as it can be. The upper third of the
 /// picture stays free, also for the number of a phone and a notice below that.
 const PANEL: Area = Area::new(300, SAFE.bottom() - 616, 1320, 616);
-const RADIUS: i32 = 44;
+pub(super) const RADIUS: i32 = 44;
 /// The width and height of a key, with the space around it.
 const PITCH: (i32, i32) = (112, 84);
 const KEYS: Area = Area::new(
