@@ -8,6 +8,7 @@ fn main() {
     for (var, file) in [
         ("LUMO_WEB_RECEIPT", "receipt.json"),
         ("LUMO_WEB_PREVIOUS_RECEIPT", "previous.json"),
+        ("LUMO_WEB_RETURN_RECEIPT", "return.json"),
     ] {
         println!("cargo:rerun-if-env-changed={var}");
         let receipt = env::var_os(var).map(|name| {
@@ -21,10 +22,14 @@ fn main() {
             fs::read(path).expect("read Web Engine manifest")
         });
         let mut bytes = receipt.unwrap_or_default();
-        if file == "receipt.json" {
-            // A controller can contain both sides of a transition. Label the
-            // current receipt so a later host build can select the right one.
-            let mut record = b"Lumo Web current 1\0".to_vec();
+        if file != "previous.json" {
+            // Let later builds find the current receipt and the one fixed
+            // return destination independently of the last transition.
+            let mut record = if file == "receipt.json" {
+                b"Lumo Web current 1\0".to_vec()
+            } else {
+                b"Lumo Web return 1\0".to_vec()
+            };
             record.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
             record.append(&mut bytes);
             bytes = record;

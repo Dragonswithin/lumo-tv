@@ -14,6 +14,8 @@ use std::path::Path;
 const RECORD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/receipt.json"));
 pub const RELEASE: &[u8] = RECORD.split_at(b"Lumo Web current 1\0".len() + 4).1;
 pub const PREVIOUS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/previous.json"));
+const RETURN_RECORD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/return.json"));
+pub const FIXED: &[u8] = RETURN_RECORD.split_at(b"Lumo Web return 1\0".len() + 4).1;
 pub const VERSION: &str = "2.54.6";
 pub(crate) const MAX_HEADER: usize = 192 * 1024;
 pub const MAX_APP: u64 = 12 << 20;

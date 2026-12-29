@@ -301,6 +301,12 @@ python3 -B web/install.py root@TV "$RELEASE" --upgrade --check-only
 python3 -B web/install.py root@TV "$RELEASE" --upgrade
 ```
 
+For a return to a fixed system across later app or engine changes,
+follow the [fixed fallback procedure](../docs/alone.md#return-across-a-web-engine-change).
+The build carries the original engine receipt forward. Keep its
+complete payload on the host. Returning directly to that engine
+requires a compatible layout and the controller's explicit approval.
+
 For an undo while the new controller is running, use `--undo-upgrade`
 in the same order, verify the previous engine, then use the independent
 starter to apply `"$RELEASE/rollback"`. The engine commands also accept

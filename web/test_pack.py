@@ -5,6 +5,7 @@ from dataclasses import replace
 from io import BytesIO, StringIO
 import json
 import tarfile
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -465,6 +466,9 @@ class EngineUpgrade(unittest.TestCase):
                                     "available": free, "reclaimable": 0,
                                     "required": 0 if complete else len(delta) + (32 << 20) + retry})
             elif cmd == "lumo-web upgrade " + pair:
+                if mismatch == "cut":
+                    self.assertEqual(kwargs["stdin"].read(1), delta[:1])
+                    raise subprocess.CalledProcessError(1, argv)
                 self.assertEqual(kwargs["stdin"].read(), delta)
                 reply = json.dumps({"payload_sha256": after, "state": "disabled", "webkit": "test",
                                     "apps": self.apps if mismatch != "apps" else []})
@@ -601,6 +605,75 @@ class RepairedFilms(EngineUpgrade):
         same = [("launch", b"same", True), ("gpu/boot", b"boot", True)]
         return tuple(same + [(LIB + "libWPEWebKit-2.0.so.1", webkit, False), (FILMS, sink, False)]
                      for webkit, sink in ((b"longer than before", b"first"), (b"repaired", b"second")))
+
+    def test_return_from_a_later_app_release_uses_the_original_fallback(self):
+        import subprocess
+        # Neither system release is the Web upgrade's adjacent partner.
+        root = self.system
+        fixed = root / "fixed"
+        fixed.mkdir()
+        target = kit(fixed, self.cpu)
+        installed = root / "release.tar"
+        fallback = fixed / "release.tar"
+        current = installed.read_bytes()
+        original = fallback.read_bytes()
+        self.assertNotEqual(original, (root / "rollback/release.tar").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Web release"):
+            baseline.release.stage_update(root / "wrong", fallback, installed)
+        ready = root / "return"
+        (root / "engine.bin").unlink()
+        (root / "SUPERSEDED").touch()
+        with patch.dict(os.environ, XDG_DATA_HOME=str(root / "local")):
+            self.assertEqual(baseline.stage_return(installed, fallback, ready, releases=root), target)
+        back = ready / "rollback"
+        before, after = baseline.release.paired(back / "release.txt", back / "release.tar")
+        self.assertEqual((before["version"], after["version"]), (self.release, target))
+        self.assertEqual((back / "release.tar").read_bytes(), original)
+        self.assertEqual((ready / "release.tar").read_bytes(), current)
+        self.assertEqual((installed.read_bytes(), fallback.read_bytes()), (current, original))
+        with self.assertRaisesRegex(ValueError, "withdrawn"):
+            baseline.release.prepared(ready / "release.txt", ready / "release.tar")
+        self.system, self.gpu, self.cpu = ready, ready, back
+        self.transfer("undo", check_only=True)
+        self.assertEqual(len(self.commands), 3)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.transfer("undo", mismatch="cut")
+        self.transfer("undo", pending=True)
+        self.assertTrue(self.commands[-1].startswith("lumo-web verify-upgrade "))
+        self.transfer("undo", complete=True)
+        result = subprocess.check_output(
+            [sys.executable, "-BI", baseline.release.__file__, back / "release.tar",
+             "--plan-update", back / "release.txt"], text=True)
+        self.assertEqual(result.split(), [self.release, target, digest(original), "keep"])
+
+    def test_return_rejects_an_unapproved_or_incomplete_engine_before_delivery(self):
+        ready = self.system / "return"
+        installed = self.system / "release.tar"
+        fixed = self.system / "rollback"
+        fallback = fixed / "release.tar"
+        def stage():
+            baseline.stage_return(installed, fallback, ready, releases=self.system / "missing")
+        with patch("install.subprocess.run") as network:
+            for path in (self.system / "engine.bin", fixed / "engine.bin"):
+                saved = path.read_bytes()
+                path.write_bytes(saved + b"x")
+                with self.assertRaises(ValueError):
+                    stage()
+                self.assertFalse(ready.exists())
+                path.write_bytes(saved)
+            (fixed / "SUPERSEDED").touch()
+            with self.assertRaisesRegex(ValueError, "withdrawn"):
+                stage()
+            (fixed / "SUPERSEDED").unlink()
+            with patch("baseline.copy_engine", side_effect=OSError("full disk")):
+                with self.assertRaises(OSError):
+                    stage()
+            self.assertFalse(ready.exists())
+            self.assertFalse(list(self.system.glob(".lumo-return-*")))
+            ready.mkdir()
+            with self.assertRaises(ValueError):
+                stage()
+            network.assert_not_called()
 
 
 class OwnerTransfer(unittest.TestCase):

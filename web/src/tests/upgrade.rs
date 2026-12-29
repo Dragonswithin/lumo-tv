@@ -79,6 +79,33 @@ fn films_pair() -> (Trial, Trial, usize) {
     )
 }
 
+#[test]
+fn a_fixed_engine_can_only_be_the_destination_of_a_direct_return() {
+    let fixed = films_trial(b"first", b"original");
+    let previous = films_trial(b"second", b"new");
+    let current = films_trial(b"third", b"latest");
+    let f = fixed.release.sha256.as_str();
+    let p = previous.release.sha256.as_str();
+    let c = current.release.sha256.as_str();
+    let match_pair = |from, to| {
+        crate::other_engine(
+            &current.release,
+            from,
+            to,
+            &previous.manifest,
+            &fixed.manifest,
+        )
+    };
+    assert_eq!(match_pair(p, c).unwrap().sha256, p);
+    assert_eq!(match_pair(c, p).unwrap().sha256, p);
+    assert_eq!(match_pair(c, f).unwrap().sha256, f);
+    for (from, to) in [(f, c), (p, f), (f, p), (c, c), (c, "unknown")] {
+        assert!(match_pair(from, to).is_err());
+    }
+    assert!(crate::other_engine(&current.release, c, f, &[], &fixed.manifest).is_ok());
+    assert!(crate::other_engine(&current.release, c, f, &[], &[]).is_err());
+}
+
 fn remembered_app() -> Vec<u8> {
     let mut app = serde_json::to_vec(&json!({"format":1,"title":"Cinema","online":true,
         "id":"litefin","remember":"https://movies.example.test",

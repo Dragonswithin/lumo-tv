@@ -98,14 +98,18 @@ LEGACY = {
 MARK = b"Lumo Web current 1\0"
 
 
+def engine_record(controller, marker):
+    require(controller.count(marker) == 1, "ambiguous Web controller")
+    data = controller.partition(marker)[2]
+    size = int.from_bytes(data[:4], "little")
+    require(0 < size <= 192 << 10 and size <= len(data) - 4, "bad Web receipt size")
+    return data[4:4 + size]
+
+
 def active_engine(controller):
     """Return the current receipt, never a rollback receipt found nearby."""
     if MARK in controller:
-        require(controller.count(MARK) == 1, "ambiguous Web controller")
-        data = controller.partition(MARK)[2]
-        size = int.from_bytes(data[:4], "little")
-        require(0 < size <= 192 << 10 and size <= len(data) - 4, "bad Web receipt size")
-        return data[4:4 + size]
+        return engine_record(controller, MARK)
     expected = LEGACY.get(sha256(controller).hexdigest())
     if expected:
         for match in re.finditer(rb'\{"format":1,"engine":"[^\n]{1,196608}\n', controller):
@@ -331,9 +335,13 @@ def installed_system(path):
     return contents(read(path, MAX_RELEASE, reference=True), reference=True)
 
 
-def same_system(old, saved, new, files):
+def same_owner(saved, files):
     check_player_logins(saved, files)
     require(all(saved[k] == files[k] for k in PRIVATE), "different owner or radio files")
+
+
+def same_system(old, saved, new, files):
+    same_owner(saved, files)
     require(old.get("web") == new.get("web"), "use a Web release to change the engine")
 
 
@@ -345,6 +353,20 @@ def forward(path, archive, installed):
     same_system(prior, saved, target, files)
     manifest(path.resolve(strict=True).with_name("components.json"), prior, target)
     return prior, target
+
+
+def stage_files(out, raw, old, new, files):
+    """Write one side of a release in a caller's private scratch directory."""
+    out.mkdir(mode=0o700)
+    (out / "release.tar").write_bytes(raw)
+    (out / "release.txt").write_text(
+        f'{old["version"]} {new["version"]} {new["sha256"]}\n', encoding="ascii")
+    info = {"format": 1, "from": old, "to": new}
+    (out / "components.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="ascii")
+    if "web" in new:
+        (out / "engine.json").write_bytes(active_engine(files["bin/lumo-web"]))
+    for file in out.iterdir():
+        file.chmod(0o600)
 
 
 def stage_update(folder, archive, installed):
@@ -359,16 +381,7 @@ def stage_update(folder, archive, installed):
     # An interrupted assembly leaves no installable folder.
     with TemporaryDirectory(dir=folder.parent, prefix=".lumo-stage-") as scratch:
         out = Path(scratch) / "ready"
-        out.mkdir(mode=0o700)
-        (out / "release.tar").write_bytes(raw)
-        (out / "release.txt").write_text(
-            f'{old["version"]} {new["version"]} {new["sha256"]}\n', encoding="ascii")
-        info = {"format": 1, "from": old, "to": new}
-        (out / "components.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="ascii")
-        if "web" in new:
-            (out / "engine.json").write_bytes(active_engine(files["bin/lumo-web"]))
-        for file in out.iterdir():
-            file.chmod(0o600)
+        stage_files(out, raw, old, new, files)
         forward(out / "release.txt", out / "release.tar", installed)
         require(not os.path.lexists(folder), "release destination appeared")
         out.rename(folder)

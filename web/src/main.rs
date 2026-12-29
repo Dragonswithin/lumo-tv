@@ -11,7 +11,7 @@ mod store;
 mod tests;
 
 use lumo_line::web::EXTRAS;
-use package::{PREVIOUS, RELEASE, Receipt};
+use package::{FIXED, PREVIOUS, RELEASE, Receipt};
 use std::io::{self, Error, Result};
 use std::path::Path;
 use std::process::ExitCode;
@@ -26,6 +26,32 @@ fn main() -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+// The immediate predecessor permits upgrades and their inverse. The
+// fixed fallback only permits a return from this controller's engine.
+fn other_engine(
+    current: &Receipt,
+    from: &str,
+    to: &str,
+    previous: &[u8],
+    fixed: &[u8],
+) -> Result<Receipt> {
+    if from != to && !previous.is_empty() {
+        let other = Receipt::read(previous)?;
+        if (from == other.sha256 && to == current.sha256)
+            || (from == current.sha256 && to == other.sha256)
+        {
+            return Ok(other);
+        }
+    }
+    if from != to && from == current.sha256 && !fixed.is_empty() {
+        let other = Receipt::read(fixed)?;
+        if to == other.sha256 {
+            return Ok(other);
+        }
+    }
+    Err(Error::other("unexpected Web Engine pair"))
 }
 
 fn run(words: &[&str]) -> Result<()> {
@@ -74,14 +100,11 @@ fn run(words: &[&str]) -> Result<()> {
         to,
     ] = words
     {
-        package::require(!PREVIOUS.is_empty(), "no previous Web Engine was approved")?;
-        let previous = Receipt::read(PREVIOUS)?;
-        let (source, target) = if *from == previous.sha256 && *to == release.sha256 {
-            (&previous, &release)
-        } else if *from == release.sha256 && *to == previous.sha256 {
-            (&release, &previous)
+        let other = other_engine(&release, from, to, PREVIOUS, FIXED)?;
+        let (source, target) = if *from == release.sha256 {
+            (&release, &other)
         } else {
-            return Err(Error::other("unexpected Web Engine pair"));
+            (&other, &release)
         };
         let target = Store::new(root, target);
         if *command == "upgrade" {

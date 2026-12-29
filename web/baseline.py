@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import tarfile
+from tempfile import TemporaryDirectory
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "start"))
@@ -387,7 +388,7 @@ def runtime(saved, rebuilt=None):
     return header
 
 
-def previous_engine(saved, header, requested=None, releases=None):
+def previous_engine(saved, header, requested=None, releases=None, *, reference=False):
     """Only a full, verified bundle with the controller's current index qualifies."""
     if requested is not None:
         if not requested.is_absolute() or requested.name != "engine.json":
@@ -400,7 +401,8 @@ def previous_engine(saved, header, requested=None, releases=None):
         candidates = [saved.with_name("engine.json"), *sorted(releases.glob("*/engine.json"))]
     for path in candidates:
         try:
-            if release.read(path, 192 << 10) == header and verified_engine(path.parent)[1] == header:
+            if (release.read(path, 192 << 10, reference=reference) == header
+                    and verified_engine(path.parent, reference=reference)[1] == header):
                 return path
         except (OSError, ValueError, TypeError):
             if requested is not None:
@@ -408,7 +410,18 @@ def previous_engine(saved, header, requested=None, releases=None):
     raise ValueError("supply the verified previous Web Engine folder matching the installed controller")
 
 
-def prepare(saved, target, *, runtime_only=True):
+RETURN = b"Lumo Web return 1\0"
+
+
+def return_receipt(controller):
+    # Adopt the existing engine only on the first build with this feature.
+    # Thereafter preserve that choice independently of the previous engine.
+    if RETURN in controller:
+        return release.engine_record(controller, RETURN)
+    return release.active_engine(controller)
+
+
+def prepare(saved, target, *, runtime_only=True, save_return=None):
     if runtime_only:
         active = runtime(saved)
     else:
@@ -416,6 +429,10 @@ def prepare(saved, target, *, runtime_only=True):
         active = release.active_engine(release.inventory(saved)[1].get("bin/lumo-web", b""))
     override = os.environ.get("LUMO_WEB_PREVIOUS_RECEIPT")
     _, raw = verified_engine(target)
+    if save_return is not None:
+        controller = release.inventory(saved)[1].get("bin/lumo-web", b"")
+        with save_return.open("xb") as out:
+            out.write(return_receipt(controller) or raw)
     if active is None:
         if override is not None:
             raise ValueError("no previous Web controller in the starting release")
@@ -428,8 +445,8 @@ def prepare(saved, target, *, runtime_only=True):
     return previous
 
 
-def copy_engine(source, destination):
-    with (release.checked_file(source / "engine.bin", 224 << 20, single=True) as payload,
+def copy_engine(source, destination, *, reference=False):
+    with (release.checked_file(source / "engine.bin", 224 << 20, single=True, reference=reference) as payload,
           (destination / "engine.bin").open("xb") as out):
         remaining = os.fstat(payload.fileno()).st_size
         while remaining:
@@ -438,7 +455,48 @@ def copy_engine(source, destination):
                 raise ValueError("short engine payload")
             out.write(chunk)
             remaining -= len(chunk)
-    verified_engine(destination)
+    (destination / "engine.bin").chmod(0o600)
+    verified_engine(destination, reference=reference)
+
+
+def stage_return(installed, fallback, output, *, releases=None):
+    """Assemble a one-way Web restore from two existing system archives.
+
+    The running side is evidence for the Web controller and the starter.
+    Only the fallback can be installed. Neither source is modified.
+    """
+    release.require(output.name != "rollback" and not os.path.lexists(output),
+                    "use a new private return directory")
+    running = release.read(installed, release.MAX_RELEASE, reference=True)
+    old, saved = release.contents(running, reference=True)
+    target = release.read(fallback, release.MAX_RELEASE)
+    new, files = release.contents(target)
+    release.same_owner(saved, files)
+    release.require(old["version"] != new["version"] and "web" in old and "web" in new
+                    and old["web"] != new["web"], "use a normal update for an unchanged Web Engine")
+    current = saved["bin/lumo-web"]
+    before = release.active_engine(files["bin/lumo-web"])
+    release.require(return_receipt(current) == before,
+                    "running controller does not include the fallback Web receipt")
+    # A later app release may have just the receipt beside its archive.
+    active = previous_engine(installed, release.active_engine(current), releases=releases,
+                             reference=True).parent
+    prior = previous_engine(fallback, before, releases=releases).parent
+    upgrade_pair(prior, active, undo=True)
+    with TemporaryDirectory(dir=output.parent, prefix=".lumo-return-") as scratch:
+        out = Path(scratch) / "return"
+        release.stage_files(out, running, new, old, saved)
+        # The paired verifier accepts a withdrawn source only as evidence.
+        # Never turn a withdrawn running build into an installable copy.
+        (out / "SUPERSEDED").touch(mode=0o600)
+        back = out / "rollback"
+        release.stage_files(back, target, old, new, files)
+        copy_engine(active, out, reference=True)
+        copy_engine(prior, back)
+        release.paired(back / "release.txt", back / "release.tar")
+        release.require(not os.path.lexists(output), "return directory appeared")
+        out.rename(output)
+    return new["version"]
 
 
 def bundle(saved, output, old, new, *, runtime_only=True):
@@ -456,6 +514,9 @@ def bundle(saved, output, old, new, *, runtime_only=True):
         active = release.active_engine(original.get("bin/lumo-web", b""))
     controller = release.inventory(rebuilt)[1]["bin/lumo-web"]
     current = release.active_engine(controller)
+    prior = release.inventory(saved)[1].get("bin/lumo-web", b"")
+    if release.engine_record(controller, RETURN) != (return_receipt(prior) or current):
+        raise ValueError("the update changed the fixed Web receipt")
     before = output / "rollback"
     if active is not None and release.read(before / "engine.json", 192 << 10) != active:
         raise ValueError("wrong rollback engine")
@@ -475,11 +536,20 @@ if __name__ == "__main__":
     parser.add_argument("rebuilt", type=Path, nargs="?")
     parser.add_argument("--runtime", action="store_true")
     parser.add_argument("--prepare", type=Path, metavar="NEW_FOLDER")
+    parser.add_argument("--save-return", type=Path, help="pass the fixed Web receipt into the build")
     parser.add_argument("--bundle", type=Path, nargs=3, metavar=("OUTPUT", "OLD", "NEW"))
+    parser.add_argument("--stage-return", type=Path, nargs=2, metavar=("FALLBACK", "OUTPUT"),
+                        help="prepare a direct return across a Web Engine change")
     args = parser.parse_args()
+    if args.save_return and not args.prepare:
+        parser.error("--save-return requires --prepare")
+    if args.stage_return and (args.rebuilt or args.prepare or args.runtime or args.bundle):
+        parser.error("--stage-return requires only the installed archive, fallback archive and output")
     try:
-        if args.prepare:
-            print(prepare(args.saved, args.prepare, runtime_only=args.runtime) or "")
+        if args.stage_return:
+            print(stage_return(args.saved, *args.stage_return))
+        elif args.prepare:
+            print(prepare(args.saved, args.prepare, runtime_only=args.runtime, save_return=args.save_return) or "")
         elif args.bundle:
             bundle(args.saved, *args.bundle, runtime_only=args.runtime)
         elif args.runtime:

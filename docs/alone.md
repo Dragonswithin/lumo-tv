@@ -238,10 +238,12 @@ Older paired folders still use `update FOLDER` or `drive FOLDER RELEASE`
 without `--from`.
 
 If an update fails, check what the trial kept. If the TV is already at
-the fixed fallback, fix the problem before retrying. Otherwise, use the
-same two commands with the running release as `saved` and the unchanged
-fallback archive as `final`. This applies to a working TV that accepts
-the normal updater. It does not establish device recovery.
+the fixed fallback, fix the problem before retrying. When the Web Engine
+is unchanged, use the same two commands with the running release as
+`saved` and the unchanged fallback archive as `final`. If the engines
+differ, use the [Web return procedure](#return-across-a-web-engine-change).
+This applies to a working TV that accepts the normal updater. It does
+not establish device recovery.
 
 The command checks the archive before connecting. The builder
 and updater both reject releases marked `SUPERSEDED`, including through
@@ -263,6 +265,48 @@ use `make build-web-release` with that same starting archive. Keep its
 controller in later releases. Install the matching runtime after checking
 the new Hub release. The runtime and web apps are independent of the
 boot and USB files.
+
+### Return across a Web Engine change
+
+Use this path only if the installed release and the fixed fallback
+have different Web Engines. The regular forward command rejects that
+case. Keep both full engine folders with their receipts and payloads
+beside the respective archives or in the private releases directory.
+An app-only update can have just a receipt if its complete engine
+is still there. The first controller built with this support remembers
+the starting engine. Later controllers keep that destination when
+the immediate predecessor changes. It authorizes returns only.
+
+After a failed update, first read the settled system version. If it
+is already the fixed fallback, leave it in place. Otherwise set
+`saved` to the exact installed system archive and `final` to the
+unchanged fallback archive. Use a fresh private directory for
+`return_dir`. Prepare it only when needed. Close any open Web app.
+The following check reads the TV without changing it.
+
+```sh
+python3 -BI web/baseline.py "$saved" --stage-return "$final" "$return_dir"
+python3 -B web/install.py root@TV "$return_dir" --undo-upgrade --check-only
+```
+
+The installed controller must authorize the fallback engine. The
+check also verifies both complete payloads, the release pair and
+available space. Stop if the check fails. After it passes, restore
+the engine first. Wait for successful inventory and payload readback
+before applying the system archive.
+
+```sh
+python3 -B web/install.py root@TV "$return_dir" --undo-upgrade &&
+    bash start/alone.sh root@TV update "$return_dir/rollback"
+```
+
+If the transfer stops, check the running system again. With the same
+settled source, repeat the check and use the same directory to finish.
+The top-level archive is marked `SUPERSEDED` so it can only identify
+the running system. The only installable side is the exact fallback
+under `rollback/`. Verify the login, the settled version and Web apps
+after restart. Keep the original fallback and both engine folders.
+This procedure requires a live TV with working SSH.
 
 ### Changing one part
 

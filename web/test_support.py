@@ -24,7 +24,7 @@ def engine(folder, data, viewer=3, *, film=False):
     (folder / "engine.bin").write_bytes(data)
 
 
-def kit(folder, runtime, previous=None):
+def kit(folder, runtime, previous=None, *, fixed=None):
     """Use different controllers with a real content ID and a shared fake owner."""
     rollback = folder / "rollback"
     rollback.mkdir(exist_ok=True)
@@ -46,6 +46,8 @@ def kit(folder, runtime, previous=None):
             if previous is not None and out == folder:
                 with (programs / "lumo-web").open("ab") as stream:
                     stream.write((previous / "engine.json").read_bytes())
+                    anchor = ((fixed or previous) / "engine.json").read_bytes()
+                    stream.write(baseline.RETURN + len(anchor).to_bytes(4, "little") + anchor)
             (out / "engine.json").write_bytes(raw)
             if previous is not None:
                 shutil.copyfile(source / "engine.bin", out / "engine.bin")
@@ -381,6 +383,38 @@ class PairedSupport(unittest.TestCase):
                 baseline.runtime(saved)
         with patch.dict(baseline.WORKERS, {base: (*partial, cast)}):
             self.assertEqual(baseline.runtime(saved), (self.source / "engine.json").read_bytes())
+
+    def test_two_web_changes_keep_the_first_return_receipt(self):
+        engine(self.source, b"first", film=True)
+        engine(self.new, b"second", film=True)
+        kit(self.root, self.new, self.source)
+        saved = self.root / "release.tar"
+        third = self.root / "third"
+        engine(third, b"third", film=True)
+        current = self.root / "current"
+        current.mkdir()
+        fixed = self.undo / "release.tar"
+        ready = self.root / "return"
+        approved = self.root / "return.json"
+        base = sha256(b"program-base").hexdigest()
+        cast = (sha256(b"program-cast").hexdigest(), None, None)
+        with patch.dict(baseline.WORKERS, {base: (cast,)}), patch.dict(
+                os.environ, LUMO_WEB_PREVIOUS_RECEIPT=str(self.new / "engine.json")):
+            baseline.prepare(saved, third, save_return=approved)
+            self.assertEqual(approved.read_bytes(), (self.source / "engine.json").read_bytes())
+            kit(current, third, self.new)
+            with self.assertRaisesRegex(ValueError, "fallback Web receipt"):
+                baseline.stage_return(current / "release.tar", fixed, ready, releases=self.root)
+            with self.assertRaisesRegex(ValueError, "changed the fixed"):
+                baseline.bundle(saved, current, self.new, third)
+            self.assertFalse(ready.exists())
+            kit(current, third, self.new, fixed=self.source)
+            for folder in current, current / "rollback":
+                (folder / "engine.bin").unlink()
+            baseline.bundle(saved, current, self.new, third)
+        baseline.stage_return(current / "release.tar", fixed, ready, releases=self.root)
+        self.assertEqual((ready / "rollback/engine.bin").read_bytes(), b"first")
+        self.assertEqual((ready / "engine.bin").read_bytes(), b"third")
 
     def test_runtime_and_full_upgrades_carry_each_payload_and_the_exact_inverse(self):
         saved = self.undo / "release.tar"

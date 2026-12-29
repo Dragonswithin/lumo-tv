@@ -435,7 +435,9 @@ VIEW
                 if [[ $variant == --web ]]; then web_scope=(--runtime); fi
                 export WEB_OLD_FOLDER='' WEB_NEW_FOLDER
                 WEB_NEW_FOLDER=$(dirname -- "$WEB_RECEIPT")
-                old_receipt=$(python3 -BI web/baseline.py "$saved" "${web_scope[@]}" --prepare "$WEB_NEW_FOLDER")
+                old_receipt=$(python3 -BI web/baseline.py "$saved" "${web_scope[@]}" \
+                    --prepare "$WEB_NEW_FOLDER" --save-return "$work/return-engine.json")
+                export LUMO_WEB_RETURN_RECEIPT=/mnt/return-engine.json
                 unset LUMO_WEB_PREVIOUS_RECEIPT
                 if [[ -n $old_receipt ]]; then
                     WEB_OLD_FOLDER=$(dirname -- "$old_receipt")
