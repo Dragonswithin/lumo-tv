@@ -202,6 +202,30 @@ Run the focused check from a checkout beside Lumo Remote with
 `make check-base-remote LUMO_REMOTE_REV=0352b6b LUMO_PHONE_CASE=installedAppsFollowTheStore`.
 The default Remote tag predates these methods.
 
+### Apps on the Shortcuts page
+
+On Android source `8489d1a`, the grid opens **Shortcuts** with the
+TV report below the saved buttons. It shares one read with **Add
+shortcut** and **Installed apps**. The next check starts ten seconds
+after a successful reply. Closing these pages or stopping the activity
+ends the checks. The [installed phone version](changes/player-install.md#opening-player-from-installed-apps)
+uses the longer route through Add shortcut.
+
+Shortcuts leaves the order and names of saved buttons alone. It
+deduplicates by ID, so an input can have the same name as a stock
+program. A complete Lumo report can confirm a missing app. A partial
+answer cannot. A disabled or locked app explains why it cannot open.
+An unpinned app has its own Open and Pin controls. Neither a catalog
+suggestion nor a previously seen program is an installed-app report.
+
+On December 29 the Android JVM, lint and release build passed. In a
+focused host run with the [store fixture](../phone/tests/InstalledAppsContractTest.kt),
+an Android client paired over HTTPS. Both the unpinned list and
+the saved button state followed Quick Count through absence, install,
+disable, enable and removal. The button stayed separate from the
+reported rows. Android layout, lifecycle events on a handset and
+physical stock firmware still need observation.
+
 ### Waiting for a Web app
 
 A first Litefin frame on the reference TV took 5.56 s. After

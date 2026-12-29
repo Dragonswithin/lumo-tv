@@ -18,7 +18,7 @@
 <main>
   <p><a href="/remote/">← Lumo Remote</a></p>
   <h1>Privacy policy</h1>
-  <p class="tagline">Last updated December 24, 2026 at 9:32 a.m. Pacific</p>
+  <p class="tagline">Last updated December 29, 2026 at 4:45 a.m. Pacific</p>
 
   <p>Lumo Remote collects no personal information automatically. The app contains no analytics, ads,
     crash reporting, or tracking SDK. You can use the remote without an account.</p>
@@ -65,6 +65,12 @@
     and the dark-room brightness you choose.
     It never stores or sends light readings or changes your phone’s system brightness setting.
     You can turn Auto dim off in Settings → Appearance.</p>
+
+  <p>While <strong>Shortcuts</strong>, <strong>Add shortcut</strong> or <strong>Installed apps</strong>
+    is visible and TV apps are enabled, Lumo asks the paired TV which apps it can report.
+    On stock SmartCast it remembers the numeric IDs of native apps it sees running,
+    in memory for that pairing. These readings stay on your phone. Pinning an app saves
+    its ID and label with the buttons for that TV.</p>
 
   <h2>Optional feedback</h2>
   <p>For TV models this version has yet to confirm, Lumo counts up to three different days of remote use on
@@ -116,7 +122,9 @@
       details, Jellyfin settings or credentials.</li>
     <li><strong>policies.google.com</strong> — tapping Review Google’s Privacy Policy opens
       https://policies.google.com/privacy in your phone browser. Lumo adds no device information or
-      credentials to the link. Opening the page leaves your TV settings unchanged.</li>
+      credentials to the link. Opening the page leaves your TV settings unchanged. For a TV that runs
+      Lumo TV, <strong>Read Google’s Terms of Service</strong> opens https://policies.google.com/terms
+      the same way.</li>
     <li><strong>Sites you save as custom shortcuts</strong> — Lumo’s Cast suggestions are built in. Browsing a suggestion does not contact that site. Website icons are off by
       default. If enabled, displaying a saved shortcut can request its page and icon over HTTPS, exposing
       your public IP address and the requested paths to the site. Removing a shortcut clears its cached
@@ -154,6 +162,11 @@
     Replacement and turn on Limit Ad Tracking. Some TVs do not support or confirm every change. If power is
     uncertain, setup leaves the changes pending. Check the result in Settings → TV privacy. Setup never opts you in
     to Google’s privacy policy.</p>
+
+  <p>A TV that runs Lumo TV has none of these three. If Google Chromecast is installed there,
+    TV privacy shows whether you accepted Google’s terms, and Chromecast stays off until you do.
+    Lumo sends your acceptance to the TV only after you confirm it, and you can withdraw it on
+    the same page. Usage statistics and crash reports to Google are a separate switch that starts off.</p>
 
   <h2>This website</h2>
   <p>lumotv.org is a static site hosted on Cloudflare Pages. lumoremote.app and lumoremote.com redirect to it. It uses no cookies, scripts or analytics.

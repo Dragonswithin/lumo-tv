@@ -47,7 +47,9 @@ The [Jellyfin version checks](changes/player-install.md#saving-a-position-from-a
 also cover a position saved on another client and the selected
 audio and subtitles. These results are from an isolated server.
 The [longer wait for a Web app to start](phone-api.md#waiting-for-a-web-app)
-has passed on the computer. It is outside the installed phone build.
+has passed on the computer. The [Shortcuts page](phone-api.md#apps-on-the-shortcuts-page)
+also shows apps from the TV directly below saved buttons. Both
+changes are outside the installed phone build.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

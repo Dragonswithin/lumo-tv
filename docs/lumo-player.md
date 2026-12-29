@@ -12,6 +12,8 @@ The two apps have separate sign-ins. Open Home → Apps → Lumo
 Player for the native client. In Lumo Remote, open
 **Shortcuts → Add shortcut → Installed apps** on the paired TV.
 Tap **Lumo Player** to open it or **Pin** to keep it on the remote.
+In the [newer Android source](phone-api.md#apps-on-the-shortcuts-page)
+the grid also lists unpinned apps under **On this TV**.
 [Find Servers](changes/player-install.md#signing-in-from-the-sofa)
 searches the home network. Move down once to enter a server
 address instead.
