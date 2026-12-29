@@ -55,14 +55,16 @@ fn text(value: &Value, limit: usize) -> Option<String> {
         !ch.is_control()
             && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
+    // A second time changes nothing. The saved sign-in is checked that way.
     let s: String = value
         .as_str()?
-        .trim()
         .chars()
         .filter(visible)
+        .skip_while(|ch| ch.is_whitespace())
         .take(limit)
         .collect();
-    (!s.is_empty()).then_some(s)
+    let s = s.trim_end();
+    (!s.is_empty()).then(|| s.to_owned())
 }
 
 fn quote(s: &str) -> String {
