@@ -199,8 +199,17 @@ DRAW_WORKERS = {
     SEEK_BASE:
         "920794a660f9dfcc1745418016177f466dae69382e60d143e433e5581e2e0dde",
 }
+# Later Base builds qualified with the seek-aware Cast pair.
+SEEK_WORKERS = {
+    # 1a317410c77a, Set Up a Phone and audio-only delay selection.
+    "e3ab7402507bd1600ad219a4b197afaf62deaf3407bae6144e6072c486f04422":
+        "e4efe5f7ac03486884f3fe7aa33742a2d606466f0beb0729a91ed0e0b6293aa4",
+    # 6aa07bd81664, persistent HDMI format guard on return from Player.
+    "3e51bde8eb1f8cdeabb6d6356d5e374dd56e2584b8c2824cfa588f339640f8e3":
+        "34d009d78c68c64c46d3cb278e1588fdc262a4fc7ac32d5cb07633700bcc9580",
+}
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
-                 **DRAW_WORKERS}
+                 **DRAW_WORKERS, **SEEK_WORKERS}
 WORKERS = {
     **dict.fromkeys(REJECTION_WORKERS, (REJECTION,)),
     TOGETHER_BASE: (REJECTION, TOGETHER),
@@ -208,6 +217,7 @@ WORKERS = {
     DRAW_BASE: (TOGETHER, DRAW_COUNTS),
     **dict.fromkeys(DRAW_WORKERS, (DRAW_COUNTS,)),
     SEEK_BASE: (DRAW_COUNTS, SEEK_AUDIO),
+    **dict.fromkeys(SEEK_WORKERS, (SEEK_AUDIO,)),
     **dict.fromkeys(HOLDER_WORKERS, (HOLDER,)),
     **dict.fromkeys(SLOT_WORKERS, (SLOT,)),
     FILM_DELAY: (SLOT, SETTINGS, CHILD, PRIVATE_FILES, STRIPS, ROWS, HOLDER),

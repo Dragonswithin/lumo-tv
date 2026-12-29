@@ -282,13 +282,19 @@ class PairedSupport(unittest.TestCase):
         seek = baseline.SEEK_AUDIO
         previous = baseline.DRAW_COUNTS
         self.assertEqual([k for k, allowed in baseline.WORKERS.items() if seek in allowed],
-                         [baseline.SEEK_BASE])
+                         [baseline.SEEK_BASE, *baseline.SEEK_WORKERS])
+        self.assertTrue(baseline.SEEK_WORKERS)
+        for worker, source in baseline.SEEK_WORKERS.items():
+            self.assertEqual(baseline.WORKERS[worker], (seek,))
+            self.assertEqual(baseline.MEDIA_SOURCES[worker], source)
+            self.assertNotIn(worker, baseline.DRAW_WORKERS)
         self.assertEqual(baseline.RECEIVERS[seek][1], baseline.MEDIA_SOURCES[baseline.SEEK_BASE])
         saved = self.undo / "release.tar"
         for launcher, library, worker in (
             (seek[0], previous[1], baseline.SEEK_BASE),
             (previous[0], seek[1], baseline.SEEK_BASE),
             (seek[0], seek[1], baseline.DRAW_BASE),
+            *((previous[0], previous[1], base) for base in baseline.SEEK_WORKERS),
         ):
             files = launcher, library, seek[2]
             components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, files)}
@@ -296,7 +302,7 @@ class PairedSupport(unittest.TestCase):
             with patch.object(baseline.release, "inventory", return_value=({"components": components}, {})):
                 with self.assertRaisesRegex(ValueError, "unverified Base"):
                     baseline.runtime(saved)
-                if files != seek:
+                if files not in (seek, previous):
                     self.assertNotIn(files, baseline.RECEIVERS)
                 else:
                     with patch.object(baseline, "receiver", return_value=files):

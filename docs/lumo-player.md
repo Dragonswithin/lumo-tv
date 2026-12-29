@@ -9,7 +9,12 @@ Hub. See the [client and tests](../player/README.md).
 The reference TV runs [Litefin in the Web Engine](changes/web.md)
 and the [native Lumo Player](changes/player-install.md#installing-base-and-player-separately).
 The two apps have separate sign-ins. Open Home → Apps → Lumo
-Player for the native client.
+Player for the native client. In Lumo Remote, open
+**Shortcuts → Add shortcut → Installed apps** on the paired TV.
+Tap **Lumo Player** to open it or **Pin** to keep it on the remote.
+[Find Servers](changes/player-install.md#signing-in-from-the-sofa)
+searches the home network. Move down once to enter a server
+address instead.
 
 ## Native Jellyfin on the M60-D1
 

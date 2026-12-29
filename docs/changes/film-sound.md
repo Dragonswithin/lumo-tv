@@ -49,6 +49,26 @@ the song played continuously on both paths. The speaker path matched
 37–2,972 ms of the source. The socket matched 62–2,979 ms. Both films
 completed with 120/120 and 100/100 pictures respectively.
 
+### Switching between a film and a song in Player
+
+On `6aa07bd81664` in the ARM guest, Jellyfin 12.4 played a 24 fps
+movie with a 1,600 Hz tone, an album, then the movie again. The
+first song swept from 320 to 1,120 Hz over eight seconds. Its
+successor after an unreadable file used a separate 2,150 Hz tone.
+An earlier comparison accidentally included that next song at
+660 Hz, so its counts cannot establish continuity.
+
+The virtual speaker and digital outputs each had 365 consecutive
+20 ms blocks in the interior of the sweep. None was silent or
+missing. The largest difference from the expected pitch progression,
+expressed as time, was 1.5 ms and 1.3 ms respectively. These are
+measurements of a single track. They say nothing about absolute
+delay, lip sync, the first and last samples, or the gap between
+tracks. Both outputs carried the film on both sides of the album.
+The virtual phone paused the next playable song and returned to the
+album. The test viewer signed out and HDMI-5 returned. No listening
+test took place.
+
 ## After a change of HDMI sound
 
 The protection against sending compressed HDMI data straight to the

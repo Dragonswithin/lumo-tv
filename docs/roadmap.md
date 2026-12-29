@@ -1,6 +1,6 @@
 # Lumo TV roadmap
 
-**December 28, 2026 · Lumo TV on the M60-D1**
+**December 29, 2026 · Lumo TV on the M60-D1**
 
 The [release issue register](issues.md) tracks the current evidence, repair
 status and acceptance tests. Historical comparisons below apply only to the
@@ -538,7 +538,9 @@ real TV before these work too:
 ### Lumo Player
 
 **In development.** [Lumo Player](lumo-player.md) opens from
-Home → Apps on the [owner build](changes/player-install.md#installing-base-and-player-separately). The virtual remote and an isolated Jellyfin server
+Home → Apps on the TV. The paired Android 17 remote also opened
+it from [Shortcuts → Add shortcut → Installed apps](changes/player-install.md#opening-player-from-installed-apps).
+The virtual remote and an isolated Jellyfin server
 exercised sign-in, search, captions, pause, return to the same
 row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
 on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-updates)
@@ -546,8 +548,10 @@ cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
 return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
-play in the lab and are not on the TV yet, and neither are the
-[posters and covers](lumo-player.md#posters-in-development). Use one TV playback path for films, music
+and [posters and covers](lumo-player.md#posters-in-development)
+are in the prepared build. The [film and song check](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
+passed on both virtual outputs. Check listening and album transitions
+on the TV. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing

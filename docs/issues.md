@@ -62,7 +62,9 @@ and the earlier manager comparison have different scope.
   passed in an isolated network with Base, Phone Control, simulated
   rear buttons and a replacement over virtual Bluetooth. Check physical
   rear-button navigation and Wi-Fi pairing after an eligible first start.
-  Keep existing phones on the reference TV paired.
+  The [prepared Base](handoff.md) includes the setup page. In the
+  ARM guest, System opened all five choices and Lost Phone opened
+  Paired Devices. Keep existing phones on the reference TV paired.
   The isolated Android client read HDMI-5, Hub and HDMI-1 from the
   new [app report](phone-api.md#phone-control-on-the-bare-system).
   [Paired control on the TV](changes/player-install.md#phone-control-on-the-tv)
@@ -131,7 +133,10 @@ and the earlier manager comparison have different scope.
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
   covered a lost conversion, skipping a broken song and resuming a
-  book in chapter two. On the TV check discovery on the owner's
+  book in chapter two. A [film, song and film again](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
+  reached both virtual outputs. The [stereo guard](changes/film-sound.md#repeated-hdmi-format-changes)
+  kept working after repeated refusals on the host. On the TV
+  check discovery on the owner's
   network, the cut, poster response, audio-only playback, changes
   between songs, Resume and removal separately.
 
