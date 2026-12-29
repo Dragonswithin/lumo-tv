@@ -211,15 +211,27 @@ opens, Player requests one fresh delivery per film at the last
 confirmed display position. Until the first picture of a jump,
 it keeps the jump target instead. It preserves pause, the tracks
 and any conversion already in use. A second loss stops the film.
-An ordinary end, a damaged packet or a refusal to open a stream
-cannot trigger this retry. An unframed response ending with a clean
-socket close cannot be distinguished from a complete one here.
+A server may also close cleanly between packets. Player waits for
+Base to finish the last picture. If both the picture end and the
+display clock fall more than two seconds short of a known runtime,
+it uses the same retry. Without a runtime, a clean close between
+packets can still look like a complete film. A damaged packet, a
+refusal to open a stream or a stalled decoder cannot trigger this
+retry.
 
 Run `make check-player-interruption` with the lab archives. In the
 isolated library, a 20-second MPEG-4 Part 2 movie requires conversion.
 Cutting the response at 150,000 bytes used to end the film. With the
 repair the Player process reopened at 3.5 seconds and Jellyfin saved
 the test clock's 12 seconds after Pause and Stop.
+
+Use `make check-player-interruption PLAYER_INTERRUPTION=short` for
+a clean early end. After Jellyfin scans the movie, the lab gives
+its first conversion just the opening five seconds. When the
+pictures run out, the lab restores the full file before reporting
+the final clock and drain. Player reopened at 4.999666 seconds.
+The first new picture arrived at 5.000 seconds. The times through
+11.5 seconds were 41 or 42 ms apart and Jellyfin saved 12 seconds.
 
 ### Measurement on Jellyfin 12.4.0
 
@@ -412,8 +424,8 @@ file and its decoder identity. One refusal can request conversion.
 A clean finish requires the last picture to drain, time within
 50 ms of the picture end and no more than two seconds missing from
 a known catalog length. Container rounding or a longer sound tail
-can differ. A larger discrepancy gets an early-end message. A
-30-second lack of progress while playing ends the attempt. These
+can differ. If a larger discrepancy remains after any eligible
+retry, Player reports the early end. A 30-second lack of progress while playing ends the attempt. These
 rules have controller tests with synthetic clocks. Actual display
 timing remains a separate check.
 

@@ -413,6 +413,13 @@ def compare_change(times):
 def play_interrupted(door, control, notices):
     title = detail()
     page(title)
+    short = os.getenv("LUMO_PLAYER_CHECK") == "short"
+    movie = Path("media/Fog/Fog.mkv")
+    if short:
+        # The lab disables library monitoring. Jellyfin still knows the
+        # full runtime but its first conversion runs out of input early.
+        movie.rename("full.mkv")
+        Path("short.mkv").rename(movie)
     page(title, "play")
     notice(notices, "film", "opening")
     with door.accept()[0] as base, base.makefile("rb") as source:
@@ -424,16 +431,28 @@ def play_interrupted(door, control, notices):
         ready = False
         held = 0
         restarted = None
+        drained = False
         resumed = []
         for _ in range(800):
             number, kind, at = media(source)
             if number != active:
                 require(number == first + 1 and kind == 1, "Expected one fresh delivery")
+                require(drained == short, "Wrong reason for the replacement")
+                if short:
+                    require(at == held, "Did not use the last display clock")
                 require(1_000_000 <= at <= held < 12_000_000 and held - at <= 500_000,
                         f"Wrong restart position {at} us after {held} us")
                 print(f"Reopened at the last display clock of {at} us.", flush=True)
                 active, ready, restarted = number, False, at
                 feedback(base, active, 14)
+            if kind == 9 and short and active == first:
+                require(not drained and 4_950_000 <= at <= 5_050_000, f"Unexpected end at {at} us")
+                Path("full.mkv").replace(movie)
+                print(f"Clean end at {at} us. Restored the 20 s movie.", flush=True)
+                held = at
+                feedback(base, active, 7, held)
+                feedback(base, active, 12)
+                drained = True
             if kind != 3:
                 continue
             if not ready:
@@ -494,6 +513,7 @@ def run(viewer, mode):
                 check, expected = {
                     "change": (play_change, 70_000_000),
                     "interruption": (play_interrupted, 120_000_000),
+                    "short": (play_interrupted, 120_000_000),
                     "seek": (play_unindexed, 200_000_000),
                     "service": (play, 45_000_000),
                 }[mode]
@@ -503,7 +523,7 @@ def run(viewer, mode):
             while viewer.request(saved)["UserData"]["PlaybackPositionTicks"] != expected:
                 require(time.monotonic() < end, "Display time did not reach Jellyfin")
                 time.sleep(.05)
-        if interrupted:
+        if interrupted or mode == "short":
             print("Converted stream recovered once and saved 12 seconds.")
             return
         if change:

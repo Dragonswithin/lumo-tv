@@ -312,6 +312,17 @@ impl Controller {
         }
     }
 
+    // A read error and a clean but premature end share one retry.
+    // File ranges have a separate retry in the HTTP client.
+    fn recover_stream(&mut self, now: Instant, failed: &'static str) {
+        if self.reopened_after_loss || self.stream.direct {
+            self.fail(failed);
+            return;
+        }
+        self.reopened_after_loss = true;
+        self.jump(self.restart_from(), true, false, now);
+    }
+
     fn restart_from(&self) -> Duration {
         if self.stream.visible {
             self.confirmed
@@ -484,12 +495,10 @@ impl Playback for Controller {
         if self.done || number != self.number() {
             return;
         }
-        if self.reopened_after_loss || self.stream.direct {
-            self.fail("Lost the film stream. Check the connection and try again.");
-            return;
-        }
-        self.reopened_after_loss = true;
-        self.jump(self.restart_from(), true, false, now);
+        self.recover_stream(
+            now,
+            "Lost the film stream. Check the connection and try again.",
+        );
     }
 
     /// A later sequence can exceed the decoder limits after the first
@@ -654,16 +663,23 @@ impl Playback for Controller {
                 };
                 // A server can close a stream between complete packets.
                 // Allow a little container rounding and a short tail.
-                let short = self
-                    .film
-                    .length
-                    .is_some_and(|length| end.saturating_add(Duration::from_secs(2)) < length);
+                let short = |at: Duration| {
+                    self.film
+                        .length
+                        .is_some_and(|length| at.saturating_add(Duration::from_secs(2)) < length)
+                };
                 if !self.stream.ready
                     || !self.stream.visible
-                    || short
                     || self.confirmed.saturating_add(REVEAL) < end
                 {
                     self.fail(SHORT);
+                } else if short(end) && !short(self.confirmed) {
+                    // A conflicting clock already near the end is no place to resume.
+                    self.fail(SHORT);
+                } else if short(end) {
+                    // Base drained the pictures it was given. Resume a short
+                    // server delivery only here, never at a reader's early EOF.
+                    self.recover_stream(now, SHORT);
                 } else {
                     self.finish(true, None);
                 }
