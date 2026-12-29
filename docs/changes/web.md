@@ -726,11 +726,20 @@ internally. Both OK presses sent another Pause. The wait for
 motion restarted the stream after about eight seconds.
 
 The [TV package builder](../../web/trials.py) checks the original
-Litefin fingerprint and two unique places in its player. Read
+Litefin fingerprint and three unique places in its player. Read
 Pause before stopping the old stream. When a paused start lands
 and both the controller and video still agree on Pause, send
 Litefin its normal pause event. This keeps OK working and cancels
 the wait for motion. An ordinary start keeps the original logic.
+
+A subsequent quality change copies those play options. In the earlier
+adapter, Play left the stored choice paused. Play now clears that
+choice, including when a seek is still in progress. In the packaged
+2.12.0 audio, Play and bitrate methods with simulated outputs, the
+audio switch kept Pause at 40.5 s on track 4. After Play the quality
+request asked to play at that same position on that track. The old
+request still asked to pause. This is an adapter check. No new viewer
+or TV package was installed for it.
 
 On December 29 a headless browser opened the second of two films
 in an isolated Jellyfin 12.4.0 library. Each had English and French

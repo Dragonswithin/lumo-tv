@@ -230,7 +230,8 @@ def keep_audio_pause(site):
     source = module.read_bytes()
     marker = b"startPositionTicks:s,playbackMode:d,_forceDirectStream:o"
     landing = b"this._pendingStartPositionTicks=null,VP.info(e),"
-    if source.count(marker) != 1 or source.count(landing) != 1:
+    resume = b"unpause(){if(this.isSeeking&&!this.queuesPostSeekPlay)"
+    if any(source.count(part) != 1 for part in (marker, landing, resume)):
         raise ValueError("unrecognized Litefin audio restart")
     # Ask before Litefin stops the old stream. The initial play option
     # can be out of date in either direction after Pause or Play.
@@ -240,8 +241,12 @@ def keep_audio_pause(site):
     # wait for motion, leaving the next OK free to resume.
     settled = (landing[:-1] + b";if(this._currentPlayOptions?.autoPlay===false&&"
                b"this._isPaused&&this.isPaused())return this._handleBackendEvent({type:GP.PAUSE});")
+    # Quality changes copy the current options. Even a Play queued
+    # during a seek must clear the previous audio restart's Pause.
+    playing = (b"unpause(){if(this._currentPlayOptions?.autoPlay===false)"
+               b"this._currentPlayOptions.autoPlay=true;" + resume[len(b"unpause(){"):])
     module.write_bytes(b"/* Lumo TV keeps Pause across a change of audio. */\n" +
-                       source.replace(marker, change).replace(landing, settled))
+                       source.replace(marker, change).replace(landing, settled).replace(resume, playing))
 
 
 def refresh_paused_text(site):

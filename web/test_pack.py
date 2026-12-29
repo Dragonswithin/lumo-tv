@@ -4,6 +4,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from io import BytesIO, StringIO
 import json
+import subprocess
 import tarfile
 import sys
 from pathlib import Path
@@ -122,16 +123,52 @@ class PublishedTrials(unittest.TestCase):
         module = folder / "player.js"
         marker = b"startPositionTicks:s,playbackMode:d,_forceDirectStream:o"
         landing = b"this._pendingStartPositionTicks=null,VP.info(e),"
-        for data in (b"", marker, landing, marker * 2 + landing, marker + landing * 2):
+        resume = b"unpause(){if(this.isSeeking&&!this.queuesPostSeekPlay)"
+        for data in (b"", marker, landing, marker + landing, marker * 2 + landing + resume,
+                     marker + landing * 2 + resume, marker + landing + resume * 2):
             module.write_bytes(data)
             with self.assertRaises(ValueError):
                 keep_audio_pause(self.site)
             self.assertEqual(module.read_bytes(), data)
-        module.write_bytes(b"before{" + marker + b"}middle;" + landing + b"after()")
+        module.write_bytes(resume + b"return;play()}before{" + marker + b"}middle;" + landing + b"after()")
         keep_audio_pause(self.site)
         body = module.read_bytes()
         self.assertIn(b"before{" + marker + b",autoPlay:!this.isPaused()}middle;", body)
         self.assertTrue(body.endswith(b"return this._handleBackendEvent({type:GP.PAUSE});after()"))
+
+    def test_play_after_an_audio_change_allows_a_later_quality_change_to_play(self):
+        folder = self.site / "js"
+        folder.mkdir()
+        module = folder / "player.js"
+        module.write_bytes(b"""
+        class Movie {
+            audio() {
+                let s=30, d='auto', o=false;
+                this._currentPlayOptions={startPositionTicks:s,playbackMode:d,_forceDirectStream:o};
+            }
+            isPaused(){return this._isPaused}
+            unpause(){if(this.isSeeking&&!this.queuesPostSeekPlay)return;this._isPaused=false}
+            land(e){this._pendingStartPositionTicks=null,VP.info(e),this._isPaused=false}
+            _handleBackendEvent(e){this.event=e.type}
+            quality(){return {...this._currentPlayOptions}.autoPlay}
+        }
+        """)
+        keep_audio_pause(self.site)
+        script = module.read_bytes() + b"""
+        const assert = require('node:assert/strict'), VP = {info(){}}, GP = {PAUSE:'pause'};
+        for (const duringSeek of [false, true]) {
+            const film = new Movie();
+            film._isPaused = true;
+            film.audio();
+            film.land();
+            assert.equal(film.event, 'pause');
+            assert.equal(film.quality(), false);
+            film.isSeeking = duringSeek;
+            film.unpause();
+            assert.equal(film.quality(), true);
+        }
+        """
+        subprocess.run(["node", "-"], input=script, check=True)
 
     def test_paused_text_only_updates_after_a_recognized_delivery(self):
         folder = self.site / "js"
