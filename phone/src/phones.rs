@@ -118,7 +118,8 @@ impl Phones {
         let text = read(FILE);
         let is_read = text.is_ok();
         let text = text.unwrap_or_default();
-        let assistants = read(ASSISTANTS).unwrap_or_default().trim() != OFF;
+        // The owner can have switched them off, if nobody can read that now.
+        let assistants = read(ASSISTANTS).is_ok_and(|word| word.trim() != OFF);
         let list: Vec<_> = text.lines().filter_map(Phone::read).collect();
         let lost = text.lines().count() - list.len();
         if lost > 0 {
@@ -344,6 +345,20 @@ pub(crate) mod tests {
         assert!(phones.add("app-1", "Again").is_err());
         assert!(phones.remove("app-1").is_err());
         assert_eq!(phones.find(&key).unwrap().name, "Phone");
+    }
+
+    #[test]
+    fn assistants_stay_out_if_nobody_can_read_the_switch() {
+        let scratch = Scratch::new("phones-switch");
+        assert!(phones(&scratch).takes_assistants(), "nobody has chosen yet");
+        phones(&scratch).switch_assistants(false).unwrap();
+        let file = scratch.path().join(ASSISTANTS);
+        set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
+        let unread = Phones::open(scratch.folder(), |_| ());
+        set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
+        assert!(!unread.takes_assistants());
+        phones(&scratch).switch_assistants(true).unwrap();
+        assert!(phones(&scratch).takes_assistants());
     }
 
     #[test]
