@@ -96,10 +96,11 @@ impl Ports {
         })
     }
 
+    /// The interfaces that the kernel has. If it does not answer, they are those from before.
     fn links(&mut self) -> Vec<Link> {
         links(&mut self.kernel).unwrap_or_else(|e| {
             complain(e);
-            Vec::new()
+            self.each().map(|port| port.link().clone()).collect()
         })
     }
 
@@ -481,5 +482,29 @@ mod tests {
         ports.work(Instant::now());
         ports.forget(b"Home");
         assert_eq!(known(&folder), None);
+    }
+
+    #[test]
+    fn a_fault_of_the_kernel_takes_no_network_away() {
+        let folder = Folder::new("ports-fault");
+        let mut ports = ports(&folder);
+        let link = Link {
+            index: i32::MAX as u32,
+            name: "no cable".into(),
+            hardware: [2; 6],
+            up: true,
+            carrier: true,
+        };
+        let port = Port::new(&mut ports.kernel, link, CABLE_METRIC, None);
+        ports.cable = Some(port.unwrap());
+        // The kernel refuses all questions here.
+        ports.kernel = Netlink::open(libc::NETLINK_USERSOCK).unwrap();
+        assert!(links(&mut ports.kernel).is_err());
+        ports.look(None);
+        assert!(ports.has_cable());
+        // It answers again, and there is no such interface.
+        ports.kernel = Netlink::open(libc::NETLINK_ROUTE).unwrap();
+        ports.look(None);
+        assert!(!ports.has_cable());
     }
 }
