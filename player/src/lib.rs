@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Lumo Player shows films from the owner's own server.
+//! Lumo Player plays films and music from the owner's own server.
 //!
 //! The base of Lumo TV draws its pages, knows the keys and plays the pictures and the sound.
 //! `lumo_line::player` has the words between the two. In here everything meets at one interface, the
@@ -14,7 +14,9 @@ pub mod library;
 pub mod matroska;
 pub mod mcp;
 pub mod mp4;
+pub mod music;
 pub mod pages;
+pub mod playback;
 pub mod sample;
 pub mod service;
 pub mod subtitles;

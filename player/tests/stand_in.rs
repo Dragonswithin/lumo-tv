@@ -109,7 +109,7 @@ fn it_says_the_same_as_the_sample() {
     room.compare("/UserViews?userId=1", &home.folders);
     room.compare("/UserItems/Resume", &home.begun);
     room.compare("/Shows/NextUp", &home.next);
-    let [films, shows] = &home.folders[..] else {
+    let [films, shows, _] = &home.folders[..] else {
         panic!()
     };
     let films = sample.list(&films.id).unwrap();
@@ -367,7 +367,7 @@ fn client_matches_every_kind_of_page() {
         folders.extend(entries.into_iter().filter(|entry| !entry.kind.plays()));
     }
     assert!(total > 90);
-    for terms in ["Blue", "Überfahrt", "Radio", "Everything & the rest"] {
+    for terms in ["Blue", "Überfahrt", "Radio", "Low", "Everything & the rest"] {
         assert_eq!(
             library.search(terms).unwrap(),
             sample.search(terms).unwrap()
@@ -404,6 +404,53 @@ fn client_matches_every_kind_of_page() {
     library.sign_out().unwrap();
     assert!(library.list(blue).is_err());
     assert!(library.search("Night").is_err());
+}
+
+#[test]
+fn client_hears_a_song_while_the_next_one_opens() {
+    use lumo_player::library::Moment;
+    use std::time::Duration;
+    let room = Room::new("client-songs");
+    let mut library = connected(&room);
+    let mut sample = Sample::default();
+    let mut find = |name| library.search(name).unwrap().remove(0).id;
+    let [first, second, film] = ["Unfolded", "North of Here", "Blue Hour"].map(&mut find);
+    for from in [0, 100, 232].map(Duration::from_secs) {
+        let mut song = library.song(&first, from).unwrap();
+        // The real one does not begin in the last five seconds.
+        let start = from.min(Duration::from_secs(233 - 5));
+        assert_eq!(song.from, start);
+        let mut data = [Vec::new(), Vec::new()];
+        song.stream.read_to_end(&mut data[0]).unwrap();
+        let mut expected = sample.song(&first, start).unwrap();
+        expected.stream.read_to_end(&mut data[1]).unwrap();
+        assert!(!data[0].is_empty() && data[0] == data[1]);
+    }
+    assert!(library.song(&film, Duration::ZERO).is_err());
+    let at = Duration::from_secs(60);
+    assert!(library.report(Moment::Plays, at).is_err());
+    library.report(Moment::Begins, Duration::ZERO).unwrap();
+    library.song(&second, Duration::ZERO).unwrap();
+    library.report(Moment::Plays, at).unwrap();
+    library.report(Moment::Ends, at).unwrap();
+    library.report(Moment::Begins, Duration::ZERO).unwrap();
+    let reports = room.get("/lab/reports");
+    let reports: Vec<_> = reports.as_array().unwrap().iter().collect();
+    let events: Vec<_> = reports
+        .iter()
+        .map(|report| (&report["event"], &report["body"]["ItemId"]))
+        .collect();
+    let [first, second] = [first, second].map(Value::from);
+    let [playing, progress, stopped] = ["playing", "progress", "stopped"].map(Value::from);
+    assert_eq!(
+        events,
+        [
+            (&playing, &first),
+            (&progress, &first),
+            (&stopped, &first),
+            (&playing, &second)
+        ]
+    );
 }
 
 #[test]

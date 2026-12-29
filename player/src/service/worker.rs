@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One owner for all library operations. A missing server may delay
 //! a page or report, but never the screen loop or a Stop.
-use crate::feed::Feed;
+use crate::feed::{Feed, song::Song};
 use crate::library::{Account, Library, Moment, Result, Wish};
 use crate::pages::{Access, Reply, Visit};
+use crate::playback::Program;
 use crate::subtitles::Subtitles;
 use crate::work;
 use lumo_line::{
@@ -35,6 +36,8 @@ pub(super) enum Job {
         client: u64,
         order: Order,
         watching: bool,
+        /// Which song of the music plays.
+        song: Option<usize>,
         clients: usize,
         revision: u64,
     },
@@ -42,6 +45,11 @@ pub(super) enum Job {
         number: u32,
         wish: Wish,
         convert: bool,
+    },
+    Song {
+        number: u32,
+        id: String,
+        from: Duration,
     },
     Captions {
         id: String,
@@ -60,11 +68,12 @@ pub(super) enum Answer {
         client: u64,
         order: Order,
         reply: Result<Reply>,
-        offer: Option<Box<crate::pages::Start>>,
+        offer: Option<Program>,
         revision: u64,
     },
     Inspected(u64, serde_json::Value),
     Loaded(u32, Box<Result<Feed>>),
+    Song(u32, Box<Result<Song>>),
     Captions(String, u32, Result<Subtitles>),
     Revoked,
 }
@@ -151,9 +160,11 @@ fn run(
                 clients,
                 order,
                 watching,
+                song,
                 revision,
             } => {
                 room.visit.clients = clients;
+                room.visit.song = song;
                 let reply = room.visit.request(library.as_mut(), &order, watching);
                 Answer::Page {
                     client,
@@ -174,6 +185,10 @@ fn run(
                     Feed::open(library.as_mut(), &wish, number)
                 };
                 Answer::Loaded(number, Box::new(feed))
+            }
+            Job::Song { number, id, from } => {
+                let song = Song::open(library.as_mut(), &id, from, number);
+                Answer::Song(number, Box::new(song))
             }
             Job::Captions { id, track } => {
                 let text = library
@@ -228,19 +243,21 @@ impl Worker {
 
     // Only one title and one server delivery can be active. Reserve
     // space after an Open for Begins, Ends, Stopped and Leave even if
-    // the server blocks. A page and an inspection each need a reply.
+    // the server blocks. A song that follows another one adds another
+    // Begins and Ends. The one after that needs the server first.
+    // A page and an inspection each need a reply.
     pub fn queue(&self, owner: u64, job: Job) -> io::Result<bool> {
         self.jobs.change(|jobs| {
-            let mut reserve = 4;
+            let mut reserve = 6;
             match &job {
-                Job::Open { .. } => {
-                    jobs.retain(|Task(who, old)| *who != owner || !matches!(old, Job::Open { .. }))
-                }
+                Job::Open { .. } | Job::Song { .. } => jobs.retain(|Task(who, old)| {
+                    *who != owner || !matches!(old, Job::Open { .. } | Job::Song { .. })
+                }),
                 Job::Captions { .. } => jobs
                     .retain(|Task(who, old)| *who != owner || !matches!(old, Job::Captions { .. })),
                 Job::Report(moment, _) => {
                     if *moment == Moment::Begins {
-                        reserve = 3;
+                        reserve = 2;
                     } else {
                         // Progress is superseded by the latest position.
                         // Never replace the start or end of a delivery.
@@ -273,7 +290,11 @@ impl Worker {
                 }
                 Job::Stopped { .. } => {
                     jobs.retain(|Task(who, old)| {
-                        *who != owner || !matches!(old, Job::Open { .. } | Job::Captions { .. })
+                        *who != owner
+                            || !matches!(
+                                old,
+                                Job::Open { .. } | Job::Song { .. } | Job::Captions { .. }
+                            )
                     });
                     reserve = 1;
                 }
@@ -294,7 +315,7 @@ impl Worker {
                 }
                 Job::Enter(_) | Job::Page { .. } | Job::Inspect { .. } => {}
             }
-            if jobs.len() >= 24 - reserve {
+            if jobs.len() >= 26 - reserve {
                 return Ok(false);
             }
             if matches!(job, Job::Enter(_)) {

@@ -4,6 +4,7 @@ use crate::library::{Moment, Wish};
 use crate::sample::{CODE, LOOKS, Sample, USER};
 use lumo_line::hub;
 use std::time::Duration;
+mod songs;
 
 fn address(name: &str) -> String {
     player::address(8, name)
@@ -241,7 +242,8 @@ fn resume_restart_track_choice_and_position_after_a_return() {
 
 #[test]
 fn a_watched_film_that_does_not_start_stays_watched() {
-    use crate::controller::{Controller, Event};
+    use crate::controller::Controller;
+    use crate::playback::{Event, Playback};
     let mut v = Visit::new(8);
     let mut s = Sample::default();
     read(&mut v, &mut s, "home");
@@ -292,6 +294,7 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
         drawn: None,
     };
     s.open(&wish).unwrap();
+    s.report(Moment::Begins, Duration::ZERO).unwrap();
     s.report(Moment::Ends, Duration::from_secs(5520)).unwrap();
     v.stopped(&wish.id, Duration::from_secs(5520), true);
     // Back first returns to the same row of the same list.

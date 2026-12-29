@@ -3,7 +3,7 @@
 //! before it. Bound the row count on the wire even for a full
 //! 5,000-item library.
 use super::*;
-use crate::library::{Home, Item};
+use crate::library::{Home, Item, Kind};
 use std::time::Duration;
 
 const ROWS: usize = 56; // eight groups of seven visible rows
@@ -15,12 +15,36 @@ pub(super) struct Shelf {
     pub items: Vec<Item>,
 }
 
-fn item_row(item: &Item) -> Row {
+/// The name of a list without the number of its group.
+fn split(name: &str) -> (&str, Option<&str>) {
+    match name.rsplit_once('.') {
+        Some((head, group)) if is_one(head) => (head, Some(group)),
+        _ => (name, None),
+    }
+}
+
+/// Whether this is the name of a list with entries of the library.
+pub(super) fn is_one(name: &str) -> bool {
+    name.starts_with("list.") || matches!(name.split('.').next(), Some("found" | "begun" | "next"))
+}
+
+/// In a list of everything, an album needs a word that says what it is.
+fn item_row(item: &Item, is_mixed: bool) -> Row {
+    if item.kind == Kind::Song {
+        return songs::song(item);
+    }
     let page = if item.kind.plays() { "title" } else { "list" };
     let name = words::numbered(item);
     let status = words::status(item);
+    let kind = match item.kind {
+        Kind::Artist if is_mixed => Some("Artist".into()),
+        Kind::Album if is_mixed => Some("Album".into()),
+        _ => None,
+    };
     let about = words::list([
+        kind,
         item.show.clone(),
+        item.artist.clone(),
         item.year.map(|year| year.to_string()),
         (!item.length.is_zero()).then(|| words::long(item.length)),
     ]);
@@ -45,13 +69,14 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
     ] {
         if let Some(first) = list.first() {
             page.rows
-                .push(link(key, label, key, &first.name).with_help(&item_row(first).help));
+                .push(link(key, label, key, &first.name).with_help(&item_row(first, false).help));
         }
     }
-    page.rows.extend(home.folders.iter().take(60).map(item_row));
+    let folders = home.folders.iter().take(60);
+    page.rows.extend(folders.map(|item| item_row(item, false)));
     if page.rows.is_empty() {
         page.rows.push(
-            Row::new("retry", "Try Again", Value::Action).with_help("There are no films here yet."),
+            Row::new("retry", "Try Again", Value::Action).with_help("There is nothing here yet."),
         );
     }
     page.rows.push(ask("search", "Search", ""));
@@ -60,11 +85,19 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
 }
 
 impl Shelf {
-    fn page(&self, group: Option<usize>) -> Result<Page> {
+    pub fn page(&self, group: Option<usize>) -> Result<Page> {
         let items = &self.items;
         let mut page = Page {
             title: words::cut(&self.title, 64),
             ..Page::default()
+        };
+        // A search finds songs beside films, and nobody means all of them.
+        let is_mixed = self.name == "found";
+        let row = |item: &Item| item_row(item, is_mixed);
+        let above = if is_mixed {
+            Vec::new()
+        } else {
+            songs::all(items)
         };
         if items.is_empty() {
             page.rows
@@ -72,13 +105,14 @@ impl Shelf {
                     Row::new("back", "Back", Value::Leave).with_help(if self.name == "found" {
                         "No matching titles."
                     } else {
-                        "There are no films here yet."
+                        "There is nothing here yet."
                     }),
                 );
         } else if let Some(group) = group {
             let chunk = items.chunks(ROWS).nth(group).ok_or(STALE)?;
-            page.rows.extend(chunk.iter().map(item_row));
+            page.rows.extend(chunk.iter().map(row));
         } else if items.len() > ROWS {
+            page.rows.extend(above);
             for (i, chunk) in items.chunks(ROWS).enumerate() {
                 let from = i * ROWS + 1;
                 let to = i * ROWS + chunk.len();
@@ -92,9 +126,15 @@ impl Shelf {
                     .push(link(&name, &title, &name, &format!("{from}–{to}")));
             }
         } else {
-            page.rows.extend(items.iter().map(item_row));
+            page.rows.extend(above);
+            page.rows.extend(items.iter().map(row));
         }
         Ok(page)
+    }
+
+    /// Whether this is its page or one of its groups.
+    pub fn has(&self, name: &str) -> bool {
+        split(name).0 == self.name
     }
 }
 
@@ -104,6 +144,7 @@ impl Visit {
         self.shelf = None;
         self.trail.clear();
         self.details = None;
+        self.queue = None;
         self.search.clear();
         self.languages = Default::default();
     }
@@ -111,6 +152,7 @@ impl Visit {
     /// Use the display clock. Buffered video has not been watched.
     pub fn stopped(&mut self, id: &str, position: Duration, finished: bool) {
         self.home = None;
+        self.song = None;
         let set = |item: &mut Item| {
             if item.id == id {
                 // A film that did not start comes back with its old place.
@@ -128,14 +170,8 @@ impl Visit {
     }
 
     pub(super) fn shelf(&mut self, library: &mut dyn Library, name: &str) -> Result<Page> {
-        let (name, group) = match name.rsplit_once('.') {
-            Some((head, n))
-                if head.starts_with("list.") || matches!(head, "found" | "begun" | "next") =>
-            {
-                (head, Some(n.parse().map_err(|_| STALE)?))
-            }
-            _ => (name, None),
-        };
+        let (name, group) = split(name);
+        let group = group.map(|n| n.parse().map_err(|_| STALE)).transpose()?;
         if let Some(shelf) = &self.shelf
             && shelf.name == name
         {

@@ -2704,9 +2704,9 @@ Lumo Player
 =
 =
 
-Play films from your server in Lumo Hub. Requires the network. Turning this off keeps your sign-in.
-Vea películas de su servidor en Lumo Hub. Necesita la red. Si lo desactiva se conserva la sesión.
-Regardez les films de votre serveur dans Lumo Hub. Le réseau est requis. La désactivation conserve votre connexion.
+Play films and music from your server in Lumo Hub. Requires the network. Turning this off keeps your sign-in.
+Vea películas y oiga música de su servidor en Lumo Hub. Necesita la red. Si lo desactiva se conserva la sesión.
+Films et musique de votre serveur dans Lumo Hub. Le réseau est requis. La désactivation conserve votre connexion.
 
 Open Lumo Player in Hub to change servers and sign-in settings.
 Abra Lumo Player en Hub para cambiar el servidor y los ajustes de inicio de sesión.
@@ -2731,6 +2731,14 @@ Pause
 Buffering…
 Cargando…
 Chargement…
+
+Next: {}
+Siguiente: {}
+Suivant : {}
+
+Left or Right changes the song. Up or Down shows all songs. OK plays or pauses. Back stops.
+Izq. o der. cambia la canción. Arriba o abajo muestra la lista. OK reproduce o pausa. Atrás detiene.
+Gauche ou droite change de titre. Haut ou bas montre la liste. OK lit ou met en pause. Retour arrête.
 
 OK plays or pauses. Left or Right skips 10 s. Up or Down selects tracks. Back stops.
 OK reproduce o pausa. Izq. o der. salta 10 s. Arriba o abajo elige pistas. Atrás detiene.

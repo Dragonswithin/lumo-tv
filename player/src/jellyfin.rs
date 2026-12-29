@@ -4,6 +4,7 @@
 mod catalog;
 mod delivery;
 mod discovery;
+mod music;
 mod storage;
 use crate::library::*;
 use crate::wire::{Client, Denial};
@@ -105,7 +106,9 @@ struct Active {
     client: Client,
     // Recheck the public identity before using a saved token, even for logout.
     check: Option<(Client, String)>,
-    movie: Option<delivery::Playing>,
+    /// What was opened last, until it begins. Then it plays, and the next one can be opened.
+    opened: Option<Box<delivery::Playing>>,
+    playing: Option<Box<delivery::Playing>>,
 }
 
 impl Active {
@@ -212,7 +215,8 @@ impl Jellyfin {
             user_id: identifier(&user["Id"])?.to_owned(),
             client: p.client.clone().signed(token).map_err(error)?,
             check: None,
-            movie: None,
+            opened: None,
+            playing: None,
         };
         if let Some(storage) = &self.storage {
             let saved = storage::Saved {
@@ -361,6 +365,9 @@ impl Library for Jellyfin {
     }
     fn convert(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|s, t| s.open(wish, t, true))
+    }
+    fn song(&mut self, id: &str, from: Duration) -> Result<Song> {
+        self.with(|s, t| s.song(id, from, t))
     }
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
         self.with(|s, t| s.subtitles(id, number, t))

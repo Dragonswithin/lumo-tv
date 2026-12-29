@@ -17,6 +17,7 @@ mod list;
 mod picture;
 mod player;
 mod soft;
+mod song;
 mod watch;
 
 use super::menu;

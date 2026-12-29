@@ -404,10 +404,10 @@ mod transport {
         wait,
     };
     use lumo_player::{
-        controller::Event,
         feed::Feed,
         library::Library,
         pages::{Selection, Start},
+        playback::Event,
         sample::Sample,
         transport::Transport,
     };

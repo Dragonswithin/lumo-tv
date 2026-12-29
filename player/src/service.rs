@@ -3,9 +3,9 @@
 //! permission to show a library, open a film or keep a session alive.
 mod assistant;
 mod worker;
-use crate::controller::Event;
 use crate::library::Library;
 use crate::pages::{Access, Effect, Reply};
+use crate::playback::{Event, Program};
 use crate::transport::Transport;
 use lumo_line::{
     page::{self, Page, Row, Value},
@@ -112,6 +112,9 @@ impl Service {
                     wish,
                     convert,
                 },
+                Event::Song {
+                    number, id, from, ..
+                } => Job::Song { number, id, from },
                 Event::Save(moment, position) => Job::Report(moment, position),
                 Event::Over {
                     id,
@@ -142,12 +145,22 @@ impl Service {
                     socket.say(room.owner, &news.line());
                     continue;
                 }
-                Event::Wire(_) | Event::Seek { .. } => continue,
+                Event::Wire(_) | Event::Seek { .. } | Event::Follow { .. } => continue,
+            };
+            let song = match work {
+                Job::Song { number, .. } => Some(number),
+                _ => None,
             };
             let opening = matches!(work, Job::Open { .. });
-            if !self.worker.queue(room.owner, work)? && opening {
-                // Reject this delivery only. The Stop and final position
-                // can still be processed, and the visit remains usable.
+            if self.worker.queue(room.owner, work)? {
+                continue;
+            }
+            // Reject this delivery only. The Stop and final position
+            // can still be processed, and the visit remains usable.
+            // Music can go on without the song that comes next.
+            if let Some(number) = song {
+                self.transport.loaded_song(number, Err(FULL));
+            } else if opening {
                 self.transport.fail(FULL);
             }
         }
@@ -218,6 +231,7 @@ impl Service {
                     client,
                     order: order.clone(),
                     watching: self.transport.playing().is_some(),
+                    song: self.transport.playing().and_then(|playing| playing.song()),
                     revision: room.revision + 1,
                 };
                 if !self.worker.queue(room.owner, job)? {
@@ -269,25 +283,32 @@ impl Service {
                         if room.revision == revision {
                             room.assistants.offer = offer;
                         }
-                        match effect {
-                            Effect::None => {}
-                            Effect::Play(title) => {
-                                let socket = UnixStream::connect(&self.door).map_err(|_| LOST)?;
-                                self.transport
-                                    .start(socket, *title, Instant::now())
-                                    .map_err(|_| LOST)?;
-                                room.revision += 1;
-                            }
+                        let now = Instant::now();
+                        let program = match effect {
+                            Effect::None => return Ok(lines),
+                            Effect::Play(title) => Some(Program::Film(title)),
+                            Effect::Music(queue) => Some(Program::Music(queue)),
                             Effect::Select(pick) => {
-                                self.transport.select(pick, Instant::now());
-                                room.revision += 1;
+                                self.transport.select(pick, now);
+                                None
                             }
+                            Effect::Song(number) => {
+                                self.transport.choose(number, now);
+                                None
+                            }
+                        };
+                        if let Some(program) = program {
+                            let socket = UnixStream::connect(&self.door).map_err(|_| LOST)?;
+                            let started = self.transport.start(socket, program, now);
+                            started.map_err(|_| LOST)?;
                         }
+                        room.revision += 1;
                         Ok(lines)
                     });
                     socket.say(client, &order.answer(response).join("\n"));
                 }
                 Answer::Loaded(number, feed) => self.transport.loaded(number, *feed),
+                Answer::Song(number, song) => self.transport.loaded_song(number, *song),
                 Answer::Captions(id, n, text) => self.transport.captions(&id, n, text.ok()),
                 Answer::Revoked => self.transport.fail(ACCOUNT),
             }

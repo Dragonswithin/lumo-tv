@@ -51,9 +51,10 @@ pub fn left(item: &Item) -> Option<String> {
     (!item.position.is_zero() && !left.is_zero()).then(|| format!("{} left", long(left)))
 }
 
-/// How far somebody has come with it. Nothing before the first time.
+/// How far somebody has come with it. Nothing before the first time, and nothing for music.
 pub fn status(item: &Item) -> Option<String> {
-    left(item).or_else(|| item.is_seen.then(|| "Watched".into()))
+    let is_seen = item.is_seen && !item.kind.is_music();
+    left(item).or_else(|| is_seen.then(|| "Watched".into()))
 }
 
 /// What is known of these, with a point between two of them.

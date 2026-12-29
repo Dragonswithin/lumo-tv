@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A film occupies an open title, with a short-lived status panel.
 //! Only Player's confirmations advance the picture after a jump.
+//! Music starts from a list. Its screen stays, and the arrows choose
+//! the song instead of the place in it.
 use super::{Key, Tv};
 use lumo_line::player::{Film, News, Order, State, TRACKS};
 use std::time::{Duration, Instant};
@@ -78,7 +80,8 @@ impl Showing {
 
     fn step(&mut self, now: Instant) {
         self.controls.take_if(|until| *until <= now);
-        if self.controls.is_some() && self.film.state == State::Plays && !self.tracks {
+        let is_seen = self.controls.is_some() || self.film.is_song;
+        if is_seen && self.film.state == State::Plays && !self.tracks {
             let position = self
                 .film
                 .position_after(now.saturating_duration_since(self.when));
@@ -94,7 +97,8 @@ impl Showing {
         if self.tracks {
             return None;
         }
-        let visible = shown && self.film.state != State::Opening;
+        // Behind music there is nothing to see.
+        let visible = shown && self.film.state != State::Opening && !self.film.is_song;
         let bar =
             (!visible || self.controls.is_some() || self.film.state != State::Plays).then(|| {
                 Film {
@@ -151,15 +155,26 @@ impl Showing {
                     self.words.clear();
                 }
             }
+            // Another song begins, or this one again. It plays, also after a pause.
+            Order::Next | Order::Previous => {
+                self.paused = false;
+                self.aim(Duration::ZERO);
+            }
             Order::Visit(_) => {}
         }
     }
 }
 
+/// A page from which something can start: the one of a film, or a list that can have songs.
+fn starts(name: &str) -> bool {
+    let first = name.split('.').next();
+    matches!(first, Some("title" | "list" | "found"))
+}
+
 impl Session {
     pub(super) fn present(&mut self, name: &str) {
         if self.current.is_none() && self.reload.is_none() {
-            self.title = name.starts_with("title.").then(|| name.to_owned());
+            self.title = starts(name).then(|| name.to_owned());
         }
     }
 
@@ -323,6 +338,7 @@ impl Tv {
                 if s.offered_captions && film.captions != Some(true) {
                     current.words.clear();
                 }
+                let is_another = current.film.title != film.title;
                 current.film = film;
                 // The confirmation is for an intermediate picture. Keep
                 // the bar at the new target and hide old captions until
@@ -337,6 +353,10 @@ impl Tv {
                     current.expect(order, now);
                 }
                 current.step(now);
+                // The list over the music marks the song that plays.
+                if is_another && current.tracks {
+                    self.ask_player(TRACKS, None, now);
+                }
             }
             News::Notice(text) => {
                 if s.current.as_ref().is_some_and(|c| !c.stopping) {
@@ -423,11 +443,16 @@ impl Tv {
             return true;
         }
         let position = c.film.position_after(now.saturating_duration_since(c.when));
+        let is_song = c.film.is_song;
+        // A held key goes to one song after the other, and never past one that nobody has seen.
+        let is_settled = s.next.is_none() && c.film.taken == s.taken;
         let order = match key {
             Key::Play => Some(Order::Play),
             Key::Pause => Some(Order::Pause),
             Key::Ok | Key::PlayPause => Some(if c.paused { Order::Play } else { Order::Pause }),
             Key::Back | Key::Stop => Some(Order::Stop),
+            Key::Right if is_song => (is_settled && c.film.next.is_some()).then_some(Order::Next),
+            Key::Left if is_song => is_settled.then_some(Order::Previous),
             Key::Right | Key::Forward => {
                 let to = position.saturating_add(SKIP);
                 Some(Order::Seek(

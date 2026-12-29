@@ -8,8 +8,9 @@
 //! server. That one runs in the lab, see `lab/jellyfin.py`.
 //!
 //! What a film shows is `ID.mkv` in a folder. What a server makes from it, from second N on, is
-//! `ID-N.mkv` there. Both can be missing, and then only the film fails. `/lab/reports` has what the
-//! client has said about its films, for the check at the end.
+//! `ID-N.mkv` there. Both can be missing, and then only the film fails. A song is the silence of
+//! `Sample::song`. `/lab/reports` has what the client has said about its films and songs, for the
+//! check at the end.
 //!
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
@@ -80,6 +81,7 @@ enum Answer {
     File(PathBuf),
     /// The same as if it was made at this moment: nobody knows its length.
     Running(PathBuf),
+    Sound(Vec<u8>),
     Refused(u16),
 }
 
@@ -187,10 +189,32 @@ impl StandIn {
                 of_show(library).map(list)
             }
             ("GET", ["shows", _, "episodes"]) => library.list(value("seasonid")).map(list),
-            ("GET", ["items"]) => match value("searchterm") {
-                "" => library.list(value("parentid")).map(list),
-                words => library.search(words).map(list),
-            },
+            ("GET", ["artists", "albumartists"]) => library
+                .list(&(value("parentid").to_owned() + "-artists"))
+                .map(list),
+            ("GET", ["items"]) if !value("searchterm").is_empty() => {
+                library.search(value("searchterm")).map(list)
+            }
+            // The albums of an artist, or the songs. Here a page also has a list of these songs.
+            ("GET", ["items"]) if !value("albumartistids").is_empty() => {
+                library.list(value("albumartistids")).map(|mut items| {
+                    items.retain(|item| item.kind == Kind::Album);
+                    list(items)
+                })
+            }
+            ("GET", ["items"]) if !value("artistids").is_empty() => library
+                .list(&(value("artistids").to_owned() + "-songs"))
+                .map(list),
+            ("GET", ["items"]) => {
+                let of = value("parentid");
+                let is_album = library.item(of).is_ok_and(|item| item.kind == Kind::Album);
+                let part = match value("includeitemtypes") {
+                    "MusicAlbum" => "-albums",
+                    "Audio" if !is_album => "-songs",
+                    _ => "",
+                };
+                library.list(&(of.to_owned() + part)).map(list)
+            }
             ("GET", ["items", "ffffffffffffffffffffffffffffffff"]) => Ok(Answer::Refused(403)),
             ("GET", ["items", id]) => self.details(library, id).map(Answer::Json),
             ("POST", ["items", id, "playbackinfo"]) => {
@@ -202,6 +226,14 @@ impl StandIn {
                 let ticks = value("starttimeticks").parse().unwrap_or(0);
                 let from = format!("-{}", time(ticks).as_secs());
                 Ok(Answer::Running(self.film(id, &from)))
+            }
+            ("GET", ["audio", id, "stream.aac"]) => {
+                let from = time(value("starttimeticks").parse().unwrap_or(0));
+                library.song(id, from).map(|mut song| {
+                    let mut data = Vec::new();
+                    song.stream.read_to_end(&mut data).unwrap();
+                    Answer::Sound(data)
+                })
             }
             ("GET", ["videos", id, _, "subtitles", number, "stream.srt"]) => library
                 .subtitles(id, number.parse().unwrap_or(0))
@@ -230,21 +262,13 @@ impl StandIn {
     /// An entry with everything about its file.
     fn details(&self, library: &mut Sample, id: &str) -> lumo_player::library::Result<Value> {
         let Ok(title) = library.title(id) else {
-            // A folder or a show has no file.
-            let parent = library.parent(id)?;
-            let list = parent.map_or("0".into(), |parent| parent.id);
-            let items = library.list(&list)?;
-            return items
-                .iter()
-                .find(|item| item.id == id)
-                .map(|item| {
-                    let mut data = entry(item);
-                    if item.kind == Kind::Season {
-                        data["SeriesId"] = list.into();
-                    }
-                    data
-                })
-                .ok_or("gone");
+            // A folder or a show has no file, and the client does not ask for the one of a song.
+            let item = library.item(id)?;
+            let mut data = entry(&item);
+            if item.kind == Kind::Season {
+                data["SeriesId"] = library.parent(id)?.ok_or("gone")?.id.into();
+            }
+            return Ok(data);
         };
         let mut json = entry(&title.item);
         if title.item.kind == Kind::Episode {
@@ -294,6 +318,10 @@ impl StandIn {
         id: &str,
         body: &Value,
     ) -> lumo_player::library::Result<Value> {
+        let item = library.item(id)?;
+        if item.kind == Kind::Song {
+            return song(&item, body);
+        }
         let mut source = self.source(library, id)?;
         let sound = body["AudioStreamIndex"].as_u64().unwrap_or(1);
         let streams = &source["MediaStreams"];
@@ -348,6 +376,28 @@ impl StandIn {
     }
 }
 
+/// A server makes any sound that a client has asked for, but only in a form that it has named.
+fn song(item: &Item, body: &Value) -> lumo_player::library::Result<Value> {
+    let profiles = body["DeviceProfile"]["TranscodingProfiles"].as_array();
+    let is_sound = |profile: &&Value| profile["Type"] == "Audio" && profile["AudioCodec"] == "aac";
+    let profile = profiles.and_then(|all| all.iter().find(is_sound));
+    let profile = profile.ok_or("no form")?;
+    let id = item.id.as_str();
+    let from = body["StartTimeTicks"].as_u64().unwrap_or(0);
+    let start = match from {
+        0 => String::new(),
+        from => format!("&StartTimeTicks={from}"),
+    };
+    let source = json!({
+        "Id": id, "Name": item.name, "Container": "flac", "RunTimeTicks": ticks(item.length),
+        "SupportsDirectPlay": false, "SupportsDirectStream": false, "SupportsTranscoding": true,
+        "TranscodingContainer": profile["Container"], "TranscodingSubProtocol": profile["Protocol"],
+        "TranscodingUrl":
+            format!("/audio/{id}/stream.aac?MediaSourceId={id}&AudioCodec=aac&ApiKey={KEY}{start}"),
+    });
+    Ok(json!({"MediaSources": [source], "PlaySessionId": SECRET}))
+}
+
 fn report(library: &mut Sample, event: &[&str], body: &Value) -> lumo_player::library::Result<()> {
     let moment = match event {
         [] => Moment::Begins,
@@ -357,12 +407,15 @@ fn report(library: &mut Sample, event: &[&str], body: &Value) -> lumo_player::li
         _ => return Err("unknown"),
     };
     if moment == Moment::Begins {
-        library.open(&Wish {
-            id: body["ItemId"].as_str().unwrap_or_default().into(),
-            from: Duration::ZERO,
-            sound: None,
-            drawn: None,
-        })?;
+        let id = body["ItemId"].as_str().unwrap_or_default();
+        if library.song(id, Duration::ZERO).is_err() {
+            library.open(&Wish {
+                id: id.into(),
+                from: Duration::ZERO,
+                sound: None,
+                drawn: None,
+            })?;
+        }
     }
     library.report(moment, time(body["PositionTicks"].as_u64().unwrap_or(0)))
 }
@@ -388,6 +441,9 @@ fn entry(item: &Item) -> Value {
         Kind::Season => "Season",
         Kind::Film => "Movie",
         Kind::Episode => "Episode",
+        Kind::Artist => "MusicArtist",
+        Kind::Album => "MusicAlbum",
+        Kind::Song => "Audio",
     };
     let mut json = json!({
         "Id": item.id, "ServerId": SERVER_ID, "Name": item.name, "Type": kind,
@@ -400,14 +456,24 @@ fn entry(item: &Item) -> Value {
             json[name] = value;
         }
     };
-    let is_shows = item.name == "Shows";
-    let folder = if is_shows { "tvshows" } else { "movies" };
+    let folder = match item.name.as_str() {
+        "Shows" => "tvshows",
+        "Music" => "music",
+        _ => "movies",
+    };
     add(
         "CollectionType",
         (item.kind == Kind::Folder).then(|| folder.into()),
     );
     add("ProductionYear", item.year.map(Into::into));
     add("SeriesName", item.show.as_deref().map(Into::into));
+    add("Album", item.album.as_deref().map(Into::into));
+    if item.kind == Kind::Album {
+        add("AlbumArtist", item.artist.as_deref().map(Into::into));
+    }
+    let artists = item.artist.iter().filter(|_| item.kind == Kind::Song);
+    let artists: Vec<_> = artists.flat_map(|names| names.split(", ")).collect();
+    add("Artists", (item.kind == Kind::Song).then(|| artists.into()));
     if item.kind == Kind::Season {
         add("IndexNumber", item.season.map(Into::into));
     } else {
@@ -416,7 +482,9 @@ fn entry(item: &Item) -> Value {
     }
     if item.kind.plays() {
         add("RunTimeTicks", Some(ticks(item.length).into()));
-        add("MediaType", Some("Video".into()));
+        let is_song = item.kind == Kind::Song;
+        let medium = if is_song { "Audio" } else { "Video" };
+        add("MediaType", Some(medium.into()));
     }
     json
 }
@@ -578,6 +646,10 @@ fn send(stream: &mut TcpStream, question: &Question, answer: Answer) -> Result<(
             };
             head("200 OK", pieces(question))?;
             send_all(stream, question, &mut file)
+        }
+        Answer::Sound(data) => {
+            head("200 OK", pieces(question))?;
+            send_all(stream, question, &mut &data[..])
         }
     }
 }

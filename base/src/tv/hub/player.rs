@@ -16,7 +16,7 @@ mod movie;
 pub use movie::Picture;
 
 pub(super) const LINK: &str = "tv.player";
-const HELP: &str = "Watch films and series from your Jellyfin server.";
+const HELP: &str = "Watch films and series and hear music from your Jellyfin server.";
 const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Apps.";
 // The guest thread waits ten seconds for a remote page. A local
 // connection to a running process should arrive considerably sooner.

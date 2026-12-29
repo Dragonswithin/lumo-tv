@@ -48,9 +48,9 @@ impl Connection {
             return;
         }
         list.push(tool("player_plan",
-            "Preview a playback change. Start only the title open on the TV. For other actions use the current film ID. Seek in milliseconds, or choose a track number from player_title.",
+            "Preview a playback change. Start only the title open on the TV, or a song in the list open there. For other actions use the current film or song ID. Next and previous are for songs. Seek in milliseconds, or choose a track number from player_title.",
             json!({
-                "action":{"type":"string","enum":["start","resume","pause","play","seek","stop","sound","subtitles","subtitles_off"]},
+                "action":{"type":"string","enum":["start","resume","pause","play","next","previous","seek","stop","sound","subtitles","subtitles_off"]},
                 "id":{"type":"string","pattern":"^[a-f0-9]{32}$"},
                 "position_ms":{"type":"integer","minimum":0},
                 "track":{"type":"integer","minimum":0,"maximum":4294967295_u64},

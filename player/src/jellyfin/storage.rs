@@ -85,7 +85,8 @@ impl Saved {
             user_id: self.user_id.clone(),
             client: client.clone().signed(&self.token)?,
             check: Some((client, self.server.clone())),
-            movie: None,
+            opened: None,
+            playing: None,
         })
     }
 }

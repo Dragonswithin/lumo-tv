@@ -29,11 +29,16 @@
 //!   Without it the base never sends `{"order":"captions","on":true}`.
 //! - `{"subtitle":"One line\nand another"}` has the words over the film from now on, or none.
 //!
+//! - `"song":true` on a film says that it has no pictures. The base then shows a page of its own
+//!   with the title, and `"next"` is the title after it, if there is one. Songs follow each other
+//!   by themselves: the next film just has another title and begins at its own zero. Only for one of
+//!   them the base sends `{"order":"next"}` and `{"order":"previous"}`.
+//!
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
 //!
 //! A row of a page opens the film, so there is no order for that. Sound and subtitles are the page
-//! `TRACKS`. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
+//! `TRACKS`. For a song that is the list of all that play. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
 //! and their time is the place in the film. The base takes them only during a visit. It leaves the
 //! page on the screen until the pictures really move, so nobody ever looks at a film that stands.
 //!
@@ -134,6 +139,10 @@ pub enum Order {
     Seek(Duration),
     /// Sent only for a film that has advertised the caption control.
     Captions(bool),
+    /// The song after this one. Also this and the one below are only for a song.
+    Next,
+    /// The beginning of this song, or the one before it if this one has just begun.
+    Previous,
 }
 
 impl Order {
@@ -145,6 +154,8 @@ impl Order {
             Self::Stop => "stop",
             Self::Seek(_) => "seek",
             Self::Captions(_) => "captions",
+            Self::Next => "next",
+            Self::Previous => "previous",
         }
     }
 
@@ -167,6 +178,8 @@ impl Order {
             "play" => Some(Self::Play),
             "pause" => Some(Self::Pause),
             "stop" => Some(Self::Stop),
+            "next" => Some(Self::Next),
+            "previous" => Some(Self::Previous),
             "seek" => time(&fields, "to").map(Self::Seek),
             "captions" => match fields.get("on")? {
                 Json::Flag(on) => Some(Self::Captions(*on)),
@@ -202,7 +215,7 @@ impl State {
 pub struct Film {
     pub state: State,
     pub title: String,
-    /// The year, or the season and the episode. May be empty.
+    /// The year, the season and the episode, or who plays a song. May be empty.
     pub about: String,
     /// Where it was when the player said this.
     pub position: Duration,
@@ -213,6 +226,10 @@ pub struct Film {
     /// No usable track, still loading or an earlier Player.
     /// A gap between words does not switch off the chosen track.
     pub captions: Option<bool>,
+    /// There are no pictures, only sound.
+    pub is_song: bool,
+    /// What comes after a song.
+    pub next: Option<String>,
 }
 
 impl Film {
@@ -259,6 +276,10 @@ impl News {
                 if let Some(on) = film.captions {
                     fields.push(("captions", on.into()));
                 }
+                if film.is_song {
+                    fields.push(("song", true.into()));
+                    fields.extend(film.next.as_deref().map(|next| ("next", next.into())));
+                }
                 fields
             }
             Self::Notice(text) => vec![("notice", text.as_str().into())],
@@ -285,6 +306,8 @@ impl News {
             return Some(Self::Nothing(why));
         }
         let (state, _) = State::ALL.into_iter().find(|(_, known)| *known == word)?;
+        let is_song = matches!(fields.get("song"), Some(Json::Flag(true)));
+        let next = fields.text("next").filter(|_| is_song);
         Some(Self::Film(Film {
             state,
             title: fields.clean("title", LONGEST_TITLE),
@@ -296,6 +319,10 @@ impl News {
                 Some(Json::Flag(on)) => Some(*on),
                 _ => None,
             },
+            is_song,
+            next: next
+                .map(|next| clean(next, LONGEST_TITLE))
+                .filter(|next| !next.is_empty()),
         }))
     }
 }
@@ -330,6 +357,8 @@ mod tests {
             length: Some(92 * MINUTE),
             taken: 3,
             captions: None,
+            is_song: false,
+            next: None,
         }
     }
 
@@ -417,6 +446,8 @@ mod tests {
             Order::Stop,
             Order::Seek(Duration::ZERO),
             Order::Seek(place),
+            Order::Next,
+            Order::Previous,
         ] {
             assert_eq!(Order::read(&order.line()), Some(order));
         }
@@ -467,6 +498,24 @@ mod tests {
         ] {
             assert_eq!(News::read(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn only_a_song_has_another_one_after_it() {
+        let mut song = Film {
+            is_song: true,
+            next: Some("Noon".into()),
+            ..film(State::Plays)
+        };
+        let line = News::Film(song.clone()).line();
+        assert!(line.contains("\"song\":true,\"next\":\"Noon\""));
+        assert_eq!(News::read(&line), Some(News::Film(song.clone())));
+        song.next = None;
+        let last = News::Film(song.clone());
+        assert_eq!(News::read(&last.line()), Some(last));
+        // An earlier base does not know the word, and an earlier player never says it.
+        let old = line.replace("\"song\":true,", "");
+        assert_eq!(News::read(&old), Some(News::Film(film(State::Plays))));
     }
 
     #[test]

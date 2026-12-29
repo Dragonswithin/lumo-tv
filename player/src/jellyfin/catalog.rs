@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Library information, subject to the same video limits as Cast.
+//! `music` knows where the lists with songs are.
 //! Keep only fields used by a page or the selected media source.
 use super::*;
+use crate::library::music::Part;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
 /// A folder can have this many other entries in a row before its next film. The server leaves out
-/// the photos, but a folder for everything can have thousands of songs. They would use up the time
+/// the photos, but a folder for everything can have thousands of books. They would use up the time
 /// of the whole call.
 const OTHERS: usize = 1024;
 /// Entries in one answer. Each takes about 450 bytes, far below the limit for an answer. The way to
@@ -20,17 +22,33 @@ fn number(n: &Value) -> Option<u32> {
     u32::try_from(n.as_u64()?).ok()
 }
 
+/// All who play in a song, and whose album it is. Compilations have an artist for each song.
+fn artist(data: &Value, kind: Kind) -> Option<String> {
+    let of_album = || text(&data["AlbumArtist"], 120);
+    let all = || {
+        let names = data["Artists"].as_array()?.iter().take(8);
+        let names: Vec<_> = names.filter_map(|name| text(name, 120)).collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    match kind {
+        Kind::Album => of_album().or_else(all),
+        Kind::Song => all().or_else(of_album),
+        _ => None,
+    }
+}
+
 fn item(data: &Value) -> Option<Item> {
     let kind = match data["Type"].as_str()? {
         // Nothing in these can be played here.
-        _ if matches!(data["CollectionType"].as_str(), Some("music" | "books")) => return None,
+        _ if data["CollectionType"] == "books" => return None,
         // The same file is one or the other, by the kind of its library.
         "Movie" | "Video" | "MusicVideo" => Kind::Film,
         "Episode" => Kind::Episode,
         "Series" => Kind::Show,
         "Season" => Kind::Season,
-        // The server also has them for songs.
-        "Playlist" if data["MediaType"] == "Audio" => return None,
+        "MusicArtist" => Kind::Artist,
+        "MusicAlbum" => Kind::Album,
+        "Audio" => Kind::Song,
         // A folder with a photo in it is an album, also when most of it is videos.
         "Folder" | "PhotoAlbum" | "UserView" | "CollectionFolder" | "BoxSet" | "Playlist" => {
             Kind::Folder
@@ -55,6 +73,8 @@ fn item(data: &Value) -> Option<Item> {
         show: text(&data["SeriesName"], 120),
         season,
         episode,
+        artist: artist(data, kind),
+        album: text(&data["Album"], 120).filter(|_| kind == Kind::Song),
         year: number(&data["ProductionYear"]).filter(|n| *n <= 9999),
         length,
         position: if position < length || length.is_zero() {
@@ -165,7 +185,7 @@ fn track(data: &Value) -> Option<Track> {
 
 fn details(data: &Value) -> Option<(Value, Title)> {
     let item = item(data)?;
-    if !item.kind.plays() {
+    if !matches!(item.kind, Kind::Film | Kind::Episode) {
         return None;
     }
     let sources = data["MediaSources"].as_array()?;
@@ -221,7 +241,8 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
         Kind::Folder => format!(
             "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
         ),
-        Kind::Film | Kind::Episode => return Err(GONE),
+        Kind::Artist | Kind::Album => music::place(kind, name, None)?,
+        Kind::Film | Kind::Episode | Kind::Song => return Err(GONE),
     })
 }
 
@@ -296,7 +317,7 @@ impl Active {
         }
         self.entries(
             &format!(
-                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo&SearchTerm={}&",
+                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo,MusicArtist,MusicAlbum,Audio&SearchTerm={}&",
                 quote(words)
             ),
             MOST_ITEMS,
@@ -316,9 +337,21 @@ impl Active {
         Ok(data)
     }
     pub(super) fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
+        let (name, part) = Part::read(name);
         let data = self.get(name, until)?;
         let kind = item(&data).ok_or(GONE)?.kind;
-        self.entries(&place(&data, kind, name)?, MOST_ITEMS, until)
+        let is_music = data["CollectionType"] == "music";
+        let place = match part {
+            None if is_music => return Ok(Part::all(name)),
+            None => place(&data, kind, name)?,
+            Some(_) if kind == Kind::Folder && !is_music => return Err(GONE),
+            Some(_) => music::place(kind, name, part)?,
+        };
+        let mut items = self.entries(&place, MOST_ITEMS, until)?;
+        if kind == Kind::Artist && part.is_none() {
+            items.push(Part::Songs.item(name));
+        }
+        Ok(items)
     }
     /// The details with what comes after it: the other files of a film, because the server has only
     /// the first one in its lists, or the next episode. Without them, this one still plays.
@@ -444,7 +477,8 @@ mod tests {
             user_id: "a".repeat(32),
             client,
             check: None,
-            movie: None,
+            opened: None,
+            playing: None,
         };
         (active, server)
     }
@@ -477,32 +511,49 @@ mod tests {
         }
         // Home videos lie between photos, and that makes their folder an album.
         assert_eq!(of("PhotoAlbum"), Some(Kind::Folder));
-        for name in ["Photo", "Audio", "MusicArtist", "Book"] {
+        for name in ["Photo", "AudioBook", "Book"] {
             assert_eq!(of(name), None, "{name}");
+        }
+        for (name, kind) in [
+            ("MusicArtist", Kind::Artist),
+            ("MusicAlbum", Kind::Album),
+            ("Audio", Kind::Song),
+        ] {
+            assert_eq!(of(name), Some(kind), "{name}");
         }
         let library = |of: Value| {
             kind(
                 json!({"Id":"a".repeat(32),"Name":"A","Type":"CollectionFolder","CollectionType":of}),
             )
         };
-        for name in ["movies", "tvshows", "homevideos", "musicvideos", "boxsets"] {
+        for name in [
+            "movies",
+            "tvshows",
+            "homevideos",
+            "musicvideos",
+            "boxsets",
+            "music",
+        ] {
             assert_eq!(library(name.into()), Some(Kind::Folder), "{name}");
         }
         // One for everything has no name for that.
         assert_eq!(library(Value::Null), Some(Kind::Folder));
-        for name in ["music", "books"] {
-            assert_eq!(library(name.into()), None, "{name}");
-        }
+        assert_eq!(library("books".into()), None);
     }
     #[test]
-    fn a_playlist_counts_if_it_can_have_a_film() {
-        let kind = |of: &str| {
-            let data = json!({"Id":"a".repeat(32),"Name":"A","Type":"Playlist","MediaType":of});
-            item(&data).map(|item| item.kind)
+    fn a_song_names_who_plays_in_it_and_an_album_whose_it_is() {
+        let of = |kind: &str| {
+            let data = json!({"Id":"a".repeat(32),"Name":"A","Type":kind,"Album":"Low Water",
+                "AlbumArtist":"The Lanterns","Artists":["The Lanterns","Nora Vale"]});
+            let item = item(&data).unwrap();
+            (item.artist, item.album)
         };
-        assert_eq!(kind("Video"), Some(Kind::Folder));
-        // The server calls one without anything in it a playlist for sound.
-        assert_eq!(kind("Audio"), None);
+        let both = Some("The Lanterns, Nora Vale".to_owned());
+        assert_eq!(of("Audio"), (both, Some("Low Water".into())));
+        assert_eq!(of("MusicAlbum"), (Some("The Lanterns".into()), None));
+        assert_eq!(of("Movie"), (None, None));
+        let alone = json!({"Id":"a".repeat(32),"Name":"A","Type":"Audio","Artists":[]});
+        assert_eq!(item(&alone).unwrap().artist, None);
     }
     #[test]
     fn what_a_person_has_put_together_keeps_its_order() {
