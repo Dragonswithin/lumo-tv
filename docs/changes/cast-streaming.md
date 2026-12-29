@@ -580,3 +580,29 @@ in this run. Stalls and slow controls persist beyond that fragment.
 HDMI-5, 1080p120 SDR, processing and low latency returned, mute
 was confirmed and the memory guard stayed unchanged. The picture
 remains unobserved.
+
+## Offering a lower rate at the same resolution
+
+Leave the high variant first with the same seven fragments and
+playlist as the six-second HLS control. Add a second, locally
+encoded silent HEVC Main 10 HDR10 variant, also 3840×2160 at
+24 fps. Match all 960 frame times and 40 sync points. The new
+variant averages 11.45 Mbps with a peak of 16.12 Mbps across
+whole segments. The busiest file is 11.69 MB. This changes the
+compressed picture data and may affect picture quality.
+
+On `b07ca8829d2a` with Cast `52b9ec5eabc8`, the default receiver
+requested only the lower variant's playlist, initialization and
+seven segments, once each. It started playing 4.41 s after LOAD
+and reported FINISHED at 44.87 s. No further BUFFERING state
+or TV clock hold was recorded. Eight status requests at five-second
+intervals took 15 ms at the median, 392 ms at the slowest.
+No log reader ran during the film. The TV counted 960 decoded,
+960 shown and none omitted. HDMI-5 returned at 1080p120 SDR
+with processing and low latency restored, speakers off, soundbar
+muted and the memory guard unchanged.
+
+For a controlled HLS origin this gives one working option at the
+same resolution. There was no switch during playback. This run
+cannot establish visual quality, a universal bitrate ceiling or
+a remedy for services that offer only the failing high variant.
