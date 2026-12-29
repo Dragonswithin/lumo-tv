@@ -192,6 +192,22 @@ mod tests {
     }
 
     #[test]
+    fn a_player_behind_an_app_comes_to_the_screen_when_it_begins() {
+        let (mut tv, now) = tv_with_app();
+        // The TV has called it when the input came. Its answer to that is no reason.
+        tv.pass(now + Duration::from_secs(2));
+        begins(&mut tv, now + Duration::from_secs(3));
+        assert!(tv.hub_selected());
+        let later = now + Duration::from_secs(60);
+        tv.words_for_players();
+        assert_eq!(begins(&mut tv, later), None);
+        assert!(!tv.hub_selected());
+        assert_eq!(tv.input(), Input::HDMI_1);
+        tv.pass(later);
+        assert_eq!(tv.words_for_players(), [], "everybody knows it already");
+    }
+
+    #[test]
     fn a_device_wakes_the_tv_if_it_may() {
         let place = Place::on(Input::hdmi(3).unwrap());
         for (cec, input) in [(2, place.input()), (1, None), (0, None)] {

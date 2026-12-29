@@ -53,7 +53,7 @@ const ANSWERS: Duration = Duration::from_secs(15);
 /// What a device wants from the TV.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Want {
-    /// To be shown. It is at this input, which the TV does not show yet.
+    /// To be shown. It is at this input, which the TV does not show yet, or which is covered.
     Show(Input),
     /// That the TV goes off. It is the one that the TV shows, and nothing covers its picture.
     Off,
@@ -238,7 +238,7 @@ impl Players {
     }
 
     /// Go to the device in this place if it has begun by itself. The answer is its input,
-    /// unless the TV shows that one already or looks switched off.
+    /// unless the TV shows its picture already or looks switched off.
     fn follow(&mut self, from: u8, place: Place, now: Instant) -> Option<Input> {
         let begins = |(who, at): &mut (u8, Instant)| *who == from && now < *at + SOON;
         self.begins.take_if(begins)?;
@@ -248,7 +248,7 @@ impl Players {
         }
         let input = place.input().filter(|_| self.shown.is_some())?;
         if self.shown == Some(input) {
-            return None;
+            return self.covered.then_some(input);
         }
         // Everybody has heard it from the device, so nobody has to be told or called.
         self.release();
