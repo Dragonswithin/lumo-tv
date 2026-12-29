@@ -335,6 +335,29 @@ with the parts for films, or to a repaired one with the same files, and back.
 Its controller has to include the original receipt when built. Never mix an
 older controller with a new runtime.
 
+### Updating the controller without moving the engine
+
+Use this for a controller change on a [supported starting archive](baseline.py).
+The builder uses the two Web receipts in the starting program. On
+its first upgrade from an older controller, the installed engine
+also supplies the fixed return receipt. An engine migration still
+requires the full Web procedure.
+
+```sh
+make build-part-update PART=web HUB_BASE="$SAVED" OUT="$NEW"
+```
+
+After [installing the system update](../docs/alone.md#changing-one-part)
+and confirming its version, keep the starting `release.tar` as
+`SAVED`. For either app operation below on a one-way release, pass
+`--from "$SAVED"`. The host checks the two releases, the component
+manifest and the installed engine before transferring the app.
+No inverse folder or engine payload is needed for that transfer.
+
+```sh
+python3 -B web/install.py root@TV "$NEW" --from "$SAVED" --update-app "$NEW_PACKAGE" "$OLD_SHA256" "$NEW_SHA256"
+```
+
 ### Replacing the two configured trial apps
 
 The new controller can replace one configured package at a time. Keep

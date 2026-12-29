@@ -106,6 +106,43 @@ class LicensedAudio(unittest.TestCase):
                         self.assertNotIn(files, baseline.RECEIVERS)
 
 
+class ControllerOnly(unittest.TestCase):
+    def test_controller_carries_both_installed_receipts_and_only_changes_itself(self):
+        def record(mark, raw):
+            return mark + len(raw).to_bytes(4, "little") + raw
+
+        active, fixed = b"current", b"original"
+        current = record(release.MARK, active)
+        anchor = record(baseline.RETURN, fixed)
+        worker, cast = next(iter(baseline.LICENSED_WORKERS)), baseline.LICENSED_AUDIO
+        components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, cast)}
+        components["bin/lumo-base"] = worker
+        original = {"bin/lumo-web": current + anchor, "etc/version": b"old"}
+        new = {"bin/lumo-web": b"rebuilt" + current + anchor, "etc/version": b"new"}
+
+        def inventory(path):
+            return {"components": components}, original if path == "installed" else new
+
+        with patch.object(release, "inventory", side_effect=inventory), TemporaryDirectory() as root:
+            folder = Path(root)
+            baseline.controller_files("installed", folder)
+            self.assertEqual((folder / "engine.json").read_bytes(), active)
+            self.assertEqual((folder / "return-engine.json").read_bytes(), fixed)
+            baseline.check_controller("installed", "changed")
+            for wrong in [current, record(release.MARK, b"other") + anchor,
+                          current + record(baseline.RETURN, b"other")]:
+                with patch.dict(new, {"bin/lumo-web": wrong}), self.assertRaises(ValueError):
+                    baseline.check_controller("installed", "changed")
+            with patch.dict(new, {"bin/lumo-hub": b"unexpected"}), self.assertRaises(ValueError):
+                baseline.check_controller("installed", "changed")
+            # A first update adopts the installed receipt as its fixed destination.
+            original["bin/lumo-web"] = current
+            with self.assertRaisesRegex(ValueError, "fixed Web receipt"):
+                baseline.check_controller("installed", "changed")
+            new["bin/lumo-web"] = current + record(baseline.RETURN, active)
+            baseline.check_controller("installed", "changed")
+
+
 class PairedSupport(unittest.TestCase):
     def setUp(self):
         scratch = TemporaryDirectory()

@@ -442,6 +442,28 @@ def return_receipt(controller):
     return release.active_engine(controller)
 
 
+def controller_files(saved, folder):
+    """Build just lumo-web using the receipts carried by the installed program."""
+    active = runtime(saved)
+    _, files = release.inventory(saved)
+    fixed = return_receipt(files["bin/lumo-web"])
+    for name, raw in (("engine.json", active), ("return-engine.json", fixed)):
+        with (folder / name).open("xb") as out:
+            out.write(raw)
+
+
+def check_controller(saved, rebuilt):
+    """The only allowed change is a new controller for the same engine."""
+    active = runtime(saved, rebuilt)
+    _, original = release.inventory(saved)
+    _, changed = release.inventory(rebuilt)
+    controller = changed["bin/lumo-web"]
+    if release.active_engine(controller) != active:
+        raise ValueError("the controller changed the active Web receipt")
+    if release.engine_record(controller, RETURN) != return_receipt(original["bin/lumo-web"]):
+        raise ValueError("the controller changed the fixed Web receipt")
+
+
 def prepare(saved, target, *, runtime_only=True, save_return=None):
     if runtime_only:
         active = runtime(saved)
@@ -556,18 +578,31 @@ if __name__ == "__main__":
     parser.add_argument("saved", type=Path)
     parser.add_argument("rebuilt", type=Path, nargs="?")
     parser.add_argument("--runtime", action="store_true")
+    controller = parser.add_mutually_exclusive_group()
+    controller.add_argument("--controller-files", type=Path, metavar="FOLDER",
+                            help="extract the installed receipts for a controller-only build")
+    controller.add_argument("--check-controller", action="store_true",
+                            help="verify a rebuilt controller for the same engine")
     parser.add_argument("--prepare", type=Path, metavar="NEW_FOLDER")
     parser.add_argument("--save-return", type=Path, help="pass the fixed Web receipt into the build")
     parser.add_argument("--bundle", type=Path, nargs=3, metavar=("OUTPUT", "OLD", "NEW"))
     parser.add_argument("--stage-return", type=Path, nargs=2, metavar=("FALLBACK", "OUTPUT"),
                         help="prepare a direct return across a Web Engine change")
     args = parser.parse_args()
+    if args.controller_files or args.check_controller:
+        if (args.runtime or args.prepare or args.bundle or args.stage_return or
+                bool(args.rebuilt) != args.check_controller):
+            parser.error("use --controller-files with one archive, --check-controller with two")
     if args.save_return and not args.prepare:
         parser.error("--save-return requires --prepare")
     if args.stage_return and (args.rebuilt or args.prepare or args.runtime or args.bundle):
         parser.error("--stage-return requires only the installed archive, fallback archive and output")
     try:
-        if args.stage_return:
+        if args.controller_files:
+            controller_files(args.saved, args.controller_files)
+        elif args.check_controller:
+            check_controller(args.saved, args.rebuilt)
+        elif args.stage_return:
             print(stage_return(args.saved, *args.stage_return))
         elif args.prepare:
             print(prepare(args.saved, args.prepare, runtime_only=args.runtime, save_return=args.save_return) or "")

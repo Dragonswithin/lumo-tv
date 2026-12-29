@@ -15,7 +15,7 @@
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
 #                       LUMO_AVC_TIMESTAMPS=1 includes private end-of-stream timing reports.
 #                       Not for a release: Settings then do not come up from below
-#   build-part-update   update hub, network or phone alone. The updater part includes
+#   build-part-update   update hub, network, phone or Web controller alone. The updater part includes
 #                       lumo-update with lumo-start, which has its page
 #   check-base-remote   the tests of Lumo Remote, the Android app, against lumo-phone
 #   check-base-rights   whether lumo-phone gives up root and still keeps its files
@@ -414,7 +414,16 @@ VIEW
                     network) crates=(net) programs=(lumo-net) ;;
                     phone) crates=(phone) programs=(lumo-phone) ;;
                     updater) crates=(start first) programs=(lumo-start lumo-update) ;;
-                    *) stop 'PART must be hub, network, phone or updater.' ;;
+                    web)
+                        # Reuse the current engine, without building or moving a runtime.
+                        variant=--web-controller
+                        crates=(web)
+                        programs=(lumo-web)
+                        python3 -BI web/baseline.py "$saved" --controller-files "$work"
+                        unset LUMO_WEB_PREVIOUS_RECEIPT
+                        export LUMO_WEB_RECEIPT=/mnt/engine.json
+                        export LUMO_WEB_RETURN_RECEIPT=/mnt/return-engine.json ;;
+                    *) stop 'PART must be hub, network, phone, updater or web.' ;;
                 esac
             elif [[ $1 == build-cast-release ]]; then
                 [[ -n ${HUB_BASE:-} ]] || stop 'Name the installed release archive with HUB_BASE.'

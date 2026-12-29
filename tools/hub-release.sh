@@ -8,7 +8,7 @@ export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
-    $mode == --hub-program || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
+    $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ]] || exit 2
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hub-release.XXXXXXXX")
 publish=
@@ -164,7 +164,7 @@ elif [[ $mode == --cast || $mode == --cast-receiver ]]; then
     fi
     install -m 755 -t "$files" -- "$binaries/lumo-cast"
     install -m 644 -t "$files" -- "$binaries/libcast_lumo.so" "$binaries/FFmpeg-LICENSE"
-elif [[ $mode == --web ]]; then
+elif [[ $mode == --web || $mode == --web-controller ]]; then
     # Keep Base and the entire installed Cast pipeline byte for byte.
     [[ ${extra[0]:-} == --hub-web ]] || stop 'This release needs Hub and Web Engine already installed.'
     install -m 755 -t "$files" -- "$binaries/lumo-web"
@@ -184,6 +184,9 @@ after=$(<"$work/tree/etc/version")
 [[ $(cd "$work" && "${RELEASE_READER:?}") == "$after" ]] ||
     stop 'The TV archive reader could not verify the new release.'
 check_release_files "$saved" "$source_archive"
+if [[ $mode == --web-controller ]]; then
+    python3 -BI web/baseline.py "$work/saved.tar" "$work/release.tar" --check-controller
+fi
 mkdir -p -- "$(dirname -- "$out")"
 # Normal TV builds keep the same known-good fallback. Full Web Engine
 # bundles still need both controllers for the separate runtime migration.

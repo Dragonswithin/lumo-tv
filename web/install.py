@@ -197,13 +197,16 @@ def app_pair(package, source, target):
 
 
 def send(host, folder, app=None, expected=None, previous=None, runtime=None, *,
-         direction=None, check_only=False, replace_app=None):
+         direction=None, check_only=False, replace_app=None, source_release=None):
     check(re.fullmatch(r"root@[a-zA-Z0-9.:_-]+", host), "expected root@HOST")
     runtime = runtime or folder
     if direction and previous is None:
         previous = folder / "rollback"
     sources = [folder / "release.txt", folder / "release.tar", runtime / "engine.json",
                app if app is not None else runtime / "engine.bin"]
+    if source_release is not None:
+        check(app is not None and not direction and previous is None, "use --from for an app transfer only")
+        sources.append(source_release)
     if previous is not None:
         sources.extend([previous / "engine.json", previous / "engine.bin"])
     undo = direction == "undo"
@@ -249,6 +252,10 @@ def send(host, folder, app=None, expected=None, previous=None, runtime=None, *,
         check("web" in destination and
               destination["web"]["receipt"] == hashlib.sha256(original).hexdigest(),
               "rollback engine differs from the previous controller")
+    elif source_release is not None:
+        # The controller is already installed. Bind its manifest to the
+        # archive from which the TV took this update.
+        _, system = support.forward(folder / "release.txt", folder / "release.tar", source_release)
     else:
         _, system = support.prepared(folder / "release.txt", folder / "release.tar")
     release = system["version"]
@@ -318,6 +325,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host")
     parser.add_argument("release", type=Path)
+    parser.add_argument("--from", dest="source_release", type=Path, metavar="ARCHIVE",
+                        help="for an app on a one-way release, give its starting release.tar")
     parser.add_argument("--runtime-folder", type=Path,
                         help="use a separate matching engine folder with a system-only release")
     parser.add_argument("--check-only", action="store_true",
@@ -333,6 +342,8 @@ if __name__ == "__main__":
     group.add_argument("--update-app", nargs=3, metavar=("PACKAGE", "FROM_SHA256", "TO_SHA256"),
                        help="replace a reviewed Litefin or Immich Lite package without a saved session")
     args = parser.parse_args()
+    if args.source_release and not (args.app or args.update_app):
+        parser.error("--from requires --app or --update-app")
     if args.check_only and not (args.upgrade or args.undo_upgrade):
         parser.error("--check-only requires --upgrade or --undo-upgrade")
     try:
@@ -344,9 +355,10 @@ if __name__ == "__main__":
         elif args.update_app:
             path, original, replacement = args.update_app
             send(args.host, args.release, Path(path), replacement, runtime=args.runtime_folder,
-                 replace_app=original)
+                 replace_app=original, source_release=args.source_release)
         elif args.app:
-            send(args.host, args.release, Path(args.app[0]), args.app[1], runtime=args.runtime_folder)
+            send(args.host, args.release, Path(args.app[0]), args.app[1], runtime=args.runtime_folder,
+                 source_release=args.source_release)
         else:
             send(args.host, args.release, previous=args.refresh, runtime=args.runtime_folder)
     except (ValueError, OSError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as e:

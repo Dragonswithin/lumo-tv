@@ -902,6 +902,25 @@ class OwnerTransfer(unittest.TestCase):
         self.assertEqual(self.calls[-1], "status")
         self.assertEqual(len(self.calls), 3)
 
+    def test_app_transfer_after_a_one_way_update_checks_the_starting_archive(self):
+        first = self.system / "rollback/release.tar"
+        ready = self.system / "forward"
+        baseline.release.stage_update(ready, self.system / "release.tar", first)
+        self.assertFalse((ready / "rollback").exists())
+        self.installed = [{"id": "photos", "enabled": True}]
+        with patch("install.subprocess.run", side_effect=self.run_ssh), patch("builtins.print"):
+            send("root@tv.invalid", ready, self.package, digest(b"test"), source_release=first)
+        self.assertEqual(self.calls[-1], "verify")
+        with patch("install.subprocess.run", side_effect=AssertionError("unexpected SSH")):
+            with self.assertRaisesRegex(ValueError, "different installed release"):
+                send("root@tv.invalid", ready, self.package, digest(b"test"),
+                     source_release=ready / "release.tar")
+            with self.assertRaisesRegex(ValueError, "app transfer only"):
+                send("root@tv.invalid", ready, source_release=first)
+            (ready / "components.json").write_text("{}")
+            with self.assertRaises(ValueError):
+                send("root@tv.invalid", ready, self.package, digest(b"test"), source_release=first)
+
     def test_requires_one_new_enabled_app_and_full_readback(self):
         with self.assertRaisesRegex(ValueError, "inventory"):
             self.transfer()
