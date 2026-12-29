@@ -593,6 +593,36 @@ fn a_sound_that_was_on_its_way_at_a_seek_is_no_error_and_not_heard() {
 }
 
 #[test]
+fn a_jump_forward_keeps_sound_that_begins_close_to_the_last_one() {
+    let mut t = Trial::new();
+    let calls = unsafe { &**t.backend.cast::<*const Backend>() };
+    let sound = |t: &mut Trial, pts| {
+        let mut packet = Packet::new(pts, &[1; 3840]);
+        unsafe { push(t.audio, ptr(&mut packet)) }
+    };
+    for pts in [0, 20_000, 40_000] {
+        assert_eq!(sound(&mut t, pts), SUCCESS);
+    }
+    unsafe { (calls.stop)(t.backend) };
+    // The latest key picture before that place is in the second that has just played. In a file, the
+    // sound begins there as well, and the receiver waits for an answer to each of its packets.
+    assert!(unsafe { (calls.start)(t.backend, 5_000_000) });
+    while t.base.take().unwrap().is_some() {}
+    for pts in [100_000, 120_000, 140_000] {
+        assert_eq!(sound(&mut t, pts), SUCCESS, "{pts}");
+    }
+    assert!(t.takes_nothing());
+    assert_eq!(sound(&mut t, 5_000_000), SUCCESS);
+    assert_eq!(
+        t.take(),
+        Message {
+            data: vec![1; 3840],
+            ..Message::new(2, Kind::Sound, 5_000_000)
+        }
+    );
+}
+
+#[test]
 fn a_clock_query_does_not_swallow_a_decoder_failure() {
     let mut t = Trial::new();
     t.wait_for_both();

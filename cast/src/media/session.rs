@@ -483,9 +483,12 @@ impl Session {
         if self.number == 0 {
             return self.has_let_go;
         }
-        let is_near = |pts: i64, other| pts.abs_diff(other) < 100_000;
-        late.zip(pts)
-            .is_some_and(|(late, pts)| is_near(pts, late) && !is_near(pts, self.origin))
+        // It follows the last one without a gap, and files round their times to a millisecond. In a
+        // file, the sound of a new stream can begin some seconds before its place, and close to the
+        // last one after a short jump forward. The receiver does wait for that.
+        late.zip(pts).is_some_and(|(late, pts)| {
+            pts.abs_diff(late) < 10_000 && pts.abs_diff(self.origin) >= 100_000
+        })
     }
 
     pub fn pause(&mut self, paused: bool) -> bool {
