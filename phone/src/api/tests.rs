@@ -142,6 +142,17 @@ fn saved_control_returns_after_a_temporary_list_read_error() {
     let query = request(Some(lab.key()), "GET", ASK, "");
     let first = lab.interface.answer(&query, now);
     assert_eq!(first.body["STATUS"], Refusal::BUSY.status());
+    let pair = request(
+        None,
+        "PUT",
+        pairing::START,
+        r#"{"DEVICE_ID":"another","DEVICE_NAME":"Phone"}"#,
+    );
+    assert_eq!(
+        lab.interface.answer(&pair, now).body["STATUS"],
+        Refusal::BUSY.status()
+    );
+    assert!(lab.base.borrow().tv.pin().is_none());
     assert!(first.body.get("ITEMS").is_none());
     allow(0o600);
     // Several requests in one refresh trigger only one read.
@@ -156,6 +167,32 @@ fn saved_control_returns_after_a_temporary_list_read_error() {
     );
     let other = request(Some("unpaired"), "GET", ASK, "");
     assert_eq!(lab.interface.answer(&other, later).code, 403);
+}
+
+#[test]
+fn withdrawing_temporary_pairing_also_closes_an_open_prompt() {
+    use lumo_line::page::{Choice, Order};
+    let mut lab = Lab::new("api-temporary");
+    let file = lab._scratch.path().join("phones.json");
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    lab.interface.phones = Phones::open(lab._scratch.folder(), |_| ());
+    let toggle = |on| {
+        Order::Choose {
+            page: String::new(),
+            row: "temporary".into(),
+            choice: Choice::Switch(on),
+        }
+        .line()
+    };
+    lab.interface.page(&toggle(true));
+    let response = renewal(&mut lab, "local");
+    lab.interface.page(&toggle(false));
+    assert!(lab.base.borrow().tv.pin().is_none());
+    lab.ask_with(None, "PUT", pairing::PAIR, &response);
+    assert!(lab.interface.phones.list().is_empty());
+    assert!(lab.interface.phones.waiting());
+    assert!(file.is_dir());
 }
 
 #[test]

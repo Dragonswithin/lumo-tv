@@ -57,15 +57,23 @@ cover a dismissed request and a new phone in the isolated guest.
 With the updated Phone Control service, a failed read at startup
 leaves the stored list alone. A request with a key receives `BUSY`
 while the TV cannot check the list. It gets no private data or
-control. The next request can retry the read, at most once in five
-seconds. There is no idle polling. An unreadable or malformed
-assistant switch keeps assistants out.
+control. A request or opening Phone Control can retry a read once
+in five seconds. There is no idle polling. The assistant setting
+can recover separately. An unreadable or malformed switch keeps
+assistants out.
 
 A successful read restores the stored phones without another PIN.
-The service leaves the list fixed during a PIN prompt. If a new
-pairing is confirmed while the list is unavailable, the new pairing
-works for that run only. It cannot erase or merge with the stored
-list. The stored list returns at the next successful start.
+A damaged record affects only that device when other records are
+readable. Phone Control and Paired Devices show **List unavailable**
+during a read failure. Wait five seconds and open the page again.
+
+If control is needed while the file is unavailable, a viewer can
+turn on **Temporary Pairing** in Phone Control with the rear buttons.
+Only phones can pair this way. A PIN is still required. Turning the
+switch off dismisses a pending code. The service leaves the list
+fixed during a PIN prompt. After a temporary pairing, only temporary
+phones work until the TV restarts. The saved list stays untouched
+and returns on the next successful start.
 
 ### Replacing a lost phone
 

@@ -9,6 +9,11 @@ use crate::phones::{Phone, Phones, Rights};
 use lumo_line::page::{Choice, Order, Page, Row, Value, go};
 
 const DEVICES: &str = "devices";
+const TEMPORARY: &str = "temporary";
+const UNAVAILABLE: &str = "List unavailable";
+const RETRY_LIST: &str =
+    "The TV cannot read your saved devices. Wait five seconds and open this page again.";
+const TEMP_HELP: &str = "Your saved list stays on the TV. If you pair now, only temporary phones will work until the TV restarts.";
 /// The page of a device, and the one that asks before the device is removed. The `id` of
 /// the device comes behind the word.
 const DEVICE: &str = "device ";
@@ -32,6 +37,32 @@ pub fn answer(phones: &mut Phones, line: &str) -> Vec<String> {
 }
 
 fn page(phones: &Phones, id: &str) -> Option<Page> {
+    if phones.waiting() && matches!(id, "" | DEVICES) {
+        let mut rows = vec![
+            Row::new("waiting", UNAVAILABLE, Value::Fact(String::new())).with_help(RETRY_LIST),
+        ];
+        if id.is_empty() {
+            rows.push(
+                Row::new(
+                    TEMPORARY,
+                    "Temporary Pairing",
+                    Value::Switch(phones.may_pair(false)),
+                )
+                .with_help(TEMP_HELP),
+            );
+        }
+        return Some(Page {
+            title: if id.is_empty() {
+                "Phone Control"
+            } else {
+                "Paired Devices"
+            }
+            .into(),
+            summary: UNAVAILABLE.into(),
+            rows,
+            ..Page::default()
+        });
+    }
     let find = |id: &str| phones.list().iter().find(|phone| phone.id == id);
     if let Some(id) = id.strip_prefix(DEVICE) {
         return find(id).map(|phone| device(phone, phones.takes_assistants()));
@@ -52,7 +83,7 @@ fn first(phones: &Phones) -> Page {
         id: DEVICES.into(),
         summary: count.to_string(),
     };
-    Page {
+    let mut page = Page {
         title: "Phone Control".into(),
         summary: match count {
             0 => "No devices".into(),
@@ -76,7 +107,13 @@ fn first(phones: &Phones) -> Page {
             ),
         ],
         ..Page::default()
+    };
+    if phones.temporary() {
+        page.summary = "Until restart".into();
+        page.rows[0] =
+            Row::new("pair", "Temporary Pairing", Value::Fact(String::new())).with_help(TEMP_HELP);
     }
+    page
 }
 
 fn devices(list: &[Phone]) -> Page {
@@ -155,6 +192,7 @@ fn choose(
 ) -> Result<Vec<String>, &'static str> {
     let device = |page: &str, word| page.strip_prefix(word).map(ToOwned::to_owned);
     let known = match (row, choice) {
+        (TEMPORARY, Choice::Switch(on)) if page.is_empty() => Ok(phones.allow_temporary(*on)),
         ("assistants", Choice::Switch(on)) => phones.switch_assistants(*on).map(|()| true),
         ("change", Choice::Switch(on)) => {
             let id = device(page, DEVICE).ok_or(GONE)?;
@@ -233,6 +271,26 @@ mod tests {
         go: None,
         why: None,
     };
+
+    #[test]
+    fn an_unreadable_list_does_not_invite_pairing_or_claim_no_devices() {
+        let mut menu = Menu::new("pages-unread");
+        let file = menu.1.path().join("phones.json");
+        std::fs::create_dir(&file).unwrap();
+        menu.0 = Phones::open(menu.1.folder(), |_| ());
+        for id in ["", DEVICES] {
+            let page = menu.page(id).unwrap();
+            assert_eq!(page.summary, UNAVAILABLE);
+            assert_eq!(page.rows[0].help, RETRY_LIST);
+            assert!(!page.rows.iter().any(|r| r.help == HOW_TO_PAIR));
+        }
+        assert!(!menu.0.may_pair(false));
+        assert_eq!(menu.choose("", TEMPORARY, Choice::Switch(true)), DONE);
+        assert!(menu.0.may_pair(false));
+        menu.0.add("local", "Phone").unwrap();
+        assert_eq!(menu.page("").unwrap().summary, "Until restart");
+        assert!(file.is_dir());
+    }
 
     #[test]
     fn the_first_page_counts_the_devices() {

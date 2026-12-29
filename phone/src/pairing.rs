@@ -165,7 +165,8 @@ impl Pairing {
     /// so that a failed write or a change to a different device is harmless.
     pub(crate) fn reconsider(&mut self, base: &mut dyn Program, phones: &Phones) {
         if self.attempt.as_ref().is_some_and(|open| {
-            (open.is_assistant && !phones.takes_assistants())
+            !phones.may_pair(open.is_assistant)
+                || (open.is_assistant && !phones.takes_assistants())
                 || (open.renewal && !phones.list().iter().any(|phone| phone.id == open.id))
         }) {
             self.end(base);
@@ -210,6 +211,9 @@ impl Pairing {
             Value::String(kind) if kind == ASSISTANT => true,
             _ => return Err(Refusal::INVALID_PARAMETER),
         };
+        if !phones.may_pair(is_assistant) {
+            return Err(Refusal::BUSY);
+        }
         if is_assistant && !phones.takes_assistants() {
             return Err(Refusal::BLOCKED);
         }

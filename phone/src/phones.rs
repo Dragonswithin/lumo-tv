@@ -14,8 +14,8 @@
 //! no special care.
 //!
 //! A line that is damaged is left out, and its phone has to be paired again. If the file
-//! cannot be read at first, retry on activity until a new pairing changes the in-memory
-//! list. After such a change the two lists stay separate until restart.
+//! cannot be read at first, retry on activity. Only a viewer can enable temporary
+//! pairing. After pairing this way the two lists stay separate until restart.
 //!
 //! Another file remembers whether the owner has switched all assistants off. They stay in
 //! the list then.
@@ -103,7 +103,9 @@ fn sum(key: &str) -> Sum {
 
 enum Storage {
     Ready,
-    Unread(Option<Instant>),
+    Unread {
+        allow_temporary: bool,
+    },
     /// A local pairing changed while the file was unavailable. Never
     /// replace either list with the other in this service lifetime.
     Temporary,
@@ -113,8 +115,9 @@ pub struct Phones {
     folder: Folder,
     storage: Storage,
     list: Vec<Phone>,
-    /// Whether assistants can come in at all.
-    assistants: bool,
+    /// An unreadable switch stays closed until its own read succeeds.
+    assistants: Option<bool>,
+    retry_at: Option<Instant>,
 }
 
 impl Phones {
@@ -131,12 +134,15 @@ impl Phones {
         let storage = if text.is_ok() {
             Storage::Ready
         } else {
-            Storage::Unread(None)
+            Storage::Unread {
+                allow_temporary: false,
+            }
         };
         let text = text.unwrap_or_default().unwrap_or_default();
         // The owner can have switched them off, if nobody can read that now.
-        let assistants =
-            read(ASSISTANTS).is_ok_and(|word| word.is_none_or(|value| value.trim() == ON));
+        let assistants = read(ASSISTANTS)
+            .ok()
+            .map(|word| word.is_none_or(|value| value.trim() == ON));
         let list: Vec<_> = text.lines().filter_map(Phone::read).collect();
         let lost = text.lines().count() - list.len();
         if lost > 0 {
@@ -147,39 +153,68 @@ impl Phones {
             storage,
             list,
             assistants,
+            retry_at: None,
         }
     }
 
-    /// A successful read can recover existing pairings without a restart.
-    /// After a failed open, a missing or incomplete file is not proof of
-    /// an empty list and cannot grant permission to overwrite it.
+    /// Recover the two files independently. A missing file after a
+    /// failed read is not permission to reset an owner's preferences.
     pub fn retry(&mut self, now: Instant) {
-        let Storage::Unread(after) = &mut self.storage else {
-            return;
-        };
-        if after.is_some_and(|next| now < next) {
+        if (!self.waiting() && self.assistants.is_some())
+            || self.retry_at.is_some_and(|next| now < next)
+        {
             return;
         }
-        *after = Some(now + RETRY);
+        self.retry_at = Some(now + RETRY);
+        self.assistants = match self.folder.read(ASSISTANTS) {
+            Ok(Some(word)) => Some(word.trim() == ON),
+            // Keep an initial default or a confirmed Off. Disappearance
+            // cannot make an unreadable switch default to On.
+            Ok(None) => self.assistants,
+            Err(_) => None,
+        };
+        if !self.waiting() {
+            return;
+        }
         let Ok(Some(text)) = self.folder.read(FILE) else {
             return;
         };
-        let Some(list) = text
+        // Apply the same per-line checks as open. One bad record
+        // must not lock out all the intact devices. A genuinely
+        // empty file is how removing the last device is saved.
+        let list: Vec<_> = text
             .lines()
+            .filter_map(Phone::read)
             .take(MOST + 1)
-            .map(Phone::read)
-            .collect::<Option<Vec<_>>>()
-        else {
-            return;
-        };
-        if list.len() <= MOST {
+            .collect();
+        if list.len() <= MOST && (text.is_empty() || !list.is_empty()) {
             self.list = list;
             self.storage = Storage::Ready;
         }
     }
 
     pub fn waiting(&self) -> bool {
-        matches!(self.storage, Storage::Unread(_))
+        matches!(self.storage, Storage::Unread { .. })
+    }
+
+    pub fn temporary(&self) -> bool {
+        matches!(self.storage, Storage::Temporary)
+    }
+
+    pub fn may_pair(&self, assistant: bool) -> bool {
+        match self.storage {
+            Storage::Ready => true,
+            Storage::Unread { allow_temporary } => allow_temporary && !assistant,
+            Storage::Temporary => !assistant,
+        }
+    }
+
+    pub fn allow_temporary(&mut self, on: bool) -> bool {
+        if let Storage::Unread { allow_temporary } = &mut self.storage {
+            *allow_temporary = on;
+            return true;
+        }
+        false
     }
 
     pub fn list(&self) -> &[Phone] {
@@ -213,6 +248,9 @@ impl Phones {
     }
 
     fn admit(&mut self, id: &str, name: &str, rights: Rights) -> Result<String> {
+        if !self.may_pair(rights != Rights::Control) {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
         let key = hex(&random::<32>()?);
         let phone = Phone {
             id: id.into(),
@@ -239,13 +277,13 @@ impl Phones {
 
     /// Whether the owner lets assistants in.
     pub fn takes_assistants(&self) -> bool {
-        self.assistants
+        self.assistants == Some(true)
     }
 
     pub fn switch_assistants(&mut self, on: bool) -> Result<()> {
         let word = if on { ON } else { OFF };
         self.folder.write(ASSISTANTS, &format!("{word}\n"))?;
-        self.assistants = on;
+        self.assistants = Some(on);
         Ok(())
     }
 
@@ -422,6 +460,63 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn retry_recovers_intact_records_and_rechecks_the_switch_independently() {
+        let scratch = Scratch::new("phones-retry");
+        let folder = scratch.folder();
+        let mut original = phones(&scratch);
+        let key = original.add("mine", "Phone").unwrap();
+        let assistant = original.add_assistant("other", "Reader").unwrap();
+        original.switch_assistants(true).unwrap();
+        let list = folder.read(FILE).unwrap().unwrap() + "broken\n";
+        let hide = |name: &str| {
+            let path = scratch.path().join(name);
+            std::fs::remove_file(&path).unwrap();
+            std::fs::create_dir(path).unwrap();
+        };
+        hide(FILE);
+        hide(ASSISTANTS);
+        let mut recovering = Phones::open(scratch.folder(), |_| ());
+        let now = Instant::now();
+        std::fs::remove_dir(scratch.path().join(FILE)).unwrap();
+        recovering.retry(now); // Still missing.
+        assert!(recovering.waiting());
+        folder.write(FILE, &list).unwrap();
+        recovering.retry(now + RETRY);
+        assert!(!recovering.waiting());
+        assert_eq!(recovering.find(&key).unwrap().id, "mine");
+        assert_eq!(
+            recovering.find(&assistant).unwrap().rights,
+            Rights::Assist { may_change: false }
+        );
+        assert_eq!(folder.read(FILE).unwrap().unwrap(), list);
+        assert!(!recovering.takes_assistants());
+        std::fs::remove_dir(scratch.path().join(ASSISTANTS)).unwrap();
+        recovering.retry(now + 2 * RETRY); // A vanished switch cannot enable it.
+        assert!(!recovering.takes_assistants());
+        folder.write(ASSISTANTS, "On\n").unwrap();
+        recovering.retry(now + 3 * RETRY);
+        assert!(recovering.takes_assistants());
+        hide(ASSISTANTS);
+        let mut closed = Phones::open(scratch.folder(), |_| ());
+        std::fs::remove_dir(scratch.path().join(ASSISTANTS)).unwrap();
+        folder.write(ASSISTANTS, "Off\n").unwrap();
+        closed.retry(now);
+        assert!(!closed.takes_assistants());
+
+        // The list and switch may become available together. Recheck
+        // an apparently absent preference before restoring assistants.
+        std::fs::remove_file(scratch.path().join(ASSISTANTS)).unwrap();
+        hide(FILE);
+        let mut changed = Phones::open(scratch.folder(), |_| ());
+        std::fs::remove_dir(scratch.path().join(FILE)).unwrap();
+        folder.write(FILE, &list).unwrap();
+        folder.write(ASSISTANTS, "Off").unwrap();
+        changed.retry(now);
+        assert!(!changed.waiting());
+        assert!(!changed.takes_assistants());
+    }
+
+    #[test]
     fn a_list_that_cannot_be_read_stays() {
         let scratch = Scratch::new("phones-unread");
         let key = phones(&scratch).add("app-1", "Phone").unwrap();
@@ -433,7 +528,10 @@ pub(crate) mod tests {
         let notes = Cell::new(0);
         let mut unread = Phones::open(scratch.folder(), |_| notes.set(notes.get() + 1));
         allow(0o600);
-        // The TV still needs a phone that controls it.
+        // Preserve a way to use a phone when the list cannot recover.
+        assert!(unread.add("app-2", "Other").is_err());
+        assert!(unread.allow_temporary(true));
+        assert!(unread.add_assistant("other", "Assistant").is_err());
         let other = unread.add("app-2", "Other").unwrap();
         unread.retry(Instant::now());
         assert_eq!(unread.find(&other).unwrap().id, "app-2");

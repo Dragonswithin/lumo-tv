@@ -55,10 +55,7 @@ impl Interface {
         now: Instant,
         pending: Option<Pending>,
     ) -> Delivery {
-        // Do not change the pairing list between showing and accepting a PIN.
-        if self.phones.waiting() && self.pairing.deadline().is_none() {
-            self.phones.retry(now);
-        }
+        self.retry_phones(now);
         let (path, query) = request.uri.split_once('?').unwrap_or((&request.uri, ""));
         if path == mcp::PATH {
             return Delivery::Now(mcp::answer(self, request, now));
@@ -144,9 +141,17 @@ impl Interface {
         .map(|_| None)
     }
 
+    fn retry_phones(&mut self, now: Instant) {
+        // Do not change the pairing list between showing and accepting a PIN.
+        if self.pairing.deadline().is_none() {
+            self.phones.retry(now);
+        }
+    }
+
     /// A private page of Phone Control in the TV menu. Apply a local
     /// revocation before serving another network request.
     pub(crate) fn page(&mut self, line: &str) -> Vec<String> {
+        self.retry_phones(Instant::now());
         let answer = crate::pages::answer(&mut self.phones, line);
         self.pairing.reconsider(&mut *self.base, &self.phones);
         answer
