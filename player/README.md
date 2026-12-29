@@ -242,6 +242,37 @@ Player requested conversion and received four. All 48 pictures
 decoded, followed by all 240 from an unchanged second title.
 These are host results. The TV still needs a panel check.
 
+### When the picture changes during a film
+
+A film can begin within the AVC or HEVC limits and then exceed
+them. Player checks each sequence before sending the picture to
+Base. A parsed sequence that exceeds a limit can use the same
+single conversion as the opening check. The new delivery starts at
+the last confirmed display position, even when the reader is ahead.
+An unconfirmed jump keeps its target. Pause, audio and captions
+survive the switch. Late replies from the previous stream, broken
+headers, generic decoder failures and ordinary read errors cannot
+start this conversion.
+
+Jellyfin 12.4 can keep the original rectangle when a film turns
+upright. If the converted stream repeats that exact rectangle,
+Player restores the new aspect at the original change time. Base
+receives the display dimensions separately from the coded picture.
+The conversion can still reduce detail. A new shape from the server
+takes precedence. If the server omits the frame at the cut, the
+change can be late. Further changes hidden by the same conversion
+are unknown to Player.
+
+Run `make check-player-change` against the isolated library. A
+ten-second silent film changes from 320×180 to 720×1280 at 4 s.
+The first test kept the wide shape. In the next, a reference picture
+arrived first and triggered the new shape 83 ms late. The final
+run sent 96 direct pictures, reopened at 3 s and changed to a
+608×1080 display rectangle at 4.000 s. At 5 s and 6 s the largest
+mean difference on any plane after scaling to 90×160 was 2.11
+levels out of 255. Jellyfin saved 7 s on Stop. These checks use
+a local display clock and FFmpeg, with no physical panel or audio.
+
 ### Staying signed in
 
 [Storage](src/jellyfin/storage.rs) checks the Base reset marker before

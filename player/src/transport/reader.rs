@@ -2,7 +2,7 @@
 //! Only this thread waits on film data. Each packet needs one credit
 //! and every credit belongs to a particular generation. A blocked
 //! read cannot create more readers when the owner changes titles.
-use crate::feed::Feed;
+use crate::feed::{DecoderLimit, Feed};
 use crate::work;
 use lumo_line::{
     cast::media::Message,
@@ -31,6 +31,11 @@ struct Work(u32, Task);
 enum Answer {
     Data(u32, Result<Option<Message>>),
     UnsupportedJump(u32),
+}
+
+pub(super) enum Refusal {
+    Jump(u32),
+    Video(u32, DecoderLimit),
 }
 
 fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
@@ -64,8 +69,7 @@ fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU
                 Ok(()) => done = false,
                 Err(e) => {
                     done = true;
-                    // Only a rejected jump can request a different
-                    // delivery. Ordinary read errors still end the film.
+                    // An unsupported seek has its own recovery path.
                     output.put(if e.kind() == ErrorKind::Unsupported {
                         Answer::UnsupportedJump(number)
                     } else {
@@ -158,13 +162,24 @@ impl Reader {
         self.begin(number, Task::Load(Box::new(feed)))
     }
 
-    /// Return the stream that needs a server-assisted jump, if any.
-    pub fn arrive(&mut self) -> Result<Option<u32>> {
+    /// Return only a current refusal. Ordinary read errors still end
+    /// the film, including unsupported or malformed container records.
+    pub(super) fn arrive(&mut self) -> Result<Option<Refusal>> {
         while let Some(answer) = self.answers.take() {
             match answer {
                 Answer::UnsupportedJump(number) if number == self.number => {
                     self.done = true;
-                    return Ok(Some(number));
+                    return Ok(Some(Refusal::Jump(number)));
+                }
+                Answer::Data(number, Err(error)) if number == self.number => {
+                    self.done = true;
+                    if let Some(limit) = error
+                        .get_ref()
+                        .and_then(|e| e.downcast_ref::<DecoderLimit>())
+                    {
+                        return Ok(Some(Refusal::Video(number, *limit)));
+                    }
+                    return Err(error);
                 }
                 Answer::Data(number, result) if number == self.number => match result? {
                     Some(msg) if msg.number == self.number && self.ready.len() < CREDIT => {

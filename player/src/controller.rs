@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod tests;
 
+use crate::feed::DecoderLimit;
 use crate::library::{Medium, Moment, Wish};
 use crate::pages::{Selection, Start};
 use crate::subtitles::Subtitles;
@@ -48,6 +49,29 @@ pub enum Event {
     },
 }
 
+struct Refit {
+    at: i64,
+    size: [u16; 2],
+    later: Option<i64>,
+}
+
+impl Refit {
+    fn due(&mut self, pts: i64, from: Duration) -> bool {
+        if pts < self.at {
+            return false;
+        }
+        // A reference picture can precede the picture at the cut in
+        // decode order. Allow for millisecond Matroska timestamps.
+        // If conversion omitted that instant, change on passing the
+        // first later reference. Never buffer or reorder picture data.
+        if from >= instant(self.at) || pts.abs_diff(self.at) <= 1_000 {
+            return true;
+        }
+        let first = self.later.get_or_insert(pts);
+        pts > *first
+    }
+}
+
 struct Stream {
     number: u32,
     from: Duration,
@@ -58,6 +82,7 @@ struct Stream {
     visible: bool,
     end: Option<Duration>,
     dropped: Option<u64>,
+    refit: Option<Refit>,
 }
 
 impl Stream {
@@ -72,6 +97,7 @@ impl Stream {
             visible: false,
             end: None,
             dropped: None,
+            refit: None,
         }
     }
 }
@@ -80,6 +106,7 @@ pub struct Controller {
     title: Start,
     film: Film,
     stream: Stream,
+    change: Option<DecoderLimit>,
     events: VecDeque<Event>,
     paused: bool,
     done: bool,
@@ -136,6 +163,7 @@ impl Controller {
         let mut this = Self {
             film,
             stream: Stream::new(number, title.from, false),
+            change: None,
             events: VecDeque::new(),
             paused: false,
             done: false,
@@ -387,6 +415,26 @@ impl Controller {
         }
     }
 
+    /// A later sequence can exceed the decoder limits after the first
+    /// picture was accepted. Only a displayed position can replace the
+    /// requested start or seek target. Never use the reader's lead.
+    pub(crate) fn unsupported_sequence(&mut self, number: u32, limit: DecoderLimit, now: Instant) {
+        if self.done || number != self.number() {
+            return;
+        }
+        if self.stream.converted {
+            self.fail(FAILED);
+            return;
+        }
+        let from = if self.stream.visible {
+            self.confirmed
+        } else {
+            self.stream.from
+        };
+        self.change = Some(limit);
+        self.jump(from, true, true, now);
+    }
+
     pub fn select(&mut self, selected: Selection, now: Instant) {
         if self.done {
             return;
@@ -474,6 +522,24 @@ impl Controller {
         }
         if msg.kind == Kind::VideoEnd {
             self.stream.end = Some(instant(msg.pts));
+        }
+        // Bind the recovered shape to the picture, not the arrival of
+        // the server reply. A seek can begin on either side of the cut.
+        if let Some(change) = self.change {
+            if let Some(shape) = msg.shape() {
+                self.stream.refit = change.refit(shape).map(|size| Refit {
+                    at: change.at,
+                    size,
+                    later: None,
+                });
+            } else if msg.kind == Kind::Picture
+                && let Some(refit) = &mut self.stream.refit
+                && refit.due(msg.pts, self.stream.from)
+            {
+                self.events
+                    .push_back(Event::Wire(Message::of_shape(msg.number, refit.size)));
+                self.stream.refit = None;
+            }
         }
         self.events.push_back(Event::Wire(msg));
         if start && self.paused {

@@ -143,12 +143,18 @@ def feedback(stream, number, kind, pts=0):
     stream.sendall(HEADER.pack(number, kind, pts, 0))
 
 
-def media(source):
+def packet(source):
     header = source.read(HEADER.size)
     require(len(header) == HEADER.size, "Film ended before the requested picture")
     number, kind, pts, size = HEADER.unpack(header)
-    require(size <= 6 * 1024 * 1024 and len(source.read(size)) == size, "Missing media payload")
-    return number, kind, pts
+    require(size <= 6 * 1024 * 1024, "Oversized media payload")
+    data = source.read(size)
+    require(len(data) == size, "Missing media payload")
+    return number, kind, pts, data
+
+
+def media(source):
+    return packet(source)[:3]
 
 
 def play(door, control, notices):
@@ -315,7 +321,94 @@ def discovery(viewer):
     print(f"Found Jellyfin {kind} in {elapsed:.3f} s. Quick Connect and sign-out passed.")
 
 
-def run(viewer, *, unindexed=False):
+def play_change(door, control, notices):
+    title = detail()
+    page(title)
+    page(title, "play")
+    notice(notices, "film", "opening")
+    times = []
+    converted = bytearray()
+    shapes = []
+    cut = None
+    with door.accept()[0] as base, base.makefile("rb") as source:
+        base.settimeout(15)
+        first, kind, at = media(source)
+        require((kind, at) == (1, 0), "Wrong start")
+        feedback(base, first, 14)
+        active = first
+        seen = 0
+        for _ in range(400):
+            number, kind, at, data = packet(source)
+            if number != active:
+                require(number == first + 1 and kind == 1 and at == 3_000_000,
+                        f"Wrong conversion target at {at} us on stream {number - first + 1}")
+                require(seen >= 72, "Expected a direct opening")
+                print(f"Converted from {at} us after {seen} direct pictures.", flush=True)
+                active, seen = number, 0
+                feedback(base, active, 14)
+            if kind == 16 and active != first and 0 < at <= 0xffff_ffff:
+                shapes.append((at >> 16, at & 65535))
+            if kind != 3:
+                continue
+            if active == first:
+                require(at < 4_000_000, "Oversize picture reached Base")
+            seen += 1
+            if seen == 1:
+                feedback(base, active, 10)
+            # Leave the display at three seconds while the reader
+            # approaches the header at four. Do not acknowledge ahead.
+            if active == first:
+                feedback(base, active, 7, min(at, 3_000_000))
+            else:
+                if len(shapes) == 2 and cut is None:
+                    cut = at
+                times.append(at)
+                require(len(converted) + len(data) <= 8 * 1024 * 1024, "Unexpected size for this clip")
+                converted.extend(data)
+                feedback(base, active, 7, min(at, 7_000_000))
+                if at >= 7_000_000:
+                    break
+        else:
+            raise RuntimeError("No converted pictures past the size change")
+        require(active == first + 1 and seen >= 90, "Missing converted frames")
+        send(control, order="pause")
+        notice(notices, "film", "paused", taken=1, position=7000)
+        send(control, order="stop")
+        require("why" not in notice(notices, "film", "none"), "Stop failed")
+    require("resume" in page(title), "Missing Resume on return to title")
+    require(shapes and shapes[0] == (320, 180), "Missing original shape on the replacement stream")
+    require(len(shapes) == 2 and shapes[1] == (608, 1080), "Wrong display aspect at the cut")
+    require(cut == 4_000_000, f"Shape sent at {cut} us. Order near the cut {[n for n in times if 3800000 < n < 4250000]}")
+    print("Reopened picture sizes", shapes, "changed at", cut, "us", flush=True)
+    Path("changed.h264").write_bytes(converted)
+    compare_change(sorted(times))
+    return title
+
+
+def compare_change(times):
+    """Compare luma and both chroma planes after restoring the upright shape."""
+    def sample(path, n):
+        return subprocess.check_output([
+            "ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", path,
+            "-an", "-vf", f"select=eq(n\\,{n}),scale=90:160:flags=area,format=yuv420p",
+            "-frames:v", "1", "-f", "rawvideo", "pipe:1",
+        ], timeout=12)
+
+    for n in (48, 72):
+        frame = round((times[n] - 4_000_000) * 24 / 1e6)
+        reference = sample("tall.mp4", frame)
+        output = sample("changed.h264", n)
+        require(len(reference) == len(output) == 21600, "Missing changed picture")
+        errors = [sum(abs(a - b) for a, b in zip(output[i:j], reference[i:j])) / (j - i)
+                  for i, j in ((0, 14400), (14400, 18000), (18000, 21600))]
+        print("Shape comparison at", times[n], "us. Mean plane errors",
+              " ".join(f"{e:.2f}" for e in errors), flush=True)
+        # The server scales 720x1280 down to 320x180 before encoding.
+        # Allow an average of three sample levels in each plane.
+        require(max(errors) <= 3, "Converted picture does not match the upright source")
+
+
+def run(viewer, *, unindexed=False, change=False):
     require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work"), "Use the lab")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
         door.bind(DOOR)
@@ -326,20 +419,24 @@ def run(viewer, *, unindexed=False):
             with visit() as (control, notices):
                 page(ticket=8, fails=True)
                 require("address" in page(), "Expected a signed-out visit")
-                if not unindexed:
+                if not (unindexed or change):
                     blocked()
                 code = page("home", "address", "127.0.0.1:8096")["code"]["fact"]
                 require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
                 require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
                 require("refresh" in page() and "search" in page(), "Missing library")
                 require(LOGIN.stat().st_mode & 0o777 == 0o600, "Login is not private")
-                title = (play_unindexed if unindexed else play)(door, control, notices)
-            expected = 200_000_000 if unindexed else 45_000_000
+                check = play_change if change else play_unindexed if unindexed else play
+                title = check(door, control, notices)
+            expected = 70_000_000 if change else 200_000_000 if unindexed else 45_000_000
             saved = f"/Items/{title.split('.')[1]}?userId={viewer.user}"
             end = time.monotonic() + 6
             while viewer.request(saved)["UserData"]["PlaybackPositionTicks"] != expected:
                 require(time.monotonic() < end, "Display time did not reach Jellyfin")
                 time.sleep(.05)
+        if change:
+            print("One conversion, continued past the new sequence, paused and saved 7 s.")
+            return
         if unindexed:
             print("No index, paused jumps to 5 and 20 seconds, title return and saved position passed.")
             return
