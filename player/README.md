@@ -144,6 +144,20 @@ does not establish playback. Unsupported transforms and encrypted
 tracks are refused. Reading a cue index is deferred until a seek.
 A running stream needs a fresh server request to jump.
 
+Without a cue table a direct file can start from its first
+cluster for a jump of up to ten seconds. Beyond that, Player
+asks the server for a converted stream once, as when opening at
+a saved position. A stale failure cannot redirect a later jump.
+An ordinary read error or damaged index still ends the attempt.
+
+Run `make check-player-seek` for a 36-second silent Matroska
+file with the index removed. In the isolated Jellyfin 12.4 lab,
+the original file supplied the five-second picture and the server
+supplied the 20-second picture on a fresh stream. Both arrived
+paused. Stop returned to the title and Jellyfin saved 20 seconds.
+The display peer acknowledged the actual packet times. Panel
+timing remains unverified.
+
 `make check-player-files` requires FFmpeg with libx264 and libx265,
 and ffprobe. It generates two silent ten-second 24 fps Matroska
 films. For each file and its pipe output, compare every compressed

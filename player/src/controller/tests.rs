@@ -419,3 +419,30 @@ fn caption_control_is_absent_without_a_readable_track() {
         start.title.tracks.clear();
     }
 }
+
+#[test]
+fn a_server_assisted_jump_uses_only_the_current_target_and_one_retry() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 3);
+    c.title.selected.sound = Some(2);
+    c.order(Order::Seek(sec(17)), now);
+    c.order(Order::Seek(sec(21)), now);
+    c.unsupported_jump(8, now);
+    assert_eq!(c.number(), 9);
+    c.unsupported_jump(9, now);
+    assert!(
+        matches!(c.events.back(),Some(Event::Open{number:10,wish,convert:true})
+        if wish.from==sec(21) && wish.sound==Some(2))
+    );
+    assert_eq!(
+        saves(&mut c),
+        [(Moment::Begins, sec(3)), (Moment::Ends, sec(3))]
+    );
+    c.packet(Message::new(10, Kind::Start, 21_000_000));
+    c.hear(&Message::new(10, Kind::VideoRefused, 0), now);
+    assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+    assert!(
+        matches!(c.events.back(),Some(Event::Over{position,finished:false,..}) if *position==sec(3))
+    );
+}

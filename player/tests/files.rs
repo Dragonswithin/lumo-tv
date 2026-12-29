@@ -421,11 +421,15 @@ mod transport {
     };
 
     fn begin(t: &mut Transport) -> (Link, u32) {
+        begin_for(t, Duration::from_secs(10))
+    }
+
+    fn begin_for(t: &mut Transport, length: Duration) -> (Link, u32) {
         let (movie, base) = UnixStream::pair().unwrap();
         let mut s = Sample::default();
         let id = s.search("First Light").unwrap().remove(0).id;
         let mut title = s.title(&id).unwrap();
-        title.item.length = Duration::from_secs(10);
+        title.item.length = length;
         let start = Start {
             title,
             from: Duration::ZERO,
@@ -541,6 +545,92 @@ mod transport {
                 "Silent socket, {starts} starts, {pictures} pictures on final stream, clean drain."
             );
         }
+    }
+
+    #[test]
+    #[ignore = "generated silent file without Matroska cues"]
+    fn a_long_jump_without_an_index_asks_the_server_once_and_stays_paused() {
+        let (_room, source) = make_file(
+            "no-cues",
+            "libx264",
+            "live.mkv",
+            &["-vf", "tpad=stop_mode=clone:stop_duration=20", "-live", "1"],
+        );
+        let mut t = Transport::new().unwrap();
+        let (mut peer, first) = begin_for(&mut t, Duration::from_secs(30));
+        t.loaded(first, Ok(feed(&source, first)));
+        let id = t.playing().unwrap().id().to_string();
+        t.order(Order::Pause, Instant::now());
+        let end = Instant::now() + Duration::from_secs(4);
+        for target in [5, 20] {
+            let to = Duration::from_secs(target);
+            t.order(Order::Seek(to), Instant::now());
+            let jump = t.playing().unwrap().number();
+            let mut stream = jump;
+            let mut paused = false;
+            let mut picture = false;
+            loop {
+                turn(&mut t, &peer, end);
+                while let Some(event) = t.next_event() {
+                    match event {
+                        Event::Open {
+                            number,
+                            wish,
+                            convert,
+                        } => {
+                            assert_eq!(target, 20);
+                            assert_eq!(stream, jump, "more than one server request");
+                            assert_eq!(number, jump + 1);
+                            assert!(convert);
+                            assert_eq!(wish.id, id);
+                            assert_eq!(wish.from, to);
+                            stream = number;
+                            // Synthetic converted delivery starts at this
+                            // offset. Its own clock starts again at zero.
+                            let data = Data::Stream {
+                                stream: Box::new(fs::File::open(&source).unwrap()),
+                                video_converted: true,
+                                zero: to,
+                            };
+                            t.loaded(number, Ok(Feed::new(data, to, number).unwrap()));
+                        }
+                        Event::Over { .. } => panic!("jump to {target} ended the film"),
+                        _ => {}
+                    }
+                }
+                if t.playing().unwrap().film().state == State::Paused {
+                    break;
+                }
+                while let Some(m) = peer.take().unwrap() {
+                    if m.number != stream {
+                        continue;
+                    }
+                    match m.kind {
+                        Kind::Start => assert_eq!(m.pts, to.as_micros() as i64),
+                        Kind::Pause => paused = true,
+                        Kind::VideoShape if m.code().is_some() => {
+                            let movie = if target == 5 { first } else { stream };
+                            assert_eq!(m.first(), Some(movie));
+                            say(&mut peer, stream, Kind::VideoTaken, 0);
+                        }
+                        Kind::Picture if !picture => {
+                            picture = true;
+                            assert!(paused);
+                            say(&mut peer, stream, Kind::VideoReady, 0);
+                            say(&mut peer, stream, Kind::Held, to.as_micros() as i64);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            assert!(picture);
+            assert_eq!(stream != jump, target == 20);
+            let status = t.playing().unwrap().film();
+            assert_eq!(status.position, to);
+            assert_eq!(status.taken, if target == 5 { 2 } else { 3 });
+        }
+        t.order(Order::Stop, Instant::now());
+        assert!(t.playing().is_none());
     }
 
     struct Gate {

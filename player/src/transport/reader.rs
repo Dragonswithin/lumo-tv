@@ -28,7 +28,10 @@ enum Task {
 }
 
 struct Work(u32, Task);
-struct Answer(u32, Result<Option<Message>>);
+enum Answer {
+    Data(u32, Result<Option<Message>>),
+    UnsupportedJump(u32),
+}
 
 fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
     let mut source: Option<Box<Feed>> = None;
@@ -61,14 +64,20 @@ fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU
                 Ok(()) => done = false,
                 Err(e) => {
                     done = true;
-                    output.put(Answer(number, Err(e)));
+                    // Only a rejected jump can request a different
+                    // delivery. Ordinary read errors still end the film.
+                    output.put(if e.kind() == ErrorKind::Unsupported {
+                        Answer::UnsupportedJump(number)
+                    } else {
+                        Answer::Data(number, Err(e))
+                    });
                 }
             }
         } else if number == playing && !done {
             let result = feed.message();
             done = !matches!(result, Ok(Some(_)));
             if number == wanted.load(Ordering::Acquire) {
-                output.put(Answer(number, result));
+                output.put(Answer::Data(number, result));
             }
         }
     }
@@ -149,19 +158,25 @@ impl Reader {
         self.begin(number, Task::Load(Box::new(feed)))
     }
 
-    pub fn arrive(&mut self) -> Result<()> {
-        while let Some(Answer(number, result)) = self.answers.take() {
-            if number == self.number {
-                match result? {
+    /// Return the stream that needs a server-assisted jump, if any.
+    pub fn arrive(&mut self) -> Result<Option<u32>> {
+        while let Some(answer) = self.answers.take() {
+            match answer {
+                Answer::UnsupportedJump(number) if number == self.number => {
+                    self.done = true;
+                    return Ok(Some(number));
+                }
+                Answer::Data(number, result) if number == self.number => match result? {
                     Some(msg) if msg.number == self.number && self.ready.len() < CREDIT => {
                         self.ready.push_back(msg)
                     }
                     Some(_) => return Err(ErrorKind::InvalidData.into()),
                     None => self.done = true,
-                }
+                },
+                _ => {}
             }
         }
-        Ok(())
+        Ok(None)
     }
 
     pub fn next(&mut self, accept: impl FnOnce(&Message) -> bool) -> Result<Option<Message>> {

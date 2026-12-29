@@ -212,7 +212,59 @@ def play(door, control, notices):
     return name
 
 
-def run(viewer):
+def play_unindexed(door, control, notices):
+    """Short jump in the file, long jump through the server, pause kept throughout."""
+    title = detail()
+    page(title)
+    page(title, "play")
+    notice(notices, "film", "opening")
+    with door.accept()[0] as base, base.makefile("rb") as source:
+        base.settimeout(12)
+        first, kind, at = media(source)
+        require((kind, at) == (1, 0), "Wrong start")
+        feedback(base, first, 14)
+        for _ in range(32):
+            number, kind, at = media(source)
+            if kind == 3:
+                feedback(base, first, 10)
+                feedback(base, first, 7, at)
+                if at >= 100_000:
+                    break
+        notice(notices, "film", "plays")
+        send(control, order="pause")
+        notice(notices, "film", "paused", taken=1)
+        for step, target in enumerate((5, 20), 2):
+            send(control, order="seek", to=target * 1000)
+            expected = first + (1 if target == 5 else 3)
+            paused = started = False
+            for _ in range(300):
+                stream, kind, pts = media(source)
+                if stream < expected and not started:
+                    require(kind != 1, "Unexpected intermediate delivery")
+                    continue
+                require(stream == expected, "Unexpected stream after skip")
+                if kind == 1:
+                    require(not started and pts == target * 1_000_000, "Wrong jump")
+                    started = True
+                    feedback(base, stream, 14)
+                if kind == 4:
+                    paused = True
+                if kind == 3 and pts == target * 1_000_000:
+                    require(paused and started, "Pause did not survive the jump")
+                    feedback(base, stream, 10)
+                    feedback(base, stream, 11, pts)
+                    break
+            else:
+                raise RuntimeError("Missing target picture")
+            notice(notices, "film", "paused", taken=step, position=target * 1000)
+            print(f"Paused at {target} s on stream {expected - first + 1}.", flush=True)
+        send(control, order="stop")
+        require("why" not in notice(notices, "film", "none"), "Stop failed")
+    require("play" in page(title), "Could not return to the title")
+    return title
+
+
+def run(viewer, *, unindexed=False):
     require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work"), "Use the lab")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
         door.bind(DOOR)
@@ -223,18 +275,23 @@ def run(viewer):
             with visit() as (control, notices):
                 page(ticket=8, fails=True)
                 require("address" in page(), "Expected a signed-out visit")
-                blocked()
+                if not unindexed:
+                    blocked()
                 code = page("home", "address", "127.0.0.1:8096")["code"]["fact"]
                 require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
                 require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
                 require("refresh" in page() and "search" in page(), "Missing library")
                 require(LOGIN.stat().st_mode & 0o777 == 0o600, "Login is not private")
-                title = play(door, control, notices)
+                title = (play_unindexed if unindexed else play)(door, control, notices)
+            expected = 200_000_000 if unindexed else 45_000_000
             saved = f"/Items/{title.split('.')[1]}?userId={viewer.user}"
             end = time.monotonic() + 6
-            while viewer.request(saved)["UserData"]["PlaybackPositionTicks"] != 45_000_000:
+            while viewer.request(saved)["UserData"]["PlaybackPositionTicks"] != expected:
                 require(time.monotonic() < end, "Display time did not reach Jellyfin")
                 time.sleep(.05)
+        if unindexed:
+            print("No index, paused jumps to 5 and 20 seconds, title return and saved position passed.")
+            return
         with player(), visit(11):
             require("begun" in page(ticket=11), "Reopening lost the login or Continue Watching")
             info = page(title, ticket=11)

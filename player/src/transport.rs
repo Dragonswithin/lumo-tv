@@ -195,7 +195,12 @@ impl Transport {
     }
 
     fn exchange(&mut self, now: Instant) -> Outcome<()> {
-        self.reader.arrive().map_err(|_| DATA)?;
+        if let Some(number) = self.reader.arrive().map_err(|_| DATA)?
+            && let Some(p) = &mut self.current
+        {
+            p.controller.unsupported_jump(number, now);
+            self.events();
+        }
         if let Some(p) = &mut self.current {
             p.controller.tick(now);
             // Keep a busy peer from holding up the next key.

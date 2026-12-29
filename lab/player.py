@@ -10,17 +10,35 @@ import subprocess
 from check_helpers import require
 
 
-def clip(name, codec, suffix):
+def clip(name, codec, suffix, seconds=10):
     folder = Path("media", name)
     folder.mkdir(parents=True)
     path = (folder / name).with_suffix(suffix)
     settings = ["-x265-params", "log-level=error:pools=2:frame-threads=2"] if codec == "libx265" else []
     subprocess.run([
-        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=10",
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size=320x180:rate=24:duration={seconds}",
         "-an", "-c:v", codec, "-threads", "2", "-preset", "veryfast", "-g", "48", "-sc_threshold", "0",
         *settings, str(path),
     ], check=True)
     return path
+
+
+def remove_index(path):
+    # Keep the duration and all cluster offsets in the generated file.
+    # Replace only the seek directory and the cue table with EBML Void.
+    data = bytearray(path.read_bytes())
+    for tag in ("114d9b74", "1c53bb6b"):
+        start = data.rindex(bytes.fromhex(tag))
+        size = start + 4
+        width = 9 - data[size].bit_length()
+        require(1 <= width <= 8, "Invalid test record")
+        payload = int.from_bytes(data[size:size+width], "big") ^ (1 << (7 * width))
+        end = size + width + payload
+        length = end - start - 9
+        require(0 <= length and end <= len(data), "Invalid test record size")
+        require(end < 4096 if tag == "114d9b74" else end == len(data), "Unexpected generated MKV layout")
+        data[start:end] = bytes([0xec]) + ((1 << 56) | length).to_bytes(8, "big") + bytes(length)
+    path.write_bytes(data)
 
 
 def packets(path):
@@ -139,7 +157,9 @@ def compare_phone():
 def run(server, library):
     mode = os.environ["LUMO_PLAYER_CHECK"]
     if mode not in ("mp4", "portrait"):
-        direct = clip("Fog", "libx264", ".mkv")
+        direct = clip("Fog", "libx264", ".mkv", 36 if mode == "seek" else 10)
+        if mode == "seek":
+            remove_index(direct)
         direct.with_suffix(".en.srt").write_text("1\n00:00:01,000 --> 00:00:03,000\nFollow the coast.\n")
     convert = mode == "conversion"
     if mode == "portrait":
@@ -184,9 +204,9 @@ def run(server, library):
         if mode in ("hub", "captions"):
             import player_service
             return player_service.hub(viewer, captions=mode == "captions")
-        if os.environ["LUMO_PLAYER_CHECK"] == "service":
+        if mode in ("service", "seek"):
             import player_service
-            return player_service.run(viewer)
+            return player_service.run(viewer, unindexed=mode == "seek")
         command = ["prlimit", "--as=67108864", "--", "/player"] if mode == "uhd" else ["/player"]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
             try:

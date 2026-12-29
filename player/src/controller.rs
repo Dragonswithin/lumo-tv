@@ -370,6 +370,19 @@ impl Controller {
         }
     }
 
+    /// A file can support range reads but lack a usable index.
+    /// Keep the same target, pause and tracks. Only the delivery changes.
+    pub(crate) fn unsupported_jump(&mut self, number: u32, now: Instant) {
+        if self.done || number != self.number() {
+            return;
+        }
+        if self.after_seek && self.stream.direct && !self.stream.sent && !self.stream.converted {
+            self.jump(self.stream.from, true, true, now);
+        } else {
+            self.fail(FAILED);
+        }
+    }
+
     pub fn select(&mut self, selected: Selection, now: Instant) {
         if self.done {
             return;
