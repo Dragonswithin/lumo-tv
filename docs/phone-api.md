@@ -181,6 +181,17 @@ found the service, paired and operated Hub in isolation. Check the
 physical network, firewall, lost-phone recovery and caption settings
 separately. A subtitle track selected within Player is app-specific.
 
+### Waiting for a Web app
+
+A first Litefin frame on the reference TV took 5.56 s. After
+`BUSY` on an installed Web shortcut, the newer Android source
+checks `/app/current` every half second for up to four more seconds.
+It sends the launch only once. The requested ID must match, the
+shortcut must still be available and the TV must still be on Hub.
+A different input ends the wait. Native Player uses the usual
+launch response. Local Android tests cover the late frame, a
+different app and cancellation. This change awaits a phone update.
+
 ## Earlier manager comparison
 
 **M60-D1 · SmartCast 11.0.120.1-1 · December 22, 2026 · emulator only**

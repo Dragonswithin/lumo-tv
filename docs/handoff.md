@@ -39,7 +39,10 @@ have host evidence only. Physical checks remain open.
 state and Recently Added, plus [Navidrome and Immich](lumo-player.md#a-music-server-in-development).
 It needs a [matching update](lumo-player.md#matching-the-player-update).
 Check the Jellyfin music path on the TV first. Keep this work separate
-from `6c2cc6636c3c`.
+from `6c2cc6636c3c`. It also adds [Skip Intro](lumo-player.md) and
+[return to a film after HDMI](changes/player-install.md#returning-after-a-change-of-input).
+The [longer wait for a Web app to start](phone-api.md#waiting-for-a-web-app)
+has passed on the computer. It is outside the installed phone build.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

@@ -3,7 +3,7 @@
 //! Only Player's confirmations advance the picture after a jump.
 //! Music and books start from a list. Their screen stays. For music
 //! the arrows choose the song instead of the place in it.
-use super::{Key, Tv, skip::Offer};
+use super::{Key, Tv, Unfinished, skip::Offer};
 use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art, skip::Skip};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -361,6 +361,7 @@ impl Tv {
                 if current.stopping {
                     return;
                 }
+                Unfinished::observe(&mut self.unfinished, &film, s.title.as_deref(), now);
                 current.when = now;
                 if film.state != State::Opening {
                     current.paused = film.state == State::Paused;
@@ -416,6 +417,7 @@ impl Tv {
                 }
                 s.link = false;
                 s.next = None;
+                self.unfinished = None;
                 let title = s.title.take();
                 visit.presented = false;
                 if visit.pending.is_some() {
@@ -521,6 +523,10 @@ impl Tv {
             _ => None,
         };
         if let Some(order) = order {
+            if order == Order::Stop {
+                // Switching inputs can close the link before the last reply.
+                self.unfinished = None;
+            }
             if let Order::Seek(to) = order
                 && (s.next.is_some() || c.film.taken != s.taken)
                 && !matches!(s.next, Some(Order::Seek(_)))

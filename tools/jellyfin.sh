@@ -31,6 +31,13 @@ elif [[ ${3:-} == player ]]; then
             *) echo 'Choose PLAYER_INTERRUPTION=disconnect or short' >&2; exit 2 ;;
         esac
     fi
+    if [[ ${4:-} == hub ]]; then
+        case ${PLAYER_HUB:-visit} in
+            visit) ;;
+            return) options+=(--setenv LUMO_PLAYER_RETURN 1) ;;
+            *) echo 'Choose PLAYER_HUB=visit or return' >&2; exit 2 ;;
+        esac
+    fi
     if [[ ${4:-} == discovery && ${PLAYER_DISCOVERY:-direct} == alias ]]; then
         options+=(--setenv LUMO_DISCOVERY_ALIAS 1)
     fi

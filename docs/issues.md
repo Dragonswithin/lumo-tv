@@ -154,6 +154,11 @@ and the earlier manager comparison have different scope.
   and the matching starter. Both readers rejected a change of
   protocol in just one program. The TV still uses version 2.
   Check Jellyfin audio before adding another music server.
+* On later source, [reopening Player after HDMI](changes/player-install.md#returning-after-a-change-of-input)
+  resumed at 4.5 s in a Jellyfin lab. Check the first visible page,
+  the saved time and Back on hardware. Check skip prompts over
+  subtitles and actual plugin markers. [Slow Web app launches](phone-api.md#waiting-for-a-web-app)
+  need a phone check with a cold app.
 
 ## Release blockers and hardware limits
 

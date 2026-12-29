@@ -11,6 +11,7 @@ mod photos;
 mod posters;
 mod skip;
 mod songs;
+mod unfinished;
 
 pub(super) fn apps(now: Instant, locked: bool) -> Tv {
     let mut tv = Tv::new(Settings::default(), now);

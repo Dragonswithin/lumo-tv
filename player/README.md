@@ -714,6 +714,13 @@ result. Exit closed the sockets. A new visit resumed the same film
 at the exact position reported by the first visit. The two visits
 had distinct media stream numbers. The test uses silent video.
 
+Run `make check-player-hub PLAYER_HUB=return` to leave the paused
+film directly for HDMI. The next visit must open the same title,
+focus Resume and wait for OK. The test compares the first timestamp
+of the new stream with the position before the switch. The
+[December 29 check](../docs/changes/player-install.md#returning-after-a-change-of-input)
+matched at 4.5 seconds.
+
 ### Changing captions while paused
 
 `make check-player-captions` uses the same isolated server and a

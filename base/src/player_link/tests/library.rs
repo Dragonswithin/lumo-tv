@@ -139,6 +139,10 @@ impl Set {
     }
 
     fn open(&mut self) {
+        self.open_at("player.home");
+    }
+
+    fn open_at(&mut self, destination: &str) {
         self.press(Key::Home);
         self.page("watch");
         self.press(Key::Down);
@@ -147,7 +151,7 @@ impl Set {
         self.press(Key::Ok);
         self.page("apps");
         self.choose("tv.player");
-        self.page("player.home");
+        self.page(destination);
     }
 
     fn title(&mut self) {
@@ -255,6 +259,37 @@ fn signed_in_at_title() -> Set {
     });
     set.title();
     set
+}
+
+#[test]
+#[ignore = "run with make check-player-hub PLAYER_HUB=return"]
+fn return_from_hdmi_to_resume() {
+    let mut set = signed_in_at_title();
+    let title = set.frame().name.clone();
+    let first = set.first("play", 0);
+    assert!(set.through(first, true, 4_500_000) >= 90);
+    set.press(Key::Pause);
+    set.until("pause before changing input", |s| {
+        s.tv.player_picture()
+            .and_then(|p| p.bar)
+            .is_some_and(|f| f.taken == 1 && f.state == State::Paused)
+    });
+    let position = set.tv.player_picture().unwrap().bar.unwrap().position;
+    assert!((Duration::from_millis(4250)..=Duration::from_millis(4750)).contains(&position));
+    // Leave without sending Stop. The new visit has no search history.
+    set.press(Key::Socket(lumo_base::input::Input::ALL[0]));
+    assert!(!set.tv.hub_selected() && set.tv.player_visit().is_none());
+    assert!(set.client.current.is_none() && !Path::new("/work/pictures").exists());
+    set.film = None;
+    set.tv.film(false);
+
+    set.open_at(&title);
+    assert_eq!(set.focus(), "resume");
+    assert!(set.tv.player_picture().is_none() && set.film.is_none());
+    let second = set.first("resume", position.as_micros() as i64);
+    assert_ne!(first, second);
+    println!("HDMI returned to the same title. One OK resumed at {position:?}");
+    set.exit();
 }
 
 #[test]

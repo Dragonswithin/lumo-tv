@@ -172,6 +172,8 @@ pub struct Tv {
     hub: Option<Box<hub::Visit>>,
     /// Distinguish replies even across an exit, switch or quick standby.
     hub_ticket: u64,
+    /// Outlives the visit, so that the next one can go on.
+    unfinished: Option<hub::Unfinished>,
     /// The supervisor can withdraw this source independently of its switch.
     hub_down: bool,
     film: film::Film,
@@ -227,6 +229,7 @@ impl Tv {
             choice: None,
             hub: None,
             hub_ticket: 0,
+            unfinished: None,
             hub_down: false,
             film: film::Film::default(),
             menu: None,

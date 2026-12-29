@@ -483,3 +483,25 @@ field and the highlight on Done. The next OK reached Quick Connect
 with no movement or typing. Approval opened the library. Sign out
 cleared the test login and returned to HDMI. The control read did
 not return the address. The owner's network and server remain untested.
+
+## Returning after a change of input
+
+In later source, changing inputs during a film leaves the title in
+Base memory for up to four hours. The next visit still goes through
+the app lock and sign-in. A signed-in visit opens that film's page
+once. Jellyfin supplies the position and the viewer chooses Resume.
+Back leads home. Switching the TV off clears the title.
+
+The first version could bring a film back after the viewer pressed
+Stop and immediately changed inputs. The last reply had no time to
+arrive. Stop and Back now clear the choice as soon as they request
+a stop. A failed opening, a finished film, music and books leave
+no return choice.
+
+On December 29, 2026, `make check-player-hub PLAYER_HUB=return`
+ran Base, Hub and Player with an isolated Jellyfin 12.4 server.
+At 4.5 seconds on a test display clock the check paused a film and
+selected HDMI. The visit and stream closed. The new visit opened the
+same title with Resume selected. Playback waited for OK. A new
+stream then began at exactly 4.5 seconds. Check the first visible
+page, position and controls on the TV after the matching update.
