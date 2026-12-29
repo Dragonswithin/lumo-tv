@@ -11,7 +11,8 @@ For work on the current base, see [movie completion](movie-completion.md),
 [Chromecast sound and video](cast.md), [upright playback](cast-portrait.md),
 [streaming trials](cast-streaming.md), [sound timing](film-sound.md),
 [picture list and page entry](menu-rows.md),
-[Lumo Hub on the bare system](hub.md), [Web Engine, Litefin and Immich Lite](web.md),
+[Lumo Hub on the bare system](hub.md),
+[installing Lumo Player](player-install.md), [Web Engine, Litefin and Immich Lite](web.md),
 [GPU presentation in the ARM guest](web-graphics.md) and
 [direct and segmented Web playback](web-streaming.md). The comparisons below
 record the earlier environment.

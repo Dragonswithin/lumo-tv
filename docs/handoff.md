@@ -5,11 +5,10 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `d429e9fe61ab` offers [Back after a failed Cast](changes/cast.md#a-failed-cast-title-and-back).
-A slow retry stayed on Cast through the former cutoff. The TV
-then showed 450/450 by count. Back selected HDMI-5 within 1.63 s.
-App closure alone selected HDMI-5 within 5.57 s. External rollback
-restores `995ac55aab36`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `50f39774f5b3` includes the updated [application installer](changes/player-install.md).
+The previous Base and Cast programs remain in place.
+Lumo Player still needs its own package. External rollback
+restores `d429e9fe61ab`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
