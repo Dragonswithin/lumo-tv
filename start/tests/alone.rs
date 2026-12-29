@@ -1,107 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The releases of a TV that has nothing but Lumo, with real mounts on this computer.
-//!
-//! The test starts itself again in a small world of `unshare`, where it is root and has mounts of
-//! its own. The system partition is there a file system that is read-only, as on the TV.
-use lumo_start::{clean, cover, releases};
+//! The releases of a TV that has nothing but Lumo, in the world of `support`: how they come, start,
+//! stay and go. What happens if something ends one of these steps is in `cut`.
+use lumo_start::{clean, releases};
 use std::fs;
-use std::io::Result;
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const WORLD: &str = "LUMO_TEST_WORLD";
-const STEPS: &str = r#"umask 022; mkdir -p "$LUMO_TEST_WORLD/system"
-mount -t tmpfs system "$LUMO_TEST_WORLD/system"; mkdir "$LUMO_TEST_WORLD/system/bin"
-echo first > "$LUMO_TEST_WORLD/system/bin/partition_mount.sh"
-mount --options-source disable -o remount,ro "$LUMO_TEST_WORLD/system"; exec "$@""#;
-
-struct Tv {
-    around: PathBuf,
-    system: PathBuf,
-}
-
-impl Tv {
-    /// Give the Base stub a different body for each release.
-    fn archive(&self, text: &str, owner: &str) -> Vec<u8> {
-        let work = self.around.join("make");
-        let _ = fs::remove_dir_all(&work);
-        fs::create_dir(&work).unwrap();
-        let made = Command::new("bash")
-            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/release.sh"))
-            .arg(&work)
-            .args([text, owner])
-            .env("TEST_ADDITIONS", if text == "2" { "yes" } else { "no" })
-            .output()
-            .unwrap();
-        assert!(
-            made.status.success(),
-            "{}",
-            String::from_utf8_lossy(&made.stderr)
-        );
-        made.stdout
-    }
-
-    /// A start of the TV up to the moment when `init` goes on: what runs then.
-    fn start(&self) -> Result<String> {
-        while cover::is_laid(&self.system) {
-            Command::new("umount")
-                .arg("-l")
-                .arg(&self.system)
-                .status()?;
-        }
-        cover::lay(&releases::begin(&self.system)?, &self.system)?;
-        assert!(releases::is_alone(&self.system));
-        fs::read_to_string(self.system.join("bin/run_plfapp.sh"))
-    }
-
-    /// Do something that sees the system partition, as a login does.
-    fn below<T>(&self, act: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
-        Command::new("umount")
-            .arg("-l")
-            .arg(&self.system)
-            .status()?;
-        act(&self.system)
-    }
-
-    fn folder(&self) -> String {
-        let names = fs::read_dir(self.system.join("lumo")).unwrap();
-        let mut names: Vec<_> = names.map(|name| name.unwrap().file_name()).collect();
-        names.sort();
-        names
-            .iter()
-            .map(|name| format!("{} ", name.display()))
-            .collect()
-    }
-}
+mod support;
 
 #[test]
 fn a_tv_with_nothing_but_lumo_has_one_release() {
-    let Some(around) = std::env::var_os(WORLD) else {
-        let around =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("alone-{}", std::process::id()));
-        fs::create_dir_all(&around).unwrap();
-        let mut world = Command::new("unshare");
-        world.args([
-            "--user",
-            "--map-root-user",
-            "--mount",
-            "sh",
-            "-euc",
-            STEPS,
-            "world",
-        ]);
-        world
-            .arg(std::env::current_exe().unwrap())
-            .arg("--nocapture");
-        let done = world.env(WORLD, &around).output().unwrap();
-        fs::remove_dir_all(&around).unwrap();
-        let text = [done.stdout, done.stderr].concat();
-        assert!(done.status.success(), "{}", String::from_utf8_lossy(&text));
+    let Some(tv) = support::inside("a_tv_with_nothing_but_lumo_has_one_release") else {
         return;
     };
-    let around = PathBuf::from(around);
-    let system = around.join("system");
-    let tv = Tv { around, system };
     let system = &tv.system;
     let first = [b"\x7fELF", &clean::MARK[..], &[7; clean::KEY]].concat();
 
