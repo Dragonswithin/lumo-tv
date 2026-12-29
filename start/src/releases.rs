@@ -227,10 +227,13 @@ pub fn replace(system: &Path, archive: &[u8]) -> Result<PathBuf> {
 
 fn bring(system: &Path, archive: &[u8], link: &str, running: Option<&Path>) -> Result<PathBuf> {
     let archive = archive::Release::parse(archive, archive::Layout::Owner)?;
+    let folder = system.join(FOLDER);
     if let Some(current) = running {
         archive.same_owner(current)?;
+        // The kept release decides whether confirmation removes Player.
+        // A trial may be running in its place.
+        archive.check_removal_from(&named(&folder, CURRENT)?)?;
     }
-    let folder = system.join(FOLDER);
     let mut release = PathBuf::new();
     install::writable(system, || {
         release = write(&folder, &archive, running)?;
@@ -314,7 +317,12 @@ pub fn removes_player(system: &Path, release: &Path) -> Result<bool> {
     Ok(current != release && has_player(&current)? && !has_player(release)?)
 }
 
-/// The previous Player has stopped. Remove just its two known files
+/// All names, including unfinished replacements. The two archive readers
+/// check this same list in the incoming starter before a trial.
+pub(crate) const PLAYER_LOGINS: &str =
+    "session.json session.new music.json music.new photos.json photos.new";
+
+/// The previous Player has stopped. Remove just its known files
 /// and the empty folder. Reject unexpected contents before deleting
 /// anything. Parental controls belong to the TV and survive removal.
 fn forget_player(data: &Path, user: u32) -> Result<()> {
@@ -336,10 +344,11 @@ fn forget_player(data: &Path, user: u32) -> Result<()> {
     for entry in fs::read_dir(&folder)? {
         let entry = entry?;
         let meta = entry.metadata()?;
-        if !matches!(
-            entry.file_name().to_str(),
-            Some("session.json" | "session.new")
-        ) || !meta.is_file()
+        let name = entry.file_name();
+        if !PLAYER_LOGINS
+            .split_ascii_whitespace()
+            .any(|file| name == file)
+            || !meta.is_file()
             || meta.uid() != user
             || meta.nlink() != 1
         {
@@ -447,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn player_removal_clears_only_the_two_private_leaf_files() {
+    fn player_removal_clears_only_its_private_leaf_files() {
         let data = std::env::temp_dir().join(format!("lumo-player-data-{}", std::process::id()));
         fs::create_dir(&data).unwrap();
         let user = data.metadata().unwrap().uid();
@@ -466,9 +475,16 @@ mod tests {
         assert!(forget_player(&data, user).is_err());
         fs::set_permissions(&app, Permissions::from_mode(0o700)).unwrap();
         assert!(forget_player(&data, user.wrapping_add(1)).is_err());
+        let extras = ["music.json", "music.new", "photos.json", "photos.new"];
+        for name in extras {
+            fs::write(app.join(name), "saved").unwrap();
+        }
         let other = app.join("unknown");
         fs::write(&other, "keep").unwrap();
         assert!(forget_player(&data, user).is_err());
+        for name in extras {
+            assert_eq!(fs::read(app.join(name)).unwrap(), b"saved");
+        }
         fs::remove_file(&other).unwrap();
         symlink(own.join("session.json"), &pending).unwrap();
         assert!(forget_player(&data, user).is_err());

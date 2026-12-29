@@ -39,6 +39,18 @@ if [[ -n ${TEST_PLAYER:-} ]]; then
     if [[ $TEST_PLAYER != nonotice ]]; then
         echo rights >programs/additions/Player-CA-COPYRIGHT
     fi
+    # Actual C file names in the program and the removal list in the starter.
+    case $TEST_PLAYER in
+        music|more) printf 'music.json\0' >> programs/additions/lumo-player ;;
+        photos) printf 'photos.json\0' >> programs/additions/lumo-player ;;
+    esac
+    if [[ $TEST_PLAYER == more || $TEST_PLAYER == removed ]]; then
+        echo 'session.json session.new music.json music.new photos.json photos.new' >> programs/lumo-start
+    fi
+    if [[ $TEST_PLAYER == removed || $TEST_PLAYER == legacy-removal ]]; then
+        rm programs/additions/{lumo-player,Player-CA-COPYRIGHT}
+        rmdir programs/additions
+    fi
 fi
 parts=()
 if [[ $# == 3 ]]; then

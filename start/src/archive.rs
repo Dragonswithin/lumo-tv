@@ -69,6 +69,21 @@ fn player_protocol(file: Option<&Member<'_>>) -> Result<[u8; 4]> {
     value.ok_or_else(invalid)
 }
 
+// Player passes these literal names to openat. Old Players use only
+// session.json. This check concerns compatibility, not authenticity.
+fn contains(program: &[u8], name: &[u8]) -> bool {
+    program.windows(name.len()).any(|part| part == name)
+}
+
+fn extra_logins(player: &[u8]) -> bool {
+    contains(player, b"music.json\0") || contains(player, b"photos.json\0")
+}
+
+fn can_forget_logins(file: Option<&Member<'_>>) -> bool {
+    let names = crate::releases::PLAYER_LOGINS.as_bytes();
+    matches!(file, Some(Member::File(_, starter)) if contains(starter, names))
+}
+
 /// Keep this grammar stable for the life of a restore reader. A future
 /// program or licence is admitted only under an existing directory, and
 /// only if its exact bytes are also declared by the signed inventory.
@@ -312,6 +327,9 @@ impl<'a> Release<'a> {
                 hub && player_protocol(members.get("bin/lumo-base"))?
                     == player_protocol(members.get(PLAYER))?,
             )?;
+            if let Some(Member::File(_, player)) = members.get(PLAYER) {
+                require(!extra_logins(player) || can_forget_logins(members.get("bin/lumo-start")))?;
+            }
         }
 
         // Exactly tree.sh's file lines, then its link lines, each sorted in
@@ -347,6 +365,23 @@ impl<'a> Release<'a> {
             if *text == format!("{version}\n").as_bytes()))?;
         require(!WITHDRAWN.lines().any(|id| id == version))?;
         Ok(Self { members, version })
+    }
+
+    /// The *incoming* starter executes a confirmed removal. Check the
+    /// kept Player before writing the trial, without reading any sign-ins.
+    pub(crate) fn check_removal_from(&self, kept: &Path) -> Result<()> {
+        if self.members.contains_key(PLAYER)
+            || !crate::releases::has_player(kept)?
+            || can_forget_logins(self.members.get("bin/lumo-start"))
+        {
+            return Ok(());
+        }
+        let mut player = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(kept.join(PLAYER))?;
+        require(player.metadata()?.is_file())?;
+        require(!extra_logins(&read(&mut player)?))
     }
 
     /// A public installer has to be authenticated separately. It must

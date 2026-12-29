@@ -47,7 +47,7 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
                          next start has it a single time, and `settle` keeps it
   settle                 keep the release that runs, and delete all others. A new one has to
                          work for a minute first
-  settle remove-player   also remove the old Player and its saved sign-in
+  settle remove-player   also remove the old Player and all its saved sign-ins
   hostkey                read the key of an SSH server on this TV (Dropbear) from the standard
                          input. Lumo's own login then has the same one, so no computer asks again
   first                  read the first program of the TV (lumo-first with the owner's key) from
