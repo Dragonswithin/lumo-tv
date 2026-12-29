@@ -205,7 +205,8 @@ impl<'a> Answer<'a> {
     pub fn lease(&self) -> Option<Lease> {
         let time = self.time(TIME).unwrap_or(USUAL).max(FEWEST);
         let part = |number, eighths: u64| match self.time(number) {
-            Some(part) if part < time => Duration::from_secs(part.into()),
+            // Without any time in it each answer would be the moment for the next question.
+            Some(part) if part > 0 && part < time => Duration::from_secs(part.into()),
             _ => Duration::from_secs(u64::from(time) * eighths / 8),
         };
         let (renew, rebind) = (part(RENEW, 4), part(REBIND, 7));
@@ -327,6 +328,11 @@ mod tests {
         assert_eq!(seconds(&late), (40, 70, Some(80)));
         let late = [(TIME, &[0, 0, 0, 80][..]), (RENEW, &[0, 0, 0, 75])];
         assert_eq!(seconds(&late), (70, 70, Some(80)));
+        // At once, and then again with each answer.
+        for number in [RENEW, REBIND] {
+            let now = [(TIME, &[0, 0, 0, 80][..]), (number, &[0; 4])];
+            assert_eq!(seconds(&now), (40, 70, Some(80)));
+        }
     }
 
     #[test]
