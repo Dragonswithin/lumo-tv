@@ -179,6 +179,12 @@ impl Details {
                     &status,
                 ));
             }
+            if let Some(next) = &self.title.next {
+                let page_of = format!("title.{}", next.id);
+                let name = words::numbered(next);
+                page.rows
+                    .push(link("next", "Next Episode", &page_of, &name));
+            }
         }
         for (kind, name, medium) in [
             ("sound", "Sound", Medium::Sound),

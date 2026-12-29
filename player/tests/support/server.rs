@@ -171,6 +171,21 @@ impl StandIn {
             ("GET", ["useritems", "resume"]) => library.home().map(|home| list(home.begun)),
             ("GET", ["shows", "nextup"]) => library.home().map(|home| list(home.next)),
             ("GET", ["shows", show, "seasons"]) => library.list(show).map(list),
+            ("GET", ["shows", _, "episodes"]) if !value("adjacentto").is_empty() => {
+                let id = value("adjacentto");
+                let of_show = |library: &mut Sample| -> lumo_player::library::Result<Vec<Item>> {
+                    let season = library.parent(id)?.ok_or("gone")?.id;
+                    let show = library.parent(&season)?.ok_or("gone")?.id;
+                    let mut all = Vec::new();
+                    for season in library.list(&show)? {
+                        all.extend(library.list(&season.id)?);
+                    }
+                    let at = all.iter().position(|item| item.id == id).ok_or("gone")?;
+                    let end = all.len().min(at + 2);
+                    Ok(all[at.saturating_sub(1)..end].to_vec())
+                };
+                of_show(library).map(list)
+            }
             ("GET", ["shows", _, "episodes"]) => library.list(value("seasonid")).map(list),
             ("GET", ["items"]) => match value("searchterm") {
                 "" => library.list(value("parentid")).map(list),
@@ -232,6 +247,10 @@ impl StandIn {
                 .ok_or("gone");
         };
         let mut json = entry(&title.item);
+        if title.item.kind == Kind::Episode {
+            let season = library.parent(id)?.ok_or("gone")?;
+            json["SeriesId"] = library.parent(&season.id)?.ok_or("gone")?.id.into();
+        }
         if !title.parts.is_empty() {
             json["PartCount"] = (title.parts.len() + 1).into();
         }

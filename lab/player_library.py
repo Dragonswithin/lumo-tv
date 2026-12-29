@@ -18,11 +18,14 @@ from check_helpers import require
 
 # More than the 256 entries of one answer before the first video.
 PHOTOS = 300
-KINDS = {"Films": "movies", "Home": "homevideos", "Clips": "musicvideos", "Mixed": None, "Music": "music"}
+KINDS = {"Films": "movies", "Shows": "tvshows", "Home": "homevideos", "Clips": "musicvideos", "Mixed": None, "Music": "music"}
 TYPES = ("Video", "Photo", "PhotoAlbum", "Folder", "Movie", "MusicVideo", "MusicArtist", "MusicAlbum", "Audio",
+         "Series", "Season", "Episode",
          "BoxSet", "Playlist")
 # By year they are the other way round than by name.
 SERIES = ("Amber (2012)", "Birch (2001)")
+# Two seasons of a show. The second file of the first one has two episodes.
+EPISODES = ("Season 01/Harbor S01E01", "Season 01/Harbor S01E02-E03", "Season 02/Harbor S02E01")
 # The server makes one film of these two files.
 PARTS = ("Birch (2001) - part1", "Birch (2001) - part2")
 CUE = "1\n00:00:01,000 --> 00:00:03,000\n{}\n"
@@ -57,7 +60,8 @@ def make(film):
     ], check=True)
     for name in ("Home/Trip/Z Boat.mp4", "Home/Garden/Roses.mp4", "Clips/Some Band/Some Band - Tide.mp4",
                  "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.m4v", "Films/Amber (2012)/Amber (2012).mp4",
-                 *(f"Films/Birch (2001)/{part}.mp4" for part in PARTS)):
+                 *(f"Films/Birch (2001)/{part}.mp4" for part in PARTS),
+                 *(f"Shows/Harbor (2010)/{episode}.mp4" for episode in EPISODES)):
         path = Path("more", name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(clip, path)
@@ -109,9 +113,9 @@ def add(viewer):
                        + (f"&collectionType={kind}" if kind else ""), {"LibraryOptions": options})
     viewer.request("/Library/Refresh", {})
     end = time.monotonic() + 45
-    # Two films of the usual library, nine videos and the photos.
+    # Two films of the usual library, twelve videos and the photos.
     while (seen := viewer.request(f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video,Photo&limit=0")
-           ["TotalRecordCount"]) != 11 + PHOTOS:
+           ["TotalRecordCount"]) != 14 + PHOTOS:
         require(time.monotonic() < end, f"The server found only {seen} files")
         time.sleep(0.2)
     # The length of a video comes a moment later than its name.

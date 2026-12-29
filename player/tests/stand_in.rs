@@ -373,12 +373,20 @@ fn client_matches_every_kind_of_page() {
             sample.search(terms).unwrap()
         );
     }
+    // The last episodes of a season and of the show.
+    let radio = sample.search("Radio").unwrap().remove(0).id;
+    let seasons = sample.list(&radio).unwrap();
+    let ends: Vec<_> = seasons
+        .iter()
+        .map(|season| sample.list(&season.id).unwrap().pop().unwrap())
+        .collect();
     for entry in home
         .begun
         .iter()
         .chain(&home.next)
         .chain(&sample.search("Night").unwrap())
         .chain(&sample.search("Clock").unwrap())
+        .chain(&ends)
     {
         assert_eq!(
             library.title(&entry.id).unwrap(),

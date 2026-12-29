@@ -17,7 +17,7 @@ pub(super) struct Shelf {
 
 fn item_row(item: &Item) -> Row {
     let page = if item.kind.plays() { "title" } else { "list" };
-    let name = words::list([Some(words::number(item)), Some(item.name.clone())]);
+    let name = words::numbered(item);
     let status = words::status(item);
     let about = words::list([
         item.show.clone(),

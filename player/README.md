@@ -57,7 +57,8 @@ page, requests another film as a running stream and signs out.
 
 `make check-player-library` adds what a household has besides films:
 home videos behind 300 photos, a music video, a folder for everything,
-a music library, a film in two files, a collection and a playlist.
+a music library, a show, a film in two files, a collection and
+a playlist.
 An `.m4v` file plays directly, as an `.mp4` file does. A `.mov` file
 begins with the mark of QuickTime. Player leaves such a file to the
 server, which copies picture and sound into another container.
@@ -76,6 +77,10 @@ somebody chooses them, the film opens again at the same place with
 converted pictures. The check decodes these and looks for a white box
 from 1 to 3 s, also after a start at 2 s. Turning them off gives the
 original back.
+
+The title page of an episode leads to the next one, also into the next
+season. The check follows a show from its first to its last episode.
+Player does not start the next one by itself.
 
 The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each

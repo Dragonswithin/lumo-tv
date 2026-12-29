@@ -31,6 +31,11 @@ pub fn number(item: &Item) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
+/// An episode with its number and its name. Anything else has only a name.
+pub fn numbered(item: &Item) -> String {
+    list([Some(number(item)), Some(item.name.clone())])
+}
+
 /// The same for somebody who has time to read.
 pub fn full_number(item: &Item) -> Option<String> {
     match (item.season, item.episode) {

@@ -472,3 +472,37 @@ fn a_lost_login_clears_the_former_visitors_access() {
     assert_eq!(visit.access(), Access::Off);
     assert!(visit.home.is_none());
 }
+
+#[test]
+fn an_episode_leads_to_the_next_one() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let home = read(&mut v, &mut s, "home");
+    let shows = read(&mut v, &mut s, &open(&home, "Shows"));
+    let show = read(&mut v, &mut s, &open(&shows, "Low Tide Radio"));
+    let season = read(&mut v, &mut s, &target(&show.rows[0]));
+    // The seventh of eight, then the first of the next season.
+    let mut name = target(&season.rows[6]);
+    for (about, next) in [
+        ("Season 1, episode 7", Some("S1 E8 · Part 8")),
+        ("Season 1, episode 8", Some("S2 E1 · Part 1")),
+        ("Season 2, episode 1", Some("S2 E2 · Part 2")),
+    ] {
+        let page = read(&mut v, &mut s, &name);
+        assert!(page.about.contains(about), "{}", page.about);
+        let row = page.rows.iter().find(|row| row.title == "Next Episode");
+        let summary = row.map(|row| match &row.value {
+            Value::Page { summary, .. } => summary.as_str(),
+            _ => panic!(),
+        });
+        assert_eq!(summary, next);
+        name = target(row.unwrap());
+    }
+    let season = target(&show.rows[1]);
+    let last = target(read(&mut v, &mut s, &season).rows.last().unwrap());
+    let has_next = |page: Page| page.rows.iter().any(|row| row.id == "next");
+    assert!(!has_next(read(&mut v, &mut s, &last)));
+    read(&mut v, &mut s, "home");
+    let film = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    assert!(!has_next(read(&mut v, &mut s, &film)));
+}

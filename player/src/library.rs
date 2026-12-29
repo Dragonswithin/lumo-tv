@@ -148,6 +148,8 @@ pub struct Title {
     /// How it goes on, if it is a film in several files. This one is the first of them, and each
     /// other one also has a `title` and can be opened. Lists have only the first one.
     pub parts: Vec<Item>,
+    /// The episode after this one, also if it is in the next season.
+    pub next: Option<Item>,
 }
 
 impl Title {

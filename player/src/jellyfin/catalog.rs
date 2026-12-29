@@ -199,6 +199,7 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             tracks,
             about: text(&data["Overview"], 1024).unwrap_or_default(),
             parts: Vec::new(),
+            next: None,
         },
     ))
 }
@@ -319,14 +320,23 @@ impl Active {
         let kind = item(&data).ok_or(GONE)?.kind;
         self.entries(&place(&data, kind, name)?, MOST_ITEMS, until)
     }
-    /// The details with the other files of the film. The server has only the first one in its lists.
+    /// The details with what comes after it: the other files of a film, because the server has only
+    /// the first one in its lists, or the next episode. Without them, this one still plays.
     pub(super) fn title(&self, name: &str, until: Instant) -> Result<Title> {
         let data = self.get(name, until)?;
         let (_, mut title) = details(&data).ok_or(GONE)?;
         if number(&data["PartCount"]).is_some_and(|count| count > 1) {
             let path = format!("/Videos/{name}/AdditionalParts?");
-            // Without them, the first one still plays.
             title.parts = self.entries(&path, PARTS, until).unwrap_or_default();
+        }
+        if title.item.kind == Kind::Episode
+            && let Ok(series) = identifier(&data["SeriesId"])
+        {
+            // The one before, this one and the one after it, over all seasons.
+            let path = format!("/Shows/{series}/Episodes?AdjacentTo={name}&");
+            let near = self.entries(&path, 3, until).unwrap_or_default();
+            let mut after = near.into_iter().skip_while(|item| item.id != title.item.id);
+            title.next = after.nth(1);
         }
         Ok(title)
     }

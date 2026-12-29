@@ -251,7 +251,8 @@ receiver still need independent measurements.
 * Begin with Continue Watching, next episodes and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned
-  conversion. Offer resume, start from the beginning, sound and
+  conversion. An episode leads to the next one, and a film in several
+  files to its other parts. Offer resume, start from the beginning, sound and
   subtitles. Keep the focused row when returning.
 * Read compatible original Matroska and MP4 files in ranges.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text

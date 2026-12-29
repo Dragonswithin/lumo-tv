@@ -331,10 +331,11 @@ fn households(library: &mut Jellyfin) {
             "Generated",
             "Home",
             "Mixed",
-            "Playlists"
+            "Playlists",
+            "Shows"
         ]
     );
-    let [clips, collections, films, _, home, mixed, playlists] = &folders[..] else {
+    let [clips, collections, films, _, home, mixed, playlists, shows] = &folders[..] else {
         unreachable!()
     };
     let mut inside = |id: &str| library.list(id).expect("folder");
@@ -363,6 +364,10 @@ fn households(library: &mut Jellyfin) {
         names(&inside(&evening[0].id)),
         ["Pool", "Amber (2012)", "Birch (2001)"]
     );
+    let harbor = inside(&shows.id);
+    let seasons = inside(&harbor[0].id);
+    assert_eq!(names(&seasons), ["Season 1", "Season 2"]);
+    let mut episode = inside(&seasons[0].id).first().cloned();
     for (words, name) in [("Boat", "Z Boat"), ("Tide", "Some Band - Tide")] {
         assert_eq!(names(&library.search(words).expect("search")), [name]);
     }
@@ -372,6 +377,14 @@ fn households(library: &mut Jellyfin) {
         sound: None,
         drawn: None,
     };
+    // From the first episode on, each one leads to the next, also into another season.
+    let mut seen = Vec::new();
+    while let Some(item) = episode {
+        seen.push((item.season, item.episode));
+        episode = library.title(&item.id).expect("episode").next;
+    }
+    let numbers = [(1, 1), (1, 2), (2, 1)].map(|(s, e)| (Some(s), Some(e)));
+    assert_eq!(seen, numbers);
     // One of these films is in two files. Each can be opened, and only the first knows the other.
     let parts = library.title(&trees[0].id).expect("first part").parts;
     assert_eq!(parts.len(), 1);

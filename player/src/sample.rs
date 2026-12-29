@@ -383,7 +383,12 @@ impl Library for Sample {
 
     fn title(&mut self, id: &str) -> Result<Title> {
         let parts = self.list(id)?;
-        let entry = &self.entries[self.find(id)?];
+        let number = self.find(id)?;
+        let entry = &self.entries[number];
+        // The seasons of a show and their episodes are in order.
+        let mut later = self.entries[number..].iter().map(|entry| &entry.item);
+        let is_next = |item: &&Item| item.kind == Kind::Episode && item.show == entry.item.show;
+        let next = later.by_ref().filter(is_next).nth(1).cloned();
         if !entry.item.kind.plays() {
             return Err(GONE);
         }
@@ -396,6 +401,7 @@ impl Library for Sample {
                 .map(|(number, stream)| track(number, stream, entry.streams))
                 .collect(),
             parts,
+            next: next.filter(|_| entry.item.kind == Kind::Episode),
         })
     }
 
