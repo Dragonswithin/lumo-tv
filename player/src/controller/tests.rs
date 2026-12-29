@@ -625,7 +625,10 @@ fn subtitles_in_the_picture_open_the_film_again_at_the_same_place() {
     c.packet(Message::new(8, Kind::Start, 6_000_000));
     c.hear(&Message::new(8, Kind::VideoTaken, 0), now);
     ready(&mut c, now, 7);
-    assert_eq!((c.stream.visible, c.film.captions), (true, Some(true)));
+    assert_eq!(
+        (c.stream.clock.is_some(), c.film.captions),
+        (true, Some(true))
+    );
     // Off gives the original back. The control of the remote does the same as the page.
     assert_eq!(choose(&mut c, None), opens(7, None, false, false));
     c.opened(9, true, false);
@@ -813,6 +816,62 @@ fn a_clean_short_stream_and_a_read_failure_share_the_same_retry() {
         matches!(c.events.back(), Some(Event::Over{finished:false,position,..}) if *position==sec(7))
     );
     assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+}
+
+#[test]
+fn the_display_delay_does_not_lengthen_a_film_or_a_bookmark() {
+    let now = Instant::now();
+    for late_end in [false, true] {
+        let mut c = film(now, true);
+        c.film.length = Some(sec(18));
+        ready(&mut c, now, 11);
+        c.events.clear();
+        let end = Message::new(7, Kind::VideoEnd, 18_000_000);
+        if !late_end {
+            c.packet(end);
+        }
+        c.hear(&Message::new(7, Kind::Clock, 18_233_000), now);
+        if late_end {
+            c.packet(Message::new(7, Kind::VideoEnd, 18_000_000));
+        }
+        assert_eq!(c.film().position, sec(18));
+        c.hear(&Message::new(7, Kind::VideoDrained, 0), now);
+        assert!(matches!(
+            c.events.back(), Some(Event::Over { position, finished: true, .. }) if *position == sec(18)
+        ));
+        assert_eq!(saves(&mut c), [(Moment::Ends, sec(18))]);
+    }
+}
+
+#[test]
+fn the_display_delay_does_not_skip_part_of_a_resumed_stream() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    ready(&mut c, now, 3);
+    c.events.clear();
+    c.packet(Message::new(7, Kind::VideoEnd, 5_000_000));
+    c.hear(&Message::new(7, Kind::Clock, 5_233_000), now + REPORT);
+    c.hear(&Message::new(7, Kind::VideoDrained, 0), now + REPORT);
+    assert!(matches!(
+        c.events.back(), Some(Event::Open { number: 8, wish, .. }) if wish.from == sec(5)
+    ));
+    assert_eq!(
+        saves(&mut c),
+        [(Moment::Plays, sec(5)), (Moment::Ends, sec(5))]
+    );
+}
+
+#[test]
+fn an_unseen_jump_does_not_cut_the_last_bookmark_to_the_new_stream_end() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 19);
+    c.events.clear();
+    c.order(Order::Seek(sec(2)), now);
+    c.packet(Message::new(8, Kind::Start, 2_000_000));
+    c.packet(Message::new(8, Kind::VideoEnd, 6_000_000));
+    c.order(Order::Stop, now);
+    assert_eq!(saves(&mut c), [(Moment::Ends, sec(19))]);
 }
 
 #[test]

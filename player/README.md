@@ -659,7 +659,10 @@ file and its decoder identity. One refusal can request conversion.
 A clean finish requires the last picture to drain, a clock within
 50 ms of the later of the picture and sound ends and no more than
 two seconds missing from a known catalog length. Player counts only
-sound frames read from the file. A [seek into trailing sound](../docs/changes/player-install.md#sound-after-the-final-picture)
+sound frames read from the file. During the decoder drain the
+display clock can advance past the delivered data. Player keeps that
+reading for the short-stream check. [Progress and retries](../docs/changes/player-install.md#saving-the-last-media-time)
+stop at the last media time. A [seek into trailing sound](../docs/changes/player-install.md#sound-after-the-final-picture)
 can show the last picture through the rest of the film.
 If a larger discrepancy remains after any eligible
 retry, Player reports the early end. A 30-second lack of progress while playing ends the attempt. These

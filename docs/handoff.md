@@ -10,7 +10,11 @@ Web controller changed. [Litefin was then updated](changes/web.md#updating-litef
 with the existing engine, server and login policy. Verified
 all three Web apps and the paired list of four apps. Litefin
 and native Lumo Player are both enabled. HDMI-5 1080p120 SDR,
-low latency on. No pending update. No account or playback test.
+low latency on. No pending update. No Litefin account or playback test.
+Native [Player chapters and HDMI](changes/player-install.md#chapters-and-hdmi-on-the-tv)
+returned to 11 seconds exactly on a temporary server.
+The [end report fix](changes/player-install.md#saving-the-last-media-time)
+has passed the controller tests and awaits a Player update.
 The [first HDMI-1 visit](hardware.md#first-picture-after-starting-on-hdmi-5)
 raised the memory guard count once. A later first Cast visit
 left it at one. Check a port with no signal first on the next

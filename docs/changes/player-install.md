@@ -510,8 +510,45 @@ ran Base, Hub and Player with an isolated Jellyfin 12.4 server.
 At 4.5 seconds on a test display clock the check paused a film and
 selected HDMI. The visit and stream closed. The new visit opened the
 same title with Resume selected. Playback waited for OK. A new
-stream then began at exactly 4.5 seconds. Check the first visible
-page, position and controls on the TV after the matching update.
+stream then began at exactly 4.5 seconds.
+
+### Chapters and HDMI on the TV
+
+On December 29, `b8738c5a531c` opened Player through the installed
+app list. A temporary server spoke the Jellyfin API for a single
+generated 720p24 MP4 without sound. Leaving for HDMI-5 at a pause
+saved 5,362 ms. Returning to Player put the focus on Resume and
+waited for OK. A second pause at 7,299 ms and Back saved exactly
+that position. Back on the title reached Continue Watching.
+
+A second visit checked the start request itself. Chapter two began
+with a request for 5,000 ms. After pausing at 6,408 ms, selecting
+chapter three from the playback menu held at 11,000 ms without
+a new request. HDMI saved 11,000 ms. Resume requested that same
+title at exactly 11,000 ms. The first progress reports were 5,061
+and 11,061 ms. They report the display clock after it starts moving.
+The film ended on its page with Play selected. Back led home.
+A temporary viewer signed out after each visit.
+
+The last position at the server was 18,233 ms for an 18,000 ms file.
+The display clock keeps advancing while the last pictures leave
+the decoder. The test measured focus, requests and progress. Motion on the panel
+and the behavior of a household server remain open.
+
+### Saving the last media time
+
+Player now keeps the last display clock for diagnosing a stream
+that stops short. For progress reports and retries it also applies
+the end time of the delivered media. That includes a longer sound
+track. If the clock is still before this point, the actual position
+wins. While waiting for a seek to show its first picture, a new end
+marker cannot shorten the previous bookmark.
+
+The controller tests first reproduced the 233 ms overrun and a
+retry that skipped the same interval. After the change both orders
+of the clock and end marker save 18,000 ms. An early but clean end
+at 5,000 ms saves and requests 5,000 ms on retry. A cancelled jump
+still saves the old 19,000 ms. Check the Stopped report on the TV.
 
 ## Dolby Vision through Jellyfin
 

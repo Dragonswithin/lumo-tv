@@ -58,7 +58,8 @@ struct Stream {
     converted: bool,
     sent: bool,
     ready: bool,
-    visible: bool,
+    /// Latest accepted display clock, including time spent draining the decoder.
+    clock: Option<Duration>,
     end: Option<Duration>,
     dropped: Option<u64>,
     refit: Option<Refit>,
@@ -73,7 +74,7 @@ impl Stream {
             direct: false,
             sent: false,
             ready: false,
-            visible: false,
+            clock: None,
             end: None,
             dropped: None,
             refit: None,
@@ -223,7 +224,7 @@ impl Controller {
     }
 
     fn show_text(&mut self) {
-        if !self.stream.visible || self.next_caption.is_none_or(|at| at > self.confirmed) {
+        if self.stream.clock.is_none() || self.next_caption.is_none_or(|at| at > self.confirmed) {
             return;
         }
         let (lines, next) = self.subtitles.at(self.confirmed);
@@ -295,7 +296,7 @@ impl Controller {
         self.clear_text();
         self.title.from = to;
         // A refusal or a cancelled seek may never have shown anything.
-        if self.stream.visible || self.stream.dropped.is_some() {
+        if self.stream.clock.is_some() || self.stream.dropped.is_some() {
             self.dropped = self.dropped();
         }
         self.stream = Stream::new(number, to, convert || self.stream.converted);
@@ -328,10 +329,20 @@ impl Controller {
     }
 
     fn restart_from(&self) -> Duration {
-        if self.stream.visible {
+        if self.stream.clock.is_some() {
             self.confirmed
         } else {
             self.stream.from
+        }
+    }
+
+    /// The decoder can keep reporting its clock while the last picture
+    /// is on its way out. A bookmark or retry cannot use that extra time.
+    /// Until the first clock of a seek, keep the last stream's bookmark.
+    fn confirm_position(&mut self) {
+        if let Some(clock) = self.stream.clock {
+            self.confirmed = self.stream.end.map_or(clock, |end| clock.min(end));
+            self.film.position = self.confirmed;
         }
     }
 
@@ -339,7 +350,7 @@ impl Controller {
         if !self.stream.ready || at < self.stream.from {
             return;
         }
-        if !self.stream.visible
+        if self.stream.clock.is_none()
             && if held {
                 !self.paused
             } else {
@@ -350,29 +361,23 @@ impl Controller {
         }
         self.reads = self.reads.saturating_add(1);
         self.held = held;
-        let first = !self.stream.visible;
-        self.stream.visible = true;
-        if !held && !self.paused && !self.playback_until_retry.is_zero() {
-            // A jump starts its own timeline. Count neither the jump
-            // itself nor a repeated or backward clock reading.
-            let previous = if first {
-                self.stream.from
-            } else {
-                self.confirmed
-            };
-            self.playback_until_retry = self
-                .playback_until_retry
-                .saturating_sub(at.saturating_sub(previous));
-        }
-        if first || at > self.confirmed {
-            self.progress = now;
-        }
-        self.confirmed = at.max(if first {
-            Duration::ZERO
+        let first = self.stream.clock.is_none();
+        let previous = if first {
+            self.stream.from
         } else {
             self.confirmed
-        });
-        self.film.position = self.confirmed;
+        };
+        self.stream.clock = Some(self.stream.clock.map_or(at, |old| old.max(at)));
+        self.confirm_position();
+        if !held && !self.paused && !self.playback_until_retry.is_zero() {
+            // Count neither a jump nor a repeated or backward clock reading.
+            self.playback_until_retry = self
+                .playback_until_retry
+                .saturating_sub(self.confirmed.saturating_sub(previous));
+        }
+        if first || self.confirmed > previous {
+            self.progress = now;
+        }
         let before = self.film.state;
         self.film.state = if self.paused {
             State::Paused
@@ -592,7 +597,7 @@ impl Playback for Controller {
                     self.paused = hold;
                     self.progress = now;
                     self.control(if hold { Kind::Pause } else { Kind::Resume });
-                    if self.stream.visible {
+                    if self.stream.clock.is_some() {
                         self.film.state = if hold { State::Paused } else { State::Waits };
                         self.progress(now);
                     }
@@ -628,6 +633,7 @@ impl Playback for Controller {
         }
         if msg.kind == Kind::VideoEnd {
             self.stream.end = Some(instant(msg.pts));
+            self.confirm_position();
         }
         // Bind the recovered shape to the picture, not the arrival of
         // the server reply. A seek can begin on either side of the cut.
@@ -673,7 +679,7 @@ impl Playback for Controller {
                 self.clock(instant(msg.pts), msg.kind == Kind::Held, now);
             }
             Kind::VideoDrained => {
-                let Some(end) = self.stream.end else {
+                let (Some(end), Some(clock)) = (self.stream.end, self.stream.clock) else {
                     self.fail(SHORT);
                     return;
                 };
@@ -684,12 +690,9 @@ impl Playback for Controller {
                         .length
                         .is_some_and(|length| at.saturating_add(Duration::from_secs(2)) < length)
                 };
-                if !self.stream.ready
-                    || !self.stream.visible
-                    || self.confirmed.saturating_add(REVEAL) < end
-                {
+                if !self.stream.ready || self.confirmed.saturating_add(REVEAL) < end {
                     self.fail(SHORT);
-                } else if short(end) && !short(self.confirmed) {
+                } else if short(end) && !short(clock) {
                     // A conflicting clock already near the end is no place to resume.
                     self.fail(SHORT);
                 } else if short(end) {
@@ -705,7 +708,7 @@ impl Playback for Controller {
     }
 
     fn tick(&mut self, now: Instant) {
-        if !(self.done || self.paused && self.stream.visible)
+        if !(self.done || self.paused && self.stream.clock.is_some())
             && now.saturating_duration_since(self.progress) >= STUCK
         {
             self.fail(TIMEOUT);
