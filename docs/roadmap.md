@@ -28,14 +28,14 @@ row stands on the ones above it.
 | Order | Part | State |
 | --- | --- | --- |
 | 1 | Stay on, answer the power controller, standby | [The base](../base/README.md) does it in the emulator, and it did so for 25 minutes on the TV. |
-| 2 | Lumo's own picture and menu | All 18 destinations responded on the TV during a 4K60 film. [Picture scrolling](changes/menu-rows.md#time-in-each-step) reached 39 single-refresh steps out of 63 intervals. The 60 fps goal remains open. |
+| 2 | Lumo's own picture and menu | [Opening Settings](changes/menu-rows.md#the-first-separate-frames-on-the-tv) reached 15/15 single-refresh steps during 4K60 playback. The first two Down presses still had seven doubles in 17 intervals. Across 18 destinations 209/226 were single. All 1,440 movie frames counted. The 60 fps goal remains open. |
 | 3 | The remote and the buttons on the TV | Works in the emulator, and on the TV with the small remote that comes with it. |
 | 4 | HDMI inputs with picture and sound | Works in the emulator. On the TV, HDMI-1 and HDMI-5 were right in 4K, with sound at the optical socket. HDR10 in 4K came in at HDMI-1 as well. Nobody has listened to [surround sound](../base/README.md#surround-sound) there yet. |
-| 5 | Settings, clock and network | On the TV. [Some settings](../base/README.md#what-works-in-the-emulator) are missing. |
+| 5 | Settings, clock and network | On the TV. [Quick Start returned HDMI-5 in 1.829 s](hardware.md#inputs-standby-and-network-on-the-reference-tv). Wi-Fi was associated beside Ethernet. Test independent Wi-Fi service. [Some settings](../base/README.md#what-works-in-the-emulator) are missing. |
 | 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Lumo Remote worked with the [phone interface](phone-api.md) on the TV. [Home Assistant Core](changes/hub.md#core-across-the-m60-firewall) paired with the guest through the firewall. Verify Core on the physical network. |
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
 | 8 | Installing the base and restoring a Lumo release | [Lumo as the only system](alone.md) runs on the reference TV. The USB restore mode accepts a Lumo release. The [signed first trial](install.md#evidence-and-remaining-checks) preserved the original system in a guest. Both SSH and a mounted FAT32 drive started the trial. An [update from the menu](alone.md#an-update-from-the-menu) works in the emulator, with a signed package on a USB drive. |
-| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | On the TV as an [optional input](alone.md#chromecast), with Google's own receiver and the chip's decoder. Phones and PCs cast films up to 4K at 60 with HDR10, and YouTube up to 1440p at 60. The owner has seen both, see [what is right and what is not](handoff.md). Missing: films with copy protection, and YouTube at 60 without skips. |
+| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | On the TV as an [optional input](alone.md#chromecast), with Google's own receiver and the chip's decoder. Phones and PCs cast films up to 4K at 60 with HDR10, and YouTube up to 1440p at 60. The owner has seen both, see [what is right and what is not](handoff.md). The [licensed sample](changes/cast.md#first-licensed-test-with-an-aac-track) advanced with sound muted. Verify the panel, audio, subscriber services and YouTube at 60 without skips. |
 | 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) is installed alongside Litefin on the reference TV. |
 
 Everything that Lumo adds beyond the base is
@@ -379,15 +379,18 @@ with the software player remains to be verified.
    away](alone.md#chromecast), and the base works without it. Turning it off is part of the
    terms: without them it does not run.
 4. **Play protected video on a TV.** The [first public licensed test](changes/cast.md#first-licensed-test-film)
-   reached 39.350 s on the reference TV with video only. Check the panel,
-   sound, licence renewal and each service separately. Lumo never
-   reads or copies a key.
+   reached 39.350 s on the reference TV with video only. The
+   [muted AAC test](changes/cast.md#first-licensed-test-with-an-aac-track)
+   reached 25.133 s with advancing sound counters and five pictures
+   omitted. Verify the panel, audible sound, synchronization, licence
+   renewal and full playback. Lumo never reads or copies a key.
 
-**Netflix and Disney+ are wanted back,** since December 28, 2026, first over Cast and
-then as apps on the TV. The owner has no account with either, so three things stay
-apart: the TV plays a protected test film (can be tested), the service's own page
-starts (can be tested), and the service accepts this TV (a guess until somebody with
-an account tries it). What the two apps need is being read.
+**Netflix and Disney+ are required for release.** The
+[four service paths](issues.md#release-blockers-and-hardware-limits)
+need separate subscriber tests, over Cast first and then with
+legitimate publisher applications installed as removable extras.
+The Disney+ receiver introduction appeared. Netflix initialization
+remains incomplete. Neither result verifies subscriber playback.
 
 **The other streaming apps are on hold.** Lumo does not write its own version of any
 of them. If one comes back as an extra, the person using the TV decides about it on
@@ -542,8 +545,10 @@ real TV before these work too:
 **In development.** [Lumo Player](lumo-player.md) opens from
 Home → Apps on the TV. The paired Android 17 remote also opened
 it from [Shortcuts → Add shortcut → Installed apps](changes/player-install.md#opening-player-from-installed-apps).
-The virtual remote and an isolated Jellyfin server
-exercised sign-in, search, captions, pause, return to the same
+If Find Servers receives no local answer, the TV can offer
+[Use Litefin Address](changes/player-install.md#the-configured-choice-on-the-tv)
+for review. Player signs in separately. The virtual remote and
+an isolated Jellyfin server exercised sign-in, search, captions, pause, return to the same
 row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
 on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-updates)
 cover separate addition, replacement and removal. A [real TV

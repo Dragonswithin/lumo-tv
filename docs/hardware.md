@@ -3,7 +3,7 @@
 This page lists the parts of the VIZIO M60-D1 that matter for Lumo TV: what each
 part can do, whether Lumo uses it and what is still open. Use it to plan later
 work, so that no useful part is forgotten. It names no internal calls or
-addresses of the chips. Updated December 28, 2026. See the [release issue register](issues.md).
+addresses of the chips. Updated December 29, 2026. See the [release issue register](issues.md).
 
 **Measured** means that it ran on a real M60-D1. **Not tried** means that the
 chip's own software has it, but Lumo has never used it on a TV.
@@ -15,21 +15,41 @@ chip's own software has it, but Lumo has never used it on a TV.
 | Processor, four Cortex-A9 cores at 800 MHz | Runs Linux and all programs | In use | [More speed](roadmap.md#running-the-processor-faster) is for later. It is about 73 °C warm with an HDMI picture and no movie (measured once) |
 | Vector units in each core | Work on several numbers at once | Only in the Cast video code | Two build options turn them on for the menu and Hub. The gain is not measured |
 | Memory | 2.5 GB, of which programs get about 1.2 GB | In use | The locked start fixes the shares |
-| Graphics chip, Mali-400 with four pixel cores | Draws and blends pages | Cast pages, Web, some movements of the menu | One pass over a full 1080p page takes about 7 ms (measured), and one refresh at 60 Hz has 16.7 ms |
-| Four picture layers above the video, 1920×1080 | Show the menu, Hub and pages | Two in use | A whole layer can slide without a new drawing (not tried). No layer has more than 8 bits per color, so tiles and text cannot be HDR |
+| Graphics chip, Mali-400 with four pixel cores | Draws and blends pages | Cast pages and Web content. The regular Settings menu uses the CPU | One pass over a full 1080p page takes about 7 ms (measured), and one refresh at 60 Hz has 16.7 ms |
+| Four picture layers above the video, 1920×1080 | Show the menu, Hub and pages | Two in use | The [Settings slide](changes/menu-rows.md#keeping-the-first-chooser-separate-from-settings) moves a layer by changing its first row. No layer has more than 8 bits per color, so tiles and text cannot be HDR |
 | Motion processor and 120 Hz panel | Smooth motion, low latency, zones of lamps | In use | |
 | Picture processor | Color, contrast, noise, sharpness, picture sizes | In use | Tables for exact colors after a measurement (not tried) |
 | HDR | HDR10 and HLG | The owner filmed both at 4K60 over Cast | Verify each HDMI route independently, including HDMI-5 signaling and panel output |
 | Dolby Vision | Internal playback and HDMI are separate paths | [Internal 4K24 and 30 filmed](changes/movie-completion.md#both-halves-at-24-and-30-fps), 30 fps ceiling in Base and Cast | First-use memory guard burst. Initial brightness and post-seek flash. End at 30 and colors unconfirmed. Split or frozen picture above 30 internally. Preserve HDMI. |
 | Sound processor | Equalizer, leveling, limiter, mixing and decoding | [Optical stereo from AAC over Cast](changes/film-sound.md#real-tv-with-an-optical-soundbar) heard on the M60-D1. The [second count after a backward seek](changes/film-sound.md#the-first-word-after-seeking) included the full word. Check the [cold 24 fps timing step](changes/film-sound.md#cold-24-and-25-fps-with-the-converter-estimate). | Validate speakers, analog, ARC, channels, format changes and lip sync. Plus to Dolby Digital conversion remains off. |
-| HDMI 1 to 4 | Up to 4K at 60 | In use | |
-| HDMI-5 | 1080p at 120, 4K at 60 | In use | HDR is being looked at |
+| HDMI 1 to 4 | Up to 4K at 60 | [HDMI-1 reported 2160p60 SDR](#inputs-standby-and-network-on-the-reference-tv) | HDMI-2 through 4 had no source signal. Test a live source on each. |
+| HDMI-5 | 1080p at 120, 4K at 60 | 1080p120 SDR with low latency after Quick Start | Check HDR signaling and the panel together |
 | Network cable | 100 Mbit/s | In use | A movie above about 90 Mbit/s does not fit through it |
-| Wi-Fi | | In the emulator | Not tried on a TV with Lumo |
-| Bluetooth | Same radio as Wi-Fi | No | [Planned](roadmap.md#bluetooth) |
+| Wi-Fi | Wireless networking | [Associated on the TV](#inputs-standby-and-network-on-the-reference-tv) with Ethernet still preferred | Wi-Fi alone, reconnects and protected management frames on hardware remain open |
+| Bluetooth | Same radio as Wi-Fi | [Virtual phone setup](bluetooth.md#first-use-and-replacement-on-bare-base) only | No physical pairing tests |
 | USB | Drives | Updates | Movies and photos from a drive |
 | Analog video input | Old players and consoles | No | Not studied |
 | Light sensor, buttons, infrared, HDMI control | | In use | |
+
+## Inputs, standby and network on the reference TV
+
+On December 29, with `6c2cc6636c3c`, all five input requests
+showed the requested selection on the first read, 430–433 ms
+after the command. At 6.8 s HDMI-1 reported 2160p60 SDR and
+HDMI-5 reported 1080p120 SDR. The three hidden inputs had no
+signal and stayed hidden. These are signal reports. HDR, color
+and connector behavior with other sources remain open.
+
+From HDMI-5 in Quick Start the TV reported standby in 472 ms and
+wake in 485 ms. The signal returned within 1,829 ms with low
+latency on. The TV returned to its starting standby state.
+The soundbar was on optical. No CEC audio system was listed.
+No listening test was made. The paired bar had no ARC input.
+
+With Ethernet still preferred, a paired read to the TV's Wi-Fi
+address returned HDMI-5 in 113 ms. The radio received nine packets
+and sent none in that interval. Replies may have left by Ethernet.
+Keep a separate path for remote control before testing Wi-Fi alone.
 
 ## The video decoder
 
@@ -40,7 +60,8 @@ reached without waiting for the clock.
 | Movie | Rate | On the screen |
 | --- | --- | --- |
 | H.264, 1080p | About 85 pictures per second | Clean at 1080p60, filmed on December 27 |
-| H.264, 720×1280 upright | Exceeds the hardware row limit | [Cast software fallback](changes/cast-portrait.md) drew 201 distinct frames of 240 with controls. Web still needs conversion. |
+| Licensed H.264 over Cast | [Video only](changes/cast.md#first-licensed-test-film) reached 39.350 s. [With protected AAC muted](changes/cast.md#first-licensed-test-with-an-aac-track) reached 25.133 s | 969 shown and zero omitted at the first stop. 615 shown and five omitted at the second. No panel witness or subscriber playback. |
+| H.264, 720×1280 upright | Exceeds the hardware row limit | [Cast software fallback](changes/cast-portrait.md#the-same-pictures-at-a-height-the-decoder-accepts) drew 229 distinct frames of 240. Scaled to 606×1080, the hardware path counted 240/240. Verify aspect ratio and motion on the panel. |
 | HEVC with 8 bits, 1080p | 424 | Clean at 1080p60, filmed on December 27 |
 | HEVC with 10 bits, 1080p, with and without HDR10 | Kept up with 60 | Clean at 1080p60 with [two switches](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard), filmed on December 27. Scrambled without them |
 | HEVC with 8 bits, 4K | 117 | Not shown yet |
@@ -70,14 +91,14 @@ has the measurements.
 
 1. **The video decoder for every player**, first Cast, then the apps.
 2. **The vector units** for the menu, Hub and the keyboard.
-3. **Sliding whole layers**, so that a page change needs one drawing and not one
-   for each refresh.
+3. **Menu movement** during 4K60 playback. Check opening the page and moving
+   the selection independently.
 4. **Dolby Vision** on HDMI 1 to 4.
 5. **Surround sound** from movies.
 
-After that: photos in real 4K on the video plane, the running input as a small
-live picture in Hub, exact colors after a measurement, movies from a USB drive
-and the analog input.
+Further work includes full-resolution photos on the 4K video plane,
+measured color calibration, movies from a USB drive and analog input.
+A live preview in Hub would need to share the existing video path.
 
 ## What this TV cannot do
 

@@ -5,7 +5,17 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `bf8762814b4a` from `0600ff9`. Player now
+**Installed release** `92df3b35e5df` from `3463f74`. [First Settings
+opening](changes/menu-rows.md#the-first-separate-frames-on-the-tv)
+during 4K60 playback waited 17 ms for rows, previously 235 ms.
+All 15 opening steps took one refresh. Seven of 17 took two
+on the first two Down presses. All 18 targets and 1,440 movie
+frames counted. Input and Exit twice on HDMI-5 gave 40/40 single
+steps. No panel timing yet. The memory guard rose once on the
+empty Cast page and stayed there. HDMI-5 1080p120 SDR, low
+latency on. No pending trial or Web package change.
+
+**Previous release** `bf8762814b4a` from `0600ff9`. Player now
 offers **Find Servers → Use Litefin Address** when Litefin is
 enabled, unlocked and configured for HTTPS. The [actual TV](changes/player-install.md#the-configured-choice-on-the-tv)
 showed the offer, retry and manual entry in order by focus read.

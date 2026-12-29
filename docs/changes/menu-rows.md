@@ -985,3 +985,41 @@ Compare the first [18-key walk](#first-4k-visit-with-whole-block-comparisons)
 on the same 4K60 film. Check opening waits, the first two moves, key
 replies and film counts separately. Check Input and a reopen. Undo
 by restoring the blank lower fill and normal middle resting frame.
+
+### The first separate frames on the TV
+
+On `92df3b35e5df`, use the same 24 s video-only 4K60 HDR10
+file and 18 keys as the [previous visit](#first-4k-visit-with-whole-block-comparisons).
+First opening on this boot, 4.001 s from PLAYING, 840 ms key
+spacing. The sender finished writing at +8.75 s. Read focus
+and counts between keys. No live log or Cast status polling.
+
+| Move | Single | Double | Longer | Uneven | Late |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open Settings | 15 | 0 | 0 | 0 | 0 |
+| First Down | 9 | 3 | 0 | 3 | 2 |
+| Second Down | 1 | 4 | 0 | 1 | 3 |
+| Picture down | 67 | 6 | 0 | 7 | 5 |
+| Picture up | 72 | 4 | 0 | 6 | 3 |
+| Enter, Back, Exit | 45 | 0 | 0 | 0 | 0 |
+| Total | 209 | 17 | 0 | 17 | 13 |
+
+Preparing the opening took 3.320 ms. Two waits for rows totaled
+17.140 ms, down from 235.138 ms and 140.656 ms on the previous
+two builds. All 1,080 rows were ready. The 90 idle bands took
+65.488 ms in total. The slowest took 23.301 ms. No recorded
+stall. The first two Down moves averaged 3.364 ms painting,
+7.190 ms waiting for the buffer and 8.810 ms writing. All
+destinations reached. Slowest key reply 33.3 ms. All 1,440
+pictures counted as shown. None omitted.
+
+Back on HDMI-5 at 1080p120, opened Input twice and closed it
+with Exit each time. The two openings took 11.967 and 1.793 ms
+to prepare. Row waits were 1.725 and 0.605 ms. All four slides
+gave ten single intervals each. Slowest key reply 12.2 ms.
+This covers Input after Settings. No panel observation.
+
+Keep the prepared lower frame. One visit shows a shorter
+opening wait and no intervals over two refreshes. Seven of 17
+intervals still took two refreshes on the first two moves.
+The second Down alone had four such intervals out of five.
