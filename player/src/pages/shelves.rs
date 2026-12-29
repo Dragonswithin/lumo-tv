@@ -27,10 +27,20 @@ fn split(name: &str) -> (&str, Option<&str>) {
 /// Whether this is the name of a list with entries of the library.
 pub(super) fn is_one(name: &str) -> bool {
     name.starts_with("list.")
-        || matches!(
-            name.split('.').next(),
-            Some("found" | "begun" | "heard" | "next")
-        )
+        || name
+            .split('.')
+            .next()
+            .is_some_and(|name| name == "found" || is_of_home(name))
+}
+
+/// Whether this list is a part of the first page, and as old as that.
+pub(super) fn is_of_home(name: &str) -> bool {
+    matches!(name, "begun" | "heard" | "next" | "added")
+}
+
+/// Whether films, shows and others are beside each other in this list.
+fn is_mixed(name: &str) -> bool {
+    matches!(name, "found" | "added")
 }
 
 /// In a list of everything, a word has to say what it is. A film has its length instead.
@@ -102,10 +112,11 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
         ("begun", "Continue Watching", &films),
         ("heard", "Continue Listening", &books),
         ("next", "Next Episodes", &home.next),
+        ("added", "Recently Added", &home.added),
     ] {
         if let Some(first) = list.first() {
             let row = link(key, label, key, &first.name);
-            let row = row.with_help(&item_row(first, false).help);
+            let row = row.with_help(&item_row(first, is_mixed(key)).help);
             page.rows.push(row.with_art(first.art.as_deref()));
         }
     }
@@ -134,7 +145,7 @@ impl Shelf {
             ..Page::default()
         };
         // A search finds songs beside films, and nobody means all of them.
-        let is_mixed = self.name == "found";
+        let is_mixed = is_mixed(&self.name);
         let is_photo = |item: &&Item| item.kind == Kind::Photo;
         let count = items.iter().filter(is_photo).count();
         let rows = |from: usize, items: &[Item]| -> Vec<Row> {
@@ -266,7 +277,7 @@ impl Visit {
             return shelf.page(group);
         }
         let (title, items) = match name {
-            "begun" | "heard" | "next" => {
+            _ if is_of_home(name) => {
                 if self.home.is_none() {
                     self.home = Some(library.home()?);
                 }
@@ -274,6 +285,7 @@ impl Visit {
                 match name {
                     "begun" => ("Continue Watching".into(), begun(here, false)),
                     "heard" => ("Continue Listening".into(), begun(here, true)),
+                    "added" => ("Recently Added".into(), here.added.clone()),
                     _ => ("Next Episodes".into(), here.next.clone()),
                 }
             }

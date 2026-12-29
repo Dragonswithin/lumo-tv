@@ -207,6 +207,18 @@ fn a_book_that_somebody_has_begun_is_on_the_first_page() {
     assert!(!titles(&watching).contains(&"The Salt Road"));
     let list = read(&mut v, &mut s, &open(&home, "Continue Listening"));
     assert_eq!(titles(&list), ["The Salt Road"]);
+    // The list goes with its first page, also if it was the last one open.
+    v.stopped("", Duration::ZERO, false);
+    s.report(Moment::Ends, Duration::from_secs(7_260)).unwrap();
+    read(&mut v, &mut s, "home");
+    let none = read(&mut v, &mut s, "heard");
+    assert_eq!(titles(&none), ["Back"]);
+    s.song(&files[0].id, Duration::ZERO).unwrap();
+    s.report(Moment::Begins, Duration::from_secs(1_900))
+        .unwrap();
+    v.stopped("", Duration::ZERO, false);
+    read(&mut v, &mut s, "home");
+    let list = read(&mut v, &mut s, "heard");
     let book = read(&mut v, &mut s, &open(&list, "The Salt Road"));
     assert_eq!(
         (&*book.title, &*book.rows[0].title),

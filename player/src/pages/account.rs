@@ -241,9 +241,8 @@ impl Visit {
                     match library.home() {
                         Ok(home) => {
                             self.home = Some(home);
-                            // These two lists are parts of the home before.
-                            self.shelf
-                                .take_if(|s| matches!(s.name.as_str(), "begun" | "next"));
+                            // Such a list is a part of the home before.
+                            self.shelf.take_if(|s| shelves::is_of_home(&s.name));
                         }
                         Err(why) if !matches!(library.identity(), Account::SignedIn { .. }) => {
                             self.forget();

@@ -311,6 +311,46 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
 }
 
 #[test]
+fn new_films_and_shows_are_together_until_somebody_has_seen_them() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let home = read(&mut v, &mut s, "home");
+    let row = home.rows.iter().find(|row| row.id == "added").unwrap();
+    let Value::Page { summary, .. } = &row.value else {
+        panic!()
+    };
+    let says = (&*row.title, &**summary, &*row.help);
+    assert_eq!(says, ("Recently Added", "Paper Planets", "Show · 2026"));
+    let titles =
+        |page: &Page| -> Vec<String> { page.rows.iter().map(|row| row.title.clone()).collect() };
+    let list = read(&mut v, &mut s, "added");
+    assert_eq!(list.title, "Recently Added");
+    assert_eq!(
+        titles(&list),
+        ["Paper Planets", "Blue Hour", "Night Flight"]
+    );
+    assert_eq!(
+        titles(&read(&mut v, &mut s, &target(&list.rows[0]))),
+        ["S1 · Season 1"]
+    );
+    // On the way back it is as it was, and the next first page has a new one.
+    let night = open(&read(&mut v, &mut s, "added"), "Night Flight");
+    read(&mut v, &mut s, &night);
+    ask_page(
+        &mut v,
+        &mut s,
+        &choose(&night, "mark", Choice::Action),
+        false,
+    );
+    assert_eq!(titles(&read(&mut v, &mut s, "added")).len(), 3);
+    read(&mut v, &mut s, "home");
+    assert_eq!(
+        titles(&read(&mut v, &mut s, "added")),
+        ["Paper Planets", "Blue Hour"]
+    );
+}
+
+#[test]
 fn a_chapter_starts_the_film_there_and_leads_back_into_it() {
     let mut v = Visit::new(8);
     let mut s = Sample::default();

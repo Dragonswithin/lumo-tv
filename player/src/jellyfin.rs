@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A Jellyfin library. A code is polled only while somebody visits
 //! sign-in. The address and device stay the same through a login.
+mod added;
 mod art;
 mod books;
 mod catalog;

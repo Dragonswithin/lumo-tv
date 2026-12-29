@@ -100,6 +100,13 @@ The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each
 part keeps its own place. Player does not go on to the next one by itself.
 
+**Recently Added** on the first page has the 24 newest films, shows and videos of Jellyfin.
+The server chooses them: several new episodes are there once, as their show, and what
+somebody has watched is not in it, unless they have changed that on the
+server. If it takes longer than 2 s, only this row is
+missing. `make check-player-library` compares the list with a library that has
+photos, a show in three files and a film in two.
+
 A film with more than one chapter has a row **Chapters**, on its page and among the
 choices during the film. OK on a chapter plays from there. During the
 film it jumps and closes the list, and a paused film stays paused. The
@@ -537,8 +544,8 @@ are still due.
 [Visit](src/pages.rs) accepts orders for its own ticket. The home
 page offers a typed address or explicit discovery, followed by Quick
 Connect. Only reading the code page polls that code. A signed-in
-home has Continue Watching, Continue Listening, Next Episodes, folders, search and
-settings. If the account loses its connection, the home page keeps a
+home has Continue Watching, Continue Listening, Next Episodes, Recently Added, folders,
+search and settings. If the account loses its connection, the home page keeps a
 retry and the route to sign-out. Losing authorization closes access.
 Each visit starts with assistant access off.
 

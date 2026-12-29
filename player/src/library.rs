@@ -176,6 +176,8 @@ pub struct Home {
     pub begun: Vec<Item>,
     /// The next episodes of the shows that somebody follows.
     pub next: Vec<Item>,
+    /// The films and shows that came into the library last, the newest one first.
+    pub added: Vec<Item>,
     pub folders: Vec<Item>,
     /// If some of several servers do not answer: their names and why. The rest is of the others.
     pub silent: Option<(String, &'static str)>,

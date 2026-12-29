@@ -341,7 +341,7 @@ receiver still need independent measurements.
   Music Server on the same page signs in to Navidrome with a name and
   a password, and Photo Server to Immich with an e-mail address and a
   password. Both work beside Jellyfin or without it.
-* Begin with Continue Watching, next episodes and libraries. A list
+* Begin with Continue Watching, next episodes, what is new and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned
   conversion. An episode leads to the next one, and a film in several

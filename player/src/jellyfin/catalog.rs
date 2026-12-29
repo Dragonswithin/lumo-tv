@@ -274,6 +274,7 @@ impl Active {
         Ok(Home {
             begun,
             next,
+            added: self.added(until),
             folders,
             silent: None,
         })

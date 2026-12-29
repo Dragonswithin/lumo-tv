@@ -352,6 +352,22 @@ fn a_refused_code_ends_and_a_missed_answer_does_not() {
 }
 
 #[test]
+fn a_server_that_looks_long_for_new_films_only_costs_their_row() {
+    let room = Room::new("slow");
+    let mut library = connected(&room);
+    let flag = room.films.join("slow-latest");
+    std::fs::write(&flag, []).unwrap();
+    let start = std::time::Instant::now();
+    let home = library.home().unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_millis(3500));
+    let mut expected = Sample::default().home().unwrap();
+    let added = std::mem::take(&mut expected.added);
+    assert_eq!(home, expected);
+    std::fs::remove_file(flag).unwrap();
+    assert_eq!(library.home().unwrap().added, added);
+}
+
+#[test]
 fn client_matches_every_kind_of_page() {
     let room = Room::new("client-pages");
     let mut library = connected(&room);

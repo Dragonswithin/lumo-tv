@@ -104,6 +104,10 @@ impl StandIn {
         let path: Vec<&str> = question.path.iter().map(String::as_str).collect();
         let path = (question.method.as_str(), &path[..]);
         let value = |name: &str| question.values.get(name).map_or("", String::as_str);
+        // Before the lock, because the real one answers others in the meantime.
+        if path.1.ends_with(&["latest"]) && self.films.join("slow-latest").exists() {
+            thread::sleep(Duration::from_secs(4));
+        }
         let mut state = self.state.lock().unwrap();
         let State {
             library,
@@ -234,6 +238,10 @@ impl StandIn {
                 };
                 library.list(&(of.to_owned() + part)).map(list)
             }
+            // The real one also answers with a bare list here.
+            ("GET", ["items", "latest"]) => library
+                .home()
+                .map(|home| Answer::Json(home.added.iter().map(entry).collect())),
             ("GET", ["items", "ffffffffffffffffffffffffffffffff"]) => Ok(Answer::Refused(403)),
             ("GET", ["items", id]) => self.details(library, id).map(Answer::Json),
             // The other formats of the real one are none that Player reads.

@@ -127,6 +127,8 @@ pub struct Sample {
     begun: Vec<usize>,
     /// The next episode of a show.
     next: Vec<usize>,
+    /// What is new here, the last one first.
+    added: Vec<usize>,
     /// What was opened last, and what plays. The next song is open before the last one ends.
     opened: Option<usize>,
     playing: Option<usize>,
@@ -159,6 +161,7 @@ impl Default for Sample {
             entries: Vec::new(),
             begun: Vec::new(),
             next: Vec::new(),
+            added: Vec::new(),
             opened: None,
             playing: None,
         };
@@ -196,6 +199,7 @@ impl Default for Sample {
         let seen = sample.episode(planets, 1, 1);
         sample.entries[seen].item.is_seen = true;
         sample.next = vec![sample.episode(planets, 1, 2)];
+        sample.added = vec![planets, blue, first, night];
         for minutes in [52, 42] {
             sample.film(clocks, long, 2023, minutes, PLAIN);
         }
@@ -474,6 +478,12 @@ impl Library for Sample {
         Ok(Home {
             begun: books::merge(self.items(&self.begun)),
             next: self.items(&self.next),
+            // A server leaves out what somebody has watched.
+            added: self
+                .items(&self.added)
+                .into_iter()
+                .filter(|item| !item.is_seen)
+                .collect(),
             folders: self.list(&id(0))?,
             silent: None,
         })
@@ -622,6 +632,8 @@ mod tests {
         };
         assert_eq!(names(&home.begun), ["Blue Hour", "Part 4"]);
         assert_eq!(names(&home.next), ["Part 2"]);
+        let added = ["Paper Planets", "Blue Hour", "Night Flight"];
+        assert_eq!(names(&home.added), added);
         assert_eq!(names(&home.folders), ["Films", "Shows", "Music", "Books"]);
         let films = sample.list(&home.folders[0].id).unwrap();
         assert_eq!(films.len(), 5 + 3 * 26);

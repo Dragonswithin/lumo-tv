@@ -18,6 +18,8 @@ fn a_sample_can_only_read_the_same_library() {
         home["continue_watching"]["items"][0]["resume_ms"],
         2_580_000
     );
+    let added = &home["recently_added"]["items"];
+    assert_eq!(added[0]["name"], "Paper Planets");
     let id = &home["folders"]["items"][0]["id"];
     let list = sample.call("player_list", &json!({"id":id,"offset":80,"limit":2}));
     assert_eq!(list["items"].as_array().unwrap().len(), 2);

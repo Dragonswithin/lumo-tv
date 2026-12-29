@@ -24,7 +24,7 @@ pub(super) fn catalog() -> Vec<Value> {
         ),
         tool(
             "player_home",
-            "Read Continue Watching, next episodes and folders. Offset and limit apply to each shelf.",
+            "Read Continue Watching, next episodes, recently added titles and folders. Offset and limit apply to each shelf.",
             json!({"offset":offset(),"limit":limit()}),
             &[],
             true,
@@ -157,7 +157,7 @@ fn read(
     let win = Window::read(args)?;
     Some(match operation {
         "player_home" if only(args,&["offset","limit"])=>library.home().map(|home|
-            json!({"continue_watching":win.items(&home.begun),"next_episodes":win.items(&home.next),"folders":win.items(&home.folders),
+            json!({"continue_watching":win.items(&home.begun),"next_episodes":win.items(&home.next),"recently_added":win.items(&home.added),"folders":win.items(&home.folders),
                 "not_answering":home.silent.as_ref().map(|(server,_)|server)})),
         "player_list" if only(args,&["id","offset","limit"])=>library.list(list(args)?)
             .map(|list|win.items(&list)),

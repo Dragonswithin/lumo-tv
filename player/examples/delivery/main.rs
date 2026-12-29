@@ -341,7 +341,29 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
 /// The libraries of lab/player_library.py.
 fn households(library: &mut Jellyfin) {
     let names = |items: &[Item]| items.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
-    let mut folders = library.home().expect("home").folders;
+    let home = library.home().expect("home");
+    // They all came at once, so their order says nothing. The three files of a show are one entry,
+    // those of a film too, and the photos are not in it.
+    let mut added = names(&home.added);
+    added.sort();
+    assert_eq!(
+        added,
+        [
+            "Amber (2012)",
+            "Beach",
+            "Birch (2001)",
+            "Fog",
+            "Harbor",
+            "Pool",
+            "Rain",
+            "Roses",
+            "Sand",
+            "Signs (1990)",
+            "Some Band - Tide",
+            "Z Boat"
+        ]
+    );
+    let mut folders = home.folders;
     folders.sort_by(|a, b| a.name.cmp(&b.name));
     assert_eq!(
         names(&folders),
@@ -448,10 +470,12 @@ fn households(library: &mut Jellyfin) {
         library.report(moment, at).expect("report");
     }
     let state = |library: &mut Jellyfin| {
-        let begun = library.home().expect("home").begun;
+        let home = library.home().expect("home");
         let item = library.title(&trees[1].id).expect("details").item;
-        let is_begun = begun.iter().any(|one| one.id == item.id);
-        (is_begun, item.position, item.is_seen)
+        let is_in = |list: &[Item]| list.iter().any(|one| one.id == item.id);
+        // The server leaves out of the new ones what somebody has watched.
+        assert_eq!(is_in(&home.added), !item.is_seen);
+        (is_in(&home.begun), item.position, item.is_seen)
     };
     assert_eq!(state(library), (true, middle, false));
     for is_seen in [true, false] {
