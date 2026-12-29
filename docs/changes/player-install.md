@@ -779,3 +779,25 @@ Playback, seek timing, colour, audible sound and the cost of checking
 these blocks on the TV are unverified in Player. Keep the existing
 hardware limits. Revert this Player change to request converted video
 for all VP9 again. The shared reader can stay.
+
+## Finishing a film after a jump
+
+The Hub check on `9709096` stopped a paused film to test Resume.
+That left open whether the film could finish after a jump, and
+whether a second play would start over.
+
+On December 29, `make check-player-hub PLAYER_HUB=finish` opened
+Player from Home through Hub with an isolated Jellyfin 12.4.0 server.
+The silent ten-second 320×180 H.264 film ran at 24 fps. Pause at
+1.5 seconds and Right requested 9 seconds. A late completion for the
+earlier stream left the new one running. The position stayed at 9
+seconds until Play. Decoding the data sent to Base with FFmpeg
+matched all 48 final pictures, from the key at 8 seconds through
+9.958 seconds. The test clock reached the stream end at 9,999,666 µs
+before reporting completion. The title showed watched with no Resume.
+Replay used a new stream at zero. Jellyfin reported watched and a
+saved position of zero.
+
+This exercises the real apps, sockets and server with a test display
+clock. The decoder and last visible picture on the TV still need a
+panel check. Reverting removes only this check.

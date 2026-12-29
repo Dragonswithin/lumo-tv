@@ -262,6 +262,92 @@ fn signed_in_at_title() -> Set {
 }
 
 #[test]
+#[ignore = "run with make check-player-hub PLAYER_HUB=finish"]
+fn finish_after_jump_and_play_again() {
+    let mut set = signed_in_at_title();
+    let title = set.frame().name.clone();
+    let first = set.first("play", 0);
+    set.through(first, true, 1_500_000);
+    set.press(Key::Pause);
+    let paused = |s: &Set, taken| {
+        s.tv.player_picture()
+            .and_then(|p| p.bar)
+            .is_some_and(|f| f.taken == taken && f.state == State::Paused)
+    };
+    set.until("pause", |s| paused(s, 1));
+    // Right would overshoot this ten-second film. Base keeps the last second.
+    set.press(Key::Right);
+    let next = (0..256)
+        .map(|_| set.take())
+        .find(|p| p.kind == Kind::Start)
+        .expect("jump");
+    assert_eq!(next.pts, 9_000_000);
+    assert_ne!(first, next.number);
+    let number = next.number;
+    set.tell(number, Kind::VideoTaken, 0);
+    // A late end from before the seek cannot close the new stream.
+    set.tell(first, Kind::VideoDrained, 0);
+    let mut pictures = Vec::new();
+    let mut data = std::fs::File::create("/work/final.h264").unwrap();
+    let mut playing = false;
+    let mut end = None;
+    for _ in 0..80 {
+        let packet = set.take();
+        assert_eq!(packet.number, number);
+        match packet.kind {
+            Kind::Picture => {
+                if pictures.is_empty() {
+                    set.tell(number, Kind::VideoReady, 0);
+                }
+                data.write_all(&packet.data).unwrap();
+                pictures.push(packet.pts);
+                if !playing && packet.pts == next.pts {
+                    set.tell(number, Kind::Held, next.pts);
+                    set.until("paused jump", |s| paused(s, 2));
+                    assert_eq!(
+                        set.tv.player_picture().unwrap().bar.unwrap().position,
+                        Duration::from_secs(9)
+                    );
+                    set.press(Key::Play);
+                    playing = true;
+                }
+            }
+            Kind::VideoEnd => {
+                end = Some(packet.pts);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(playing);
+    pictures.sort_unstable();
+    assert_eq!(pictures.len(), 48);
+    assert_eq!(pictures[0], 8_000_000);
+    assert_eq!(pictures.last(), Some(&9_958_000));
+    let end = end.unwrap();
+    assert!((9_999_000..=10_001_000).contains(&end));
+    for &at in pictures.iter().filter(|&&p| p >= next.pts).step_by(3) {
+        set.tell(number, Kind::Clock, at);
+    }
+    set.tell(number, Kind::Clock, end);
+    set.tell(number, Kind::VideoDrained, 0);
+    set.until("completed film", |s| s.tv.player_picture().is_none());
+    set.film = None;
+    set.tv.film(false);
+    set.page(&title);
+    let rows = &set.frame().page.rows;
+    assert!(!rows.iter().any(|r| r.id == "resume"));
+    assert!(
+        rows.iter()
+            .any(|r| r.id == "mark" && r.title == "Mark as Not Watched")
+    );
+    let again = set.first("play", 0);
+    assert_ne!(again, number);
+    set.exit();
+    println!("After a paused jump to 9 s, 48 pictures from 8 s to {end} us and replay at zero.");
+}
+
+#[test]
 #[ignore = "run with make check-player-hub PLAYER_HUB=return"]
 fn return_from_hdmi_to_resume() {
     let mut set = signed_in_at_title();

@@ -77,6 +77,31 @@ def stop(process):
             process.wait()
 
 
+def check_finished(viewer):
+    # The test display clock cannot show the pictures. Decode what was sent
+    # and compare the whole final GOP, including pictures before the jump.
+    fog = Path("/work/media/Fog/Fog.mkv")
+
+    def decoded(path):
+        rows = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-nostdin", "-xerror", "-threads", "2", "-i", str(path),
+            "-an", "-map", "0:v:0", "-fps_mode", "passthrough", "-threads", "1", "-f", "framehash", "-",
+        ])
+        return [line.split(b",")[-1] for line in rows.splitlines() if line and not line.startswith(b"#")]
+
+    after = decoded("final.h264")
+    require(len(after) == 48 and after == decoded(fog)[-48:], "Wrong final images after seek")
+    item = viewer.items[fog]["Id"]
+    end = time.monotonic() + 5
+    while True:
+        saved = viewer.request(f"/Items/{item}?userId={viewer.user}")["UserData"]
+        if saved["Played"] and saved["PlaybackPositionTicks"] == 0:
+            print("Final 48 decoded pictures matched. Jellyfin marked the film watched and cleared Resume.")
+            return
+        require(time.monotonic() < end, "Jellyfin did not complete the film")
+        time.sleep(.05)
+
+
 def hub(viewer, *, captions=False):
     """Run the UI and its actual Hub and Player through their private sockets."""
     with player(), socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as confirm:
@@ -91,6 +116,8 @@ def hub(viewer, *, captions=False):
                 case = "switch_paused_captions" if captions else "from_home_to_the_same_title"
                 if os.environ.get("LUMO_PLAYER_RETURN") == "1":
                     case = "return_from_hdmi_to_resume"
+                if os.environ.get("LUMO_PLAYER_FINISH") == "1":
+                    case = "finish_after_jump_and_play_again"
                 with subprocess.Popen(["/base-test", "--ignored", "--exact",
                                        f"player_link::tests::library::{case}",
                                        "--nocapture"], stdin=subprocess.DEVNULL) as test:
@@ -103,6 +130,8 @@ def hub(viewer, *, captions=False):
                                 "Could not authorize the synthetic viewer")
                         require(test.wait(timeout=40) == 0, "The Hub visit failed")
                         require(not Path(DOOR).exists(), "Film socket survived exit")
+                        if case == "finish_after_jump_and_play_again":
+                            check_finished(viewer)
                     finally:
                         stop(test)
             finally:

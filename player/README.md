@@ -770,6 +770,12 @@ of the new stream with the position before the switch. The
 [December 29 check](../docs/changes/player-install.md#returning-after-a-change-of-input)
 matched at 4.5 seconds.
 
+Run `make check-player-hub PLAYER_HUB=finish` to pause, jump to the
+last second and play to the end. The test sends a late end from the
+old stream. It compares the final 48 decoded pictures with the file,
+checks the watched flag and saved position on Jellyfin, then checks
+that a new play starts at zero. See the [result and limits](../docs/changes/player-install.md#finishing-a-film-after-a-jump).
+
 ### Changing captions while paused
 
 `make check-player-captions` uses the same isolated server and a

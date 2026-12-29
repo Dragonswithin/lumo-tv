@@ -35,7 +35,8 @@ elif [[ ${3:-} == player ]]; then
         case ${PLAYER_HUB:-visit} in
             visit) ;;
             return) options+=(--setenv LUMO_PLAYER_RETURN 1) ;;
-            *) echo 'Choose PLAYER_HUB=visit or return' >&2; exit 2 ;;
+            finish) options+=(--setenv LUMO_PLAYER_FINISH 1) ;;
+            *) echo 'Choose PLAYER_HUB=visit, return or finish' >&2; exit 2 ;;
         esac
     fi
     if [[ ${4:-} == discovery ]]; then
