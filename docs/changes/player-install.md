@@ -885,3 +885,17 @@ Seeks to 11.5 and 13 s returned one visible picture with the original
 last frame's hash, including B frames in the source. Cutting the file
 in half after opening still produced an error. Revert the feed and
 MP4 reader together to restore the earlier behavior.
+
+## Separate interruptions in a long film
+
+After the first lost remux or conversion the earlier Player stopped
+at any later loss. The [controller](../../player/src/controller.rs)
+now allows one new attempt after each minute of confirmed playback
+since the last retry. The same budget covers a short stream and a
+read failure. Direct files keep their own range recovery.
+
+In a two-hour test timeline the second failure at 59.999999 s of
+progress ended the film. At 60 s it requested a new conversion at
+30 min 30 s and the next immediate failure stopped. The test includes
+a pause, a seek and old display messages. This was a controller check.
+Revert the controller change to return to one attempt for a whole film.

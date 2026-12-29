@@ -857,3 +857,48 @@ fn the_base_hears_which_parts_somebody_may_jump_over() {
     };
     assert_eq!(film.skips, skips);
 }
+
+#[test]
+fn a_minute_of_playback_renews_exactly_one_stream_retry() {
+    let now = Instant::now();
+    for (elapsed, renew) in [(59_999_999, false), (60_000_000, true)] {
+        let mut c = film(now, false);
+        c.film.length = Some(sec(7200));
+        c.opened(7, false, true);
+        ready(&mut c, now, 4);
+        c.interrupted(7, now);
+        c.opened(8, false, true);
+        c.packet(Message::new(8, Kind::Start, 4_000_000));
+        ready(&mut c, now, 34);
+        // Do not count a repeated clock, a later correction, old
+        // delivery messages or time spent paused.
+        c.hear(&Message::new(8, Kind::Clock, 34_000_000), now);
+        c.hear(&Message::new(8, Kind::Clock, 31_000_000), now);
+        c.hear(&Message::new(7, Kind::Clock, 140_000_000), now);
+        c.order(Order::Pause, now);
+        c.hear(&Message::new(8, Kind::Held, 34_250_000), now);
+        c.order(Order::Play, now + sec(300));
+        c.order(Order::Seek(sec(1800)), now + sec(300));
+        c.opened(9, false, true);
+        c.packet(Message::new(9, Kind::Start, 1_800_000_000));
+        ready(&mut c, now + sec(301), 1801);
+        let at = 1_800_000_000 + elapsed - 30_000_000;
+        c.hear(&Message::new(9, Kind::Clock, at), now + sec(330));
+        c.events.clear();
+        c.interrupted(9, now + sec(330));
+        assert_eq!(c.done, !renew);
+        if renew {
+            assert!(matches!(c.events.back(),
+                Some(Event::Open { number:10, wish, convert:true }) if wish.from == sec(1830)));
+            c.interrupted(10, now + sec(331));
+            assert!(c.done, "repeated loss without progress must still stop");
+        }
+        assert!(matches!(
+            c.events.back(),
+            Some(Event::Over {
+                finished: false,
+                ..
+            })
+        ));
+    }
+}

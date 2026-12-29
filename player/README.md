@@ -392,10 +392,12 @@ to 2 MiB apiece.
 
 A remux or a converted stream can have new headers and different
 keyframes every time. If the HTTP body breaks after the stream
-opens, Player requests one fresh delivery per film at the last
-confirmed display position. Until the first picture of a jump,
-it keeps the jump target instead. It preserves pause, the tracks
-and any conversion already in use. A second loss stops the film.
+opens, Player requests a fresh delivery at the last confirmed
+display position. Until the first picture of a jump, it keeps
+the jump target instead. It preserves pause, the tracks and any
+conversion already in use. A second loss stops the film unless
+Base has confirmed another minute of moving playback. A seek,
+a pause and time spent waiting cannot replenish that retry.
 A server may also close cleanly between packets. Player waits for
 Base to finish the last picture. If both the last media end and the
 display clock fall more than two seconds short of a known runtime,

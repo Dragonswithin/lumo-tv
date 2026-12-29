@@ -18,6 +18,9 @@ use std::time::{Duration, Instant};
 const REVEAL: Duration = Duration::from_millis(50);
 const AHEAD: Duration = Duration::from_secs(1);
 const REPORT: Duration = Duration::from_secs(10);
+// A minute of actual playback separates two independent delivery losses.
+// Reconnecting to the same broken segment must still have an end.
+const RENEW_AFTER: Duration = Duration::from_secs(60);
 // Leave time for a failed delivery followed by one conversion. A
 // steady stream of Held messages must not hide an abandoned film.
 const STUCK: Duration = Duration::from_secs(30);
@@ -83,7 +86,7 @@ pub struct Controller {
     film: Film,
     stream: Stream,
     change: Option<DecoderLimit>,
-    reopened_after_loss: bool,
+    playback_until_retry: Duration,
     events: VecDeque<Event>,
     paused: bool,
     done: bool,
@@ -146,7 +149,7 @@ impl Controller {
             film,
             stream: Stream::new(number, title.from, false),
             change: None,
-            reopened_after_loss: false,
+            playback_until_retry: Duration::ZERO,
             events: VecDeque::new(),
             paused: false,
             done: false,
@@ -316,11 +319,11 @@ impl Controller {
     // A read error and a clean but premature end share one retry.
     // File ranges have a separate retry in the HTTP client.
     fn recover_stream(&mut self, now: Instant, failed: &'static str) {
-        if self.reopened_after_loss || self.stream.direct {
+        if !self.playback_until_retry.is_zero() || self.stream.direct {
             self.fail(failed);
             return;
         }
-        self.reopened_after_loss = true;
+        self.playback_until_retry = RENEW_AFTER;
         self.jump(self.restart_from(), true, false, now);
     }
 
@@ -349,6 +352,18 @@ impl Controller {
         self.held = held;
         let first = !self.stream.visible;
         self.stream.visible = true;
+        if !held && !self.paused && !self.playback_until_retry.is_zero() {
+            // A jump starts its own timeline. Count neither the jump
+            // itself nor a repeated or backward clock reading.
+            let previous = if first {
+                self.stream.from
+            } else {
+                self.confirmed
+            };
+            self.playback_until_retry = self
+                .playback_until_retry
+                .saturating_sub(at.saturating_sub(previous));
+        }
         if first || at > self.confirmed {
             self.progress = now;
         }
@@ -490,8 +505,8 @@ impl Playback for Controller {
     }
 
     /// A new remux or conversion has its own headers and keyframes. Ask
-    /// once per film at the display position, never splice bytes from two
-    /// deliveries. File ranges handle their own reconnects in the client.
+    /// again at the display position when there is a retry left. File
+    /// ranges handle their own reconnects in the client.
     fn interrupted(&mut self, number: u32, now: Instant) {
         if self.done || number != self.number() {
             return;
