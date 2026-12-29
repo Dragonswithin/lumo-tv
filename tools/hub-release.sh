@@ -8,7 +8,8 @@ export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
-    $mode == --hub-program || $mode == --player-add || $mode == --player-update || $mode == --player-remove ]] || exit 2
+    $mode == --hub-program || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
+    $mode == --player-add-with-base || $mode == --player-update-with-base ]] || exit 2
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hub-release.XXXXXXXX")
 publish=
 cleanup() {
@@ -97,7 +98,7 @@ if [[ $mode == --base ]]; then
     install -m 755 -t "$files" -- "$binaries/lumo-base"
 elif [[ $mode == --player-* ]]; then
     [[ -s $files/lumo-hub ]] || stop 'Install a compatible Base and Hub before Player.'
-    if [[ $mode == --player-add ]]; then
+    if [[ ${mode%-with-base} == --player-add ]]; then
         [[ ! -e $files/additions/lumo-player ]] || stop 'Use update for an installed Player.'
     else
         [[ -s $files/additions/lumo-player ]] || stop 'No Player is installed.'
@@ -108,6 +109,17 @@ elif [[ $mode == --player-* ]]; then
             rmdir -- "$files/additions"
         fi
     else
+        if [[ $mode == *-with-base ]]; then
+            # Change the two ends of the visit protocol and the starter
+            # that clears Player accounts together. Keep USB optional.
+            programs=(lumo-base lumo-start)
+            if [[ -f $files/lumo-update ]]; then programs+=(lumo-update); fi
+            for name in "${programs[@]}"; do
+                [[ -f $binaries/$name && -s $binaries/$name && ! -L $binaries/$name ]] ||
+                    stop "Missing fresh $name for the matched Player release."
+                install -m 755 -t "$files" -- "$binaries/$name"
+            done
+        fi
         mkdir -p "$files/additions"
         install -m 755 -t "$files/additions" -- "$binaries/lumo-player"
         install -m 644 "$binaries/ca-certificates-COPYRIGHT" "$files/additions/Player-CA-COPYRIGHT"

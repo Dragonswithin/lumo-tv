@@ -149,6 +149,11 @@ and the earlier manager comparison have different scope.
   check discovery on the owner's
   network, the cut, poster response, audio-only playback, changes
   between songs, Resume and removal separately.
+* [Chapter starts and Immich photos](lumo-player.md#matching-the-player-update)
+  require a newer Base. The owner builder can pair it with Player
+  and the matching starter. Both readers rejected a change of
+  protocol in just one program. The TV still uses version 2.
+  Check Jellyfin audio before adding another music server.
 
 ## Release blockers and hardware limits
 

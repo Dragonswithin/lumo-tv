@@ -178,6 +178,7 @@ PY
         cargo test "${flags[@]}" "${manifest[@]}" ;;
     check-player-release)
         release_reader
+        bash player/tests/with_base.sh "$work/with-base"
         bash player/tests/release.sh "$work" ;;
     check-hub-release)
         prepare_catalog hub/catalog
@@ -363,8 +364,18 @@ VIEW
             if [[ $1 == build-player-release ]]; then
                 [[ -n ${HUB_BASE:-} ]] || stop 'Name the installed release archive with HUB_BASE.'
                 variant=--player-${PLAYER_ACTION:-add}
+                case ${PLAYER_WITH_BASE:-0} in
+                    0) ;;
+                    1)
+                        [[ $variant == --player-add || $variant == --player-update ]] ||
+                            stop 'PLAYER_WITH_BASE=1 requires PLAYER_ACTION=add or update.'
+                        variant+=-with-base
+                        crates+=(base start first)
+                        programs+=(lumo-base lumo-start lumo-update) ;;
+                    *) stop 'Choose 0 or 1 for PLAYER_WITH_BASE.' ;;
+                esac
                 case $variant in
-                    --player-add|--player-update) ;;
+                    --player-add|--player-update|--player-add-with-base|--player-update-with-base) ;;
                     --player-remove)
                         bash tools/hub-release.sh "$saved" "$owner/parts" - - "$out" "$variant"
                         exit 0 ;;

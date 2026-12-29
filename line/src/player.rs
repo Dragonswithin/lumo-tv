@@ -81,7 +81,8 @@ pub const CHOOSE_CAPTIONS: &str = "closed_captions/choose";
 /// The socket of the base for the film. It is there only during a visit.
 /// The four digits version the private media and visit protocols.
 /// The release readers match the two binaries by this actual socket name.
-pub const DOOR: &str = "/tmp/lumo-base/player-0002.sock";
+/// Version 3 adds photo rows and starting playback from a chapter list.
+pub const DOOR: &str = "/tmp/lumo-base/player-0003.sock";
 
 /// A direct AVC file can declare a default duration. It is a hint,
 /// never a decoder limit. 23.976 and 24 use the same display line.
