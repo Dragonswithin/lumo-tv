@@ -301,6 +301,13 @@ there was one double and no long step, against two doubles and
 two long steps previously. Startup varies, and the comparison
 with the actual page on opening still costs time.
 
+The comparison with 162.46 ms above involved a cold opening after
+an update. Another opening on that build waited only 7.81 ms.
+The 3.03 ms figure with a prepared page comes from one run. These
+three observations cannot establish a repeatable saving. Keeping
+this version despite the shorter 4K60 regression failed the stated
+acceptance rule. See the [input chooser check](#reopening-the-input-chooser).
+
 All destinations reached and no failed exchange. Movie counts
 2,400/2,400, 1,440/1,440 and 720/720 through FINISHED. The guard
 changed once on the first empty Cast screen. These are counters.
@@ -320,9 +327,12 @@ Exclude just the time reserved for the other frame to become free.
 The check passed at 40 starting offsets. Work that takes too long
 every time still settles at the slower rate.
 
-Compare the first 40 seconds of silent 4K60 after updating the TV.
-Use the same keys, clip and probes. Counts are single, double and
-longer steps between refreshes.
+The two runs on the TV used the same silent 40 s 4K60 clip, keys
+and probes. The comparison also spans the Cast changes in
+`18f13623a27a` and `d2c51fd40942`. There was no run on
+`d2c51fd40942` with this schedule immediately before the change
+to the pacing rule. Counts are single, double and longer steps
+between refreshes.
 
 | Movement | `f7fe216d3e6b` | `47585ba11194` |
 | --- | ---: | ---: |
@@ -330,6 +340,22 @@ longer steps between refreshes.
 | Six Picture moves without scrolling | 44 / 20 / 0 | 50 / 14 / 1 |
 | Six Picture scrolls | 28 / 26 / 2 | 40 / 21 / 3 |
 | Four page changes | 58 / 1 / 0 | 47 / 2 / 2 |
+
+The same per-key reports include how often the interval changed
+within a movement (uneven), and how often the frame arrived later
+than planned (late). A step can count in both columns.
+
+| Movement | Uneven before | Uneven after | Late before | Late after |
+| --- | ---: | ---: | ---: | ---: |
+| Two Settings moves | 0 | 2 | 4 | 5 |
+| Six Picture moves without scrolling | 12 | 13 | 8 | 9 |
+| Six Picture scrolls | 12 | 19 | 10 | 13 |
+| Four page changes | 1 | 5 | 1 | 4 |
+
+On the six scrolls, single steps increased from 28/56 to 40/64.
+Uneven intervals also increased from 12/56 to 19/64. A single
+frame that fits can restore the faster pace even if the next
+one overruns. The data leave smoothness under varying load open.
 
 In the second run the gap between the 68 MB and 72 MB reports
 grew from 0.67 to 3.08 seconds. The next key went out 4.17 s
@@ -387,3 +413,50 @@ inverse stopped before login. The last console message 6.30 s
 into that boot concerned the virtual wireless device. Cause
 unknown. An isolated copy of the trial restored all 11 checked
 files of `47585ba11194`, login and paired control included.
+
+## Reopening the input chooser
+
+Opening Input slides only the bottom of the screen. The writer
+must finish the rows above it on the calling thread before the
+first step. Both Input and Settings use the lower frame. After
+Exit, idle preparation used to write Settings there again. A
+file-backed test of the real drawing path needed 538,464 pixel
+writes above the chooser on reopening. On `42f4fbf7ed2d` there
+is no speculative renderer. Reopening needed zero such writes,
+with both stores and driver calls. The timing report keeps the
+preview fields at zero for existing readers.
+
+The isolated ARM guest opened Input twice, Settings and Input,
+with Exit and an idle wait between each. No speculative bands
+or failed exchanges. All eleven files, login, pairing and
+HDMI-5 survived the update and rollback to `e1abc12bd984`.
+
+On the TV, leave HDMI-5 at 1080p120 SDR with low latency on.
+Open and close five choosers, three Settings pages and two
+choosers. Read the selected page and counters after 700 ms,
+then leave another 2.4 s after each close. No polls during
+movement. Preparation times in milliseconds, in order.
+
+| Opening | `e1abc12bd984` | `42f4fbf7ed2d` |
+| --- | --- | --- |
+| First Input | 11.991 | 28.071 |
+| Four more Inputs | 11.929, 11.873, 12.193, 11.892 | 0.901, 0.809, 0.811, 0.812 |
+| Settings | 1.013, 0.972, 0.999 | 3.524, 0.783, 0.784 |
+| Input after Settings | 11.868 | 11.091 |
+| Input again | 12.334 | 0.812 |
+
+The median of the five consecutive reopens fell from 11.929 to
+0.812 ms. The control prepared 90 bands before each opening,
+the trial none. Opening Input after using Settings still has to
+erase the real page. The first Input and first Settings were
+slower on the trial. It ran just after an update and the control
+had already played a film. The first openings need a matched
+cold comparison. Preparation covers work before the slide.
+It does not measure time from a key to a visible picture.
+
+On each version all 20 keys reached their destinations. All
+230 steps took one refresh with no uneven or late step and no
+failed exchange. Longest key replies were 8.3 and 11.5 ms.
+The memory guard stayed level and HDMI-5, processing, login,
+low latency and mute were checked afterwards. No viewer
+observed the panel.

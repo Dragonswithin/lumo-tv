@@ -7,6 +7,7 @@
 //!
 //! If the layer takes no picture, the TV goes on without one and tries again. The keys
 //! and the inputs work without it.
+#[cfg(all(test, not(feature = "menu-gpu")))]
 mod ready;
 mod timing;
 
@@ -31,7 +32,6 @@ pub struct Screen {
     canvas: Canvas,
     graphics: Graphics,
     view: View,
-    ready: ready::Ready,
     /// What is on the screen, and the keyboard over it.
     scene: Scene,
     scene_cost: crate::pace::Cost,
@@ -53,7 +53,6 @@ impl Screen {
             canvas,
             graphics: Graphics::new(wake),
             view: View::new(),
-            ready: ready::Ready::default(),
             scene: Scene::default(),
             scene_cost: crate::pace::Cost::default(),
             keyboard: None,
@@ -128,9 +127,6 @@ impl Screen {
         let frame = self.view.graphics();
         // The panel gets dark at once with the TV, so no page moves away before that.
         let turn = self.view.turn().filter(|_| !tv.is_asleep());
-        if turn.is_some() {
-            self.ready.forget();
-        }
         let rows = self.view.rows();
         let result = self.graphics.update(tv.web_visit(), frame, now, |slot| {
             let path = match slot {
@@ -168,28 +164,9 @@ impl Screen {
                 {
                     tv.presented(&self.scene);
                 }
-                let next = next.into_iter().chain(wake).min();
-                // A valid CPU canvas reports shown even when the
-                // frame did not change. Use scene and motion here.
-                let idle = next.is_none()
-                    && turn.is_none()
-                    && frame.is_none()
-                    && self.layer.can_prepare()
-                    && self.keyboard.is_none()
-                    && tv.menu().is_none()
-                    && tv.web_visit().is_none()
-                    && self.scene == Scene::default();
-                let start = Instant::now();
-                let mut wrote = false;
-                let prepare = self.ready.follow(tv, now, idle, |first, canvas| {
-                    wrote = self.layer.prepare_below(first, canvas);
-                    wrote
-                });
-                if wrote {
-                    self.layer.pace.slide.preview.add(start.elapsed());
-                    tv.timing.panel = self.layer.pace.panel();
-                }
-                next.or(prepare)
+                // Leave the lower frame as the last slide left it. The
+                // input chooser can reopen with no Settings rows to erase.
+                next.into_iter().chain(wake).min()
             }
             Err(error) => {
                 // Never wrap a new producer onto a slot that a failed

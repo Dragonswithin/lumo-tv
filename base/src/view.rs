@@ -121,20 +121,6 @@ pub enum State {
     Picture(Signal),
 }
 
-/// The first menu at rest, without any of the current overlays.
-/// The same menu paints the final page during a real slide.
-pub(crate) struct FirstMenu(menu::Menu);
-
-impl FirstMenu {
-    pub(crate) fn new(page: &Page, now: Instant) -> Self {
-        Self(menu::Menu::new(page, now))
-    }
-
-    pub(crate) fn draw(&self, canvas: &mut Canvas) {
-        self.0.draw(canvas);
-    }
-}
-
 /// The elements on a canvas, on their way to a scene.
 #[derive(Default)]
 pub struct View {

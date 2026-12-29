@@ -5,10 +5,10 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `e1abc12bd984` [checks the incoming size before submission](changes/movie-completion.md#checking-the-first-packet-at-a-different-size).
-The next HLS title played after a stalled retry. Automatic
-return from that retry remains open. External rollback
-restores `f83d9e7c7ee9`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `42f4fbf7ed2d` [leaves the input chooser alone while idle](changes/menu-rows.md#reopening-the-input-chooser).
+Repeated Input preparation fell from 11.929 to 0.812 ms on HDMI-5.
+The first opening after the update took 28 ms. External rollback
+restores `e1abc12bd984`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
 and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).

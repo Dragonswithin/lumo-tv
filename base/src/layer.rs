@@ -79,6 +79,11 @@ impl Layer {
         }
     }
 
+    #[cfg(all(test, not(feature = "menu-gpu")))]
+    pub(crate) fn into_frames(self) -> Frames {
+        self.frames
+    }
+
     /// Take the layer. It stays hidden until `show`.
     pub fn open() -> Result<Self> {
         let driver = Driver::open(DEVICE)?;
@@ -183,20 +188,6 @@ impl Layer {
             self.frames.shown = MIDDLE;
         }
         Ok(())
-    }
-
-    /// The ordinary display exchange owns both frames through its
-    /// completion. A slide can also expose part of the one beside it.
-    pub(crate) fn can_prepare(&self) -> bool {
-        !self.graphics && self.slide.is_none() && self.frames.shown == MIDDLE
-    }
-
-    pub(crate) fn prepare_below(&mut self, first: usize, band: &Canvas) -> bool {
-        if !self.can_prepare() {
-            return false;
-        }
-        self.pace.free();
-        self.frames.prepare_below(first, band)
     }
 
     /// A new producer must never calibrate over the visible frame.

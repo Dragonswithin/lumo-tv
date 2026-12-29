@@ -211,41 +211,6 @@ impl Frames {
         self.fill(self.shown, &canvas.raster);
     }
 
-    /// Write one band of a possible next page into the unused lower
-    /// frame. Keep that frame fully dirty relative to the real canvas:
-    /// it can be asked for anything next, even halfway through this.
-    pub(crate) fn prepare_below(&mut self, first: usize, band: &Canvas) -> bool {
-        let size = band.visible(crate::area::Area::SCREEN);
-        if self.shown != MIDDLE
-            || first >= HEIGHT
-            || size.width != WIDTH as i32
-            || size.x != 0
-            || size.y != 0
-            || size.is_empty()
-        {
-            return false;
-        }
-        let frame = MIDDLE + 1;
-        let start = frame * HEIGHT + first;
-        self.missing[frame] = Rows::all();
-        let target = Target {
-            driver: &self.driver,
-            by_call: self.by_call,
-            first: start,
-            missing: Rows::all(),
-        };
-        let count = (size.height as usize).min(HEIGHT - first);
-        for i in 0..count {
-            let row = self.copies[frame].row(first + i);
-            let pairs = &mut self.mapping.rows()[start + i];
-            if let Err(error) = target.write(i, row, pairs, &band.raster) {
-                self.refused(frame, &error);
-                return false;
-            }
-        }
-        true
-    }
-
     /// Begin to write a canvas into a hidden frame, from the edge that is seen first. It is
     /// the frame on the screen from now on.
     pub fn begin<'a>(&'a mut self, frame: usize, side: Side, canvas: &'a mut Canvas) -> Writer<'a> {
