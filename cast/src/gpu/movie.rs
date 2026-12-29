@@ -52,7 +52,7 @@ fn place(shape: Shape) -> Place {
 #[derive(PartialEq, Eq)]
 enum Controls {
     Empty,
-    Ready,
+    Ready { visible: bool },
     Refit,
 }
 
@@ -111,7 +111,7 @@ impl Movie {
             // next picture must replace both textures and controls.
             self.discard()?;
             self.totals();
-        } else if self.layout == Controls::Ready
+        } else if matches!(self.layout, Controls::Ready { .. })
             && let (Some(old), Some(new)) = (before, self.shape)
             && old != new
             && place(old) != place(new)
@@ -128,7 +128,10 @@ impl Movie {
     /// Only a movie with a prior texture can continue while an update
     /// is outstanding. Its caller holds the receiver flip until ready.
     pub fn queue(&mut self, page: Page) -> Result<bool> {
-        let Some(shape) = self.shape.filter(|_| self.layout == Controls::Ready) else {
+        let Some(shape) = self
+            .shape
+            .filter(|_| matches!(self.layout, Controls::Ready { .. }))
+        else {
             return Ok(false);
         };
         self.pages.queue(page, place(shape))?;
@@ -191,7 +194,11 @@ impl Movie {
         self.collect()?;
         let tile = self.finished.take().ok_or(io::ErrorKind::InvalidData)?;
         self.stage(&tile)?;
-        self.layout = Controls::Ready;
+        // The first visible rectangle has a width whenever either strip
+        // will be blended. Dirty bytes alone can also mean clearing it.
+        self.layout = Controls::Ready {
+            visible: tile.args[3] != 0,
+        };
         Ok(())
     }
 
@@ -215,13 +222,17 @@ impl Movie {
         let Some(shape) = self.shape else {
             return Ok(None);
         };
-        if changed || self.layout != Controls::Ready {
+        if changed || !matches!(self.layout, Controls::Ready { .. }) {
             self.update(page, shape, changed)?;
         }
         let before = Instant::now();
         let offset = self.gpu.frame(DRAW_STAGED, &[])?;
         self.repeats += u64::from(!self.fresh);
-        self.timing.draw.record(before.elapsed());
+        self.timing.draw(
+            before.elapsed(),
+            self.fresh,
+            matches!(self.layout, Controls::Ready { visible: true }),
+        );
         self.fresh = false;
         self.draws += 1;
         Ok(Some(offset))
@@ -439,6 +450,9 @@ mod tests {
             wire.read_exact(&mut rest)?;
             assert_eq!(&rest[96..104], b"LGP1\x20\0\0\0");
             assert_eq!(&rest[104..144], &[0; 40]);
+            // Square, wide, unchanged wide, then square again. The
+            // same retained overlay is visible on both wide frames.
+            assert_eq!(movie.timing.draw_counts(), [2, 2, 0]);
         }
         Ok(())
     }
@@ -478,9 +492,11 @@ mod tests {
             (movie.draws, movie.repeats, movie.controls, movie.uploads),
             (2, 1, 2, 2 * (16 + 4))
         );
+        assert_eq!(movie.timing.draw_counts(), [0, 1, 1]);
 
         player.send(None)?;
         movie.receive(&mut screen)?;
+        assert_eq!(movie.timing.draw_counts(), [0; 3]);
         assert!(movie.shape.is_none() && movie.layout == Controls::Empty);
         assert_eq!(movie.prepare(page, false)?, None);
         drop(movie);

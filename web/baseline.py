@@ -94,6 +94,10 @@ REJECTION = ("ff7f24973d307bdfa09887cd519b55a686ef021bc7a486d0fa2dc23a1b11e5b5",
 # The launcher can share a display exchange between controls and video.
 # Only the receiver library and the licence stay the same.
 TOGETHER = ("c893c11abdac0d8a57cdc555f2975d8cdfd742abad9cee1d67e3f0c810007ef5", *REJECTION[1:])
+# The draw-time breakdown changes only the launcher. Its first
+# qualified pair uses the same Base as the Player Resume update.
+DRAW_COUNTS = ("027c84f745c744763b70535fbd93eaa33c1bddbd3f5e48c0505b01d4a05847d5", *TOGETHER[1:])
+DRAW_BASE = "0b5497ebd9841d88bdd0aeec1835e155a3b628f9d91d9aff4fcc82fcd0dc6068"
 TOGETHER_BASE = "7ac8818c5a2d1519c779a7aaa5d46169e748f2dbcc3b17bef4932fa8d5fed3e2"
 REJECTION_BASES = (
     "67f2a5d058d307cee2eb5546bcc723457fbe2f1e04cd972c017359659c1a4591",  # 6443e396ba76
@@ -118,7 +122,7 @@ REJECTION_WORKERS = {
 # These Base releases were qualified with the shared redraw launcher.
 TOGETHER_WORKERS = {
     # 769becf40d99.
-    "0b5497ebd9841d88bdd0aeec1835e155a3b628f9d91d9aff4fcc82fcd0dc6068":
+    DRAW_BASE:
         "944065a8e04f60e1b4d47ae8bbd4aa5952a95d56a4e2fcee81d61ed88eb75627",
     # 141d1880ebd3.
     "77f162077e7f153841063722d9ed80620675e7ee2b0f468673f99815881b43e6":
@@ -186,6 +190,7 @@ WORKERS = {
     **dict.fromkeys(REJECTION_WORKERS, (REJECTION,)),
     TOGETHER_BASE: (REJECTION, TOGETHER),
     **dict.fromkeys(TOGETHER_WORKERS, (TOGETHER,)),
+    DRAW_BASE: (TOGETHER, DRAW_COUNTS),
     **dict.fromkeys(HOLDER_WORKERS, (HOLDER,)),
     **dict.fromkeys(SLOT_WORKERS, (SLOT,)),
     FILM_DELAY: (SLOT, SETTINGS, CHILD, PRIVATE_FILES, STRIPS, ROWS, HOLDER),
@@ -199,6 +204,9 @@ RECEIVERS = {
     # 52b9ec5eabc8.
     TOGETHER: ("e06fb28be13dbaa47374e5066d25b01a9fb1620913e016f9d97305a6d177593f",
               MEDIA_SOURCES[TOGETHER_BASE]),
+    # 87f0b7261b15.
+    DRAW_COUNTS: ("3a3edfc49f372394a559c484e61033c43fad433ef9616405db3865c150e5d5d4",
+                  MEDIA_SOURCES[DRAW_BASE]),
     REJECTION: ("1f2081475ac87b5951c3a397fcbe7adb365e720a7a155bfc872d8baf13480306",
                 "79873a76f344e479abd10f8ff462add453faab48776aad8db79b843b5799bb73"),
     # e3db24a5ee8b.
@@ -307,7 +315,7 @@ def check(root, saved, rebuilt=None):
         required = (("base/src/lib.rs", "mod media;"), ("line/src/lib.rs", "pub mod cast;"),
                     ("base/src/main.rs", "worker::report_media_delay(now);"))
         expected = RECEIVERS[files]
-        if files in (REJECTION, TOGETHER) or files in WORKERS[FILM_DELAY]:
+        if files in (REJECTION, TOGETHER, DRAW_COUNTS) or files in WORKERS[FILM_DELAY]:
             info, _ = release.inventory(saved)
             base = info["components"]["bin/lumo-base"]
             if files not in WORKERS.get(base, ()):
