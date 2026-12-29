@@ -228,8 +228,11 @@ with the same report. On the TV, check these with a silent file first:
 the sound path without a picture, the change of input, an hour of music
 with the automatic turn-off at its default, and the border of two songs.
 
-Install Base and Player together. An older Base refuses a song, because it
-expects playback only from the page of a title.
+Install Base and Player together. An older Base expects playback only
+from the page of a title. In the [ARM guest](changes/player-install.md#interrupted-films-albums-and-audiobooks),
+Back returned to Play after an album started there. After starting a
+book, Back selected the new Resume row. OK resumed chapter two.
+An explicit choice of a chapter stays on that row.
 
 ## Posters in development
 

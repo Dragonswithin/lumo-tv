@@ -128,8 +128,11 @@ and the earlier manager comparison have different scope.
   passed address review, mixed folders and one-press Resume in the
   guest. [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
-  Check home network discovery, Resume, the picture at the cut and physical
-  removal separately.
+  [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
+  covered a lost conversion, skipping a broken song and resuming a
+  book in chapter two. On the TV check discovery on the owner's
+  network, the cut, poster response, audio-only playback, changes
+  between songs, Resume and removal separately.
 
 ## Release blockers and hardware limits
 

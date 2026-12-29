@@ -258,12 +258,15 @@ class PairedSupport(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "Unverified Base"):
                         baseline.check(self.root, saved)
 
-    def test_draw_counts_allow_only_the_checked_pair(self):
+    def test_draw_counts_allow_only_the_checked_pairs(self):
         launcher = baseline.DRAW_COUNTS
         self.assertEqual(launcher[1:], baseline.TOGETHER[1:])
         self.assertNotEqual(baseline.RECEIVERS[launcher][0], baseline.RECEIVERS[baseline.TOGETHER][0])
         self.assertEqual([worker for worker, allowed in baseline.WORKERS.items() if launcher in allowed],
-                         [baseline.DRAW_BASE])
+                         [baseline.DRAW_BASE, *baseline.DRAW_WORKERS])
+        for worker, source in baseline.DRAW_WORKERS.items():
+            self.assertEqual(baseline.WORKERS[worker], (launcher,))
+            self.assertEqual(baseline.MEDIA_SOURCES[worker], source)
         # The same library and an earlier paired Base are insufficient.
         components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, launcher)}
         components["bin/lumo-base"] = baseline.TOGETHER_BASE

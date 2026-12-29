@@ -185,12 +185,21 @@ TOGETHER_WORKERS = {
     "b242ef6d25fca9d47356c90583d5b056d1f15481c0ebbe64e33aed8d1723048c":
         "95bb91ba8751b7a7ffce234c7f75b97e4c61025166526775c492ab4eb4dd310a",
 }
-MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS}
+# Newer Base builds checked with the draw counts launcher alone.
+# Even when a change only touched tests, bind the exact source snapshot.
+DRAW_WORKERS = {
+    # 4736a8cc1c27, Player artwork, album and book pages.
+    "853ca53bd4a9cf3b5e194c7cc6d121ac39e15850acbe0006208e46e0febc2128":
+        "920794a660f9dfcc1745418016177f466dae69382e60d143e433e5581e2e0dde",
+}
+MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
+                 **DRAW_WORKERS}
 WORKERS = {
     **dict.fromkeys(REJECTION_WORKERS, (REJECTION,)),
     TOGETHER_BASE: (REJECTION, TOGETHER),
     **dict.fromkeys(TOGETHER_WORKERS, (TOGETHER,)),
     DRAW_BASE: (TOGETHER, DRAW_COUNTS),
+    **dict.fromkeys(DRAW_WORKERS, (DRAW_COUNTS,)),
     **dict.fromkeys(HOLDER_WORKERS, (HOLDER,)),
     **dict.fromkeys(SLOT_WORKERS, (SLOT,)),
     FILM_DELAY: (SLOT, SETTINGS, CHILD, PRIVATE_FILES, STRIPS, ROWS, HOLDER),
