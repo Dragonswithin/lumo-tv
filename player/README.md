@@ -16,6 +16,7 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
 | [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
+| [Posters](src/service/easel.rs) | Fetches one picture at a time beside everything else and carries it to the base. [PNG](src/png.rs) unpacks it. |
 | [Search](src/library/search.rs) | The order of what a server has found. |
 | [Words](src/words.rs) and [subtitles](src/subtitles.rs) | Short titles, honest format descriptions and up to three lines of timed SubRip text. |
 
@@ -113,6 +114,17 @@ The check plays over a mark in the file and over the border of two files,
 stops, asks the server again and resumes. On December 28, Jellyfin 12.4.0
 delivered both without a gap, at the 128 kbit/s that Player had asked for.
 After the stop, the book opened again at its chapter and second.
+
+`make check-player-pictures` gives two films and an album a picture of
+two colors: a JPEG poster, a wide PNG and a square cover. The check looks
+at the size and the colors of what Player makes of each, at a song that
+shows the cover of its album, and at entries without a picture. On
+December 29, Jellyfin 12.4.0 and Player took at most 105 ms for one, in a
+build without optimization. `make check-player-hub` waits for a poster on
+the page of its film, so it covers the whole way from the server through
+both programs. Pictures go to the server after its last scan, because a
+scan with pictures makes it draw one for the library, and in the lab it
+has no letters for that and ends.
 
 Use `make check-player-mp4` for direct delivery and the fallback to
 Matroska in the same server session. The otherwise identical second
@@ -396,6 +408,29 @@ limits come from the server:
 - Its search finds a book in many files only by the name of a file.
 - Files are one book if their tags name the same album. Without tags, all
   files of one folder are one book, except at the top of a library.
+
+### Posters and covers
+
+A row of a page and a song can name a picture. Films, shows, albums and
+books mostly have their own. An episode without one shows the poster of
+its show, and a song the cover of its album.
+
+Base asks for a picture with `{"look":"NAME"}` on the connection of the
+visit, first for the row with the focus and then for its neighbors. It
+asks for one at a time and never during a film. The [answer](../line/src/player/art.rs)
+has a socket of its own, `posters.sock`, because the connection of the
+visit waits for Base after each line. An older Player names no pictures,
+so Base never asks it. An older Base ignores the names.
+
+Jellyfin makes a PNG that fits into 784 × 440. Player, which has no rights
+on the TV, unpacks it with [its own reader](src/png.rs). Base only gets
+plain colors of a size that it checks. A missing or damaged picture, or
+one that takes more than five seconds, counts as none, and the row shows the
+usual sign. Base keeps the last [eight pictures](../base/src/tv/hub/player/posters.rs)
+until the visit ends.
+
+A noisy picture takes 5 ms to unpack as a poster and 12 ms as a wide one
+on the development computer. The TV has not been measured.
 
 ### Local media socket
 

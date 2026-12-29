@@ -231,6 +231,18 @@ with the automatic turn-off at its default, and the border of two songs.
 Install Base and Player together. An older Base refuses a song, because it
 expects playback only from the page of a title.
 
+## Posters in development
+
+[Posters and covers](../player/README.md#posters-and-covers) work in the lab
+and have not been on the TV. A page with pictures shows the one of the row
+with the focus beside the list, above its title. A song and a book show
+their cover instead of the drawing. On the TV, look at these things: how
+long a poster takes after a step, whether a held key stays smooth, and
+whether the fade of a wide picture keeps one refresh per step.
+
+Base and Player work in any combination of old and new, without pictures
+if one of them is older.
+
 ## Direct MP4 in development
 
 The [MP4 reader](../player/README.md#reading-mp4) sends packets through
@@ -361,8 +373,9 @@ preroll after a jump. They cannot establish what the panel showed.
 
 ## Later work
 
-After proving rows, add cached posters and shelves. Plan four wide
-resume cards with a progress line and twelve posters per library.
+After the posters beside the list have been on the TV, add shelves.
+Plan four wide resume cards with a progress line and twelve posters per
+library.
 Keep focus and movement at one refresh per step. Add the other
 [planned servers](roadmap.md#lumo-player) individually. Show the
 subtitles of a disc over the original picture, without a conversion.

@@ -183,7 +183,7 @@ def run(server, library):
         if mode == "library":
             import player_library
             player_library.make(direct)
-        if mode == "music":
+        if mode in ("music", "pictures"):
             import player_music
             player_music.make()
         if mode == "books":
@@ -211,10 +211,13 @@ def run(server, library):
         viewer.request("/Users/New", {"Name": "Guest", "Password": viewer.guest_password})
         if mode == "library":
             player_library.add(viewer)
-        if mode == "music":
+        if mode in ("music", "pictures"):
             player_music.add(viewer)
         if mode == "books":
             player_books.add(viewer)
+        if mode in ("pictures", "hub", "captions"):
+            import player_pictures
+            (player_pictures.add if mode == "pictures" else player_pictures.add_poster)(viewer)
         # From here on an ordinary viewer.
         viewer.open_phone()
         if os.environ["LUMO_PLAYER_CHECK"] == "access":
@@ -248,6 +251,8 @@ def run(server, library):
             return player_music.compare()
         if mode == "books":
             return player_books.compare()
+        if mode == "pictures":
+            return player_pictures.report()
         if mode == "portrait":
             return compare_phone()
         if mode == "uhd":

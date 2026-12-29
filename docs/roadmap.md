@@ -546,7 +546,8 @@ cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
 return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
-play in the lab and are not on the TV yet. Use one TV playback path for films, music
+play in the lab and are not on the TV yet, and neither are the
+[posters and covers](lumo-player.md#posters-in-development). Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing

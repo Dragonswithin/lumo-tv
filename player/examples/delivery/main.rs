@@ -3,6 +3,7 @@
 mod books;
 mod listen;
 mod music;
+mod pictures;
 
 use lumo_player::jellyfin::Jellyfin;
 use lumo_player::library::{Account, Data, Item, Library, Medium, Moment, Track, Wish};
@@ -54,6 +55,9 @@ fn main() {
     }
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("books") {
         return books::check(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("pictures") {
+        return pictures::check(&mut library);
     }
     let home = library.home().expect("home");
     assert_eq!(home.folders.len(), 1);

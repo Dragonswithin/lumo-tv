@@ -21,6 +21,7 @@ elif [[ ${3:-} == player ]]; then
         --ro-bind "$PWD/lab/player_library.py" /player_library.py
         --ro-bind "$PWD/lab/player_music.py" /player_music.py
         --ro-bind "$PWD/lab/player_books.py" /player_books.py
+        --ro-bind "$PWD/lab/player_pictures.py" /player_pictures.py
         --ro-bind "$PWD/lab/player.py" /player_client.py --setenv LUMO_TEST_LIBRARY isolated
         --setenv LUMO_PLAYER_CHECK "${4:-server}")
     if [[ ${4:-} == discovery && ${PLAYER_DISCOVERY:-direct} == alias ]]; then
