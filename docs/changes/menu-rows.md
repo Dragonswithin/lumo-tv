@@ -460,3 +460,93 @@ failed exchange. Longest key replies were 8.3 and 11.5 ms.
 The memory guard stayed level and HDMI-5, processing, login,
 low latency and mute were checked afterwards. No viewer
 observed the panel.
+
+## One or two frames before speeding up
+
+Keep Cast, Web Engine, row drawing and the film the same. After
+two late frames Base draws for every second refresh. On A
+(`d429e9fe61ab`) one frame ready early on that schedule lets the
+next one try for a single refresh. On B (`d4dc3d67b602`) two
+in a row have to finish early enough and reach their planned
+slots. This isolates the decision on today's Base. Restoring the
+two earlier releases would also remove later fixes.
+
+On the host we tried 120 starting conditions for a 240 ms
+movement. Every third frame needed 12 ms and the rest 20 ms.
+With half the work before writing, A missed at most twice in a
+movement. With 3 and 7 ms before writing and the remaining
+9 and 13 ms in the writer, the maximum fell from four on A to
+two on B. Across those cases late intervals fell from 409 to
+240, uneven from 753 to 344 and singles from 782 to 453. That
+trade needs a TV check. Two ARM builds matched. An isolated guest
+passed the paired phone menu test and restored all eleven checked
+files, pairing, login and HDMI-5.
+
+On the TV, start on HDMI-5 at 1080p120 SDR with low latency on.
+Play the same silent 24 s 4K60 HDR10 movie over Cast. Starting
+four seconds after PLAYING, send one key every 840 ms. Open
+Settings, move down twice and enter Picture. Move down six times,
+then up six times. Back and Exit finish the visit. Read position
+and graphics outside the movements. No live log reader or Cast
+status queries. Install B after A1. Use its independent inverse
+after B2. B1 and A2 are the first Cast visits after a restart.
+A1 and B2 follow earlier plays.
+
+Uneven counts a change in spacing within a movement. Late counts
+an interval longer than Base planned. Both can apply to one step.
+Compare both directions in both pairs and keep the existing rule
+if the improvement in consistency does not hold up.
+
+| Visit | Keys | Single | Double | Longer | Uneven | Late |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | Settings | 3 | 9 | 3 | 8 | 7 |
+| A1 | Picture down | 53 | 15 | 0 | 14 | 11 |
+| A1 | Picture up | 76 | 1 | 0 | 1 | 1 |
+| A1 | Pages | 44 | 2 | 3 | 6 | 5 |
+| A1 | All | 176 | 27 | 6 | 29 | 24 |
+| B1 | Settings | 3 | 7 | 5 | 8 | 7 |
+| B1 | Picture down | 61 | 7 | 1 | 13 | 7 |
+| B1 | Picture up | 66 | 9 | 0 | 8 | 4 |
+| B1 | Pages | 45 | 1 | 3 | 4 | 4 |
+| B1 | All | 175 | 24 | 9 | 33 | 22 |
+| B2 | Settings | 11 | 9 | 1 | 8 | 4 |
+| B2 | Picture down | 65 | 8 | 0 | 11 | 6 |
+| B2 | Picture up | 70 | 5 | 0 | 3 | 2 |
+| B2 | Pages | 60 | 0 | 0 | 0 | 0 |
+| B2 | All | 206 | 22 | 1 | 22 | 12 |
+| A2 | Settings | 10 | 9 | 0 | 3 | 5 |
+| A2 | Picture down | 60 | 10 | 0 | 8 | 7 |
+| A2 | Picture up | 74 | 2 | 0 | 4 | 2 |
+| A2 | Pages | 49 | 1 | 2 | 3 | 3 |
+| A2 | All | 193 | 22 | 2 | 18 | 17 |
+
+The twelve Picture moves per visit gave 27/291 uneven intervals
+on A (9.3%) and 35/292 on B (12.0%). A had fewer uneven steps
+in both pairs. Late intervals fell from 21/291 to 19/292. On
+the way down singles rose from 113/138 to 126/142. On the way
+up they fell from 150/153 to 136/150. B also had one interval
+longer than two refreshes during those twelve moves. Keep A.
+These four visits give no consistent improvement on the TV.
+
+Opening Settings has its own delay. Times in ms except the
+number of immediate display calls. Row waits are cumulative
+for that opening. The last column covers all 18 keys.
+
+| Visit | Preparation | Row waits | Immediate calls | Slowest key reply |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 36.2 | 227.7 | 5 | 27.9 |
+| B1 | 36.0 | 210.8 | 5 | 21.5 |
+| B2 | 5.5 | 17.0 | 15 | 38 |
+| A2 | 37.0 | 202.7 | 7 | 32.9 |
+
+The first opening took over 200 ms in row waits alone on three
+visits. Both builds had a long wait, including A1 after earlier
+playback. Two adjacent held frames cannot remove this delay.
+
+Every key reached its destination. No failed exchange or changed
+setting. All four runs reported FINISHED and 1,440 of 1,440
+pictures shown. Both restarts had one memory guard interrupt on
+the empty Cast page and none during playback. We verified the
+receiver, login, processing, low latency and original sound
+settings on return to HDMI-5. These counters measure exchanges
+and acknowledgements. Time to visible movement remains unmeasured.
