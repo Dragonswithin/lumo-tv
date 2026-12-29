@@ -11,7 +11,7 @@
 //!
 //! While a PIN is on the screen, the file `pin` has it. The program ends when the TV
 //! switches itself off.
-use lumo_base::clients::{Question, listen};
+use lumo_base::clients::{Question, listen_for_phone_lab};
 use lumo_base::clock::kernel;
 use lumo_base::guest::{Guests, Reply};
 use lumo_base::settings::Settings;
@@ -50,7 +50,7 @@ fn main() -> Result<()> {
         std::process::exit(2);
     };
     let folder = PathBuf::from(folder);
-    let (base, net) = (folder.join("base"), folder.join("net"));
+    let net = folder.join("net");
     std::fs::create_dir_all(&net)?;
     let server = Server::open(&net)?;
     let address = read(&address).ok_or(ErrorKind::InvalidInput)?;
@@ -70,7 +70,7 @@ fn main() -> Result<()> {
     let guests = Guests::start(programs, move |reply| {
         replies.send(Event::Reply(reply)).is_ok()
     })?;
-    listen(&base, move |question| {
+    listen_for_phone_lab(&folder, move |question| {
         sender.send(Event::Question(question)).is_ok()
     })?;
     television(&events, &guests, &folder.join("pin"), hub, setup)
@@ -141,7 +141,7 @@ fn television(
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         };
-        let answer = question.map(|question| (tv.answer(&question.line, now), question));
+        let answer = question.map(|question| (question.prepare(&mut tv, now), question));
         // Whoever has the answer can rely on the file.
         if shown.as_deref() != tv.pin() {
             shown = tv.pin().map(ToOwned::to_owned);

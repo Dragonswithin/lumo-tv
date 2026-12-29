@@ -37,9 +37,14 @@ pub struct Question {
 impl Question {
     /// Keep manifest reads on the socket thread and lock decisions on the TV.
     pub fn respond(self, tv: &mut Tv, now: Instant) -> Option<Order> {
-        let (lines, order) = tv.answer_with(&self.line, now, self.apps.as_ref());
+        let (lines, order) = self.prepare(tv, now);
         self.answer(lines);
         order
+    }
+
+    /// Let the lab publish a new setup PIN before releasing the reply.
+    pub fn prepare(&self, tv: &mut Tv, now: Instant) -> (Vec<String>, Option<Order>) {
+        tv.answer_with(&self.line, now, self.apps.as_ref())
     }
 
     /// Send the lines of the answer.
@@ -52,6 +57,32 @@ impl Question {
 /// Open the socket. `ask` hands a question to the main thread, and is false once there is
 /// none.
 pub fn listen(folder: &Path, ask: impl Fn(Question) -> bool + Send + 'static) -> Result<()> {
+    listen_with(folder, Inventory::read, ask)
+}
+
+/// The paired phone lab runs Hub with the same mapped user as Base.
+/// Look only inside that run's private TV folder, even on an apps query.
+#[cfg(feature = "phone-lab")]
+pub fn listen_for_phone_lab(
+    root: &Path,
+    ask: impl Fn(Question) -> bool + Send + 'static,
+) -> Result<()> {
+    let library = root.join("library");
+    let extras = root.join("extras");
+    // SAFETY: Reads this process's effective user.
+    let owner = unsafe { libc::geteuid() };
+    listen_with(
+        &root.join("base"),
+        move || Inventory::at(&library, owner, &extras, false),
+        ask,
+    )
+}
+
+fn listen_with(
+    folder: &Path,
+    inventory: impl Fn() -> Inventory + Send + 'static,
+    ask: impl Fn(Question) -> bool + Send + 'static,
+) -> Result<()> {
     DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -77,7 +108,7 @@ pub fn listen(folder: &Path, ask: impl Fn(Question) -> bool + Send + 'static) ->
                     line: line.clone(),
                     apps: ((line.contains("apps") || line.contains("\\u"))
                         && order_of(line).as_deref() == Some("apps"))
-                    .then(Inventory::read),
+                    .then(&inventory),
                     answer: sender,
                 };
                 if !ask(question) {

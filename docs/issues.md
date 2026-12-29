@@ -133,6 +133,9 @@ and the earlier manager comparison have different scope.
   passed with a disposable local Jellyfin server. The owner saw no
   servers on the prior TV build. The [new build](changes/player-install.md#opening-player-from-installed-apps)
   listed the four installed programs and the phone opened Player.
+  The [paired Android test](phone-api.md#following-a-store-installation)
+  also followed a Hub app through disabling, opening and removal.
+  Check list refresh on a device and stock app inputs separately.
   The [prepared update](changes/player-install.md#resume-on-return-to-a-title)
   passed mixed folders and one-press Resume in the guest. A
   [visible address confirmation](changes/player-install.md#confirming-a-discovered-address)

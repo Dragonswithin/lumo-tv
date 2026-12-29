@@ -74,7 +74,7 @@ class LumoPhoneContractTest {
 
     private fun saved() = PairedDevice.read(store.snapshot().rows("devices").single())
 
-    private fun pair(): Device {
+    internal fun pair(): Device {
         val prompt = setup.startTv(host, "")
         val id = setup.finishTv(prompt.session, pin())
         assertEquals(id, saved().id)
@@ -190,7 +190,7 @@ class LumoPhoneContractTest {
     }
 
     /** Only the test reads the simulated display. All actions go through the paired phone. */
-    private fun awaitHub(page: String, focus: String): String {
+    internal fun awaitHub(page: String, focus: String): String {
         val address = UnixDomainSocketAddress.of(File(screen.parentFile, "base/socket").path)
         repeat(150) {
             val state = SocketChannel.open(address).use { connection ->

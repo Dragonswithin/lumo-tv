@@ -181,6 +181,27 @@ found the service, paired and operated Hub in isolation. Check the
 physical network, firewall, lost-phone recovery and caption settings
 separately. A subtitle track selected within Player is app-specific.
 
+### Following a store installation
+
+The [paired Android test](../phone/tests/InstalledAppsContractTest.kt)
+uses the same manifest reader as Base, with a private Hub folder
+owned by the lab user. The earlier lab read discarded the inventory
+before answering. No test path or choice of owner is added to the
+installed service.
+
+On December 29, 2026, Remote `0352b6b` paired over HTTPS with
+Phone Control, Base and Hub on an isolated network. Quick Count
+was absent before installation. The next read after Turn off still
+listed the app and refused its shortcut. Turning it on restored
+the name and launch from HDMI. Opening it again kept the selected
+button. Removal dropped it from the report. The old shortcut left
+HDMI selected. This checks the client methods used by the screen.
+It does not measure redraw time on Android or exercise stock firmware.
+
+Run the focused check from a checkout beside Lumo Remote with
+`make check-base-remote LUMO_REMOTE_REV=0352b6b LUMO_PHONE_CASE=installedAppsFollowTheStore`.
+The default Remote tag predates these methods.
+
 ### Waiting for a Web app
 
 A first Litefin frame on the reference TV took 5.56 s. After

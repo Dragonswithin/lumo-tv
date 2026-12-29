@@ -20,7 +20,15 @@ if [[ $1 != inside ]]; then
     # The kernel closes a folder of the overlay. SCRATCH could not be removed with it.
     trap 'chmod -f u+rwx "$scratch/work/work" || true' EXIT
     git -C "$LUMO_REMOTE" archive "$LUMO_REMOTE_REV" | tar xf - -C "$scratch/app"
-    cp "$here/tests/LumoPhoneContractTest.kt" "$scratch/app/app/src/test/java/app/lumoremote/"
+    tests="$scratch/app/app/src/test/java/app/lumoremote"
+    cp "$here/tests/LumoPhoneContractTest.kt" "$tests/"
+    # The released 1.7.0 client predates the installed-apps methods.
+    if [[ -f $scratch/app/app/src/main/java/app/lumoremote/InstalledApps.kt ]]; then
+        cp "$here/tests/InstalledAppsContractTest.kt" "$tests/"
+    elif [[ ${LUMO_PHONE_CASE:-} == installedAppsFollowTheStore ]]; then
+        echo 'Choose a LUMO_REMOTE_REV with Installed apps.' >&2
+        exit 2
+    fi
     unshare --user --map-root-user --mount --net --pid --fork --mount-proc --kill-child \
         bash "$here/handset.sh" inside "$programs" "$scratch"
     exit
@@ -58,7 +66,11 @@ python3 -B "$here/tests/fixture.py" app/src/test/resources/lumo-tv-v1.json "$add
 tests=()
 if [[ -n ${LUMO_PHONE_CASE:-} ]]; then
     [[ $LUMO_PHONE_CASE =~ ^[a-zA-Z][a-zA-Z0-9_]*$ ]] || exit 2
-    tests=(--tests "app.lumoremote.LumoPhoneContractTest.$LUMO_PHONE_CASE")
+    suite=LumoPhoneContractTest
+    if [[ $LUMO_PHONE_CASE == installedAppsFollowTheStore ]]; then
+        suite=InstalledAppsContractTest
+    fi
+    tests=(--tests "app.lumoremote.$suite.$LUMO_PHONE_CASE")
 fi
 bash ./gradlew --offline --no-daemon --no-build-cache --no-configuration-cache --max-workers=3 \
     -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest "${tests[@]}" || failed=1
@@ -77,7 +89,7 @@ for suite in suites:
 count = {name: sum(int(suite.get(name)) for suite in suites)
          for name in ("tests", "failures", "errors", "skipped")}
 print("Lumo Remote:", count)
-for name in ("LumoPhoneContractTest", "LumoTvContractTest"):
+for name in ("LumoPhoneContractTest", "LumoTvContractTest", "InstalledAppsContractTest"):
     ours = [s for s in suites if s.get("name") == f"app.lumoremote.{name}"]
     print(f"{name}:", ours and ours[0].get("tests"))
     for line in (ours[0].findtext("system-out") or "").splitlines() if ours else []:

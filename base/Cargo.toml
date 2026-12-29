@@ -13,6 +13,8 @@ menu-gpu = []
 # Private timing runs only. Ordinary playback keeps its existing
 # start and end counters without polling every AVC handoff.
 avc-timestamps = []
+# The phone test supplies a disposable Hub library and an unprivileged owner.
+phone-lab = []
 
 [dependencies]
 serde_json = "1"

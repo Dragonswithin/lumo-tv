@@ -93,7 +93,7 @@ impl Inventory {
         )
     }
 
-    fn at(folder: &Path, owner: u32, extras: &Path, browser: bool) -> Self {
+    pub(crate) fn at(folder: &Path, owner: u32, extras: &Path, browser: bool) -> Self {
         let mut found = Self::default();
         match packages(folder, owner) {
             Ok(apps) => found.apps = apps,
