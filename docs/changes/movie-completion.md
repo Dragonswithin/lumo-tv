@@ -688,3 +688,44 @@ reached PLAYING in 6.67 s and FINISHED in 15.00 s. Base counted
 between selection and playback. It stayed level on the second.
 HDMI-5 at 1080p120 SDR, low latency, normal processing and mute
 were restored. No visible picture check.
+
+## Which AVC fallback shows more pictures
+
+Base `42f4fbf7ed2d` used the software decoder on Cast for five
+more combinations at 24 fps. The earlier hardware runs had
+decoded every picture and omitted a few at presentation. A
+client with a server can request conversion. Cast has only
+local alternatives for these files.
+
+Compare the same five silent, ten-second scenes in the same
+order. Check the coded sizes and reference counts in the
+headers, 240 packets per file and matching file lengths. No
+live log collection or status requests. Each column counts
+distinct pictures, excluding redraws. Gaps over 50 ms are
+available only on the software path.
+
+| Coded size | References | Earlier chip | Software | Software gaps | Chip in `995ac55aab36` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1600×960 | 16 | 232 | 222 | 77 | 230 |
+| 1552×960 | 15 | 235 | 225 | 75 | 234 |
+| 1552×960 | 16 | 233 | 230 | 77 | 233 |
+| 1664×960 | 14 | 235 | 232 | 74 | 235 |
+| 1536×1008 | 16 | 236 | 232 | 75 | 236 |
+
+The chip decoded 240 on every file. All ten plays reached
+FINISHED. Across the five new runs the hardware count was
+1168/1200 and the software count 1141/1200. Keep just these
+additional combinations on the chip when the movie comes from
+Cast. The ARM check rejected a neighboring 1568×960/16 and a
+later out-of-range sequence header. The strict table still
+applies with a server. The paired guest restored `42f4fbf7ed2d`.
+
+Time from the first PLAYING report to FINISHED increased on
+every film, from a median 10.557 s to 11.298 s. That interval
+includes a second BUFFERING report near the start. It does
+not measure time to the first visible picture. Keep startup
+and completion overhead open for investigation.
+
+Single runs under each policy do not establish a repeatable
+gain at every size. No one observed the pictures. These counts
+cannot rule out artifacts or establish smooth motion.

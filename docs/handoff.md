@@ -5,10 +5,11 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `42f4fbf7ed2d` [leaves the input chooser alone while idle](changes/menu-rows.md#reopening-the-input-chooser).
-Repeated Input preparation fell from 11.929 to 0.812 ms on HDMI-5.
-The first opening after the update took 28 ms. External rollback
-restores `e1abc12bd984`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `995ac55aab36` keeps [five more measured AVC cases](changes/movie-completion.md#which-avc-fallback-shows-more-pictures) on the chip for Cast.
+They showed 1168/1200 by count, compared with 1141 in software.
+PLAYING to FINISHED took 0.741 s longer at the median.
+The panel remains unobserved. External rollback
+restores `42f4fbf7ed2d`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
 and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).

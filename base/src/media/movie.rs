@@ -624,11 +624,19 @@ impl Movie {
     }
 
     fn accepts_avc(&self, set: Sequence) -> bool {
-        // At this coded size with ten references, Cast on the M60-D1
-        // showed 236/240 twice on the chip and 223 in software. Keep
-        // this one measured case on the chip. Clients with a server
-        // conversion path still get the strict limit of nine.
-        set.fits() || (self.from_cast && set.coded == [1440, 1088] && set.references == 10)
+        // These exact headers reached the end on the M60-D1 with
+        // more distinct pictures on the chip than in Cast's local
+        // software decoder. A server can offer a smoother conversion.
+        set.fits()
+            || (self.from_cast
+                && matches!(
+                    (set.coded, set.references),
+                    ([1440, 1088], 10)
+                        | ([1552, 960], 15 | 16)
+                        | ([1600, 960], 16)
+                        | ([1664, 960], 14)
+                        | ([1536, 1008], 16)
+                ))
     }
 
     /// Check the incoming part independently of the display clock.

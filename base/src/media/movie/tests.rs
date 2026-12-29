@@ -594,23 +594,49 @@ fn a_seek_in_an_odd_movie_costs_no_second_wait_and_the_next_movie_gets_its_try()
 }
 
 #[test]
-fn only_cast_keeps_the_measured_h264_case_on_the_chip() {
+fn only_cast_keeps_these_measured_avc_cases_on_the_chip() {
     let mut movie = Movie::new(3, 0, false);
-    let mut set = Sequence {
-        coded: [1440, 1088],
-        visible: [1440, 1080],
-        references: 10,
-        pixel: None,
-        timed: true,
-    };
-    assert!(!movie.accepts_avc(set));
-    movie.from_cast = true;
-    assert!(movie.accepts_avc(set));
-    set.references = 11;
-    assert!(!movie.accepts_avc(set));
-    set.references = 10;
-    set.coded = [1920, 1088];
-    assert!(!movie.accepts_avc(set));
+    for (coded, references) in [
+        ([1440, 1088], 10),
+        ([1552, 960], 15),
+        ([1552, 960], 16),
+        ([1600, 960], 16),
+        ([1664, 960], 14),
+        ([1536, 1008], 16),
+    ] {
+        let set = Sequence {
+            coded,
+            visible: coded,
+            references,
+            pixel: None,
+            timed: true,
+        };
+        movie.from_cast = false;
+        assert!(!movie.accepts_avc(set));
+        movie.from_cast = true;
+        assert!(movie.accepts_avc(set), "{coded:?} with {references}");
+    }
+    // A close width or a different reference count has no such result.
+    for (coded, references) in [
+        ([1440, 1088], 11),
+        ([1552, 960], 14),
+        ([1600, 960], 15),
+        ([1664, 960], 15),
+        ([1536, 1024], 16),
+        ([1568, 960], 16),
+        ([1920, 1088], 10),
+        ([1920, 1088], 13),
+        ([1920, 1040], 16),
+    ] {
+        let set = Sequence {
+            coded,
+            visible: coded,
+            references,
+            pixel: None,
+            timed: true,
+        };
+        assert!(!movie.accepts_avc(set), "{coded:?} with {references}");
+    }
 }
 
 #[test]
