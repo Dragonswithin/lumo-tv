@@ -36,6 +36,20 @@ fn a_clock_needs_the_time_and_a_place() {
 }
 
 #[test]
+fn a_program_gets_the_day_of_the_place() {
+    for (settings, time) in [("", Some(TIME)), (ZONE, None)] {
+        assert_eq!(tv(settings, time).0.today(), None);
+    }
+    let day = |time| tv(ZONE, Some(time)).0.today().unwrap().to_string();
+    assert_eq!(day(TIME), "2026-12-24");
+    // It is evening there, and the next day has begun in UTC.
+    let evening = TIME + 12 * 60 * MINUTE;
+    assert_eq!(Local::at(evening.as_secs() as i64).day, 25);
+    assert_eq!(day(evening), "2026-12-24");
+    assert_eq!(day(evening + 5 * 60 * MINUTE), "2026-12-25");
+}
+
+#[test]
 fn every_setting_counts_at_once() {
     let (mut tv, now) = tv(ZONE, Some(TIME));
     let mut change = |setting, value| {

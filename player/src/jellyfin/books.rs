@@ -6,7 +6,7 @@
 //!
 //! It keeps a place only after the first five minutes of a file and before the last five, but it
 //! always knows when a file was heard. Both together are the place in the book.
-use super::catalog::{item, number};
+use super::catalog::{item, marks, number};
 use super::*;
 use crate::library::books::{File, chapters, is_one};
 
@@ -15,13 +15,11 @@ const MARKS: usize = 1000;
 
 fn file(data: &Value) -> Option<File> {
     let item = item(data).filter(|item| item.kind == Kind::Book)?;
-    let marks = data["Chapters"].as_array().into_iter().flatten();
-    let mark = |mark: &Value| (time(&mark["StartPositionTicks"]), text(&mark["Name"], 180));
     let disc = number(&data["ParentIndexNumber"]).unwrap_or(1);
     Some(File {
         item,
         number: number(&data["IndexNumber"]).map(|number| (disc, number)),
-        marks: marks.take(MARKS).map(mark).collect(),
+        marks: marks(data).take(MARKS).collect(),
         heard: text(&data["UserData"]["LastPlayedDate"], 40),
     })
 }

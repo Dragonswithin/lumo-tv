@@ -37,6 +37,7 @@ fn controls_overlay_the_movie_without_sending_a_fresh_page_or_spinning() {
     let mut scene = Scene {
         hub: Some(Box::new(Hub {
             player: None,
+            photo: None,
             web: Some(WebView::Ready(film.clone())),
             ticket: 4,
             covered: false,

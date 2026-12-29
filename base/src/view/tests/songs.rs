@@ -19,6 +19,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
     };
     Scene {
         hub: Some(Box::new(Hub {
+            photo: None,
             player: Some(PlayerPicture {
                 visible: false,
                 first: false,

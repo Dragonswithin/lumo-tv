@@ -11,7 +11,8 @@
 //! A film needs more than pages. So the base opens one more connection for each visit and keeps it.
 //! It gives its orders there, see `Order`:
 //!
-//! - `{"order":"visit","ticket":7}` comes first and names the visit.
+//! - `{"order":"visit","ticket":7,"today":"2026-12-29"}` comes first and names the visit. The day is
+//!   missing as long as the TV does not know the time, see `day`.
 //! - `{"order":"play"}`, `{"order":"pause"}` and `{"order":"stop"}` are for the film.
 //! - `{"order":"seek","to":83000}` names a place in the film, in milliseconds from its beginning.
 //!
@@ -41,18 +42,20 @@
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
 //!
-//! A row of a page opens the film, so there is no order for that. Sound and subtitles are the page
-//! `TRACKS`. For a song that is the list of all that play. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
+//! A row of a page opens the film, so there is no order for that. Chapters, sound and subtitles are the
+//! page `TRACKS`. For a song that is the list of all that play. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
 //! and their time is the place in the film. The base takes them only during a visit. It leaves the
 //! page on the screen until the pictures really move, so nobody ever looks at a film that stands.
 //!
 //! The connection is the visit. When it ends on either side, the film ends, too, and the player
 //! tells the server where that was.
 pub mod art;
+pub mod day;
 use crate::cast::media::{Kind, Message};
 use crate::hub::valid;
 use crate::json::Value as Json;
 use crate::page::{self, Fields, LONGEST_TITLE, LONGEST_WHY, clean};
+use day::Day;
 use std::time::Duration;
 
 /// Stable identity for a foreground visit, independent of its library.
@@ -63,8 +66,15 @@ pub const READY: &str = "Lumo Player ready";
 pub const USER: u32 = 7348;
 /// The first page of a visit.
 pub const ROOT: &str = "home";
-/// The page with the sound and the subtitles of the film. It can come over the film.
+/// The page with the chapters, the sound and the subtitles of the film. It can come over the film.
 pub const TRACKS: &str = "tracks";
+/// Where an answer leads that is over with these choices, back to the film itself. A page with this
+/// name is the same as `TRACKS`, for a base that does not know it.
+pub const FILM: &str = "film";
+/// Rows that open the next part of a long list of photos and the one before it. The base also follows
+/// them from the last photo of a page and from the first one.
+pub const NEXT: &str = "photos.next";
+pub const BEFORE: &str = "photos.before";
 /// A temporary phone menu entry backed by this movie's text tracks.
 pub const CAPTIONS: &str = "closed_captions/closed_captions_enabled";
 pub const CHOOSE_CAPTIONS: &str = "closed_captions/choose";
@@ -133,8 +143,8 @@ pub fn read_address(address: &str) -> Option<(u64, &str)> {
 /// What the base says during a visit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
-    /// The first one, with the number of the visit.
-    Visit(u64),
+    /// The first one, with the number of the visit and the day on which it begins.
+    Visit(u64, Option<Day>),
     /// Go on after a pause. It changes nothing in a film that plays.
     Play,
     Pause,
@@ -153,7 +163,7 @@ pub enum Order {
 impl Order {
     fn word(self) -> &'static str {
         match self {
-            Self::Visit(_) => "visit",
+            Self::Visit(..) => "visit",
             Self::Play => "play",
             Self::Pause => "pause",
             Self::Stop => "stop",
@@ -167,7 +177,10 @@ impl Order {
     pub fn line(self) -> String {
         let mut fields = vec![("order", self.word().into())];
         match self {
-            Self::Visit(ticket) => fields.push(("ticket", Json::Number(ticket as i64))),
+            Self::Visit(ticket, today) => {
+                fields.push(("ticket", Json::Number(ticket as i64)));
+                fields.extend(today.map(|day| ("today", day.to_string().into())));
+            }
             Self::Seek(to) => fields.push(("to", milliseconds(to))),
             Self::Captions(on) => fields.push(("on", on.into())),
             _ => {}
@@ -179,7 +192,10 @@ impl Order {
     pub fn read(line: &str) -> Option<Self> {
         let fields = Fields::read(line)?;
         match fields.text("order")? {
-            "visit" => number(&fields, "ticket").map(Self::Visit),
+            "visit" => {
+                let today = fields.text("today").and_then(Day::read);
+                number(&fields, "ticket").map(|ticket| Self::Visit(ticket, today))
+            }
             "play" => Some(Self::Play),
             "pause" => Some(Self::Pause),
             "stop" => Some(Self::Stop),
@@ -479,7 +495,8 @@ mod tests {
     fn orders_arrive_as_they_were() {
         let place = Duration::from_millis(83_004);
         for order in [
-            Order::Visit(7),
+            Order::Visit(7, None),
+            Order::Visit(7, Day::new(2026, 12, 29)),
             Order::Play,
             Order::Pause,
             Order::Stop,
@@ -492,6 +509,9 @@ mod tests {
         }
         let line = "{\"order\":\"seek\",\"to\":83004}";
         assert_eq!(Order::Seek(place).line(), line);
+        // A visit is worth more than its day.
+        let strange = "{\"order\":\"visit\",\"ticket\":7,\"today\":\"soon\"}";
+        assert_eq!(Order::read(strange), Some(Order::Visit(7, None)));
         for wrong in [
             "",
             "seek",

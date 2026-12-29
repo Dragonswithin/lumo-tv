@@ -1,6 +1,8 @@
 # Lumo Player
 
-Films, music and audiobooks from a home server, drawn by Lumo TV. The client, pages and playback
+Films, music, audiobooks and photos from a home server, drawn by Lumo TV. Jellyfin has the first three.
+[Navidrome](#a-music-server) can add its music and [Immich](#a-photo-server) its photos, and each of
+them can also be the only server. The client, pages and playback
 process work in the isolated server lab. The reference TV now has
 the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
 alongside Litefin. See the [integration plan](../docs/lumo-player.md).
@@ -14,6 +16,10 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [`src/sample.rs`](src/sample.rs) | A library without a server, with one of everything that a page has to cope with. |
 | [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
+| [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
+| [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
+| [Servers](src/servers.rs) | Jellyfin, the music server and the photo server as one library, with one first page and one search. |
+| [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
 | [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
 | [Posters](src/service/easel.rs) | Fetches one picture at a time beside everything else and carries it to the base. [PNG](src/png.rs) unpacks it. |
@@ -94,6 +100,26 @@ The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each
 part keeps its own place. Player does not go on to the next one by itself.
 
+**Recently Added** on the first page has the 24 newest films, shows and videos of Jellyfin.
+The server chooses them: several new episodes are there once, as their show, and what
+somebody has watched is not in it, unless they have changed that on the
+server. If it takes longer than 2 s, only this row is
+missing. `make check-player-library` compares the list with a library that has
+photos, a show in three files and a film in two.
+
+A film with more than one chapter has a row **Chapters**, on its page and among the
+choices during the film. OK on a chapter plays from there. During the
+film it jumps and closes the list, and a paused film stays paused. The
+list marks the chapter that plays, or the one with the saved place. The base needs to know
+the way back into the film. An older one shows the choices, and Back closes them.
+`make check-player-service` jumps to a chapter of a paused film.
+
+The last row of a title page is **Mark as Watched**, for a film that
+nobody wants to finish, or **Mark as Not Watched**. It counts for all parts of a film.
+Both also clear the saved place, so the film leaves Continue Watching.
+The check stops a film in the middle, sets the mark and takes it back.
+A video on Immich has no such row, because Immich has no such mark.
+
 `make check-player-music` gives the server an album on two discs as
 FLAC, MP3 and FLAC with six channels at 96 kHz, a second album, a song
 without an album and a playlist. Each song is one tone. After the server
@@ -106,6 +132,10 @@ with the three tones in their order, one frame every 21.3 ms, and
 without the lost song. A jump to 6.5 s in the last song of 9 s began
 within 50 ms before that, although this server begins 5 s before the
 end at the latest. No loudspeaker was used.
+
+`make check-player-navidrome` does the same with a fresh Navidrome, see
+[a music server](#a-music-server), and `make check-player-immich` shows photos
+and plays videos of a fresh Immich, see [a photo server](#a-photo-server).
 
 `make check-player-books` gives the server a book in one file of 15
 minutes with three marks, one in three files, two loose files without
@@ -185,7 +215,123 @@ the disposable server an unusable advertised name. Check that Player
 offers only the numeric sender for review and reaches Quick Connect
 after the viewer submits that address.
 
-## One server per session
+## A music server
+
+**Music Server** is on the page that sets up Jellyfin and in Settings.
+It is for Navidrome and other servers with the
+[Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/).
+Only Navidrome has been tried. Type the address, the user name and the
+password with Lumo Remote. A bare host uses port 4533. If Jellyfin is
+set up over plain HTTP, the keyboard begins with the address of the same
+computer. Player signs in after the third text. After a refusal it asks
+for the password again, and address and name stay.
+
+This protocol has no code to confirm on a phone. Every question carries
+the name, a random text and the MD5 hash of the password with that text.
+Player makes one such hash, keeps it in `music.json` beside Jellyfin's
+file and forgets the password. **The hash opens the server like the
+password does.** Signing out on the TV deletes it there. If somebody
+else may have read it, change the password on the server, since nothing
+else makes it invalid. Over plain HTTP the network can read it. For a TV,
+a user of its own without administrator rights is the better choice.
+
+Artists, albums, recently added and recently played albums, favorites,
+playlists, a random mix and all songs are lists of their own. With
+Jellyfin beside it they are in one folder of the first page. A search
+asks both servers at once. A result with the same name, artist and album
+on both appears once, as the one of the music server. If one server does
+not answer, the first page shows the other one and a row that tries
+again. The queue may mix songs of both, and each server hears only
+about its own.
+
+The server sends every song as AAC with at most 320 kbit/s and keeps
+the rate and the channels of the file. So an album can change from 44.1
+to 96 kHz between two songs. A jump asks for the full second before the
+wanted place. The server hears that a song has begun, and that somebody has
+heard it after half of it or four minutes.
+
+`make fetch-player-navidrome` gets the release that
+`make check-player-navidrome` runs in a namespace without a network,
+with the songs of `check-player-music` and a stand-in for Jellyfin. On
+December 29, Navidrome 0.66.0 refused a wrong password, showed every list and a cover,
+and sent an album in FLAC, MP3 and FLAC with six channels as one stream
+of 24 s. The three tones were in their order, no frame was late by more
+than 3 µs, and the file without content was skipped. A jump to 6.5 s
+began at 6.49 s. A list with songs of both servers played in its order.
+No loudspeaker was used, and the TV has not decoded AAC above 48 kHz or
+with six channels from Player yet.
+
+## A photo server
+
+**Photo Server** is on the page that sets up Jellyfin and in Settings. It is
+for Immich 3.2 or newer. An older one is refused, because it does not know the
+search that Player uses. Type the address, the e-mail address and the password
+with Lumo Remote. A bare host uses port 2283. The server makes a key for
+the TV, which stays in `photos.json` beside the other sign-ins, and the
+password is forgotten. Signing out ends the key on the server, too. In
+Immich it is one of the devices of the account and can be ended there.
+Over plain HTTP the network can read the password once and the key each
+time. An account without administrator rights is the better choice.
+
+The last 50 photos, albums, favorites, named people and all photos by
+month are lists of their own. A row says when the photo was taken, by the
+clock of that place. Its description, city and country are beside it.
+An album has the order that was chosen in Immich and also shows what is
+in the archive. **On This Day** has what was taken on the same day in the
+last 30 years, the last year first. Only Base knows the time zone, so it tells
+Player at the start of each visit which day it is. The list is missing as long
+as the TV has no time or no time zone. A search finds albums and people by
+their name, and photos by what they show if the machine learning of the
+server is on.
+Videos are among the photos, at their place in time.
+
+OK shows a photo on the whole screen. Left and Right, or Up and Down, go to the
+one before and after it, over the parts of a long list. OK starts a slide
+show with 8 seconds for each photo, and it stops at the last one. Back
+returns to the list, at the photo that was there last. The base does all of
+that, and [its file](../base/src/tv/hub/player/photo.rs) says how. The next
+photo is fetched before somebody wants it. A slide show counts as use of the
+TV, so Auto Power Off waits for its end. A single photo does not.
+
+Player shows the JPEG preview that Immich makes of each photo, with 1440
+points on the short side. A server that is set to WebP previews has no
+pictures here. The reader takes baseline and progressive files and scales
+while it reads, on up to three of the four cores. It has to hold a
+progressive file as a whole, and one that needs more than 24 MB for that has
+no picture. Colors in Display P3, as from an iPhone, become sRGB.
+
+A video has a page with **Play**, and a slide show passes over it. Immich sends
+one file: its own copy if it has made one, or else the original. By
+default it makes a copy of everything that is not H.264 in 8 bits, in 720p.
+Player reads the index of that file before it shows the page, so the
+size there is the one that the TV gets. The jumps, the clock and
+the end are those of every other film. Three things are different from Jellyfin:
+
+* The TV cannot turn a picture. Immich turns it in every copy, but it leaves an
+  upright H.264 video of a phone as it is. Player says so instead of opening the
+  page. It helps to let Immich transcode all videos, in its settings
+  for the administrator, and to run that job once for the old ones.
+* A file in another form than MP4 or MOV, or with sound other than AAC and Dolby
+  Digital, does not play. There is no conversion on demand. The
+  live conversion of Immich is off by default and called an alpha version, so
+  Player does not use it.
+* Nobody remembers where somebody has stopped.
+
+`make check-player-immich` needs Docker and the images of Immich, its
+database and its queue. It downloads nothing and says which one is missing. The
+containers share a network that has only its own loopback, and they are
+removed at the end. `LUMO_IMMICH=v3` takes another version. On December 29,
+Immich 4.0.1 and 3.4.3 refused a wrong password, showed every list without the
+trash, and gave five photos in the right size and upright,
+one of them turned by its EXIF note. A video with its sound as the first track
+and the copy of an upright HEVC video came with all pictures, also after a jump.
+An upright H.264 video and a Matroska file were refused with their reason.
+All of these files were made by FFmpeg, none by a phone. After the sign-out the old key opened
+nothing. This server had no machine learning and no people, so
+the search by content and the portraits have only been tried with
+answers of our own. No photo and no video has been on the TV yet.
+
+## One Jellyfin server per session
 
 The [reader](src/wire.rs) accepts a bare local name and port or
 an explicit HTTP or HTTPS URL. A bare host uses Jellyfin's local
@@ -377,9 +523,9 @@ a local display clock and FFmpeg, with no physical panel or audio.
 
 ### Staying signed in
 
-[Storage](src/jellyfin/storage.rs) checks the Base reset marker before
+[Sign-ins](src/logins.rs) checks the Base reset marker before
 Player gives up privileges. The Player user alone opens its 0700
-directory and holds a lock. Only a successful login saves the selected
+directory and holds a lock. For Jellyfin, only a successful login saves the selected
 origin, public server ID, two display names, random device ID, user ID
 and token in a private 0600 file. This is local access control. Anyone
 with administrative access to the TV can read the credential.
@@ -401,8 +547,8 @@ are still due.
 [Visit](src/pages.rs) accepts orders for its own ticket. The home
 page offers a typed address or explicit discovery, followed by Quick
 Connect. Only reading the code page polls that code. A signed-in
-home has Continue Watching, Continue Listening, Next Episodes, folders, search and
-settings. If the account loses its connection, the home page keeps a
+home has Continue Watching, Continue Listening, Next Episodes, Recently Added, folders,
+search and settings. If the account loses its connection, the home page keeps a
 retry and the route to sign-out. Losing authorization closes access.
 Each visit starts with assistant access off.
 
@@ -646,7 +792,8 @@ establish correct colors or frame order on the panel.
 
 On the TV, open Player, sign in, then open Settings and Assistant
 Access. Off is the default. Library permits the five reads against
-the active viewer's Jellyfin library, including viewing history.
+the active viewer's library on every signed-in server, including
+viewing history.
 Playback also allows plans and confirmed changes to a film. The
 page shows the number of attached clients. Off, a permission change
 or closing the visit disconnects them. Access ends with the visit.

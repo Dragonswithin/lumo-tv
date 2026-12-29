@@ -14,6 +14,7 @@
 //! An answer of the Hub mostly comes before the next picture of the panel. So the words that
 //! something is opening only come when it takes longer, and until then the old page stays.
 mod list;
+mod photo;
 mod picture;
 mod player;
 mod poster;
@@ -45,6 +46,8 @@ const PATIENCE: Duration = Duration::from_millis(150);
 pub struct Hub {
     pub(crate) web: Option<WebView>,
     pub(crate) player: Option<crate::tv::PlayerPicture>,
+    /// A photo that covers the list of Player.
+    pub(crate) photo: Option<crate::tv::PlayerPhoto>,
     pub(crate) ticket: u64,
     /// Whether the menu or the choice of the input is over it.
     pub(crate) covered: bool,
@@ -112,6 +115,7 @@ impl Hub {
         };
         self.web.is_some() == other.web.is_some()
             && self.player.is_some() == other.player.is_some()
+            && self.photo.is_some() == other.photo.is_some()
             && self.depth == other.depth
             && (self.name == other.name || app(self).is_some_and(|id| app(other) == Some(id)))
     }
@@ -165,6 +169,9 @@ impl Hub {
     fn app_changes(&self, before: &Self) -> Option<Area> {
         if let (Some(old), Some(new)) = (&before.player, &self.player) {
             return player::changes(old, new);
+        }
+        if let (Some(old), Some(new)) = (&before.photo, &self.photo) {
+            return photo::changes(old, new);
         }
         let seen = [before, self].map(Self::shows_app);
         if seen == [false; 2] {
@@ -284,7 +291,7 @@ impl Stage {
             change.turns = true;
         }
         self.body = match hub {
-            Some(hub) if hub.player.is_some() => Body::Still,
+            Some(hub) if hub.player.is_some() || hub.photo.is_some() => Body::Still,
             Some(hub) if hub.web.is_none() && hub.name == ROOT => {
                 self.cards.prepare(hub);
                 Body::Watch(Box::new(Watch::new(hub)))
@@ -307,6 +314,10 @@ impl Stage {
     fn draw_page(&self, hub: &Hub, canvas: &mut Canvas) {
         if let Some(picture) = &hub.player {
             player::draw(canvas, picture);
+            return;
+        }
+        if let Some(photo) = &hub.photo {
+            photo::draw(canvas, photo);
             return;
         }
         if hub.shows_app()

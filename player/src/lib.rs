@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Lumo Player plays films and music from the owner's own server.
+//! Lumo Player plays films and music and shows photos from the owner's own servers.
 //!
 //! The base of Lumo TV draws its pages, knows the keys and plays the pictures and the sound.
 //! `lumo_line::player` has the words between the two. In here everything meets at one interface, the
@@ -8,9 +8,13 @@
 //!
 //! What comes next, and in which order, is in `docs/lumo-player.md`.
 pub mod controller;
+mod failure;
 pub mod feed;
+pub mod immich;
 pub mod jellyfin;
+mod jpeg;
 pub mod library;
+pub mod logins;
 pub mod matroska;
 pub mod mcp;
 pub mod mp4;
@@ -19,7 +23,9 @@ pub mod pages;
 pub mod playback;
 mod png;
 pub mod sample;
+pub mod servers;
 pub mod service;
+pub mod subsonic;
 pub mod subtitles;
 pub mod transport;
 pub mod wire;

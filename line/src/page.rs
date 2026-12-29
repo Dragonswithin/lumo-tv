@@ -20,8 +20,8 @@
 //! - `{"row":"ID","title":"...","help":"...","obstacle":"..."}` with one of these, see
 //!   `Value`: `"fact":"text"`, `"opens":"ID"` with a `"summary"`, `"switch":true`,
 //!   `"chosen":true` with a `"note"`, `"asks":"title"` with `"text"`, `"shortest"`,
-//!   `"longest"` and `"secret"`, `"leaves":true`, or nothing for an action. An optional `"art"`
-//!   is the name of a picture of what the row is about. Only `player::art` knows how it comes.
+//!   `"longest"` and `"secret"`, `"leaves":true`, `"photo":"NAME"` with `"number"` and `"count"`, or
+//!   nothing for an action. An optional `"art"` is the name of a picture of what the row is about. Only `player::art` knows how it comes.
 //!
 //! The second one ends when the program has taken it. If the effect takes longer, the page
 //! shows it. `{"go":"ID"}` before the end names the page that has to be on the screen now,
@@ -87,6 +87,17 @@ pub enum Value {
     Action,
     /// Goes back to the page before and changes nothing.
     Leave,
+    /// Shows a picture on the whole screen. The program hears nothing of that.
+    Photo(Photo),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Photo {
+    /// It names the same picture as `Row::art`, only larger.
+    pub name: String,
+    /// Which one it is, from one on, and how many there are. A page can have a part of them.
+    pub number: usize,
+    pub count: usize,
 }
 
 /// What the keyboard on the screen asks for.
@@ -155,6 +166,11 @@ impl Row {
             ]),
             Value::Action => {}
             Value::Leave => fields.push(("leaves", true.into())),
+            Value::Photo(photo) => fields.extend([
+                ("photo", photo.name.as_str().into()),
+                ("number", (photo.number as i64).into()),
+                ("count", (photo.count as i64).into()),
+            ]),
         }
         if !self.art.is_empty() {
             fields.push(("art", self.art.as_str().into()));
@@ -163,6 +179,10 @@ impl Row {
     }
 
     fn read(fields: &Fields) -> Option<Self> {
+        let count = |name| match fields.get(name) {
+            Some(Json::Number(count)) => usize::try_from(*count).ok(),
+            _ => None,
+        };
         let value = if let Some(fact) = fields.text("fact") {
             Value::Fact(clean(fact, LONGEST_TITLE))
         } else if let Some(id) = fields.text("opens") {
@@ -178,10 +198,6 @@ impl Row {
                 note: fields.clean("note", LONGEST_TITLE),
             }
         } else if let Some(title) = fields.text("asks") {
-            let count = |name| match fields.get(name) {
-                Some(Json::Number(count)) => usize::try_from(*count).ok(),
-                _ => None,
-            };
             let longest = count("longest")?.min(LONGEST_TEXT);
             Value::Text(Question {
                 title: clean(title, LONGEST_TITLE),
@@ -192,6 +208,15 @@ impl Row {
             })
         } else if fields.get("leaves") == Some(&true.into()) {
             Value::Leave
+        } else if let Some(name) = fields.text("photo") {
+            let (number, count) = (count("number")?, count("count")?);
+            let is_right = crate::hub::valid(name) && (1..=count).contains(&number);
+            is_right.then_some(())?;
+            Value::Photo(Photo {
+                name: name.into(),
+                number,
+                count,
+            })
         } else {
             Value::Action
         };
@@ -418,6 +443,11 @@ mod tests {
             chosen,
             note: "5 GHz".into(),
         };
+        let photo = Value::Photo(Photo {
+            name: "pi-0a".into(),
+            number: 57,
+            count: 300,
+        });
         let mut blocked = Row::new("scan", "Search Again", Value::Action);
         blocked.obstacle = "The radio is off.".into();
         Page {
@@ -431,6 +461,7 @@ mod tests {
                 Row::new("address", "Address", Value::Fact("192.0.2.7".into()))
                     .with_art(Some("0a1b.2")),
                 Row::new("back", "Cancel", Value::Leave),
+                Row::new("photo", "June 2", photo),
                 Row::new("fast", "Fast", pick(true)),
                 Row::new("slow", "Slow", pick(false)),
                 blocked,
@@ -460,6 +491,9 @@ mod tests {
             r#"{"row":"1","title":"One","asks":"Name","shortest":9,"longest":3}"#.into(),
             r#"{"row":"2","title":"Two","asks":"Name","longest":3}"#.into(),
             r#"{"title":"without a name"}"#.into(),
+            r#"{"row":"4","title":"No name","photo":"A B","number":1,"count":1}"#.into(),
+            r#"{"row":"5","title":"Too many","photo":"pi-1","number":2,"count":1}"#.into(),
+            r#"{"row":"6","title":"No number","photo":"pi-1"}"#.into(),
             "nonsense".into(),
             format!(r#"{{"row":"3","title":"{long}","fact":"{long}","help":"{long}"}}"#),
             r#"{"row":"3","title":"the same again"}"#.into(),

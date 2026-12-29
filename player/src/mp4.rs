@@ -10,7 +10,7 @@ mod tests;
 use crate::library::File;
 use crate::matroska::{Format, Packet, Tracks};
 use boxes::{Boxes, Input};
-use description::{Description, SECOND, movie_scale};
+use description::{Description, SECOND, is_sound, movie_scale};
 use std::io::{Error, ErrorKind, Result};
 use std::time::Duration;
 use table::Index;
@@ -46,6 +46,14 @@ fn next<'a>(video: &'a mut Index, sound: Option<&'a mut Index>) -> Option<(usize
     picture.map(|_| (0, video))
 }
 
+/// Which track to hear, by its ordinal over all of them.
+#[derive(Clone, Copy)]
+enum Sound {
+    Ordinal(Option<usize>),
+    /// The server has not listed the tracks. A file without sound is fine, too.
+    First,
+}
+
 impl Movie {
     /// The caller has a fresh range starting at byte zero and its
     /// total file length. Select sound by internal stream ordinal.
@@ -60,8 +68,17 @@ impl Movie {
         length: u64,
         selected: Option<usize>,
     ) -> Result<Option<Self>> {
+        Self::upright(file, length, Sound::Ordinal(selected))
+    }
+
+    /// The same with the first sound track, if there is one.
+    pub(crate) fn first_sound(file: Box<dyn File>, length: u64) -> Result<Option<Self>> {
+        Self::upright(file, length, Sound::First)
+    }
+
+    fn upright(file: Box<dyn File>, length: u64, sound: Sound) -> Result<Option<Self>> {
         let mut turn = false;
-        match Self::index(file, length, selected, &mut turn) {
+        match Self::index(file, length, sound, &mut turn) {
             Ok(_) if turn => Ok(None),
             // A second, unsupported feature cannot make packet copy
             // safe once a turn is known. Incomplete validation also
@@ -71,17 +88,22 @@ impl Movie {
         }
     }
 
-    fn index(
-        file: Box<dyn File>,
-        length: u64,
-        selected: Option<usize>,
-        turn: &mut bool,
-    ) -> Result<Self> {
+    fn index(file: Box<dyn File>, length: u64, wanted: Sound, turn: &mut bool) -> Result<Self> {
         let mut input = Input::new(file);
         let (data, media) = input.index(length)?;
         let info = Boxes::read(&data)?;
         info.exclude(&[*b"mvex", *b"cmov"])?;
         let scale = movie_scale(&info)?;
+        let selected = match wanted {
+            Sound::Ordinal(selected) => selected,
+            Sound::First => {
+                let sounds = info
+                    .all(b"trak")
+                    .map(is_sound)
+                    .collect::<Result<Vec<_>>>()?;
+                sounds.into_iter().position(|is_sound| is_sound)
+            }
+        };
         let mut video = None;
         let mut sound = None;
         for (i, track) in info.all(b"trak").enumerate() {

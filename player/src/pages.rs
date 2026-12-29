@@ -5,6 +5,7 @@ mod account;
 mod details;
 mod shelves;
 mod songs;
+mod special;
 #[cfg(test)]
 mod tests;
 use crate::library::{Account, Home, Library, Medium, Result, Server, Title};
@@ -17,6 +18,7 @@ use lumo_line::{
     player,
 };
 pub use songs::Queue;
+use std::time::Duration;
 
 const STALE: &str = "Open this page again.";
 
@@ -29,6 +31,8 @@ pub enum Effect {
     Music(Queue),
     /// Another song of the music that plays.
     Song(usize),
+    /// Another place in the film that plays.
+    Jump(Duration),
 }
 
 pub struct Reply {
@@ -67,6 +71,7 @@ pub struct Visit {
     pub(crate) clients: usize,
     access: Access,
     setup: account::Setup,
+    logins: special::Forms,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
     /// The names of the lists on the way here, for a return to one of them.
@@ -76,6 +81,8 @@ pub struct Visit {
     /// The music that was started last, and which of its songs plays while one does.
     queue: Option<Queue>,
     pub(crate) song: Option<usize>,
+    /// Where the film is that plays.
+    pub(crate) position: Option<Duration>,
     search: String,
     visible: Option<(String, Page)>,
 }
@@ -123,7 +130,7 @@ impl Visit {
         if name.strip_prefix("title.") != Some(&d.title.item.id) {
             return None;
         }
-        let Effect::Play(start) = d.start(true) else {
+        let Effect::Play(start) = d.resume() else {
             return None;
         };
         Some(Program::Film(start))
@@ -154,7 +161,10 @@ impl Visit {
         if ticket != self.ticket {
             return Err(STALE);
         }
-        if watching && name != player::TRACKS && medium(name).is_err() {
+        let is_over_film = [player::TRACKS, player::FILM].contains(&name)
+            || name.starts_with(details::CHAPTERS)
+            || medium(name).is_ok();
+        if watching && !is_over_film {
             return Err("Stop the film first.");
         }
         let signed_in = matches!(library.identity(), Account::SignedIn { .. });
@@ -203,22 +213,43 @@ impl Visit {
         if name == player::ROOT {
             return Ok(self.root(library, poll));
         }
-        let status = library.identity();
-        let Account::SignedIn { server, user } = status else {
-            if name == "servers" && matches!(status, Account::Nobody) {
-                return Ok(self.setup.found());
-            }
-            return Err(STALE);
-        };
+        if let Some(which) = special::page(name) {
+            return self.logins.page(library, which);
+        }
         match name {
-            "settings" => Ok(self.settings(&user, &server)),
+            // Whoever has no Jellyfin can look for one, with or without music.
+            "servers" | account::SETUP if library.main_account() == Account::Nobody => {
+                return Ok(match name {
+                    "servers" => self.setup.found(),
+                    _ => self.setup.picker(Vec::new()),
+                });
+            }
+            _ => {}
+        }
+        if !matches!(library.identity(), Account::SignedIn { .. }) {
+            return Err(STALE);
+        }
+        if let Some(which) = special::logout_page(name) {
+            return special::logout(library, which);
+        }
+        match name {
+            "settings" => Ok(self.settings(library)),
             "access" => Ok(self.access_page()),
             "logout" => Ok(self.logout()),
             player::TRACKS if self.song.is_some() => {
                 let queue = self.queue.as_ref().ok_or(STALE)?;
                 Ok(queue.page(self.song.unwrap_or_default()))
             }
-            player::TRACKS if watching => Ok(self.details.as_ref().ok_or(STALE)?.page(true)),
+            player::TRACKS | player::FILM if watching => {
+                Ok(self.details.as_ref().ok_or(STALE)?.page(true))
+            }
+            _ if let Some(id) = name.strip_prefix(details::CHAPTERS) => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                if id != details.title.item.id {
+                    return Err(STALE);
+                }
+                Ok(details.chapters(self.position.filter(|_| watching)))
+            }
             _ if name.starts_with("title.") => {
                 let id = name.strip_prefix("title.").ok_or(STALE)?;
                 if self.details.as_ref().is_none_or(|d| d.title.item.id != id) {
@@ -242,6 +273,13 @@ impl Visit {
         }
     }
 
+    /// The first page has the code. It also says why there is none, but not if it has another library.
+    fn after_connecting(&self, library: &dyn Library) -> String {
+        let is_hidden = matches!(library.identity(), Account::SignedIn { .. });
+        let stays = is_hidden && self.setup.has_failed();
+        if stays { account::SETUP } else { player::ROOT }.into()
+    }
+
     fn choose(
         &mut self,
         library: &mut dyn Library,
@@ -257,18 +295,20 @@ impl Visit {
                 self.home = None;
                 self.shelf = None;
             }
-            (player::ROOT | "servers", "discover", _) => {
+            (player::ROOT | "servers" | account::SETUP, "discover", _) => {
                 self.setup.search(library);
                 next = "servers".into();
             }
             // Only a visible text row can submit an edited address.
-            (player::ROOT, "address", Choice::Text(address))
+            (player::ROOT | account::SETUP, "address", Choice::Text(address))
             | ("servers", _, Choice::Text(address)) => {
                 self.setup
                     .connect(library, account::server_address(address));
+                next = self.after_connecting(library);
             }
-            (player::ROOT, "reconnect", _) => {
+            (player::ROOT | account::SETUP, "reconnect", _) => {
                 self.setup.retry(library)?;
+                next = self.after_connecting(library);
             }
             ("servers", _, Choice::Action) => {
                 let i: usize = row
@@ -277,6 +317,14 @@ impl Visit {
                     .ok_or(STALE)?;
                 let address = self.setup.servers.get(i).ok_or(STALE)?.address.clone();
                 self.setup.connect(library, &address);
+                next = self.after_connecting(library);
+            }
+            _ if let Some(which) = special::page(name) => {
+                if !self.logins.choose(library, which, row, choice) {
+                    next = name.into();
+                } else {
+                    self.forget();
+                }
             }
             (player::ROOT, "cancel", _)
                 if !matches!(library.identity(), Account::SignedIn { .. }) =>
@@ -294,6 +342,10 @@ impl Visit {
                 self.forget();
                 library.sign_out()?;
             }
+            (_, "confirm", _) if let Some(which) = special::logout_page(name) => {
+                self.forget();
+                library.sign_out_special(which)?;
+            }
             ("access", id, _) => {
                 self.access = match id {
                     "off" => Access::Off,
@@ -304,7 +356,32 @@ impl Visit {
                 next = "settings".into();
             }
             (_, "resume" | "play", _) if name.starts_with("title.") => {
-                effect = self.details.as_ref().ok_or(STALE)?.start(row == "resume");
+                let details = self.details.as_ref().ok_or(STALE)?;
+                effect = if row == "resume" {
+                    details.resume()
+                } else {
+                    details.start(Duration::ZERO)
+                };
+                next = name.into();
+            }
+            _ if name.starts_with(details::CHAPTERS) => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                let to = details.chapter(row).ok_or(STALE)?;
+                if watching {
+                    effect = Effect::Jump(to);
+                    next = player::FILM.into();
+                } else {
+                    effect = details.start(to);
+                    next = name.into();
+                }
+            }
+            (_, details::MARK, _) if name.starts_with("title.") => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                let (files, is_seen) = (details.names(), !details.is_seen());
+                for id in files {
+                    library.mark(&id, is_seen)?;
+                    self.marked(&id, is_seen);
+                }
                 next = name.into();
             }
             (player::TRACKS, row, _) if self.song.is_some() => {

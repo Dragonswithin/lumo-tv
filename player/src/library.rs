@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the player wants from a server with films, music and audiobooks.
+//! What the player wants from a server with films, music, audiobooks and photos.
+//!
+//! A library can also have several of them: one with everything, and beside it or alone those that are
+//! `Special`, with nothing but music or photos. The lists of all come from the same functions, and only
+//! the sign-in tells them apart.
 //!
 //! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
 //! time and takes one call after the other. Each can last as long as the network does, but not
@@ -17,7 +21,7 @@ pub mod books;
 pub mod music;
 pub mod search;
 
-use lumo_line::player::art::Art;
+use lumo_line::player::{art::Art, day::Day};
 use std::io::{Read, Seek};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,6 +30,9 @@ use std::time::Duration;
 pub const PATIENCE: Duration = Duration::from_secs(8);
 /// More entries of a folder are left out.
 pub const MOST_ITEMS: usize = 5000;
+
+/// For everything that a server has no such mark for.
+pub(crate) const NO_MARKS: &str = "This server does not remember what somebody has seen.";
 
 /// A failure is a sentence for the person, of at most 80 letters.
 pub type Result<T> = std::result::Result<T, &'static str>;
@@ -44,6 +51,27 @@ pub enum Account {
         server: String,
         user: String,
     },
+}
+
+/// A server with one kind of thing. Jellyfin has all the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Special {
+    Music,
+    Photos,
+}
+
+impl Special {
+    pub const ALL: [Self; 2] = [Self::Music, Self::Photos];
+}
+
+/// What a `Special` server wants to know. It has no `Debug`, so nothing can write down the password.
+#[derive(Clone, Default)]
+pub struct Login {
+    /// Somebody can have typed it, without the scheme.
+    pub address: String,
+    /// An e-mail address for a photo server.
+    pub name: String,
+    pub password: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,12 +97,16 @@ pub enum Kind {
     /// An audiobook. Its list has the chapters, see `books`.
     Book,
     Chapter,
+    /// Its `Item::id` is also the name of its picture for the whole screen.
+    Photo,
+    /// Somebody has taken it, so it is among the photos and its name is a time.
+    Video,
 }
 
 impl Kind {
-    /// Whether it is something to look at or to listen to. Everything else has a list.
+    /// Whether it is a film or something to listen to. Everything else has a list, except for a photo.
     pub fn plays(self) -> bool {
-        self.is_heard() || matches!(self, Self::Film | Self::Episode)
+        self.is_heard() || matches!(self, Self::Film | Self::Episode | Self::Video)
     }
 
     /// Whether it plays without pictures.
@@ -103,6 +135,8 @@ pub struct Item {
     /// The name of the album or the book, for a song and a chapter.
     pub album: Option<String>,
     pub year: Option<u32>,
+    /// The description of a photo or a video and the place where it was taken.
+    pub note: Option<String>,
     /// Zero for everything that does not play, and if the server does not know it.
     pub length: Duration,
     /// Where somebody has stopped. Zero before the first time and after the end.
@@ -113,6 +147,28 @@ pub struct Item {
     pub art: Option<String>,
 }
 
+impl Item {
+    /// Something of which only this is known.
+    pub fn new(id: String, kind: Kind, name: String) -> Self {
+        Self {
+            id,
+            kind,
+            name,
+            show: None,
+            season: None,
+            episode: None,
+            artist: None,
+            album: None,
+            year: None,
+            note: None,
+            length: Duration::ZERO,
+            position: Duration::ZERO,
+            is_seen: false,
+            art: None,
+        }
+    }
+}
+
 /// What the first page shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Home {
@@ -120,7 +176,11 @@ pub struct Home {
     pub begun: Vec<Item>,
     /// The next episodes of the shows that somebody follows.
     pub next: Vec<Item>,
+    /// The films and shows that came into the library last, the newest one first.
+    pub added: Vec<Item>,
     pub folders: Vec<Item>,
+    /// If some of several servers do not answer: their names and why. The rest is of the others.
+    pub silent: Option<(String, &'static str)>,
 }
 
 /// What a picture is made for.
@@ -168,6 +228,9 @@ pub struct Track {
     pub is_drawn: bool,
 }
 
+/// Where a chapter begins, and what the maker of the file calls it.
+pub type Mark = (Duration, Option<String>);
+
 /// Everything about one film or episode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Title {
@@ -181,6 +244,8 @@ pub struct Title {
     pub parts: Vec<Item>,
     /// The episode after this one, also if it is in the next season.
     pub next: Option<Item>,
+    /// Its chapters in their order. All begin before its end, and no two at the same place.
+    pub marks: Vec<Mark>,
 }
 
 impl Title {
@@ -263,15 +328,27 @@ pub enum Moment {
     Ends,
 }
 
-/// The posters and covers of a library. It works beside it, from another thread.
+/// The posters, covers and photos of a library. It works beside it, from another thread.
 pub trait Pictures: Send + Sync {
-    /// `None` if there is none, or none that anybody can read. It is no larger than `art::MOST`.
+    /// `None` if there is none, or none that anybody can read. It is no larger than `art::MOST`, or than
+    /// `art::WHOLE` for the name of a photo.
     fn picture(&self, name: &str) -> Option<Art>;
 }
 
 pub trait Library: Send {
-    /// Local status. Never sends a request, including when a code is visible.
+    /// The day at the place of the TV, at the start of each visit. `None` if the TV does not know it.
+    fn set_day(&mut self, _today: Option<Day>) {}
+    /// Local status. Never sends a request, including when a code is visible. Without the server with
+    /// everything, it is the one of the first `Special` server that somebody has signed in to.
     fn identity(&self) -> Account;
+    /// The same of the server with everything alone.
+    fn main_account(&self) -> Account {
+        self.identity()
+    }
+    /// The same of such a server. `None` if this library cannot have one.
+    fn special_account(&self, _which: Special) -> Option<Account> {
+        None
+    }
     /// While a code waits for somebody, this also asks the server whether it was confirmed. So
     /// that happens only as long as somebody looks at it.
     fn account(&mut self) -> Result<Account>;
@@ -279,15 +356,26 @@ pub trait Library: Send {
     fn servers(&mut self) -> Result<Vec<Server>>;
     /// Ask the server at this address for a code. Somebody can have typed it, without the scheme.
     fn sign_in(&mut self, address: &str) -> Result<()>;
-    /// Forget the server and the key. The key ends there, too, if the server answers.
+    /// Forget the server and the key. The key ends there, too, if the server answers. The `Special`
+    /// ones stay.
     fn sign_out(&mut self) -> Result<()>;
+    /// Where such a server could be. A guess for the person.
+    fn special_nearby(&self, _which: Special) -> Option<String> {
+        None
+    }
+    fn sign_in_special(&mut self, _which: Special, _login: &Login) -> Result<()> {
+        Err("This library has no place for such a server.")
+    }
+    fn sign_out_special(&mut self, _which: Special) -> Result<()> {
+        Ok(())
+    }
 
     fn home(&mut self) -> Result<Home>;
     /// What is in a folder, a show, a season, an album, a book or what an artist has made, in the order of
     /// the server.
     fn list(&mut self, id: &str) -> Result<Vec<Item>>;
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
-    /// Only for a film and an episode. All that is known of a song or a chapter is in its `Item`.
+    /// Only for a film, an episode and a video. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;
 
     fn open(&mut self, wish: &Wish) -> Result<Data>;
@@ -301,6 +389,11 @@ pub trait Library: Send {
     /// The whole text of a track with subtitles, as SubRip. The film goes on meanwhile.
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String>;
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()>;
+    /// Somebody says of a film or an episode whether it is seen. Either way it has no place any more, so it
+    /// also leaves `Home::begun`.
+    fn mark(&mut self, _id: &str, _is_seen: bool) -> Result<()> {
+        Err(NO_MARKS)
+    }
     /// For the account that is signed in now. It ends with the account.
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
         None

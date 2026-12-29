@@ -239,6 +239,41 @@ Back returned to Play after an album started there. After starting a
 book, Back selected the new Resume row. OK resumed chapter two.
 An explicit choice of a chapter stays on that row.
 
+## A music server in development
+
+[Navidrome](../player/README.md#a-music-server) works in the lab, alone
+and beside Jellyfin, and has not been on the TV. It uses the same way
+to the loudspeaker as the music of Jellyfin, so check that one first. Then
+check these: typing the three texts with Lumo Remote, a song at 96 kHz,
+a song with six channels, and the border between two songs with
+different rates. The emulator has decoded 96 kHz, the TV has not.
+
+Install Base, Player and the starter together. An older starter does not
+know the file of this sign-in and refuses to remove Player.
+
+## A photo server in development
+
+[Immich](../player/README.md#a-photo-server) works in the lab, alone and
+beside the other servers, and has not been on the TV. A photo there is a
+picture in the graphics layer of Base, in 1080p like every page. Nothing
+of the video path is involved. A video takes the same way as an MP4 file
+from Jellyfin. On the TV, look at these things first:
+
+* how long a photo takes after OK and after an arrow. The processor of
+  the TV has to unpack a JPEG of about three million points, and nobody has
+  measured that there. The ARM build took 0.11 s for a noisy one of 650 KB, but
+  under QEMU on a PC and on three cores,
+* the memory of Base with three photos of the whole screen, about 20 MB, and
+  that of Player while it unpacks one,
+* a slide show of more than ten minutes over an input without a picture,
+* whether the words are easy to read over a bright photo,
+* a video from a phone and one that Immich has converted. In a copy of Immich the
+  key pictures can be ten seconds apart, so a jump can take longer than in a film.
+
+Install Base, Player and the starter together. An older Base takes the row of
+a photo for an action and says to open the page again. An older starter does
+not know the file of this sign-in and refuses to remove Player.
+
 ## Posters in development
 
 [Posters and covers](../player/README.md#posters-and-covers) work in the lab
@@ -303,7 +338,10 @@ receiver still need independent measurements.
   connection leaves the address available to edit during this visit.
   Choose a server, then confirm the six-digit Quick Connect code in
   a signed-in Jellyfin client. Only Player keeps the server credential.
-* Begin with Continue Watching, next episodes and libraries. A list
+  Music Server on the same page signs in to Navidrome with a name and
+  a password, and Photo Server to Immich with an e-mail address and a
+  password. Both work beside Jellyfin or without it.
+* Begin with Continue Watching, next episodes, what is new and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned
   conversion. An episode leads to the next one, and a film in several
@@ -321,7 +359,8 @@ receiver still need independent measurements.
 * OK or Play/Pause toggles pause. Left, Right, Rewind and Forward
   jump by ten seconds. Show the requested position immediately,
   gathering more jumps while waiting for acknowledgement. Info
-  reveals the bar. Up and Down open the track choices. Back or Stop
+  reveals the bar. Up and Down open the chapters, sound and
+  subtitles. Back or Stop
   ends the film and returns to details. Exit leaves Player. The
   volume buttons still control the TV.
 * Place up to three lines of subtitles above the bar. Hide the bar

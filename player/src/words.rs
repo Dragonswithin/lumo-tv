@@ -4,6 +4,20 @@
 use crate::library::{Item, Kind, Medium, Picture, Range, Title, Track};
 use std::time::Duration;
 
+/// A text of a server as one line of at most `limit` letters. `None` if nothing can be seen of it.
+pub(crate) fn clean(text: &str, limit: usize) -> Option<String> {
+    let visible = |ch: &char| {
+        !ch.is_control()
+            && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    // A second time changes nothing. The saved sign-in is checked that way.
+    let letters = text.chars().filter(visible);
+    let letters = letters.skip_while(|ch| ch.is_whitespace());
+    let line: String = letters.take(limit).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_owned())
+}
+
 /// How long something is, such as `1 h 32 min`. Less than a minute counts as one.
 pub fn long(time: Duration) -> String {
     let minutes = time.as_secs().div_ceil(60);
@@ -14,6 +28,16 @@ pub fn long(time: Duration) -> String {
     }
 }
 
+/// How long something plays, if the server knows it. Many videos have only some seconds.
+pub fn length(item: &Item) -> Option<String> {
+    let words = if item.kind == Kind::Video {
+        place
+    } else {
+        long
+    };
+    (!item.length.is_zero()).then(|| words(item.length))
+}
+
 /// A place in a film, such as `1:02:05`.
 pub fn place(position: Duration) -> String {
     let seconds = position.as_secs();
@@ -22,6 +46,41 @@ pub fn place(position: Duration) -> String {
         0 => format!("{minutes}:{seconds:02}"),
         _ => format!("{hours}:{minutes:02}:{seconds:02}"),
     }
+}
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// Such as `June 2024`.
+pub fn month(year: u32, month: u8) -> Option<String> {
+    let name = MONTHS.get(usize::from(month).checked_sub(1)?)?;
+    Some(format!("{name} {year}"))
+}
+
+/// When a photo was taken, such as `June 2, 2024, 10:05`, from a time as `2024-06-02T10:05:00`.
+pub fn time(date: &str) -> Option<String> {
+    let (day, time) = date.split_once('T')?;
+    let mut day = day.splitn(3, '-').map(|part| part.parse::<u32>().ok());
+    let (year, month, day) = (day.next()??, day.next()??, day.next()??);
+    let mut time = time.splitn(3, ':').map(|part| part.parse::<u32>().ok());
+    let (hour, minute) = (time.next()??, time.next()??);
+    if !(1..=31).contains(&day) || year == 0 || hour > 23 || minute > 59 {
+        return None;
+    }
+    let name = MONTHS.get(usize::try_from(month).ok()?.checked_sub(1)?)?;
+    Some(format!("{name} {day}, {year}, {hour}:{minute:02}"))
 }
 
 /// `S2 E4`, as far as the numbers are known.
@@ -245,6 +304,25 @@ mod tests {
     use crate::sample::Sample;
 
     const MINUTE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn a_photo_has_the_time_of_its_place() {
+        let photo = "2024-06-02T09:05:59.000Z";
+        assert_eq!(time(photo).as_deref(), Some("June 2, 2024, 9:05"));
+        assert_eq!(month(1999, 12).as_deref(), Some("December 1999"));
+        for wrong in [
+            "",
+            "2024-06-02",
+            "2024-13-02T10:00",
+            "2024-06-00T10:00",
+            "2024-06-02T24:00",
+            "x-06-02T1:1",
+            "2024-06-02T10",
+        ] {
+            assert_eq!(time(wrong), None, "{wrong}");
+        }
+        assert_eq!((month(2024, 0), month(2024, 13)), (None, None));
+    }
 
     #[test]
     fn times_are_as_long_as_they_have_to_be() {

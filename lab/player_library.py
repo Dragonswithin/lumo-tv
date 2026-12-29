@@ -14,7 +14,7 @@ import struct
 import subprocess
 import time
 
-from check_helpers import require
+from check_helpers import add_chapters, require
 
 # More than the 256 entries of one answer before the first video.
 PHOTOS = 300
@@ -81,6 +81,7 @@ def make(film):
     subprocess.run(["ffmpeg", "-v", "error", "-copyts", "-f", "lavfi", "-i", dark, "-fix_sub_duration",
                     "-i", str(subtitles), "-map", "0:v", "-c:v", "libx264", "-preset", "veryfast", *options,
                     "-disposition:s:0", "default", str(signs)], check=True)
+    add_chapters(signs, ("The Sign", None, "Caf\u00e9"), 4)
     for number in range(PHOTOS):
         Path(f"more/Home/Trip/A{number:03}.jpg").touch()
     song = Path("more/Music/Singer/Album/01 Song.flac")

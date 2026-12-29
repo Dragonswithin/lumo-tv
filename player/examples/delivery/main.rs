@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Driver for lab/player.py. Only the lab's private namespace.
+//! Driver for lab/player.py, lab/navidrome.py and lab/immich.py. Only the lab's private namespace.
 mod books;
+mod immich;
 mod listen;
 mod music;
+mod navidrome;
 mod pictures;
 
 use lumo_player::jellyfin::Jellyfin;
@@ -21,6 +23,12 @@ fn main() {
         std::env::current_dir().unwrap(),
         std::path::Path::new("/work")
     );
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("navidrome") {
+        return navidrome::check();
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("immich") {
+        return immich::check();
+    }
     let mut library = Jellyfin::new("lumo-test".into(), Arc::new(rustls::RootCertStore::empty()));
     library.sign_in("127.0.0.1:8096").expect("initiate");
     let Account::Code { code, .. } = library.account().expect("code") else {
@@ -333,7 +341,29 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
 /// The libraries of lab/player_library.py.
 fn households(library: &mut Jellyfin) {
     let names = |items: &[Item]| items.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
-    let mut folders = library.home().expect("home").folders;
+    let home = library.home().expect("home");
+    // They all came at once, so their order says nothing. The three files of a show are one entry,
+    // those of a film too, and the photos are not in it.
+    let mut added = names(&home.added);
+    added.sort();
+    assert_eq!(
+        added,
+        [
+            "Amber (2012)",
+            "Beach",
+            "Birch (2001)",
+            "Fog",
+            "Harbor",
+            "Pool",
+            "Rain",
+            "Roses",
+            "Sand",
+            "Signs (1990)",
+            "Some Band - Tide",
+            "Z Boat"
+        ]
+    );
+    let mut folders = home.folders;
     folders.sort_by(|a, b| a.name.cmp(&b.name));
     assert_eq!(
         names(&folders),
@@ -433,6 +463,29 @@ fn households(library: &mut Jellyfin) {
     assert!(matches!(library.open(&wish(&parts[0])), Ok(Data::Mp4(_))));
     let whole = library.title(&trees[1].id).expect("details");
     assert!(whole.parts.is_empty());
+    // Somebody stops in the middle and does not want to go on.
+    library.open(&wish(&trees[1])).map(drop).expect("film");
+    let middle = Duration::from_millis(1500);
+    for (moment, at) in [(Moment::Begins, Duration::ZERO), (Moment::Ends, middle)] {
+        library.report(moment, at).expect("report");
+    }
+    let state = |library: &mut Jellyfin| {
+        let home = library.home().expect("home");
+        let item = library.title(&trees[1].id).expect("details").item;
+        let is_in = |list: &[Item]| list.iter().any(|one| one.id == item.id);
+        // The server leaves out of the new ones what somebody has watched.
+        assert_eq!(is_in(&home.added), !item.is_seen);
+        (is_in(&home.begun), item.position, item.is_seen)
+    };
+    assert_eq!(state(library), (true, middle, false));
+    for is_seen in [true, false] {
+        library.mark(&trees[1].id, is_seen).expect("mark");
+        assert_eq!(state(library), (false, Duration::ZERO, is_seen));
+        // The second file of a film has a mark of its own.
+        library.mark(&parts[0].id, is_seen).expect("mark of a part");
+        let part = library.title(&parts[0].id).expect("second part").item;
+        assert_eq!(part.is_seen, is_seen);
+    }
     let title = library.title(&trip[0].id).expect("details");
     assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
     assert!(matches!(library.open(&wish(&trip[0])), Ok(Data::Mp4(_))));
@@ -452,7 +505,15 @@ fn households(library: &mut Jellyfin) {
     // The subtitles of a disc are on in this file. Nobody has chosen them.
     let signs = library.open(&wish(&films[2]));
     assert!(matches!(signs, Ok(Data::File { .. })));
-    let tracks = library.title(&films[2].id).expect("details").tracks;
+    let title = library.title(&films[2].id).expect("details");
+    let marks: Vec<_> = title
+        .marks
+        .iter()
+        .map(|(at, name)| (at.as_secs(), name.as_deref()))
+        .collect();
+    let names = [(0, "The Sign"), (4, "Chapter 2"), (8, "Caf\u{e9}")];
+    assert_eq!(marks, names.map(|(at, name)| (at, Some(name))));
+    let tracks = title.tracks;
     for (language, from) in [("eng", 0), ("eng", 2), ("deu", 0), ("ell", 0)] {
         let is_it = |t: &&Track| t.is_drawn && t.language.as_deref() == Some(language);
         let track = tracks.iter().find(is_it).expect(language);

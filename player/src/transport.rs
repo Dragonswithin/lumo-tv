@@ -190,7 +190,7 @@ impl Transport {
         if let Some(p) = &mut self.current {
             p.controller.order(order, now);
             self.events();
-        } else if !matches!(order, Order::Visit(_)) {
+        } else if !matches!(order, Order::Visit(..)) {
             self.taken = self.taken.saturating_add(1);
             self.outgoing.push_back(Event::Tell(News::Nothing(None)));
         }

@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The posters and covers of one visit to Lumo Player.
+//! The posters, covers and photos of one visit to Lumo Player.
 //!
 //! A row and a song only name their picture. `player_look` says which one the base wants next: first
 //! the one that somebody looks at, then those of the rows that a key or two would reach. There is one
 //! question at a time, and the next one follows the answer, so nothing here needs a clock of its
 //! own. `player_link` carries the question to Player and brings the answer to `player_art`.
 //!
-//! A picture takes a megabyte. The few that are kept are those around the focus and the last ones
-//! before them. All go with the visit. During a film nobody asks, because the film needs the
-//! processors and the network.
+//! A poster takes a megabyte and a photo for the whole screen six. The few that are kept are those
+//! around the focus and the last ones before them. All go with the visit. During a film nobody asks,
+//! because the film needs the processors and the network. `photo` says which photos it wants.
 use super::super::{Tv, Visit};
-use lumo_line::player::art::Art;
+use lumo_line::player::art::{Art, MOST, WHOLE};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// More than `Visit::pictures_in_sight` can name.
 const KEPT: usize = 8;
+/// In bytes. It has room for a photo of the whole screen and the ones at both sides.
+const ROOM: usize = 20 << 20;
 /// Rows after and before the one with the focus, in the order in which somebody may want them.
 const AROUND: [isize; 6] = [0, 1, 2, 3, -1, -2];
 /// Player gives up on the server sooner than this.
@@ -58,17 +60,26 @@ impl Posters {
 
     fn keep(&mut self, art: Art, wanted: &[String]) {
         self.kept.push(Arc::new(art));
-        if self.kept.len() > KEPT {
+        let bytes = |kept: &[Arc<Art>]| kept.iter().map(|art| art.colors.len()).sum::<usize>();
+        while self.kept.len() > KEPT || bytes(&self.kept) > ROOM {
             let old = self.kept.iter().position(|art| !wanted.contains(&art.name));
             self.kept.remove(old.unwrap_or(0));
         }
+    }
+
+    /// Nobody looks at photos any more.
+    pub fn make_room(&mut self) {
+        self.kept.retain(|art| art.fits(MOST));
     }
 }
 
 impl Visit {
     /// The names of the pictures that somebody sees now or will see soon.
     fn pictures_in_sight(&self) -> Vec<String> {
-        let mut names: Vec<String> = Vec::new();
+        let mut names = self.photos_in_sight();
+        if !names.is_empty() {
+            return names;
+        }
         let mut add = |name: &str| {
             if !name.is_empty() && names.iter().all(|other| other != name) {
                 names.push(name.into());
@@ -111,6 +122,16 @@ impl Tv {
             return;
         };
         let wanted = visit.pictures_in_sight();
+        let room = if visit.is_photo(&art.name) {
+            WHOLE
+        } else {
+            MOST
+        };
+        let art = if art.fits(room) {
+            art
+        } else {
+            Art::none(&art.name)
+        };
         if let Some(player) = &mut visit.player {
             player.posters.take(art, &wanted);
         }

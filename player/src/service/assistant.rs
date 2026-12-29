@@ -264,7 +264,7 @@ impl Room {
             },
         );
         json!({"plan":key,"before":before,"change":args,"expires_in_seconds":LIFE.as_secs(),
-            "requires_confirmation":true,"affects":"current Player visit and Jellyfin progress"})
+            "requires_confirmation":true,"affects":"current Player visit and progress on its server"})
     }
 
     fn take_plan(

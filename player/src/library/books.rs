@@ -13,7 +13,7 @@
 //! A server keeps a place for each file, but a person has one for the whole book: everything before it
 //! counts as heard and nothing after it, also for somebody who hears the book again. `chapters` makes
 //! that from what the server knows, and `stop` keeps it when the playback ends.
-use super::{Item, Kind};
+use super::{Item, Kind, Mark};
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -27,7 +27,7 @@ pub struct File {
     /// Its number on a disc and the one of the disc, if somebody has written them down.
     pub number: Option<(u32, u32)>,
     /// Where the chapters in it begin, and what they are called.
-    pub marks: Vec<(Duration, Option<String>)>,
+    pub marks: Vec<Mark>,
     /// When somebody has heard it last. A later time is a greater text.
     pub heard: Option<String>,
 }
@@ -77,7 +77,7 @@ pub fn merge(items: Vec<Item>) -> Vec<Item> {
 /// Where the chapters of this file begin. The first one always has the beginning of the file.
 fn starts(file: &File) -> Vec<(Duration, Option<String>)> {
     let end = file.item.length;
-    let mut starts: Vec<(Duration, Option<String>)> = Vec::new();
+    let mut starts: Vec<Mark> = Vec::new();
     for (at, name) in &file.marks {
         let is_after = starts
             .last()
@@ -169,19 +169,9 @@ mod tests {
     fn file(id: char, name: &str, seconds: u64) -> File {
         File {
             item: Item {
-                id: id.to_string().repeat(32),
-                kind: Kind::Book,
-                name: name.into(),
-                show: None,
-                season: None,
-                episode: None,
                 artist: Some("Ada Reed".into()),
-                album: None,
-                year: None,
                 length: Duration::from_secs(seconds),
-                position: Duration::ZERO,
-                is_seen: false,
-                art: None,
+                ..Item::new(id.to_string().repeat(32), Kind::Book, name.into())
             },
             number: None,
             marks: Vec::new(),

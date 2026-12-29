@@ -2,13 +2,16 @@
 //! Reads shared by the sample and a permitted visit. Never inspect an
 //! address, Quick Connect code, credential or media URL here.
 use super::*;
+use crate::immich;
 use crate::library::{self, Account, Item, Kind, Library, Medium, books, music::Part};
+use crate::subsonic;
 use crate::words;
 
 pub(super) fn catalog() -> Vec<Value> {
     let item = || json!({"type":"string","pattern":"^[a-f0-9]{32}$"});
-    // A library with music and an artist have lists of their own.
-    let list = || json!({"type":"string","pattern":"^[a-f0-9]{32}(-artists|-albums|-songs)?$"});
+    // A library with music and an artist have lists of their own. The names of a music server begin
+    // with an s and those of a photo server with a p.
+    let list = || json!({"type":"string","pattern":"^([a-f0-9]{32}(-artists|-albums|-songs)?|[sp][a-z0-9-]{1,74})$"});
     let offset = || json!({"type":"integer","minimum":0,"maximum":5000});
     let limit = || json!({"type":"integer","minimum":1,"maximum":20});
     vec![
@@ -21,14 +24,14 @@ pub(super) fn catalog() -> Vec<Value> {
         ),
         tool(
             "player_home",
-            "Read Continue Watching, next episodes and folders. Offset and limit apply to each shelf.",
+            "Read Continue Watching, next episodes, recently added titles and folders. Offset and limit apply to each shelf.",
             json!({"offset":offset(),"limit":limit()}),
             &[],
             true,
         ),
         tool(
             "player_list",
-            "List one folder, show, season, artist, album or audiobook by the ID from an earlier read.",
+            "List one folder, show, season, artist, album or audiobook by the ID from an earlier read. A photo opens only on the TV.",
             json!({"id":list(),"offset":offset(),"limit":limit()}),
             &["id"],
             true,
@@ -94,8 +97,10 @@ fn item(i: &Item) -> Value {
         Kind::Song => "song",
         Kind::Book => "book",
         Kind::Chapter => "chapter",
+        Kind::Photo => "photo",
+        Kind::Video => "video",
     };
-    json!({"id":i.id,"kind":kind,"name":i.name,"show":i.show,"artist":i.artist,"album":i.album,"year":i.year,
+    json!({"id":i.id,"kind":kind,"name":i.name,"show":i.show,"artist":i.artist,"album":i.album,"year":i.year,"note":i.note,
         "season":i.season,"episode":i.episode,"duration_ms":ms(i.length),"resume_ms":ms(i.position),"seen":i.is_seen})
 }
 
@@ -124,7 +129,7 @@ pub(crate) fn identifier(args: &Value) -> Option<&str> {
 /// The name of something that plays. A chapter has one with its place in the file.
 pub(crate) fn playable(args: &Value) -> Option<&str> {
     let id = args["id"].as_str()?;
-    is_entry(books::read(id).0).then_some(id)
+    (subsonic::is_own(id) || is_entry(books::read(id).0)).then_some(id)
 }
 
 fn is_entry(id: &str) -> bool {
@@ -135,7 +140,8 @@ fn is_entry(id: &str) -> bool {
 /// The name of an entry, or of a list that belongs to one.
 fn list(args: &Value) -> Option<&str> {
     let id = args["id"].as_str()?;
-    is_entry(Part::read(id).0).then_some(id)
+    let is_own = subsonic::is_own(id) || immich::is_own(id);
+    (is_own || is_entry(Part::read(id).0)).then_some(id)
 }
 
 pub(crate) fn only(args: &Value, keys: &[&str]) -> bool {
@@ -151,7 +157,8 @@ fn read(
     let win = Window::read(args)?;
     Some(match operation {
         "player_home" if only(args,&["offset","limit"])=>library.home().map(|home|
-            json!({"continue_watching":win.items(&home.begun),"next_episodes":win.items(&home.next),"folders":win.items(&home.folders)})),
+            json!({"continue_watching":win.items(&home.begun),"next_episodes":win.items(&home.next),"recently_added":win.items(&home.added),"folders":win.items(&home.folders),
+                "not_answering":home.silent.as_ref().map(|(server,_)|server)})),
         "player_list" if only(args,&["id","offset","limit"])=>library.list(list(args)?)
             .map(|list|win.items(&list)),
         "player_search" if only(args,&["query","offset","limit"])=>{

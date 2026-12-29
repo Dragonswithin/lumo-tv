@@ -11,6 +11,8 @@ use std::collections::HashSet;
 
 /// A film in more files than this has only the first of them on its page.
 const PARTS: usize = 24;
+/// More chapters of a film are left out. A disc can have 99.
+const CHAPTERS: usize = 99;
 
 pub(super) fn number(n: &Value) -> Option<u32> {
     u32::try_from(n.as_u64()?).ok()
@@ -70,6 +72,7 @@ pub(super) fn item(data: &Value) -> Option<Item> {
         artist: artist(data, kind),
         album: text(&data["Album"], 120).filter(|_| matches!(kind, Kind::Song | Kind::Book)),
         year: number(&data["ProductionYear"]).filter(|n| *n <= 9999),
+        note: None,
         length,
         position: if position < length || length.is_zero() {
             position
@@ -178,6 +181,12 @@ fn track(data: &Value) -> Option<Track> {
     })
 }
 
+/// The chapters of a film or a book, as the file has them.
+pub(super) fn marks(data: &Value) -> impl Iterator<Item = Mark> {
+    let marks = data["Chapters"].as_array().into_iter().flatten();
+    marks.map(|mark| (time(&mark["StartPositionTicks"]), text(&mark["Name"], 180)))
+}
+
 fn details(data: &Value) -> Option<(Value, Title)> {
     let item = item(data)?;
     if !matches!(item.kind, Kind::Film | Kind::Episode) {
@@ -200,6 +209,10 @@ fn details(data: &Value) -> Option<(Value, Title)> {
         })
         .max_by_key(|(_, _, p)| (p.is_original, p.width.saturating_mul(p.height)))?;
     let (source, streams, picture) = best;
+    let mut marks: Vec<_> = marks(data).take(CHAPTERS).collect();
+    marks.retain(|(at, _)| item.length.is_zero() || *at < item.length);
+    marks.sort_by_key(|(at, _)| *at);
+    marks.dedup_by_key(|(at, _)| *at);
     let mut seen = HashSet::new();
     let tracks = streams
         .iter()
@@ -215,6 +228,7 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             about: text(&data["Overview"], 1024).unwrap_or_default(),
             parts: Vec::new(),
             next: None,
+            marks,
         },
     ))
 }
@@ -238,6 +252,8 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
         ),
         Kind::Artist | Kind::Album => music::place(kind, name, None)?,
         Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter => return Err(GONE),
+        // Only a photo server has them.
+        Kind::Photo | Kind::Video => return Err(GONE),
     })
 }
 
@@ -258,7 +274,9 @@ impl Active {
         Ok(Home {
             begun,
             next,
+            added: self.added(until),
             folders,
+            silent: None,
         })
     }
     pub(super) fn search(&self, words: &str, until: Instant) -> Result<Vec<Item>> {
@@ -282,7 +300,7 @@ impl Active {
     pub(super) fn get(&self, name: &str, until: Instant) -> Result<Value> {
         let name = id(name)?;
         let path = format!(
-            "/Items/{name}?UserId={}&Fields=Overview,MediaSources,MediaStreams",
+            "/Items/{name}?UserId={}&Fields=Overview,Chapters,MediaSources,MediaStreams",
             self.user_id
         );
         let data = self.client.json(&path, None, until).map_err(error)?;
@@ -290,6 +308,15 @@ impl Active {
             return Err(BAD);
         }
         Ok(data)
+    }
+    /// The server also forgets the place in it, both times.
+    pub(super) fn mark(&self, name: &str, is_seen: bool, until: Instant) -> Result<()> {
+        let path = format!("/UserPlayedItems/{}?userId={}", id(name)?, self.user_id);
+        let answer = match is_seen {
+            true => self.client.json(&path, Some(&json!({})), until).map(drop),
+            false => self.client.delete(&path, until),
+        };
+        answer.map_err(error)
     }
     pub(super) fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
         let (name, part) = Part::read(name);

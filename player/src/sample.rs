@@ -5,12 +5,13 @@
 //! It has one of everything that a page has to cope with: a film that somebody has begun, one that
 //! the server has to convert, one in three files, a long name, a folder with many entries, shows
 //! with seasons, an album with a guest and a song without one. `sound` has the music and the books.
+//! Whoever signs in to its photo server also gets an album.
 //! It keeps what it hears about a film, so a second look finds the new place. There are no films
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
-    Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Pictures, Range, Result,
-    Server, Song, Title, Track, Wish, books, music::Part, search::ranked,
+    Account, Data, Home, Item, Kind, Library, Login, Mark, Medium, Moment, Picture, Pictures,
+    Range, Result, Server, Song, Special, Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
 use std::sync::Arc;
@@ -22,6 +23,12 @@ pub use sound::FOLDER;
 pub const SERVER: &str = "Sample Server";
 pub const ADDRESS: &str = "http://192.0.2.7:8096";
 pub const USER: &str = "Viewer";
+/// Of the music and the photo server, together with `USER`.
+pub const PASSWORD: &str = "lantern";
+pub const MUSIC: &str = "Sample Music";
+pub const PHOTOS: &str = "Sample Photos";
+/// As many as its album has.
+pub const COUNT: usize = 60;
 pub const CODE: &str = "482915";
 /// So often somebody has to look at the code before it is confirmed.
 pub const LOOKS: u32 = 3;
@@ -88,6 +95,14 @@ const CONVERTED: Streams = &[sound("dts", "eng", 6), subtitles("eng")];
 const PLAIN: Streams = &[sound("aac", "eng", 2)];
 const SHOW: Streams = &[sound("ac3", "eng", 6), subtitles("eng"), subtitles("spa")];
 
+/// Those of "Night Flight", in seconds.
+const CHAPTERS: &[(u64, &str)] = &[
+    (0, "The Mail Is Late"),
+    (1_260, "Over the Pass"),
+    (3_900, "The Wrong Voice"),
+    (6_000, "Landing Lights"),
+];
+
 #[derive(Clone, Debug)]
 struct Entry {
     item: Item,
@@ -96,13 +111,15 @@ struct Entry {
     about: &'static str,
     picture: Picture,
     streams: Streams,
-    /// The chapters in a file of a book, and in which place somebody has heard it.
+    /// The chapters in a film or in a file of a book, and in which place somebody has heard it.
     marks: &'static [(u64, &'static str)],
     heard: u32,
 }
 
 pub struct Sample {
     account: Account,
+    /// `None` without a place for such a server, in the order of `Special::ALL`.
+    special: [Option<Account>; 2],
     looks: u32,
     /// The number of an entry is its place here. The first one is the server itself.
     entries: Vec<Entry>,
@@ -110,6 +127,8 @@ pub struct Sample {
     begun: Vec<usize>,
     /// The next episode of a show.
     next: Vec<usize>,
+    /// What is new here, the last one first.
+    added: Vec<usize>,
     /// What was opened last, and what plays. The next song is open before the last one ends.
     opened: Option<usize>,
     playing: Option<usize>,
@@ -133,6 +152,7 @@ impl Default for Sample {
     /// Somebody is signed in and has begun a few things.
     fn default() -> Self {
         let mut sample = Self {
+            special: [None, None],
             account: Account::SignedIn {
                 server: SERVER.into(),
                 user: USER.into(),
@@ -141,6 +161,7 @@ impl Default for Sample {
             entries: Vec::new(),
             begun: Vec::new(),
             next: Vec::new(),
+            added: Vec::new(),
             opened: None,
             playing: None,
         };
@@ -157,6 +178,7 @@ impl Default for Sample {
         let night = sample.film(films, "Night Flight", 2024, 118, CONVERTED);
         sample.entries[night].about = "A mail plane, a storm over the pass and a radio that \
             answers in the wrong voice.";
+        sample.entries[night].marks = CHAPTERS;
         let long = "The Slow and Careful Repair of Every Clock in the Town";
         let clocks = sample.film(films, long, 2023, 47, PLAIN);
         sample.film(films, "Überfahrt nach Süden", 2022, 87, PLAIN);
@@ -177,6 +199,7 @@ impl Default for Sample {
         let seen = sample.episode(planets, 1, 1);
         sample.entries[seen].item.is_seen = true;
         sample.next = vec![sample.episode(planets, 1, 2)];
+        sample.added = vec![planets, blue, first, night];
         for minutes in [52, 42] {
             sample.film(clocks, long, 2023, minutes, PLAIN);
         }
@@ -196,23 +219,39 @@ impl Sample {
         }
     }
 
+    /// The same with a place for a music server, which takes `USER` and `PASSWORD`. It only has an
+    /// account and no songs of its own.
+    pub fn with_music(self) -> Self {
+        Self {
+            special: [Some(Account::Nobody), None],
+            ..self
+        }
+    }
+
+    /// The same with a place for both. The photo server also has an album for somebody who signs in.
+    pub fn with_photos(self) -> Self {
+        Self {
+            special: [Some(Account::Nobody), Some(Account::Nobody)],
+            ..self
+        }
+    }
+
+    /// An album with one photo for each minute, and a video that nobody finds.
+    fn photos(&mut self) {
+        let root = self.add(0, Kind::Folder, PHOTOS);
+        let album = self.add(root, Kind::Folder, "Harbor");
+        self.entries[album].item.year = Some(2024);
+        for number in 0..COUNT {
+            let photo = self.add(album, Kind::Photo, &format!("June 2, 2024, 10:{number:02}"));
+            let item = &mut self.entries[photo].item;
+            item.art = Some(format!("{}-small", item.id));
+            item.note = (number % 3 == 0).then(|| "At the pier · Lisbon, Portugal".into());
+        }
+    }
+
     fn add(&mut self, parent: usize, kind: Kind, name: &str) -> usize {
         self.entries.push(Entry {
-            item: Item {
-                id: id(self.entries.len()),
-                kind,
-                name: name.into(),
-                show: None,
-                season: None,
-                episode: None,
-                artist: None,
-                album: None,
-                year: None,
-                length: Duration::ZERO,
-                position: Duration::ZERO,
-                is_seen: false,
-                art: None,
-            },
+            item: Item::new(id(self.entries.len()), kind, name.into()),
             parent,
             about: "",
             picture: picture(1080, Range::Sdr),
@@ -295,6 +334,12 @@ impl Sample {
         }
     }
 
+    fn mark_at(&mut self, number: usize, is_seen: bool) {
+        let item = &mut self.entries[number].item;
+        (item.is_seen, item.position) = (is_seen, Duration::ZERO);
+        self.begun.retain(|begun| *begun != number);
+    }
+
     /// The tracks of a film as its file has them, in their order after the pictures.
     pub fn streams(&self, id: &str) -> Result<&'static [Stream]> {
         self.find(id).map(|number| self.entries[number].streams)
@@ -311,6 +356,10 @@ impl Sample {
         let parent = self.entries[self.find(id)?].parent;
         Ok((parent != 0).then(|| self.entries[parent].item.clone()))
     }
+}
+
+fn mark((at, name): &(u64, &str)) -> Mark {
+    (Duration::from_secs(*at), Some((*name).into()))
 }
 
 /// What the player makes of a stream. The pictures are track 0.
@@ -330,7 +379,57 @@ fn track(number: usize, stream: &Stream, all: &[Stream]) -> Track {
 
 impl Library for Sample {
     fn identity(&self) -> Account {
+        let all = [
+            Some(&self.account),
+            self.special[0].as_ref(),
+            self.special[1].as_ref(),
+        ];
+        let mut all = all.into_iter().flatten();
+        let first = all.find(|account| **account != Account::Nobody);
+        first.cloned().unwrap_or(Account::Nobody)
+    }
+
+    fn main_account(&self) -> Account {
         self.account.clone()
+    }
+
+    fn special_account(&self, which: Special) -> Option<Account> {
+        self.special[which as usize].clone()
+    }
+
+    fn sign_in_special(&mut self, which: Special, login: &Login) -> Result<()> {
+        if !ADDRESS.ends_with(&login.address) {
+            return Err("No server answers at this address.");
+        }
+        if (&*login.name, &*login.password) != (USER, PASSWORD) {
+            return Err(match which {
+                Special::Music => crate::subsonic::WRONG,
+                Special::Photos => crate::immich::WRONG,
+            });
+        }
+        let server = match which {
+            Special::Music => MUSIC,
+            Special::Photos => {
+                self.photos();
+                PHOTOS
+            }
+        };
+        self.special[which as usize] = Some(Account::SignedIn {
+            server: server.into(),
+            user: USER.into(),
+        });
+        Ok(())
+    }
+
+    fn sign_out_special(&mut self, which: Special) -> Result<()> {
+        // Nothing is ever added after the photos.
+        if which == Special::Photos
+            && let Some(at) = self.entries.iter().position(|one| one.item.name == PHOTOS)
+        {
+            self.entries.truncate(at);
+        }
+        self.special[which as usize] = Some(Account::Nobody);
+        Ok(())
     }
 
     fn account(&mut self) -> Result<Account> {
@@ -372,14 +471,21 @@ impl Library for Sample {
     }
 
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
-        matches!(self.account, Account::SignedIn { .. }).then(|| self.drawn())
+        matches!(self.identity(), Account::SignedIn { .. }).then(|| self.drawn())
     }
 
     fn home(&mut self) -> Result<Home> {
         Ok(Home {
             begun: books::merge(self.items(&self.begun)),
             next: self.items(&self.next),
+            // A server leaves out what somebody has watched.
+            added: self
+                .items(&self.added)
+                .into_iter()
+                .filter(|item| !item.is_seen)
+                .collect(),
             folders: self.list(&id(0))?,
+            silent: None,
         })
     }
 
@@ -447,6 +553,7 @@ impl Library for Sample {
                 .collect(),
             parts,
             next: next.filter(|_| entry.item.kind == Kind::Episode),
+            marks: entry.marks.iter().map(mark).collect(),
         })
     }
 
@@ -489,6 +596,11 @@ impl Library for Sample {
         Ok(tens.map(line).collect())
     }
 
+    fn mark(&mut self, id: &str, is_seen: bool) -> Result<()> {
+        self.mark_at(self.find(id)?, is_seen);
+        Ok(())
+    }
+
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {
         if moment == Moment::Begins {
             self.playing = self.opened.take();
@@ -520,6 +632,8 @@ mod tests {
         };
         assert_eq!(names(&home.begun), ["Blue Hour", "Part 4"]);
         assert_eq!(names(&home.next), ["Part 2"]);
+        let added = ["Paper Planets", "Blue Hour", "Night Flight"];
+        assert_eq!(names(&home.added), added);
         assert_eq!(names(&home.folders), ["Films", "Shows", "Music", "Books"]);
         let films = sample.list(&home.folders[0].id).unwrap();
         assert_eq!(films.len(), 5 + 3 * 26);

@@ -257,6 +257,18 @@ fn only_a_checked_moving_picture_can_request_a_turn() {
         file[at..at + 4].copy_from_slice(b"encv");
         assert_eq!(direct(file).err().unwrap().kind(), ErrorKind::InvalidInput);
     }
+    // The same without a list of the tracks from the server.
+    let first = |file: Vec<u8>| {
+        let size = file.len() as u64;
+        Movie::first_sound(Box::new(Cursor::new(file)), size)
+    };
+    let silent = first(example()).unwrap().unwrap();
+    assert!(silent.tracks.sound.is_none());
+    let mut file = example();
+    for (i, n) in [(10, 0), (11, plus), (13, minus), (14, 0), (16, 320 << 16)] {
+        set(&mut file, b"tkhd", i, n);
+    }
+    assert!(first(file).unwrap().is_none());
     let mut perspective = example();
     set(&mut perspective, b"tkhd", 12, 1);
     assert_eq!(

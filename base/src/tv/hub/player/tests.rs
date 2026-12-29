@@ -7,6 +7,7 @@ use crate::settings::{
     general::{HUB, NETWORK},
 };
 use lumo_line::page::{self, Question};
+mod photos;
 mod posters;
 mod songs;
 
@@ -493,6 +494,54 @@ fn movie_track_sheet_dismissal_and_end_while_waiting_for_tracks() {
     press(&mut tv, Key::Back, now);
     answer(&mut tv, ROOT, links(), now);
     assert_eq!(tv.hub_frame().unwrap().name, "player.home");
+}
+
+#[test]
+fn a_chapter_leads_back_into_the_film_and_can_start_one() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    let list = "chapters.0";
+    let link = Value::Page {
+        id: list.into(),
+        summary: String::new(),
+    };
+    let over = vec![Row::new("chapters", "Chapters", link)];
+    let chapters = || {
+        let row = |at: usize| Row::new(&format!("chapter.{at}"), "A chapter", Value::Action);
+        (0..3).map(row).collect::<Vec<_>>()
+    };
+    press(&mut tv, Key::Down, now);
+    answer(&mut tv, player::TRACKS, over.clone(), now);
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, list, chapters(), now);
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Ok, now);
+    // The film is at the new place before the answer is here.
+    tv.player_news(ticket, report(State::Opening, 60, 0), now);
+    assert!(tv.player_picture().is_none());
+    answer(&mut tv, player::FILM, over.clone(), now);
+    assert!(tv.player_picture().is_some() && tv.ask_hub().is_none());
+    // The keys belong to the film again, and the choices open as before.
+    tv.player_news(ticket, report(State::Plays, 60, 0), now);
+    press(&mut tv, Key::Right, now);
+    let to = Duration::from_secs(70);
+    assert_eq!(tv.player_order(), Some(Control::Seek(to)));
+    tv.player_news(ticket, report(State::Plays, 70, 1), now);
+    press(&mut tv, Key::Down, now);
+    answer(&mut tv, player::TRACKS, over, now);
+    press(&mut tv, Key::Back, now);
+    assert!(tv.player_picture().is_some());
+    // After the end, the page of the film is there. One of its chapters starts it again.
+    tv.player_news(ticket, News::Nothing(None), now);
+    answer(&mut tv, "title.0", chapters(), now);
+    assert_eq!(tv.hub_frame().unwrap().name, "player.title.0");
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, list, chapters(), now);
+    tv.presented(&scene(&tv, false));
+    assert!(tv.player_link(ticket));
+    tv.player_news(ticket, News::Nothing(None), now);
+    answer(&mut tv, list, chapters(), now);
+    assert_eq!(tv.hub_frame().unwrap().name, "player.chapters.0");
 }
 
 #[test]

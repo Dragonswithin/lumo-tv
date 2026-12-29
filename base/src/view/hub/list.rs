@@ -78,6 +78,9 @@ impl Setup {
         match (self, row, busy) {
             (Self::Code, "cancel", false) => "OK cancels this code. Up shows the instructions.",
             (Self::Code, _, _) => "Waiting for approval. Keep this screen open.",
+            (Self::Server, "music", _) => "OK opens the sign-in of a music server.",
+            (Self::Server, "photos", _) => "OK opens the sign-in of a photo server.",
+            (Self::Server, "refresh", _) => "OK goes on without Jellyfin.",
             (Self::Server, "discover", true) => "Looking for Jellyfin on your network…",
             (Self::Server, _, true) => "Connecting to Jellyfin…",
             (Self::Server, id, false)
@@ -488,6 +491,7 @@ fn icon(canvas: &mut Canvas, id: &str, x: i32, y: i32, color: u32) {
 fn setup_is_readable_and_the_code_is_only_a_player_fact() {
     use lumo_line::page::{Page as Content, Row as Item};
     let mut hub = Hub {
+        photo: None,
         web: None,
         player: None,
         ticket: 1,

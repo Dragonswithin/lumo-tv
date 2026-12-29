@@ -15,6 +15,7 @@ use crate::clock::{Daylight, Local, YEARS, is_possible};
 use crate::language;
 use crate::settings::time::{AUTOMATIC_TIME, DAYLIGHT_SAVINGS, TIME_FORMAT, TIME_ZONE};
 use lumo_line::json::Value;
+use lumo_line::player::day::Day;
 use std::time::{Duration, Instant};
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -163,6 +164,21 @@ impl Tv {
             Some((local, _)) => language::date(&local),
             None => language::say("The TV does not know the time.").into(),
         }
+    }
+
+    /// The day where the TV is, for a program that does not know the place.
+    pub fn today(&self) -> Option<Day> {
+        let (
+            Local {
+                year, month, day, ..
+            },
+            _,
+        ) = self.local(self.zone()?)?;
+        Day::new(
+            year.try_into().ok()?,
+            month.try_into().ok()?,
+            day.try_into().ok()?,
+        )
     }
 
     /// The day and the time where the TV is, in the form of the network interface.

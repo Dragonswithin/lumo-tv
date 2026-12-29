@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 mod locks;
 mod player;
 mod shortcut;
-pub use player::Picture as PlayerPicture;
+pub use player::{Photo as PlayerPhoto, PhotoWords, Picture as PlayerPicture};
 mod web;
 
 /// The socket worker has two seconds for an answer. Always give the
@@ -748,7 +748,8 @@ impl Tv {
             None
         };
         let player = self.player_picture();
-        let opening = player.as_ref().is_some_and(|p| p.first);
+        let opening = player.as_ref().is_some_and(|p| p.first) || visit.photo_opens();
+        let photo = visit.photo();
         Some(Hub {
             // Until Player has confirmed a picture, keep the title
             // details and show the ordinary delayed opening hint.
@@ -762,6 +763,7 @@ impl Tv {
             depth: 1
                 + visit.history.len()
                 + visit.player.as_ref().map_or(0, |p| 1 + p.history.len())
+                + usize::from(photo.is_some())
                 + usize::from(visit.locks.is_some())
                 + usize::from(visit.account.is_some())
                 + usize::from(visit.web.is_some()),
@@ -771,6 +773,7 @@ impl Tv {
             source,
             signal,
             art: visit.poster(),
+            photo,
         })
     }
 }

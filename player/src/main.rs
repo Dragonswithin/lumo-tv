@@ -6,7 +6,7 @@ use lumo_line::{
     server::{self, Server},
     wait,
 };
-use lumo_player::{jellyfin::Allowed, service::Service};
+use lumo_player::{logins::Allowed, service::Service};
 use rustls::{
     RootCertStore,
     pki_types::{CertificateDer, pem::PemObject},

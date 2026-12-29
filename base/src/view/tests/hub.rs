@@ -27,6 +27,7 @@ fn item(id: &str, title: &str, target: &str, summary: &str) -> Item {
 fn hub(name: &str, depth: usize, focus: Option<usize>, title: &str, rows: Vec<Item>) -> Hub {
     Hub {
         player: None,
+        photo: None,
         web: None,
         ticket: 1,
         covered: false,

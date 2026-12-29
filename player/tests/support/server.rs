@@ -15,7 +15,7 @@
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
 use lumo_line::player::art::Art;
-use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish, books};
+use lumo_player::library::{Item, Kind, Library, Mark, Medium, Moment, Range, Wish, books};
 use lumo_player::sample::{CODE, DISC, FOLDER, LOOKS, SERVER, Sample, Stream, USER};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -104,6 +104,10 @@ impl StandIn {
         let path: Vec<&str> = question.path.iter().map(String::as_str).collect();
         let path = (question.method.as_str(), &path[..]);
         let value = |name: &str| question.values.get(name).map_or("", String::as_str);
+        // Before the lock, because the real one answers others in the meantime.
+        if path.1.ends_with(&["latest"]) && self.films.join("slow-latest").exists() {
+            thread::sleep(Duration::from_secs(4));
+        }
         let mut state = self.state.lock().unwrap();
         let State {
             library,
@@ -234,6 +238,10 @@ impl StandIn {
                 };
                 library.list(&(of.to_owned() + part)).map(list)
             }
+            // The real one also answers with a bare list here.
+            ("GET", ["items", "latest"]) => library
+                .home()
+                .map(|home| Answer::Json(home.added.iter().map(entry).collect())),
             ("GET", ["items", "ffffffffffffffffffffffffffffffff"]) => Ok(Answer::Refused(403)),
             ("GET", ["items", id]) => self.details(library, id).map(Answer::Json),
             // The other formats of the real one are none that Player reads.
@@ -267,6 +275,8 @@ impl StandIn {
                 reports.push(json!({"event": rest.first().unwrap_or(&"playing"), "body": body}));
                 report(library, rest, body).map(|()| Answer::Done)
             }
+            ("POST", ["userplayeditems", id]) => library.mark(id, true).map(|()| Answer::Done),
+            ("DELETE", ["userplayeditems", id]) => library.mark(id, false).map(|()| Answer::Done),
             ("POST", ["sessions", "logout"]) => {
                 *revoked = true;
                 Ok(Answer::Done)
@@ -308,6 +318,7 @@ impl StandIn {
             json["PartCount"] = (title.parts.len() + 1).into();
         }
         json["Overview"] = title.about.as_str().into();
+        json["Chapters"] = chapters(&title.marks);
         json["MediaSources"] = json!([self.source(library, id)?]);
         json["MediaStreams"] = json["MediaSources"][0]["MediaStreams"].clone();
         Ok(json)
@@ -475,6 +486,8 @@ fn entry(item: &Item) -> Value {
         Kind::Album => "MusicAlbum",
         Kind::Song => "Audio",
         Kind::Book | Kind::Chapter => "AudioBook",
+        Kind::Photo => "Photo",
+        Kind::Video => "Video",
     };
     let mut json = json!({
         "Id": item.id, "ServerId": SERVER_ID, "Name": item.name, "Type": kind,
@@ -565,12 +578,16 @@ fn png(art: &Art) -> Vec<u8> {
     file
 }
 
+fn chapters(marks: &[Mark]) -> Value {
+    let marks = marks.iter();
+    let mark = |(at, name): &Mark| json!({"StartPositionTicks": ticks(*at), "Name": name});
+    marks.map(mark).collect()
+}
+
 /// A file of a book, with its chapters.
 fn book(file: &books::File) -> Value {
     let mut json = entry(&file.item);
-    let marks = file.marks.iter();
-    let marks = marks.map(|(at, name)| json!({"StartPositionTicks": ticks(*at), "Name": name}));
-    json["Chapters"] = marks.collect();
+    json["Chapters"] = chapters(&file.marks);
     if let Some((_, number)) = file.number {
         json["IndexNumber"] = number.into();
     }

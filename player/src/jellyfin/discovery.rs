@@ -24,7 +24,7 @@ fn suggestion(packet: &[u8], from: IpAddr) -> Result<Option<Server>> {
     };
     // Parse without building a client. In particular, a discovery socket
     // has no certificate store. The real client checks TLS on selection.
-    let origin = Origin::read(address).map_err(|_| DIFFERENT)?;
+    let origin = Origin::read(address, crate::wire::JELLYFIN).map_err(|_| DIFFERENT)?;
     let review = match origin.host.parse::<IpAddr>() {
         Ok(host) if host == from => false,
         Ok(IpAddr::V4(other)) if other.is_private() => true,

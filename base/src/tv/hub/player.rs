@@ -2,7 +2,7 @@
 //! Player uses Hub's list and keys but never its socket. Only a row
 //! inserted by Base can start a visit, after the app lock if present.
 //! A fresh connection acknowledges it before the first page request.
-//! `movie` has what plays, and `posters` the pictures of the visit.
+//! `movie` has what plays, `posters` the pictures of the visit and `photo` the one on the whole screen.
 use super::{
     Answer, Choice, Key, Move, PLAYER, Page, Pending, Place, Reply, Request, Row, Tv, Value,
 };
@@ -10,16 +10,18 @@ use crate::keyboard::{Keyboard, Typed};
 use crate::keys::Button;
 use lumo_line::{
     hub,
-    player::{self, ROOT},
+    player::{self, FILM, ROOT, TRACKS},
 };
 use std::time::{Duration, Instant};
 
 mod movie;
+mod photo;
 mod posters;
 pub use movie::Picture;
+pub use photo::{Photo, Words as PhotoWords};
 
 pub(super) const LINK: &str = "tv.player";
-const HELP: &str = "Watch films and series and hear music from your Jellyfin server.";
+const HELP: &str = "Films, series and music from your Jellyfin server, music from Navidrome and photos from Immich.";
 const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Apps.";
 // The guest thread waits ten seconds for a remote page. A local
 // connection to a running process should arrive considerably sooner.
@@ -30,6 +32,9 @@ const LOGIN: Duration = Duration::from_secs(2);
 pub(super) struct Visit {
     movie: movie::Session,
     posters: posters::Posters,
+    photo: Option<photo::Show>,
+    /// The page that comes next is another part of this list and takes its place.
+    beside: bool,
     pub(super) ticket: u64,
     pub(super) opening: Option<Instant>,
     pub(super) poll: Option<Instant>,
@@ -64,7 +69,7 @@ impl super::Visit {
                     player::NAME,
                     Value::Page {
                         id: LINK.into(),
-                        summary: "Jellyfin".into(),
+                        summary: "Films, music and photos".into(),
                     },
                 )
                 .with_help(HELP),
@@ -79,12 +84,19 @@ impl super::Visit {
     fn accept_player_page(&mut self, name: &str, page: Page, now: Instant) {
         let current = self.row().map(|r| r.id.clone());
         let Some(p) = &mut self.player else { return };
+        let is_beside = std::mem::take(&mut p.beside);
         let keep = if p.name == name {
             current
         } else if let Some(index) = p.history.iter().rposition(|place| place.name == name) {
             // Back, a completed track choice or a return after sign-in.
             p.history.truncate(index + 1);
             p.history.pop().and_then(|place| place.row)
+        } else if is_beside {
+            // The page before has a row for each part.
+            if let Some(place) = p.history.last_mut() {
+                place.row = Some(name.into());
+            }
+            None
         } else {
             if name == ROOT {
                 p.history.clear();
@@ -128,6 +140,7 @@ impl super::Visit {
         };
         self.page = page;
         self.presented = false;
+        self.go_on_with_photos();
     }
 }
 
@@ -153,6 +166,8 @@ impl Tv {
         visit.player = Some(Visit {
             movie: movie::Session::default(),
             posters: posters::Posters::default(),
+            photo: None,
+            beside: false,
             ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
             poll: None,
@@ -234,6 +249,7 @@ impl Tv {
             return;
         };
         p.movie.leaving(name);
+        p.beside = false;
         p.poll = None;
         let page = player::address(p.ticket, name);
         let request = match choice {
@@ -299,6 +315,14 @@ impl Tv {
             return true;
         }
         let name = answer.go.as_deref().unwrap_or(name);
+        if name == FILM
+            && let Some(p) = &mut visit.player
+            && p.movie.close_pages()
+        {
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            return true;
+        }
         let Some(page) = Page::read(lines, address).filter(|page| {
             hub::valid(name)
                 && !page.title.is_empty()
@@ -327,7 +351,8 @@ impl Tv {
         };
         if !visit.busy()
             && let Some(p) = &mut visit.player
-            && p.movie.close_tracks(&p.name)
+            && p.name == TRACKS
+            && p.movie.close_pages()
         {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
             visit.presented = false;
@@ -358,7 +383,7 @@ impl Tv {
     }
 
     pub(super) fn player_key(&mut self, key: Key, linear: bool, now: Instant) {
-        if self.pin.is_some() || self.movie_key(key, now) {
+        if self.pin.is_some() || self.movie_key(key, now) || self.photo_key(key, now) {
             return;
         }
         let Some(visit) = self.hub.as_mut() else {
@@ -403,6 +428,9 @@ impl Tv {
         }
         let Some(p) = &mut visit.player else { return };
         match row.value {
+            _ if [player::NEXT, player::BEFORE].contains(&&*row.id) => {
+                self.open_part(row.id == player::BEFORE, now);
+            }
             Value::Page { id, .. } if p.history.len() < 24 => self.ask_player(&id, None, now),
             Value::Page { .. } => self.say("Go back before opening another page.", now),
             Value::Text(q) => {
@@ -432,6 +460,7 @@ impl Tv {
                 self.ask_player(&name, Some((row.id, Choice::Action)), now);
             }
             Value::Leave => self.back_player(now),
+            Value::Photo(_) => self.open_photo(now),
             Value::Fact(_) | Value::Switch(_) => {}
         }
     }

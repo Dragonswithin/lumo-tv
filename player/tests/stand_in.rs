@@ -352,6 +352,22 @@ fn a_refused_code_ends_and_a_missed_answer_does_not() {
 }
 
 #[test]
+fn a_server_that_looks_long_for_new_films_only_costs_their_row() {
+    let room = Room::new("slow");
+    let mut library = connected(&room);
+    let flag = room.films.join("slow-latest");
+    std::fs::write(&flag, []).unwrap();
+    let start = std::time::Instant::now();
+    let home = library.home().unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_millis(3500));
+    let mut expected = Sample::default().home().unwrap();
+    let added = std::mem::take(&mut expected.added);
+    assert_eq!(home, expected);
+    std::fs::remove_file(flag).unwrap();
+    assert_eq!(library.home().unwrap().added, added);
+}
+
+#[test]
 fn client_matches_every_kind_of_page() {
     let room = Room::new("client-pages");
     let mut library = connected(&room);
@@ -419,6 +435,26 @@ fn client_matches_every_kind_of_page() {
     library.sign_out().unwrap();
     assert!(library.list(blue).is_err());
     assert!(library.search("Night").is_err());
+}
+
+#[test]
+fn client_marks_a_film_and_takes_it_back() {
+    let room = Room::new("client-marks");
+    let mut library = connected(&room);
+    let film = library.home().unwrap().begun.remove(0);
+    assert!(!film.is_seen && !film.position.is_zero());
+    for is_seen in [true, false] {
+        library.mark(&film.id, is_seen).unwrap();
+        let now = library.title(&film.id).unwrap().item;
+        assert_eq!(
+            (now.is_seen, now.position),
+            (is_seen, std::time::Duration::ZERO)
+        );
+        let begun = library.home().unwrap().begun;
+        assert!(begun.iter().all(|item| item.id != film.id));
+    }
+    assert!(library.mark(&"f".repeat(32), true).is_err());
+    assert!(library.mark("..", true).is_err());
 }
 
 #[test]
@@ -537,9 +573,10 @@ fn a_revoked_viewer_cannot_return_to_the_library() {
 
 mod saved {
     use super::*;
-    use lumo_player::jellyfin::{Allowed, Jellyfin};
     use lumo_player::library::Account;
+    use lumo_player::logins::Allowed;
     use lumo_player::sample::LOOKS;
+    use lumo_player::servers::Servers;
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
@@ -566,11 +603,11 @@ mod saved {
                 file,
             }
         }
-        fn open(&self) -> std::io::Result<Jellyfin> {
+        fn open(&self) -> std::io::Result<Servers> {
             Allowed::after_reset(&self.base)?
                 .saved(&self.folder, rustls::RootCertStore::empty().into())
         }
-        fn login(&self) -> Jellyfin {
+        fn login(&self) -> Servers {
             let mut library = self.open().unwrap();
             assert_eq!(library.account().unwrap(), Account::Nobody);
             library.sign_in(&self.room.address.to_string()).unwrap();

@@ -199,6 +199,8 @@ resuming a Jellyfin episode or browsing a photo album in Immich.
 The [first library tests](changes/web.md#browsing-on-isolated-servers)
 suggest two tasks to compare. For photos, show an album from a default
 Immich server and return from a photo to its position in the album.
+[Lumo Player](../player/README.md#a-photo-server) now does this in the lab
+without a browser. Compare it on the TV with Immich Lite.
 For Jellyfin, open a title and return to the same library row. Compare
 playback only after the shared media path can play the test clip.
 
@@ -551,7 +553,9 @@ return to the same result. [Music and audiobooks](lumo-player.md#music-in-develo
 and [posters and covers](lumo-player.md#posters-in-development)
 are in the prepared build. The [film and song check](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
 passed on both virtual outputs. Check listening and album transitions
-on the TV. Use one TV playback path for films, music
+on the TV. [Navidrome](lumo-player.md#a-music-server-in-development), the second
+service, and [Immich](lumo-player.md#a-photo-server-in-development), the third one,
+work in the lab and are not in that build. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
@@ -569,8 +573,9 @@ receiver independent of the Web Engine.
 | Jellyfin | 61% | Films, series, music, audiobooks | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
 | Plex | 30% | Films, series, music | [Through plex.tv](https://developer.plex.tv/pms/). Its rules for other players still need a check. |
 | Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
-| Navidrome | 16% | Music | [The Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
+| Navidrome | 16% | Music | Name and password with [the Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
 | Emby | 4% | Films, series, music | [Name and password](https://dev.emby.media/doc/restapi/User-Authentication.html) |
+| Immich | | Photos, videos | [E-mail address and password](https://api.immich.app/), and the server makes a key for the TV |
 
 The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 4,081 people who run their own servers. They could name more than one.

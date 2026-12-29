@@ -213,7 +213,7 @@ pub fn faults(page: &crate::page::Page, names: &[impl AsRef<str>]) -> Vec<String
                     tell(&question.title);
                     String::new()
                 }
-                Value::Switch(_) | Value::Action | Value::Leave => String::new(),
+                Value::Switch(_) | Value::Action | Value::Leave | Value::Photo(_) => String::new(),
             };
             let is_own = !is_name(&row.title);
             if is_own && title.chars().chain(value.chars()).count() > LINE {

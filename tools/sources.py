@@ -181,6 +181,7 @@ def main():
     parser.add_argument("--cast-media", action="store_true")
     parser.add_argument("--jellyfin", action="store_true")
     parser.add_argument("--sender", action="store_true")
+    parser.add_argument("--navidrome", action="store_true")
     args = parser.parse_args()
     if args.directory.is_symlink():
         raise ValueError("Use a regular cache directory")
@@ -218,6 +219,10 @@ def main():
                 print("Verified the Jellyfin Android sender release.")
             archives(dest, args.fetch, scratch, "jellyfin.lock")
             print("Verified the optional Jellyfin and FFmpeg archives.")
+            return
+        if args.navidrome:
+            archives(dest, args.fetch, scratch, "navidrome.lock")
+            print("Verified the optional Navidrome archive.")
             return
         archives(dest, args.fetch, scratch)
         rust(dest, args.fetch, scratch)

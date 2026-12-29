@@ -27,10 +27,20 @@ fn split(name: &str) -> (&str, Option<&str>) {
 /// Whether this is the name of a list with entries of the library.
 pub(super) fn is_one(name: &str) -> bool {
     name.starts_with("list.")
-        || matches!(
-            name.split('.').next(),
-            Some("found" | "begun" | "heard" | "next")
-        )
+        || name
+            .split('.')
+            .next()
+            .is_some_and(|name| name == "found" || is_of_home(name))
+}
+
+/// Whether this list is a part of the first page, and as old as that.
+pub(super) fn is_of_home(name: &str) -> bool {
+    matches!(name, "begun" | "heard" | "next" | "added")
+}
+
+/// Whether films, shows and others are beside each other in this list.
+fn is_mixed(name: &str) -> bool {
+    matches!(name, "found" | "added")
 }
 
 /// In a list of everything, a word has to say what it is. A film has its length instead.
@@ -42,6 +52,8 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     let name = words::numbered(item);
     let status = words::status(item);
     let kind = match item.kind {
+        // It is among photos in every list.
+        Kind::Video => Some("Video".into()),
         _ if !is_mixed => None,
         Kind::Show => Some("Show".into()),
         // Somebody has put it together, as a collection or a playlist.
@@ -56,7 +68,8 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
         item.show.clone(),
         item.artist.clone(),
         item.year.map(|year| year.to_string()),
-        (!item.length.is_zero()).then(|| words::long(item.length)),
+        words::length(item),
+        item.note.clone(),
     ]);
     link(
         &item.id,
@@ -66,6 +79,19 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     )
     .with_help(&words::cut(&about, 240))
     .with_art(item.art.as_deref())
+}
+
+/// The base shows it on the whole screen, and Player hears nothing of that.
+fn photo(item: &Item, is_mixed: bool, number: usize, count: usize) -> Row {
+    let about = words::list([is_mixed.then(|| "Photo".into()), item.note.clone()]);
+    let photo = page::Photo {
+        name: item.id.clone(),
+        number,
+        count,
+    };
+    Row::new(&item.id, &words::cut(&item.name, 64), Value::Photo(photo))
+        .with_help(&words::cut(&about, 240))
+        .with_art(item.art.as_deref())
 }
 
 /// What somebody has begun to watch, or the books to listen to.
@@ -86,15 +112,21 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
         ("begun", "Continue Watching", &films),
         ("heard", "Continue Listening", &books),
         ("next", "Next Episodes", &home.next),
+        ("added", "Recently Added", &home.added),
     ] {
         if let Some(first) = list.first() {
             let row = link(key, label, key, &first.name);
-            let row = row.with_help(&item_row(first, false).help);
+            let row = row.with_help(&item_row(first, is_mixed(key)).help);
             page.rows.push(row.with_art(first.art.as_deref()));
         }
     }
     let folders = home.folders.iter().take(60);
     page.rows.extend(folders.map(|item| item_row(item, false)));
+    if let Some((server, why)) = &home.silent {
+        let title = format!("Connect to {} Again", words::cut(server, 40));
+        page.rows
+            .push(Row::new("retry", &title, Value::Action).with_help(why));
+    }
     if page.rows.is_empty() {
         page.rows.push(
             Row::new("retry", "Try Again", Value::Action).with_help("There is nothing here yet."),
@@ -113,8 +145,20 @@ impl Shelf {
             ..Page::default()
         };
         // A search finds songs beside films, and nobody means all of them.
-        let is_mixed = self.name == "found";
-        let row = |item: &Item| item_row(item, is_mixed);
+        let is_mixed = is_mixed(&self.name);
+        let is_photo = |item: &&Item| item.kind == Kind::Photo;
+        let count = items.iter().filter(is_photo).count();
+        let rows = |from: usize, items: &[Item]| -> Vec<Row> {
+            let mut number = self.items[..from].iter().filter(is_photo).count();
+            let row = |item: &Item| match item.kind {
+                Kind::Photo => {
+                    number += 1;
+                    photo(item, is_mixed, number, count)
+                }
+                _ => item_row(item, is_mixed),
+            };
+            items.iter().map(row).collect()
+        };
         let above = if is_mixed {
             Vec::new()
         } else {
@@ -131,7 +175,20 @@ impl Shelf {
                 );
         } else if let Some(group) = group {
             let chunk = items.chunks(ROWS).nth(group).ok_or(STALE)?;
-            page.rows.extend(chunk.iter().map(row));
+            page.rows = rows(group * ROWS, chunk);
+            if chunk.iter().any(|item| is_photo(&item)) {
+                // A slide show goes on there, too.
+                let part = |group: usize, id: &str, title: &str| {
+                    let (from, to) = (group * ROWS + 1, items.len().min((group + 1) * ROWS));
+                    let name = format!("{}.{group}", self.name);
+                    (from <= to).then(|| link(id, title, &name, &format!("{from}–{to}")))
+                };
+                page.rows
+                    .extend(part(group + 1, player::NEXT, "Next Photos"));
+                let before = group.checked_sub(1);
+                page.rows
+                    .extend(before.and_then(|group| part(group, player::BEFORE, "Photos Before")));
+            }
         } else if items.len() > ROWS {
             page.rows.extend(above);
             for (i, chunk) in items.chunks(ROWS).enumerate() {
@@ -150,8 +207,9 @@ impl Shelf {
             // A book without chapters is only what is above it.
             let is_whole = items.len() == 1 && items[0].kind == Kind::Chapter;
             page.rows.extend(above);
-            page.rows
-                .extend(items.iter().filter(|_| !is_whole).map(row));
+            if !is_whole {
+                page.rows.extend(rows(0, items));
+            }
         }
         Ok(page)
     }
@@ -186,7 +244,7 @@ impl Visit {
             }
         };
         if let Some(chosen) = &mut self.details {
-            set(&mut chosen.title.item);
+            chosen.items_mut().for_each(set);
         }
         if let Some(shelf) = &mut self.shelf {
             let is_it = |item: &Item| item.id == id && item.kind == Kind::Chapter;
@@ -194,6 +252,19 @@ impl Visit {
                 Some(at) => books::stop(&mut shelf.items, at, position, finished),
                 None => shelf.items.iter_mut().for_each(set),
             }
+        }
+    }
+
+    /// The server knows it already. The list on the way here stays as it is, except for this one.
+    pub(super) fn marked(&mut self, id: &str, is_seen: bool) {
+        self.home = None;
+        let details = self
+            .details
+            .iter_mut()
+            .flat_map(|chosen| chosen.items_mut());
+        let listed = self.shelf.iter_mut().flat_map(|shelf| &mut shelf.items);
+        for item in details.chain(listed).filter(|item| item.id == id) {
+            (item.is_seen, item.position) = (is_seen, Duration::ZERO);
         }
     }
 
@@ -206,7 +277,7 @@ impl Visit {
             return shelf.page(group);
         }
         let (title, items) = match name {
-            "begun" | "heard" | "next" => {
+            _ if is_of_home(name) => {
                 if self.home.is_none() {
                     self.home = Some(library.home()?);
                 }
@@ -214,6 +285,7 @@ impl Visit {
                 match name {
                     "begun" => ("Continue Watching".into(), begun(here, false)),
                     "heard" => ("Continue Listening".into(), begun(here, true)),
+                    "added" => ("Recently Added".into(), here.added.clone()),
                     _ => ("Next Episodes".into(), here.next.clone()),
                 }
             }

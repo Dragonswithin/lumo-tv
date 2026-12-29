@@ -6,15 +6,24 @@ use std::io::{BufRead, ErrorKind, Read, Result};
 const HEAD: usize = 16 * 1024;
 
 /// An HTTP refusal. A local I/O permission failure carries no status.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Denial {
+    /// The server does not take the question itself.
+    Rejected,
     Unauthorized,
     Forbidden,
+}
+
+impl Denial {
+    pub fn of(error: &std::io::Error) -> Option<Self> {
+        error.get_ref()?.downcast_ref().copied()
+    }
 }
 
 impl std::fmt::Display for Denial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            Self::Rejected => "HTTP 400",
             Self::Unauthorized => "HTTP 401",
             Self::Forbidden => "HTTP 403",
         })
@@ -88,7 +97,13 @@ pub(super) fn response<R: BufRead>(mut reader: R, at: Option<u64>) -> Result<Bod
     }
     let status = parsed.code.ok_or_else(bad)?;
     match (status, at) {
-        (200 | 204, None) | (206, Some(_)) => {}
+        (200 | 201 | 204, None) | (206, Some(_)) => {}
+        (400, _) => {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidData,
+                Denial::Rejected,
+            ));
+        }
         (401 | 403, _) => {
             let reason = if status == 401 {
                 Denial::Unauthorized
