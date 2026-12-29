@@ -1,14 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Writes the files that the program remembers things in.
+//! Reads and writes the files that the program remembers things in.
 //!
 //! A new file replaces the old one as a whole, so losing power leaves one of the two. Only
 //! the owner of the program can read them. That is whoever has the folder, even if root writes.
 use std::fs::{File, OpenOptions, Permissions, create_dir_all, rename};
-use std::io::{Result, Write};
+use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::Path;
 
 pub const OWNER_ONLY: u32 = 0o600;
+
+/// The text of a file, or nothing if there is none. After an error the file can still have
+/// everything in it, so nobody may replace it then.
+pub fn read(path: &Path) -> Result<String> {
+    match std::fs::read(path) {
+        // Letters that are damaged make no difference to other damage.
+        Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
 
 /// Let the file at `path` have this text and nothing else.
 pub fn replace(path: &Path, text: &str) -> Result<()> {
@@ -46,6 +57,11 @@ pub mod tests {
             let name = format!("lumo-net-{name}-{}", std::process::id());
             Self(std::env::temp_dir().join(name))
         }
+    }
+
+    /// Let the owner of a file do this with it from now on.
+    pub fn allow(path: &Path, mode: u32) {
+        std::fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
     }
 
     impl Drop for Folder {

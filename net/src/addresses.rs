@@ -7,10 +7,10 @@
 //!
 //! The file has one JSON object in each line: `network` with the name of a radio network or
 //! null for the cable, and the fields of `Fixed`.
-use crate::file::replace;
+use crate::file::{self, replace};
 use crate::fixed::Fixed;
 use lumo_line::json::{self, Value, read_name, show_name};
-use std::io::Result;
+use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "address.json";
@@ -27,6 +27,8 @@ pub enum Place {
 
 pub struct Addresses {
     path: PathBuf,
+    /// Whether the file could be read. If not, it can still have all addresses.
+    is_read: bool,
     /// The one that somebody has chosen last comes last.
     list: Vec<(Place, Fixed)>,
 }
@@ -56,12 +58,22 @@ fn write((place, fixed): &(Place, Fixed)) -> String {
 }
 
 impl Addresses {
-    /// Read the file in `folder`. Lines that make no sense are left out.
+    /// Read the file in `folder`. Lines that make no sense are left out. A file that cannot be
+    /// read stays as it is.
     pub fn open(folder: &Path) -> Self {
         let path = folder.join(FILE);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let list = text.lines().filter_map(read).collect();
-        Self { path, list }
+        let text = file::read(&path);
+        if let Err(e) = &text {
+            eprintln!("cannot read the fixed addresses: {e}");
+        }
+        let is_read = text.is_ok();
+        let list = text.unwrap_or_default();
+        let list = list.lines().filter_map(read).collect();
+        Self {
+            path,
+            is_read,
+            list,
+        }
     }
 
     pub fn get(&self, place: &Place) -> Option<&Fixed> {
@@ -74,6 +86,11 @@ impl Addresses {
     pub fn set(&mut self, place: Place, fixed: Option<Fixed>) -> Result<()> {
         if self.get(&place) == fixed.as_ref() {
             return Ok(());
+        }
+        if !self.is_read {
+            return Err(Error::other(
+                "not saved, because the file could not be read",
+            ));
         }
         let others = self.list.iter().filter(|(known, _)| *known != place);
         let mut list: Vec<_> = others.cloned().collect();
@@ -88,7 +105,8 @@ impl Addresses {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::file::tests::Folder;
+    use crate::file::OWNER_ONLY;
+    use crate::file::tests::{Folder, allow};
     use crate::fixed::example;
     use crate::link::Address;
 
@@ -142,6 +160,22 @@ mod tests {
         assert!(addresses.set(Place::Cable, None).is_err());
         assert_eq!(addresses.get(&Place::Cable), Some(&example()));
         addresses.set(Place::Cable, Some(example())).unwrap();
+    }
+
+    #[test]
+    fn addresses_that_cannot_be_read_stay() {
+        let folder = Folder::new("addresses-unread");
+        let mut addresses = Addresses::open(&folder.0);
+        addresses.set(Place::Cable, Some(example())).unwrap();
+        let path = folder.0.join(FILE);
+        allow(&path, 0);
+        let mut unread = Addresses::open(&folder.0);
+        allow(&path, OWNER_ONLY);
+        let home = Place::Radio(b"Home".into());
+        assert!(unread.set(home.clone(), Some(other())).is_err());
+        assert_eq!(unread.get(&home), None);
+        let addresses = Addresses::open(&folder.0);
+        assert_eq!(addresses.get(&Place::Cable), Some(&example()));
     }
 
     #[test]

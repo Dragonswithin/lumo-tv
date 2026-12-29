@@ -4,13 +4,14 @@
 //! The file has one JSON object in each line. Only the owner of the program can read it.
 //! It holds the key of each network and never a passphrase. A key is useful only for
 //! that one network, while people use a passphrase in other places, too.
-use crate::file::replace;
+use crate::file::{read, replace};
 use crate::secret::{Master, master};
 use lumo_line::json::{self, Value, hex, read_hex, read_name, show_name};
 use std::fmt;
 use std::io::{Error, ErrorKind, Result};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 /// How many letters a passphrase has.
 pub const PASSPHRASE: RangeInclusive<usize> = 8..=63;
@@ -18,6 +19,8 @@ pub const PASSPHRASE: RangeInclusive<usize> = 8..=63;
 const FILE: &str = "network.json";
 /// More networks than anybody uses.
 const MOST: usize = 32;
+/// Without a radio the file is read every minute, and one complaint is enough.
+static COMPLAINT: Once = Once::new();
 
 /// A network that the TV may join.
 #[derive(Clone, PartialEq, Eq)]
@@ -87,6 +90,8 @@ impl Known {
 
 pub struct Store {
     path: PathBuf,
+    /// Whether the file could be read. If not, it can still have all networks.
+    is_read: bool,
     /// The network that somebody has added last comes first.
     networks: Vec<Known>,
     radio: bool,
@@ -94,14 +99,21 @@ pub struct Store {
 
 impl Store {
     /// Read the file in `folder`. Without one, nothing is known and the radio is on.
-    /// Lines that make no sense are left out.
+    /// Lines that make no sense are left out. A file that cannot be read stays as it is, and
+    /// the program begins as without one.
     pub fn open(folder: &Path) -> Self {
         let path = folder.join(FILE);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = read(&path);
+        if let Err(e) = &text {
+            COMPLAINT.call_once(|| eprintln!("cannot read the known networks: {e}"));
+        }
+        let is_read = text.is_ok();
+        let text = text.unwrap_or_default();
         let lines: Vec<_> = text.lines().filter_map(json::read).collect();
         let off = [("radio".to_owned(), Value::Flag(false))];
         Self {
             path,
+            is_read,
             networks: lines.iter().filter_map(|line| Known::read(line)).collect(),
             radio: !lines.iter().any(|line| line[..] == off),
         }
@@ -144,6 +156,11 @@ impl Store {
     }
 
     fn save(&self) -> Result<()> {
+        if !self.is_read {
+            return Err(Error::other(
+                "not saved, because the file could not be read",
+            ));
+        }
         let mut text = format!("{}\n", Value::Object(vec![("radio", self.radio.into())]));
         for network in &self.networks {
             text += &format!("{}\n", network.write());
@@ -156,7 +173,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::file::OWNER_ONLY;
-    use crate::file::tests::Folder;
+    use crate::file::tests::{Folder, allow};
     use std::os::unix::fs::PermissionsExt;
 
     fn known(name: &[u8], passphrase: &str) -> Known {
@@ -202,6 +219,36 @@ mod tests {
         let store = Store::open(&folder.0);
         assert_eq!(store.networks(), [known(b"B", "")]);
         assert!(store.radio());
+    }
+
+    #[test]
+    fn a_damaged_letter_costs_one_network() {
+        let folder = Folder::new("letter");
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let text = b"{\"name\":\"A\",\"key\":\"\xff\"}\n{\"name\":\"B\"}\n";
+        std::fs::write(folder.0.join(FILE), text).unwrap();
+        assert_eq!(Store::open(&folder.0).networks(), [known(b"B", "")]);
+    }
+
+    #[test]
+    fn networks_that_cannot_be_read_stay() {
+        let folder = Folder::new("unread");
+        let list = [known(b"Home", "a phrase for the lab")];
+        let mut store = Store::open(&folder.0);
+        store.add(list[0].clone()).unwrap();
+        store.set_radio(false).unwrap();
+        let path = folder.0.join(FILE);
+        allow(&path, 0);
+        let mut unread = Store::open(&folder.0);
+        allow(&path, OWNER_ONLY);
+        assert!(unread.networks().is_empty() && unread.radio());
+        // Everything works until the program ends, but nobody takes it for saved.
+        assert!(unread.add(known(b"Other", "")).is_err());
+        assert_eq!(unread.networks(), [known(b"Other", "")]);
+        assert!(unread.remove(b"Other").is_err());
+        assert!(unread.set_radio(true).is_err());
+        let store = Store::open(&folder.0);
+        assert!(store.networks() == list && !store.radio());
     }
 
     #[test]
