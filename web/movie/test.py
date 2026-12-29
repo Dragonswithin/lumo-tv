@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 
@@ -820,6 +821,69 @@ def a_track_repeats_itself(files):
         assert abs(sum(len(m.data) for m in base.of(SOUND)) / 192_000 - LENGTH) < 0.1
 
 
+class Source:
+    """The sinks behind pads that go on after their end, like those of a page's media source."""
+
+    def __init__(self, *kinds):
+        self.line = Gst.Pipeline.new(None)
+        self.bus = self.line.get_bus()
+        self.tracks = {}
+        for kind in kinds:
+            sink = Gst.ElementFactory.make(f"rialtomse{kind}sink", None)
+            self.line.add(sink)
+            pad = Gst.Pad.new(kind, Gst.PadDirection.SRC)
+            pad.set_active(True)
+            assert pad.link(sink.get_static_pad("sink")) == Gst.PadLinkReturn.OK
+            self.tracks[kind] = pad, None
+
+    def bring(self, kind, samples, begin=0):
+        """All of them and the end, in a thread of its own. A flush stops it."""
+        pad = self.tracks[kind][0]
+
+        def run():
+            segment = Gst.Segment()
+            segment.init(Gst.Format.TIME)
+            segment.start = segment.time = segment.position = int(begin * Gst.SECOND)
+            pad.push_event(Gst.Event.new_stream_start(kind))
+            if samples:
+                pad.push_event(Gst.Event.new_caps(samples[0].get_caps()))
+            pad.push_event(Gst.Event.new_segment(segment))
+            if all(pad.push(s.get_buffer().copy()) == Gst.FlowReturn.OK for s in samples):
+                pad.push_event(Gst.Event.new_eos())
+
+        thread = threading.Thread(target=run, daemon=True)
+        self.tracks[kind] = pad, thread
+        thread.start()
+
+    def flush(self, kind, seeks=False):
+        pad, thread = self.tracks[kind]
+        assert pad.push_event(Gst.Event.new_flush_start())
+        thread.join(3)
+        assert not thread.is_alive(), "the sink holds its thread in a flush"
+        assert pad.push_event(Gst.Event.new_flush_stop(seeks))
+
+
+def a_seek_after_a_repeat_loses_nothing(files):
+    """The page replaces what was loaded and jumps before any of it has come."""
+    pictures = samples(files / "plain.mp4", "video")
+    with stage() as (base, _):
+        source = Source("video")
+        source.line.set_state(Gst.State.PLAYING)
+        source.bring("video", pictures)
+        wait(lambda: base.film and base.film.position > SECOND // 2)
+        source.flush("video")
+        source.flush("video", seeks=True)
+        # The key frame that this place needs is before it.
+        source.bring("video", pictures[50:100], begin=3)
+        message = source.bus.timed_pop_filtered(
+            9 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+        assert message and message.type == Gst.MessageType.EOS, base.error
+        source.line.set_state(Gst.State.NULL)
+        times = [m.pts for m in base.of(PICTURE, number=base.numbers()[-1])]
+        assert [m.pts for m in base.of(START)] == [0, 3 * SECOND]
+        assert len(times) == 50, (len(times), times[:1])
+
+
 def a_slow_source_holds_the_film(files):
     pictures = samples(files / "plain.mp4", "video")
     with stage() as (base, _):
@@ -1178,7 +1242,8 @@ def main():
                  a_turn_is_not_a_change_of_size, a_film_with_too_many_references_ends_at_once,
                  measured_widths_with_the_same_picture_area,
                  the_number_of_references_is_read_right, says_what_fails,
-                 another_size_in_the_middle, a_track_repeats_itself, a_slow_source_holds_the_film,
+                 another_size_in_the_middle, a_track_repeats_itself,
+                 a_seek_after_a_repeat_loses_nothing, a_slow_source_holds_the_film,
                  loads_while_it_is_paused, the_sound_can_be_longer, the_pictures_can_be_longer,
                  a_gap_in_the_sound, large_pictures_wait_by_their_bytes,
                  the_page_has_its_own_volume, many_channels_become_two,

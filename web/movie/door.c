@@ -375,7 +375,7 @@ static void start(Film *film, guint seek, gint64 origin) {
     film->ahead_size = 0;
     g_array_set_size(film->ahead, 0);
     for (int kind = 0; kind < TRACKS; kind++) {
-        film->tracks[kind].is_fed = FALSE;
+        film->tracks[kind].is_fed = film->tracks[kind].repeats = FALSE;
         film->tracks[kind].last = film->tracks[kind].end = film->tracks[kind].whole = origin;
     }
     say(film, START, origin);
