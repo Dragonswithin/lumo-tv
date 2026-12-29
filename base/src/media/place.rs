@@ -29,13 +29,21 @@ const LAID_OUT: Duration = Duration::from_secs(1);
 /// pixels: 426x240 differs from 1920x1080 by 0.2 percent.
 const ALIKE: f32 = 0.01;
 
+/// Keep the page's rectangle for later comparisons. If it asked for the usual fit,
+/// a change of decoder size must not turn it into a request to stretch the film.
+#[derive(Clone, Copy)]
+struct Accepted {
+    area: [i16; 4],
+    fitted: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Place {
     /// Where the page has had the movie last, while it could be seen: from the left, from the top, the
     /// width and the height. And since when.
     wish: Option<([i16; 4], Instant)>,
     /// Where the pictures are because of that.
-    area: Option<[i16; 4]>,
+    accepted: Option<Accepted>,
     /// The width of the pictures by their height.
     shape: f32,
     /// Since when pictures of that shape come out of the decoder.
@@ -57,18 +65,22 @@ impl Place {
     /// Where pictures of this width and height go now. `last` is what this has said before, also in the
     /// stream before a seek, which can begin again in another quality.
     pub fn frame(&mut self, [width, height]: [u16; 2], last: Option<Frame>, now: Instant) -> Frame {
-        self.follow(f32::from(width) / f32::from(height), now);
-        let usual = Fit::USUAL.frame(self.shape).snapped();
-        let own = self.area.map(|area| Frame::at(area).snapped());
+        let shape = f32::from(width) / f32::from(height);
+        let usual = Fit::USUAL.frame(shape).snapped();
+        self.follow(shape, &usual, now);
+        let own = self
+            .accepted
+            .filter(|a| !a.fitted)
+            .map(|a| Frame::at(a.area).snapped());
         let wanted = own.filter(|own| !own.is_near(&usual)).unwrap_or(usual);
         // Always from the place that the pictures really have, so small steps cannot add up.
         last.filter(|last| last.is_near(&wanted)).unwrap_or(wanted)
     }
 
-    fn follow(&mut self, shape: f32, now: Instant) {
+    fn follow(&mut self, shape: f32, usual: &Frame, now: Instant) {
         if (shape - self.shape).abs() > ALIKE * self.shape {
             self.since = self.since.map(|_| now);
-            self.area = self.area.filter(|area| has_shape(*area, shape));
+            self.accepted = self.accepted.filter(|a| has_shape(a.area, shape));
         }
         self.shape = shape;
         let Some((area, wished)) = self.wish else {
@@ -79,8 +91,8 @@ impl Place {
         // roundings can put the same edge three pixels apart. Keep the latest wish in case
         // the shape changes and the old hole no longer fits.
         if self
-            .area
-            .is_some_and(|last| last == area || Frame::at(last).is_near(&Frame::at(area)))
+            .accepted
+            .is_some_and(|a| a.area == area || Frame::at(a.area).is_near(&Frame::at(area)))
         {
             return;
         }
@@ -91,7 +103,8 @@ impl Place {
             Some(since) => wished <= since || is_over(wished, SETTLED),
         };
         if counts {
-            self.area = Some(area);
+            let fitted = Frame::at(area).snapped().is_near(usual);
+            self.accepted = Some(Accepted { area, fitted });
         }
     }
 }
@@ -253,6 +266,32 @@ mod tests {
             assert_eq!([after(small), after(large)], [last; 2]);
             // An advertisement has a place of its own, and the film comes back to its own one.
             assert_eq!(after(WIDE), at(ALL));
+        }
+    }
+
+    #[test]
+    fn a_seek_to_a_larger_picture_then_a_return_keeps_the_low_opening() {
+        let [small, large] = [[1280, 570], [1920, 856]];
+        let [low, high] = [[0, 113, 1920, 855], [0, 113, 1920, 857]];
+        let first = Trial::new(Some(low)).at(small, 0);
+        // The movie that replaces the old one first hears the page at the new size.
+        // On the way back the page may lead the decoder, or the decoder may go first.
+        for at in [3_150, 4_200] {
+            let mut trial = Trial::new(Some(high));
+            trial.2 = Some(first);
+            assert_eq!(trial.at(large, 0), first);
+            if at < 4_000 {
+                trial.move_to(low, at);
+                assert_eq!(trial.at(large, 3_900), first);
+            }
+            assert_eq!(trial.at(small, 4_000), first);
+            if at > 4_000 {
+                trial.move_to(low, at);
+            }
+            assert_eq!(trial.at(small, 4_600), first);
+            // A different layout on the page still goes through.
+            trial.move_to(SMALL, 5_000);
+            assert_eq!(trial.at(WIDE, 6_000), Frame::at(SMALL));
         }
     }
 
