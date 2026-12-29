@@ -5,13 +5,19 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `0b708a46137f` includes the [decoder handback
+**Installed release** `3b77b8530a63` includes the [narrow strip
+comparison](changes/cast-portrait.md#comparing-a-narrow-strip)
+from `6970533`. The short and long upright films still missed
+pictures in software. A silent 606 × 1080 version reached 240/240
+on the hardware decoder. The TV returned to HDMI-5 at 1080p120 SDR.
+
+**Previous release** `0b708a46137f` includes the [decoder handback
 fix](changes/cast.md#when-the-helper-exits) and [Cast overlay
 measurements](changes/cast-portrait.md#the-last-visible-controls)
 from `1b49783`. The TV kept the update and returned to HDMI-5 at
 1080p120 SDR. Web Engine `ccfba74798db` remains enabled.
 
-**Previous release** `c692b4831a3e` includes Base and Cast from
+**Earlier release** `c692b4831a3e` includes Base and Cast from
 `7c6d926`. The TV played [a licensed H.264 test film](changes/cast.md#first-licensed-test-film)
 through its existing receiver with a public test licence. The clock
 and decoder advanced. Panel appearance, protected sound and subscriber

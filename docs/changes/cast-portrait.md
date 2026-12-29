@@ -634,3 +634,37 @@ These figures exclude reading the screen device, packing uploads
 and displaying the movie. An unchanged final column alone costs
 no new scan. Any gain on the TV depends on the pages that change
 during the first few seconds.
+
+## The same pictures at a height the decoder accepts
+
+On December 29 the TV kept `3b77b8530a63` with the [narrow strip
+comparison](#comparing-a-narrow-strip) from `6970533`. We played
+each silent file once with the same sender and no status requests.
+Here are the changes from [the last pair](#the-last-visible-controls).
+
+| Length | New pictures | Mean scan and pack | Gaps over 50 ms | Longest gap |
+|---|---:|---:|---:|---:|
+| 8 s | 223 → 229 of 240 | 47.47 → 44.75 ms | 32 → 34 | 133.4 → 116.7 ms |
+| 20 s | 573 → 570 of 600 | 53.99 → 47.76 ms | 70 → 109 | 150.0 → 216.8 ms |
+
+Both finished. Each read 36 pages, averaging 75.24 and 75.58 ms
+per read. The last column remained for 43 and 398 new pictures.
+Scanning took less time in both runs. Playback still fell short of
+230 in eight seconds and the longer film had more gaps. One pair
+cannot separate run-to-run variation from the effect on cadence.
+
+With the same build we scaled the short film to the 606 × 1080
+dimensions from [Player's Jellyfin check](../../player/README.md#phone-films-through-jellyfin).
+The local AVC encode kept square pixels, 30 fps, all 240 timestamps
+and a key frame every two seconds. It had four reference pictures
+and a coded height of 1088. Only this new silent file went to Cast.
+
+The hardware decoder took, decoded and reported showing **240/240**
+with zero left out. The sender reported FINISHED 8.92 seconds after
+the first PLAYING event, including 0.51 seconds buffering near the
+start. Neither test had a panel witness. The hardware count and the
+software renderer's count measure different stages. These results
+support asking a server for conversion when available. They leave
+the original tall file on the software path for senders that can
+only supply that file. An actual Player session with the server and
+a visual check of aspect ratio and motion remain open.
