@@ -185,6 +185,7 @@ for path in mounted stream; do
     start next lumo original
     reject stage
     start choose
+    # With -q, grep would leave at the first match, and the starter could not write the rest.
     start status | grep '^version ' | cmp version -
     start status | grep -x 'next original' >/dev/null
     grep -qx original "$tv/system/original/bin/run_plfapp.sh"
@@ -212,7 +213,7 @@ for path in mounted stream; do
         # Base. An answer on another boot cannot approve it either.
         reject start approve-signed "$next"
         grep -q 'Base did not respond' report
-        start status | grep -qx 'next original'
+        start status | grep -x 'next original' >/dev/null
         python3 -BI - "$start_bin" "$tv" "$next" "$boot" <<'BASE'
 import pathlib, socket, subprocess, sys
 
