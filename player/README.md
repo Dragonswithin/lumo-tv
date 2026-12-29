@@ -273,8 +273,9 @@ TV, so Auto Power Off waits for its end. A single photo does not.
 Player shows the JPEG preview that Immich makes of each photo, with 1440
 points on the short side. A server that is set to WebP previews has no
 pictures here. The reader takes baseline and progressive files and scales
-while it reads. It has to hold a progressive file as a whole, and one that
-needs too much memory has no picture. Colors in Display P3, as from an iPhone, become sRGB.
+while it reads, on up to three of the four cores. It has to hold a
+progressive file as a whole, and one that needs more than 24 MB for that has
+no picture. Colors in Display P3, as from an iPhone, become sRGB.
 
 A video has a page with **Play**, and a slide show passes over it. Immich sends
 one file: its own copy if it has made one, or else the original. By

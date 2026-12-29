@@ -54,10 +54,10 @@ impl Gamut {
         self.is_wide = [b"rXYZ", b"gXYZ", b"bXYZ"].into_iter().zip(P3).all(is_p3);
     }
 
-    /// Red, green and blue of each point, one after the other.
-    pub fn apply(&self, colors: &mut [u8]) {
+    /// `None` if the colors are those of the screen already.
+    pub fn change(&self) -> Option<Change> {
         if !self.is_wide {
-            return;
+            return None;
         }
         // The curve of IEC 61966-2-1 in both directions.
         let light: [i32; 256] = from_fn(|code| {
@@ -68,7 +68,7 @@ impl Gamut {
             };
             (light * (LIGHTS - 1) as f32).round() as i32
         });
-        let codes: Vec<u8> = (0..LIGHTS)
+        let codes = (0..LIGHTS)
             .map(|light| {
                 let light = light as f32 / (LIGHTS - 1) as f32;
                 let code = match light {
@@ -78,16 +78,25 @@ impl Gamut {
                 (code * 255.0).round() as u8
             })
             .collect();
-        for point in colors.as_chunks_mut::<3>().0 {
-            let from = point.map(|code| light[usize::from(code)]);
-            *point = TO_SRGB.map(|parts| {
-                let sum: i32 = parts
-                    .iter()
-                    .zip(from)
-                    .map(|(part, light)| part * light)
-                    .sum();
-                codes[((sum + 2048) >> 12).clamp(0, LIGHTS as i32 - 1) as usize]
-            });
-        }
+        Some(Change { light, codes })
+    }
+}
+
+/// The way from one kind of colors to the other.
+pub(super) struct Change {
+    /// The light of each code, and the code of each light.
+    light: [i32; 256],
+    codes: Vec<u8>,
+}
+
+impl Change {
+    /// Red, green and blue of a point.
+    pub fn of(&self, point: [u8; 3]) -> [u8; 3] {
+        let from = point.map(|code| self.light[usize::from(code)]);
+        TO_SRGB.map(|parts| {
+            let parts = parts.iter().zip(from);
+            let sum: i32 = parts.map(|(part, light)| part * light).sum();
+            self.codes[((sum + 2048) >> 12).clamp(0, LIGHTS as i32 - 1) as usize]
+        })
     }
 }

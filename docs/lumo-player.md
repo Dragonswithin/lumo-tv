@@ -261,7 +261,8 @@ from Jellyfin. On the TV, look at these things first:
 
 * how long a photo takes after OK and after an arrow. The processor of
   the TV has to unpack a JPEG of about three million points, and nobody has
-  measured that there,
+  measured that there. The ARM build took 0.11 s for a noisy one of 650 KB, but
+  under QEMU on a PC and on three cores,
 * the memory of Base with three photos of the whole screen, about 20 MB, and
   that of Player while it unpacks one,
 * a slide show of more than ten minutes over an input without a picture,

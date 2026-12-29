@@ -186,9 +186,7 @@ fn a_phone_with_more_colors_does_not_look_pale() {
     let show = |profile: &[u8], color: [u8; 3]| {
         let mut gamut = Gamut::default();
         gamut.read(profile);
-        let mut colors = color;
-        gamut.apply(&mut colors);
-        colors
+        gamut.change().map_or(color, |change| change.of(color))
     };
     let p3 = profile([
         [0.51512, 0.24120, -0.00105],

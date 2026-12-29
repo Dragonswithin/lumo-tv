@@ -49,6 +49,12 @@ impl Code {
     }
 }
 
+/// Whether one of the four bytes is `ff`. Its opposite is zero, and only a zero gets its highest bit by
+/// losing one.
+fn has_ff(four: u32) -> bool {
+    (!four).wrapping_sub(0x0101_0101) & four & 0x8080_8080 != 0
+}
+
 pub(super) struct Bits<'a> {
     data: &'a [u8],
     /// The next ones, from the highest on, and how many there are.
@@ -70,6 +76,20 @@ impl<'a> Bits<'a> {
 
     /// At least 25 bits.
     fn fill(&mut self) {
+        if let Some(four) = self.data.first_chunk() {
+            let four = u32::from_be_bytes(*four);
+            // Without a byte `ff` nothing in them is special, and they need only one step.
+            if !has_ff(four) {
+                let bytes = (32 - self.count) / 8;
+                let bits = 8 * bytes;
+                if bits > 0 {
+                    self.next |= (four >> (32 - bits)) << (32 - bits - self.count);
+                    self.count += bits;
+                    self.data = &self.data[bytes as usize..];
+                }
+                return;
+            }
+        }
         while self.count <= 24 {
             let byte = match self.data {
                 [0xff, 0, rest @ ..] => {

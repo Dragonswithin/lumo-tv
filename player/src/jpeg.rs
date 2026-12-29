@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Reads photos, as ITU-T T.81 describes JPEG, in the size in which the TV shows them.
 //!
-//! Immich sends its previews in this format alone and in one size for every device. A photo is made of
+//! Immich sends its previews in this format alone and in one size for every device: 1440 points on the
+//! short side, in one pass, with a color for each point and in the colors of newer phones. A photo is made of
 //! blocks with eight by eight points, and each has its coarse parts first. So a smaller picture
 //! needs only a part of every block. `plane` makes each block as small as the room allows and then
 //! brings the color, which most files have in fewer points, and the brightness to the same size.
@@ -9,11 +10,12 @@
 //! `read` goes through the pieces of a file. `scan` reads the blocks of one pass, with `entropy` for
 //! the bits. A file has all of a block at once, or, if it is progressive, a little more in each
 //! pass. Then all blocks wait in memory. `gamut` turns the colors of newer phones into the ones of
-//! the screen. Arithmetic coding, twelve bits and the four colors of a printer have no picture here,
+//! the screen. `crew` lets more than one core work on a photo. Arithmetic coding, twelve bits and the four colors of a printer have no picture here,
 //! because no preview has them.
 //!
 //! Every file comes from outside. One that is damaged or too large is no picture, and nothing here
 //! can fail in another way.
+mod crew;
 mod entropy;
 mod gamut;
 mod plane;
@@ -24,14 +26,18 @@ mod tests;
 use crate::png::Image;
 use entropy::Code;
 use gamut::Gamut;
-use plane::Plane;
+use plane::{Plane, Rows};
 
 /// Points of a file. A camera has fewer, and more would take too long.
 const MOST_POINTS: usize = 64 << 20;
-/// Numbers of a progressive file that wait in memory, two bytes each.
-const MOST_WAITING: usize = 16 << 20;
+/// Numbers of a progressive file that wait in memory, two bytes each. The base lets Player have 64 MB
+/// in all, and Player ends if it needs more. This is enough for 2900 by 1440 points, each with a color.
+const MOST_WAITING: usize = 12 << 20;
 /// A progressive file has about ten passes. Each one more costs time for all blocks.
 const MOST_SCANS: usize = 64;
+
+/// The numbers of a block, row by row, as the file has them.
+type Block = [i16; 64];
 
 /// The place in a block, row by row, of each number in the order of a file: from the coarse ones at
 /// the upper left to the fine ones, along the diagonals and back again.
@@ -76,7 +82,7 @@ struct Part {
     kept: [usize; 2],
     plane: Plane,
     /// The numbers of all blocks of a progressive file.
-    waiting: Vec<i16>,
+    waiting: Vec<Block>,
 }
 
 struct Frame {
@@ -194,9 +200,10 @@ impl Frame {
         }
         for part in &mut parts {
             if is_progressive {
-                part.waiting = vec![0; 64 * part.kept[0] * part.kept[1]];
+                part.waiting = vec![[0; 64]; part.kept[0] * part.kept[1]];
+            } else {
+                part.plane.make_room();
             }
-            part.plane.make_room();
         }
         Some(Self {
             size: target,
@@ -206,7 +213,7 @@ impl Frame {
         })
     }
 
-    /// Bring the blocks that have waited into the picture.
+    /// Bring the blocks that have waited into the picture. Each part makes room for the next one.
     fn finish(&mut self, tables: &Tables) -> Option<()> {
         for part in self
             .parts
@@ -214,14 +221,20 @@ impl Frame {
             .filter(|part| !part.waiting.is_empty())
         {
             let steps = tables.steps[part.steps].as_ref()?;
-            let mut block = [0; 64];
-            for (at, waiting) in part.waiting.as_chunks::<64>().0.iter().enumerate() {
-                for ((to, from), step) in block.iter_mut().zip(waiting).zip(steps) {
-                    *to = i32::from(*from) * i32::from(*step);
+            let waiting = std::mem::take(&mut part.waiting);
+            part.plane.make_room();
+            let (turn, points) = part.plane.divide(1);
+            let rows = waiting.chunks(part.kept[0]).zip(points);
+            crew::share(Rows::draw, |give| {
+                for (blocks, points) in rows {
+                    give(Rows {
+                        turn,
+                        steps,
+                        blocks: blocks.into(),
+                        points,
+                    });
                 }
-                part.plane
-                    .draw([at % part.kept[0], at / part.kept[0]], &block);
-            }
+            });
         }
         Some(())
     }
@@ -276,8 +289,8 @@ pub fn read(file: &[u8], room: [u16; 2]) -> Option<Image> {
     frame.finish(&tables)?;
     is_plain |= frame.parts.iter().map(|part| part.id).eq(*b"RGB");
     let planes: Vec<_> = frame.parts.iter().map(|part| &part.plane).collect();
-    let mut colors = plane::together(&planes, frame.size, is_plain);
-    gamut.apply(&mut colors);
+    let change = gamut.change();
+    let colors = plane::together(&planes, frame.size, is_plain, change.as_ref());
     let size = frame.size.map(|way| way as u16);
     Some(Image { size, colors })
 }

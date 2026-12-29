@@ -4,8 +4,12 @@
 //! A plain file has one pass with all numbers of every block. A progressive one begins with a coarse
 //! picture and has more passes, each for a band of numbers or for one more bit of them, see T.81
 //! annex G. Such a pass has only one part of the picture, except for the first number of a block.
+//!
+//! The bits can only be read one after the other. In a plain file each row of blocks is ready after
+//! that, and `crew` turns it into points while this goes on with the next one.
 use super::entropy::{Bits, Code};
-use super::{Frame, ORDER, Tables};
+use super::plane::Rows;
+use super::{Block, Frame, ORDER, Tables, crew};
 
 /// What a pass brings.
 struct Pass {
@@ -16,27 +20,25 @@ struct Pass {
     bit: u32,
     /// Whether the numbers are known down to the bit above.
     is_finer: bool,
+    is_progressive: bool,
 }
 
 /// One part of the picture in a pass.
 struct Source<'a> {
-    part: usize,
+    /// Its blocks in each group, across and down, and all beside each other in memory.
+    share: [usize; 2],
+    row: usize,
     first: Option<&'a Code>,
     others: Option<&'a Code>,
     /// The first number of a block is the difference to the one before.
     last: i32,
 }
 
-/// All numbers of a block, each as large as it is.
-fn whole(
-    bits: &mut Bits,
-    source: &mut Source,
-    steps: &[u16; 64],
-    block: &mut [i32; 64],
-) -> Option<()> {
+/// All numbers of a block.
+fn whole(bits: &mut Bits, source: &mut Source, block: &mut Block) -> Option<()> {
     let count = bits.value(source.first?)?;
     source.last = source.last.wrapping_add(bits.signed(u32::from(count & 15)));
-    block[0] = source.last.wrapping_mul(steps[0].into());
+    block[0] = source.last as i16;
     let others = source.others?;
     let mut at = 1;
     while at < 64 {
@@ -46,8 +48,7 @@ fn whole(
             (15, 0) => at += 16,
             (_, 0) => break,
             _ => {
-                let place = *ORDER.get(at + zeros)?;
-                block[place] = bits.signed(count) * i32::from(steps[place]);
+                block[*ORDER.get(at + zeros)?] = bits.signed(count) as i16;
                 at += zeros + 1;
             }
         }
@@ -61,7 +62,7 @@ fn begin(
     code: &Code,
     pass: &Pass,
     empty: &mut u32,
-    block: &mut [i16; 64],
+    block: &mut Block,
 ) -> Option<()> {
     if let Some(left) = empty.checked_sub(1) {
         *empty = left;
@@ -101,7 +102,7 @@ fn go_on(
     code: &Code,
     pass: &Pass,
     empty: &mut u32,
-    block: &mut [i16; 64],
+    block: &mut Block,
 ) -> Option<()> {
     let bit = 1_i16 << pass.bit;
     let mut at = pass.from;
@@ -145,6 +146,71 @@ fn go_on(
     Some(())
 }
 
+/// The way through all blocks of a pass.
+struct Reader<'a, 'b> {
+    bits: Bits<'a>,
+    pass: Pass,
+    sources: Vec<Source<'b>>,
+    /// Groups of blocks beside each other, and how many are done.
+    groups: usize,
+    done: usize,
+    /// After so many groups there is a mark. Zero means never.
+    restart: usize,
+    /// Blocks from here on that have nothing in this band.
+    empty: u32,
+}
+
+impl Reader<'_, '_> {
+    /// The next row of groups. `rows` has the blocks of each source in it.
+    fn row(&mut self, rows: &mut [&mut [Block]]) -> Option<()> {
+        for x in 0..self.groups {
+            if self.restart > 0 && self.done > 0 && self.done.is_multiple_of(self.restart) {
+                if self.bits.is_over() {
+                    return None;
+                }
+                self.bits.restart()?;
+                self.sources.iter_mut().for_each(|source| source.last = 0);
+                self.empty = 0;
+            }
+            self.done += 1;
+            for (source, blocks) in self.sources.iter_mut().zip(rows.iter_mut()) {
+                let [across, down] = source.share;
+                for y in 0..down {
+                    let first = y * source.row + x * across;
+                    for block in blocks.get_mut(first..first + across)? {
+                        let (bits, pass) = (&mut self.bits, &self.pass);
+                        read_block(bits, pass, source, &mut self.empty, block)?;
+                    }
+                }
+            }
+        }
+        (!self.bits.is_over()).then_some(())
+    }
+}
+
+/// What this pass has of a block.
+fn read_block(
+    bits: &mut Bits,
+    pass: &Pass,
+    source: &mut Source,
+    empty: &mut u32,
+    block: &mut Block,
+) -> Option<()> {
+    match (pass.from, pass.is_finer) {
+        _ if !pass.is_progressive => whole(bits, source, block)?,
+        (0, false) => {
+            let count = bits.value(source.first?)?;
+            let more = bits.signed(u32::from(count & 15));
+            source.last = source.last.wrapping_add(more);
+            block[0] = (source.last << pass.bit) as i16;
+        }
+        (0, true) => block[0] |= (bits.take(1) << pass.bit) as i16,
+        (_, false) => begin(bits, source.others?, pass, empty, block)?,
+        (_, true) => go_on(bits, source.others?, pass, empty, block)?,
+    }
+    Some(())
+}
+
 /// Read a pass with this head from the beginning of `data`. Returns what comes after it.
 pub(super) fn read<'a>(
     frame: &mut Frame,
@@ -154,83 +220,84 @@ pub(super) fn read<'a>(
     data: &'a [u8],
 ) -> Option<&'a [u8]> {
     let (count, head) = head.split_first()?;
-    let (sources, head) = head.split_at_checked(2 * usize::from(*count))?;
+    let (ids, head) = head.split_at_checked(2 * usize::from(*count))?;
     let &[from, to, bits] = head.first_chunk::<3>()?;
-    let mut parts = Vec::new();
-    for [id, codes] in sources.as_chunks::<2>().0 {
-        let part = frame.parts.iter().position(|part| part.id == *id)?;
-        if parts.iter().any(|source: &Source| source.part == part) {
-            return None;
-        }
-        parts.push(Source {
-            part,
-            first: tables.first.get(usize::from(codes >> 4))?.as_ref(),
-            others: tables.others.get(usize::from(codes & 15))?.as_ref(),
-            last: 0,
-        });
-    }
     let pass = Pass {
         from: from.into(),
         to: to.into(),
         bit: u32::from(bits & 15),
         is_finer: bits >> 4 != 0,
+        is_progressive: frame.is_progressive,
     };
     let is_band = match (pass.from, pass.to) {
         (0, 0) => true,
         (0, _) => false,
-        (from, to) => from <= to && to < 64 && parts.len() == 1,
+        (from, to) => from <= to && to < 64 && *count == 1,
     };
-    if parts.is_empty() || frame.is_progressive && (!is_band || pass.bit > 13) {
+    if *count == 0 || pass.is_progressive && (!is_band || pass.bit > 13) {
         return None;
     }
-    // A pass with one part has only the blocks that can be seen, and no groups.
-    let (groups, is_alone) = match &parts[..] {
-        [one] => (frame.parts[one.part].blocks, true),
-        _ => (frame.groups, false),
-    };
-    let mut bits = Bits::new(data);
-    let mut empty = 0;
-    for group in 0..groups[0] * groups[1] {
-        if restart > 0 && group > 0 && group % restart == 0 {
-            if bits.is_over() {
-                return None;
-            }
-            bits.restart()?;
-            parts.iter_mut().for_each(|source| source.last = 0);
-            empty = 0;
+    let mut groups = frame.groups;
+    let mut left: Vec<_> = frame.parts.iter_mut().collect();
+    let (mut parts, mut sources) = (Vec::new(), Vec::new());
+    for [id, codes] in ids.as_chunks::<2>().0 {
+        // A part that is here twice is not left the second time.
+        let part = left.swap_remove(left.iter().position(|part| part.id == *id)?);
+        let mut share = part.share;
+        if *count == 1 {
+            // A pass with one part has only the blocks that can be seen, and no groups.
+            (groups, share) = (part.blocks, [1, 1]);
         }
-        let [x, y] = [group % groups[0], group / groups[0]];
-        for source in &mut parts {
-            let part = &mut frame.parts[source.part];
-            let share = if is_alone { [1, 1] } else { part.share };
-            for number in 0..share[0] * share[1] {
-                let x = x * share[0] + number % share[0];
-                let y = y * share[1] + number / share[0];
-                if !frame.is_progressive {
-                    let mut block = [0; 64];
-                    let steps = tables.steps[part.steps].as_ref()?;
-                    whole(&mut bits, source, steps, &mut block)?;
-                    part.plane.draw([x, y], &block);
-                    continue;
-                }
-                let at = y * part.kept[0] + x;
-                let block = &mut part.waiting.as_chunks_mut::<64>().0[at];
-                match (pass.from, pass.is_finer) {
-                    (0, false) => {
-                        let count = bits.value(source.first?)?;
-                        let more = bits.signed(u32::from(count & 15));
-                        source.last = source.last.wrapping_add(more);
-                        block[0] = (source.last << pass.bit) as i16;
-                    }
-                    (0, true) => block[0] |= (bits.take(1) << pass.bit) as i16,
-                    (_, false) => begin(&mut bits, source.others?, &pass, &mut empty, block)?,
-                    (_, true) => go_on(&mut bits, source.others?, &pass, &mut empty, block)?,
-                }
-            }
-        }
-        if x + 1 == groups[0] && bits.is_over() {
-            return None;
-        }
+        sources.push(Source {
+            share,
+            row: part.kept[0],
+            first: tables.first.get(usize::from(codes >> 4))?.as_ref(),
+            others: tables.others.get(usize::from(codes & 15))?.as_ref(),
+            last: 0,
+        });
+        parts.push(part);
     }
-    Some(bits.rest())
+    let sizes: Vec<_> = sources.iter().map(|one| one.row * one.share[1]).collect();
+    let downs: Vec<_> = sources.iter().map(|one| one.share[1]).collect();
+    let mut reader = Reader {
+        bits: Bits::new(data),
+        pass,
+        sources,
+        groups: groups[0],
+        done: 0,
+        restart,
+        empty: 0,
+    };
+    if reader.pass.is_progressive {
+        let waiting = parts.into_iter().zip(&sizes);
+        let mut waiting: Vec<_> = waiting
+            .map(|(part, size)| part.waiting.chunks_mut(*size))
+            .collect();
+        for _ in 0..groups[1] {
+            let rows = waiting.iter_mut().map(Iterator::next);
+            reader.row(&mut rows.collect::<Option<Vec<_>>>()?)?;
+        }
+        return Some(reader.bits.rest());
+    }
+    let mut planes = Vec::new();
+    for (part, down) in parts.into_iter().zip(downs) {
+        let steps = tables.steps[part.steps].as_ref()?;
+        planes.push((steps, part.plane.divide(down)));
+    }
+    crew::share(Rows::draw, |give| {
+        for _ in 0..groups[1] {
+            let mut rows: Vec<_> = sizes.iter().map(|size| vec![[0; 64]; *size]).collect();
+            reader.row(&mut rows.iter_mut().map(Vec::as_mut_slice).collect::<Vec<_>>())?;
+            for ((steps, (turn, points)), blocks) in planes.iter_mut().zip(rows) {
+                give(Rows {
+                    turn,
+                    steps,
+                    blocks: blocks.into(),
+                    points: points.next()?,
+                });
+            }
+        }
+        Some(())
+    })?;
+    Some(reader.bits.rest())
 }
