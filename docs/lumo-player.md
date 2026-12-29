@@ -368,6 +368,10 @@ receiver still need independent measurements.
   For [Dolby Vision profile 5](changes/player-install.md#dolby-vision-through-jellyfin)
   prefer a compatible edition. Otherwise the native client asks Jellyfin
   for 1080p SDR or smaller. Conversion needs server support.
+  If the first packets show profile 5 in a file listed as SDR,
+  try [one matching version](changes/player-install.md#reopening-a-compatible-version)
+  with the same runtime and track choices. Continue Watching
+  prefers the playable version with the saved position.
 * Leave details visible during startup. After 150 ms show “Opening…”.
   Back can cancel. Reveal the picture after about 50 ms of progress
   on the display or a confirmed paused picture. Check this transition

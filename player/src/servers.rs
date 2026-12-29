@@ -298,6 +298,14 @@ impl Library for Servers {
         }
     }
 
+    fn alternate_picture(&mut self, wish: &Wish) -> Result<Option<Data>> {
+        if self.opened == Side::Main && Side::of(&wish.id) == Side::Main {
+            self.main.alternate_picture(wish)
+        } else {
+            Ok(None)
+        }
+    }
+
     fn convert(&mut self, wish: &Wish) -> Result<Data> {
         self.opened = Side::of(&wish.id);
         match self.opened {

@@ -115,6 +115,11 @@ impl Feed {
         let converted = data.video_converted();
         match Self::new(data, wish.from, number) {
             Ok(feed) => Ok(feed),
+            Err(e) if !converted && e.get_ref().is_some_and(|e| e.is::<NeedsVision>()) => {
+                let data = library.alternate_picture(wish)?.ok_or(VISION)?;
+                // One attempt. A second mislabeled source cannot loop.
+                Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED))
+            }
             Err(e) if e.kind() == ErrorKind::Unsupported => {
                 if converted {
                     Err(REFUSED)

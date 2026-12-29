@@ -55,6 +55,7 @@ impl Saved {
             client: client.clone().signed(&self.token)?,
             check: Some((client, self.server.clone())),
             opened: None,
+            edition: None,
             playing: None,
         })
     }

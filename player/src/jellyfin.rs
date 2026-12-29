@@ -70,6 +70,9 @@ struct Active {
     check: Option<(Client, String)>,
     /// What was opened last, until it begins. Then it plays, and the next one can be opened.
     opened: Option<Box<delivery::Playing>>,
+    /// The most recent alternate source, in memory for this account only.
+    /// Keep its ID for reopens and subtitle requests for the same item.
+    edition: Option<(String, String)>,
     playing: Option<Box<delivery::Playing>>,
 }
 
@@ -189,6 +192,7 @@ impl Jellyfin {
             client: p.client.clone().signed(token).map_err(error)?,
             check: None,
             opened: None,
+            edition: None,
             playing: None,
         };
         if let Some(storage) = &self.storage {
@@ -341,6 +345,9 @@ impl Library for Jellyfin {
     }
     fn open(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|s, t| s.open(wish, t, false))
+    }
+    fn alternate_picture(&mut self, wish: &Wish) -> Result<Option<Data>> {
+        self.with(|s, t| s.alternate_picture(wish, t))
     }
     fn convert(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|s, t| s.open(wish, t, true))

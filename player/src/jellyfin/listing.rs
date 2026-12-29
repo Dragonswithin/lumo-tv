@@ -200,6 +200,7 @@ mod tests {
             client,
             check: None,
             opened: None,
+            edition: None,
             playing: None,
         };
         (active, server)

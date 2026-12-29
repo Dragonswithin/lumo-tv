@@ -198,7 +198,11 @@ pub(super) fn marks(data: &Value) -> impl Iterator<Item = Mark> {
     marks.map(|mark| (time(&mark["StartPositionTicks"]), text(&mark["Name"], 180)))
 }
 
-fn details(data: &Value) -> Option<(Value, Title)> {
+fn details(
+    data: &Value,
+    prefer: Option<&str>,
+    accept: impl Fn(&Value, &[Value], &Picture) -> bool,
+) -> Option<(Value, Title)> {
     let item = item(data)?;
     if !matches!(item.kind, Kind::Film | Kind::Episode) {
         return None;
@@ -216,9 +220,16 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             let video = streams.iter().find(|v| {
                 v["Type"] == "Video" && v["IsExternal"] != true && v["IsImage"] != true
             })?;
-            Some((source, streams, picture(video)?))
+            let info = picture(video)?;
+            accept(source, streams, &info).then_some((source, streams, info))
         })
-        .max_by_key(|(_, _, p)| (p.is_original, p.width.saturating_mul(p.height)))?;
+        .max_by_key(|(s, _, p)| {
+            // Continue Watching can point to a smaller copy with its
+            // own position. Use that version while it is still playable.
+            let selected = prefer.or_else(|| (!item.position.is_zero()).then_some(&item.id));
+            let matches = selected.is_some_and(|id| s["Id"] == id);
+            (p.is_original, matches, p.width.saturating_mul(p.height))
+        })?;
     let (source, streams, picture) = best;
     let mut marks: Vec<_> = marks(data).take(CHAPTERS).collect();
     marks.retain(|(at, _)| item.length.is_zero() || *at < item.length);
@@ -243,6 +254,35 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             skips: Vec::new(),
         },
     ))
+}
+
+/// Only replace the picture. A different cut or a changed sound or
+/// subtitle selection would invalidate the choice on the title page.
+pub(super) fn alternate(data: &Value, failed: &str) -> Option<(Value, Title)> {
+    let (old, title) = details(data, None, |source, _, _| source["Id"] == failed)?;
+    let duration = old["RunTimeTicks"].as_u64().filter(|t| *t > 0)?;
+    details(data, None, |source, streams, info| {
+        info.is_original
+            && info.range != Range::DolbyVision
+            && source["Id"]
+                .as_str()
+                .is_some_and(|id| !id.eq_ignore_ascii_case(failed))
+            && source["RunTimeTicks"] == duration
+            && streams
+                .iter()
+                .filter_map(track)
+                .eq(title.tracks.iter().cloned())
+    })
+}
+
+/// A version is also a library item only if both identifiers occur in
+/// this item's list. Do not look up an unrelated stream as an item.
+fn siblings(data: &Value, other: &str) -> bool {
+    let Some(sources) = data["MediaSources"].as_array() else {
+        return false;
+    };
+    let has = |id: &str| sources.iter().take(32).any(|s| s["Id"] == id);
+    data["Id"].as_str().is_some_and(has) && has(other)
 }
 
 /// Where the server has the list of this entry.
@@ -323,7 +363,22 @@ impl Active {
     }
     /// The server also forgets the place in it, both times.
     pub(super) fn mark(&self, name: &str, is_seen: bool, until: Instant) -> Result<()> {
-        let path = format!("/UserPlayedItems/{}?userId={}", id(name)?, self.user_id);
+        // Change only the copy shown. Check both listings again before
+        // a write, as the server can regroup versions during a visit.
+        let chosen;
+        let target =
+            if let Some((_, recorded)) = self.edition.as_ref().filter(|(item, _)| item == name) {
+                let data = self.get(name, until)?;
+                let (source, _) = self.selection(name, &data)?;
+                chosen = self
+                    .version(&data, &source, until)?
+                    .filter(|other| other.id == *recorded)
+                    .ok_or(GONE)?;
+                &chosen.id
+            } else {
+                name
+            };
+        let path = format!("/UserPlayedItems/{}?userId={}", id(target)?, self.user_id);
         let answer = match is_seen {
             true => self.client.json(&path, Some(&json!({})), until).map(drop),
             false => self.client.delete(&path, until),
@@ -358,9 +413,19 @@ impl Active {
     /// The details with what comes after it: the other files of a film, because the server has only
     /// the first one in its lists, or the next episode, and with the parts to jump over. Without
     /// them, this one still plays.
-    pub(super) fn title(&self, name: &str, until: Instant) -> Result<Title> {
+    pub(super) fn title(&mut self, name: &str, until: Instant) -> Result<Title> {
         let data = self.get(name, until)?;
-        let (_, mut title) = details(&data).ok_or(GONE)?;
+        let (source, mut title) = self.selection(name, &data)?;
+        if let Some(chosen) = self.version(&data, &source, until)? {
+            // Playback reports retain the real source. Jellyfin can
+            // keep its progress separately from the search result.
+            title.item.position = chosen.position;
+            title.item.is_seen = chosen.is_seen;
+            title.item.length = chosen.length;
+            self.edition = Some((name.to_owned(), chosen.id));
+        } else if self.edition.as_ref().is_some_and(|(item, _)| item == name) {
+            self.edition = None;
+        }
         if number(&data["PartCount"]).is_some_and(|count| count > 1) {
             let path = format!("/Videos/{name}/AdditionalParts?");
             title.parts = self.entries(&path, PARTS, until).unwrap_or_default();
@@ -377,9 +442,38 @@ impl Active {
         title.skips = self.skips(&title, until);
         Ok(title)
     }
+    fn version(&self, data: &Value, source: &Value, until: Instant) -> Result<Option<Item>> {
+        let name = identifier(&data["Id"])?;
+        let sid = identifier(&source["Id"])?;
+        if sid == name || !siblings(data, sid) {
+            return Ok(None);
+        }
+        let other = match self.get(sid, until) {
+            Ok(other) => other,
+            Err(EXPIRED) => return Err(EXPIRED),
+            Err(_) => return Ok(None),
+        };
+        if siblings(&other, name)
+            && other["Type"] == data["Type"]
+            && source["RunTimeTicks"].as_u64().is_some_and(|n| n > 0)
+            && other["RunTimeTicks"] == source["RunTimeTicks"]
+        {
+            return Ok(item(&other));
+        }
+        Ok(None)
+    }
+
+    fn selection(&self, name: &str, data: &Value) -> Result<(Value, Title)> {
+        let chosen = self
+            .edition
+            .as_ref()
+            .and_then(|(item, source)| (item == name || source == name).then_some(source.as_str()));
+        details(data, chosen, |_, _, _| true).ok_or(GONE)
+    }
+
     pub(super) fn details(&self, name: &str, until: Instant) -> Result<(Value, Title)> {
         let data = self.get(name, until)?;
-        details(&data).ok_or(GONE)
+        self.selection(name, &data)
     }
     pub(super) fn subtitles(&self, name: &str, number: u32, until: Instant) -> Result<String> {
         let (source, title) = self.details(name, until)?;
@@ -471,10 +565,81 @@ mod tests {
                     }]}
                 ]
             });
-            let (source, title) = details(&data).unwrap();
+            let (source, title) = details(&data, None, |_, _, _| true).unwrap();
             assert_eq!(source["Id"], "c".repeat(32));
             assert!(title.picture.is_original);
         }
+    }
+
+    #[test]
+    fn editions_must_keep_the_cut_and_tracks() {
+        let video = json!({"Type":"Video","Codec":"h264","Width":640,"Height":360,
+                           "BitDepth":8,"AverageFrameRate":24});
+        let sound = json!({"Type":"Audio","Index":1,"Codec":"aac","Channels":2,"Language":"eng"});
+        let subtitles = json!({"Type":"Subtitle","Index":2,"Codec":"srt","Language":"spa"});
+        let failed = "b".repeat(32);
+        let old =
+            json!({"Id":failed, "RunTimeTicks":80_000_000,"MediaStreams":[video,sound,subtitles]});
+        let mut new = old.clone();
+        new["Id"] = "c".repeat(32).into();
+        let try_it = |source: &Value| {
+            alternate(
+                &json!({"Id":"a".repeat(32), "Name":"Coast", "Type":"Movie",
+                "MediaSources":[old,source]}),
+                &failed,
+            )
+            .map(|(s, _)| s["Id"].clone())
+        };
+        assert_eq!(try_it(&new), Some(new["Id"].clone()));
+        assert_eq!(try_it(&old), None);
+        let mut shorter = new.clone();
+        shorter["RunTimeTicks"] = 78_750_000.into();
+        assert_eq!(try_it(&shorter), None);
+        shorter["RunTimeTicks"] = Value::Null;
+        assert_eq!(try_it(&shorter), None);
+        for (index, field, different) in [
+            (1, "Language", json!("fra")),
+            (1, "Index", json!(5)),
+            (2, "Language", json!("deu")),
+            (2, "IsDefault", json!(true)),
+            (0, "Width", json!(8192)),
+            (0, "VideoRangeType", json!("DOVI")),
+        ] {
+            let mut other = new.clone();
+            other["MediaStreams"][index][field] = different;
+            assert_eq!(try_it(&other), None);
+        }
+    }
+
+    #[test]
+    fn continue_with_the_copy_that_has_the_position() {
+        let big = "e".repeat(32);
+        let small = "d".repeat(32);
+        let video = |name: &str, w: u32| {
+            json!({"Id":name, "MediaStreams":[{
+            "Type":"Video", "Codec":"h264","Width":w,"Height":360,
+            "BitDepth":8,"AverageFrameRate":24}]})
+        };
+        let mut data = json!({"Id":small, "Name":"Sea", "Type":"Movie",
+            "MediaSources":[video(&small,640),video(&big,1280)]});
+        let width = |data: &Value, choice: Option<&str>| {
+            details(data, choice, |_, _, _| true)
+                .unwrap()
+                .1
+                .picture
+                .width
+        };
+        assert!(siblings(&data, &big));
+        assert!(!siblings(&data, &"a".repeat(32)));
+        assert_eq!(width(&data, None), 1280);
+        assert_eq!(width(&data, Some(&small)), 640);
+        data["UserData"] = json!({"PlaybackPositionTicks":45_000_000});
+        assert_eq!(width(&data, None), 640);
+        data["MediaSources"][0]["MediaStreams"][0]["IsInterlaced"] = true.into();
+        assert_eq!(width(&data, None), 1280);
+        data["MediaSources"].as_array_mut().unwrap().remove(0);
+        assert_eq!(width(&data, Some(&small)), 1280);
+        assert!(!siblings(&data, &big));
     }
 
     #[test]

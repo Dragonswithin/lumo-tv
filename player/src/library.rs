@@ -382,6 +382,11 @@ pub trait Library: Send {
     fn title(&mut self, id: &str) -> Result<Title>;
 
     fn open(&mut self, wish: &Wish) -> Result<Data>;
+    /// A different file for this title when the first one's color
+    /// metadata cannot be used. Never convert the misidentified file.
+    fn alternate_picture(&mut self, _wish: &Wish) -> Result<Option<Data>> {
+        Ok(None)
+    }
     /// One retry after the real codec headers ruled out direct playback.
     fn convert(&mut self, _wish: &Wish) -> Result<Data> {
         Err("This server cannot convert the picture.")

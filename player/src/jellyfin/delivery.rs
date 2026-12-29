@@ -141,8 +141,40 @@ fn chosen(title: &Title, want: Option<u32>) -> Result<Option<&Track>> {
 
 impl Active {
     pub(super) fn open(&mut self, wish: &Wish, until: Instant, force: bool) -> Result<Data> {
+        let (source, title) = self.details(&wish.id, until)?;
+        self.deliver(wish, until, force, source, title)
+    }
+
+    pub(super) fn alternate_picture(
+        &mut self,
+        wish: &Wish,
+        until: Instant,
+    ) -> Result<Option<Data>> {
         let item = id(&wish.id)?;
-        let (source, title) = self.details(item, until)?;
+        let Some(failed) = self.opened.as_ref().filter(|p| p.item == item) else {
+            return Ok(None);
+        };
+        let data = self.get(item, until)?;
+        let alternative = catalog::alternate(&data, &failed.source);
+        self.opened = None;
+        let Some((source, title)) = alternative else {
+            return Ok(None);
+        };
+        let selected = identifier(&source["Id"])?.to_owned();
+        let opened = self.deliver(wish, until, false, source, title)?;
+        self.edition = Some((item.to_owned(), selected));
+        Ok(Some(opened))
+    }
+
+    fn deliver(
+        &mut self,
+        wish: &Wish,
+        until: Instant,
+        force: bool,
+        source: Value,
+        title: Title,
+    ) -> Result<Data> {
+        let item = id(&wish.id)?;
         let sid = identifier(&source["Id"])?;
         let sound = chosen(&title, wish.sound)?;
         if wish.drawn != title.drawn(wish.drawn) {

@@ -586,3 +586,40 @@ AVC file. All 48 pictures of the second file decoded. This checks
 packets available to Player. If the server sends a conversion
 before Player sees the original, the original color information
 may already be lost. No panel test or change to HDMI or Cast.
+
+## Reopening a compatible version
+
+On December 29 we added a second version to the mislabeled film
+above. Both files had 194 samples and a runtime of 80,833,330
+Jellyfin ticks. The bigger MP4 kept the original compressed
+packets. For the 640 × 360 AVC copy we applied the Dolby Vision
+color description when rendering SDR. The files had no sound or
+subtitles. We gave the last pictures the same 24 fps clock.
+
+When the first packets reveal the problem at opening, Player asks
+once for another file of that title. The [selection](../../player/src/jellyfin/catalog.rs)
+requires a playable picture, the same positive runtime and the
+same listed sound and subtitle choices. A unit check rejected
+a 125 ms difference, an unknown duration, a different language,
+number or default track, an oversized picture and another Dolby
+Vision picture. The fallback stops if the new file fails.
+
+**Jellyfin 12.4 on the host.** The first attempt saved 4.5 s on
+the smaller version. The main listing still said zero after two
+seconds. Continue Watching had the right time but chose the larger
+picture again. Player now uses the selected version for progress
+and prefers the resumable copy when opening Continue Watching.
+It checks the association in both listings before changing the
+watched flag on another version. The last choice lives in memory
+for the signed-in account. A removed or unsupported copy no longer
+wins over a playable file.
+
+Both visits then showed 4.5 s and 640 × 360. Playback from the
+start matched all 194 decoded frames of the SDR file. Resume
+requested 4.5 s, read from the 4 s keyframe and matched the last
+98 decoded frames. Marking watched and unwatched cleared the
+saved time on both visits. These are server and decoder checks.
+The panel, a soundtrack and the contents of different cuts with
+identical durations remain unverified. With only one file or a
+late change of profile the [earlier refusal](#a-missing-dolby-vision-label)
+still applies.
