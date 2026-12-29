@@ -3,7 +3,7 @@
 //!
 //! `cut_after` ends the real work of `Store` in a child after each call that changes a file, as a lost
 //! SSH connection or a crash does. Each time the tests look with the eyes of the base (`web::apps`) and
-//! of `verify`, and then do what an owner does next, which is the same command again. Another
+//! of `verify`, and then do what an owner does next: the same command again, or the removal. Another
 //! app with a saved login is there all the time, and nothing of it may change. One more test leaves
 //! too little room.
 //!
@@ -18,7 +18,7 @@ use crate::package::{App, hash};
 use crate::store::Store;
 use cut::cut_after;
 use lumo_line::web::{self, APPS};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Result;
 use std::os::unix::fs::PermissionsExt;
@@ -204,6 +204,43 @@ fn an_update_can_end_after_every_step() {
             assert!((1..=2).contains(&seen[1]), "the gap: {seen:?}");
         });
     }
+}
+
+#[test]
+fn an_app_can_be_removed_after_every_step_of_its_update() {
+    if !is_alone("an_app_can_be_removed_after_every_step_of_its_update") {
+        return;
+    }
+    beside(1, |s| {
+        let (old, new) = (package(ID, false, b"css"), package(ID, true, b"css"));
+        add(s, &old).unwrap();
+        let (mut steps, mut seen) = (0, BTreeSet::new());
+        while !cut_after(steps, || update(s, &old, &new)) {
+            // For each set of folders that the update leaves, the removal ends too early as well.
+            let mut more = 0;
+            while seen.insert(names(s)) || more > 0 {
+                if cut_after(more, || remove(s)) {
+                    add(s, &old).unwrap();
+                    break;
+                }
+                offered(s);
+                let left = names(s).len() > 1;
+                assert_eq!(remove(s).is_ok(), left, "after {steps} and {more}");
+                assert_eq!(names(s), [OTHER], "after {steps} and {more}");
+                s.check().unwrap();
+                add(s, &old).unwrap();
+                assert!(!cut_after(steps, || update(s, &old, &new)));
+                more += 1;
+            }
+            remove(s).unwrap();
+            assert_eq!(names(s), [OTHER], "after {steps}");
+            s.check().unwrap();
+            add(s, &old).unwrap();
+            steps += 1;
+        }
+        // The new one beside the app, both beside its place, and the old one beside the new one.
+        assert!(steps > 20 && seen.len() == 4, "{steps}: {seen:?}");
+    });
 }
 
 #[test]

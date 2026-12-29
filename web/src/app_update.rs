@@ -30,6 +30,29 @@ fn present(path: &Path) -> Result<bool> {
     }
 }
 
+/// What an update of this app has left that did not come to its end, for the removal of the app.
+pub(crate) fn unfinished(apps: &Path, id: &str) -> Result<Vec<PathBuf>> {
+    let mut parts = Vec::new();
+    for entry in fs::read_dir(apps)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let mark = name.to_str().and_then(|n| n.strip_prefix(".web-update-"));
+        let rest = mark
+            .map(|mark| mark.strip_prefix(".off-").unwrap_or(mark))
+            .and_then(|mark| mark.strip_prefix(id)?.strip_prefix('-'));
+        // Another ID can begin with this one.
+        if let Some([old, new, "new" | "old"]) = rest
+            .map(|rest| rest.split('-').collect::<Vec<_>>())
+            .as_deref()
+            && digest(old)
+            && digest(new)
+        {
+            parts.push(entry.path());
+        }
+    }
+    Ok(parts)
+}
+
 fn private(path: &Path) -> Result<()> {
     check_folder(path)?;
     let m = path.symlink_metadata()?;

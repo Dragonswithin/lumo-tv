@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The engine and its apps live beside other extras. The base never mounts
 //! an image or runs code from an unverified install.
+use crate::app_update::unfinished;
 use crate::package::{App, Progress, Receipt, Upgrade, read_small, require};
 use crate::seen::Seen;
 use lumo_line::web::{self, APPS, CHECK, ENGINE, HIDDEN, LIMIT};
@@ -538,10 +539,17 @@ impl<'a> Store<'a> {
                 check_folder(&apps)?;
                 let (on, off) = (apps.join(name), apps.join(format!(".off-{name}")));
                 let draft = apps.join(".web-incoming");
+                // An interrupted update has parts of the app under other names, or all of it. They
+                // go first, so that a removal that is interrupted here can be repeated.
+                let parts = unfinished(&apps, name)?;
+                for part in &parts {
+                    discard(part)?;
+                }
                 if on.try_exists()? {
                     on
-                } else if !off.try_exists()? && draft.try_exists()? {
-                    // An earlier removal was interrupted after its rename. Finish it.
+                } else if !off.try_exists()? && (draft.try_exists()? || !parts.is_empty()) {
+                    // An earlier removal was interrupted after its rename, or the update between its
+                    // two. Nothing else is left.
                     discard(&draft)?;
                     let _ = fs::remove_dir(&apps);
                     return sync(self.root);
