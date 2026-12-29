@@ -199,6 +199,8 @@ resuming a Jellyfin episode or browsing a photo album in Immich.
 The [first library tests](changes/web.md#browsing-on-isolated-servers)
 suggest two tasks to compare. For photos, show an album from a default
 Immich server and return from a photo to its position in the album.
+[Lumo Player](../player/README.md#a-photo-server) now does this in the lab
+without a browser. Compare it on the TV with Immich Lite.
 For Jellyfin, open a title and return to the same library row. Compare
 playback only after the shared media path can play the test clip.
 
@@ -548,7 +550,8 @@ Direct Play to the last half-second marker on both halves and a
 return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
 play in the lab and are not on the TV yet. Neither are the
 [posters and covers](lumo-player.md#posters-in-development) and
-[Navidrome](lumo-player.md#a-music-server-in-development), the second service. Use one TV playback path for films, music
+[Navidrome](lumo-player.md#a-music-server-in-development), the second service, and
+[Immich](lumo-player.md#a-photo-server-in-development), the third one. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
@@ -568,6 +571,7 @@ receiver independent of the Web Engine.
 | Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
 | Navidrome | 16% | Music | Name and password with [the Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
 | Emby | 4% | Films, series, music | [Name and password](https://dev.emby.media/doc/restapi/User-Authentication.html) |
+| Immich | | Photos | [E-mail address and password](https://api.immich.app/), and the server makes a key for the TV |
 
 The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 4,081 people who run their own servers. They could name more than one.

@@ -1,7 +1,8 @@
 # Lumo Player
 
-Films, music and audiobooks from a home server, drawn by Lumo TV. Jellyfin has all of them, and
-[Navidrome](#a-music-server) can add its music or be the only server. The client, pages and playback
+Films, music, audiobooks and photos from a home server, drawn by Lumo TV. Jellyfin has the first three.
+[Navidrome](#a-music-server) can add its music and [Immich](#a-photo-server) its photos, and each of
+them can also be the only server. The client, pages and playback
 process work in the isolated server lab. The reference TV now has
 the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
 alongside Litefin. See the [integration plan](../docs/lumo-player.md).
@@ -16,7 +17,8 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
-| [Servers](src/servers.rs) | Jellyfin and the music server as one library, with one first page and one search. |
+| [Photo server](src/immich.rs) | The sign-in, albums, people, months and pictures of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
+| [Servers](src/servers.rs) | Jellyfin, the music server and the photo server as one library, with one first page and one search. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
 | [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
@@ -112,7 +114,8 @@ within 50 ms before that, although this server begins 5 s before the
 end at the latest. No loudspeaker was used.
 
 `make check-player-navidrome` does the same with a fresh Navidrome, see
-[a music server](#a-music-server).
+[a music server](#a-music-server), and `make check-player-immich` shows photos
+of a fresh Immich, see [a photo server](#a-photo-server).
 
 `make check-player-books` gives the server a book in one file of 15
 minutes with three marks, one in three files, two loose files without
@@ -234,6 +237,51 @@ than 3 µs, and the file without content was skipped. A jump to 6.5 s
 began at 6.49 s. A list with songs of both servers played in its order.
 No loudspeaker was used, and the TV has not decoded AAC above 48 kHz or
 with six channels from Player yet.
+
+## A photo server
+
+**Photo Server** is on the page that sets up Jellyfin and in Settings. It is
+for Immich 3.2 or newer. An older one is refused, because it does not know the
+search that Player uses. Type the address, the e-mail address and the password
+with Lumo Remote. A bare host uses port 2283. The server makes a key for
+the TV, which stays in `photos.json` beside the other sign-ins, and the
+password is forgotten. Signing out ends the key on the server, too. In
+Immich it is one of the devices of the account and can be ended there.
+Over plain HTTP the network can read the password once and the key each
+time. An account without administrator rights is the better choice.
+
+The last 50 photos, albums, favorites, named people and all photos by
+month are lists of their own. A row says when the photo was taken, by the
+clock of that place. Its description, city and country are beside it.
+An album has the order that was chosen in Immich and also shows what is
+in the archive. A search finds albums and people by their name, and
+photos by what they show if the machine learning of the server is on.
+Videos are left out, so an album can have fewer photos than Immich counts.
+
+OK shows a photo on the whole screen. Left and Right, or Up and Down, go to the
+one before and after it, over the parts of a long list. OK starts a slide
+show with 8 seconds for each photo, and it stops at the last one. Back
+returns to the list, at the photo that was there last. The base does all of
+that, and [its file](../base/src/tv/hub/player/photo.rs) says how. The next
+photo is fetched before somebody wants it. A slide show counts as use of the
+TV, so Auto Power Off waits for its end. A single photo does not.
+
+Player shows the JPEG preview that Immich makes of each photo, with 1440
+points on the short side. A server that is set to WebP previews has no
+pictures here. The reader takes baseline and progressive files and scales
+while it reads. It has to hold a progressive file as a whole, and one that
+needs too much memory has no picture. Colors in Display P3, as from an iPhone, become sRGB.
+
+`make check-player-immich` needs Docker and the images of Immich, its
+database and its queue. It downloads nothing and says which one is missing. The
+containers share a network that has only its own loopback, and they are
+removed at the end. `LUMO_IMMICH=v3` takes another version. On December 29,
+Immich 4.0.1 and 3.4.3 refused a wrong password, showed every list without the
+video and the trash, and gave five photos in the right size and upright,
+one of them turned by its EXIF note. After the sign-out the old key opened
+nothing. This server had no machine learning and no people, so
+the search by content and the portraits have only been tried with
+answers of our own. No photo has been on the TV yet.
 
 ## One Jellyfin server per session
 

@@ -243,6 +243,25 @@ different rates. The emulator has decoded 96 kHz, the TV has not.
 Install Base, Player and the starter together. An older starter does not
 know the file of this sign-in and refuses to remove Player.
 
+## A photo server in development
+
+[Immich](../player/README.md#a-photo-server) works in the lab, alone and
+beside the other servers, and has not been on the TV. A photo there is a
+picture in the graphics layer of Base, in 1080p like every page. Nothing
+of the video path is involved. On the TV, look at these things first:
+
+* how long a photo takes after OK and after an arrow. The processor of
+  the TV has to unpack a JPEG of about three million points, and nobody has
+  measured that there,
+* the memory of Base with three photos of the whole screen, about 20 MB, and
+  that of Player while it unpacks one,
+* a slide show of more than ten minutes over an input without a picture,
+* whether the words are easy to read over a bright photo.
+
+Install Base, Player and the starter together. An older Base takes the row of
+a photo for an action and says to open the page again. An older starter does
+not know the file of this sign-in and refuses to remove Player.
+
 ## Posters in development
 
 [Posters and covers](../player/README.md#posters-and-covers) work in the lab
@@ -308,7 +327,8 @@ receiver still need independent measurements.
   Choose a server, then confirm the six-digit Quick Connect code in
   a signed-in Jellyfin client. Only Player keeps the server credential.
   Music Server on the same page signs in to Navidrome with a name and
-  a password. It works beside Jellyfin or without it.
+  a password, and Photo Server to Immich with an e-mail address and a
+  password. Both work beside Jellyfin or without it.
 * Begin with Continue Watching, next episodes and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned
