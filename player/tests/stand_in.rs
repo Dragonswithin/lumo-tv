@@ -322,6 +322,27 @@ fn a_missed_answer_keeps_the_code_on_the_screen() {
 }
 
 #[test]
+fn a_refused_code_ends_and_a_missed_answer_does_not() {
+    use lumo_player::library::Account;
+    let room = Room::new("refused");
+    let flag = room.films.join("refuse-code");
+    for status in ["401", "403", "404"] {
+        let mut library = lumo_player::jellyfin::Jellyfin::new(
+            "test-device".into(),
+            std::sync::Arc::new(rustls::RootCertStore::empty()),
+        );
+        library.sign_in(&room.address.to_string()).unwrap();
+        std::fs::write(&flag, "503").unwrap();
+        while library.account().is_ok() {}
+        assert!(matches!(library.identity(), Account::Code { .. }));
+        std::fs::write(&flag, status).unwrap();
+        let why = library.account().unwrap_err();
+        assert_eq!(library.identity(), Account::Nobody, "{status}");
+        assert!(why.ends_with("Ask for another one."), "{why}");
+    }
+}
+
+#[test]
 fn client_matches_every_kind_of_page() {
     let room = Room::new("client-pages");
     let mut library = connected(&room);

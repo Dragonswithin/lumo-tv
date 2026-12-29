@@ -137,6 +137,12 @@ impl StandIn {
                 return looks.map_or(Answer::Refused(404), |looks| code(Some(looks)));
             }
             ("POST", ["users", "authenticatewithquickconnect"])
+                if self.films.join("refuse-code").exists() =>
+            {
+                let status = std::fs::read_to_string(self.films.join("refuse-code"));
+                return Answer::Refused(status.unwrap().parse().unwrap());
+            }
+            ("POST", ["users", "authenticatewithquickconnect"])
                 if question.body["Secret"] == SECRET && is_confirmed(*looks) =>
             {
                 *looks = None;

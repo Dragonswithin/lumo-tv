@@ -22,6 +22,7 @@ const ADDRESS: &str = "Check the address and the server's HTTPS certificate.";
 const SAVE: &str = "Could not save the sign-in on this TV.";
 const FORGET: &str = "Could not clear the saved sign-in. Remove this device on the server.";
 const CODE: &str = "This code has expired. Ask for another one.";
+const REFUSED: &str = "The server refused this code. Ask for another one.";
 
 fn error(e: io::Error) -> &'static str {
     match e.get_ref().and_then(|cause| cause.downcast_ref::<Denial>()) {
@@ -164,6 +165,18 @@ impl Jellyfin {
         }
     }
 
+    /// A refusal ends the code. After a missed answer it can still be confirmed.
+    fn without_answer(&mut self, e: io::Error) -> &'static str {
+        let is_refusal = e.get_ref().is_some_and(|cause| cause.is::<Denial>());
+        let why = match e.kind() {
+            io::ErrorKind::NotFound => CODE,
+            _ if is_refusal => REFUSED,
+            _ => return error(e),
+        };
+        self.session = Session::None;
+        why
+    }
+
     fn poll(&mut self, until: Instant) -> Result<()> {
         let Session::Pending(p) = &self.session else {
             return Ok(());
@@ -174,23 +187,20 @@ impl Jellyfin {
         }
         let path = format!("/QuickConnect/Connect?secret={}", p.secret);
         let status = match p.client.json(&path, None, until) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                self.session = Session::None;
-                return Err(CODE);
-            }
-            reply => reply.map_err(error)?,
+            Ok(status) => status,
+            Err(e) => return Err(self.without_answer(e)),
         };
         if !status["Authenticated"].as_bool().ok_or(BAD)? {
             return Ok(());
         }
-        let login = p
-            .client
-            .json(
-                "/Users/AuthenticateWithQuickConnect",
-                Some(&json!({"Secret":p.secret})),
-                until,
-            )
-            .map_err(error)?;
+        let login = match p.client.json(
+            "/Users/AuthenticateWithQuickConnect",
+            Some(&json!({"Secret":p.secret})),
+            until,
+        ) {
+            Ok(login) => login,
+            Err(e) => return Err(self.without_answer(e)),
+        };
         if identifier(&login["ServerId"])? != p.server {
             return Err(BAD);
         }
