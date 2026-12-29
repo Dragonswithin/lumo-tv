@@ -252,6 +252,15 @@ with an acknowledged drain. A deliberately blocked read still
 allowed Stop within 150 ms, and losing the peer allowed another
 title to start. The peer supplied synthetic clock reports.
 
+A held key moves the bar for every step. Base waits for the
+previous jump to reach the display before sending the latest
+target. Pause and Stop remain available. The reader replaces
+pending jumps and their packet requests together, keeping any
+pending file load. With a read blocked on the host, 45 successive
+jumps reached a single new stream and its first picture at the
+requested 4.5 s start, using the same decoder identity. The test
+ends at packet delivery. Panel presentation remains unverified.
+
 ## A private visit with Jellyfin
 
 Run `make check-player-service`. The lab starts the Player executable

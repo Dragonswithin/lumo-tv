@@ -571,3 +571,145 @@ fn caption_chooser_uses_the_same_visible_tracks_page() {
     tv.presented(&scene(&tv, false));
     assert_eq!(tv.caption_setting(), Some((movie, "Off")));
 }
+
+#[test]
+fn held_skips_accumulate_until_the_display_confirms_the_previous_jump() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    let seek = |n| Some(Control::Seek(Duration::from_secs(n)));
+    press(&mut tv, Key::Right, now);
+    assert_eq!(tv.player_order(), seek(30));
+    for (index, key) in [
+        Key::Right,
+        Key::Right,
+        Key::Left,
+        Key::Forward,
+        Key::Forward,
+        Key::Rewind,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = now + Duration::from_millis((index as u64 + 1) * 90);
+        press(&mut tv, key, at);
+        assert_eq!(tv.player_order(), None);
+        tv.player_news(ticket, report(State::Plays, 21, 0), at);
+    }
+    let later = now + Duration::from_secs(1);
+    let screen = tv.player_picture().unwrap();
+    assert!(!screen.visible);
+    assert_eq!(screen.bar.unwrap().position, Duration::from_secs(50));
+    tv.player_news(ticket, report(State::Plays, 30, 1), later);
+    assert_eq!(tv.player_order(), seek(50));
+    tv.player_news(ticket, report(State::Plays, 31, 1), later);
+    tv.player_news(ticket, News::Subtitle(vec!["old".into()]), later);
+    assert!(!tv.player_picture().unwrap().visible);
+    assert!(tv.player_picture().unwrap().words.is_empty());
+    tv.player_news(ticket, report(State::Plays, 50, 2), later);
+    assert!(tv.player_picture().unwrap().visible);
+    assert_eq!(tv.player_order(), None);
+}
+
+#[test]
+fn unsent_skips_merge_and_stop_cancels_a_queued_target() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    for _ in 0..15 {
+        press(&mut tv, Key::Right, now);
+    }
+    assert_eq!(
+        tv.player_order(),
+        Some(Control::Seek(Duration::from_secs(99)))
+    );
+    for _ in 0..14 {
+        press(&mut tv, Key::Left, now);
+    }
+    assert_eq!(tv.player_order(), None);
+    press(&mut tv, Key::Stop, now);
+    assert_eq!(tv.player_order(), Some(Control::Stop));
+    tv.player_news(ticket, report(State::Plays, 99, 1), now);
+    assert_eq!(tv.player_order(), None);
+    tv.player_news(ticket, News::Nothing(None), now);
+    assert!(tv.player_picture().is_none());
+}
+
+#[test]
+fn pausing_during_repeated_jumps_preserves_the_target() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    press(&mut tv, Key::Left, now);
+    assert_eq!(
+        tv.player_order(),
+        Some(Control::Seek(Duration::from_secs(10)))
+    );
+    press(&mut tv, Key::Left, now);
+    press(&mut tv, Key::Pause, now);
+    assert_eq!(tv.player_order(), Some(Control::Pause));
+    tv.player_news(ticket, report(State::Plays, 10, 1), now);
+    assert_eq!(tv.player_order(), None);
+    tv.player_news(ticket, report(State::Paused, 10, 2), now);
+    assert_eq!(tv.player_order(), Some(Control::Seek(Duration::ZERO)));
+    tv.player_news(ticket, report(State::Paused, 0, 3), now);
+    assert_eq!(
+        tv.player_picture().unwrap().bar.unwrap().state,
+        State::Paused
+    );
+}
+
+#[test]
+fn returning_to_the_issued_target_needs_no_second_jump() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    press(&mut tv, Key::Right, now);
+    assert_eq!(
+        tv.player_order(),
+        Some(Control::Seek(Duration::from_secs(30)))
+    );
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Left, now);
+    let News::Film(mut film) = report(State::Plays, 30, 1) else {
+        unreachable!()
+    };
+    // The first playing report usually arrives after the target.
+    film.position += Duration::from_millis(55);
+    tv.player_news(ticket, News::Film(film), now);
+    assert_eq!(tv.player_order(), None);
+    assert!(tv.player_picture().unwrap().visible);
+}
+
+#[test]
+fn a_title_ending_before_the_jump_was_sent_keeps_the_order_count() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    press(&mut tv, Key::Right, now);
+    tv.player_news(ticket, News::Nothing(None), now);
+    assert_eq!(tv.player_order(), None);
+    answer(
+        &mut tv,
+        "title.0",
+        vec![Row::new("play", "Play", Value::Action)],
+        now,
+    );
+    tv.presented(&scene(&tv, false));
+    assert!(tv.player_link(ticket));
+    tv.player_news(ticket, report(State::Opening, 0, 0), now);
+    assert!(tv.player_picture().is_some());
+}
+
+#[test]
+fn pause_and_stop_can_overtake_an_unsent_jump() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Pause, now);
+    assert_eq!(tv.player_order(), Some(Control::Pause));
+    tv.player_news(ticket, report(State::Paused, 20, 1), now);
+    assert_eq!(
+        tv.player_picture().unwrap().bar.unwrap().position,
+        Duration::from_secs(30)
+    );
+    press(&mut tv, Key::Stop, now);
+    assert_eq!(tv.player_order(), Some(Control::Stop));
+    tv.player_news(ticket, News::Nothing(None), now);
+    assert_eq!(tv.player_order(), None);
+}

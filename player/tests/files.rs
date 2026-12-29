@@ -564,17 +564,14 @@ mod transport {
         }
     }
 
-    #[test]
-    #[ignore = "generated silent file"]
-    fn stop_while_a_read_is_stuck_then_disconnect_and_open_again() {
-        let (_room, source) = generate("stuck", "libx264");
+    fn blocked_read(source: &Path) -> (Transport, Link, u32, Sender<()>) {
         let mut t = Transport::new().unwrap();
         let (mut peer, n) = begin(&mut t);
         let (unlock, release) = mpsc::channel();
         let (blocked, busy) = mpsc::channel();
         let hold = Arc::new(AtomicBool::new(false));
         let reader = Gate {
-            file: fs::File::open(&source).unwrap(),
+            file: fs::File::open(source).unwrap(),
             hold: hold.clone(),
             blocked,
             release,
@@ -600,6 +597,55 @@ mod transport {
                 }
             }
         }
+        (t, peer, n, unlock)
+    }
+
+    #[test]
+    #[ignore = "generated silent file"]
+    fn held_skips_while_blocked_reach_only_the_last_position() {
+        let (_room, source) = generate("held-skips", "libx264");
+        let (mut t, mut peer, first, unlock) = blocked_read(&source);
+        let now = Instant::now();
+        for step in 1..=45 {
+            t.order(Order::Seek(Duration::from_millis(100 * step)), now);
+            assert!(t.playing().is_some(), "movie ended on jump {step}");
+        }
+        let last = first + 45;
+        let mut started = false;
+        assert_eq!(t.playing().unwrap().number(), last);
+        unlock.send(()).unwrap();
+        let end = Instant::now() + Duration::from_secs(3);
+        loop {
+            turn(&mut t, &peer, end);
+            assert!(t.playing().is_some());
+            while let Some(m) = peer.take().unwrap() {
+                if m.number == first {
+                    continue;
+                }
+                assert_eq!(m.number, last);
+                if m.kind == Kind::Start {
+                    assert!(!started);
+                    started = true;
+                    assert_eq!(m.pts, 4_500_000);
+                } else if m.kind == Kind::VideoShape && m.code().is_some() {
+                    assert_eq!(m.first(), Some(first));
+                    say(&mut peer, last, Kind::VideoTaken, 0);
+                } else if m.kind == Kind::Picture {
+                    assert!(started);
+                    t.order(Order::Stop, Instant::now());
+                    assert!(t.playing().is_none());
+                    return;
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "generated silent file"]
+    fn stop_while_a_read_is_stuck_then_disconnect_and_open_again() {
+        let (_room, source) = generate("stuck", "libx264");
+        let (mut t, _peer, n, unlock) = blocked_read(&source);
+        let end = Instant::now() + Duration::from_secs(3);
         let now = Instant::now();
         t.order(Order::Stop, now);
         assert!(t.playing().is_none());

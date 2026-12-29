@@ -3,17 +3,17 @@
 //! and every credit belongs to a particular generation. A blocked
 //! read cannot create more readers when the owner changes titles.
 use crate::feed::Feed;
+use crate::work;
 use lumo_line::{
     cast::media::Message,
     mailbox::{Mailbox, Slot, mailbox},
 };
 use std::collections::VecDeque;
-use std::io::{self, Error, ErrorKind, Result};
+use std::io::{ErrorKind, Result};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::{
     Arc,
     atomic::{AtomicU32, Ordering},
-    mpsc::{Receiver, SyncSender, sync_channel},
 };
 use std::time::Duration;
 
@@ -30,11 +30,11 @@ enum Task {
 struct Work(u32, Task);
 struct Answer(u32, Result<Option<Message>>);
 
-fn run(jobs: Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
+fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
     let mut source: Option<Box<Feed>> = None;
     let mut playing = 0;
     let mut done = true;
-    while let Ok(Work(number, task)) = jobs.recv() {
+    while let Some(Work(number, task)) = jobs.recv() {
         // Preserve the file through an intervening jump. A new Load
         // always precedes any credit that can refer to its bytes.
         if matches!(task, Task::Close) {
@@ -75,7 +75,7 @@ fn run(jobs: Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
 }
 
 pub(super) struct Reader {
-    jobs: SyncSender<Work>,
+    jobs: work::Sender<Work>,
     answers: Mailbox<Answer>,
     wanted: Arc<AtomicU32>,
     ready: VecDeque<Message>,
@@ -91,7 +91,7 @@ impl AsFd for Reader {
 
 impl Reader {
     pub fn new() -> Result<Self> {
-        let (jobs, inbox) = sync_channel(3 * (1 + CREDIT) + 1);
+        let (jobs, inbox) = work::channel();
         let (output, answers) = mailbox()?;
         let wanted = Arc::new(AtomicU32::new(0));
         let current = wanted.clone();
@@ -108,17 +108,15 @@ impl Reader {
         })
     }
 
-    fn send(&self, task: Task) -> Result<()> {
-        self.jobs
-            .try_send(Work(self.number, task))
-            .map_err(|_| Error::from(ErrorKind::BrokenPipe))
-    }
-
     pub fn release(&mut self) {
         self.wanted.store(0, Ordering::Release);
         self.ready.clear();
         if self.number != 0 {
-            let _ = self.send(Task::Close);
+            let _ = self.jobs.change(|jobs| {
+                jobs.clear();
+                jobs.push_back(Work(0, Task::Close));
+                Ok(())
+            });
         }
         self.number = 0;
         self.done = true;
@@ -129,11 +127,18 @@ impl Reader {
         self.number = number;
         self.done = false;
         self.wanted.store(number, Ordering::Release);
-        self.send(task)?;
-        for _ in 0..CREDIT {
-            self.send(Task::Read)?;
-        }
-        Ok(())
+        self.jobs.change(|jobs| {
+            // A queued Load owns the only copy of the open file. Keep
+            // it across jumps but replace all stale reads and targets.
+            if matches!(task, Task::Jump(_)) {
+                jobs.retain(|work| matches!(work.1, Task::Load(_)));
+            } else {
+                jobs.clear();
+            }
+            jobs.push_back(Work(number, task));
+            jobs.extend((0..CREDIT).map(|_| Work(number, Task::Read)));
+            Ok(())
+        })
     }
 
     pub fn jump(&mut self, number: u32, to: Duration) -> Result<()> {
@@ -151,7 +156,7 @@ impl Reader {
                     Some(msg) if msg.number == self.number && self.ready.len() < CREDIT => {
                         self.ready.push_back(msg)
                     }
-                    Some(_) => return Err(io::ErrorKind::InvalidData.into()),
+                    Some(_) => return Err(ErrorKind::InvalidData.into()),
                     None => self.done = true,
                 }
             }
@@ -162,7 +167,10 @@ impl Reader {
     pub fn next(&mut self, accept: impl FnOnce(&Message) -> bool) -> Result<Option<Message>> {
         if self.ready.front().is_some_and(accept) {
             if !self.done {
-                self.send(Task::Read)?;
+                self.jobs.change(|jobs| {
+                    jobs.push_back(Work(self.number, Task::Read));
+                    Ok(())
+                })?;
             }
             Ok(self.ready.pop_front())
         } else {

@@ -51,6 +51,10 @@ struct Showing {
     shown_at: Duration,
     paused: bool,
     stopping: bool,
+    // Repeated keys change the bar immediately. Send only the latest
+    // destination when Player confirms the preceding order.
+    issued_seek: Option<Duration>,
+    queued_seek: Option<Duration>,
 }
 
 impl Showing {
@@ -67,6 +71,8 @@ impl Showing {
             paused: false,
             film,
             stopping: false,
+            issued_seek: None,
+            queued_seek: None,
         }
     }
 
@@ -108,6 +114,12 @@ impl Showing {
         })
     }
 
+    fn aim(&mut self, to: Duration) {
+        self.film.position = to;
+        self.film.state = State::Opening;
+        self.words.clear();
+    }
+
     fn expect(&mut self, order: Order, now: Instant) {
         self.film.position = self
             .film
@@ -115,11 +127,7 @@ impl Showing {
         self.when = now;
         self.until = Some(now + TIMEOUT);
         match order {
-            Order::Seek(to) => {
-                self.film.position = to;
-                self.film.state = State::Opening;
-                self.words.clear();
-            }
+            Order::Seek(to) => self.aim(to),
             Order::Play | Order::Pause => {
                 self.paused = order == Order::Pause;
                 // A change of mind while seeking is not a picture.
@@ -132,6 +140,7 @@ impl Showing {
                 }
             }
             Order::Stop => {
+                self.queued_seek = None;
                 self.stopping = true;
                 self.words.clear();
                 self.until = Some(now + super::super::PATIENCE);
@@ -244,7 +253,6 @@ impl Tv {
         let s = &mut self.hub.as_mut().unwrap().player.as_mut().unwrap().movie;
         let order = Order::Captions(word == "On");
         s.next = Some(order);
-        s.taken = s.taken.saturating_add(1);
         s.current.as_mut().unwrap().expect(order, now);
         true
     }
@@ -261,7 +269,15 @@ impl Tv {
     }
 
     pub fn player_order(&mut self) -> Option<Order> {
-        self.hub.as_mut()?.player.as_mut()?.movie.next.take()
+        let s = &mut self.hub.as_mut()?.player.as_mut()?.movie;
+        let order = s.next.take()?;
+        // A title may end between a key press and this send. Only
+        // orders handed to the link count towards the next title.
+        s.taken = s.taken.saturating_add(1);
+        if let Order::Seek(to) = order {
+            s.current.as_mut().unwrap().issued_seek = Some(to);
+        }
+        Some(order)
     }
 
     pub fn player_news(&mut self, ticket: u64, news: News, now: Instant) {
@@ -282,7 +298,11 @@ impl Tv {
         let s = &mut p.movie;
         match news {
             News::Film(film) => {
-                if s.title.is_none() || film.taken != s.taken || s.reload.is_some() {
+                if s.title.is_none()
+                    || s.next.is_some()
+                    || film.taken != s.taken
+                    || s.reload.is_some()
+                {
                     return;
                 }
                 let current = s
@@ -304,6 +324,18 @@ impl Tv {
                     current.words.clear();
                 }
                 current.film = film;
+                // The confirmation is for an intermediate picture. Keep
+                // the bar at the new target and hide old captions until
+                // the corresponding picture reaches the display.
+                let issued = current.issued_seek.take();
+                if let Some(to) = current.queued_seek.take()
+                    && issued != Some(to)
+                    && current.film.position != to
+                {
+                    let order = Order::Seek(to);
+                    s.next = Some(order);
+                    current.expect(order, now);
+                }
                 current.step(now);
             }
             News::Notice(text) => {
@@ -314,6 +346,7 @@ impl Tv {
             News::Subtitle(words) => {
                 if let Some(film) = s.current.as_mut()
                     && !film.stopping
+                    && s.next.is_none()
                     && film.film.taken == s.taken
                     && (!s.offered_captions || film.film.captions == Some(true))
                 {
@@ -411,12 +444,27 @@ impl Tv {
             _ => None,
         };
         if let Some(order) = order {
-            if s.next.is_some() {
-                return true;
+            if let Order::Seek(to) = order
+                && (s.next.is_some() || c.film.taken != s.taken)
+                && !matches!(s.next, Some(Order::Seek(_)))
+            {
+                // A held key must not renew the earlier order's timeout.
+                c.queued_seek = Some(to);
+                c.aim(to);
+            } else {
+                // A pause can go ahead of an unsent jump. Don't lose a
+                // separate phone request to change captions.
+                if matches!(s.next, Some(Order::Captions(_))) && order != Order::Stop {
+                    return true;
+                }
+                if let Some(Order::Seek(to)) = s.next
+                    && matches!(order, Order::Play | Order::Pause)
+                {
+                    c.queued_seek = Some(to);
+                }
+                s.next = Some(order);
+                c.expect(order, now);
             }
-            s.next = Some(order);
-            s.taken = s.taken.saturating_add(1);
-            c.expect(order, now);
         }
         c.controls = Some(now + CONTROLS);
         c.step(now);
