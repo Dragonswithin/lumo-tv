@@ -159,9 +159,13 @@ impl Layer {
         let painted = Instant::now();
         // SAFETY: only reads the processor of the calling thread.
         let core = unsafe { libc::sched_getcpu() };
-        self.pace.free();
-        let writable = Instant::now();
-        let hidden = match self.frames.prepare(canvas) {
+        let busy = self.pace.busy(painted);
+        let (mut compared, mut writable) = (painted, painted);
+        let hidden = match self.frames.prepare_when(canvas, busy, || {
+            compared = Instant::now();
+            self.pace.free();
+            writable = Instant::now();
+        }) {
             Some(hidden) => hidden,
             // The retained CPU image can be unchanged even though the
             // display is reading a different buffer (e.g. after video).
@@ -173,6 +177,7 @@ impl Layer {
         };
         let frame = CanvasFrame {
             painted,
+            compared,
             writable,
             ready: Instant::now(),
             core,

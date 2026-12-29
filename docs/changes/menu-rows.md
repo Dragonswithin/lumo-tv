@@ -1023,3 +1023,35 @@ Keep the prepared lower frame. One visit shows a shorter
 opening wait and no intervals over two refreshes. Seven of 17
 intervals still took two refreshes on the first two moves.
 The second Down alone had four such intervals out of five.
+
+## Using the time before a frame is free
+
+On the [last TV walk](#the-first-separate-frames-on-the-tv), the
+first two Down movements averaged 7.190 ms waiting for a writable
+frame. Base can find the changed blocks and pack them in ordinary
+memory during this wait. Leave the layer untouched until the same
+release time as before. Use this only for driver calls smaller
+than the work shared across processors. The temporary pixels fit
+in 945 KiB, including rounding both ends of every row. Keep the
+buffer for later steps. If a call fails, forget the entire copy
+and rewrite the frame with stores. Count both parts of preparation
+as work and only the intervening wait as time waiting for a frame.
+
+In a file on the host, open the English Settings page over Cast
+and press Down twice. Allow one step per refresh. The two movements
+had 25 changed images. Each agreed with the full canvas. On each
+step both paths had the same counts of writes, pixels and writes
+up to 96 pixels above and below the list. In total 3,385 out of
+5,951 calls wrote at most 96 pixels. Help took 783,712 of the
+1,333,872 pixels. The additional counters were in this host
+comparison only.
+
+| Host, sums over 25 images | Before wait | After wait | Total work |
+| --- | ---: | ---: | ---: |
+| Ordinary calls | 0.116 ms | 7.228 ms | 7.344 ms |
+| Packed ahead of time | 3.225 ms | 4.875 ms | 8.100 ms |
+
+This trades more total work for less after the wait in one host
+run. Check the first two moves during the same early 4K60 playback
+on the TV. Compare all 18 keys, the film, opening and response.
+Reverting this change restores comparison after the wait.

@@ -97,6 +97,8 @@ pub(crate) struct Work {
 
 pub(crate) struct CanvasFrame {
     pub(crate) painted: Instant,
+    /// End of the comparison and packing that ran before the wait.
+    pub(crate) compared: Instant,
     pub(crate) writable: Instant,
     pub(crate) ready: Instant,
     /// Where the caller ran just after drawing, before it could sleep.
@@ -121,6 +123,7 @@ impl CanvasTimes {
         work.count += 1;
         work.between += until(drawn.begun);
         work.paint += until(frame.painted);
+        work.write += until(frame.compared);
         work.free += until(frame.writable);
         work.write += until(frame.ready);
         work.slot += until(end.call);
@@ -265,6 +268,11 @@ impl Pace {
             slide: self.slide,
             canvas: self.canvas,
         }
+    }
+
+    /// Is there time to prepare a write without touching the layer?
+    pub(crate) fn busy(&self, now: Instant) -> bool {
+        self.free.is_some_and(|free| now < free)
     }
 
     /// Sleep until nobody sees the other frame any more.
@@ -534,6 +542,7 @@ mod tests {
             };
             let frame = CanvasFrame {
                 painted: at(20),
+                compared: at(26),
                 writable: at(36),
                 ready: at(44),
                 core,
@@ -554,8 +563,8 @@ mod tests {
             count: 1,
             between: 9,
             paint: 11,
-            free: 16,
-            write: 8,
+            free: 10,
+            write: 14,
             slot: 2,
             post: 6,
             ..Work::default()
