@@ -3,11 +3,12 @@
 //! before it. Bound the row count on the wire even for a full
 //! 5,000-item library.
 use super::*;
-use crate::library::{Home, Item, Kind};
+use crate::library::{Home, Item, Kind, books};
 use std::time::Duration;
 
 const ROWS: usize = 56; // eight groups of seven visible rows
 const TRAIL: usize = 24; // as many pages as Base can go back
+const BEGUN: usize = 12;
 
 pub(super) struct Shelf {
     pub name: String,
@@ -25,12 +26,16 @@ fn split(name: &str) -> (&str, Option<&str>) {
 
 /// Whether this is the name of a list with entries of the library.
 pub(super) fn is_one(name: &str) -> bool {
-    name.starts_with("list.") || matches!(name.split('.').next(), Some("found" | "begun" | "next"))
+    name.starts_with("list.")
+        || matches!(
+            name.split('.').next(),
+            Some("found" | "begun" | "heard" | "next")
+        )
 }
 
 /// In a list of everything, an album needs a word that says what it is.
 fn item_row(item: &Item, is_mixed: bool) -> Row {
-    if item.kind == Kind::Song {
+    if item.kind.is_heard() {
         return songs::song(item);
     }
     let page = if item.kind.plays() { "title" } else { "list" };
@@ -39,6 +44,7 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     let kind = match item.kind {
         Kind::Artist if is_mixed => Some("Artist".into()),
         Kind::Album if is_mixed => Some("Album".into()),
+        Kind::Book if is_mixed => Some("Audiobook".into()),
         _ => None,
     };
     let about = words::list([
@@ -57,14 +63,23 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     .with_help(&words::cut(&about, 240))
 }
 
+/// What somebody has begun to watch, or the books to listen to.
+fn begun(home: &Home, books: bool) -> Vec<Item> {
+    let items = home.begun.iter();
+    let items = items.filter(|item| (item.kind == Kind::Book) == books);
+    items.take(BEGUN).cloned().collect()
+}
+
 pub(super) fn home(home: &Home, server: &str) -> Page {
     let mut page = Page {
         title: player::NAME.into(),
         about: words::cut(server, 64),
         ..Page::default()
     };
+    let [films, books] = [false, true].map(|books| begun(home, books));
     for (key, label, list) in [
-        ("begun", "Continue Watching", &home.begun),
+        ("begun", "Continue Watching", &films),
+        ("heard", "Continue Listening", &books),
         ("next", "Next Episodes", &home.next),
     ] {
         if let Some(first) = list.first() {
@@ -126,8 +141,11 @@ impl Shelf {
                     .push(link(&name, &title, &name, &format!("{from}–{to}")));
             }
         } else {
+            // A book without chapters is only what is above it.
+            let is_whole = items.len() == 1 && items[0].kind == Kind::Chapter;
             page.rows.extend(above);
-            page.rows.extend(items.iter().map(row));
+            page.rows
+                .extend(items.iter().filter(|_| !is_whole).map(row));
         }
         Ok(page)
     }
@@ -165,7 +183,11 @@ impl Visit {
             set(&mut chosen.title.item);
         }
         if let Some(shelf) = &mut self.shelf {
-            shelf.items.iter_mut().for_each(set);
+            let is_it = |item: &Item| item.id == id && item.kind == Kind::Chapter;
+            match shelf.items.iter().position(is_it) {
+                Some(at) => books::stop(&mut shelf.items, at, position, finished),
+                None => shelf.items.iter_mut().for_each(set),
+            }
         }
     }
 
@@ -178,15 +200,15 @@ impl Visit {
             return shelf.page(group);
         }
         let (title, items) = match name {
-            "begun" | "next" => {
+            "begun" | "heard" | "next" => {
                 if self.home.is_none() {
                     self.home = Some(library.home()?);
                 }
                 let here = self.home.as_ref().ok_or(STALE)?;
-                if name == "begun" {
-                    ("Continue Watching".into(), here.begun.clone())
-                } else {
-                    ("Next Episodes".into(), here.next.clone())
+                match name {
+                    "begun" => ("Continue Watching".into(), begun(here, false)),
+                    "heard" => ("Continue Listening".into(), begun(here, true)),
+                    _ => ("Next Episodes".into(), here.next.clone()),
                 }
             }
             "found" if !self.search.is_empty() => {

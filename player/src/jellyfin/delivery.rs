@@ -52,13 +52,18 @@ fn profile(copy: bool, direct: Option<&str>) -> Value {
     result
 }
 
-/// Every song comes in the one form that the TV's decoder has played for sure: stereo in AAC. At
-/// this rate nobody hears a difference, also not to a file in AAC, which the server converts too.
+/// At this rate nobody hears a difference, also not to a file in AAC, which the server converts too.
+const MUSIC: u32 = 320_000;
+/// The server keeps all of a file while it makes it. For a book of twenty hours that is a gigabyte at
+/// this rate, which is plenty for a voice.
+const SPEECH: u32 = 128_000;
+
+/// Every song comes in the one form that the TV's decoder has played for sure: stereo in AAC.
 /// Frames of AAC say themselves where they begin, so there is no container to read.
-fn songs() -> Value {
+fn songs(rate: u32) -> Value {
     json!({
         "Name":"Lumo Player", "MaxStaticBitrate":LIMIT, "MaxStreamingBitrate":LIMIT,
-        "MusicStreamingTranscodingBitrate":320_000,
+        "MusicStreamingTranscodingBitrate":rate,
         "SubtitleProfiles":[], "DirectPlayProfiles":[],
         "TranscodingProfiles":[{
             "Type":"Audio","Context":"Streaming","Container":"aac","Protocol":"http",
@@ -267,11 +272,13 @@ impl Active {
     }
 
     pub(super) fn song(&mut self, name: &str, from: Duration, until: Instant) -> Result<Song> {
-        let item = id(name)?;
+        let (file, chapter) = crate::library::books::read(name);
+        let item = id(file)?;
+        let rate = if chapter.is_some() { SPEECH } else { MUSIC };
         let request = json!({
             "UserId":self.user_id,"StartTimeTicks":ticks(from),"MaxStreamingBitrate":LIMIT,
             "EnableDirectPlay":false,"EnableDirectStream":false,"EnableTranscoding":true,
-            "DeviceProfile":songs(),
+            "DeviceProfile":songs(rate),
         });
         let path = format!("/Items/{item}/PlaybackInfo?userId={}", self.user_id);
         let answer = self

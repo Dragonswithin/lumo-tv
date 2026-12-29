@@ -10,7 +10,7 @@ use crate::playback::{Event, Playback, instant};
 use crate::subtitles::Subtitles;
 use crate::words;
 use lumo_line::cast::media::{Kind, Message};
-use lumo_line::player::{Film, News, Order, State};
+use lumo_line::player::{Content, Film, News, Order, State};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -109,7 +109,7 @@ impl Controller {
             captions: caption_track
                 .filter(|_| is_drawn || title.selected.subtitles.is_none())
                 .map(|_| is_drawn),
-            is_song: false,
+            kind: Content::Film,
             next: None,
         };
         let mut this = Self {

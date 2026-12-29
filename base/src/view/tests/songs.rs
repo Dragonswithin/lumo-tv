@@ -2,7 +2,7 @@
 //! The screen of Lumo Player while music plays.
 use super::*;
 use crate::tv::PlayerPicture;
-use lumo_line::player::{Film, State};
+use lumo_line::player::{Content, Film, State};
 
 fn playing(title: &str, seconds: u64) -> Scene {
     let film = Film {
@@ -13,7 +13,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
         length: Some(Duration::from_secs(264)),
         taken: seconds,
         captions: None,
-        is_song: true,
+        kind: Content::Song,
         next: Some("Unfolded".into()),
     };
     Scene {

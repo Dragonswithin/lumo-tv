@@ -111,11 +111,13 @@ impl Visit {
     }
 
     /// An assistant may start only a title already open on the TV, or
-    /// a song in the list there.
+    /// a song or a chapter in the list there.
     pub(crate) fn offer(&self) -> Option<Program> {
         let (name, _) = self.visible.as_ref()?;
         if let Some(shelf) = self.shelf.as_ref().filter(|shelf| shelf.has(name)) {
-            return Queue::new(&shelf.items, None).map(Program::Music);
+            let queue = Queue::resume(&shelf.items);
+            let queue = queue.or_else(|| Queue::new(&shelf.items, None));
+            return queue.map(Program::Music);
         }
         let d = self.details.as_ref()?;
         if name.strip_prefix("title.") != Some(&d.title.item.id) {

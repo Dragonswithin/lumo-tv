@@ -339,7 +339,7 @@ fn report(state: State, seconds: u64, taken: u64) -> News {
         length: Some(Duration::from_secs(100)),
         taken,
         captions: None,
-        is_song: false,
+        kind: Default::default(),
         next: None,
     })
 }

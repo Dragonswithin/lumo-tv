@@ -29,10 +29,12 @@
 //!   Without it the base never sends `{"order":"captions","on":true}`.
 //! - `{"subtitle":"One line\nand another"}` has the words over the film from now on, or none.
 //!
-//! - `"song":true` on a film says that it has no pictures. The base then shows a page of its own
-//!   with the title, and `"next"` is the title after it, if there is one. Songs follow each other
-//!   by themselves: the next film just has another title and begins at its own zero. Only for one of
-//!   them the base sends `{"order":"next"}` and `{"order":"previous"}`.
+//! - `"kind":"song"` on a film says that it has no pictures, and so does `"kind":"chapter"` for a
+//!   book that somebody reads out. The base then shows a page of its own with the title, and
+//!   `"next"` is the title after it, if there is one. They follow each other by themselves: the next
+//!   film just has another title and begins at its own zero. Only for a song the base sends
+//!   `{"order":"next"}` and `{"order":"previous"}`. In a book the arrows go back and forth as in
+//!   a film, and a jump to zero from the first ten seconds leads into the chapter before.
 //!
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
@@ -211,11 +213,28 @@ impl State {
     ];
 }
 
+/// What a film really is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Content {
+    #[default]
+    Film,
+    Song,
+    /// A part of an audiobook.
+    Chapter,
+}
+
+impl Content {
+    const SOUNDS: [(Self, &'static str); 2] = [(Self::Song, "song"), (Self::Chapter, "chapter")];
+}
+
+/// How far a jump goes with one key.
+pub const SKIP: Duration = Duration::from_secs(10);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Film {
     pub state: State,
     pub title: String,
-    /// The year, the season and the episode, or who plays a song. May be empty.
+    /// The year, the season and the episode, or whose song or book it is. May be empty.
     pub about: String,
     /// Where it was when the player said this.
     pub position: Duration,
@@ -226,13 +245,16 @@ pub struct Film {
     /// No usable track, still loading or an earlier Player.
     /// A gap between words does not switch off the chosen track.
     pub captions: Option<bool>,
-    /// There are no pictures, only sound.
-    pub is_song: bool,
-    /// What comes after a song.
+    pub kind: Content,
+    /// What comes after a song or a chapter.
     pub next: Option<String>,
 }
 
 impl Film {
+    pub fn has_pictures(&self) -> bool {
+        self.kind == Content::Film
+    }
+
     /// Where it is so long after the player has said this.
     pub fn position_after(&self, time: Duration) -> Duration {
         let position = match self.state {
@@ -276,8 +298,9 @@ impl News {
                 if let Some(on) = film.captions {
                     fields.push(("captions", on.into()));
                 }
-                if film.is_song {
-                    fields.push(("song", true.into()));
+                let mut sounds = Content::SOUNDS.into_iter();
+                if let Some((_, word)) = sounds.find(|(kind, _)| *kind == film.kind) {
+                    fields.push(("kind", word.into()));
                     fields.extend(film.next.as_deref().map(|next| ("next", next.into())));
                 }
                 fields
@@ -306,8 +329,11 @@ impl News {
             return Some(Self::Nothing(why));
         }
         let (state, _) = State::ALL.into_iter().find(|(_, known)| *known == word)?;
-        let is_song = matches!(fields.get("song"), Some(Json::Flag(true)));
-        let next = fields.text("next").filter(|_| is_song);
+        let word = fields.text("kind");
+        let mut sounds = Content::SOUNDS.into_iter();
+        let kind = sounds.find(|(_, known)| Some(*known) == word);
+        let kind = kind.map_or(Content::Film, |(kind, _)| kind);
+        let next = fields.text("next").filter(|_| kind != Content::Film);
         Some(Self::Film(Film {
             state,
             title: fields.clean("title", LONGEST_TITLE),
@@ -319,7 +345,7 @@ impl News {
                 Some(Json::Flag(on)) => Some(*on),
                 _ => None,
             },
-            is_song,
+            kind,
             next: next
                 .map(|next| clean(next, LONGEST_TITLE))
                 .filter(|next| !next.is_empty()),
@@ -357,7 +383,7 @@ mod tests {
             length: Some(92 * MINUTE),
             taken: 3,
             captions: None,
-            is_song: false,
+            kind: Content::Film,
             next: None,
         }
     }
@@ -501,20 +527,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_song_has_another_one_after_it() {
+    fn only_what_has_no_pictures_has_another_one_after_it() {
         let mut song = Film {
-            is_song: true,
+            kind: Content::Song,
             next: Some("Noon".into()),
             ..film(State::Plays)
         };
         let line = News::Film(song.clone()).line();
-        assert!(line.contains("\"song\":true,\"next\":\"Noon\""));
+        assert!(line.contains("\"kind\":\"song\",\"next\":\"Noon\""));
         assert_eq!(News::read(&line), Some(News::Film(song.clone())));
         song.next = None;
+        song.kind = Content::Chapter;
         let last = News::Film(song.clone());
         assert_eq!(News::read(&last.line()), Some(last));
         // An earlier base does not know the word, and an earlier player never says it.
-        let old = line.replace("\"song\":true,", "");
+        let old = line.replace("\"kind\":\"song\",", "");
         assert_eq!(News::read(&old), Some(News::Film(film(State::Plays))));
     }
 

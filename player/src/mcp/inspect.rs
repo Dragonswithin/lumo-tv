@@ -2,7 +2,7 @@
 //! Reads shared by the sample and a permitted visit. Never inspect an
 //! address, Quick Connect code, credential or media URL here.
 use super::*;
-use crate::library::{self, Account, Item, Kind, Library, Medium, music::Part};
+use crate::library::{self, Account, Item, Kind, Library, Medium, books, music::Part};
 use crate::words;
 
 pub(super) fn catalog() -> Vec<Value> {
@@ -28,7 +28,7 @@ pub(super) fn catalog() -> Vec<Value> {
         ),
         tool(
             "player_list",
-            "List one folder, show, season, artist or album by the ID from an earlier read.",
+            "List one folder, show, season, artist, album or audiobook by the ID from an earlier read.",
             json!({"id":list(),"offset":offset(),"limit":limit()}),
             &["id"],
             true,
@@ -92,6 +92,8 @@ fn item(i: &Item) -> Value {
         Kind::Artist => "artist",
         Kind::Album => "album",
         Kind::Song => "song",
+        Kind::Book => "book",
+        Kind::Chapter => "chapter",
     };
     json!({"id":i.id,"kind":kind,"name":i.name,"show":i.show,"artist":i.artist,"album":i.album,"year":i.year,
         "season":i.season,"episode":i.episode,"duration_ms":ms(i.length),"resume_ms":ms(i.position),"seen":i.is_seen})
@@ -117,6 +119,12 @@ fn title(title: &library::Title) -> Value {
 
 pub(crate) fn identifier(args: &Value) -> Option<&str> {
     args["id"].as_str().filter(|id| is_entry(id))
+}
+
+/// The name of something that plays. A chapter has one with its place in the file.
+pub(crate) fn playable(args: &Value) -> Option<&str> {
+    let id = args["id"].as_str()?;
+    is_entry(books::read(id).0).then_some(id)
 }
 
 fn is_entry(id: &str) -> bool {

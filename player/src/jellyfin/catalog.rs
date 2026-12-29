@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Library information, subject to the same video limits as Cast.
-//! `music` knows where the lists with songs are.
+//! `music` knows where the lists with songs are, and `books` which files are an audiobook.
 //! Keep only fields used by a page or the selected media source.
 use super::*;
+use crate::library::books::{is_one, merge};
 use crate::library::music::Part;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
@@ -18,7 +19,7 @@ const STEP: usize = 256;
 /// A film in more files than this has only the first of them on its page.
 const PARTS: usize = 24;
 
-fn number(n: &Value) -> Option<u32> {
+pub(super) fn number(n: &Value) -> Option<u32> {
     u32::try_from(n.as_u64()?).ok()
 }
 
@@ -31,16 +32,14 @@ fn artist(data: &Value, kind: Kind) -> Option<String> {
         (!names.is_empty()).then(|| names.join(", "))
     };
     match kind {
-        Kind::Album => of_album().or_else(all),
+        Kind::Album | Kind::Book => of_album().or_else(all),
         Kind::Song => all().or_else(of_album),
         _ => None,
     }
 }
 
-fn item(data: &Value) -> Option<Item> {
+pub(super) fn item(data: &Value) -> Option<Item> {
     let kind = match data["Type"].as_str()? {
-        // Nothing in these can be played here.
-        _ if data["CollectionType"] == "books" => return None,
         // The same file is one or the other, by the kind of its library.
         "Movie" | "Video" | "MusicVideo" => Kind::Film,
         "Episode" => Kind::Episode,
@@ -49,6 +48,8 @@ fn item(data: &Value) -> Option<Item> {
         "MusicArtist" => Kind::Artist,
         "MusicAlbum" => Kind::Album,
         "Audio" => Kind::Song,
+        // One file of it. `books` makes a whole one of these.
+        "AudioBook" => Kind::Book,
         // A folder with a photo in it is an album, also when most of it is videos.
         "Folder" | "PhotoAlbum" | "UserView" | "CollectionFolder" | "BoxSet" | "Playlist" => {
             Kind::Folder
@@ -74,7 +75,7 @@ fn item(data: &Value) -> Option<Item> {
         season,
         episode,
         artist: artist(data, kind),
-        album: text(&data["Album"], 120).filter(|_| kind == Kind::Song),
+        album: text(&data["Album"], 120).filter(|_| matches!(kind, Kind::Song | Kind::Book)),
         year: number(&data["ProductionYear"]).filter(|n| *n <= 9999),
         length,
         position: if position < length || length.is_zero() {
@@ -242,12 +243,22 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
             "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
         ),
         Kind::Artist | Kind::Album => music::place(kind, name, None)?,
-        Kind::Film | Kind::Episode | Kind::Song => return Err(GONE),
+        Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter => return Err(GONE),
     })
 }
 
 impl Active {
     fn entries(&self, api: &str, max: usize, until: Instant) -> Result<Vec<Item>> {
+        self.read(api, max, until, item)
+    }
+    /// Everything in a list that `form` makes something of.
+    pub(super) fn read<T>(
+        &self,
+        api: &str,
+        max: usize,
+        until: Instant,
+        form: impl Fn(&Value) -> Option<T>,
+    ) -> Result<Vec<T>> {
         let mut start = 0;
         let mut result = Vec::new();
         let mut seen = HashSet::new();
@@ -277,7 +288,7 @@ impl Active {
                     .filter(|v| {
                         identifier(&v["Id"]).is_ok_and(|id| seen.insert(id.to_ascii_lowercase()))
                     })
-                    .filter_map(item),
+                    .filter_map(&form),
             );
             start += list.len();
             others = if before == result.len() {
@@ -298,8 +309,17 @@ impl Active {
         Ok(result)
     }
     pub(super) fn home(&self, until: Instant) -> Result<Home> {
-        let folders = self.entries("/UserViews?", 60, until)?;
-        let begun = self.entries("/UserItems/Resume?MediaTypes=Video&", 12, until)?;
+        let is_of_books = |view: &Value| view["CollectionType"] == "books";
+        let folder = |view: &Value| Some((item(view)?, is_of_books(view)));
+        let folders = self.read("/UserViews?", 60, until, folder)?;
+        // Most libraries with books only have some to read.
+        let is_empty = |(item, is_of_books): &(Item, bool)| {
+            *is_of_books && self.has_sound(&item.id, until) == Ok(false)
+        };
+        let folders = folders.into_iter().filter(|folder| !is_empty(folder));
+        let folders = folders.map(|(item, _)| item).collect();
+        let begun = self.entries("/UserItems/Resume?MediaTypes=Video,Audio&", 24, until)?;
+        let begun = merge(begun);
         let next = self.entries("/Shows/NextUp?", 12, until)?;
         Ok(Home {
             begun,
@@ -317,14 +337,15 @@ impl Active {
         }
         self.entries(
             &format!(
-                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo,MusicArtist,MusicAlbum,Audio&SearchTerm={}&",
+                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo,MusicArtist,MusicAlbum,Audio,AudioBook&SearchTerm={}&",
                 quote(words)
             ),
             MOST_ITEMS,
             until,
         )
+        .map(merge)
     }
-    fn get(&self, name: &str, until: Instant) -> Result<Value> {
+    pub(super) fn get(&self, name: &str, until: Instant) -> Result<Value> {
         let name = id(name)?;
         let path = format!(
             "/Items/{name}?UserId={}&Fields=Overview,MediaSources,MediaStreams",
@@ -340,6 +361,9 @@ impl Active {
         let (name, part) = Part::read(name);
         let data = self.get(name, until)?;
         let kind = item(&data).ok_or(GONE)?.kind;
+        if kind == Kind::Book {
+            return self.book(&data, until);
+        }
         let is_music = data["CollectionType"] == "music";
         let place = match part {
             None if is_music => return Ok(Part::all(name)),
@@ -351,7 +375,12 @@ impl Active {
         if kind == Kind::Artist && part.is_none() {
             items.push(Part::Songs.item(name));
         }
-        Ok(items)
+        if data["Type"] == "Folder" && is_one(&items) {
+            let album = items[0].album.take();
+            let book = album.clone().or_else(|| text(&data["Name"], 180));
+            return self.folder_with_book(name, &book.ok_or(BAD)?, album.as_deref(), until);
+        }
+        Ok(merge(items))
     }
     /// The details with what comes after it: the other files of a film, because the server has only
     /// the first one in its lists, or the next episode. Without them, this one still plays.
@@ -511,13 +540,14 @@ mod tests {
         }
         // Home videos lie between photos, and that makes their folder an album.
         assert_eq!(of("PhotoAlbum"), Some(Kind::Folder));
-        for name in ["Photo", "AudioBook", "Book"] {
+        for name in ["Photo", "Book"] {
             assert_eq!(of(name), None, "{name}");
         }
         for (name, kind) in [
             ("MusicArtist", Kind::Artist),
             ("MusicAlbum", Kind::Album),
             ("Audio", Kind::Song),
+            ("AudioBook", Kind::Book),
         ] {
             assert_eq!(of(name), Some(kind), "{name}");
         }
@@ -533,12 +563,12 @@ mod tests {
             "musicvideos",
             "boxsets",
             "music",
+            "books",
         ] {
             assert_eq!(library(name.into()), Some(Kind::Folder), "{name}");
         }
         // One for everything has no name for that.
         assert_eq!(library(Value::Null), Some(Kind::Folder));
-        assert_eq!(library("books".into()), None);
     }
     #[test]
     fn a_song_names_who_plays_in_it_and_an_album_whose_it_is() {

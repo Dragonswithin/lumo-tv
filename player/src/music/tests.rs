@@ -45,6 +45,12 @@ fn asked(music: &Music, events: &[Event]) -> Vec<(usize, u64, bool)> {
     events.iter().filter_map(song).collect()
 }
 
+/// The same for all events until now.
+fn asked_now(music: &mut Music) -> Vec<(usize, u64, bool)> {
+    let events = events(music);
+    asked(music, &events)
+}
+
 fn say(music: &mut Music, kind: Kind, at: i64, now: Instant) {
     let message = Message::new(music.number(), kind, at);
     music.hear(&message, now);
@@ -365,4 +371,109 @@ fn an_album_goes_to_the_tv_without_a_gap() {
             .iter()
             .all(|song| sample.item(&song.id).unwrap().is_seen)
     );
+}
+
+/// "The Salt Road" is one file with three chapters, and "Long Winter" three files.
+fn book(name: &str) -> Queue {
+    let mut sample = Sample::default();
+    let home = sample.home().unwrap().folders;
+    let shelf = home.iter().find(|folder| folder.name == "Books").unwrap();
+    let books = sample.list(&shelf.id).unwrap();
+    let book = books.iter().find(|book| book.name == name).unwrap();
+    Queue::new(&sample.list(&book.id).unwrap(), None).unwrap()
+}
+
+#[test]
+fn chapters_in_one_file_need_no_other_stream() {
+    let now = Instant::now();
+    let queue = Queue {
+        at: 1,
+        from: sec(2_360),
+        ..book("The Salt Road")
+    };
+    let mut music = Music::new(queue, 7, 0, now);
+    // The file begins 1830 s before this chapter.
+    assert_eq!(asked_now(&mut music), [(1, 4_190, false)]);
+    let film = music.film().clone();
+    assert_eq!(
+        (film.kind, film.position),
+        (player::Content::Chapter, sec(2_360))
+    );
+    assert_eq!(
+        (&*film.title, &*film.about),
+        ("The Narrows", "Ines Hart · The Salt Road")
+    );
+    send(&mut music, Kind::Start, 4_190 * S);
+    say(&mut music, Kind::Clock, 4_190 * S, now);
+    assert_eq!(music.film().state, State::Opening);
+    say(&mut music, Kind::Clock, 4_191 * S, now);
+    assert_eq!(saves(&events(&mut music)), [(Moment::Begins, 4_191)]);
+    say(&mut music, Kind::Clock, 4_203 * S, now);
+    let film = music.film().clone();
+    assert_eq!(
+        (&*film.title, film.position, film.next),
+        ("Landfall", sec(3), None)
+    );
+    let border = events(&mut music);
+    assert_eq!((asked(&music, &border), saves(&border)), (vec![], vec![]));
+    assert!(
+        border
+            .iter()
+            .any(|event| matches!(event, Event::Tell(News::Film(_))))
+    );
+    // Ten seconds back lead into the chapter before, and the next ones too.
+    music.order(Order::Seek(Duration::ZERO), now);
+    let film = music.film().clone();
+    assert_eq!(
+        (&*film.title, film.position, film.taken),
+        ("The Narrows", sec(2_363), 1)
+    );
+    let back = events(&mut music);
+    assert_eq!(asked(&music, &back), [(1, 4_193, false)]);
+    assert_eq!(saves(&back), [(Moment::Ends, 4_203)]);
+    // Somebody who stops now has heard Landfall last.
+    music.order(Order::Stop, now);
+    let landfall = music.queue.songs[2].id.clone();
+    assert!(matches!(events(&mut music).last(),
+        Some(Event::Over { id, position, finished: false }) if *id == landfall && *position == sec(3)));
+}
+
+#[test]
+fn the_beginning_of_a_book_has_nothing_before_it() {
+    let now = Instant::now();
+    let mut music = Music::new(book("The Salt Road"), 7, 0, now);
+    send(&mut music, Kind::Start, 0);
+    say(&mut music, Kind::Clock, 5 * S, now);
+    events(&mut music);
+    music.order(Order::Seek(Duration::ZERO), now);
+    assert_eq!(asked_now(&mut music), [(0, 0, false)]);
+    assert_eq!(music.film().title, "Cast Off");
+    // From further in, zero is the beginning of the chapter and nothing else.
+    music.choose(1, now);
+    send(&mut music, Kind::Start, 0);
+    say(&mut music, Kind::Clock, (1_830 + 20) * S, now);
+    events(&mut music);
+    music.order(Order::Seek(Duration::ZERO), now);
+    assert_eq!(asked_now(&mut music), [(1, 1_830, false)]);
+    // Nobody has heard anything of this one.
+    let mut other = Music::new(book("The Salt Road"), 9, 0, now);
+    other.order(Order::Stop, now);
+    let events = events(&mut other);
+    assert!(matches!(events.last(), Some(Event::Over { id, .. }) if id.is_empty()));
+}
+
+#[test]
+fn chapters_in_many_files_follow_like_songs() {
+    let now = Instant::now();
+    let mut music = Music::new(book("Long Winter"), 7, 0, now);
+    send(&mut music, Kind::Start, 0);
+    say(&mut music, Kind::Clock, 1_481 * S, now);
+    assert_eq!(asked_now(&mut music), [(0, 0, false), (1, 0, true)]);
+    music.ready();
+    send(&mut music, Kind::SoundEnd, 1_500 * S);
+    say(&mut music, Kind::Clock, 1_502 * S, now);
+    let film = music.film().clone();
+    assert_eq!((&*film.title, film.position), ("Thaw", sec(2)));
+    let border = events(&mut music);
+    assert_eq!(saves(&border), [(Moment::Ends, 1_500), (Moment::Begins, 0)]);
 }

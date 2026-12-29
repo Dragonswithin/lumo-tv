@@ -109,7 +109,7 @@ fn it_says_the_same_as_the_sample() {
     room.compare("/UserViews?userId=1", &home.folders);
     room.compare("/UserItems/Resume", &home.begun);
     room.compare("/Shows/NextUp", &home.next);
-    let [films, shows, _] = &home.folders[..] else {
+    let [films, shows, ..] = &home.folders[..] else {
         panic!()
     };
     let films = sample.list(&films.id).unwrap();

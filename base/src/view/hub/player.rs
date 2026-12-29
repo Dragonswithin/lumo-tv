@@ -35,7 +35,7 @@ pub(super) fn changes(before: &PlayerPicture, now: &PlayerPicture) -> Option<Are
         return Some(Area::SCREEN);
     }
     if let (Some(before), Some(now)) = (&before.bar, &now.bar)
-        && before.is_song | now.is_song
+        && !(before.has_pictures() && now.has_pictures())
     {
         return (before != now).then(|| song::changes(before, now));
     }
@@ -109,7 +109,7 @@ fn controls(canvas: &mut Canvas, film: &Film) {
 }
 
 pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
-    if let Some(film) = picture.bar.as_ref().filter(|film| film.is_song) {
+    if let Some(film) = picture.bar.as_ref().filter(|film| !film.has_pictures()) {
         return song::draw(canvas, film, clock);
     }
     if picture.visible {

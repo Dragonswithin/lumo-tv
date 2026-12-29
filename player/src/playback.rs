@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What a film and music have in common while they play.
 //!
-//! There is one at a time. `controller` is for a film and `music` for songs. Both follow the clock of
+//! There is one at a time. `controller` is for a film and `music` for songs and books. Both follow the clock of
 //! the TV, never wait for anything and say with an `Event` what has to happen. The transport and the
 //! assistants need no more than `Playback`, so neither of them asks what it is that plays.
 use crate::library::{Moment, Title, Wish};
@@ -32,7 +32,7 @@ pub enum Event {
         wish: Wish,
         convert: bool,
     },
-    /// A song from there. With `ahead` the one before still plays.
+    /// The file of a song or a chapter from there. With `ahead` the one before still plays.
     Song {
         number: u32,
         id: String,
@@ -56,6 +56,7 @@ pub enum Event {
     Wire(Message),
     Tell(News),
     Over {
+        /// What has played at last. Empty if nobody has heard anything.
         id: String,
         position: Duration,
         finished: bool,

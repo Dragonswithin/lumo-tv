@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A film occupies an open title, with a short-lived status panel.
 //! Only Player's confirmations advance the picture after a jump.
-//! Music starts from a list. Its screen stays, and the arrows choose
-//! the song instead of the place in it.
+//! Music and books start from a list. Their screen stays. For music
+//! the arrows choose the song instead of the place in it.
 use super::{Key, Tv};
-use lumo_line::player::{Film, News, Order, State, TRACKS};
+use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS};
 use std::time::{Duration, Instant};
 
 const CONTROLS: Duration = Duration::from_secs(4);
 const SECOND: Duration = Duration::from_secs(1);
-const SKIP: Duration = Duration::from_secs(10);
 // Player times out a stalled stream after 30 s. Leave it time to report
 // its own reason first. A paused film has no progress deadline.
 const TIMEOUT: Duration = Duration::from_secs(35);
@@ -80,7 +79,7 @@ impl Showing {
 
     fn step(&mut self, now: Instant) {
         self.controls.take_if(|until| *until <= now);
-        let is_seen = self.controls.is_some() || self.film.is_song;
+        let is_seen = self.controls.is_some() || !self.film.has_pictures();
         if is_seen && self.film.state == State::Plays && !self.tracks {
             let position = self
                 .film
@@ -98,7 +97,7 @@ impl Showing {
             return None;
         }
         // Behind music there is nothing to see.
-        let visible = shown && self.film.state != State::Opening && !self.film.is_song;
+        let visible = shown && self.film.state != State::Opening && self.film.has_pictures();
         let bar =
             (!visible || self.controls.is_some() || self.film.state != State::Plays).then(|| {
                 Film {
@@ -165,7 +164,7 @@ impl Showing {
     }
 }
 
-/// A page from which something can start: the one of a film, or a list that can have songs.
+/// A page from which something can start: the one of a film, or a list that can have songs or chapters.
 fn starts(name: &str) -> bool {
     let first = name.split('.').next();
     matches!(first, Some("title" | "list" | "found"))
@@ -344,7 +343,9 @@ impl Tv {
                 // the bar at the new target and hide old captions until
                 // the corresponding picture reaches the display.
                 let issued = current.issued_seek.take();
+                // A target in another chapter means nothing in this one.
                 if let Some(to) = current.queued_seek.take()
+                    && !is_another
                     && issued != Some(to)
                     && current.film.position != to
                 {
@@ -353,7 +354,7 @@ impl Tv {
                     current.expect(order, now);
                 }
                 current.step(now);
-                // The list over the music marks the song that plays.
+                // The list over it marks the song or the chapter that plays.
                 if is_another && current.tracks {
                     self.ask_player(TRACKS, None, now);
                 }
@@ -443,7 +444,7 @@ impl Tv {
             return true;
         }
         let position = c.film.position_after(now.saturating_duration_since(c.when));
-        let is_song = c.film.is_song;
+        let is_song = c.film.kind == Content::Song;
         // A held key goes to one song after the other, and never past one that nobody has seen.
         let is_settled = s.next.is_none() && c.film.taken == s.taken;
         let order = match key {

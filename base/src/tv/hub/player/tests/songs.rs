@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Music from a list of songs to the end: what its keys mean, and what stays on the screen.
+//! Music from a list of songs to the end: what its keys mean, and what stays on the screen. A book
+//! is the same with other arrows.
 use super::*;
+use lumo_line::player::Content;
 
 const LIST: &str = "list.0-songs";
 const NAMES: [&str; 3] = ["Morning", "Noon", "Evening"];
@@ -25,7 +27,7 @@ fn news(at: usize, state: State, seconds: u64, taken: u64) -> News {
         length: Some(Duration::from_secs(200)),
         taken,
         captions: None,
-        is_song: true,
+        kind: Content::Song,
         next: NAMES.get(at + 1).map(|name| (*name).into()),
     })
 }
@@ -57,6 +59,15 @@ fn hearing(now: Instant) -> (Tv, u64) {
     tv.picture(Some(crate::picture::OWN), now);
     tv.player_news(ticket, news(0, State::Plays, 0, 0), now);
     (tv, ticket)
+}
+
+/// The same as a chapter of a book.
+fn chapter(at: usize, state: State, seconds: u64, taken: u64) -> News {
+    let News::Film(mut film) = news(at, state, seconds, taken) else {
+        unreachable!()
+    };
+    film.kind = Content::Chapter;
+    News::Film(film)
 }
 
 fn title(tv: &Tv) -> String {
@@ -152,4 +163,30 @@ fn the_list_over_the_music_follows_it() {
     assert!(tv.ask_hub().is_none());
     press(&mut tv, Key::Back, now);
     assert_eq!(title(&tv), "Evening");
+}
+
+#[test]
+fn in_a_book_the_arrows_go_back_and_forth() {
+    let now = Instant::now();
+    let (mut tv, ticket) = hearing(now);
+    let to = |seconds| Some(Control::Seek(Duration::from_secs(seconds)));
+    tv.player_news(ticket, chapter(1, State::Plays, 30, 0), now);
+    assert!(!tv.player_picture().unwrap().visible);
+    press(&mut tv, Key::Right, now);
+    assert_eq!(tv.player_order(), to(40));
+    // Two more steps wait for the answer to the first one.
+    press(&mut tv, Key::Left, now);
+    press(&mut tv, Key::Left, now);
+    assert_eq!(tv.player_order(), None);
+    tv.player_news(ticket, chapter(1, State::Opening, 40, 1), now);
+    assert_eq!(tv.player_order(), to(20));
+    tv.player_news(ticket, chapter(1, State::Plays, 4, 2), now);
+    press(&mut tv, Key::Left, now);
+    assert_eq!(tv.player_order(), to(0));
+    press(&mut tv, Key::Right, now);
+    // That was in the chapter before. The step from here meant another place.
+    tv.player_news(ticket, chapter(0, State::Opening, 194, 3), now);
+    assert_eq!((title(&tv), tv.player_order()), ("Morning".into(), None));
+    let bar = tv.player_picture().unwrap().bar.unwrap();
+    assert_eq!(bar.position, Duration::from_secs(194));
 }

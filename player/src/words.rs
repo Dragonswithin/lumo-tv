@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! How the pages say what a `library` knows: times, numbers of episodes, languages, tracks, and
 //! whether the TV gets a film as it is.
-use crate::library::{Item, Medium, Picture, Range, Title, Track};
+use crate::library::{Item, Kind, Medium, Picture, Range, Title, Track};
 use std::time::Duration;
 
 /// How long something is, such as `1 h 32 min`. Less than a minute counts as one.
@@ -53,8 +53,12 @@ pub fn left(item: &Item) -> Option<String> {
 
 /// How far somebody has come with it. Nothing before the first time, and nothing for music.
 pub fn status(item: &Item) -> Option<String> {
-    let is_seen = item.is_seen && !item.kind.is_music();
-    left(item).or_else(|| is_seen.then(|| "Watched".into()))
+    let word = match item.kind {
+        Kind::Book | Kind::Chapter => "Heard",
+        _ => "Watched",
+    };
+    let is_over = item.is_seen && !item.kind.is_music();
+    left(item).or_else(|| is_over.then(|| word.into()))
 }
 
 /// What is known of these, with a point between two of them.

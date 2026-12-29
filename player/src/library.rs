@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the player wants from a server with films and music.
+//! What the player wants from a server with films, music and audiobooks.
 //!
 //! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
 //! time and takes one call after the other. Each can last as long as the network does, but not
@@ -12,6 +12,7 @@
 //! Everything from a server is a guess of a stranger. A library cuts texts, leaves out what has no
 //! name or no form, and never takes an `Item::id` that `lumo_line::hub::valid` refuses, because it
 //! becomes a part of the name of a page.
+pub mod books;
 pub mod music;
 
 use std::io::{Read, Seek};
@@ -59,12 +60,20 @@ pub enum Kind {
     /// Its list has the songs in the order of the record.
     Album,
     Song,
+    /// An audiobook. Its list has the chapters, see `books`.
+    Book,
+    Chapter,
 }
 
 impl Kind {
     /// Whether it is something to look at or to listen to. Everything else has a list.
     pub fn plays(self) -> bool {
-        matches!(self, Self::Film | Self::Episode | Self::Song)
+        self.is_heard() || matches!(self, Self::Film | Self::Episode)
+    }
+
+    /// Whether it plays without pictures.
+    pub fn is_heard(self) -> bool {
+        matches!(self, Self::Song | Self::Chapter)
     }
 
     pub fn is_music(self) -> bool {
@@ -83,9 +92,9 @@ pub struct Item {
     /// The number of a season, also for its episodes.
     pub season: Option<u32>,
     pub episode: Option<u32>,
-    /// Who made it, for an album and a song.
+    /// Who made it, for an album, a song and a book.
     pub artist: Option<String>,
-    /// The name of the album, for a song.
+    /// The name of the album or the book, for a song and a chapter.
     pub album: Option<String>,
     pub year: Option<u32>,
     /// Zero for everything that does not play, and if the server does not know it.
@@ -99,7 +108,7 @@ pub struct Item {
 /// What the first page shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Home {
-    /// What somebody has begun, the last one first.
+    /// The films and books that somebody has begun, the last one first.
     pub begun: Vec<Item>,
     /// The next episodes of the shows that somebody follows.
     pub next: Vec<Item>,
@@ -229,7 +238,7 @@ impl Data {
 /// The sound of a song as frames of AAC with their own heads, one after the other.
 pub struct Song {
     pub stream: Box<dyn Read + Send>,
-    /// The place in the song of the first frame. It can be before the one that somebody wanted.
+    /// The place in the file of the first frame. It can be before the one that somebody wanted.
     pub from: Duration,
 }
 
@@ -260,11 +269,11 @@ pub trait Library: Send {
     fn sign_out(&mut self) -> Result<()>;
 
     fn home(&mut self) -> Result<Home>;
-    /// What is in a folder, a show, a season, an album or what an artist has made, in the order of
+    /// What is in a folder, a show, a season, an album, a book or what an artist has made, in the order of
     /// the server.
     fn list(&mut self, id: &str) -> Result<Vec<Item>>;
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
-    /// Only for a film and an episode. All that is known of a song is in its `Item`.
+    /// Only for a film and an episode. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;
 
     fn open(&mut self, wish: &Wish) -> Result<Data>;
@@ -272,7 +281,8 @@ pub trait Library: Send {
     fn convert(&mut self, _wish: &Wish) -> Result<Data> {
         Err("This server cannot convert the picture.")
     }
-    /// The song with this name from this place on. The one before may still play.
+    /// The song or the chapter with this name. Its file begins at this place, which is not before
+    /// the chapter. The one before may still play.
     fn song(&mut self, id: &str, from: Duration) -> Result<Song>;
     /// The whole text of a track with subtitles, as SubRip. The film goes on meanwhile.
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String>;

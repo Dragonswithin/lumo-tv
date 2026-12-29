@@ -14,8 +14,8 @@
 //!
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
-use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish};
-use lumo_player::sample::{CODE, DISC, LOOKS, SERVER, Sample, Stream, USER};
+use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish, books};
+use lumo_player::sample::{CODE, DISC, FOLDER, LOOKS, SERVER, Sample, Stream, USER};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::File;
@@ -207,6 +207,23 @@ impl StandIn {
                 .map(list),
             ("GET", ["items"]) => {
                 let of = value("parentid");
+                if value("includeitemtypes") == "AudioBook" {
+                    // The one about a whole library only asks whether there are any.
+                    let files = library.files(of).unwrap_or_default();
+                    let files: Vec<_> = files.iter().map(book).collect();
+                    let count = files.len();
+                    let start = value("startindex").parse().unwrap_or(0).min(count);
+                    return Answer::Json(json!({
+                        "Items": files[start..], "TotalRecordCount": count, "StartIndex": start
+                    }));
+                }
+                if library.item(of).is_ok_and(|item| item.name == FOLDER) {
+                    let files = library.files(of).unwrap_or_default();
+                    return Answer::Json(json!({
+                        "Items": files.iter().map(book).collect::<Vec<_>>(),
+                        "TotalRecordCount": files.len(), "StartIndex": 0
+                    }));
+                }
                 let is_album = library.item(of).is_ok_and(|item| item.kind == Kind::Album);
                 let part = match value("includeitemtypes") {
                     "MusicAlbum" => "-albums",
@@ -264,6 +281,11 @@ impl StandIn {
         let Ok(title) = library.title(id) else {
             // A folder or a show has no file, and the client does not ask for the one of a song.
             let item = library.item(id)?;
+            if item.kind == Kind::Book {
+                let mut data = book(&library.files(id)?[0]);
+                data["ParentId"] = library.parent(id)?.ok_or("gone")?.id.into();
+                return Ok(data);
+            }
             let mut data = entry(&item);
             if item.kind == Kind::Season {
                 data["SeriesId"] = library.parent(id)?.ok_or("gone")?.id.into();
@@ -319,7 +341,7 @@ impl StandIn {
         body: &Value,
     ) -> lumo_player::library::Result<Value> {
         let item = library.item(id)?;
-        if item.kind == Kind::Song {
+        if matches!(item.kind, Kind::Song | Kind::Book) {
             return song(&item, body);
         }
         let mut source = self.source(library, id)?;
@@ -436,6 +458,7 @@ fn codec(height: u32) -> &'static str {
 /// An entry as a list has it. What it does not have is missing, as on the real one.
 fn entry(item: &Item) -> Value {
     let kind = match item.kind {
+        Kind::Folder if item.name == FOLDER => "Folder",
         Kind::Folder => "CollectionFolder",
         Kind::Show => "Series",
         Kind::Season => "Season",
@@ -444,6 +467,7 @@ fn entry(item: &Item) -> Value {
         Kind::Artist => "MusicArtist",
         Kind::Album => "MusicAlbum",
         Kind::Song => "Audio",
+        Kind::Book | Kind::Chapter => "AudioBook",
     };
     let mut json = json!({
         "Id": item.id, "ServerId": SERVER_ID, "Name": item.name, "Type": kind,
@@ -459,16 +483,17 @@ fn entry(item: &Item) -> Value {
     let folder = match item.name.as_str() {
         "Shows" => "tvshows",
         "Music" => "music",
+        "Books" => "books",
         _ => "movies",
     };
     add(
         "CollectionType",
-        (item.kind == Kind::Folder).then(|| folder.into()),
+        (kind == "CollectionFolder").then(|| folder.into()),
     );
     add("ProductionYear", item.year.map(Into::into));
     add("SeriesName", item.show.as_deref().map(Into::into));
     add("Album", item.album.as_deref().map(Into::into));
-    if item.kind == Kind::Album {
+    if matches!(item.kind, Kind::Album | Kind::Book) {
         add("AlbumArtist", item.artist.as_deref().map(Into::into));
     }
     let artists = item.artist.iter().filter(|_| item.kind == Kind::Song);
@@ -480,11 +505,26 @@ fn entry(item: &Item) -> Value {
         add("ParentIndexNumber", item.season.map(Into::into));
         add("IndexNumber", item.episode.map(Into::into));
     }
-    if item.kind.plays() {
+    if item.kind.plays() || item.kind == Kind::Book {
         add("RunTimeTicks", Some(ticks(item.length).into()));
-        let is_song = item.kind == Kind::Song;
+        let is_song = matches!(item.kind, Kind::Song | Kind::Book);
         let medium = if is_song { "Audio" } else { "Video" };
         add("MediaType", Some(medium.into()));
+    }
+    json
+}
+
+/// A file of a book, with its chapters.
+fn book(file: &books::File) -> Value {
+    let mut json = entry(&file.item);
+    let marks = file.marks.iter();
+    let marks = marks.map(|(at, name)| json!({"StartPositionTicks": ticks(*at), "Name": name}));
+    json["Chapters"] = marks.collect();
+    if let Some((_, number)) = file.number {
+        json["IndexNumber"] = number.into();
+    }
+    if let Some(heard) = &file.heard {
+        json["UserData"]["LastPlayedDate"] = heard.as_str().into();
     }
     json
 }

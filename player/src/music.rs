@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Songs that follow each other, driven by the clock of the TV like a film in `controller`.
+//! Songs or chapters that follow each other, driven by the clock of the TV like a film in
+//! `controller`. What is said about songs here also counts for the chapters of a book.
 //!
 //! The songs of a list are one stream for the TV, so its outputs stay open between two of them. The
 //! place in the first one is the time of the stream, and each later one begins where the one before
 //! has ended. `parts` knows those borders, because the TV plays a song about a second after its
 //! data has gone there: what somebody hears, and what the server is told, follows the clock alone.
+//! Several chapters can be in one file, see `library::books`. Their borders are known from the
+//! beginning, and nothing has to be opened there. The screen and the orders count from the beginning
+//! of a chapter, and the server from the beginning of its file.
 //!
 //! The next song is opened `SOON` before the end, while this one plays. The transport keeps it until
 //! the reader has come to the border. A file that does not open is left out. Only if the server has
@@ -14,12 +18,12 @@
 #[cfg(test)]
 mod tests;
 
-use crate::library::{Item, Moment};
+use crate::library::{Item, Kind as Entry, Moment, books};
 use crate::pages::Queue;
 use crate::playback::{Event, Playback, instant};
 use crate::words;
 use lumo_line::cast::media::{Kind, Message};
-use lumo_line::player::{Film, News, Order, State};
+use lumo_line::player::{self, Film, News, Order, SKIP, State};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -38,8 +42,8 @@ const TAIL: Duration = Duration::from_millis(200);
 const PATIENCE: Duration = Duration::from_secs(2);
 const REPORT: Duration = Duration::from_secs(10);
 const STUCK: Duration = Duration::from_secs(30);
-const FAILED: &str = "The music stopped. Try playing it again.";
-const TIMEOUT: &str = "The music stopped responding. Check the server and try again.";
+const FAILED: &str = "The sound stopped. Try playing it again.";
+const TIMEOUT: &str = "The sound stopped responding. Check the server and try again.";
 
 /// One song in the stream.
 struct Part {
@@ -60,11 +64,12 @@ enum After {
 
 struct Stream {
     number: u32,
+    /// Where it begins, on its own time. That is the one of the first file.
     from: Duration,
     sent: bool,
     /// Somebody hears it.
     is_heard: bool,
-    /// The one that somebody hears is the first of them.
+    /// The one that somebody hears is the first of them. All of one file are there.
     parts: VecDeque<Part>,
     after: After,
     /// Where the data of the last part has ended, until it is known what comes then.
@@ -73,14 +78,42 @@ struct Stream {
     end: Option<i64>,
 }
 
+/// Where this song begins in its file.
+fn start(item: &Item) -> Duration {
+    books::read(&item.id).1.unwrap_or_default()
+}
+
+/// This song and all after it that are in the same file, which begins at `zero`.
+fn parts(songs: &[Item], song: usize, zero: i64) -> impl Iterator<Item = Part> {
+    let place = |item: &'_ Item| {
+        let (file, start) = books::read(&item.id);
+        start.map(|start| (file.to_owned(), start))
+    };
+    let mut before = place(&songs[song]);
+    let first = Part {
+        song,
+        zero: zero + micros(start(&songs[song])),
+    };
+    // A playlist can have the same song twice in a row. Only the next chapter begins later.
+    let rest = (song + 1..songs.len()).map_while(move |song| {
+        let (now, last) = (place(&songs[song])?, before.take()?);
+        let is_next = now.0 == last.0 && now.1 > last.1;
+        let zero = zero + micros(now.1);
+        before = Some(now);
+        is_next.then_some(Part { song, zero })
+    });
+    std::iter::once(first).chain(rest)
+}
+
 impl Stream {
-    fn new(number: u32, song: usize, from: Duration) -> Self {
+    /// From this place in the song on.
+    fn new(number: u32, songs: &[Item], song: usize, from: Duration) -> Self {
         Self {
             number,
-            from,
+            from: start(&songs[song]) + from,
             sent: false,
             is_heard: false,
-            parts: [Part { song, zero: 0 }].into(),
+            parts: parts(songs, song, 0).collect(),
             after: After::Unknown,
             border: None,
             end: None,
@@ -102,8 +135,10 @@ pub struct Music {
     /// that this means. A tag can be shorter than its song, so only the first one always goes on.
     heard: i64,
     position: Duration,
-    /// The server knows that this song plays.
+    /// The server knows that this file plays.
     reported: bool,
+    /// The last place that somebody has heard, as the server knows it.
+    last: Option<(usize, Duration)>,
     /// The first clock after a jump also tells the server.
     after_jump: bool,
     /// The place that was last told as the one of a pause.
@@ -134,19 +169,20 @@ impl Music {
                 length: None,
                 taken,
                 captions: None,
-                is_song: true,
+                kind: player::Content::Song,
                 next: None,
             },
+            stream: Stream::new(number, &queue.songs, song, from),
             queue,
-            stream: Stream::new(number, song, from),
             events: VecDeque::new(),
             paused: false,
             done: false,
             last_sent: None,
             taken,
-            heard: micros(from),
+            heard: 0,
             position: from,
             reported: false,
+            last: None,
             after_jump: false,
             paused_at: None,
             repaired: None,
@@ -156,6 +192,7 @@ impl Music {
             reads: 0,
             held: false,
         };
+        this.heard = micros(this.stream.from);
         this.name();
         this.tell();
         this.open(false);
@@ -173,6 +210,10 @@ impl Music {
         let about = words::cut(&words::list([item.artist.clone(), item.album.clone()]), 64);
         let length = (!item.length.is_zero()).then_some(item.length);
         let next = self.queue.songs.get(self.queue.at + 1);
+        self.film.kind = match item.kind {
+            Entry::Chapter => player::Content::Chapter,
+            _ => player::Content::Song,
+        };
         self.film.next = next.map(|item| words::cut(&item.name, 64));
         self.film.title = title;
         self.film.about = about;
@@ -186,7 +227,9 @@ impl Music {
 
     fn save(&mut self, moment: Moment, position: Duration) {
         self.paused_at = (moment == Moment::Paused).then_some(position);
-        self.events.push_back(Event::Save(moment, position));
+        self.last = Some((self.queue.at, position));
+        let in_file = start(self.item()) + position;
+        self.events.push_back(Event::Save(moment, in_file));
     }
 
     fn progress(&mut self, now: Instant) {
@@ -211,7 +254,7 @@ impl Music {
     /// Ask the library for the song of the stream, or with `ahead` for the one after it.
     fn open(&mut self, ahead: bool) {
         let (song, from) = match self.stream.after {
-            After::Asked(song) if ahead => (song, Duration::ZERO),
+            After::Asked(song) if ahead => (song, start(&self.queue.songs[song])),
             _ => (self.queue.at, self.stream.from),
         };
         self.events.push_back(Event::Song {
@@ -242,7 +285,8 @@ impl Music {
             After::Unknown | After::Asked(_) => return,
             After::Ready(song) => {
                 self.events.push_back(Event::Follow { number, at });
-                self.stream.parts.push_back(Part { song, zero: at });
+                let parts = parts(&self.queue.songs, song, at);
+                self.stream.parts.extend(parts);
                 self.stream.after = After::Unknown;
             }
             After::Nothing => {
@@ -268,9 +312,12 @@ impl Music {
         }
         let news = News::Nothing(why.map(String::from));
         self.events.push_back(Event::Tell(news));
+        let songs = &self.queue.songs;
+        let last = self.last.map(|(song, at)| (songs[song].id.clone(), at));
+        let (id, position) = last.unwrap_or_default();
         self.events.push_back(Event::Over {
-            id: self.id().into(),
-            position: self.position,
+            id,
+            position,
             finished,
         });
     }
@@ -290,8 +337,8 @@ impl Music {
         self.name();
         let length = self.film.length;
         let to = length.map_or(to, |length| to.min(length.saturating_sub(REVEAL)));
-        self.stream = Stream::new(number, song, to);
-        self.heard = micros(to);
+        self.stream = Stream::new(number, &self.queue.songs, song, to);
+        self.heard = micros(self.stream.from);
         self.position = to;
         self.film.position = to;
         self.film.state = State::Opening;
@@ -305,13 +352,17 @@ impl Music {
     /// The clock has come to the next song.
     fn turn_to_next(&mut self) {
         let end = self.film.length.unwrap_or(self.position);
-        if self.reported {
-            self.save(Moment::Ends, end);
-        }
-        self.reported = false;
         self.stream.parts.pop_front();
-        if let Some(part) = self.stream.parts.front() {
-            self.queue.at = part.song;
+        if let Some(song) = self.stream.parts.front().map(|part| part.song) {
+            let file = |song: usize| books::read(&self.queue.songs[song].id).0;
+            // The server has no idea of chapters in a file.
+            if start(&self.queue.songs[song]).is_zero() || file(song) != file(self.queue.at) {
+                if self.reported {
+                    self.save(Moment::Ends, end);
+                }
+                self.reported = false;
+            }
+            self.queue.at = song;
         }
         self.misses = 0;
         self.position = Duration::ZERO;
@@ -492,7 +543,18 @@ impl Playback for Music {
         }
         match order {
             Order::Stop => self.finish(false, None),
-            Order::Seek(to) => self.jump(self.queue.at, to, now),
+            Order::Seek(to) => {
+                let is_back = to.is_zero() && self.queue.at > 0 && self.position < SKIP;
+                if is_back && self.film.kind == player::Content::Chapter {
+                    // Ten seconds back can be in the chapter before.
+                    let before = self.queue.at - 1;
+                    let end = self.queue.songs[before].length;
+                    self.film.taken = self.taken;
+                    self.jump(before, end.saturating_sub(SKIP - self.position), now);
+                } else {
+                    self.jump(self.queue.at, to, now);
+                }
+            }
             Order::Next | Order::Previous => {
                 let is_first = self.queue.at == 0;
                 let song = match order {

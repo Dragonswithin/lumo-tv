@@ -629,7 +629,7 @@ fn player_captions_and_bar_clear_without_a_trace() {
                 length: Some(Duration::from_secs(6789)),
                 taken: 2,
                 captions: None,
-                is_song: false,
+                kind: Default::default(),
                 next: None,
             }),
         };

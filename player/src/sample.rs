@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A library without a server: made-up films, shows and songs for tests, drawn pictures and
+//! A library without a server: made-up films, shows, songs and books for tests, drawn pictures and
 //! assistants that nobody has let in yet.
 //!
 //! It has one of everything that a page has to cope with: a film that somebody has begun, one that
 //! the server has to convert, one in three files, a long name, a folder with many entries, shows
-//! with seasons, an album with a guest and a song without one.
+//! with seasons, an album with a guest and a song without one. `sound` has the music and the books.
 //! It keeps what it hears about a film, so a second look finds the new place. There are no films
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
     Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Range, Result, Server, Song,
-    Title, Track, Wish, music::Part,
+    Title, Track, Wish, books, music::Part,
 };
 use std::io::Cursor;
+mod sound;
+pub use sound::FOLDER;
 use std::time::Duration;
 
 pub const SERVER: &str = "Sample Server";
@@ -30,14 +32,6 @@ const WORDS: [&str; 26] = [
     "Timber", "Umber", "Valley", "Willow", "Xenon", "Yarrow", "Zinc",
 ];
 const KINDS: [&str; 3] = ["Reel", "Study", "Walk"];
-/// A frame of stereo in AAC at 48 kHz with nothing to hear, and how many samples it lasts.
-const SILENCE: [u8; 13] = [
-    0xff, 0xf1, 0x4c, 0x80, 0x01, 0xbf, 0xfc, 0x21, 0x10, 0x04, 0x60, 0x8c, 0x1c,
-];
-const SAMPLES: u128 = 1024;
-const BAND: &str = "The Lanterns";
-const SINGER: &str = "Nora Vale";
-
 /// A track as a file has it. `Track` is what the player makes of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stream {
@@ -100,6 +94,9 @@ struct Entry {
     about: &'static str,
     picture: Picture,
     streams: Streams,
+    /// The chapters in a file of a book, and in which place somebody has heard it.
+    marks: &'static [(u64, &'static str)],
+    heard: u32,
 }
 
 pub struct Sample {
@@ -182,6 +179,7 @@ impl Default for Sample {
             sample.film(clocks, long, 2023, minutes, PLAIN);
         }
         sample.music(root);
+        sample.books(root);
         sample
     }
 }
@@ -215,6 +213,8 @@ impl Sample {
             about: "",
             picture: picture(1080, Range::Sdr),
             streams: &[],
+            marks: &[],
+            heard: 0,
         });
         self.entries.len() - 1
     }
@@ -257,91 +257,6 @@ impl Sample {
         show
     }
 
-    /// Two artists, one with two albums, and a song that nobody has given a tag.
-    fn music(&mut self, root: usize) {
-        let music = self.add(root, Kind::Folder, "Music");
-        let guest = format!("{SINGER}, {BAND}");
-        let band = self.add(music, Kind::Artist, BAND);
-        let singer = self.add(music, Kind::Artist, SINGER);
-        for (artist, name, year, songs) in [
-            (
-                band,
-                "Low Water",
-                2023,
-                &[
-                    ("Morning Ferry", BAND, 221),
-                    ("Harbor Wall", BAND, 252),
-                    ("Tide Table", BAND, 178),
-                    ("The Long Way Round", BAND, 320),
-                ][..],
-            ),
-            (
-                band,
-                "Second Wind",
-                2025,
-                &[("Kite Season", BAND, 205), ("Upstairs", BAND, 187)],
-            ),
-            (
-                singer,
-                "Paper Maps",
-                2024,
-                &[("Unfolded", SINGER, 233), ("North of Here", &guest, 264)],
-            ),
-        ] {
-            let album = self.add(artist, Kind::Album, name);
-            let owner = self.entries[artist].item.name.clone();
-            let item = &mut self.entries[album].item;
-            (item.artist, item.year) = (Some(owner), Some(year));
-            for (song, artist, seconds) in songs {
-                let song = self.song_of(album, song, *seconds);
-                let item = &mut self.entries[song].item;
-                (item.artist, item.year) = (Some((*artist).into()), Some(year));
-                item.album = Some(name.into());
-            }
-        }
-        self.song_of(music, "Street Recording", 95);
-    }
-
-    fn song_of(&mut self, parent: usize, name: &str, seconds: u64) -> usize {
-        let song = self.add(parent, Kind::Song, name);
-        self.entries[song].item.length = Duration::from_secs(seconds);
-        song
-    }
-
-    /// One of the lists that a server makes from the tags.
-    fn part(&self, of: usize, part: Part) -> Result<Vec<Item>> {
-        let owner = &self.entries[of].item;
-        let kind = match part {
-            Part::Artists => Kind::Artist,
-            Part::Albums => Kind::Album,
-            Part::Songs => Kind::Song,
-        };
-        let plays_in = |item: &Item| {
-            let artists = item.artist.as_deref().unwrap_or_default();
-            artists.split(", ").any(|name| name == owner.name)
-        };
-        let items = self.entries.iter().skip(1).map(|entry| &entry.item);
-        let items = items.filter(|item| item.kind == kind);
-        Ok(match owner.kind {
-            Kind::Folder if self.is_music(of) => {
-                let mut items: Vec<_> = items.cloned().collect();
-                items.sort_by_key(|item| sorted_as(&item.name));
-                items
-            }
-            Kind::Artist if part == Part::Songs => {
-                let mut items: Vec<_> = items.filter(|item| plays_in(item)).cloned().collect();
-                items.sort_by_key(|item| item.album.clone());
-                items
-            }
-            _ => return Err(GONE),
-        })
-    }
-
-    fn is_music(&self, number: usize) -> bool {
-        let entry = &self.entries[number];
-        entry.item.kind == Kind::Folder && entry.item.name == "Music"
-    }
-
     fn episode(&self, show: usize, season: u32, episode: u32) -> usize {
         let is_it = |entry: &Entry| {
             entry.item.show.as_ref() == Some(&self.entries[show].item.name)
@@ -363,10 +278,12 @@ impl Sample {
 
     /// Keep the place. Near the end somebody has seen it, as a server also says.
     fn stop_at(&mut self, number: usize, position: Duration) {
+        let latest = self.entries.iter().map(|entry| entry.heard).max();
+        self.entries[number].heard = latest.unwrap_or_default() + 1;
         let item = &mut self.entries[number].item;
         // Nobody goes on in the middle of a song.
         let is_over = item.kind == Kind::Song || position >= item.length.mul_f32(0.9);
-        item.is_seen |= is_over;
+        item.is_seen = is_over || item.is_seen && item.kind != Kind::Book;
         item.position = if is_over { Duration::ZERO } else { position };
         self.begun.retain(|begun| *begun != number);
         if !item.position.is_zero() {
@@ -451,7 +368,7 @@ impl Library for Sample {
 
     fn home(&mut self) -> Result<Home> {
         Ok(Home {
-            begun: self.items(&self.begun),
+            begun: books::merge(self.items(&self.begun)),
             next: self.items(&self.next),
             folders: self.list(&id(0))?,
         })
@@ -469,6 +386,9 @@ impl Library for Sample {
         }
         if self.is_music(parent) {
             return Ok(Part::all(id));
+        }
+        if let Some(chapters) = self.chapters(parent) {
+            return Ok(chapters);
         }
         let entries = self.entries.iter().skip(1);
         let children = entries.filter(|entry| entry.parent == parent);
@@ -491,6 +411,7 @@ impl Library for Sample {
             .map(|entry| &entry.item);
         let found = items.filter(|item| {
             !matches!(item.kind, Kind::Folder | Kind::Season | Kind::Episode)
+                && (item.kind != Kind::Book || item.album.is_none())
                 && item.name.to_lowercase().contains(&words)
         });
         Ok(found.cloned().collect())
@@ -534,19 +455,7 @@ impl Library for Sample {
     }
 
     fn song(&mut self, id: &str, from: Duration) -> Result<Song> {
-        let number = self.find(id)?;
-        let item = &self.entries[number].item;
-        if item.kind != Kind::Song {
-            return Err(GONE);
-        }
-        let frames = |time: Duration| time.as_millis() * 48 / SAMPLES;
-        let first = frames(from.min(item.length));
-        let count = usize::try_from(frames(item.length) - first).map_err(|_| GONE)?;
-        self.opened = Some(number);
-        Ok(Song {
-            stream: Box::new(Cursor::new(SILENCE.repeat(count))),
-            from: Duration::from_micros((first * SAMPLES * 1000 / 48) as u64),
-        })
+        self.sound(id, from)
     }
 
     /// Every ten seconds there is the time, for four seconds, so that a picture of the screen shows
@@ -602,7 +511,7 @@ mod tests {
         };
         assert_eq!(names(&home.begun), ["Blue Hour", "Part 4"]);
         assert_eq!(names(&home.next), ["Part 2"]);
-        assert_eq!(names(&home.folders), ["Films", "Shows", "Music"]);
+        assert_eq!(names(&home.folders), ["Films", "Shows", "Music", "Books"]);
         let films = sample.list(&home.folders[0].id).unwrap();
         assert_eq!(films.len(), 5 + 3 * 26);
         let is_sorted = |pair: &[Item]| sorted_as(&pair[0].name) <= sorted_as(&pair[1].name);
@@ -653,52 +562,6 @@ mod tests {
         sample.report(Moment::Ends, night.length).unwrap();
         assert_eq!(sample.home().unwrap().begun.len(), 2);
         assert!(sample.title(&night.id).unwrap().item.is_seen);
-    }
-
-    #[test]
-    fn music_has_lists_of_artists_albums_and_songs() {
-        let mut sample = Sample::default();
-        let mut list = |id: &str| sample.list(id).unwrap();
-        let names = |items: &[Item]| -> Vec<String> {
-            items.iter().map(|item| item.name.clone()).collect()
-        };
-        let music = list(&id(0)).remove(2);
-        let lists = list(&music.id);
-        assert_eq!(names(&lists), ["Artists", "Albums", "Songs"]);
-        let [artists, albums, songs] = [0, 1, 2].map(|at| list(&lists[at].id));
-        assert_eq!(names(&artists), ["The Lanterns", "Nora Vale"]);
-        assert_eq!(names(&albums), ["Low Water", "Paper Maps", "Second Wind"]);
-        assert_eq!(songs.len(), 9);
-        let of_band = list(&artists[0].id);
-        assert_eq!(names(&of_band), ["Low Water", "Second Wind", "Songs"]);
-        assert_eq!(list(&of_band[0].id)[1].name, "Harbor Wall");
-        // The song on the album of somebody else counts too.
-        let all = list(&of_band[2].id);
-        assert_eq!((all.len(), &*all[4].name), (7, "North of Here"));
-        assert_eq!(sample.title(&all[0].id), Err(GONE));
-        assert_eq!(sample.list(&format!("{}-songs", all[0].id)), Err(GONE));
-    }
-
-    #[test]
-    fn the_next_song_is_open_while_the_last_one_plays() {
-        let mut sample = Sample::default();
-        let mut find = |name| sample.search(name).unwrap().remove(0).id;
-        let [first, second] = ["Morning Ferry", "Harbor Wall"].map(&mut find);
-        assert!(sample.song(&second[..31], Duration::ZERO).is_err());
-        sample.song(&first, Duration::ZERO).unwrap();
-        sample.report(Moment::Begins, Duration::ZERO).unwrap();
-        let mut late = sample.song(&second, Duration::from_secs(250)).unwrap();
-        assert!(late.from <= Duration::from_secs(250));
-        let mut data = Vec::new();
-        late.stream.read_to_end(&mut data).unwrap();
-        // Two seconds of 47 frames.
-        assert_eq!(data.len() / SILENCE.len(), 94);
-        sample.report(Moment::Ends, MINUTE).unwrap();
-        let is_seen = |id: &str| sample.item(id).unwrap().is_seen;
-        assert_eq!([&first, &second].map(|id| is_seen(id)), [true, false]);
-        assert_eq!(sample.begun.len(), 2);
-        sample.report(Moment::Begins, Duration::ZERO).unwrap();
-        assert!(sample.item(&second).unwrap().is_seen);
     }
 
     #[test]

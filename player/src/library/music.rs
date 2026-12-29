@@ -8,7 +8,7 @@
 //!
 //! A server has no entry for such a list. Its name is the one of the library or of the artist with
 //! a word behind it, such as `0123…-albums`. `lumo_line::hub::valid` allows that, and no name of
-//! an entry can have it.
+//! an entry can have it. The chapters of `books` have names of the same kind.
 use super::{Item, Kind};
 use std::time::Duration;
 
