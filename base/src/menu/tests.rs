@@ -20,6 +20,7 @@ mod calibration;
 mod date;
 mod guests;
 mod lock;
+mod mode;
 mod time;
 
 const UP: Key = Key::Button(Button::Louder);

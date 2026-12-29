@@ -21,7 +21,7 @@ use crate::language;
 use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::PHONE_CONTROL;
 use crate::settings::modes::Refused;
-use crate::settings::picture::{self, PICTURE_MODE, SIZE};
+use crate::settings::picture::{self, AUTOMATIC_MODE, PICTURE_MODE, SIZE};
 use crate::settings::{Kind, LONGEST_NAME, Setting};
 use crate::tv::locks::Goal;
 use crate::tv::{Order, Tv};
@@ -64,6 +64,13 @@ struct Alone {
     before: (&'static Setting, i16),
     /// When the page comes back. Somebody who asked for this with OK has to end it, too.
     until: Option<Instant>,
+}
+
+impl Alone {
+    fn new(setting: &'static Setting, until: Option<Instant>, tv: &Tv) -> Self {
+        let before = present(setting, tv);
+        Self { before, until }
+    }
 }
 
 /// A text that somebody is typing.
@@ -139,13 +146,9 @@ impl Menu {
             _ => Place::Main,
         };
         let setting = Self::setting_of(key);
-        let alone = Alone {
-            before: (setting, tv.value(setting)),
-            until: Some(now + SINGLE),
-        };
         Self {
             pages: vec![(place, Some(0))],
-            alone: Some(alone),
+            alone: Some(Alone::new(setting, Some(now + SINGLE), tv)),
             single: Some(key),
             ..Self::open(now)
         }
@@ -502,7 +505,7 @@ impl Menu {
                 (None, _) => break,
                 // From one picture setting to the next, still without the page.
                 (Some(alone), Entry::Setting(setting, _)) if frees_picture(setting) => {
-                    alone.before = (setting, tv.value(setting));
+                    alone.before = present(setting, tv);
                     alone.until = alone.until.map(|_| now + ALONE);
                     break;
                 }
@@ -556,10 +559,9 @@ impl Menu {
             _ => return None,
         };
         if frees_picture(setting) {
-            let alone = self.alone.get_or_insert_with(|| Alone {
-                before: (setting, tv.value(setting)),
-                until: Some(now),
-            });
+            let alone = self
+                .alone
+                .get_or_insert_with(|| Alone::new(setting, Some(now), tv));
             alone.until = alone.until.map(|_| now + ALONE);
         }
         let before = tv.value_of(setting, input);
@@ -608,10 +610,7 @@ impl Menu {
                         self.pages.push((place, Some(value as usize)));
                     }
                     Kind::Level(..) => {
-                        self.alone = Some(Alone {
-                            before: (setting, tv.value(setting)),
-                            until: None,
-                        });
+                        self.alone = Some(Alone::new(setting, None, tv));
                     }
                 }
                 None
@@ -704,6 +703,19 @@ impl Menu {
             Entry::Silent | Entry::Version | Entry::Resolution | Entry::SoundFormat => None,
         }
     }
+}
+
+/// What brings the present state of a setting back. The picture mode and the switch beside it are one
+/// choice: either Lumo chooses the mode, or a person has chosen this one.
+fn present(setting: &'static Setting, tv: &Tv) -> (&'static Setting, i16) {
+    let setting = if ![&PICTURE_MODE, &AUTOMATIC_MODE].contains(&setting) {
+        setting
+    } else if tv.value(&AUTOMATIC_MODE) != 0 {
+        &AUTOMATIC_MODE
+    } else {
+        &PICTURE_MODE
+    };
+    (setting, tv.value(setting))
 }
 
 /// Whether a person has to see the picture to judge a setting.
