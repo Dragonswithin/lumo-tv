@@ -1113,3 +1113,44 @@ was still buffering at 6.952 s a minute after LOAD, with Cast
 selected and no notice in the focus report. A new title in the
 same app played to completion. A media Start can come from the
 page itself. It cannot identify a deliberate request from a phone.
+
+## A failed Cast title and Back
+
+In `d429e9fe61ab` a failed movie on an automatic visit offers
+Back immediately. Back still works after the notice disappears.
+The earlier ten-second timer could interrupt the next movie.
+The app can start loading it before Base hears anything.
+Waiting for the app to close avoids that race without sampling
+its network traffic. A successful Start or a new app removes
+the offer. If the sender closes the app, the ordinary return
+to the previous input still runs. A phone starting a new title
+on that page after Back cannot undo that choice.
+
+An open menu gets Back first. The old input and Hub still have
+their lock checks. When the viewer chose Cast manually, a failed
+movie offers a retry and stays there. A cast that woke the TV can
+retry before ordinary sleep. A failed receiver still has its own
+deadline. This applies only to movie failures reported to Base.
+An app that turns down a LOAD internally may never report one.
+
+The installed-source test reproduced an unwanted return on a
+request at 8.5 s taking 3 s to load. The replacement and the
+ARM test on the isolated guest kept Cast through that interval.
+The new guest package returned to `995ac55aab36` through the
+external updater.
+
+On the TV from HDMI-5, an 8K HEVC refusal took 0.77 s.
+The sender requested a supported movie 8.64 s after the error.
+At 11.21 s Cast was still selected. The file request had arrived
+and the server had sent no data. At 12.44 s the server released
+the response. The 720p movie finished, 450/450 by count. The
+notice flag was clear. After another refusal in 0.39 s the flag
+was set. Back selected HDMI-5 within 1.63 s before sender Stop.
+
+In a separate visit we closed the app after a refusal in 0.82 s.
+HDMI-5 was selected within 5.57 s of Stop without a key press.
+Both visits used generated silent movies. HDMI-5 at 1080p120
+SDR, low latency, processing and the original sound settings
+were verified afterwards. Selection times include the wait for
+a status reply. The focus flag cannot identify the words on
+the panel.

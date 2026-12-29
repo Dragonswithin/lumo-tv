@@ -955,6 +955,9 @@ impl Tv {
             Key::Back | Key::Exit => {
                 (self.label_until, self.volume_until, self.notice) = (None, None, None);
                 if key == Key::Back {
+                    if self.can_leave_failed_movie() {
+                        return self.restore_before_cast(false, now);
+                    }
                     self.players.press(key, now);
                 }
             }
@@ -1108,7 +1111,7 @@ impl Tv {
             }
             return None;
         }
-        self.casting.choose(now);
+        self.choose_during_cast(now);
         self.hub = None;
         (self.choice, self.menu) = (None, None);
         self.label_until = Some(now + LABEL_STAYS);

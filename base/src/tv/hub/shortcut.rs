@@ -161,7 +161,7 @@ impl Tv {
             return false;
         }
         self.hub.as_mut().unwrap().shortcut = None;
-        self.casting.choose(now);
+        self.choose_during_cast(now);
         self.follow_hub(now);
         true
     }

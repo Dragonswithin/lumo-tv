@@ -289,7 +289,7 @@ impl Tv {
         if self.hub.is_some() {
             return;
         }
-        self.casting.choose(now);
+        self.choose_during_cast(now);
         self.hub = Some(Box::default());
         self.request_hub(ROOT, Move::Enter, None, now);
     }

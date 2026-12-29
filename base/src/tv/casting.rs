@@ -45,6 +45,7 @@ const RESTART: Duration = Duration::from_secs(12);
 pub(super) const OFFLINE: &str = "To use Chromecast, turn on Network in Settings.";
 const RECEIVER: &str = "Chromecast could not start. Check Network and try again.";
 const MEDIA: &str = "This cast could not play. Try another video.";
+const BACK: &str = "Video failed. Try another or press Back to return.";
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Casting {
@@ -62,32 +63,29 @@ pub(super) struct Casting {
     wait: Duration,
     /// When it went back by itself, until the next cast shows itself.
     returned: Option<Instant>,
-    /// After an automatic return from a failed film, the same app
-    /// can load another title without announcing a new app.
-    retry_movie: bool,
     monitored: bool,
     ready: bool,
-    /// Return deadline and the explanation to leave after switching.
-    failure: Option<(Instant, &'static str)>,
+    /// Only a failed receiver can force a return while an app is open.
+    failure: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Before {
     input: Input,
     in_hub: bool,
+    /// Back remains available after the short notice expires.
+    failed_movie: bool,
 }
 
 impl Casting {
     /// Somebody starts something. The answer is whether the TV may show it.
     fn begin(&mut self, now: Instant) -> bool {
-        self.retry_movie = false;
         self.is_refused &= self.is_same(now);
         (self.is_on, self.last) = (true, Some(now));
         !self.is_refused
     }
 
     fn end(&mut self, now: Instant) {
-        self.retry_movie = false;
         (self.is_on, self.last) = (false, Some(now));
     }
 
@@ -107,7 +105,6 @@ impl Casting {
 
     /// Somebody has chosen what the TV shows from now on.
     pub(super) fn choose(&mut self, now: Instant) {
-        self.retry_movie = false;
         (self.before, self.has_woken, self.failure) = (None, false, None);
         if self.is_on || self.is_same(now) {
             (self.is_refused, self.last) = (true, Some(now));
@@ -130,15 +127,14 @@ impl Casting {
     /// Preserve the first deadline across a crash loop. A new visit
     /// after an automatic return has the same growing wait on failure
     /// as on a normal end. A manual choice has no such delay.
-    fn fail(&mut self, now: Instant, grace: Duration, message: &'static str) {
+    fn fail(&mut self, now: Instant, grace: Duration) {
         let delay = if self.before.is_some() || self.has_woken {
             grace.max(self.wait)
         } else {
             grace
         };
         let until = now + delay;
-        let (previous, _) = self.failure.unwrap_or((until, message));
-        self.failure = Some((previous.min(until), message));
+        self.failure = Some(self.failure.map_or(until, |previous| previous.min(until)));
     }
 
     /// Whether what happens now belongs to the cast before.
@@ -163,7 +159,7 @@ impl Tv {
 
     pub(super) fn expect_receiver(&mut self, now: Instant) {
         if self.casting.monitored && !self.casting.ready && !self.asleep {
-            self.casting.failure = Some((now + STARTUP, RECEIVER));
+            self.casting.failure = Some(now + STARTUP);
         }
     }
 
@@ -173,16 +169,14 @@ impl Tv {
 
     fn receiver_ready(&mut self) {
         self.casting.ready = true;
-        if matches!(self.casting.failure, Some((_, RECEIVER))) {
-            self.casting.failure = None;
-        }
+        self.casting.failure = None;
     }
 
     pub(super) fn forget_receiver(&mut self) {
         self.receiver.number = None;
         self.casting.ready = false;
         self.casting.is_on = false;
-        self.casting.retry_movie = false;
+        self.clear_movie_error();
         self.casting.failure = None;
     }
 
@@ -194,48 +188,56 @@ impl Tv {
             // One start after a settings change is normal. A crash loop
             // must not postpone the return with every failed attempt.
             let grace = if idle_restart { RESTART } else { GAP };
-            self.casting.fail(now, grace, RECEIVER);
+            self.casting.fail(now, grace);
             self.casting.end(now);
         } else {
             self.casting.is_on = false;
-            self.casting.retry_movie = false;
         }
     }
 
-    /// A Start may belong to a seek or a background app. Only an
-    /// automatic return from this app's failed movie allows it to
-    /// bring Cast back. A key-selected input always wins.
+    /// The app may already be loading another movie. The media link
+    /// reports Start only after that load reaches the player. A timer
+    /// on failure can therefore interrupt a slow retry at any deadline.
     pub fn cast_movie(&mut self, started: bool, now: Instant) -> Option<Order> {
-        if !self.may_cast() || self.asleep {
-            return None;
-        }
-        if started && self.casting.retry_movie {
-            return self.casts(true, false, now);
-        }
-        if self.input != Input::CAST {
+        if !self.may_cast() || self.asleep || self.input != Input::CAST {
             return None;
         }
         if started {
             self.new_cast_title();
-        } else if !matches!(self.casting.failure, Some((_, RECEIVER))) {
-            // Only an automatic visit to an already awake TV can return.
-            // A manual choice stays put. A cast that woke the TV may try
-            // another film until the app ends and the sleep timer takes over.
-            if self.casting.before.is_some() && !self.casting.has_woken {
-                self.casting.fail(now, 2 * GAP, MEDIA);
-            } else {
-                self.say_through_change(MEDIA, now);
-            }
+        } else if self.casting.failure.is_none() {
+            let message = match &mut self.casting.before {
+                Some(before) if !self.casting.has_woken => {
+                    before.failed_movie = true;
+                    BACK
+                }
+                _ => MEDIA,
+            };
+            self.say_through_change(message, now);
         }
         None
     }
 
     fn new_cast_title(&mut self) {
-        self.casting.ready = true;
-        self.casting.failure = None;
-        if self.notice.as_ref().is_some_and(|(text, _)| text == MEDIA) {
+        self.receiver_ready();
+        self.clear_movie_error();
+    }
+
+    fn clear_movie_error(&mut self) {
+        if let Some(before) = &mut self.casting.before {
+            before.failed_movie = false;
+        }
+        if self
+            .notice
+            .as_ref()
+            .is_some_and(|(text, _)| text == MEDIA || text == BACK)
+        {
             self.notice = None;
         }
+    }
+
+    pub(super) fn choose_during_cast(&mut self, now: Instant) {
+        self.clear_movie_error();
+        self.casting.choose(now);
     }
 
     pub(super) fn cast_switched_off(&mut self, network: bool, now: Instant) -> Option<Order> {
@@ -277,6 +279,7 @@ impl Tv {
         let before = Before {
             input: self.input,
             in_hub: self.hub.is_some(),
+            failed_movie: false,
         };
         if self.asleep {
             return self.wake_for_cast(by_sender, before, now);
@@ -321,33 +324,51 @@ impl Tv {
         if self.visit_ends()? > now {
             return None;
         }
-        let failure = self.casting.failure.take().map(|(_, text)| text);
-        let before = self.casting.before;
-        if before.is_some() || self.casting.has_woken {
+        let failed_receiver = self.casting.failure.take().is_some();
+        if self.casting.before.is_some() || self.casting.has_woken {
             self.casting.returned = Some(now);
         }
         if self.casting.has_woken {
             return Some(self.switch_off(now));
         }
 
-        let retry = failure == Some(MEDIA) && self.casting.is_on;
-        self.casting.before = None;
-        // The previous input may now need a PIN. Keep a working
-        // receiver on screen in that case. A failed receiver needs
-        // an unlocked alternative even after a manual selection.
+        let order = self.restore_before_cast(failed_receiver, now);
+        self.casting.is_refused = false;
+        self.say_through_change(
+            if failed_receiver {
+                RECEIVER
+            } else {
+                "The cast is over."
+            },
+            now,
+        );
+        order
+    }
+
+    /// Only an automatic visit has a destination for Back. A key press
+    /// is a choice, so a late Start cannot bring that same app back.
+    pub(super) fn can_leave_failed_movie(&self) -> bool {
+        self.input == Input::CAST && self.casting.before.is_some_and(|old| old.failed_movie)
+    }
+
+    pub(super) fn restore_before_cast(
+        &mut self,
+        failed_receiver: bool,
+        now: Instant,
+    ) -> Option<Order> {
+        let before = self.casting.before.take();
+        // The previous input or the Hub may now require a PIN. A
+        // failed visit can still leave for an unlocked input.
         let order = match before {
             Some(old) if !self.is_locked(old.input) => self.show(old.input, now),
-            _ if failure.is_some() => self.leave_cast(now),
+            _ if failed_receiver || before.is_some_and(|old| old.failed_movie) => {
+                self.leave_cast(now)
+            }
             _ => None,
         };
         if before.is_some_and(|old| old.in_hub) {
             self.open_hub(now);
         }
-        // show and open_hub also serve manual choices. Only this
-        // automatic change permits the next title to come back.
-        self.casting.retry_movie = retry;
-        self.casting.is_refused = false;
-        self.say_through_change(failure.unwrap_or("The cast is over."), now);
         order
     }
 
@@ -356,7 +377,7 @@ impl Tv {
     /// then.
     pub(super) fn visit_ends(&self) -> Option<Instant> {
         let is_free = !self.is_open() && !self.listening && self.pin.is_none();
-        if let Some((deadline, _)) = self.casting.failure {
+        if let Some(deadline) = self.casting.failure {
             return (is_free && !self.asleep && self.input == Input::CAST).then_some(deadline);
         }
         let is_over = self.casting.before.is_some() && !self.casting.is_on;

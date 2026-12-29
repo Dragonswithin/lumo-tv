@@ -5,21 +5,19 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `995ac55aab36` keeps [five more measured AVC cases](changes/movie-completion.md#which-avc-fallback-shows-more-pictures) on the chip for Cast.
-They showed 1168/1200 by count, compared with 1141 in software.
-PLAYING to FINISHED took 0.741 s longer at the median.
-The panel remains unobserved. External rollback
-restores `42f4fbf7ed2d`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `d429e9fe61ab` offers [Back after a failed Cast](changes/cast.md#a-failed-cast-title-and-back).
+A slow retry stayed on Cast through the former cutoff. The TV
+then showed 450/450 by count. Back selected HDMI-5 within 1.63 s.
+App closure alone selected HDMI-5 within 5.57 s. External rollback
+restores `995ac55aab36`. Web Engine `ccfba74798db` remains enabled.
 
-**Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
-and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
-Only the outside Cast supervisor still runs as root.
+**Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
+Only the outside Cast supervisor still runs as root. Base manages
+[the Cast visit](changes/cast.md#a-failed-cast-title-and-back).
 
-The TV kept `a6404f418535` at 08:26 UTC. The tested inverse restores
-`01ecbbb7c7fa`. It keeps the [AAC seek lead](changes/film-sound.md) and
-[short end counts](changes/movie-completion.md). The 25 fps sound test
-passed. The first 24 fps test disclosed a 41 ms step. Keep that case
-open. The signed first installer is still off the TV.
+The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
+is a known issue. The viewer found both playback orders in sync
+and deferred the pause. The signed first installer remains off the TV.
 The TV kept `912e792d46c0` at 06:08 UTC. Its exact rollback is `d19c101b0936`.
 Only Cast changed. Sharing the controls buffer reduced time on the
 socket to 32 microseconds. The TV drew 201 distinct pictures out of
