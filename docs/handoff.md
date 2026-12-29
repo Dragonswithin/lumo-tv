@@ -5,11 +5,11 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `b07ca8829d2a` [bounds the history of buffered pictures](changes/cast-streaming.md#keeping-a-short-history-of-buffered-pictures).
-A silent 20-minute 1080p60 HLS run recovered from a 503 and
-finished with all 72,000 counted. No new camera check.
-It keeps the [VP9 write repair](changes/movie-completion.md#writing-a-large-vp9-picture-once). External rollback
-restores `cfc8ad4f0a30`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `f83d9e7c7ee9` [separates failed films from receiver startup](changes/cast.md#which-cast-failures-should-change-the-input).
+Automatic return after HLS errors remains open. The first
+unsupported size change stopped the decoder. Avoid further
+such TV tests until the new size is checked before submission. External rollback
+restores `b07ca8829d2a`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
 and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).

@@ -39,6 +39,9 @@ const LONGEST: Duration = Duration::from_secs(60);
 /// Cold start can include a clock check. Give it the same first-response
 /// budget as the other supervised services.
 const STARTUP: Duration = Duration::from_secs(30);
+/// A healthy idle receiver can restart after a settings change. The
+/// first reply took up to ten seconds. Allow two more for supervision.
+const RESTART: Duration = Duration::from_secs(12);
 pub(super) const OFFLINE: &str = "To use Chromecast, turn on Network in Settings.";
 const RECEIVER: &str = "Chromecast could not start. Check Network and try again.";
 const MEDIA: &str = "This cast could not play. Try another video.";
@@ -168,7 +171,7 @@ impl Tv {
         self.may_cast() && self.casting.ready && self.casting.failure.is_none()
     }
 
-    pub(super) fn receiver_ready(&mut self) {
+    fn receiver_ready(&mut self) {
         self.casting.ready = true;
         if matches!(self.casting.failure, Some((_, RECEIVER))) {
             self.casting.failure = None;
@@ -185,11 +188,13 @@ impl Tv {
 
     pub fn receiver_ended(&mut self, now: Instant) {
         self.receiver.number = None;
+        let idle_restart = self.casting.ready && !self.casting.is_on;
         self.casting.ready = false;
         if self.input == Input::CAST && self.may_cast() && !self.asleep {
             // One start after a settings change is normal. A crash loop
             // must not postpone the return with every failed attempt.
-            self.casting.fail(now, GAP, RECEIVER);
+            let grace = if idle_restart { RESTART } else { GAP };
+            self.casting.fail(now, grace, RECEIVER);
             self.casting.end(now);
         } else {
             self.casting.is_on = false;
@@ -211,12 +216,26 @@ impl Tv {
             return None;
         }
         if started {
-            self.casting.ready = true;
-            self.casting.failure = None;
-        } else {
-            self.casting.fail(now, 2 * GAP, MEDIA);
+            self.new_cast_title();
+        } else if !matches!(self.casting.failure, Some((_, RECEIVER))) {
+            // Only an automatic visit to an already awake TV can return.
+            // A manual choice stays put. A cast that woke the TV may try
+            // another film until the app ends and the sleep timer takes over.
+            if self.casting.before.is_some() && !self.casting.has_woken {
+                self.casting.fail(now, 2 * GAP, MEDIA);
+            } else {
+                self.say_through_change(MEDIA, now);
+            }
         }
         None
+    }
+
+    fn new_cast_title(&mut self) {
+        self.casting.ready = true;
+        self.casting.failure = None;
+        if self.notice.as_ref().is_some_and(|(text, _)| text == MEDIA) {
+            self.notice = None;
+        }
     }
 
     pub(super) fn cast_switched_off(&mut self, network: bool, now: Instant) -> Option<Order> {
@@ -237,16 +256,24 @@ impl Tv {
     /// sender has done so matters only for a TV that is off.
     pub(super) fn casts(&mut self, on: bool, by_sender: bool, now: Instant) -> Option<Order> {
         if !on {
+            // Opening its own idle page is the receiver's normal first
+            // event. A stored number from the launcher cannot replace it.
+            if self.may_cast() {
+                self.receiver_ready();
+            }
             self.casting.end(now);
             return None;
         }
-        if !self.may_cast() || !self.casting.begin(now) {
+        if !self.may_cast() {
+            return None;
+        }
+        self.receiver_ready();
+        if !self.casting.begin(now) {
             return None;
         }
         // This app may still be loading when the last film's
         // deadline arrives. Identity alone is not a new app.
-        self.receiver_ready();
-        self.casting.failure = None;
+        self.new_cast_title();
         let before = Before {
             input: self.input,
             in_hub: self.hub.is_some(),

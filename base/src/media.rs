@@ -240,7 +240,10 @@ impl Player {
     }
 
     fn outcome(&mut self, sender: Input, started: bool) {
-        if sender == Input::CAST && (started || self.input == Some(sender)) {
+        // The worker can still be on HDMI after the TV accepted a
+        // retry. A refusal must supersede Start even in that interval.
+        // The TV owns the choice of input and ignores hidden failures.
+        if sender == Input::CAST {
             self.cast_event = Some(started);
         }
     }
@@ -1311,7 +1314,7 @@ mod tests {
     }
 
     #[test]
-    fn a_local_rejection_ends_only_the_selected_cast_stream() {
+    fn a_local_rejection_ends_only_the_matching_cast_stream() {
         let failed = |number| Message::new(number, Kind::Failed, 0);
         let (mut player, mut cast, replies) = answers(6, vec![failed(6), failed(6)]);
         assert!(player.movie.is_none() && replies.is_empty());
@@ -1333,15 +1336,32 @@ mod tests {
         cast.send(&failed(number)).unwrap();
         hidden.follow(Input::hdmi(5), None);
         assert!(hidden.movie.is_none());
+        assert_eq!(hidden.cast_event(), Some(false));
         assert_eq!(hidden.cast_event(), None);
     }
 
     #[test]
-    fn the_next_title_announces_itself_even_on_hdmi() {
-        let (mut player, _link) = queued_on_hdmi();
-        assert_eq!(player.cast_event(), Some(true));
-        player.outcome(Input::CAST, false);
-        assert_eq!(player.cast_event(), None);
+    fn a_failed_second_cast_on_hdmi_cannot_leave_a_start_pending() {
+        // A failure can reach the worker either before or after it
+        // reports Start to the main loop. The input can still be HDMI.
+        for separate in [false, true] {
+            let input = Input::hdmi(5);
+            let (mut player, mut cast) = connect(input);
+            cast.send(&Message::new(7, Kind::Start, 0)).unwrap();
+            if separate {
+                player.follow(input, None);
+                assert_eq!(player.cast_event(), Some(true));
+            }
+            cast.send(&Message::new(7, Kind::Failed, 0)).unwrap();
+            player.follow(input, None);
+            assert_eq!(player.cast_event(), Some(false));
+            assert_eq!(player.cast_event(), None);
+            assert!(player.movie.is_none());
+            cast.send(&Message::new(8, Kind::Start, 0)).unwrap();
+            cast.send(&Message::new(7, Kind::Failed, 0)).unwrap();
+            player.follow(input, None);
+            assert_eq!(player.cast_event(), Some(true));
+        }
     }
 
     #[test]

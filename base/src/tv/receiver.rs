@@ -49,8 +49,9 @@ impl Tv {
             && number.bytes().all(is_digit)
             && number.bytes().any(|digit| digit != b'0');
         if is_one {
+            // The launcher reads this from disk before the receiver
+            // starts. Its first app event establishes readiness.
             self.receiver.number = Some(number.into());
-            self.receiver_ready();
         }
         is_one
     }

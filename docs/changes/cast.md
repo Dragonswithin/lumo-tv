@@ -1002,8 +1002,8 @@ restores the programs of `f1c67cfe5df1`.
 ## Returning to the previous input
 
 `18f13623a27a` includes a single return path for an unavailable
-receiver and a failed film. It honors locks and a person's input
-choice. A subsequent start can clear a failure while a new app
+receiver and a failed film. Later tests found exceptions for a
+manual input and wake. A start can clear a failure while a new app
 loads. After an automatic return from a failed film, the same app
 can request another one. Repeated failures increase the delay. A
 cast that woke an otherwise unused TV hands the sleep request to
@@ -1062,3 +1062,45 @@ sender connected. No further change. HDMI-5 at 1080p120 SDR,
 low latency, picture processing, speakers off and soundbar mute
 were verified on return. The screen and the message were not
 observed. Network failures, locks and wake still need TV checks.
+
+## Which Cast failures should change the input
+
+Base `f83d9e7c7ee9` distinguishes a saved receiver number from a
+running app. The number is available to paired phones before the
+app starts. Only receiver activity can end the wait. Allow an idle
+receiver twelve seconds to restart after a settings change. The
+first reply previously took up to ten seconds. Repeated exits
+before an app opens cannot extend the first deadline.
+
+The worker can still be on HDMI while the TV accepts a second
+movie. For the current stream a failure supersedes Start even
+during this switch. The TV decides whether it is visiting Cast.
+A failed movie leaves a manually selected Cast input in place.
+After a cast wakes the TV, the app can try another title. The
+ordinary sleep timer applies once the app closes. Failure of the
+receiver itself still allows an exit. The host covered both orders
+of the stream events, stale errors, retries, wake, locks and
+manual choices. An unavailable receiver in the guest returned to
+HDMI-5 with a notice in 6.45 s. The external inverse restored
+`b07ca8829d2a` and all eleven checked files.
+
+On the TV the app can refuse a load before any PLAYING report.
+With a silent HEVC HLS playlist at 7680×4320 it returned LOAD_FAILED
+after 1.33 s. At 2160×3840 the same error took 3.27 s with or
+without a master playlist. No automatic return in the next 28 s
+in any of these cases. These events did not establish a failed
+stream reaching Base. The sender stopped before another request.
+
+With an eight-second 3840×2160 first segment the same 2160×3840
+segment followed a declared HLS discontinuity. The processor
+reported the new size and the decoder stopped. Base counted
+337 submitted, 246 decoded, 245 shown. A later attempt refused
+the size before opening. The sender saw four requests for the
+second segment and an error 24.60 s from LOAD. No automatic
+return within another 29 s. The test restored HDMI-5 at 1080p120
+SDR, processing, low latency and mute. No panel observation.
+
+The TV checks did not establish the second-failure and manual
+choice results seen on the host. A new app or stream start is
+observable by Base. An incoming LOAD on the same page can still
+be invisible until its stream starts.

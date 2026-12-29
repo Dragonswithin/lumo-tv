@@ -674,26 +674,23 @@ fn offline_wake_cannot_choose_chromecast_and_a_new_receiver_can_recover() {
     assert_eq!(e.press(Key::Socket(Input::CAST)), CAST);
     e.tv.receiver_ended(e.now);
     assert_eq!(e.wait(2.0), []);
-    assert!(e.tv.meet_receiver("11111111111111111111111111111111"));
+    introduce(&mut e);
+    assert!(!e.tv.casting.ready);
+    e.ends();
     assert_eq!(e.wait(31.0), []);
     assert_eq!(e.tv.input(), Input::CAST);
 }
 
 #[test]
-fn a_failed_wake_delivers_sleep_once_and_remembers_the_previous_socket() {
-    for media in [false, true] {
-        let mut night = Evening::asleep("");
-        assert_eq!(night.begins(), WAKES);
-        if media {
-            night.tv.cast_movie(false, night.now);
-        } else {
-            night.tv.receiver_ended(night.now);
-        }
-        assert_eq!(night.wait(10.0), [Order::Sleep]);
-        assert!(night.tv.is_asleep());
-        assert_eq!(night.wait(120.0), []);
-        assert_eq!(night.press(Key::Power), Some(Order::Wake(hdmi(3))));
-    }
+fn a_failed_receiver_after_wake_sleeps_once_and_remembers_the_previous_socket() {
+    let mut night = Evening::asleep("");
+    assert_eq!(night.begins(), WAKES);
+    night.tv.receiver_ended(night.now);
+    night.tv.cast_movie(false, night.now);
+    assert_eq!(night.wait(10.0), [Order::Sleep]);
+    assert!(night.tv.is_asleep());
+    assert_eq!(night.wait(120.0), []);
+    assert_eq!(night.press(Key::Power), Some(Order::Wake(hdmi(3))));
 }
 
 #[test]
@@ -796,4 +793,107 @@ fn hub_lock_also_applies_to_a_cast_return() {
     assert_eq!(e.wait(5.0), [Order::Show(hdmi(1))]);
     assert!(e.tv.hub.is_none());
     assert!(e.tv.keyboard().is_some_and(|k| k.is_pin()));
+}
+
+fn introduce(e: &mut Evening) {
+    assert!(e.tv.meet_receiver("11111111111111111111111111111111"));
+}
+
+#[test]
+fn a_saved_number_does_not_rescue_a_blocked_receiver_or_a_crash_loop() {
+    for exits in [false, true] {
+        let mut e = Evening::accepted();
+        e.tv.monitor_receiver(e.now);
+        assert_eq!(e.press(Key::Socket(Input::CAST)), CAST);
+        introduce(&mut e);
+        assert!(!e.tv.casting.ready);
+        if exits {
+            e.tv.receiver_ended(e.now);
+            for _ in 0..4 {
+                assert_eq!(e.wait(1.), []);
+                introduce(&mut e);
+                e.tv.receiver_ended(e.now);
+            }
+        } else {
+            assert_eq!(e.wait(29.), []);
+        }
+        assert_eq!(e.wait(1.), [Order::Show(hdmi(1))]);
+        assert_eq!(e.tv.notice(), Some(RECEIVER));
+    }
+}
+
+#[test]
+fn a_receiver_restart_has_time_for_its_own_first_app() {
+    let mut e = Evening::accepted();
+    e.tv.monitor_receiver(e.now);
+    assert_eq!(e.press(Key::Socket(Input::CAST)), CAST);
+    introduce(&mut e);
+    // Opening its own idle page is the receiver's first app event.
+    e.ends();
+    assert!(e.tv.casting.ready);
+    e.tv.receiver_ended(e.now);
+    introduce(&mut e);
+    assert!(!e.tv.casting.ready);
+    assert_eq!(e.wait(10.), []);
+    e.ends();
+    assert!(e.tv.casting.ready);
+    assert_eq!(e.wait(31.), []);
+    assert_eq!(e.tv.input(), Input::CAST);
+}
+
+#[test]
+fn a_failed_movie_preserves_manual_cast_and_the_notice_clears_on_retry() {
+    let mut e = Evening::accepted();
+    assert_eq!(e.press(Key::Socket(Input::CAST)), CAST);
+    assert_eq!(e.begins(), None);
+    assert_eq!(e.tv.cast_movie(false, e.now), None);
+    assert_eq!(e.tv.notice(), Some(MEDIA));
+    assert!(e.tv.casting.ready);
+    assert_eq!(e.tv.cast_movie(true, e.now), None);
+    assert_ne!(e.tv.notice(), Some(MEDIA));
+    e.tv.cast_movie(false, e.now);
+    assert_eq!(e.wait(65.), []);
+    assert_eq!(e.tv.input(), Input::CAST);
+    e.ends();
+    assert_eq!(e.wait(65.), []);
+    e.tv.receiver_ended(e.now);
+    assert_eq!(e.wait(15.), [Order::Show(hdmi(1))]);
+    assert_eq!(e.tv.notice(), Some(RECEIVER));
+}
+
+#[test]
+fn a_failed_wake_movie_can_retry_until_the_same_app_closes() {
+    let mut e = Evening::asleep("");
+    assert_eq!(e.begins(), WAKES);
+    e.tv.cast_movie(false, e.now);
+    assert_eq!(e.tv.notice(), Some(MEDIA));
+    assert_eq!(e.wait(75.), []);
+    assert_eq!(e.tv.input(), Input::CAST);
+    assert_eq!(e.tv.cast_movie(true, e.now), None);
+    assert_eq!(e.wait(20.), []);
+    e.ends();
+    assert_eq!(e.wait(OFF_AFTER), [Order::Sleep]);
+    assert_eq!(e.press(Key::Power), Some(Order::Wake(hdmi(3))));
+}
+
+#[test]
+fn a_failed_second_cast_cannot_strand_an_automatic_visit() {
+    for start_reached_tv in [false, true] {
+        let mut e = Evening::accepted();
+        assert_eq!(e.begins(), CAST);
+        e.tv.cast_movie(false, e.now);
+        assert_eq!(e.wait(10.), [Order::Show(hdmi(1))]);
+        if start_reached_tv {
+            assert_eq!(e.tv.cast_movie(true, e.now), CAST);
+        }
+        e.tv.cast_movie(false, e.now);
+        let expected = if start_reached_tv {
+            vec![Order::Show(hdmi(1))]
+        } else {
+            vec![]
+        };
+        assert_eq!(e.wait(21.), expected);
+        assert_eq!(e.tv.input(), hdmi(1));
+        assert_eq!(e.tv.cast_movie(true, e.now), CAST);
+    }
 }
