@@ -31,17 +31,17 @@ pub(crate) fn channel<T>() -> (Sender<T>, Receiver<T>) {
 
 impl<T> Sender<T> {
     /// Each caller bounds the pending list according to its work.
-    pub(crate) fn change(
+    pub(crate) fn change<R>(
         &self,
-        edit: impl FnOnce(&mut VecDeque<T>) -> io::Result<()>,
-    ) -> io::Result<()> {
-        {
+        edit: impl FnOnce(&mut VecDeque<T>) -> io::Result<R>,
+    ) -> io::Result<R> {
+        let result = {
             let mut items = self.pending.lock().map_err(|_| io::ErrorKind::BrokenPipe)?;
-            edit(&mut items)?;
-        }
+            edit(&mut items)?
+        };
         match self.wake.try_send(()) {
             // One wake covers all the work that has arrived so far.
-            Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(()),
+            Ok(()) | Err(mpsc::TrySendError::Full(())) => Ok(result),
             Err(mpsc::TrySendError::Disconnected(())) => Err(io::ErrorKind::BrokenPipe.into()),
         }
     }

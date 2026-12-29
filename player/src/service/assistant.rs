@@ -299,14 +299,17 @@ impl Service {
                 if room.assistants.reading.is_some() {
                     error("busy")
                 } else {
-                    self.worker.queue(
+                    if !self.worker.queue(
                         room.owner,
                         Job::Inspect {
                             client,
                             name: operation,
                             args,
                         },
-                    )?;
+                    )? {
+                        answer(socket, client, error("busy"));
+                        return Ok(());
+                    }
                     room.assistants.reading = Some(client);
                     return Ok(());
                 }
@@ -360,14 +363,17 @@ impl Service {
                             Medium::Subtitles => selection.subtitles = track,
                         }
                         let row = track.map_or_else(|| "off".into(), |n| format!("pick.{n}"));
-                        self.worker.queue(
+                        if !self.worker.queue(
                             room.owner,
                             Job::Selected {
                                 id: plan.id,
                                 medium,
                                 row,
                             },
-                        )?;
+                        )? {
+                            answer(socket, client, error("busy"));
+                            return Ok(());
+                        }
                         self.transport.select(selection, now);
                         true
                     }

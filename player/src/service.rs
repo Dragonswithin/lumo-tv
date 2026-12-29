@@ -21,6 +21,7 @@ use worker::{Answer, Job, Worker};
 
 const CLOSED: &str = "Open Lumo Player in Hub.";
 const BUSY: &str = "This page is still opening.";
+const FULL: &str = "The library is busy. Try again shortly.";
 const LOST: &str = "Could not reach the TV player.";
 const ACCOUNT: &str = "Sign in again to see this library.";
 
@@ -90,6 +91,7 @@ impl Service {
                 socket.disconnect(client);
             }
             socket.disconnect(room.owner);
+            // Leave has its own reserved place in the queue.
             self.worker.queue(room.owner, Job::Leave)?;
         }
         Ok(())
@@ -124,25 +126,43 @@ impl Service {
                         finished,
                     }
                 }
-                Event::Captions { id, track } => Job::Captions { id, track },
+                Event::Captions { id, track } => {
+                    if !self.worker.queue(
+                        room.owner,
+                        Job::Captions {
+                            id: id.clone(),
+                            track,
+                        },
+                    )? {
+                        self.transport.captions(&id, track, None);
+                    }
+                    continue;
+                }
                 Event::Tell(news) => {
                     socket.say(room.owner, &news.line());
                     continue;
                 }
                 Event::Wire(_) | Event::Seek { .. } => continue,
             };
-            self.worker.queue(room.owner, work)?;
+            let opening = matches!(work, Job::Open { .. });
+            if !self.worker.queue(room.owner, work)? && opening {
+                // Reject this delivery only. The Stop and final position
+                // can still be processed, and the visit remains usable.
+                self.transport.fail(FULL);
+            }
         }
         Ok(())
     }
 
     fn remote(&mut self, socket: &mut Server, client: u64, order: Order) -> Result<()> {
         if let Order::Visit(ticket) = order {
-            if ticket == 0 || self.room.is_some() {
+            if ticket == 0
+                || self.room.is_some()
+                || !self.worker.queue(client, Job::Enter(ticket))?
+            {
                 socket.disconnect(client);
                 return Ok(());
             }
-            self.worker.queue(client, Job::Enter(ticket))?;
             self.room = Some(Room {
                 ticket,
                 owner: client,
@@ -164,14 +184,16 @@ impl Service {
                     .selection()
                     .subtitles
                     .map_or_else(|| "off".into(), |n| format!("pick.{n}"));
-                self.worker.queue(
+                if !self.worker.queue(
                     client,
                     Job::Selected {
                         id: playing.id().into(),
                         medium: crate::library::Medium::Subtitles,
                         row,
                     },
-                )?;
+                )? {
+                    socket.say(client, &News::Notice(FULL.into()).line());
+                }
             }
             self.effects(socket)?;
         } else {
@@ -191,16 +213,19 @@ impl Service {
                 .filter(|r| r.ticket == ticket && r.owner != client)
         {
             if room.pending.is_none() {
-                room.revision += 1;
-                room.assistants.offer = None;
                 let job = Job::Page {
                     clients: room.assistants.count(),
                     client,
-                    order,
+                    order: order.clone(),
                     watching: self.transport.playing().is_some(),
-                    revision: room.revision,
+                    revision: room.revision + 1,
                 };
-                self.worker.queue(room.owner, job)?;
+                if !self.worker.queue(room.owner, job)? {
+                    socket.say(client, &order.answer(Err(FULL)).join("\n"));
+                    return Ok(());
+                }
+                room.revision += 1;
+                room.assistants.offer = None;
                 room.pending = Some(client);
                 return Ok(());
             }

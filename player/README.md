@@ -261,6 +261,20 @@ jumps reached a single new stream and its first picture at the
 requested 4.5 s start, using the same decoder identity. The test
 ends at packet delivery. Panel presentation remains unverified.
 
+A slow server can finish the open already in progress. The
+[library worker](src/service/worker.rs) keeps just the latest
+waiting open in this visit. Earlier replies cannot restart a
+movie. Stop cancels a waiting open and the next caption download.
+The 24 places include space for the first and last reports, the
+return to the title and leaving the visit. If unrelated requests
+fill the ordinary places, new page and assistant reads receive a
+busy reply. An open that cannot fit ends that playback attempt.
+The service keeps the visit.
+
+In a host socket test with the first request held, 200 jumps left
+one new open at 20 seconds. Stop worked in the same visit. Filling
+the queue with separate reads also left room to finish the session.
+
 ## A private visit with Jellyfin
 
 Run `make check-player-service`. The lab starts the Player executable
