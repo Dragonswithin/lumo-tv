@@ -5,12 +5,12 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `141d1880ebd3` includes the [Player setup and
+**Previous release** `141d1880ebd3` includes the [Player setup and
 paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Prepared for a later update** `6c2cc6636c3c` adds the [Resume
+**Installed release** `6c2cc6636c3c` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
 [one OK to confirm a suggested address](changes/player-install.md#confirming-a-discovered-address),
 mixed folders, rear Input dismissal, Cast timings
@@ -30,9 +30,11 @@ identifies the installed app and the offered update separately.
 A paired virtual phone saw all five app states across installation
 and removal. Player [reopened a shortened conversion](changes/player-install.md#a-conversion-that-ends-cleanly-but-too-soon)
 and saved the display time after the interruption. The
-single update from `141d1880ebd3` changes Base, Player, Hub, Phone
-Control and the Cast launcher and library. Web Engine and the
-installer stay in place. The [Web viewer changes](changes/web.md#a-key-or-a-sign-in-crosses-a-reload)
+single update from `141d1880ebd3` changed Base, Player, Hub, Phone
+Control and the Cast launcher and library. The TV kept it on December 29
+after one restart. HDMI-5 returned at 1080p120 SDR. The paired client
+read a complete list with Player and three Web apps in 55 ms.
+Web Engine and the installer stayed in place. The [Web viewer changes](changes/web.md#a-key-or-a-sign-in-crosses-a-reload)
 have host evidence only. Physical checks remain open.
 
 **Later development source** includes Jellyfin chapters, watched

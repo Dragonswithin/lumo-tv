@@ -82,8 +82,31 @@ impl super::Visit {
         }
     }
 
+    fn code_page(&self) -> bool {
+        self.player.as_ref().is_some_and(|p| p.name == ROOT)
+            && self
+                .page
+                .rows
+                .iter()
+                .any(|r| r.id == "code" && matches!(r.value, Value::Fact(_)))
+            && self
+                .page
+                .rows
+                .iter()
+                .any(|r| r.id == "cancel" && r.value == Value::Action)
+    }
+
+    // Checking for approval keeps the code and its controls on screen.
+    // All choices, including a cancellation already sent, still block.
+    fn checking_code(&self) -> bool {
+        matches!(&self.pending, Some(Pending { request: Request::Page(address), .. })
+            if self.code_page() && self.player.as_ref().is_some_and(|p|
+                player::read_address(address) == Some((p.ticket, ROOT))))
+    }
+
     pub(super) fn busy(&self) -> bool {
-        self.pending.is_some() || self.player.as_ref().is_some_and(|p| p.opening.is_some())
+        self.pending.is_some() && !self.checking_code()
+            || self.player.as_ref().is_some_and(|p| p.opening.is_some())
     }
 
     fn accept_player_page(&mut self, name: &str, page: Page, now: Instant) {
@@ -248,7 +271,11 @@ impl Tv {
         let Some(visit) = self.hub.as_mut() else {
             return;
         };
-        if visit.busy() {
+        // Only Cancel may replace a poll. A late Page reply cannot match
+        // the pending Choose in hear_player.
+        let cancel =
+            name == ROOT && matches!(&choice, Some((row, Choice::Action)) if row == "cancel");
+        if visit.busy() || visit.pending.is_some() && !cancel {
             return;
         }
         let Some(p) = visit.player.as_mut() else {
@@ -270,8 +297,10 @@ impl Tv {
             step: Move::Refresh,
             until: now + PAGE,
         });
-        visit.presented = false;
-        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        if !visit.checking_code() {
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        }
     }
 
     pub(super) fn hear_player(&mut self, reply: &Reply, now: Instant) -> bool {
@@ -314,6 +343,14 @@ impl Tv {
         };
         let answer = Answer::read(lines);
         if let Some(why) = answer.why {
+            if visit.code_page()
+                && matches!(&reply.ask.order, Request::Choose { row, .. } if row == "cancel")
+            {
+                // Approval or expiry may have removed Cancel before Player
+                // received it. Read the current page without signing out.
+                self.ask_player(ROOT, None, now);
+                return true;
+            }
             if visit.player.as_ref().is_some_and(|p| p.name.is_empty()) {
                 self.close_player();
             }
@@ -369,15 +406,7 @@ impl Tv {
             visit.presented = false;
             return;
         }
-        if !visit.busy()
-            && visit.player.as_ref().is_some_and(|p| p.name == ROOT)
-            && visit.page.rows.iter().any(|r| r.id == "code")
-            && visit
-                .page
-                .rows
-                .iter()
-                .any(|r| r.id == "cancel" && r.value == Value::Action)
-        {
+        if !visit.busy() && visit.code_page() {
             self.ask_player(ROOT, Some(("cancel".into(), Choice::Action)), now);
             return;
         }

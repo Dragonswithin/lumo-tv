@@ -914,6 +914,84 @@ fn jellyfin_setup_from_settings_focuses_the_retry_after_a_failed_edit() {
     );
 }
 
+fn checking_quick_connect(now: Instant) -> Tv {
+    let mut tv = open(now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![
+            Row::new("code", "Your code", Value::Fact("001209".into())),
+            Row::new("cancel", "Change Server", Value::Action),
+        ],
+        now,
+    );
+    tv.presented(&scene(&tv, false));
+    tv.pass(now + LOGIN);
+    tv
+}
+
+#[test]
+fn quick_connect_can_be_cancelled_during_a_poll() {
+    let start = Instant::now();
+    let now = start + LOGIN;
+    for sent in [false, true] {
+        for back in [false, true] {
+            let mut tv = checking_quick_connect(start);
+            let ticket = tv.player_visit().unwrap();
+            let old = sent.then(|| tv.ask_hub().unwrap());
+            if back {
+                press(&mut tv, Key::Back, now);
+            } else {
+                press(&mut tv, Key::Down, now);
+                assert_eq!(tv.hub.as_ref().unwrap().row().unwrap().id, "cancel");
+                // The new selection still needs a frame.
+                tv.press(Key::Ok, now);
+                tv.release();
+                assert_eq!(tv.hub.as_ref().unwrap().row().unwrap().id, "cancel");
+                press(&mut tv, Key::Ok, now);
+            }
+            assert_eq!(tv.player_visit(), Some(ticket));
+            let cancel = tv.ask_hub().unwrap();
+            assert!(
+                matches!(&cancel.order, Request::Choose { row, choice: Choice::Action, .. } if row == "cancel")
+            );
+            if let Some(old) = old {
+                send(&mut tv, old, ROOT, links(), now);
+                assert_eq!(tv.hub.as_ref().unwrap().page.rows[0].id, "code");
+            }
+            send(
+                &mut tv,
+                cancel,
+                ROOT,
+                vec![Row::new("discover", "Find servers", Value::Action)],
+                now,
+            );
+            tv.pass(now + LOGIN);
+            assert!(tv.ask_hub().is_none());
+            assert_eq!(tv.hub.as_ref().unwrap().row().unwrap().id, "discover");
+        }
+    }
+}
+
+#[test]
+fn quick_connect_approval_that_beats_cancel_refreshes_the_account() {
+    let start = Instant::now();
+    let mut tv = checking_quick_connect(start);
+    let now = start + LOGIN;
+    let poll = tv.ask_hub().unwrap();
+    press(&mut tv, Key::Back, now);
+    let cancel = tv.ask_hub().unwrap();
+    send(&mut tv, poll, ROOT, links(), now);
+    let lines = Some(cancel.order.answer(Err("Open this page again.")));
+    tv.hear_guest(&Reply { ask: cancel, lines }, now);
+    let refresh = tv.ask_hub().unwrap();
+    assert!(matches!(&refresh.order, Request::Page(_)));
+    send(&mut tv, refresh, ROOT, links(), now);
+    assert_eq!(tv.hub.as_ref().unwrap().page.rows[0].id, "item0");
+    tv.pass(now + LOGIN);
+    assert!(tv.ask_hub().is_none());
+}
+
 #[test]
 fn setup_focuses_the_answer_and_back_cancels_only_the_pending_code() {
     let now = Instant::now();

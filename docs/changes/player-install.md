@@ -303,6 +303,13 @@ The Base layout keeps the two steps visible. A viewer can move down
 once to type instead. A second search puts the first answer in focus.
 The confirmation code is also drawn in two groups of three in the
 large number font. Back on the waiting page cancels the code.
+While Player checks for approval, the code page still responds to Back
+or Down and OK on Change Server. A delayed answer to the old question
+cannot overwrite the cancellation. If approval wins the race, Base asks
+for the current page without signing the viewer out. Host checks cover
+both a queued request and one that has already left Base. This repair
+is later than the installed `6c2cc6636c3c`.
+
 A focused host check verified that status reads hide the code
 and address. Five sample screens were checked at 1920 × 1080 in
 the host renderer. Physical setup and readability are still open.
