@@ -3,7 +3,9 @@
 //! base, in the way of the receiver. It is never part of a TV.
 //!
 //! `parts` starts it with the private connection as its standard input and puts its words into the
-//! log. It waits for orders, one line each, at the end of the file `ORDERS`:
+//! log. First it tells the base that nobody casts, as the receiver does. Without that, the base takes it
+//! for a receiver that never started and leaves the input after 30 s. Then it waits for orders, one line
+//! each, at the end of the file `ORDERS`:
 //!
 //!   CODE SIZES FILE [from=SECONDS] [until=SECONDS] [sound[=FILE]] [slow=MS] [rate=PERCENT]
 //!       [gap=SECONDS,MS] [live=MS] [still=SECONDS,SECONDS] [endless] [ahead=MS,MS] [again]
@@ -46,15 +48,20 @@ use lumo_line::cast::media::{Kind, Link, Message, PICTURE};
 use lumo_line::cast::seal::{OPENER, adopt};
 use lumo_line::cast::sound::{self, Frame, pack};
 use lumo_line::cast::video::Code;
+use lumo_line::client::Client;
 use std::error::Error;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const ORDERS: &str = "/dev/shm/lumo-probe/orders";
+/// Where the base takes orders, as in `cast/src/main.rs`.
+const BASE: &str = "/tmp/lumo-base";
+const PATIENCE: Duration = Duration::from_secs(3);
 const PICTURES_AHEAD: i64 = 1_000_000;
 const LEAST_PICTURES: usize = 18;
 /// Large pictures count by their bytes, but the decoder gets so many in any case.
@@ -298,11 +305,7 @@ impl Movie {
             true => self.track().position(|(pts, _)| pts >= time)?,
             false => self.pictures.iter().position(|p| p.pts >= time)?,
         };
-        Some(Fault {
-            is_sound,
-            number: number as u32,
-            what,
-        })
+        Some(Fault::new(is_sound, number as u32, what))
     }
 
     fn size(&self, picture: usize) -> [u16; 2] {
@@ -470,6 +473,15 @@ fn play(
     }
 }
 
+/// Tell the base that the receiver runs and nobody casts. The movies go on without that, too.
+fn rest() {
+    let told = Client::open(Path::new(BASE), PATIENCE)
+        .and_then(|mut base| base.ask(r#"{"order":"casting","on":false}"#));
+    if let Err(error) = told {
+        eprintln!("the base has not heard that nobody casts: {error}");
+    }
+}
+
 fn main() -> Result<()> {
     let socket = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     let mut link = Link::new(socket)?;
@@ -485,6 +497,7 @@ fn main() -> Result<()> {
     let mut orders = Orders::default();
     let mut waiting = None;
     let mut begun = 0;
+    rest();
     eprintln!("the lab's movies are ready");
     for number in 1.. {
         let order = loop {

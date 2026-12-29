@@ -3,10 +3,11 @@
 //!
 //! The emulator has no sealed side, and nobody has the keys of a real movie. So `Safe::lock` spoils the
 //! pictures of an ordinary one, keeps the right bytes, and gives a `Seal` for each, as the receiver
-//! does. `Safe::lock_frame` does the same with its sound. `Side` takes the place of `lumo-cast-seal` with everything behind that: it hears the questions
-//! of the base, finds its orders in the ring, and puts the right bytes into the queue of each decoder,
-//! one piece after the other. The base cannot tell the difference. No program but the sealed side can
-//! read that queue, on the TV and in the emulator, so nothing here looks at what the base has written.
+//! does. `Safe::lock_frame` does the same with its sound. `Side` takes the place of `lumo-cast-seal`
+//! with everything behind that: it hears the questions of the base, finds its orders in the ring, and
+//! puts the right bytes into the queue of each decoder, one piece after the other. The base cannot tell
+//! the difference. No program but the sealed side can read that queue, on the TV and in the emulator,
+//! so nothing here looks at what the base has written.
 //!
 //! It also looks for two faults that nobody may ever see on a TV: that the decoder knows about a
 //! picture before it is clear, and that an order says something else than the seal. `Count` has the
@@ -209,6 +210,26 @@ pub struct Fault {
     pub is_sound: bool,
     pub number: u32,
     pub what: What,
+    /// When its key was wanted for the first time. Each fault counts for itself, or only the first late
+    /// key of a run would be late.
+    since: Option<Instant>,
+}
+
+impl Fault {
+    pub fn new(is_sound: bool, number: u32, what: What) -> Self {
+        Self {
+            is_sound,
+            number,
+            what,
+            since: None,
+        }
+    }
+
+    /// Whether the key is still missing at this moment, if it only comes late.
+    fn is_late(&mut self, now: Instant) -> bool {
+        let since = *self.since.get_or_insert(now);
+        matches!(self.what, What::Late(time) if now.duration_since(since) < time)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -336,8 +357,6 @@ pub struct Side {
     /// Those of the pictures and of the sound.
     queues: Vec<Memory>,
     pub fault: Arc<Mutex<Option<Fault>>>,
-    /// Since when that key is late.
-    since: Option<Instant>,
     pub count: Arc<Count>,
 }
 
@@ -349,7 +368,6 @@ impl Side {
             ring: None,
             queues: Vec::new(),
             fault: Arc::default(),
-            since: None,
             count: Arc::default(),
         })
     }
@@ -409,13 +427,15 @@ impl Side {
                     Some((number, _)) => *number,
                     None => self.safe.find(&key, &start, &parts)?,
                 };
-                let fault = *self.fault.lock().unwrap();
-                let is_here = |fault: &Fault| (fault.is_sound, fault.number) == (is_sound, number);
-                if let Some(fault) = fault.filter(is_here) {
-                    match fault.what {
-                        What::Late(time)
-                            if self.since.get_or_insert_with(Instant::now).elapsed() < time =>
-                        {
+                let mut fault = self.fault.lock().unwrap();
+                let is_here =
+                    |fault: &&mut Fault| (fault.is_sound, fault.number) == (is_sound, number);
+                let here = fault.as_mut().filter(is_here);
+                let here = here.map(|fault| (fault.what, fault.is_late(Instant::now())));
+                drop(fault);
+                if let Some((what, is_late)) = here {
+                    match what {
+                        What::Late(_) if is_late => {
                             add(&self.count.refused);
                             return Ok(Opened::new(Opened::EXPIRED, &key));
                         }
@@ -556,6 +576,19 @@ mod tests {
             safe.lock_frame(&mut before.clone(), number, 0);
         }
         assert!(find(&seal, &[ordered(16)]).unwrap().is_none());
+    }
+
+    #[test]
+    fn each_late_key_is_late_for_its_own_time() {
+        let long = Duration::from_secs(3);
+        let mut now = Instant::now();
+        for number in [7, 7, 8] {
+            let mut fault = Fault::new(true, number, What::Late(long));
+            assert!(fault.is_late(now) && fault.is_late(now + long / 2));
+            assert!(!fault.is_late(now + long));
+            now += 2 * long;
+        }
+        assert!(!Fault::new(true, 7, What::Ends).is_late(now));
     }
 
     #[test]
