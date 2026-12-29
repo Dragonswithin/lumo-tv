@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Kinds of libraries and subtitles that a household has besides films.
+"""Kinds of libraries, lists and subtitles that a household has besides films.
 
 Called from player.py for `make check-player-library`, inside the network namespace of
 tools/jellyfin.sh. `make` writes the generated files before the server starts, and `add`
-turns them into libraries. The Player client in player/examples/delivery.rs then compares
+turns them into libraries, a collection and a playlist. The Player client in player/examples/delivery.rs then compares
 what it gets. All videos are one silent clip. The photos are empty files, because a
 server lists them by their name.
 """
+from copy import copy
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,8 +17,11 @@ from check_helpers import require
 
 # More than the 64 entries of one page before the first video.
 PHOTOS = 130
-KINDS = {"Home": "homevideos", "Clips": "musicvideos", "Mixed": None, "Music": "music"}
-TYPES = ("Video", "Photo", "PhotoAlbum", "Folder", "Movie", "MusicVideo", "MusicArtist", "MusicAlbum", "Audio")
+KINDS = {"Films": "movies", "Home": "homevideos", "Clips": "musicvideos", "Mixed": None, "Music": "music"}
+TYPES = ("Video", "Photo", "PhotoAlbum", "Folder", "Movie", "MusicVideo", "MusicArtist", "MusicAlbum", "Audio",
+         "BoxSet", "Playlist")
+# By year they are the other way round than by name.
+SERIES = ("Amber (2012)", "Birch (2001)")
 CUE = "1\n00:00:01,000 --> 00:00:03,000\n{}\n"
 
 
@@ -28,7 +32,7 @@ def make(film):
         "-an", "-c:v", "libx264", "-preset", "veryfast", str(clip),
     ], check=True)
     for name in ("Home/Trip/Z Boat.mp4", "Home/Garden/Roses.mp4", "Clips/Some Band/Some Band - Tide.mp4",
-                 "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.mp4"):
+                 "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.mp4", *(f"Films/{film}/{film}.mp4" for film in SERIES)):
         path = Path("more", name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(clip, path)
@@ -64,9 +68,9 @@ def add(viewer):
                        + (f"&collectionType={kind}" if kind else ""), {"LibraryOptions": options})
     viewer.request("/Library/Refresh", {})
     end = time.monotonic() + 45
-    # Two films of the usual library, five videos and the photos.
+    # Two films of the usual library, seven videos and the photos.
     while (seen := viewer.request(f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video,Photo&limit=0")
-           ["TotalRecordCount"]) != 7 + PHOTOS:
+           ["TotalRecordCount"]) != 9 + PHOTOS:
         require(time.monotonic() < end, f"The server found only {seen} files")
         time.sleep(0.2)
     # The length of a video comes a moment later than its name.
@@ -74,3 +78,12 @@ def add(viewer):
             f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video")["Items"]):
         require(time.monotonic() < end, "The server did not read the videos")
         time.sleep(0.2)
+    ids = {item["Name"]: item["Id"] for item in viewer.request(
+        f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video")["Items"]}
+    films = [ids[film] for film in SERIES]
+    viewer.request(f"/Collections?name=Trees&ids={','.join(films)}", {})
+    # A playlist belongs to the person who has made it.
+    guest = copy(viewer)
+    guest.open_phone()
+    for name, kind, content in (("Evening", "Video", [ids["Pool"], *films]), ("Songs", "Audio", [])):
+        guest.request("/Playlists", {"Name": name, "Ids": content, "UserId": guest.user, "MediaType": kind})

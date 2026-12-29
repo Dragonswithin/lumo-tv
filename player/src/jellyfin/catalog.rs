@@ -23,8 +23,12 @@ fn item(data: &Value) -> Option<Item> {
         "Episode" => Kind::Episode,
         "Series" => Kind::Show,
         "Season" => Kind::Season,
+        // The server also has them for songs.
+        "Playlist" if data["MediaType"] == "Audio" => return None,
         // A folder with a photo in it is an album, also when most of it is videos.
-        "Folder" | "PhotoAlbum" | "UserView" | "CollectionFolder" | "BoxSet" => Kind::Folder,
+        "Folder" | "PhotoAlbum" | "UserView" | "CollectionFolder" | "BoxSet" | "Playlist" => {
+            Kind::Folder
+        }
         _ => return None,
     };
     let length = time(&data["RunTimeTicks"]);
@@ -186,6 +190,27 @@ fn details(data: &Value) -> Option<(Value, Title)> {
     ))
 }
 
+/// Where the server has the list of this entry.
+fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
+    Ok(match kind {
+        Kind::Season => {
+            let series = identifier(&data["SeriesId"])?;
+            format!("/Shows/{series}/Episodes?SeasonId={name}&")
+        }
+        Kind::Show => format!("/Shows/{name}/Seasons?"),
+        // Somebody has put these together. The server knows in which order, mostly by the year for a
+        // collection, and keeps it only if nobody asks for another one.
+        Kind::Folder if matches!(data["Type"].as_str(), Some("BoxSet" | "Playlist")) => {
+            format!("/Items?ParentId={name}&")
+        }
+        // Thousands of photos would come before the first video.
+        Kind::Folder => format!(
+            "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
+        ),
+        Kind::Film | Kind::Episode => return Err(GONE),
+    })
+}
+
 impl Active {
     fn entries(&self, api: &str, max: usize, until: Instant) -> Result<Vec<Item>> {
         let mut start = 0;
@@ -278,19 +303,8 @@ impl Active {
     }
     pub(super) fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
         let data = self.get(name, until)?;
-        let path = match item(&data).ok_or(GONE)?.kind {
-            Kind::Season => {
-                let series = identifier(&data["SeriesId"])?;
-                format!("/Shows/{series}/Episodes?SeasonId={name}&")
-            }
-            Kind::Show => format!("/Shows/{name}/Seasons?"),
-            // Thousands of photos would come before the first video.
-            Kind::Folder => format!(
-                "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
-            ),
-            _ => return Err(GONE),
-        };
-        self.entries(&path, MOST_ITEMS, until)
+        let kind = item(&data).ok_or(GONE)?.kind;
+        self.entries(&place(&data, kind, name)?, MOST_ITEMS, until)
     }
     pub(super) fn details(&self, name: &str, until: Instant) -> Result<(Value, Title)> {
         let data = self.get(name, until)?;
@@ -436,6 +450,26 @@ mod tests {
         assert_eq!(library(Value::Null), Some(Kind::Folder));
         for name in ["music", "books"] {
             assert_eq!(library(name.into()), None, "{name}");
+        }
+    }
+    #[test]
+    fn a_playlist_counts_if_it_can_have_a_film() {
+        let kind = |of: &str| {
+            let data = json!({"Id":"a".repeat(32),"Name":"A","Type":"Playlist","MediaType":of});
+            item(&data).map(|item| item.kind)
+        };
+        assert_eq!(kind("Video"), Some(Kind::Folder));
+        // The server calls one without anything in it a playlist for sound.
+        assert_eq!(kind("Audio"), None);
+    }
+    #[test]
+    fn what_a_person_has_put_together_keeps_its_order() {
+        let sorted = |of: &str| place(&json!({"Type":of}), Kind::Folder, "a").unwrap();
+        for of in ["Folder", "PhotoAlbum", "UserView", "CollectionFolder"] {
+            assert!(sorted(of).contains("SortBy=SortName"), "{of}");
+        }
+        for of in ["BoxSet", "Playlist"] {
+            assert!(!sorted(of).contains("Sort"), "{of}");
         }
     }
     #[test]

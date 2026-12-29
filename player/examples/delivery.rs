@@ -316,16 +316,44 @@ fn households(library: &mut Jellyfin) {
     let mut folders = library.home().expect("home").folders;
     folders.sort_by(|a, b| a.name.cmp(&b.name));
     // Nothing in the one with the song can be played.
-    assert_eq!(names(&folders), ["Clips", "Generated", "Home", "Mixed"]);
+    assert_eq!(
+        names(&folders),
+        [
+            "Clips",
+            "Collections",
+            "Films",
+            "Generated",
+            "Home",
+            "Mixed",
+            "Playlists"
+        ]
+    );
+    let [clips, collections, films, _, home, mixed, playlists] = &folders[..] else {
+        unreachable!()
+    };
     let mut inside = |id: &str| library.list(id).expect("folder");
-    let home = inside(&folders[2].id);
+    let home = inside(&home.id);
     assert_eq!(names(&home), ["Garden", "Trip"]);
     assert_eq!(names(&inside(&home[0].id)), ["Roses"]);
     let trip = inside(&home[1].id);
     assert_eq!(names(&trip), ["Z Boat"]);
-    assert_eq!(names(&inside(&folders[0].id)), ["Some Band - Tide"]);
-    let holiday = inside(&folders[3].id);
+    assert_eq!(names(&inside(&clips.id)), ["Some Band - Tide"]);
+    let holiday = inside(&mixed.id);
     assert_eq!(names(&inside(&holiday[0].id)), ["Beach", "Pool"]);
+    // A library goes by the name, a collection by the year, and a playlist as somebody has made it.
+    assert_eq!(names(&inside(&films.id)), ["Amber (2012)", "Birch (2001)"]);
+    let trees = inside(&collections.id);
+    assert_eq!(names(&trees), ["Trees"]);
+    assert_eq!(
+        names(&inside(&trees[0].id)),
+        ["Birch (2001)", "Amber (2012)"]
+    );
+    let evening = inside(&playlists.id);
+    assert_eq!(names(&evening), ["Evening"]);
+    assert_eq!(
+        names(&inside(&evening[0].id)),
+        ["Pool", "Amber (2012)", "Birch (2001)"]
+    );
     for (words, name) in [("Boat", "Z Boat"), ("Tide", "Some Band - Tide")] {
         assert_eq!(names(&library.search(words).expect("search")), [name]);
     }

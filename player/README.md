@@ -55,10 +55,12 @@ pause and stop, checks the saved position on the title and welcome
 page, requests another film as a running stream and signs out.
 
 `make check-player-library` adds what a household has besides films:
-home videos behind 130 photos, a music video, a folder for everything
-and a music library. Jellyfin names the type of a video after its
+home videos behind 130 photos, a music video, a folder for everything,
+a music library, a collection and a playlist. Jellyfin names the type of a video after its
 library, `Movie`, `Video` or `MusicVideo`, and Player shows all three.
-It leaves out photos and libraries with only music or books. The check
+It leaves out photos, libraries with only music or books and playlists
+with songs. A collection and a playlist keep the order that they have
+on the server. The check
 also reads SubRip, WebVTT and ASS files and a subtitle inside the
 film. Names of signs such as `&amp;` become the sign.
 
