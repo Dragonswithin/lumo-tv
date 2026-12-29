@@ -491,6 +491,23 @@ with no movement or typing. Approval opened the library. Sign out
 cleared the test login and returned to HDMI. The control read did
 not return the address. The owner's network and server remain untested.
 
+### Exact retry on the M60-D1
+
+On December 29, `d64ff51d8f74` saw a sample server listing one 18 s
+1080p25 AVC film with 12 references. The server had only two prepared
+720p25 Matroska responses. No audio or high-reference video reached
+the decoder. Both requests asked for conversion, with video copy,
+direct play and direct stream disabled.
+
+The first response closed normally after 5 s. The TV reported
+125/125 pictures shown, and saved 5,000 ms. It requested the second
+stream at exactly 5,000 ms. That response finished at 18 s with
+325/325 shown. The first moving clocks were 61 and 5,061 ms. The
+two ends of cover were 5.870 s apart, consistent with a gap while
+reopening. Play returned and Back reached the result. This checks
+the [earlier position fix](#saving-the-last-media-time) with the
+sample server. A live transcoder and visible transition remain open.
+
 ## Returning after a change of input
 
 In later source, changing inputs during a film leaves the title in
@@ -832,8 +849,13 @@ to 3.75 seconds started with the key at 2 seconds in all five. Another
 240 packets and the last 180 on a seek. Its 20 hidden pictures, 15
 after the jump, reached the reference checks.
 
-Playback, seek timing, colour, audible sound and the cost of checking
-these blocks on the TV are unverified in Player. Keep the existing
+On `d64ff51d8f74` a generated 1080p24 WebM used one direct
+PlaybackInfo request on the sample server. The TV paused at 2,516 ms
+and stayed paused at 12,516 ms after a ten-second jump. The server
+recorded a stop at 17,999 ms, but Player offered Resume. Base had
+[rejected the end after the jump](movie-completion.md#vp9-pictures-before-the-seek-target).
+Colour, sound and the cost of checking these blocks remain open.
+Keep the existing
 hardware limits. Revert this Player change to request converted video
 for all VP9 again. The shared reader can stay.
 

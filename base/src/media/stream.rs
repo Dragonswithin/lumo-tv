@@ -70,6 +70,8 @@ pub(super) struct Stream {
     /// Pictures that were written and will be shown, and the times of the last of them. Those that
     /// the decoder has not finished yet are always among these.
     written: u32,
+    preroll: u32,
+    last_ticks: u64,
     times: VecDeque<u64>,
     repeats: u32,
 }
@@ -103,6 +105,8 @@ impl Stream {
             said: None,
             rate: USUAL,
             written: 0,
+            preroll: 0,
+            last_ticks: 0,
             times: VecDeque::new(),
             repeats: 0,
         }
@@ -187,6 +191,12 @@ impl Stream {
         (self.kept, self.said) = (part.kept, part.said);
         self.repeats += part.repeats;
         let ticks = part.ticks;
+        if part.shown != 0 {
+            if ticks == 0 && self.preroll == self.written {
+                self.preroll += part.shown as u32;
+            }
+            self.last_ticks = self.last_ticks.max(ticks);
+        }
         for _ in 0..part.shown {
             self.written = self.written.wrapping_add(1);
             self.times.push_back(ticks);
@@ -243,6 +253,35 @@ impl Stream {
         self.times.clear();
         self.kept = Kept::default();
         (self.written, self.repeats) = (0, 0);
+        (self.preroll, self.last_ticks) = (0, 0);
+    }
+
+    /// Only visible inputs before a seek get a zero timestamp.
+    /// The decoder needs them, but the display need not see them.
+    pub fn seek_end(&self) -> Option<(u32, u64)> {
+        (self.preroll != 0 && self.last_ticks != 0).then_some((self.preroll, self.last_ticks / 90))
+    }
+
+    /// Keep the actual handoff and loss counts for reports. For the
+    /// end check only, accept a short display count after a seek if
+    /// every input decoded, the timed pictures fit the count and the
+    /// empty display queue confirms the last timestamp. Never assume
+    /// all the old pictures were skipped. Some can count as shown.
+    pub fn end_count(
+        &self,
+        decoded: u32,
+        reported: u32,
+        last: impl FnOnce() -> Option<u64>,
+    ) -> u32 {
+        if decoded == self.written
+            && reported < decoded
+            && let Some((old, end)) = self.seek_end()
+            && decoded - reported <= old
+            && last() == Some(end)
+        {
+            return decoded;
+        }
+        decoded.min(reported)
     }
 
     /// Pictures for the screen that were written.
@@ -283,6 +322,58 @@ mod tests {
     fn piece(picture: &[u8], ticks: u64) -> Vec<u8> {
         let length = (picture.len() as u32).to_le_bytes();
         [&length[..], &ticks.to_le_bytes(), picture].concat()
+    }
+
+    #[test]
+    fn vp9_seek_needs_the_last_handoff_but_not_a_handoff_for_each_old_picture() {
+        let (mut film, _seen) = stream(1 << 14);
+        // 1080p24, key at 12 s, paused jump to 12.516 s. Thirteen
+        // pictures are decoded with zero timestamps before the target.
+        let last_ms = 6_474;
+        for i in 0..144u64 {
+            let ms = (i * 1000 + 12) / 24;
+            let ticks = if ms < 516 { 0 } else { (ms - 516 + 1032) * 90 };
+            let data = if i == 0 { key(SIZE) } else { later(true, 13) };
+            assert!(film.put(&data, ticks, i as u32).unwrap());
+        }
+        assert_eq!(film.written(), 144);
+        let count = |decoded, seen, last| film.end_count(decoded, seen, || last);
+        // The set reported 133 handoffs. The last stamp must match
+        // even if two pre-target pictures were included.
+        assert_eq!(count(144, 133, Some(last_ms)), 144);
+        assert_eq!(count(144, 131, Some(last_ms)), 144);
+        assert_eq!(count(144, 130, Some(last_ms)), 130);
+        assert_eq!(count(143, 133, Some(last_ms)), 133);
+        assert_eq!(count(144, 133, Some(last_ms - 42)), 133);
+        assert_eq!(count(144, 133, None), 133);
+        assert_eq!(count(144, 144, None), 144);
+    }
+
+    #[test]
+    fn vp9_seek_counts_only_committed_visible_inputs_in_the_zero_time_prefix() {
+        let (mut film, _seen) = stream(1 << 12);
+        let visible = later(true, 13);
+        let hidden = later(false, 20);
+        assert!(film.put(&key(SIZE), 0, 0).unwrap());
+        assert!(
+            film.put(&message(&[&visible, &hidden, &visible]), 0, 0)
+                .unwrap()
+        );
+        assert!(film.put(&[0x88], 0, 0).unwrap());
+        assert_eq!(film.written(), 3);
+        assert_eq!(film.end_count(3, 0, || Some(0)), 0);
+        assert!(film.put(&visible, 90_000, 3).unwrap());
+        assert!(film.put(&visible, 0, 4).unwrap());
+        assert!(film.put(&visible, 93_600, 5).unwrap());
+        // A zero after the first timed picture is not part of the prefix.
+        assert_eq!(film.end_count(6, 2, || Some(1040)), 2);
+        assert_eq!(film.end_count(6, 3, || Some(1040)), 6);
+        film.restart();
+        assert!(film.put(&key(SIZE), 90_000, 0).unwrap());
+        assert!(film.put(&visible, 93_600, 0).unwrap());
+        assert_eq!(film.seek_end(), None);
+        assert_eq!(film.end_count(2, 1, || Some(1040)), 1);
+        assert_eq!(film.end_count(2, 2, || panic!()), 2);
     }
 
     #[test]

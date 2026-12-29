@@ -626,6 +626,36 @@ to one on the empty Cast page and to two by the end of the pair.
 HDMI-5 returned at 1080p120 SDR with low latency on and processing
 restored. Use the paired updater to return to `c5a8c110df6f`.
 
+## VP9 pictures before the seek target
+
+On December 29, `d64ff51d8f74` played an 18 s WebM file in native
+Player. The 1080p24 SDR film had a key picture every two seconds.
+A paused jump to 12,516 ms started decoding at 12 s. Thirteen of the
+144 submitted pictures had times earlier than the requested one.
+The decoder accepted and decoded 144. It reported 133 handoffs and
+zero omissions. Base waited for all 144 to reach the display and
+timed out. Player offered Resume even though the sample server had
+recorded the film as finished.
+
+For a seek the decoder receives timestamp zero for pictures earlier
+than the requested position. Count only the leading zero timestamps
+of committed VP9 pictures meant for display. Hidden frames, omitted
+repeats and partial writes cannot inflate that count. Start fresh on
+a new stream.
+
+The [end check](../../base/src/media/stream.rs) can now close this
+gap only after all pictures decode, the gap fits within that prefix,
+the display queue is empty and the last displayed timestamp matches
+the final submission in milliseconds. Keep the actual numbers in
+the log. The existing small allowance after a full second without
+progress stays unchanged. Count the normal display delay before
+completion. No change to the playback clock.
+
+Both new cases failed under the previous calculation. After the
+change the host accepted 131 and 133 handoffs in this example.
+It kept waiting at 130, with 143 decoded, or when the last timestamp
+was absent or early. Verify the same jump on the TV.
+
 ## Writing a large VP9 picture once
 
 Base on `0fff12f4f319` prepared a whole VP9 message, handed

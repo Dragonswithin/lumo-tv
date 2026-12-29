@@ -678,6 +678,16 @@ impl Video {
             status.left_out(),
             status.early()
         );
+        if self.is_ending
+            && let Some(Feed::Stream(stream)) = &self.feed
+            && let Some((old, end)) = stream.seek_end()
+        {
+            let last = status.last();
+            let waiting = status.waiting();
+            note!(
+                "media: VP9 seek: {old} before target, last {last:?} of {end} ms, {waiting} waiting"
+            );
+        }
         match self.feed.as_ref().map_or(0, Feed::left_out) {
             0 => {}
             count => note!("media: {count} that only show an earlier one again are missing"),
@@ -719,10 +729,15 @@ impl Video {
     /// or hidden frames, so use their own accounting for finished inputs.
     pub fn end_counts(&self) -> [u32; 2] {
         let [written, mut done] = self.counts();
-        if self.form.code == Code::Vp9
-            && let Some(status) = &self.status
-        {
-            done = done.min(status.shown().saturating_add(status.left_out()));
+        if let (Some(Feed::Stream(stream)), Some(status)) = (&self.feed, &self.status) {
+            let reported = status.shown().saturating_add(status.left_out());
+            done = stream.end_count(done, reported, || {
+                if status.waiting() == 0 {
+                    status.last()
+                } else {
+                    None
+                }
+            });
         }
         [written, done]
     }
