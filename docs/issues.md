@@ -70,7 +70,8 @@ and the earlier manager comparison have different scope.
   [Paired control on the TV](changes/player-install.md#phone-control-on-the-tv)
   identified HDMI-5, Hub and Player, hid the identity under the
   keyboard and opened Player in 397 ms. The [Android 17 remote](changes/player-install.md#opening-player-from-installed-apps)
-  showed all four programs and opened Player. [App changes](changes/hub.md#recognizing-an-installed-package-and-its-update)
+  showed all four programs and opened Player. [Lumo CLI and MCP](phone-api.md#installed-apps-in-lumo-cli)
+  agreed on all four entries from HDMI-5. [App changes](changes/hub.md#recognizing-an-installed-package-and-its-update)
   reached the phone inventory in an isolated test with the ARM Hub.
   [Stock SmartCast after HDMI](phone-api.md#smartcast-after-hdmi)
   can advertise app inputs and some foreground programs. The working
@@ -215,7 +216,8 @@ uses the TV's own licensed facilities for eligible video.
 [Recovery after helper exit](changes/cast.md#when-the-helper-exits)
 passed on the host and in the ARM guest. The fix is installed.
 [Protected sound](changes/cast.md#keeping-protected-sound-out-of-the-plain-decoder)
-has synthetic tests. The licensed path still needs a hardware run
+passed host and ARM guest tests with synthetic packets. The licensed
+path still needs a hardware run
 and a listening check. Disney+ has
 yet to play a title on this path. Netflix also needs its own
 provisioning and PlayReady path. No Netflix or Disney+ test

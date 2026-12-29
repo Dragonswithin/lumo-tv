@@ -11,6 +11,15 @@ from `6970533`. The short and long upright films still missed
 pictures in software. A silent 606 × 1080 version reached 240/240
 on the hardware decoder. The TV returned to HDMI-5 at 1080p120 SDR.
 
+**Ready for a licensed sound check** `c4b5ddbd0bcd` from
+`910cbea` passed [23 ARM tests](changes/cast.md#keeping-protected-sound-out-of-the-plain-decoder)
+in one closed guest. It has not run on the TV. Keep films with
+sound off the set during silent tests, including with volume zero.
+
+**Paired app list.** The Android remote and a fresh
+[read-only CLI session](phone-api.md#installed-apps-in-lumo-cli)
+each found Player and three Web apps on this TV.
+
 **Previous release** `0b708a46137f` includes the [decoder handback
 fix](changes/cast.md#when-the-helper-exits) and [Cast overlay
 measurements](changes/cast-portrait.md#the-last-visible-controls)
@@ -104,7 +113,7 @@ reference TV. Keep it across updates until the owner names another.
 Use the [project rule](../AGENTS.md#one-guest-start-and-one-fixed-fallback).
 Earlier release pairs below are historical measurements.
 
-**Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
+**Earlier Cast build** `52b9ec5eabc8` added [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
 [the Cast visit](changes/cast.md#a-failed-cast-title-and-back).
 The [draw timing trial](changes/cast-portrait.md#measuring-a-new-picture-with-and-without-controls)

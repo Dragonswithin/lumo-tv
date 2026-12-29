@@ -1328,6 +1328,15 @@ group. Both queues wrapped. A malformed answer held both queues
 until a full hangup. A separate test checks the first AAC packet
 with its silent lead and the final padding.
 
+Package `c4b5ddbd0bcd` from `910cbea` changed Base, Cast and
+the receiver library together. Two builds matched. In one closed
+ARM guest, 11 Base queue checks, 11 receiver callback checks and a
+launcher test for key expiry during software playback passed.
+The guest exercised both wraps and cancellation with simulated
+packets. It used no proprietary receiver image, signed protection
+program, licence or audio output. All 12 installed files matched
+and the reference card was unchanged.
+
 These checks cannot establish real decoding, lip sync or how the
 AAC decoder handles a sudden transition to short frames. Keep this
 feature unverified until measured on the licensed path. Never

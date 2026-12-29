@@ -139,6 +139,25 @@ list. Older builds return `URI_NOT_FOUND`. Every request checks the
 current local installation. A subsequent launch still requires a
 fresh, unlocked Apps row. There is no installation or write method.
 
+### Installed apps in Lumo CLI
+
+[Lumo CLI](https://github.com/Dragonswithin/lumo-cli/commit/adb1aeb941306aa44756136b3ae6a8985cd14e04)
+and its MCP server use the same list. `lumo-cli apps` and
+`tv_find_apps` read even when HDMI is selected. On `3b77b8530a63`
+the command and a new read-only MCP session agreed on all four names,
+enabled states and locks. A search for “player” returned one match,
+Lumo Player, enabled and unlocked. HDMI-5 stayed at 1080p120 SDR.
+This check did not launch anything.
+
+`lumo-cli launch lumoplayer` and `tv_launch_app` first read
+the installation again. A slow Web launch gets at most one request.
+After a busy reply, the client only follows the foreground while
+Hub stays selected. Names and locks do not persist between searches.
+Stock TVs that lack the list use catalog entries and saved shortcuts.
+Those entries do not establish which apps are installed.
+
+### Opening an installed app
+
 A successful `GET /app/current` only proves that Base can report
 the current app. Some versions lack the command for opening one.
 Phone Control checks for that capability before sending an order.
