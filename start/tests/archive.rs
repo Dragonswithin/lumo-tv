@@ -33,6 +33,7 @@ impl Kit {
             let door = match mode {
                 "future" => "/tmp/lumo-base/player-9000.sock",
                 "prior" => "/tmp/lumo-base/player-0001.sock",
+                "v2" => "/tmp/lumo-base/player-0002.sock",
                 "reserved" => "/tmp/lumo-base/player-0000.sock",
                 _ => lumo_line::player::DOOR,
             };
@@ -218,6 +219,7 @@ fn player_needs_a_hub_a_notice_and_matching_movie_protocols() {
         for mode in [
             "current",
             "prior",
+            "v2",
             "future",
             "reserved",
             "mismatch",
@@ -231,7 +233,7 @@ fn player_needs_a_hub_a_notice_and_matching_movie_protocols() {
             "more",
         ] {
             let kit = Kit::new(&format!("player-{mode}"), owner);
-            let ok = matches!(mode, "current" | "prior" | "future" | "more");
+            let ok = matches!(mode, "current" | "prior" | "v2" | "future" | "more");
             assert_eq!(Release::parse(&kit.data, layout).is_ok(), ok, "TV {mode}");
             let file = kit.folder.join("program.tar");
             fs::write(&file, &kit.data).unwrap();
@@ -257,7 +259,8 @@ assert info["player"]["protocol"]==int(sys.argv[4])
                 .arg(match mode {
                     "future" => "9000",
                     "prior" => "1",
-                    _ => "2",
+                    "v2" => "2",
+                    _ => "3",
                 })
                 .status()
                 .unwrap();

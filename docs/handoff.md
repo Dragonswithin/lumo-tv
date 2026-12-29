@@ -35,6 +35,12 @@ Control and the Cast launcher and library. Web Engine and the
 installer stay in place. The [Web viewer changes](changes/web.md#a-key-or-a-sign-in-crosses-a-reload)
 have host evidence only. Physical checks remain open.
 
+**Later development source** includes Jellyfin chapters, watched
+state and Recently Added, plus [Navidrome and Immich](lumo-player.md#a-music-server-in-development).
+It needs a [matching update](lumo-player.md#matching-the-player-update).
+Check the Jellyfin music path on the TV first. Keep this work separate
+from `6c2cc6636c3c`.
+
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.
 Use the [project rule](../AGENTS.md#one-guest-start-and-one-fixed-fallback).

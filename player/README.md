@@ -759,6 +759,22 @@ An incompatible Base or a wrong operation stops the build. This
 command never contacts the TV. Use the [one-update procedure](../docs/alone.md#one-update-for-the-ready-changes)
 with the currently installed archive. Keep the fixed fallback unchanged.
 
+When changing from the earlier Base to the version for chapters
+and photos, include Base and the starter in that same update.
+
+```sh
+make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=1 \
+    HUB_BASE=ARCHIVE OUT=NEW_FOLDER
+```
+
+Choose `add` in place of `update` for the first installation. Both
+forms require Hub. If a USB updater is present it changes with the
+starter. If absent it stays absent. The extra option does not apply
+to removal. Ordinary Player updates keep Base and the starter when
+both already match. The [isolated test](tests/with_base.sh) checks
+that a single change of protocol fails and that a combined update
+preserves other optional apps.
+
 Returning to a release without Player also counts as a removal.
 See [the confirmation and login rules](../docs/alone.md#removing-lumo-player).
 The starter in the trial enforces the choice at Keep. It stops

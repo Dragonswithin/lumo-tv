@@ -221,6 +221,19 @@ Install matching Base and Player versions. A version 1 pair
 can be restored together. A version 1 client cannot send a
 version 2 file hint.
 
+## Matching the Player update
+
+The installed and prepared reference builds speak version 2. Version 3
+adds photo rows and starts a film from a chapter list. An older Base
+can show the chapter names but cannot start the film there. Both
+archive readers use the actual socket name to check that Base and
+Player agree. Matched older versions still work.
+
+Use the [combined build](../player/README.md#owner-updates) to change
+versions. It includes the starter so that removal can clear sign-ins
+for every supported server. This is a development change. The prepared
+reference update still uses the existing installer.
+
 ## Music in development
 
 Music and [audiobooks](../player/README.md#audiobooks) from Jellyfin work in

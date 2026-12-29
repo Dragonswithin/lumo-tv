@@ -58,6 +58,7 @@ help:
 	@echo 'make check-player-arm      Start a private ARMv7 Player and read its sample MCP'
 	@echo 'make check-player-release   Check Player install, replacement and removal offline'
 	@echo 'make build-player-release PLAYER_ACTION=add|update|remove HUB_BASE=ARCHIVE OUT=NEW_FOLDER'
+	@echo '    PLAYER_WITH_BASE=1 includes Base, starter and any installed USB updater on add or update'
 	@echo 'make build-player OUT=NEW_FOLDER   Build the optional ARMv7 Player twice'
 	@echo 'make build-player-inspector OUT=FOLDER   Build the offline Player MCP for development'
 	@echo 'make build-web-inspector OUT=FOLDER   Build the read-only release MCP on the PC'
