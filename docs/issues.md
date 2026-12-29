@@ -185,6 +185,10 @@ and the earlier manager comparison have different scope.
   captions in the lab. Check panel output and sources converted
   before Player can inspect the original. The internal Dolby
   Vision guard issue stays open.
+  [Litefin on the computer](changes/web.md#dolby-vision-in-litefin)
+  requested SDR conversion for profile 5 before playback. With
+  conversion unavailable, Back returned to the title and a second
+  film played. Verify the package in the TV viewer separately.
 * On later source, [reopening Player after HDMI](changes/player-install.md#returning-after-a-change-of-input)
   resumed at 4.5 s in a Jellyfin lab. Check the first visible page,
   the saved time and Back on hardware. Check skip prompts over

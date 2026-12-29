@@ -72,24 +72,48 @@ class PublishedTrials(unittest.TestCase):
         self.assertIn(b"window.lumoRowOffset(e,a,n,o,l,d,n-l/2+o/2)", motion.read_bytes())
         self.assertIn(b + b'if(typeof o.canPlayType!=="function")o.canPlayType=()=>"";', device.read_bytes())
 
-    def test_litefin_conversion_only_changes_one_recognized_request(self):
+    def test_litefin_limits_player_and_both_details_requests(self):
         folder = self.site / "js"
         folder.mkdir()
-        module = folder / "player.js"
-        marker = b"headers:b,body:JSON.stringify(l)},3e4,"
+        player, details = folder / "player.js", folder / "details.js"
+        send = b"headers:b,body:JSON.stringify(l)},3e4,"
+        post = b"/PlaybackInfo?UserId=${n.api.userId}`,%s,{signal:"
+        cached, early = post % b"x", post % b"M"
+        method = b"this._currentPlayMethod=S,y.PlaySessionId"
         head = b"<head></head>"
-        for data, page in [(b"", head), (marker * 2, head), (marker, head * 2)]:
-            module.write_bytes(data)
+        for a, b, page in [(cached, early, head), (send * 2 + cached, early, head),
+                           (send, early, head), (send + cached * 2, early, head),
+                           (send + cached, b"", head), (send + cached, early * 2, head),
+                           (send + cached, early, head * 2)]:
+            a += method
+            player.write_bytes(a)
+            details.write_bytes(b)
             with self.assertRaises(ValueError):
                 limit_conversion(self.site, page)
-            self.assertEqual(module.read_bytes(), data)
-        module.write_bytes(b"before" + marker + b"after")
+            self.assertEqual((player.read_bytes(), details.read_bytes()), (a, b))
+        details.write_bytes(early)
+        for marker in [b"", method * 2]:
+            player.write_bytes(send + cached + marker)
+            with self.assertRaises(ValueError):
+                limit_conversion(self.site, head)
+            self.assertEqual(player.read_bytes(), send + cached + marker)
+            self.assertEqual(details.read_bytes(), early)
+        player.write_bytes(method + b"before" + send + b"middle" + cached + b"after")
+        details.write_bytes(early + b"after")
         page = limit_conversion(self.site, head)
-        self.assertIn(b"window.lumoAvcLimits =", page)
-        body = module.read_bytes()
-        self.assertEqual(body.count(b"window.lumoAvcLimits("), 1)
-        self.assertIn(b"beforeheaders:b,body:", body)
-        self.assertTrue(body.endswith(b"},3e4,after"))
+        self.assertEqual(page.count(b"window.lumoAvcLimits ="), 1)
+        for module, names in [(details, [b"M"]), (player, [b"l", b"x"])]:
+            body = module.read_bytes()
+            self.assertEqual(body.count(b"window.lumoVideoLimits("), len(names))
+            for name in names:
+                self.assertIn(b"{...%s,...window.lumoVideoLimits(%s.DeviceProfile,"
+                              b"%s.EnableTranscoding,%s.AllowVideoStreamCopy," % ((name,) * 4), body)
+                self.assertIn(b"find(s=>s.Id===%s.MediaSourceId)" % name, body)
+            self.assertTrue(body.endswith(b",{signal:after"))
+        self.assertEqual(body.count(b"window.lumoCheckVideo("), 1)
+        self.assertIn(b"allowVideoStreamCopy=false", body)
+        self.assertIn(b"," + method + b"beforeheaders:b,body:", body)
+        self.assertIn(b"},3e4,middle", body)
 
     def test_audio_restart_preserves_pause_only_on_one_known_path(self):
         folder = self.site / "js"

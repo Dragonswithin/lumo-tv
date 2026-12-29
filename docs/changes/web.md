@@ -882,3 +882,62 @@ account from returning when the new one cannot be saved.
 
 The ARM viewer compiled. These are host results. Repeat on the next
 accepted Web Engine with a full app before claiming TV behavior.
+
+### Dolby Vision in Litefin
+
+The ordinary HEVC codec answer cannot describe the
+[first-use display fault](movie-completion.md#both-halves-at-24-and-30-fps).
+In an isolated browser, Litefin 2.12.0 advertised standalone Dolby
+Vision. Jellyfin 12.4.0 sent the original 4K profile 5 video for
+both 24 and 60 fps. Only a browser error triggered conversion. The
+check supplied the TV's HEVC and profile 5 codec answers. The server,
+packaged client and media requests ran on the computer.
+
+Removing standalone Dolby Vision alone let Jellyfin send 3840×2160
+AVC. The TV needs both the range and H.264 limits in the first
+request. Either details page can supply a cached answer that skips
+the usual player request. The builder now checks all three places,
+keeps compatible base layers and leaves HEVC dimensions alone. For
+a selected profile 5 track the automatic request also disallows
+video copy. A forced direct mode cannot give permission to transcode.
+
+With video conversion disabled for a test viewer, a playlist
+advertising 1920×1080 still contained 3840×2160 HEVC. With copying
+disallowed the server offered a progressive HTTP stream instead.
+Litefin now checks for an HLS conversion with video copy disabled
+before opening a standalone Dolby Vision title. Otherwise it suggests
+an HDR10 or SDR version. The viewer reached the message with no media
+request. Back focused Play on the original title. A neighboring AVC
+film played directly and passed 1.8 seconds on the same account.
+
+With conversion allowed, each film used one request and a playlist
+of five fragments. FFprobe identified H.264, 1920×1080 and BT.709.
+Both returned to their details pages. The 4K SDR HEVC control had
+a direct offer and an HTTP 206 response. That checks selection,
+without depending on the host browser to decode HEVC.
+
+Compare these converted HLS fragments against the two renders in
+the [native Player test](player-install.md#dolby-vision-through-jellyfin).
+Both originals have a gap of four frame intervals from the penultimate
+timestamp to the final one. The playlists fill three intervals with
+near repeats at the tail. For this comparison only, count a repeat
+when successive 96×54 RGB pictures differ by less than 0.1 code
+values on average. The three differences were below 0.05 in each
+film. All other differences exceeded 2.0.
+
+| Source | HLS timestamps | RGB pictures after grouping repeats | Mean absolute RGB error against Dolby Vision / uncorrected, out of 255 |
+| --- | --- | --- | --- |
+| 4K24 | 197 | 194 | 19.29 / 41.66 |
+| 4K60 | 485 | 482 | 19.01 / 43.89 |
+
+The first copy of the final picture came one frame early. The final
+timestamp matched the original exactly. Every grouped picture came
+closer to the Dolby Vision render. Color and brightness still differed.
+This depends on correct source metadata and a server able to convert
+the film. A [missing label](player-install.md#a-missing-dolby-vision-label)
+can still defeat a negotiation based on the catalog.
+
+The change is in the TV package builder. It requires a new Litefin
+package. No Web Engine, Base, Cast or HDMI change. Check the actual
+viewer and panel with a confirmed SDR conversion. Keep internal
+profile 5 playback off the TV while the first-use problem remains.

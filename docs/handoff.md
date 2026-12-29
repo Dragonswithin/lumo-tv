@@ -62,10 +62,11 @@ passed file and server checks. Both changes need a later update.
 
 **Litefin in development** has browser checks for
 [Back through track menus](changes/web.md#back-from-a-litefin-track-menu),
-[Pause during audio changes](changes/web.md#keeping-pause-when-switching-litefin-audio)
-and [caption changes on a held picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin).
-Back needs a later viewer. The other two changes need a new TV
-package of Litefin. Neither is in the prepared system update.
+[Pause during audio changes](changes/web.md#keeping-pause-when-switching-litefin-audio),
+[caption changes on a held picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
+and [converting Dolby Vision](changes/web.md#dolby-vision-in-litefin).
+Back needs a later viewer. The other changes need a new TV
+package of Litefin. These changes are outside the prepared system update.
 The [native Player completion check](changes/player-install.md#finishing-a-film-after-a-jump)
 uses a separate Jellyfin client and a test display clock.
 

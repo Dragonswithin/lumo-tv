@@ -107,9 +107,13 @@ a few settings that cost the TV least. All of them can be changed in Litefin's o
 - A film in a form from the table comes as the file that it is.
 - Dolby Digital, Dolby Digital Plus, DTS and TrueHD are not in the engine. The server then converts
   the sound to AAC in stereo and sends the pictures unchanged, both in pieces of MP4.
-- When Litefin asks Jellyfin to re-encode video after a refusal, the
-  development TV package limits H.264 output to 1920×1080 at up to
-  60 fps. It retains lower limits and leaves the original direct request alone.
+- The development TV package describes the H.264 limit of 1920×1080
+  at up to 60 fps in early requests and on retry. It keeps tighter
+  limits and leaves HEVC dimensions alone.
+- For [Dolby Vision profile 5](../../docs/changes/web.md#dolby-vision-in-litefin)
+  use an HDR10 or SDR version if one is available. The package asks
+  Jellyfin to convert the video when possible. A server that only
+  repackages the original cannot correct its colors.
 - Left and Right jump, OK pauses, and Up and Down lead to the seek bar and the buttons for sound
   tracks and subtitles. Back hides controls before it closes the player. Exit closes the app.
 

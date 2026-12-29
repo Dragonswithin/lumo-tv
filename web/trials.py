@@ -184,19 +184,43 @@ def adapt_library(site):
 
 
 def limit_conversion(site, page):
-    """Add only the TV's output limits to the pinned online Litefin player."""
-    module = site / "js/player.js"
-    source = module.read_bytes()
-    marker = b"headers:b,body:JSON.stringify(l)},3e4,"
-    if page.count(b"</head>") != 1 or source.count(marker) != 1:
-        raise ValueError("unrecognized Litefin playback request")
-    # Leave the request, credentials and original device profile in Litefin.
-    # Our helper sees only the capabilities and two conversion flags.
-    update = (b"headers:b,body:JSON.stringify({...l,DeviceProfile:window.lumoAvcLimits("
-              b"l.DeviceProfile,l.EnableTranscoding,l.AllowVideoStreamCopy)})},3e4,")
+    """Apply TV video capabilities to the pinned online Litefin player."""
+    def request(name, item=b"e"):
+        # Pass capabilities, two flags and the selected video metadata.
+        # The URL, account, item and original request stay in Litefin.
+        tracks = (b"(%s.MediaSourceId?%s?.MediaSources?.find(s=>s.Id===%s.MediaSourceId)"
+                  b"?.MediaStreams:%s?.MediaStreams)" % (name, item, name, item))
+        return (b"{...%s,...window.lumoVideoLimits(%s.DeviceProfile,%s.EnableTranscoding,"
+                b"%s.AllowVideoStreamCopy,%s?.find(v=>v.Type==='Video'))}"
+                % (name, name, name, name, tracks))
+
+    def update(source, marker, replacement):
+        if source.count(marker) != 1:
+            raise ValueError("unrecognized Litefin playback request")
+        return source.replace(marker, replacement)
+
+    if page.count(b"</head>") != 1:
+        raise ValueError("unrecognized Litefin playback page")
+    # Play from a title can use an answer fetched by either details
+    # module without ever making the ordinary player request.
+    modules = {}
+    for name, body in [("details.js", b"M"), ("player.js", b"x")]:
+        path = site / "js" / name
+        post = b"/PlaybackInfo?UserId=${n.api.userId}`,%s,{signal:"
+        modules[path] = update(path.read_bytes(), post % body, post % request(body))
+    player = site / "js/player.js"
+    send = b"headers:b,body:JSON.stringify(%s)},3e4,"
+    modules[player] = update(modules[player], send % b"l", send % request(b"l", b"e.item"))
+    method = b"this._currentPlayMethod=S,y.PlaySessionId"
+    check = (b"window.lumoCheckVideo(b,S==='Transcode'&&!_.SupportsDirectPlay&&"
+             b"!_.SupportsDirectStream&&!_.TranscodingInfo?.IsVideoDirect&&"
+             b"_.TranscodingSubProtocol==='hls'&&"
+             b"/[?&]allowVideoStreamCopy=false(?:&|$)/i.test(_.TranscodingUrl)),")
+    modules[player] = update(modules[player], method, check + method)
     helper = Path(__file__).resolve().parent / "tv" / "avc-limits.js"
     page = page.replace(b"</head>", b"<script>" + helper.read_bytes() + b"</script></head>")
-    module.write_bytes(b"/* Lumo TV constrains converted AVC frames. */\n" + source.replace(marker, update))
+    for path, source in modules.items():
+        path.write_bytes(b"/* Lumo TV limits video ranges and AVC frames. */\n" + source)
     return page
 
 
