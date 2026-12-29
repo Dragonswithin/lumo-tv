@@ -15,9 +15,9 @@
 //! another one for it. So the same question comes again after a while. If nothing goes on for
 //! `LIMIT`, the movie is over. It is over at once if that program ends, which had the keys.
 //!
-//! The sealed side writes into the queue as long as a question is on its way, and for a moment more if
-//! the program with the keys has ended meanwhile. So the next movie, of any kind, has to wait for
-//! `come_to_rest`. This does not know the decoder, `movie/protected.rs` does.
+//! The decoder queue belongs to the current movie until the last question has its answer. If the
+//! connection breaks first, the progress of the ring can still show that the chip finished that
+//! batch. A deadline cannot. See `come_to_rest` before handing the queue to another movie.
 use super::orders::Orders;
 use super::pictures::Place;
 use crate::note;
@@ -26,7 +26,6 @@ use lumo_line::wait;
 use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::AsFd;
-use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 /// How long to wait after a refusal. The question keeps the receiver from the keys while it lasts, so
@@ -37,11 +36,6 @@ const PAUSE: Duration = Duration::from_millis(50);
 /// after a second or two, or much later over a bad line. After this, somebody in front of the TV would
 /// rather read what is wrong than look at a picture that stands still.
 const LIMIT: Duration = Duration::from_secs(10);
-
-/// How long the sealed side can still be at work when the program with the keys has ended in the middle
-/// of a question. Nobody says when it is done then. It only finishes one picture, because the orders
-/// behind that are cancelled, and the largest one takes far less than this.
-const AFTER_END: Duration = Duration::from_millis(300);
 
 /// One picture that waits.
 #[derive(Debug, PartialEq, Eq)]
@@ -71,8 +65,9 @@ pub(super) struct Sealed {
     refused: Option<Opened>,
     /// The question is about pictures that nobody wants any more.
     is_stale: bool,
-    /// The end of `AFTER_END`, if the program has ended like that.
-    until: Option<Instant>,
+    /// The end sent in the last unanswered question. Later pictures may have joined the ring.
+    /// Keep this even if the connection fails. A new connection cannot answer an old question.
+    requested: Option<u32>,
 }
 
 impl Sealed {
@@ -87,21 +82,16 @@ impl Sealed {
             again: None,
             refused: None,
             is_stale: false,
-            until: None,
+            requested: None,
         }
     }
 
     /// Another run of the receiver has its own program for the keys. The one before may still have to
     /// answer. Then this one has to wait, see `come_to_rest`.
     pub fn connect(&mut self, opener: &mut Option<Opener>) {
-        if !self.is_asking() && opener.is_some() {
+        if self.requested.is_none() && opener.is_some() {
             self.opener = opener.take();
         }
-    }
-
-    /// Whether a question is on its way.
-    fn is_asking(&self) -> bool {
-        self.opener.as_ref().is_some_and(Opener::is_asking)
     }
 
     /// Whether there is room for the order of a picture with this seal.
@@ -157,6 +147,7 @@ impl Sealed {
             self.before = read;
             let list = self.orders.address();
             opener.ask(Open { list, end })?;
+            self.requested = Some(end);
         }
         Ok(expired)
     }
@@ -170,11 +161,12 @@ impl Sealed {
             return Ok(None);
         }
         let Ok(Some(answer)) = answer else {
-            // The kernel ends it together with the receiver, also in the middle of a call.
+            // A hung-up socket or unreadable answer tells us nothing about a pending write.
             self.opener = None;
-            self.until = Some(now + AFTER_END);
+            self.is_stale = true;
             return Err(Error::other("nobody has the keys any more"));
         };
+        self.requested = None;
         if self.is_stale {
             // It says nothing about the next movie.
             self.is_stale = false;
@@ -235,11 +227,12 @@ impl Sealed {
             if !self.is_stale || left.is_zero() {
                 return !self.is_stale;
             }
-            if let Some(until) = self.until {
-                sleep(left.min(until.saturating_duration_since(now)));
-            } else if let Some(opener) = &self.opener {
+            if let Some(opener) = &self.opener {
                 // Whatever the answer is, and also if there is none any more.
                 let _ = wait(&[opener.as_fd()], left);
+            } else {
+                // No socket to wait on. Check the ring on the next open, without spinning.
+                return false;
             }
         }
     }
@@ -249,7 +242,13 @@ impl Sealed {
     fn forget(&mut self) {
         let now = Instant::now();
         let _ = self.hear(now);
-        let is_at_work = self.is_asking() || self.until.is_some_and(|until| now < until);
+        if self.opener.is_none()
+            && let Some(end) = self.requested
+            && self.orders.reached(end)
+        {
+            self.requested = None;
+        }
+        let is_at_work = self.requested.is_some();
         let mut place = self.first;
         for (length, _) in self.waiting.drain(..) {
             if length != 0 && is_at_work {
@@ -267,7 +266,7 @@ impl Sealed {
     fn rest(&mut self) {
         self.orders.clear();
         self.first = self.orders.end();
-        (self.again, self.refused, self.until) = (None, None, None);
+        (self.again, self.refused) = (None, None);
     }
 }
 
@@ -474,12 +473,40 @@ mod tests {
         assert!(!sealed.come_to_rest(Duration::ZERO));
         assert!(sealed.add(picture(80), QUEUE, None, now).is_err());
         assert!(!other.work(end).unwrap().is_real);
-        assert!(sealed.come_to_rest(LIMIT) && (AFTER_END..LIMIT).contains(&now.elapsed()));
+        assert!(sealed.come_to_rest(Duration::ZERO));
         // Another run of the receiver brings another one.
         let keeper = Keeper::connect(&mut sealed);
         add(&mut sealed, 80, false, now);
         sealed.look(now).unwrap();
         assert!(keeper.question().is_some());
+    }
+
+    #[test]
+    fn losing_a_reply_requires_completion_of_the_submitted_batch() {
+        let (mut sealed, other, keeper) = sealed();
+        let now = Instant::now();
+        for pts in [0, 40] {
+            add(&mut sealed, pts, false, now);
+        }
+        sealed.look(now).unwrap();
+        let end = keeper.question().unwrap().end;
+        // A later order was never sent to the chip.
+        add(&mut sealed, 80, false, now);
+        assert_ne!(end, sealed.orders.end());
+        drop(keeper);
+        assert!(sealed.look(now).is_err());
+        // Neither time nor a new connection is evidence that the chip stopped writing.
+        assert!(!sealed.come_to_rest(Duration::from_millis(400)));
+        let (opener, _later) = Opener::pair().unwrap();
+        let mut opener = Some(opener);
+        sealed.connect(&mut opener);
+        assert!(opener.is_some());
+        assert!(!other.work(end).unwrap().is_real);
+        assert!(!sealed.come_to_rest(Duration::ZERO));
+        assert!(!other.work(end).unwrap().is_real);
+        assert!(sealed.come_to_rest(Duration::ZERO));
+        sealed.connect(&mut opener);
+        assert!(opener.is_none());
     }
 
     #[test]

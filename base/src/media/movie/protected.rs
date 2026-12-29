@@ -35,6 +35,12 @@ impl Movie {
         Ok(())
     }
 
+    /// Only this prefix can contain a readable start code and slice header.
+    pub(super) fn clear_head<'a>(&self, data: &'a [u8]) -> &'a [u8] {
+        let length = self.seal.as_ref().map_or(data.len(), Seal::head);
+        &data[..length.min(data.len())]
+    }
+
     /// Whether this picture is in the form of Dolby Vision that means nothing without its description.
     pub(super) fn is_described(&self, picture: &[u8]) -> bool {
         readable(self.seal.as_ref(), picture).any(description::is_needed)
@@ -42,7 +48,8 @@ impl Movie {
 
     /// The decoder needs a longer start code than most pictures have. The seal counts that, too.
     fn lengthen(&mut self, data: &mut Vec<u8>) -> Result<()> {
-        let added = feed::lengthen(data)?;
+        let clear = self.clear_head(data).len();
+        let added = feed::lengthen(data, clear)?;
         if let Some(seal) = &mut self.seal {
             seal.add_before(added);
         }
@@ -59,7 +66,9 @@ impl Movie {
         now: Instant,
     ) -> Result<bool> {
         // The decoder has begun with the colors of a plain movie, and only another one can change that.
-        if self.code == Code::Hevc && self.is_described(data) && super::super::hevc::has_slice(data)
+        if self.code == Code::Hevc
+            && self.is_described(data)
+            && super::super::hevc::has_slice(self.clear_head(data))
         {
             let what = "a protected movie went on in Dolby Vision";
             return Err(Error::new(ErrorKind::Unsupported, what));
@@ -260,6 +269,49 @@ mod tests {
     /// The head of a picture in HEVC, and a description without which it means nothing.
     const HEAD: [u8; 6] = [0, 0, 0, 1, 2, 1];
     const LIGHT: [u8; 11] = [0, 0, 0, 1, 0x7c, 1, 0x19, 8, 9, 0, 0x80];
+
+    #[test]
+    fn a_clear_description_does_not_make_an_encrypted_slice_header_readable() {
+        let mut movie = movie(Code::Hevc);
+        let mut decoder = Decoder::new(None);
+        for (clear, expected) in [(4, ErrorKind::NotFound), (6, ErrorKind::Unsupported)] {
+            let mut data = [&HEAD[..], &LIGHT].concat();
+            let parts = vec![
+                Part {
+                    clear,
+                    sealed: 6 - clear,
+                },
+                Part {
+                    clear: 11,
+                    sealed: 0,
+                },
+            ];
+            movie.seal = Some(Seal::new(b"key", &[1; 16], parts, data.len()).unwrap());
+            assert!(movie.is_described(&data));
+            // Only a visible slice header can signal the change of format. Otherwise
+            // the attempt reaches the missing chip in this test.
+            let error = movie
+                .write_protected((0, &mut data), &mut decoder, Instant::now())
+                .unwrap_err();
+            assert_eq!(error.kind(), expected);
+        }
+    }
+
+    #[test]
+    fn a_start_code_has_to_be_in_the_clear() {
+        let mut movie = movie(Code::Hevc);
+        let mut data = HEAD.to_vec();
+        let parts = vec![Part {
+            clear: 3,
+            sealed: 3,
+        }];
+        movie.seal = Some(Seal::new(b"key", &[1; 16], parts, data.len()).unwrap());
+        assert_eq!(
+            movie.lengthen(&mut data).unwrap_err().kind(),
+            ErrorKind::InvalidData
+        );
+        assert_eq!(data, HEAD);
+    }
 
     #[test]
     fn encrypted_bytes_are_no_description_whatever_they_look_like() {

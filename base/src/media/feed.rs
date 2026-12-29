@@ -24,14 +24,15 @@ const LONG: [u8; 4] = [0, 0, 0, 1];
 
 /// Let a picture of H.264 or HEVC begin as the decoder needs it. The picture can come again after
 /// this, if there was no room for it. The answer is how many bytes are new in front of it.
-pub(super) fn lengthen(data: &mut Vec<u8>) -> Result<usize> {
-    let is_short = data.starts_with(&SHORT);
-    if is_short {
+pub(super) fn lengthen(data: &mut Vec<u8>, clear: usize) -> Result<usize> {
+    let head = data.get(..clear).ok_or(ErrorKind::InvalidData)?;
+    if head.starts_with(&SHORT) {
         data.insert(0, 0);
-    }
-    match data.starts_with(&LONG) {
-        true => Ok(is_short.into()),
-        false => Err(ErrorKind::InvalidData.into()),
+        Ok(1)
+    } else if head.starts_with(&LONG) {
+        Ok(0)
+    } else {
+        Err(ErrorKind::InvalidData.into())
     }
 }
 
@@ -60,7 +61,7 @@ impl Feed {
             Self::Stream(stream) => stream.put(data, ticks, decoded),
             Self::Vp8(movie) => movie.put(data, ticks),
             Self::Pictures(pictures) => {
-                lengthen(data)?;
+                lengthen(data, data.len())?;
                 pictures.put(data, ticks)
             }
         }

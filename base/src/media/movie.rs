@@ -717,8 +717,7 @@ impl Movie {
         }
         // The headers and the kind of a picture are in front of its first encrypted byte. Whatever
         // looks like one behind that says nothing.
-        let head = self.seal.as_ref().map_or(usize::MAX, Seal::head);
-        let head = head.min(m.data.len());
+        let head = self.clear_head(&m.data);
         // Both the backlog and the chip take ownership of picture
         // bytes below. Reject impossible dimensions before either one.
         if m.kind == Kind::Picture
@@ -737,7 +736,7 @@ impl Movie {
             && self.code == Code::H264
             && !self.refused
             && !self.is_writing()
-            && let Some(set) = sequences(&m.data[..head]).find(|&set| {
+            && let Some(set) = sequences(head).find(|&set| {
                 self.avc.header(set.timed);
                 !self.accepts_avc(set)
             })
@@ -777,17 +776,12 @@ impl Movie {
                     }
                 }
             }
-            Kind::Picture
-                if m.pts < self.origin
-                    && self.code == Code::H264
-                    && !is_needed(&m.data[..head]) =>
-            {
+            Kind::Picture if m.pts < self.origin && self.code == Code::H264 && !is_needed(head) => {
                 self.pace.note(m.pts);
                 self.seal = None;
             }
             Kind::Picture
-                if self.code == Code::Hevc
-                    && self.entry.misses(&m.data[..head], self.is_first()) =>
+                if self.code == Code::Hevc && self.entry.misses(head, self.is_first()) =>
             {
                 self.pace.note(m.pts);
                 self.seal = None;
