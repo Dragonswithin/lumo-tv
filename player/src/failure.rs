@@ -18,10 +18,13 @@ pub(crate) const SAVE: &str = "Could not save the sign-in on this TV.";
 /// The first public check can fail before a login exists. Never
 /// treat a failure of this check as an expired account.
 pub(crate) fn availability(e: &Error) -> &'static str {
-    if Denial::of(e) == Some(Denial::Server) {
-        SERVER
-    } else {
-        OFFLINE
+    match Denial::of(e) {
+        Some(Denial::Unauthorized | Denial::Forbidden) => {
+            "The server refused the connection check. Check the address and access rules."
+        }
+        Some(Denial::Server) => SERVER,
+        Some(Denial::Rejected) => BAD,
+        None => OFFLINE,
     }
 }
 

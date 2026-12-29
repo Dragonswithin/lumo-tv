@@ -457,6 +457,24 @@ mod checks {
         })
     }
 
+    #[test]
+    fn the_first_server_check_distinguishes_a_refusal_from_an_outage() {
+        for (status, why) in [
+            (401, "The server refused the connection check."),
+            (403, "The server refused the connection check."),
+            (404, "Check the port"),
+            (503, "The server could not complete this request."),
+        ] {
+            let calls = replies(&[(status, json!({}))], |address| {
+                let mut tv = Jellyfin::new("id".into(), Arc::new(RootCertStore::empty()));
+                let error = tv.sign_in(address).unwrap_err();
+                assert!(error.starts_with(why), "HTTP {status} gave {error}");
+                assert_eq!(tv.account().unwrap(), Account::Nobody);
+            });
+            assert_eq!(calls, ["GET /System/Info/Public"]);
+        }
+    }
+
     const LISTED: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const CHOSEN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     const LENGTH: u64 = 72_000_000_000;
