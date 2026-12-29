@@ -456,55 +456,58 @@ fn run(
     drop(media);
     let mut first = running?;
 
-    on_end(end)?;
-    let started = Instant::now();
-    let said = loop {
-        if ENDS.load(Ordering::Relaxed) {
-            break "somebody has ended it".into();
-        }
-        if let Some(status) = first.try_wait()? {
-            break format!("the receiver ended by itself: {status}");
-        }
-        if let Some(child) = &mut player
-            && let Some(status) = child.try_wait()?
-        {
-            break format!("the player ended by itself: {status}");
-        }
-        if let Some(status) = signer.try_wait()?
-            && needs_new_signer(status, started.elapsed(), was_on)
-        {
-            break format!("the signer ended by itself: {status}");
-        }
-        match look() {
-            Next::End(why) => break why.into(),
-            Next::GoOn {
-                on_screen,
-                is_new_app,
-            } if on_screen != was_on || is_new_app => {
-                was_on = on_screen;
-                // Without its helper the receiver has no picture, and it ends by itself.
-                let _ = words.write_all(&[on_screen.into()]);
+    // Keep the outcome until the receiver has finished writing and the
+    // helpers have left, including when a status or network read fails.
+    let outcome = (|| -> Result<String> {
+        on_end(end)?;
+        let started = Instant::now();
+        let said = loop {
+            if ENDS.load(Ordering::Relaxed) {
+                break "somebody has ended it".into();
             }
-            Next::GoOn { .. } => {}
-        }
-        names.follow()?;
-        if let Err(error) = pages.follow(home, Instant::now()) {
-            eprintln!("lumo-cast: apps may miss what they have stored last: {error}");
-        }
-        match identity.follow(home) {
-            Ok(false) => {}
-            Ok(true) => break "the receiver starts again, now with Google's page".into(),
-            Err(error) => {
-                eprintln!("lumo-cast: phones will see a new device after the next start: {error}");
+            if let Some(status) = first.try_wait()? {
+                break format!("the receiver ended by itself: {status}");
             }
-        }
-        sleep(Duration::from_millis(200));
-    };
-    dismiss(&mut first, &said)?;
-    // Nobody writes there any more.
-    if let Err(error) = pages.finish(home) {
-        eprintln!("lumo-cast: apps may miss what they have stored last: {error}");
-    }
+            if let Some(child) = &mut player
+                && let Some(status) = child.try_wait()?
+            {
+                break format!("the player ended by itself: {status}");
+            }
+            if let Some(status) = signer.try_wait()?
+                && needs_new_signer(status, started.elapsed(), was_on)
+            {
+                break format!("the signer ended by itself: {status}");
+            }
+            match look() {
+                Next::End(why) => break why.into(),
+                Next::GoOn {
+                    on_screen,
+                    is_new_app,
+                } if on_screen != was_on || is_new_app => {
+                    was_on = on_screen;
+                    // Without its helper the receiver has no picture, and it ends by itself.
+                    let _ = words.write_all(&[on_screen.into()]);
+                }
+                Next::GoOn { .. } => {}
+            }
+            names.follow()?;
+            if let Err(error) = pages.follow(home, Instant::now()) {
+                eprintln!("lumo-cast: apps may miss what they have stored last: {error}");
+            }
+            match identity.follow(home) {
+                Ok(false) => {}
+                Ok(true) => break "the receiver starts again, now with Google's page".into(),
+                Err(error) => {
+                    eprintln!(
+                        "lumo-cast: phones will see a new device after the next start: {error}"
+                    );
+                }
+            }
+            sleep(Duration::from_millis(200));
+        };
+        Ok(said)
+    })();
+    finish_receiver(&mut first, &mut pages, home, &outcome)?;
     let _ = signer.kill();
     signer.wait()?;
     // Closing the receiver end stops the player. The screen hides its layer
@@ -513,7 +516,25 @@ fn run(
         player.wait()?;
     }
     screen.wait()?;
-    Ok(said)
+    outcome
+}
+
+/// Wait for the last writer before taking the final snapshot. A failed
+/// wait leaves the previous snapshot intact.
+fn finish_receiver(
+    first: &mut Child,
+    pages: &mut Pages,
+    home: &Path,
+    outcome: &Result<String>,
+) -> Result<()> {
+    dismiss(
+        first,
+        outcome.as_deref().unwrap_or("receiver supervision failed"),
+    )?;
+    if let Err(error) = pages.finish(home) {
+        eprintln!("lumo-cast: apps may miss what they have stored last: {error}");
+    }
+    Ok(())
 }
 
 /// End the receiver. It has a moment for that, to write what its pages have stored.

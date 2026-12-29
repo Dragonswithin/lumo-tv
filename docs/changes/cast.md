@@ -1179,3 +1179,17 @@ synthetic samples. If new preroll exactly coincides with the expected
 old packet, timestamps alone cannot identify the stream. Keep that
 case open for a short forward seek on a real receiver. Check audible
 continuity and completion separately.
+
+## Finishing after a receiver error
+
+An error checking a child or copying a changed name server list
+used to skip the last save of the receiver's local page storage.
+Retain the error, ask the receiver to stop, wait for its last writer
+and finish the same opt-in save as for a normal exit. A failed wait
+does not save a possibly inconsistent copy. The launcher still reports
+the original failure after reaping its helpers.
+
+In an isolated test with a supervisor error, a synthetic last edit
+survived with storage enabled. It disappeared with storage disabled.
+Neither case included cookies. A transient failure to read an existing
+copy disables writes for the visit, so it cannot replace that copy.
