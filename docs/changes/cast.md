@@ -1154,3 +1154,28 @@ SDR, low latency, processing and the original sound settings
 were verified afterwards. Selection times include the wait for
 a status reply. The focus flag cannot identify the words on
 the panel.
+
+## Audio after closely spaced jumps
+
+A file can start the sound at a key picture several seconds before
+the requested time. The receiver waits for each of those packets even
+when the player discards all its samples. The earlier 100 ms test for
+late audio could leave the first new packet waiting forever. The
+handoff narrowed it to 10 ms and kept the previous protection for a
+packet still being decoded when the receiver stops.
+
+Two additional cases failed with the narrower test. Jumping to 3 s
+before the first samples had arrived could mistake a new packet at
+zero for an old one. Jumping twice with no samples in between could
+also lose the time of a packet from before both jumps. Keep a pending
+timestamp only from a real delivery. An empty decoder result consumes
+that outstanding delivery too. A stopped stream receives no completion.
+
+In the isolated protocol test, the first jump accepts preroll at zero.
+The next two jumps to 6 s and 1 s discard the late sound at 3.020 s
+and deliver the first sound at 1 s. Empty packets before and after a
+restart both leave the new samples free to follow. The tests use
+synthetic samples. If new preroll exactly coincides with the expected
+old packet, timestamps alone cannot identify the stream. Keep that
+case open for a short forward seek on a real receiver. Check audible
+continuity and completion separately.

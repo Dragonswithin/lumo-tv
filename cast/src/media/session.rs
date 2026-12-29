@@ -51,6 +51,8 @@ struct Stream {
     /// The latest pictures. Sound does not need this.
     sent: Sent,
     next_sound: i64,
+    /// Until a decoded packet arrives, next_sound is just the requested seek position.
+    received_pcm: bool,
     sixths: u64,
     until: i64,
     pending: bool,
@@ -80,6 +82,7 @@ impl Stream {
         };
         // At 48 kHz each pair spans 125 sixths of a microsecond. Use that
         // same precision at the cut to avoid losing a pair between packets.
+        self.received_pcm = true;
         let ticks = pairs as u64 * 125 + carry;
         self.next_sound = start.saturating_add((ticks / 6) as i64);
         self.sixths = ticks % 6;
@@ -465,11 +468,27 @@ impl Session {
     /// The receiver stops the stream, for a seek or for good.
     pub fn let_go(&mut self) {
         let sound = &self.streams[Track::Sound as usize];
-        if self.number != 0 && matches!(self.audio, Some(Audio::Plain(_))) {
-            self.late = (!sound.pending && !sound.ending).then_some(sound.next_sound);
+        if self.number != 0 {
+            if !matches!(self.audio, Some(Audio::Plain(_))) || sound.pending || sound.ending {
+                self.late = None;
+            } else if sound.received_pcm {
+                self.late = Some(sound.next_sound);
+            }
+            // A second seek with no intermediate samples can still have the
+            // first seek's packet on its way. Keep its timestamp until delivery.
         }
         self.stop();
         self.has_let_go = true;
+    }
+
+    /// Even a decoder result without samples accounts for one delivery.
+    /// While stopped there is nobody waiting for a completion.
+    pub fn empty_sound(&mut self) -> i32 {
+        if self.is_late(Track::Sound, None) {
+            PENDING
+        } else {
+            SUCCESS
+        }
     }
 
     /// The receiver decodes sound on another thread. When it stops a stream, one packet can still be

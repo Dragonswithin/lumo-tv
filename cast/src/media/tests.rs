@@ -642,6 +642,62 @@ fn a_jump_forward_keeps_sound_that_begins_close_to_the_last_one() {
     );
 }
 
+/// No sample was handed over between these two jumps. The position requested
+/// by the first one is not a timestamp from the audio decoder.
+#[test]
+fn a_second_seek_preserves_only_the_last_actual_sound_position() {
+    let mut t = Trial::new();
+    let push_sound = |t: &mut Trial, pts| {
+        let mut packet = Packet::new(pts, &[1; 3840]);
+        unsafe { push(t.audio, ptr(&mut packet)) }
+    };
+    let jump = |t: &mut Trial, pts| {
+        unsafe {
+            stop(t.backend);
+            assert!(start(t.backend, pts));
+        }
+        while t.base.take().unwrap().is_some() {}
+    };
+    // An immediate jump before the first packet must allow preroll from zero.
+    jump(&mut t, 3_000_000);
+    assert_eq!(push_sound(&mut t, 0), SUCCESS);
+    assert!(t.takes_nothing());
+    assert_eq!(push_sound(&mut t, 3_000_000), SUCCESS);
+    assert_eq!(t.take().pts, 3_000_000);
+    jump(&mut t, 6_000_000);
+    jump(&mut t, 1_000_000);
+    assert_eq!(push_sound(&mut t, 3_020_000), PENDING);
+    assert!(t.takes_nothing());
+    assert_eq!(push_sound(&mut t, 1_000_000), SUCCESS);
+    assert_eq!(t.take().pts, 1_000_000);
+    assert!(t.sound.data.events.is_empty());
+}
+
+#[test]
+fn an_empty_decoder_result_also_uses_up_the_outstanding_packet() {
+    for stopped in [true, false] {
+        let mut t = Trial::new();
+        let mut before = Packet::new(0, &[1; 3840]);
+        let mut empty = Packet::new(i64::MIN, &[]);
+        let mut preroll = Packet::new(20_000, &[2; 3840]);
+        unsafe {
+            assert_eq!(push(t.audio, ptr(&mut before)), SUCCESS);
+            stop(t.backend);
+            if stopped {
+                assert_eq!(push(t.audio, ptr(&mut empty)), PENDING);
+            }
+            assert!(start(t.backend, 2_000_000));
+            if !stopped {
+                assert_eq!(push(t.audio, ptr(&mut empty)), SUCCESS);
+            }
+            while t.base.take().unwrap().is_some() {}
+            assert_eq!(push(t.audio, ptr(&mut preroll)), SUCCESS);
+        }
+        assert!(t.takes_nothing());
+        assert!(t.sound.data.events.is_empty());
+    }
+}
+
 #[test]
 fn a_clock_query_does_not_swallow_a_decoder_failure() {
     let mut t = Trial::new();

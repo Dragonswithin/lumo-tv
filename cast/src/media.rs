@@ -330,8 +330,8 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
             let size = (calls.size)(buffer);
             if size == 0 && decoder(this).track == Track::Sound {
                 // The receiver decodes Vorbis itself. Its first packet gives no samples, because the
-                // second one has to complete them.
-                return SUCCESS;
+                // second one has to complete them. No timestamp or sample pointer is needed.
+                return decoder(this).session.borrow_mut().empty_sound();
             }
             if size == 0 || size > PICTURE {
                 return FAILED;
