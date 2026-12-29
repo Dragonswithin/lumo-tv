@@ -27,7 +27,7 @@
 //! of the picture, as long as Lumo chooses the picture mode.
 use crate::input::{Input, Path};
 use crate::look::{Look, Looks};
-use crate::signal::{Purpose, Signal};
+use crate::signal::{Purpose, Signal, Source};
 use crate::tone::Tone;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -164,9 +164,9 @@ pub struct Settings {
     hdr: bool,
     /// What the picture is for, as far as it shows that. This is not in the file either.
     purpose: Purpose,
-    /// The input that the TV shows, if a game console is there, see `tv::console`. The same is true
-    /// for this.
-    console: Option<Input>,
+    /// The input that the TV shows, if its device has a name that says what it is, see `tv::source`.
+    /// The same is true for this.
+    source: Option<(Input, Source)>,
 }
 
 impl Settings {
@@ -197,20 +197,20 @@ impl Settings {
         self.purpose = Purpose::Any;
     }
 
-    /// Remember that a game console is at this input, which the TV shows, or that there is none.
-    pub fn at_console(&mut self, input: Option<Input>) {
-        self.console = input;
+    /// Remember what is at this input, which the TV shows, or that nobody knows.
+    pub fn set_source(&mut self, source: Option<(Input, Source)>) {
+        self.source = source;
     }
 
-    /// The input of `at_console`.
-    pub fn console(&self) -> Option<Input> {
-        self.console
+    /// What `set_source` has got.
+    pub fn source(&self) -> Option<(Input, Source)> {
+        self.source
     }
 
     /// What the present picture is for, as far as Lumo knows.
     fn purpose(&self) -> Purpose {
-        match self.console {
-            Some(_) => self.purpose.at_console(),
+        match self.source {
+            Some((_, source)) => self.purpose.from(source),
             None => self.purpose,
         }
     }
@@ -300,9 +300,9 @@ impl Settings {
     /// The same for an input that the TV does not show. What the present picture is for says nothing
     /// about that one.
     pub fn set_elsewhere(&mut self, setting: &Setting, input: Input, value: i16) {
-        let present = (std::mem::take(&mut self.purpose), self.console.take());
+        let present = (std::mem::take(&mut self.purpose), self.source.take());
         self.set(setting, input, value);
-        (self.purpose, self.console) = present;
+        (self.purpose, self.source) = present;
     }
 
     /// Whether a setting has a line. Except for full color, it has another value than usual then.
@@ -331,23 +331,23 @@ impl Settings {
     /// How the picture of an input has to look, for every kind of a picture.
     pub fn looks(&self, input: Input) -> Looks {
         let mut own = self.clone();
-        let mut both = |console, purpose| {
-            (own.console, own.purpose) = (console, purpose);
+        let mut both = |source, purpose| {
+            (own.source, own.purpose) = (source, purpose);
             [false, true].map(|hdr| {
                 own.hdr = hdr;
                 own.look(input)
             })
         };
-        // These two are also for a movie that lies over the picture of a console.
+        // These two are also for a movie that lies over the picture of a device.
         let [usual, hdr] = both(None, Purpose::Any);
         let by_purpose = self.chooses_mode(input);
-        // The TV can be on its way from the console to this input.
-        let console = self.console.filter(|at| *at == input);
+        // The TV can be on its way from that device to this input.
+        let source = self.source.filter(|(at, _)| *at == input);
         Looks {
             usual,
             hdr,
             by_purpose: by_purpose
-                .then(|| Box::new(Purpose::ALL.map(|purpose| both(console, purpose)))),
+                .then(|| Box::new(Purpose::ALL.map(|purpose| both(source, purpose)))),
         }
     }
 

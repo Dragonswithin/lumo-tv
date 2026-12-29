@@ -285,11 +285,12 @@ the picture when it arrives:
 | More than 60 pictures per second, or 240 or 288 lines as whole pictures | Game | Only games and computers send that, so the time counts |
 | Everything but films from a device with the name of a game console | Game | At 60 pictures per second, only the name tells it from a television set |
 | Any other size, such as 1024 x 768 | Computer | Every pixel stays sharp |
+| Up to 60 pictures per second, but no film, from a device with the name of a computer | Computer | In 1080p and 4K, only the name tells it from a television set |
 | Everything else | Standard | The TV cannot know more |
 
 The label at the start of a picture and **Picture, Automatic Mode** say what Lumo took it for. The mode only
-changes together with the signal, never in the middle of a scene. The one exception is the name of a console,
-which can come a few seconds after its first picture. Except for Computer, a mode that Lumo has
+changes together with the signal, never in the middle of a scene. The one exception is the name of a console
+or a computer, which can come a few seconds after its first picture. Except for Computer, a mode that Lumo has
 chosen also follows the light in the room. Choosing a mode in the menu or on a phone turns this off for that
 input, and the switch turns it on again. Changed values belong to the input and the mode, so they come back
 with the next film.
@@ -302,12 +303,13 @@ HDR changes nothing about the choice. A film with 24 pictures per second in HDR1
 Calibrated with its values for HDR, which are a little less light and less color than in Standard.
 
 Many devices send films, games and computer pictures as 1080p or 4K with 60 pictures per second. Those stay
-in Standard, unless the device is a console. Its name comes over CEC, or somebody has given it to the input,
-such as "PlayStation 5", "Xbox", "Switch 2" or "Console". No console has been tried at this TV yet, and one
-behind a switch or a sound bar is only known by the name of the input. Movies from the net stay in Standard,
+in Standard, unless the device is a console or a computer. Its name comes over CEC, or somebody has given it to
+the input, such as "PlayStation 5", "Switch 2" or "Console", and "PC", "Laptop" or "MacBook". The name of the input
+counts first. Computers have no CEC as a rule, so name their input. No console has been tried at this TV yet, and
+one behind a switch or a sound bar is only known by the name of the input. Movies from the net stay in Standard,
 too, on Chromecast and in web apps. Their size follows the speed of the network, so one of them can go from
 1080p to 1440p while somebody watches. The rules are in
-[`signal.rs`](src/signal.rs), [`look.rs`](src/look.rs) and [`console.rs`](src/tv/console.rs).
+[`signal.rs`](src/signal.rs), [`look.rs`](src/look.rs) and [`source.rs`](src/tv/source.rs).
 
 ## Locked inputs
 

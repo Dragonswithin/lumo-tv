@@ -1,67 +1,124 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A game console at the input that the TV shows.
+//! A game console or a computer at the input that the TV shows.
 //!
-//! With 60 pictures per second, a console sends the same as any other device, and in 1440p the same
-//! as a computer, see `Signal::purpose`. Its name tells more: the one that somebody gave the input,
-//! or the one that the device has for itself, see `player`. `Settings::at_console` then takes such a
-//! picture for a game. A film with 24 pictures per second stays a film.
+//! With 60 pictures per second, both send the same as any other device, and a console in 1440p the same
+//! as a computer, see `Signal::purpose`. The name tells more: the one that somebody gave the input, or the
+//! one that the device has for itself, see `player`. `Settings::set_source` then takes the picture of a
+//! console for a game, and the one of a computer for that. A film with 24 pictures per second stays a film.
 //!
 //! The name of a device can come a few seconds after its first picture. Then the mode changes once
 //! while the picture is there. It doesn't change back before the picture ends, also if the device no
 //! longer answers. Only a device on the socket itself counts. Of several behind a switch, the TV can't
 //! tell whose picture it gets.
 use super::{Order, Tv};
-use crate::input::Path;
+use crate::input::{Input, Path};
+use crate::signal::Source;
 
-/// How a word in the name of a console begins. They are names of their makers and what a person
-/// would write. None of them is known from a device at this TV.
-const BEGINNINGS: [&str; 7] = [
-    "playstation",
-    "ps2",
-    "ps3",
-    "ps4",
-    "ps5",
-    "xbox",
-    "nintendo",
+/// How a word in the name of a device begins, and whole words where other devices have names that
+/// begin with them. They are names of their makers and what a person would write, in the languages of
+/// the menu. None of them is known from a device at this TV.
+struct Names {
+    source: Source,
+    beginnings: &'static [&'static str],
+    words: &'static [&'static str],
+}
+
+const NAMES: [Names; 2] = [
+    Names {
+        source: Source::Console,
+        beginnings: &[
+            "playstation",
+            "ps2",
+            "ps3",
+            "ps4",
+            "ps5",
+            "xbox",
+            "nintendo",
+        ],
+        words: &["wii", "wiiu", "console", "consola"],
+    },
+    Names {
+        source: Source::Computer,
+        beginnings: &[
+            "computer",
+            "computador",
+            "ordenador",
+            "ordinateur",
+            "laptop",
+            "notebook",
+            "macbook",
+        ],
+        words: &["pc", "mac", "imac", "desktop", "portátil", "portatil"],
+    },
 ];
-/// Whole words, because other devices have names that begin with them.
-const WORDS: [&str; 4] = ["wii", "wiiu", "console", "consola"];
 
-fn is_console(name: &str) -> bool {
+/// The words of a name in small letters.
+pub(super) fn words(name: &str) -> Vec<String> {
     let name = name.to_lowercase();
     let words = name.split(|letter: char| !letter.is_alphanumeric());
-    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    let is_known = |word: &&str| {
-        WORDS.contains(word) || BEGINNINGS.iter().any(|begin| word.starts_with(begin))
-    };
+    let words = words.filter(|word| !word.is_empty());
+    words.map(Into::into).collect()
+}
+
+fn source_of(name: &str) -> Option<Source> {
+    let words = words(name);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
     // "Switch 2" is what that console says. A box for several cables is a switch, too.
-    matches!(words[..], ["switch"] | ["switch", "2" | "lite" | "oled"])
-        || words.iter().any(is_known)
+    if matches!(words[..], ["switch"] | ["switch", "2" | "lite" | "oled"]) {
+        return Some(Source::Console);
+    }
+    let is_known = |names: &&Names| {
+        words.iter().any(|word| {
+            let mut beginnings = names.beginnings.iter();
+            names.words.contains(word) || beginnings.any(|begin| word.starts_with(begin))
+        })
+    };
+    NAMES.iter().find(is_known).map(|names| names.source)
 }
 
 impl Tv {
-    /// Notice a console at the input that the TV shows, or that there is none. The chips need the
-    /// new looks then, if that makes a difference to them.
-    pub(super) fn follow_console(&mut self) -> Option<Order> {
+    /// The names of what is at the input that the TV shows. The one of a person comes first.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         let input = self.shown();
+        // A movie from the net can lie over the picture of a device.
+        let is_outside = input.path() != Path::Inside;
         let names = [self.settings.input_name(input), self.players.name_at(input)];
-        // A movie from the net can lie over the picture of a console.
-        let is_there = input.path() != Path::Inside && names.into_iter().flatten().any(is_console);
-        let was_there = self.settings.console() == Some(input);
-        let console = (is_there || was_there && self.signal.is_some()).then_some(input);
-        if console == self.settings.console() {
+        names.into_iter().flatten().filter(move |_| is_outside)
+    }
+
+    /// What the names say now. What they said before counts as long as its picture is there.
+    fn named_source(&self) -> Option<(Input, Source)> {
+        let input = self.shown();
+        let known = self.names().find_map(source_of);
+        let kept = self.settings.source();
+        let kept = kept.filter(|(at, _)| *at == input && self.signal.is_some());
+        known.map(|source| (input, source)).or(kept)
+    }
+
+    /// Notice a device with a name that says what it is, or that there is none. With another input
+    /// this comes before the order that shows it, which takes the looks along.
+    pub(super) fn name_source(&mut self) {
+        let source = self.named_source();
+        self.settings.set_source(source);
+    }
+
+    /// The same while the input stays. The chips need the new looks then, if that makes a difference
+    /// to them.
+    pub(super) fn follow_source(&mut self) -> Option<Order> {
+        let source = self.named_source();
+        // Usually nothing is new, and the looks take a while.
+        if source == self.settings.source() {
             return None;
         }
-        let before = self.looks();
-        self.settings.at_console(console);
-        (self.looks() != before).then_some(Order::Look)
+        let looks = self.looks();
+        self.settings.set_source(source);
+        (self.looks() != looks).then_some(Order::Look)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::Input;
     use crate::look::Mode;
     use crate::settings::Settings;
     use crate::settings::picture::{AUTOMATIC_MODE, PICTURE_MODE};
@@ -102,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_tells_a_console() {
+    fn a_name_tells_a_console_or_a_computer() {
         for name in [
             "PlayStation 5",
             "PlayStation®4",
@@ -117,7 +174,19 @@ mod tests {
             "The kids' console",
             "Consola",
         ] {
-            assert!(is_console(name), "{name}");
+            assert_eq!(source_of(name), Some(Source::Console), "{name}");
+        }
+        for name in [
+            "PC",
+            "Gaming-PC",
+            "Laptop",
+            "Mac mini",
+            "MacBook Air",
+            "Computer upstairs",
+            "Portátil",
+            "Ordinateur",
+        ] {
+            assert_eq!(source_of(name), Some(Source::Computer), "{name}");
         }
         for name in [
             "",
@@ -127,11 +196,12 @@ mod tests {
             "Switch 4x1",
             "WiiM Ultra",
             "Apple TV",
-            "PC",
-            "Laptop",
+            "HTPC",
+            "Machine",
+            "PCM Box",
             "Upstairs",
         ] {
-            assert!(!is_console(name), "{name}");
+            assert_eq!(source_of(name), None, "{name}");
         }
     }
 
@@ -161,6 +231,34 @@ mod tests {
             assert_eq!(tv.pass(now), None);
             assert_eq!(modes(&tv, picture), [mode; 2], "{height} at {rate}");
         }
+    }
+
+    #[test]
+    fn a_computer_keeps_every_pixel_until_it_plays() {
+        let (mut tv, now) = tv();
+        tv.name_input(tv.input(), "PC");
+        for (height, rate, mode) in [
+            (1080, 60, "Computer"),
+            (2160, 60, "Computer"),
+            (2160, 30, "Computer"),
+            (2160, 24, "Calibrated"),
+            // The time counts here, as at every device with so many pictures.
+            (1080, 120, "Game"),
+        ] {
+            let picture = signal(height, rate);
+            tv.picture(Some(picture), now);
+            tv.pass(now);
+            assert_eq!(modes(&tv, picture), [mode; 2], "{height} at {rate}");
+        }
+        // The name of a person counts more than the one of the device.
+        tv.hear(&named("PlayStation 5"), now);
+        let picture = signal(1080, 60);
+        tv.picture(Some(picture), now);
+        tv.pass(now);
+        assert_eq!(modes(&tv, picture), ["Computer"; 2]);
+        tv.name_input(tv.input(), "Den");
+        tv.pass(now);
+        assert_eq!(modes(&tv, picture), ["Game"; 2]);
     }
 
     #[test]
@@ -204,6 +302,25 @@ mod tests {
         assert_eq!(tv.pass(now), None);
         tv.picture(Some(picture), now);
         assert_eq!(modes(&tv, picture), ["Standard"; 2]);
+    }
+
+    #[test]
+    fn a_name_that_is_known_counts_with_the_order_for_its_input() {
+        let (mut tv, now) = tv();
+        let named = Input::hdmi(3).unwrap();
+        tv.name_input(named, "Media PC");
+        let picture = signal(2160, 60);
+        let mode = |tv: &Tv| tv.looks().of(picture, 100).mode;
+        assert_eq!(mode(&tv), Mode::Standard);
+        assert_eq!(tv.show_open(named, now), Some(Order::Show(named)));
+        assert_eq!(mode(&tv), Mode::Computer);
+        // So no second order has to follow.
+        tv.picture(Some(picture), now);
+        assert_eq!(tv.pass(now), None);
+        // The TV begins with this input the next time.
+        let tv = Tv::new(Settings::read(&tv.settings().text()), now);
+        assert_eq!(tv.input(), named);
+        assert_eq!(mode(&tv), Mode::Computer);
     }
 
     #[test]
