@@ -17,8 +17,10 @@ and [conversion during a film](changes/player-install.md#a-larger-sequence-after
 The ARM guest [recovered a converted film, skipped an unreadable song
 and resumed a book](changes/player-install.md#interrupted-films-albums-and-audiobooks).
 This build also includes posters, automatic picture selection on
-inputs without a saved mode and TV settings repairs. Physical checks
-remain open.
+inputs without a saved mode and TV settings repairs. The next Base
+trial `b0bacd3bd9fa` also includes [picture tips for the current
+input](changes/menu-rows.md#picture-tips-for-the-current-input).
+Both trials still need physical checks.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

@@ -191,6 +191,9 @@ DRAW_WORKERS = {
     # 4736a8cc1c27, Player artwork, album and book pages.
     "853ca53bd4a9cf3b5e194c7cc6d121ac39e15850acbe0006208e46e0febc2128":
         "920794a660f9dfcc1745418016177f466dae69382e60d143e433e5581e2e0dde",
+    # b0bacd3bd9fa, named consoles and computers, Better Picture menu.
+    "fc3318fc94ebfc28916aa1a0d7e3559fc2fa19e047985ffb2360e30c1b5c7530":
+        "920794a660f9dfcc1745418016177f466dae69382e60d143e433e5581e2e0dde",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS}
