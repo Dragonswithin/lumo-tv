@@ -5,7 +5,7 @@
 //! The password comes in a pipe. Each picture is yellow above and black below, so its colors show whether
 //! it is upright.
 use super::listen::names;
-use lumo_line::cast::media;
+use lumo_line::{cast::media, player::day::Day};
 use lumo_player::{
     feed::Feed,
     immich::Immich,
@@ -128,6 +128,8 @@ pub fn check() {
         "February 1, 2021, 10:00",
     ];
     assert_eq!(names(&top("Recent Photos")), all);
+    // The TV has not said which day it is.
+    assert!(tops.iter().all(|top| top.name != "On This Day"));
     assert_eq!(names(&top("Favorites")), all[1..2]);
     assert!(top("People").is_empty());
     let months = top("All Photos by Month");
@@ -180,6 +182,21 @@ pub fn check() {
             .picture("pi-00000000-0000-4000-8000-000000000000")
             .is_none()
     );
+
+    for (today, found) in [
+        ("2026-06-02", &all[1..2]),
+        ("2026-06-04", &[]),
+        ("2021-02-03", &[]),
+        ("2022-02-03", &all[5..6]),
+        // Most years do not have it.
+        ("2028-02-29", &[]),
+    ] {
+        library.set_day(Day::read(today));
+        let tops = library.home().expect("home").folders;
+        let day = tops.iter().find(|top| top.name == "On This Day");
+        let items = library.list(&day.expect("a list").id).expect(today);
+        assert_eq!(names(&items), found, "{today}");
+    }
 
     // This server has no machine learning.
     assert_eq!(names(&library.search("harb").expect("search")), ["Harbor"]);

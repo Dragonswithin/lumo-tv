@@ -25,6 +25,7 @@ use crate::logins::{Place, denied};
 use crate::wire::{Client, Denial};
 use crate::words;
 use answers::{Entry, Exif, Features, Version};
+use lumo_line::player::day::Day;
 pub(crate) use names::is_own;
 use prints::Prints;
 use rustls::RootCertStore;
@@ -106,6 +107,7 @@ pub struct Immich {
     roots: Arc<RootCertStore>,
     session: Option<Active>,
     place: Option<Place>,
+    today: Option<Day>,
 }
 
 impl Immich {
@@ -115,6 +117,7 @@ impl Immich {
             roots,
             session: None,
             place: None,
+            today: None,
         }
     }
 
@@ -125,7 +128,12 @@ impl Immich {
             session: saved.and_then(|saved| saved.open(roots.clone()).ok()),
             roots,
             place: Some(place),
+            today: None,
         }
+    }
+
+    pub fn set_day(&mut self, today: Option<Day>) {
+        self.today = today;
     }
 
     pub fn account(&self) -> Account {

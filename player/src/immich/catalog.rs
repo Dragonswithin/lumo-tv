@@ -10,6 +10,7 @@ use super::names::{Name, Top, month};
 use super::*;
 use crate::library::{Home, Item, Kind, MOST_ITEMS};
 use serde_json::{Value, json};
+use std::cmp::Reverse;
 
 /// So many photos come at once. The server gives no more.
 const STEP: usize = 1000;
@@ -18,6 +19,8 @@ const RECENT: usize = 50;
 /// Of those that match some words.
 const FOUND: usize = 50;
 const PEOPLE: usize = 500;
+/// How far `Top::Day` goes back. Digital cameras are hardly older.
+const YEARS: u16 = 30;
 /// The first search after a while waits for a model that the server has to load. Then the albums and the
 /// people have to do.
 const SMART: Duration = Duration::from_secs(4);
@@ -68,9 +71,10 @@ pub(super) fn taken(data: &Asset) -> Option<Item> {
     })
 }
 
-/// What the page of the server has.
-fn tops() -> Vec<Item> {
+/// What the page of the server has. Without a day, nothing was taken on it.
+fn tops(today: Option<Day>) -> Vec<Item> {
     let tops = Top::ALL.into_iter();
+    let tops = tops.filter(|(top, ..)| *top != Top::Day || today.is_some());
     let tops = tops.filter_map(|(top, _, name)| item(Kind::Folder, Name::Top(top), name));
     tops.collect()
 }
@@ -105,6 +109,21 @@ fn around(year: u16, month: u8) -> Value {
     let day =
         |(year, month): (u16, u8), day: u8| format!("{year:04}-{month:02}-{day:02}T00:00:00.000Z");
     json!({"takenAt":{"gte":day(before, 28),"lt":day(after, 3)}})
+}
+
+fn day(data: &Asset) -> Option<Day> {
+    Day::read(data.local_date_time.get(..10)?)
+}
+
+/// This day in the years before. A clock can be up to 14 hours ahead of UTC and 12 hours behind, so
+/// each time is the first or the last one at which it is that day somewhere.
+fn before(today: Day) -> Value {
+    let years = (1..=YEARS).filter_map(|ago| today.of_year(today.year().checked_sub(ago)?));
+    let days = years.map(|day| {
+        json!({"takenAt":{"gte":format!("{day}T00:00:00.000+14:00"),
+            "lte":format!("{day}T23:59:59.999-12:00")}})
+    });
+    json!({"or":days.collect::<Vec<_>>()})
 }
 
 impl Active {
@@ -160,12 +179,22 @@ impl Active {
         Ok(months.iter().filter_map(entry).take(MOST_ITEMS).collect())
     }
 
-    fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
+    /// The last year first, and each day from its morning on.
+    fn on_this_day(&self, today: Day, until: Instant) -> Result<Vec<Item>> {
+        let mut photos = self.photos(filter(before(today)), true, MOST_ITEMS, until)?;
+        photos
+            .retain(|photo| day(photo).is_some_and(|day| day.of_year(today.year()) == Some(today)));
+        photos.sort_by_key(|photo| Reverse(day(photo).map(Day::year)));
+        Ok(photos.iter().filter_map(taken).collect())
+    }
+
+    fn list(&self, name: &str, today: Option<Day>, until: Instant) -> Result<Vec<Item>> {
         let mut is_rising = false;
         let mut most = MOST_ITEMS;
         let mut only = None;
         let filter = match Name::read(name).ok_or(GONE)? {
-            Name::Root => return Ok(tops()),
+            Name::Root => return Ok(tops(today)),
+            Name::Top(Top::Day) => return self.on_this_day(today.ok_or(GONE)?, until),
             Name::Top(Top::Albums) => return self.albums(until),
             Name::Top(Top::People) => return self.people(until),
             Name::Top(Top::Months) => return self.months(until),
@@ -214,11 +243,12 @@ impl Active {
 impl Immich {
     /// Beside another library, one entry for all of this one. Alone, its lists.
     pub fn home(&mut self, is_alone: bool) -> Result<Home> {
+        let today = self.today;
         self.with(|active, until| {
             // The page should say whether the server is there, and whether it still knows the TV.
             let _: serde::de::IgnoredAny = active.ask("/users/me", until)?;
             let folders = match is_alone {
-                true => tops(),
+                true => tops(today),
                 false => item(Kind::Folder, Name::Root, NAME).into_iter().collect(),
             };
             Ok(Home {
@@ -229,7 +259,8 @@ impl Immich {
     }
 
     pub fn list(&mut self, name: &str) -> Result<Vec<Item>> {
-        self.with(|active, until| active.list(name, until))
+        let today = self.today;
+        self.with(|active, until| active.list(name, today, until))
     }
 
     pub fn search(&mut self, words: &str) -> Result<Vec<Item>> {

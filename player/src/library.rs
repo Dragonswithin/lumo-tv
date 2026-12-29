@@ -21,7 +21,7 @@ pub mod books;
 pub mod music;
 pub mod search;
 
-use lumo_line::player::art::Art;
+use lumo_line::player::{art::Art, day::Day};
 use std::io::{Read, Seek};
 use std::sync::Arc;
 use std::time::Duration;
@@ -326,6 +326,8 @@ pub trait Pictures: Send + Sync {
 }
 
 pub trait Library: Send {
+    /// The day at the place of the TV, at the start of each visit. `None` if the TV does not know it.
+    fn set_day(&mut self, _today: Option<Day>) {}
     /// Local status. Never sends a request, including when a code is visible. Without the server with
     /// everything, it is the one of the first `Special` server that somebody has signed in to.
     fn identity(&self) -> Account;

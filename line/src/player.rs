@@ -11,7 +11,8 @@
 //! A film needs more than pages. So the base opens one more connection for each visit and keeps it.
 //! It gives its orders there, see `Order`:
 //!
-//! - `{"order":"visit","ticket":7}` comes first and names the visit.
+//! - `{"order":"visit","ticket":7,"today":"2026-12-29"}` comes first and names the visit. The day is
+//!   missing as long as the TV does not know the time, see `day`.
 //! - `{"order":"play"}`, `{"order":"pause"}` and `{"order":"stop"}` are for the film.
 //! - `{"order":"seek","to":83000}` names a place in the film, in milliseconds from its beginning.
 //!
@@ -49,10 +50,12 @@
 //! The connection is the visit. When it ends on either side, the film ends, too, and the player
 //! tells the server where that was.
 pub mod art;
+pub mod day;
 use crate::cast::media::{Kind, Message};
 use crate::hub::valid;
 use crate::json::Value as Json;
 use crate::page::{self, Fields, LONGEST_TITLE, LONGEST_WHY, clean};
+use day::Day;
 use std::time::Duration;
 
 /// Stable identity for a foreground visit, independent of its library.
@@ -137,8 +140,8 @@ pub fn read_address(address: &str) -> Option<(u64, &str)> {
 /// What the base says during a visit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order {
-    /// The first one, with the number of the visit.
-    Visit(u64),
+    /// The first one, with the number of the visit and the day on which it begins.
+    Visit(u64, Option<Day>),
     /// Go on after a pause. It changes nothing in a film that plays.
     Play,
     Pause,
@@ -157,7 +160,7 @@ pub enum Order {
 impl Order {
     fn word(self) -> &'static str {
         match self {
-            Self::Visit(_) => "visit",
+            Self::Visit(..) => "visit",
             Self::Play => "play",
             Self::Pause => "pause",
             Self::Stop => "stop",
@@ -171,7 +174,10 @@ impl Order {
     pub fn line(self) -> String {
         let mut fields = vec![("order", self.word().into())];
         match self {
-            Self::Visit(ticket) => fields.push(("ticket", Json::Number(ticket as i64))),
+            Self::Visit(ticket, today) => {
+                fields.push(("ticket", Json::Number(ticket as i64)));
+                fields.extend(today.map(|day| ("today", day.to_string().into())));
+            }
             Self::Seek(to) => fields.push(("to", milliseconds(to))),
             Self::Captions(on) => fields.push(("on", on.into())),
             _ => {}
@@ -183,7 +189,10 @@ impl Order {
     pub fn read(line: &str) -> Option<Self> {
         let fields = Fields::read(line)?;
         match fields.text("order")? {
-            "visit" => number(&fields, "ticket").map(Self::Visit),
+            "visit" => {
+                let today = fields.text("today").and_then(Day::read);
+                number(&fields, "ticket").map(|ticket| Self::Visit(ticket, today))
+            }
             "play" => Some(Self::Play),
             "pause" => Some(Self::Pause),
             "stop" => Some(Self::Stop),
@@ -483,7 +492,8 @@ mod tests {
     fn orders_arrive_as_they_were() {
         let place = Duration::from_millis(83_004);
         for order in [
-            Order::Visit(7),
+            Order::Visit(7, None),
+            Order::Visit(7, Day::new(2026, 12, 29)),
             Order::Play,
             Order::Pause,
             Order::Stop,
@@ -496,6 +506,9 @@ mod tests {
         }
         let line = "{\"order\":\"seek\",\"to\":83004}";
         assert_eq!(Order::Seek(place).line(), line);
+        // A visit is worth more than its day.
+        let strange = "{\"order\":\"visit\",\"ticket\":7,\"today\":\"soon\"}";
+        assert_eq!(Order::read(strange), Some(Order::Visit(7, None)));
         for wrong in [
             "",
             "seek",

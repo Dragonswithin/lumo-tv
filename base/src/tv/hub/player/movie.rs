@@ -163,7 +163,7 @@ impl Showing {
                 self.paused = false;
                 self.aim(Duration::ZERO);
             }
-            Order::Visit(_) => {}
+            Order::Visit(..) => {}
         }
     }
 }

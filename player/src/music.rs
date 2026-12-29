@@ -535,7 +535,7 @@ impl Playback for Music {
     }
 
     fn order(&mut self, order: Order, now: Instant) {
-        if !self.done && !matches!(order, Order::Visit(_)) {
+        if !self.done && !matches!(order, Order::Visit(..)) {
             self.taken = self.taken.saturating_add(1);
             self.control_order(order, now);
         }
@@ -590,7 +590,7 @@ impl Playback for Music {
                 }
                 self.tell();
             }
-            Order::Captions(_) | Order::Visit(_) => {}
+            Order::Captions(_) | Order::Visit(..) => {}
         }
     }
 

@@ -11,6 +11,7 @@ use crate::work;
 use lumo_line::{
     mailbox::{Mailbox, Slot, mailbox},
     page::Order,
+    player::day::Day,
 };
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -21,7 +22,8 @@ use std::sync::{
 use std::time::Duration;
 
 pub(super) enum Job {
-    Enter(u64),
+    /// The number of the visit, and the day at the place of the TV.
+    Enter(u64, Option<Day>),
     Inspect {
         client: u64,
         name: String,
@@ -101,7 +103,8 @@ fn run(
 ) {
     let mut session: Option<Session> = None;
     while let Some(Task(owner, job)) = jobs.recv() {
-        if let Job::Enter(ticket) = job {
+        if let Job::Enter(ticket, today) = job {
+            library.set_day(today);
             session = Some(Session {
                 owner,
                 visit: Visit::new(ticket),
@@ -201,7 +204,7 @@ fn run(
                     .map(|text| Subtitles::read(&text));
                 Answer::Captions(id, track, text)
             }
-            Job::Enter(_) | Job::Leave | Job::Report(..) | Job::Stopped { .. } => continue,
+            Job::Enter(..) | Job::Leave | Job::Report(..) | Job::Stopped { .. } => continue,
         };
         let access = if matches!(library.identity(), Account::SignedIn { .. }) {
             room.visit.access()
@@ -309,7 +312,7 @@ impl Worker {
                     self.active.store(0, Ordering::Release);
                     let waiting = jobs
                         .iter()
-                        .any(|Task(who, old)| *who == owner && matches!(old, Job::Enter(_)));
+                        .any(|Task(who, old)| *who == owner && matches!(old, Job::Enter(..)));
                     jobs.retain(|Task(who, old)| {
                         *who != owner || (!waiting && matches!(old, Job::Report(..)))
                     });
@@ -318,12 +321,12 @@ impl Worker {
                     }
                     reserve = 0;
                 }
-                Job::Enter(_) | Job::Page { .. } | Job::Inspect { .. } => {}
+                Job::Enter(..) | Job::Page { .. } | Job::Inspect { .. } => {}
             }
             if jobs.len() >= 26 - reserve {
                 return Ok(false);
             }
-            if matches!(job, Job::Enter(_)) {
+            if matches!(job, Job::Enter(..)) {
                 self.active.store(owner, Ordering::Release);
             }
             jobs.push_back(Task(owner, job));
@@ -408,9 +411,14 @@ mod tests {
             transport: Transport::new().unwrap(),
             room: None,
         };
-        writeln!(remote.get_mut(), "{}", Remote::Visit(42).line()).unwrap();
+        writeln!(
+            remote.get_mut(),
+            "{}",
+            Remote::Visit(42, Day::new(2026, 12, 29)).line()
+        )
+        .unwrap();
         service.run(&mut server).unwrap();
-        assert!(matches!(queue.recv().unwrap().1, Job::Enter(42)));
+        assert!(matches!(queue.recv().unwrap().1, Job::Enter(42, Some(_))));
         (service, server, queue, remote, client)
     }
 
@@ -547,8 +555,8 @@ mod tests {
     #[test]
     fn a_full_queue_protects_the_last_report_and_visit_cleanup() {
         let (worker, queue) = blocked();
-        assert!(worker.queue(1, Job::Enter(4)).unwrap());
-        assert!(matches!(queue.recv(), Some(Task(1, Job::Enter(4)))));
+        assert!(worker.queue(1, Job::Enter(4, None)).unwrap());
+        assert!(matches!(queue.recv(), Some(Task(1, Job::Enter(4, None)))));
         for i in 1..=20 {
             assert!(worker.queue(1, inspect(i)).unwrap());
         }
@@ -566,11 +574,11 @@ mod tests {
         // Repeated visits that cannot reach the blocked worker should
         // neither lose the preceding cleanup nor accumulate.
         for next in 2..=80 {
-            assert!(worker.queue(next, Job::Enter(next)).unwrap());
+            assert!(worker.queue(next, Job::Enter(next, None)).unwrap());
             assert!(worker.queue(next, inspect(2)).unwrap());
             assert!(worker.queue(next, Job::Leave).unwrap());
         }
-        assert!(worker.queue(81, Job::Enter(99)).unwrap());
+        assert!(worker.queue(81, Job::Enter(99, None)).unwrap());
         drop(worker);
         assert!(matches!(
             queue.recv(),
@@ -578,7 +586,7 @@ mod tests {
         ));
         assert!(matches!(queue.recv(),Some(Task(1,Job::Report(Moment::Ends,p))) if p==at));
         assert!(matches!(queue.recv(), Some(Task(1, Job::Leave))));
-        assert!(matches!(queue.recv(), Some(Task(81, Job::Enter(99)))));
+        assert!(matches!(queue.recv(), Some(Task(81, Job::Enter(99, None)))));
         assert!(queue.recv().is_none());
     }
 

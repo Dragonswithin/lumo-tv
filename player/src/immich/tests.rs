@@ -362,6 +362,55 @@ fn a_month_is_the_one_of_the_place() {
 }
 
 #[test]
+fn this_day_is_the_one_of_the_tv_and_of_the_photo() {
+    let host = Host::new(|path, _| match path {
+        "/search/metadata" => (
+            200,
+            json!({"assets":{"items":[
+                taken(A, "2019-02-28T08:00:00.000Z", "IMAGE"),
+                taken(A, "2024-02-27T23:59:00.000Z", "IMAGE"),
+                taken(A, "2024-02-28T00:00:00.000Z", "IMAGE"),
+                taken(B, "2024-02-28T23:59:00.000Z", "VIDEO"),
+                taken(A, "2024-02-29T00:00:00.000Z", "IMAGE"),
+            ]}}),
+        ),
+        _ => usual(path),
+    });
+    let mut photos = host.signed_in();
+    let has_day = |photos: &mut Immich| {
+        let lists = photos.list("pm").unwrap();
+        lists.iter().any(|list| list.id == "pm-day")
+    };
+    // The TV does not know the time yet.
+    assert!(!has_day(&mut photos));
+    assert_eq!(photos.list("pm-day"), Err(GONE));
+    assert!(host.asked().is_empty());
+    photos.set_day(Day::new(2026, 2, 28));
+    assert!(has_day(&mut photos));
+    let found = photos.list("pm-day").unwrap();
+    // The last year first, and each day from its morning on.
+    let names = [
+        "February 28, 2024, 0:00",
+        "February 28, 2024, 23:59",
+        "February 28, 2019, 8:00",
+    ];
+    assert_eq!(rows(&found), names.map(|name| (name, None)));
+    let years = |asked: &str| asked.matches("\"gte\"").count();
+    let asked = host.asked().concat();
+    assert_eq!(years(&asked), 30);
+    assert!(asked.contains(
+        r#"{"takenAt":{"gte":"2025-02-28T00:00:00.000+14:00","lte":"2025-02-28T23:59:59.999-12:00"}}"#
+    ));
+    assert!(!asked.contains("2026") && asked.contains("1996") && asked.contains("trashedAt"));
+    // The server would refuse a day that a year does not have.
+    photos.set_day(Day::new(2028, 2, 29));
+    assert_eq!(photos.list("pm-day").unwrap().len(), 1);
+    let asked = host.asked().concat();
+    assert_eq!(years(&asked), 7);
+    assert!(asked.contains("2024-02-29") && !asked.contains("2023"));
+}
+
+#[test]
 fn a_search_works_without_the_machine_learning() {
     let answer = |is_smart: bool| {
         move |path: &str, wish: &Value| match path {

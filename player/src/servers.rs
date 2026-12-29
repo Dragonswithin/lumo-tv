@@ -13,7 +13,7 @@ use crate::jellyfin::Jellyfin;
 use crate::library::*;
 use crate::subsonic::{self, Subsonic};
 use crate::wire;
-use lumo_line::player::art::Art;
+use lumo_line::player::{art::Art, day::Day};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -176,6 +176,10 @@ impl Servers {
 }
 
 impl Library for Servers {
+    fn set_day(&mut self, today: Option<Day>) {
+        self.photos.set_day(today);
+    }
+
     fn identity(&self) -> Account {
         let accounts = self.accounts();
         let first = accounts.iter().find(|account| **account != Account::Nobody);

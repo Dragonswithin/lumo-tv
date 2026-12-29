@@ -10,6 +10,7 @@ use lumo_line::{
     player::{
         self, News, Order,
         art::{self, Art},
+        day::Day,
     },
     server::{self, user_of},
     wait,
@@ -75,6 +76,7 @@ impl Visit {
     fn open(
         events: &Sender<Event>,
         ticket: u64,
+        today: Option<Day>,
         folder: &Path,
         door: &Path,
         uid: u32,
@@ -100,7 +102,7 @@ impl Visit {
             }
         })?;
         let reader = Lines::new(control.try_clone()?, LONGEST)?;
-        writeln!(control, "{}", Order::Visit(ticket).line())?;
+        writeln!(control, "{}", Order::Visit(ticket, today).line())?;
         let tell = events.clone();
         thread::Builder::new()
             .name("player news".into())
@@ -187,7 +189,7 @@ impl Player {
         }
         self.retry = None;
         if self.current.is_none() {
-            match Visit::open(&self.events, ticket, run, door, user) {
+            match Visit::open(&self.events, ticket, tv.today(), run, door, user) {
                 Ok(visit) => self.current = Some(visit),
                 Err(e)
                     if matches!(
