@@ -35,7 +35,7 @@ The TV started one Hub under its own user with both address space
 limits at 64 MiB. Paired status, login, Cast, Web Engine, HDMI-5
 and sound settings survived the update. The previous package is
 `50f39774f5b3`. Only the guest was used to simulate failures.
-The current Hub needs a separate update for namespace isolation.
+The Hub at that point still shared the TV's network interfaces.
 
 ## Keeping the reset decision across interruptions
 
@@ -150,3 +150,30 @@ kernel error. The cause is open. Login, receiver identity, Web
 Engine, HDMI-5 at 1080p120 SDR, low latency and sound settings
 survived. The ordinary rollback retains the earlier Player.
 This test did not check the panel, sound or a permanent library.
+
+## Isolating the Hub program
+
+On `bea61c6d1fd9`, Hub and Phone Control both saw the same three
+non-loopback devices as the TV. A [single-program update](../../tools/base.sh)
+with `PART=hub` built `bf72842a701d` twice from `53e6e0467783`.
+Only Hub and the version changed. The catalog, Player, Web Engine
+and the receiver stayed in place. The inverse matched the previous
+package byte for byte. A headless ARM guest verified all twelve
+programs and libraries, a new login, phone pairing and HDMI-5 in
+both directions.
+
+The guest and TV each showed just `lo` and the empty `sit0` tunnel
+inside Hub. The tunnel counters were zero. There was no local IPv4
+address, IPv6 binding or route out of that network. The TV and Phone
+Control still saw the same three non-loopback devices. Hub ran under
+its own user with no effective capabilities, a peak address space of
+764 KiB and both address space limits at 64 MiB. The kernel did not
+report the no-new-privileges flag.
+
+In both tests the paired controller opened Watch and Apps, found the
+Player entry and returned to HDMI-5. On the TV the existing Phone
+Control could select the entry but could not report the current app.
+A new login worked. Cast retained its advertised identity, Web Engine
+stayed enabled and the TV returned to 1080p120 SDR with low latency on.
+Sound settings stayed unchanged. This checks the reported selection
+and process state. There was no camera check of the page.

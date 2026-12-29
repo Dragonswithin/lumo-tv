@@ -5,9 +5,9 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `bea61c6d1fd9` updates only the native Player's
-[paused position](changes/player-install.md#the-final-paused-position). External rollback
-restores `c10389d46862`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `bf72842a701d` isolates [Lumo Hub](changes/player-install.md#isolating-the-hub-program)
+from the network. External rollback
+restores `bea61c6d1fd9`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
