@@ -13,7 +13,9 @@
 //! recognize it and no help in finding it. For the same reason, comparing two sums needs
 //! no special care.
 //!
-//! A line that is damaged is left out, and its phone has to be paired again.
+//! A line that is damaged is left out, and its phone has to be paired again. If the file
+//! cannot be read at the moment, the list begins empty for this time only, and the file
+//! stays.
 //!
 //! Another file remembers whether the owner has switched all assistants off. They stay in
 //! the list then.
@@ -96,6 +98,8 @@ fn sum(key: &str) -> Sum {
 
 pub struct Phones {
     folder: Folder,
+    /// Whether the file could be read. If not, it can still have all phones.
+    is_read: bool,
     list: Vec<Phone>,
     /// Whether assistants can come in at all.
     assistants: bool,
@@ -105,14 +109,16 @@ impl Phones {
     /// `note` hears what the owner should know.
     pub fn open(folder: Folder, note: impl Fn(&str)) -> Self {
         let read = |file| {
-            let text = folder.read(file).unwrap_or_else(|e| {
+            let text = folder.read(file);
+            if let Err(e) = &text {
                 note(&format!("cannot read which phones are paired: {e}"));
-                None
-            });
-            text.unwrap_or_default()
+            }
+            text.map(Option::unwrap_or_default)
         };
         let text = read(FILE);
-        let assistants = read(ASSISTANTS).trim() != OFF;
+        let is_read = text.is_ok();
+        let text = text.unwrap_or_default();
+        let assistants = read(ASSISTANTS).unwrap_or_default().trim() != OFF;
         let list: Vec<_> = text.lines().filter_map(Phone::read).collect();
         let lost = text.lines().count() - list.len();
         if lost > 0 {
@@ -120,6 +126,7 @@ impl Phones {
         }
         Self {
             folder,
+            is_read,
             list,
             assistants,
         }
@@ -203,8 +210,10 @@ impl Phones {
     }
 
     fn save(&mut self, list: Vec<Phone>) -> Result<()> {
-        let text: String = list.iter().map(Phone::line).collect();
-        self.folder.write(FILE, &text)?;
+        if self.is_read {
+            let text: String = list.iter().map(Phone::line).collect();
+            self.folder.write(FILE, &text)?;
+        }
         self.list = list;
         Ok(())
     }
@@ -214,7 +223,9 @@ impl Phones {
 pub(crate) mod tests {
     use super::*;
     use crate::store::tests::Scratch;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
 
     /// The phones in this folder, for a test that expects no trouble.
     pub fn phones(scratch: &Scratch) -> Phones {
@@ -333,5 +344,27 @@ pub(crate) mod tests {
         assert!(phones.add("app-1", "Again").is_err());
         assert!(phones.remove("app-1").is_err());
         assert_eq!(phones.find(&key).unwrap().name, "Phone");
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_stays() {
+        let scratch = Scratch::new("phones-unread");
+        let key = phones(&scratch).add("app-1", "Phone").unwrap();
+        let allow = |mode| {
+            let file = scratch.path().join(FILE);
+            set_permissions(file, Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0);
+        let notes = Cell::new(0);
+        let mut unread = Phones::open(scratch.folder(), |_| notes.set(notes.get() + 1));
+        allow(0o600);
+        // The TV still needs a phone that controls it.
+        let other = unread.add("app-2", "Other").unwrap();
+        assert_eq!(unread.find(&other).unwrap().id, "app-2");
+        assert!(unread.remove("app-2").unwrap());
+        assert_eq!((unread.find(&other), notes.get()), (None, 1));
+        let after_restart = phones(&scratch);
+        assert_eq!(after_restart.find(&key).unwrap().id, "app-1");
+        assert_eq!(after_restart.list().len(), 1);
     }
 }
