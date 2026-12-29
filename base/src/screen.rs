@@ -158,11 +158,10 @@ impl Screen {
             Ok((shown, wake)) => {
                 self.failed = false;
                 if shown
-                    && self.view.hub_uncovered()
                     && self.layer.is_mostly_there()
                     && (frame.is_some() || !self.view.has_video())
                 {
-                    tv.presented(&self.scene);
+                    acknowledge(tv, &self.view, &self.scene, keyboard);
                 }
                 // Leave the lower frame as the last slide left it. The
                 // input chooser can reopen with no Settings rows to erase.
@@ -179,6 +178,17 @@ impl Screen {
                 Some(now + AGAIN)
             }
         }
+    }
+}
+
+/// Only the frontmost control can acknowledge a successful draw.
+pub(crate) fn acknowledge(tv: &mut Tv, view: &View, scene: &Scene, keyboard: Option<&Keyboard>) {
+    if let Some(keyboard) = keyboard {
+        if view.hub_keyboard_shown() {
+            tv.player_editor_shown(scene, keyboard);
+        }
+    } else if view.hub_uncovered() {
+        tv.presented(scene);
     }
 }
 

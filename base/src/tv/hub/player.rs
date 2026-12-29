@@ -37,7 +37,15 @@ pub(super) struct Visit {
     focus: Option<usize>,
     pub(super) name: String,
     pub(super) history: Vec<Place>,
-    typing: Option<(String, Keyboard)>,
+    typing: Option<Editor>,
+}
+
+#[derive(Clone, Debug)]
+struct Editor {
+    row: String,
+    keyboard: Keyboard,
+    address: bool,
+    shown: bool,
 }
 
 impl Visit {
@@ -402,15 +410,20 @@ impl Tv {
                     Keyboard::new(&q.title, q.secret, q.shortest..=q.longest).with(&q.text);
                 // This row offers a local address for review. A second OK
                 // should accept it, without inserting a letter.
-                if p.name == "servers"
+                let address = p.name == "servers"
                     && row.id.starts_with("server.")
                     && !q.secret
                     && !q.text.is_empty()
-                    && keyboard.is_enough()
-                {
+                    && keyboard.is_enough();
+                if address {
                     keyboard.focus_done();
                 }
-                p.typing = Some((row.id, keyboard));
+                p.typing = Some(Editor {
+                    row: row.id,
+                    keyboard,
+                    address,
+                    shown: false,
+                });
                 visit.presented = false;
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
             }
@@ -432,14 +445,44 @@ impl Tv {
         {
             return None;
         }
-        Some(&self.hub.as_ref()?.player.as_ref()?.typing.as_ref()?.1)
+        Some(
+            &self
+                .hub
+                .as_ref()?
+                .player
+                .as_ref()?
+                .typing
+                .as_ref()?
+                .keyboard,
+        )
+    }
+
+    /// The editor hides the Hub. Acknowledge just this editor, never the
+    /// page or a shortcut behind it, and ignore superseded draws.
+    pub(crate) fn player_editor_shown(&mut self, scene: &crate::view::Scene, keyboard: &Keyboard) {
+        let Some(frame) = &scene.hub else { return };
+        if frame.ticket != self.hub_ticket
+            || frame.covered
+            || frame.pending
+            || self.player_keyboard() != Some(keyboard)
+        {
+            return;
+        }
+        if let Some(editor) = self
+            .hub
+            .as_mut()
+            .and_then(|v| v.player.as_mut())
+            .and_then(|p| p.typing.as_mut())
+        {
+            editor.shown = true;
+        }
     }
 
     pub(in crate::tv) fn player_take_text(&mut self, text: &str, now: Instant) -> bool {
         if self.player_keyboard().is_none() {
             return false;
         }
-        let Some((_, k)) = self
+        let Some(editor) = self
             .hub
             .as_mut()
             .and_then(|v| v.player.as_mut())
@@ -447,7 +490,7 @@ impl Tv {
         else {
             return false;
         };
-        k.take(text, now);
+        editor.keyboard.take(text, now);
         true
     }
 
@@ -466,20 +509,19 @@ impl Tv {
         let Some(p) = visit.player.as_mut() else {
             return false;
         };
-        let Some((row, k)) = &mut p.typing else {
+        let Some(editor) = &mut p.typing else {
             return false;
         };
         // A held key or another OK in the batch that opened review must
         // never submit the address before the viewer has seen it.
-        if p.name == "servers"
-            && row.starts_with("server.")
+        if editor.address
             && matches!(key, Key::Ok | Key::Button(Button::Input))
-            && (!visit.presented || held.is_some())
+            && (!editor.shown || held.is_some())
         {
             return true;
         }
-        if let Some(done) = k.press(key, held, now) {
-            let id = row.clone();
+        if let Some(done) = editor.keyboard.press(key, held, now) {
+            let id = editor.row.clone();
             p.typing = None;
             visit.presented = false;
             self.hub_ticket = self.hub_ticket.wrapping_add(1);

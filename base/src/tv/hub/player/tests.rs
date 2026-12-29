@@ -918,17 +918,55 @@ fn confirm_a_suggested_address_with_one_new_ok_after_seeing_it() {
         tv.keyboard().unwrap().text().iter().collect::<String>(),
         draft
     );
-    tv.presented(&scene(&tv, false));
+    // Draw the editor exactly as Screen does. Its Hub stays covered
+    // even after the last step of the keyboard animation.
+    let draw = |tv: &mut Tv| {
+        let frame = scene(tv, false);
+        let keyboard = tv.keyboard().cloned().unwrap();
+        let mut canvas = crate::canvas::Canvas::new();
+        let mut view = crate::view::View::new();
+        // As on the set, the server list was already in place before OK.
+        view.draw(&mut canvas, &frame, now);
+        let now = now + Duration::from_secs(1);
+        view.draw(&mut canvas, &frame, now);
+        assert!(view.hub_uncovered());
+        view.draw_with(&mut canvas, &frame, Some(&keyboard), now);
+        assert!(!view.hub_keyboard_shown());
+        crate::screen::acknowledge(tv, &view, &frame, Some(&keyboard));
+        tv.press(Key::Ok, now);
+        tv.release();
+        assert!(tv.keyboard().is_some() && tv.ask_hub().is_none());
+        view.draw_with(
+            &mut canvas,
+            &frame,
+            Some(&keyboard),
+            now + Duration::from_secs(1),
+        );
+        assert!(view.hub_keyboard_shown() && !view.hub_uncovered());
+        let mut stale = frame.clone();
+        stale.hub.as_mut().unwrap().ticket = stale.hub.as_ref().unwrap().ticket.wrapping_add(1);
+        crate::screen::acknowledge(tv, &view, &stale, Some(&keyboard));
+        tv.press(Key::Ok, now);
+        tv.release();
+        assert!(tv.keyboard().is_some() && tv.ask_hub().is_none());
+        crate::screen::acknowledge(tv, &view, &frame, Some(&keyboard));
+        assert!(!tv.hub.as_ref().unwrap().presented);
+    };
+    draw(&mut tv);
     assert!(tv.player_typing_key(Key::Ok, Some(Duration::from_millis(600)), now));
     assert!(tv.keyboard().is_some() && tv.ask_hub().is_none());
-    press(&mut tv, Key::Ok, now);
+    tv.press(Key::Ok, now);
+    tv.release();
     assert!(
         matches!(tv.ask_hub().map(|ask| ask.order),Some(Request::Choose{row,choice:Choice::Text(address),..}) if row=="server.0" && address==draft)
     );
     let mut tv = review();
-    press(&mut tv, Key::Back, now);
+    draw(&mut tv);
+    tv.press(Key::Back, now);
+    tv.release();
     tv.answer(r#"{"order":"type","text":"7"}"#, now);
-    press(&mut tv, Key::Ok, now);
+    tv.press(Key::Button(Button::Input), now);
+    tv.release();
     assert!(
         matches!(tv.ask_hub().map(|ask| ask.order),Some(Request::Choose{row,choice:Choice::Text(address),..}) if row=="server.0" && address.ends_with(":8097"))
     );

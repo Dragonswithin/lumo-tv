@@ -275,11 +275,23 @@ impl View {
     /// The new scene can already be clear while an old panel is fading
     /// out above the Hub. Do not acknowledge a selection through it.
     pub fn hub_uncovered(&self) -> bool {
+        !self.board.is_visible() && self.hub_clear_of_panels()
+    }
+
+    /// The address can be read when the keyboard has finished sliding
+    /// into place. The page underneath it is still covered.
+    pub(crate) fn hub_keyboard_shown(&self) -> bool {
+        self.board
+            .shown()
+            .is_some_and(|b| b.area() == self.board.place())
+            && self.hub_clear_of_panels()
+    }
+
+    fn hub_clear_of_panels(&self) -> bool {
         self.hub.shown().is_some_and(|hub| !hub.covered)
             && !self.choice.is_visible()
             && !self.menu.is_visible()
             && !self.terms.is_visible()
-            && !self.board.is_visible()
             && !self.pin.is_visible()
     }
 
