@@ -467,4 +467,7 @@ fn a_rejected_question_is_no_refusal_of_the_person() {
     assert_eq!(read("400 Bad Request"), rejected);
     let refused = Err((ErrorKind::PermissionDenied, Some(Denial::Unauthorized)));
     assert_eq!(read("401 Unauthorized"), refused);
+    let server = Err((ErrorKind::ConnectionAborted, Some(Denial::Server)));
+    assert_eq!(read("500 Internal Server Error"), server);
+    assert_eq!(read("503 Service Unavailable"), server);
 }

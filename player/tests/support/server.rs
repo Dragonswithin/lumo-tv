@@ -256,6 +256,11 @@ impl StandIn {
             ("GET", ["mediasegments", id]) => library.title(id).map(|title| segments(&title.skips)),
             ("GET", ["videos", id, "additionalparts"]) => library.title(id).map(|t| list(t.parts)),
             ("GET", ["videos", id, "stream"]) => Ok(Answer::File(self.film(id, ""))),
+            ("GET", ["videos", _, "stream.mkv"])
+                if self.films.join("failed-conversion").exists() =>
+            {
+                Ok(Answer::Refused(500))
+            }
             ("GET", ["videos", id, "stream.mkv"]) => {
                 let ticks = value("starttimeticks").parse().unwrap_or(0);
                 let from = format!("-{}", time(ticks).as_secs());

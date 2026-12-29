@@ -11,7 +11,7 @@ mod listing;
 mod music;
 mod skips;
 mod storage;
-use crate::failure::{ADDRESS, BAD, EXPIRED, GONE, OFFLINE, SAVE, error};
+use crate::failure::{ADDRESS, BAD, EXPIRED, GONE, SAVE, availability, error};
 use crate::library::*;
 use crate::logins::{Place, random_id};
 use crate::wire::{Client, Denial, quote};
@@ -269,7 +269,7 @@ impl Library for Jellyfin {
                     "Check the server's HTTPS address and certificate."
                 }
                 io::ErrorKind::InvalidData => "Check that this address opens Jellyfin.",
-                _ => OFFLINE,
+                _ => availability(&e),
             })?;
         let server = identifier(&info["Id"])?.to_owned();
         let name = text(&info["ServerName"], 64).ok_or(BAD)?;

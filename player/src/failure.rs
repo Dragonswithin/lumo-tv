@@ -10,9 +10,20 @@ pub(crate) const BAD: &str = "The server sent an unreadable reply.";
 pub(crate) const GONE: &str = "This item is no longer available.";
 pub(crate) const EXPIRED: &str = "Sign in again to see this library.";
 pub(crate) const FORBIDDEN: &str = "This account cannot access that item.";
-pub(crate) const OFFLINE: &str = "The server is not answering. Check the connection and try again.";
+pub(crate) const SERVER: &str = "The server could not complete this request. Try again.";
+const OFFLINE: &str = "The server is not answering. Check the connection and try again.";
 pub(crate) const ADDRESS: &str = "Use a local name or IP, or enter the full HTTPS address.";
 pub(crate) const SAVE: &str = "Could not save the sign-in on this TV.";
+
+/// The first public check can fail before a login exists. Never
+/// treat a failure of this check as an expired account.
+pub(crate) fn availability(e: &Error) -> &'static str {
+    if Denial::of(e) == Some(Denial::Server) {
+        SERVER
+    } else {
+        OFFLINE
+    }
+}
 
 /// The sentence for a request that has failed. Only an answer of the server can end a sign-in, never
 /// a missing permission on the TV.
@@ -21,6 +32,7 @@ pub(crate) fn error(e: Error) -> &'static str {
         Some(Denial::Unauthorized) => return EXPIRED,
         Some(Denial::Forbidden) => return FORBIDDEN,
         Some(Denial::Rejected) => return BAD,
+        Some(Denial::Server) => return SERVER,
         None => {}
     }
     match e.kind() {
@@ -33,6 +45,17 @@ pub(crate) fn error(e: Error) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_failure_and_network_loss_give_different_advice() {
+        let received = Error::new(ErrorKind::ConnectionAborted, Denial::Server);
+        assert_eq!(availability(&received), SERVER);
+        assert_eq!(error(received), SERVER);
+        for kind in [ErrorKind::ConnectionAborted, ErrorKind::TimedOut] {
+            assert_eq!(availability(&kind.into()), OFFLINE);
+            assert_eq!(error(kind.into()), OFFLINE);
+        }
+    }
 
     #[test]
     fn local_permissions_never_revoke_the_login() {

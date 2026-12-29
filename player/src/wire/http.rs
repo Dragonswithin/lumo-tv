@@ -12,6 +12,7 @@ pub(crate) enum Denial {
     Rejected,
     Unauthorized,
     Forbidden,
+    Server,
 }
 
 impl Denial {
@@ -26,6 +27,7 @@ impl std::fmt::Display for Denial {
             Self::Rejected => "HTTP 400",
             Self::Unauthorized => "HTTP 401",
             Self::Forbidden => "HTTP 403",
+            Self::Server => "HTTP 5xx",
         })
     }
 }
@@ -113,7 +115,14 @@ pub(super) fn response<R: BufRead>(mut reader: R, at: Option<u64>) -> Result<Bod
             return Err(std::io::Error::new(ErrorKind::PermissionDenied, reason));
         }
         (404, _) => return Err(ErrorKind::NotFound.into()),
-        (500..=599, _) => return Err(ErrorKind::ConnectionAborted.into()),
+        // Preserve the existing retry class. The UI also needs to
+        // distinguish a server reply from a dropped connection.
+        (500..=599, _) => {
+            return Err(std::io::Error::new(
+                ErrorKind::ConnectionAborted,
+                Denial::Server,
+            ));
+        }
         _ => return Err(bad()),
     }
     let header = |name: &str| {

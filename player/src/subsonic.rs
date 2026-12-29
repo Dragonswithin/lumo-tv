@@ -19,7 +19,7 @@ mod names;
 #[cfg(test)]
 mod tests;
 
-use crate::failure::{ADDRESS, BAD, FORBIDDEN, GONE, OFFLINE, SAVE, error};
+use crate::failure::{ADDRESS, BAD, FORBIDDEN, GONE, SAVE, availability, error};
 use crate::library::{Account, Login, Moment, PATIENCE, Pictures, Result, Song};
 use crate::logins::{Place, denied, random_id};
 use crate::png;
@@ -290,7 +290,7 @@ impl Subsonic {
             .map_err(|e| match e.kind() {
                 // Something answers there, only not this protocol.
                 ErrorKind::InvalidData | ErrorKind::NotFound | ErrorKind::PermissionDenied => OTHER,
-                _ => OFFLINE,
+                _ => availability(&e),
             })?;
         match reply.error {
             Some(refused) if refused.code == 40 => return Err(WRONG),

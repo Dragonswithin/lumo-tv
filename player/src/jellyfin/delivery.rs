@@ -246,7 +246,13 @@ impl Active {
             }
             let url = selected["TranscodingUrl"].as_str().ok_or(UNAVAILABLE)?;
             let path = made(url, item, wish.from, FILM)?;
-            let stream = self.client.stream(&path, until).map_err(error)?;
+            let stream = self.client.stream(&path, until).map_err(|e| {
+                if Denial::of(&e) == Some(Denial::Server) {
+                    "Jellyfin could not prepare this video. Check playback on the server."
+                } else {
+                    error(e)
+                }
+            })?;
             break (
                 session,
                 Data::Stream {

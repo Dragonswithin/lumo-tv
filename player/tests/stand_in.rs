@@ -322,7 +322,11 @@ fn a_missed_answer_keeps_the_code_on_the_screen() {
     // Base asks again only while a row has this name.
     assert_eq!(missed.id, "code");
     assert_eq!(missed.value, Value::Fact(CODE.into()));
-    assert!(missed.help.starts_with("The server is not answering."));
+    assert!(
+        missed
+            .help
+            .starts_with("The server could not complete this request.")
+    );
     std::fs::remove_file(flag).unwrap();
     for _ in 0..LOOKS {
         assert_eq!(look().id, "code");
@@ -502,6 +506,35 @@ fn client_hears_a_song_while_the_next_one_opens() {
             (&playing, &second)
         ]
     );
+}
+
+#[test]
+fn a_failed_conversion_is_a_server_reply_and_keeps_the_sign_in() {
+    use lumo_player::library::{Account, Wish};
+    use std::time::Duration;
+    let room = Room::new("server-reply");
+    let mut library = connected(&room);
+    let id = library.search("Blue").unwrap().remove(0).id;
+    let wish = Wish {
+        id: id.clone(),
+        from: Duration::ZERO,
+        sound: None,
+        drawn: None,
+    };
+    let flag = room.films.join("failed-conversion");
+    std::fs::write(&flag, []).unwrap();
+    let why = library
+        .convert(&wish)
+        .err()
+        .expect("server refused the stream");
+    assert_eq!(
+        why,
+        "Jellyfin could not prepare this video. Check playback on the server."
+    );
+    assert!(matches!(library.identity(), Account::SignedIn { .. }));
+    std::fs::remove_file(flag).unwrap();
+    std::fs::write(room.films.join(format!("{id}-0.mkv")), b"video").unwrap();
+    assert!(library.convert(&wish).is_ok());
 }
 
 #[test]

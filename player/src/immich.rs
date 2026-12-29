@@ -19,7 +19,7 @@ mod prints;
 mod tests;
 mod videos;
 
-use crate::failure::{self, ADDRESS, BAD, GONE, OFFLINE, SAVE};
+use crate::failure::{self, ADDRESS, BAD, GONE, SAVE};
 use crate::library::{Account, Login, PATIENCE, Pictures, Result};
 use crate::logins::{Place, denied};
 use crate::wire::{Client, Denial};
@@ -158,7 +158,7 @@ impl Immich {
         let Version { major, minor } = version.map_err(|e| match e.kind() {
             // Something answers there, only not Immich.
             ErrorKind::InvalidData | ErrorKind::NotFound | ErrorKind::PermissionDenied => OTHER,
-            _ => OFFLINE,
+            _ => failure::availability(&e),
         })?;
         if (major, minor) < OLDEST {
             return Err(OLD);

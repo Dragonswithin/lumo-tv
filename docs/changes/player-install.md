@@ -543,3 +543,18 @@ The conversions still differ in brightness and color. The check uses
 decoded samples, with no measure of playback speed or the panel.
 Check actual colors, timing and server capacity before recommending
 this path. It needs permission to transcode and gives up 4K and HDR.
+
+## A video the server could not prepare
+
+The profile 5 experiment also exposed a misleading connection message.
+Player treated an HTTP 5xx response like a lost connection. In later
+source it remembers that the server replied, without displaying any
+response text. This leaves the existing rules for retries unchanged.
+
+With the [stand-in server](../../player/tests/stand_in.rs), a 500 on
+the Matroska stream now reports that Jellyfin could not prepare the
+video. The next request succeeded on the same sign-in. A 503 during
+Quick Connect kept the code on screen until the server recovered.
+The earlier expiry and refusal cases still ended the code. The
+[network checks](../../player/src/failure.rs) kept timeout and socket
+errors distinct. These are host results.

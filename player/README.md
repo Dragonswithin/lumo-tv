@@ -549,7 +549,10 @@ request clears the local session. A different public server ID
 also revokes access. A forbidden item (HTTP 403), a failed public
 identity check or a local permission error keeps the saved sign-in.
 After a failed identity check, Player checks again before sending
-the credential. The reset and removal checks on an installed app
+the credential. An HTTP 5xx reply leaves the sign-in or pending
+code in place. A server error when starting a converted video directs
+the viewer to check playback on Jellyfin. A broken connection still
+gets the network advice. The reset and removal checks on an installed app
 are still due.
 
 ## Pages in a visit
