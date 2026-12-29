@@ -14,12 +14,21 @@ fn art(name: &str, size: [u16; 2]) -> Art {
     }
 }
 
+/// One of five.
 fn photo(number: usize) -> Row {
+    photo_of(number, 5)
+}
+
+fn photo_of(number: usize, count: usize) -> Row {
     let name = format!("small{number}");
     Row::new(
         &format!("photo{number}"),
         &format!("Photo {number}"),
-        Value::Photo(format!("whole{number}")),
+        Value::Photo(page::Photo {
+            name: format!("whole{number}"),
+            number,
+            count,
+        }),
     )
     .with_art(Some(&name))
 }
@@ -172,7 +181,8 @@ fn a_slide_show_keeps_the_tv_on_and_only_while_it_runs() {
     let start = Instant::now();
     let mut now = start;
     let mut tv = open(now);
-    answer(&mut tv, "list.album", (1..=90).map(photo).collect(), now);
+    let rows = (1..=90).map(|number| photo_of(number, 90)).collect();
+    answer(&mut tv, "list.album", rows, now);
     press(&mut tv, Key::Ok, now);
     bring(&mut tv, now);
     press(&mut tv, Key::Play, now);
@@ -221,4 +231,167 @@ fn a_photo_that_nobody_can_read_is_said_and_skipped() {
         tv.player_art(ticket, art(&name, WHOLE));
     }
     assert!(tv.hub_frame().unwrap().art.is_some_and(|art| art.is_none()));
+}
+
+/// Its five photos come in two parts.
+fn part(number: usize) -> (&'static str, Vec<Row>) {
+    let way = |id: &str, page: &str| {
+        let page = Value::Page {
+            id: page.into(),
+            summary: String::new(),
+        };
+        Row::new(id, "Photos", page)
+    };
+    match number {
+        0 => {
+            let mut rows: Vec<_> = (1..=3).map(photo).collect();
+            rows.push(way(player::NEXT, "list.album.1"));
+            ("list.album.0", rows)
+        }
+        1 => {
+            let mut rows: Vec<_> = (4..=5).map(photo).collect();
+            rows.push(way(player::BEFORE, "list.album.0"));
+            ("list.album.1", rows)
+        }
+        _ => {
+            let parts = ["list.album.0", "list.album.1"];
+            ("list.album", parts.map(|part| way(part, part)).into())
+        }
+    }
+}
+
+fn give(tv: &mut Tv, number: usize, now: Instant) {
+    let (name, rows) = part(number);
+    let ask = tv.ask_hub().expect("a request");
+    let address = player::address(tv.player_visit().unwrap(), name);
+    assert_eq!(ask.order, Request::Page(address));
+    send(tv, ask, name, rows, now);
+    tv.pass(now);
+}
+
+/// With the last photo of the first part on the screen.
+fn at_the_border(now: Instant) -> Tv {
+    let mut tv = open(now);
+    answer(&mut tv, ROOT, links(), now);
+    tv.ask_player("list.album", None, now);
+    give(&mut tv, 2, now);
+    press(&mut tv, Key::Ok, now);
+    give(&mut tv, 0, now);
+    press(&mut tv, Key::Ok, now);
+    for _ in 0..2 {
+        bring(&mut tv, now);
+        press(&mut tv, Key::Right, now);
+    }
+    assert_eq!(shown(&tv), is("whole3", "Photo 3", 3));
+    tv
+}
+
+/// The page, the row with the focus, and whether there is a photo.
+fn place(tv: &Tv) -> (String, Option<usize>, bool) {
+    let frame = tv.hub_frame().unwrap();
+    (frame.name, frame.focus, frame.photo.is_some())
+}
+
+#[test]
+fn the_photos_go_on_in_the_next_part_of_the_list() {
+    let now = Instant::now();
+    let mut tv = at_the_border(now);
+    press(&mut tv, Key::Right, now);
+    // Another key does not ask again.
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Left, now);
+    let words = || tv.hub_frame().unwrap().photo.unwrap().words.unwrap();
+    assert!(words().waits && words().number == [3, 5]);
+    give(&mut tv, 1, now);
+    assert_eq!(shown(&tv), is("whole3", "Photo 4", 4));
+    assert_eq!(bring(&mut tv, now), ["whole4", "whole5"]);
+    assert_eq!(shown(&tv), is("whole4", "Photo 4", 4));
+    // Back over the border, to the last one there.
+    press(&mut tv, Key::Left, now);
+    give(&mut tv, 0, now);
+    assert_eq!(shown(&tv), is("whole3", "Photo 3", 3));
+    press(&mut tv, Key::Left, now);
+    bring(&mut tv, now);
+    assert_eq!(shown(&tv), is("whole2", "Photo 2", 2));
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Right, now);
+    give(&mut tv, 1, now);
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Right, now);
+    assert!(tv.ask_hub().is_none());
+    press(&mut tv, Key::Back, now);
+    assert_eq!(place(&tv), ("player.list.album.1".into(), Some(1), false));
+    // One step leads out of all parts, to the row of this one.
+    press(&mut tv, Key::Back, now);
+    give(&mut tv, 2, now);
+    assert_eq!(place(&tv), ("player.list.album".into(), Some(1), false));
+    press(&mut tv, Key::Back, now);
+    answer(&mut tv, ROOT, links(), now);
+    // The same way with the rows.
+    tv.ask_player("list.album.0", None, now);
+    give(&mut tv, 0, now);
+    for _ in 0..3 {
+        press(&mut tv, Key::Down, now);
+    }
+    press(&mut tv, Key::Ok, now);
+    give(&mut tv, 1, now);
+    assert_eq!(place(&tv), ("player.list.album.1".into(), Some(0), false));
+    press(&mut tv, Key::Back, now);
+    answer(&mut tv, ROOT, links(), now);
+    assert_eq!(place(&tv).0, "player.home");
+}
+
+#[test]
+fn a_slide_show_crosses_the_border_or_stops_at_it() {
+    let start = Instant::now();
+    for is_there in [true, false] {
+        let mut now = start;
+        let mut tv = at_the_border(now);
+        press(&mut tv, Key::Play, now);
+        now += STAY;
+        tv.pass(now);
+        // It says nothing while it waits, and does not run in circles.
+        assert_eq!(shown(&tv), Some(("whole3".into(), None)));
+        assert!(tv.next().is_none_or(|next| next > now));
+        if is_there {
+            give(&mut tv, 1, now);
+            assert_eq!(shown(&tv), Some(("whole3".into(), None)));
+            bring(&mut tv, now);
+            assert_eq!(shown(&tv), Some(("whole4".into(), None)));
+            now += STAY;
+            tv.pass(now);
+            assert_eq!(shown(&tv), Some(("whole5".into(), None)));
+            continue;
+        }
+        let ask = tv.ask_hub().unwrap();
+        let lines = Some(ask.order.answer(Err("The server is not answering.")));
+        tv.hear_guest(&Reply { ask, lines }, now);
+        tv.pass(now);
+        assert_eq!(tv.notice(), Some("The server is not answering."));
+        assert_eq!(place(&tv), ("player.list.album.0".into(), Some(2), true));
+        tv.pass(now + 2 * STAY);
+        assert!(tv.ask_hub().is_none(), "nobody has asked again");
+        // Another try is one key away.
+        press(&mut tv, Key::Right, now + 2 * STAY);
+        give(&mut tv, 1, now + 2 * STAY);
+    }
+}
+
+#[test]
+fn back_ends_the_wait_for_the_next_part() {
+    let now = Instant::now();
+    let mut tv = at_the_border(now);
+    press(&mut tv, Key::Right, now);
+    let ask = tv.ask_hub().unwrap();
+    press(&mut tv, Key::Back, now);
+    let here = ("player.list.album.0".into(), Some(2), false);
+    assert_eq!(place(&tv), here);
+    // The answer comes too late.
+    let (name, rows) = part(1);
+    send(&mut tv, ask, name, rows, now);
+    assert_eq!(place(&tv), here);
+    // The large ones went with the photo, so it comes once more.
+    press(&mut tv, Key::Ok, now);
+    bring(&mut tv, now);
+    assert_eq!(shown(&tv), is("whole3", "Photo 3", 3));
 }

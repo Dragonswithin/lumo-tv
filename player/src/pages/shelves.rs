@@ -38,9 +38,6 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     if item.kind.is_heard() {
         return songs::song(item);
     }
-    if item.kind == Kind::Photo {
-        return photo(item, is_mixed);
-    }
     let page = if item.kind.plays() { "title" } else { "list" };
     let name = words::numbered(item);
     let status = words::status(item);
@@ -72,15 +69,16 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
 }
 
 /// The base shows it on the whole screen, and Player hears nothing of that.
-fn photo(item: &Item, is_mixed: bool) -> Row {
+fn photo(item: &Item, is_mixed: bool, number: usize, count: usize) -> Row {
     let about = words::list([is_mixed.then(|| "Photo".into()), item.note.clone()]);
-    Row::new(
-        &item.id,
-        &words::cut(&item.name, 64),
-        Value::Photo(item.id.clone()),
-    )
-    .with_help(&words::cut(&about, 240))
-    .with_art(item.art.as_deref())
+    let photo = page::Photo {
+        name: item.id.clone(),
+        number,
+        count,
+    };
+    Row::new(&item.id, &words::cut(&item.name, 64), Value::Photo(photo))
+        .with_help(&words::cut(&about, 240))
+        .with_art(item.art.as_deref())
 }
 
 /// What somebody has begun to watch, or the books to listen to.
@@ -134,7 +132,19 @@ impl Shelf {
         };
         // A search finds songs beside films, and nobody means all of them.
         let is_mixed = self.name == "found";
-        let row = |item: &Item| item_row(item, is_mixed);
+        let is_photo = |item: &&Item| item.kind == Kind::Photo;
+        let count = items.iter().filter(is_photo).count();
+        let rows = |from: usize, items: &[Item]| -> Vec<Row> {
+            let mut number = self.items[..from].iter().filter(is_photo).count();
+            let row = |item: &Item| match item.kind {
+                Kind::Photo => {
+                    number += 1;
+                    photo(item, is_mixed, number, count)
+                }
+                _ => item_row(item, is_mixed),
+            };
+            items.iter().map(row).collect()
+        };
         let above = if is_mixed {
             Vec::new()
         } else {
@@ -151,7 +161,20 @@ impl Shelf {
                 );
         } else if let Some(group) = group {
             let chunk = items.chunks(ROWS).nth(group).ok_or(STALE)?;
-            page.rows.extend(chunk.iter().map(row));
+            page.rows = rows(group * ROWS, chunk);
+            if chunk.iter().any(|item| is_photo(&item)) {
+                // A slide show goes on there, too.
+                let part = |group: usize, id: &str, title: &str| {
+                    let (from, to) = (group * ROWS + 1, items.len().min((group + 1) * ROWS));
+                    let name = format!("{}.{group}", self.name);
+                    (from <= to).then(|| link(id, title, &name, &format!("{from}–{to}")))
+                };
+                page.rows
+                    .extend(part(group + 1, player::NEXT, "Next Photos"));
+                let before = group.checked_sub(1);
+                page.rows
+                    .extend(before.and_then(|group| part(group, player::BEFORE, "Photos Before")));
+            }
         } else if items.len() > ROWS {
             page.rows.extend(above);
             for (i, chunk) in items.chunks(ROWS).enumerate() {
@@ -170,8 +193,9 @@ impl Shelf {
             // A book without chapters is only what is above it.
             let is_whole = items.len() == 1 && items[0].kind == Kind::Chapter;
             page.rows.extend(above);
-            page.rows
-                .extend(items.iter().filter(|_| !is_whole).map(row));
+            if !is_whole {
+                page.rows.extend(rows(0, items));
+            }
         }
         Ok(page)
     }

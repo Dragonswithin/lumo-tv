@@ -65,6 +65,10 @@ pub const USER: u32 = 7348;
 pub const ROOT: &str = "home";
 /// The page with the sound and the subtitles of the film. It can come over the film.
 pub const TRACKS: &str = "tracks";
+/// Rows that open the next part of a long list of photos and the one before it. The base also follows
+/// them from the last photo of a page and from the first one.
+pub const NEXT: &str = "photos.next";
+pub const BEFORE: &str = "photos.before";
 /// A temporary phone menu entry backed by this movie's text tracks.
 pub const CAPTIONS: &str = "closed_captions/closed_captions_enabled";
 pub const CHOOSE_CAPTIONS: &str = "closed_captions/choose";

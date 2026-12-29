@@ -32,6 +32,8 @@ pub(super) struct Visit {
     movie: movie::Session,
     posters: posters::Posters,
     photo: Option<photo::Show>,
+    /// The page that comes next is another part of this list and takes its place.
+    beside: bool,
     pub(super) ticket: u64,
     pub(super) opening: Option<Instant>,
     pub(super) poll: Option<Instant>,
@@ -73,12 +75,19 @@ impl super::Visit {
     fn accept_player_page(&mut self, name: &str, page: Page, now: Instant) {
         let current = self.row().map(|r| r.id.clone());
         let Some(p) = &mut self.player else { return };
+        let is_beside = std::mem::take(&mut p.beside);
         let keep = if p.name == name {
             current
         } else if let Some(index) = p.history.iter().rposition(|place| place.name == name) {
             // Back, a completed track choice or a return after sign-in.
             p.history.truncate(index + 1);
             p.history.pop().and_then(|place| place.row)
+        } else if is_beside {
+            // The page before has a row for each part.
+            if let Some(place) = p.history.last_mut() {
+                place.row = Some(name.into());
+            }
+            None
         } else {
             if name == ROOT {
                 p.history.clear();
@@ -113,7 +122,6 @@ impl super::Visit {
         self.focus = Some(at.unwrap_or(0));
         p.name = name.into();
         p.movie.page(name);
-        p.photo = None;
         p.poll = if name == ROOT && page.rows.iter().any(|r| r.id == "code") {
             Some(now + LOGIN)
         } else if name == ROOT && page.rows.len() == 1 && page.rows[0].id == "refresh" {
@@ -123,6 +131,7 @@ impl super::Visit {
         };
         self.page = page;
         self.presented = false;
+        self.go_on_with_photos();
     }
 }
 
@@ -149,6 +158,7 @@ impl Tv {
             movie: movie::Session::default(),
             posters: posters::Posters::default(),
             photo: None,
+            beside: false,
             ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
             poll: None,
@@ -230,6 +240,7 @@ impl Tv {
             return;
         };
         p.movie.leaving(name);
+        p.beside = false;
         p.poll = None;
         let page = player::address(p.ticket, name);
         let request = match choice {
@@ -399,6 +410,9 @@ impl Tv {
         }
         let Some(p) = &mut visit.player else { return };
         match row.value {
+            _ if [player::NEXT, player::BEFORE].contains(&&*row.id) => {
+                self.open_part(row.id == player::BEFORE, now);
+            }
             Value::Page { id, .. } if p.history.len() < 24 => self.ask_player(&id, None, now),
             Value::Page { .. } => self.say("Go back before opening another page.", now),
             Value::Text(q) => {

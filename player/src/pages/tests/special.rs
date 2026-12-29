@@ -167,9 +167,11 @@ fn an_album_has_rows_that_only_the_base_opens() {
     assert_eq!(groups.rows.len(), COUNT.div_ceil(56));
     let photos = read(&mut visit, &mut s, &target(&groups.rows[0]));
     let first = &photos.rows[0];
-    let Value::Photo(whole) = &first.value else {
-        panic!("{first:?}")
+    let photo = |row: &Row| match &row.value {
+        Value::Photo(photo) => photo.clone(),
+        _ => panic!("{row:?}"),
     };
+    let whole = &photo(first).name;
     assert_eq!(first.help, "At the pier · Lisbon, Portugal");
     assert!(photos.rows[1].help.is_empty());
     // One name for the place beside the list and one for the whole screen.
@@ -177,6 +179,26 @@ fn an_album_has_rows_that_only_the_base_opens() {
     let size = |name: &String| pictures.picture(name).unwrap().size;
     assert_eq!(size(whole), [1620, 1080]);
     assert_eq!(size(&first.art), [660, 440]);
+    // The parts lead to each other, and each photo has its number in all of them.
+    let number = |row: &Row| [photo(row).number, photo(row).count];
+    assert_eq!(
+        [number(first), number(&photos.rows[55])],
+        [[1, 60], [56, 60]]
+    );
+    let ends = |page: &Page| -> Vec<String> {
+        page.rows
+            .iter()
+            .filter(|row| row.id.starts_with("photos."))
+            .map(target)
+            .collect()
+    };
+    assert_eq!(ends(&photos), [target(&groups.rows[1])]);
+    let last = read(&mut visit, &mut s, &ends(&photos)[0]);
+    assert_eq!(
+        [number(&last.rows[0]), number(&last.rows[3])],
+        [[57, 60], [60, 60]]
+    );
+    assert_eq!(ends(&last), [target(&groups.rows[0])]);
     // Nothing on the TV asks for that.
     let name = visit.visible.as_ref().unwrap().0.clone();
     let order = choose(&name, &first.id, Choice::Action);
