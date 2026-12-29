@@ -15,7 +15,7 @@
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
 use lumo_line::player::art::Art;
-use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish, books};
+use lumo_player::library::{Item, Kind, Library, Mark, Medium, Moment, Range, Wish, books};
 use lumo_player::sample::{CODE, DISC, FOLDER, LOOKS, SERVER, Sample, Stream, USER};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -310,6 +310,7 @@ impl StandIn {
             json["PartCount"] = (title.parts.len() + 1).into();
         }
         json["Overview"] = title.about.as_str().into();
+        json["Chapters"] = chapters(&title.marks);
         json["MediaSources"] = json!([self.source(library, id)?]);
         json["MediaStreams"] = json["MediaSources"][0]["MediaStreams"].clone();
         Ok(json)
@@ -569,12 +570,16 @@ fn png(art: &Art) -> Vec<u8> {
     file
 }
 
+fn chapters(marks: &[Mark]) -> Value {
+    let marks = marks.iter();
+    let mark = |(at, name): &Mark| json!({"StartPositionTicks": ticks(*at), "Name": name});
+    marks.map(mark).collect()
+}
+
 /// A file of a book, with its chapters.
 fn book(file: &books::File) -> Value {
     let mut json = entry(&file.item);
-    let marks = file.marks.iter();
-    let marks = marks.map(|(at, name)| json!({"StartPositionTicks": ticks(*at), "Name": name}));
-    json["Chapters"] = marks.collect();
+    json["Chapters"] = chapters(&file.marks);
     if let Some((_, number)) = file.number {
         json["IndexNumber"] = number.into();
     }

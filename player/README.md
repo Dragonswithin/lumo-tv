@@ -100,6 +100,13 @@ The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each
 part keeps its own place. Player does not go on to the next one by itself.
 
+A film with more than one chapter has a row **Chapters**, on its page and among the
+choices during the film. OK on a chapter plays from there. During the
+film it jumps and closes the list, and a paused film stays paused. The
+list marks the chapter that plays, or the one with the saved place. The base needs to know
+the way back into the film. An older one shows the choices, and Back closes them.
+`make check-player-service` jumps to a chapter of a paused film.
+
 The last row of a title page is **Mark as Watched**, for a film that
 nobody wants to finish, or **Mark as Not Watched**. It counts for all parts of a film.
 Both also clear the saved place, so the film leaves Continue Watching.

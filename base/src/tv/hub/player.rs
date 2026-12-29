@@ -9,7 +9,7 @@ use super::{
 use crate::keyboard::{Keyboard, Typed};
 use lumo_line::{
     hub,
-    player::{self, ROOT},
+    player::{self, FILM, ROOT, TRACKS},
 };
 use std::time::{Duration, Instant};
 
@@ -306,6 +306,14 @@ impl Tv {
             return true;
         }
         let name = answer.go.as_deref().unwrap_or(name);
+        if name == FILM
+            && let Some(p) = &mut visit.player
+            && p.movie.close_pages()
+        {
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            return true;
+        }
         let Some(page) = Page::read(lines, address).filter(|page| {
             hub::valid(name)
                 && !page.title.is_empty()
@@ -334,7 +342,8 @@ impl Tv {
         };
         if !visit.busy()
             && let Some(p) = &mut visit.player
-            && p.movie.close_tracks(&p.name)
+            && p.name == TRACKS
+            && p.movie.close_pages()
         {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
             visit.presented = false;

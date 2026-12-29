@@ -310,6 +310,70 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
     assert_eq!(titles, ["S2 E4 · Part 4"]);
 }
 
+#[test]
+fn a_chapter_starts_the_film_there_and_leads_back_into_it() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let words = choose("home", "search", Choice::Text("Night".into()));
+    let (list, _) = ask_page(&mut v, &mut s, &words, false);
+    let name = open(&list, "Night Flight");
+    let list = open(&read(&mut v, &mut s, &name), "Chapters");
+    let chosen = |page: &Page| -> Vec<bool> {
+        let is_it = |row: &Row| matches!(row.value, Value::Pick { chosen: true, .. });
+        page.rows.iter().map(is_it).collect()
+    };
+    let page = read(&mut v, &mut s, &list);
+    let Value::Pick { note, .. } = &page.rows[2].value else {
+        panic!()
+    };
+    assert_eq!(
+        (&*page.rows[2].title, &**note),
+        ("The Wrong Voice", "1:05:00")
+    );
+    // Nobody has begun, so no chapter is the current one.
+    assert_eq!(chosen(&page), [false; 4]);
+    let order = choose(&list, "chapter.2", Choice::Action);
+    let (page, effect) = ask_page(&mut v, &mut s, &order, false);
+    let Effect::Play(start) = effect else {
+        panic!()
+    };
+    assert_eq!(start.from, Duration::from_secs(3900));
+    assert_eq!((page.title.as_str(), page.rows.len()), ("Chapters", 4));
+    // While it plays, the list knows the place. A choice there ends in the film.
+    v.position = Some(Duration::from_secs(1259));
+    let (over, _) = ask_page(&mut v, &mut s, &Order::Page(address("tracks")), true);
+    assert_eq!(over.title, "Playback");
+    assert_eq!(open(&over, "Chapters"), list);
+    for (position, at) in [(1259, 0), (1260, 1), (7000, 3)] {
+        v.position = Some(Duration::from_secs(position));
+        let (page, _) = ask_page(&mut v, &mut s, &Order::Page(address(&list)), true);
+        assert_eq!(chosen(&page).iter().position(|is_it| *is_it), Some(at));
+    }
+    let order = choose(&list, "chapter.1", Choice::Action);
+    let reply = v.request(&mut s, &order, true).unwrap();
+    assert_eq!(reply.effect, Effect::Jump(Duration::from_secs(1260)));
+    let go = page::Answer::read(&reply.lines).go;
+    assert_eq!(go.as_deref(), Some(player::FILM));
+    // Later the saved place counts.
+    let id = name.strip_prefix("title.").unwrap();
+    v.stopped(id, Duration::from_secs(4000), false);
+    let page = read(&mut v, &mut s, &list);
+    assert_eq!(chosen(&page), [false, false, true, false]);
+    // A page of another film, a chapter that is not there, and a film without any.
+    let other = format!("chapters.{}", "f".repeat(32));
+    assert!(
+        v.request(&mut s, &Order::Page(address(&other)), false)
+            .is_err()
+    );
+    let order = choose(&list, "chapter.4", Choice::Action);
+    assert!(v.request(&mut s, &order, false).is_err());
+    read(&mut v, &mut s, "home");
+    let blue = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    let page = read(&mut v, &mut s, &blue);
+    assert!(page.rows.iter().all(|row| row.title != "Chapters"));
+}
+
 /// The words of the last row, which is the one with the mark.
 fn mark_of(page: &Page) -> &str {
     let row = page.rows.last().unwrap();

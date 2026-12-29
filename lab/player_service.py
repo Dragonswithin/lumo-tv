@@ -29,8 +29,13 @@ def connect():
     return stream
 
 
+class Rows(dict):
+    """The rows of a page by their names, and to which other page the answer leads."""
+    leads = None
+
+
 def response(stream, *, fails=False):
-    page = {}
+    page = Rows()
     with stream.makefile("rb") as data:
         for _ in range(106):
             line = json.loads(data.readline(4096))
@@ -39,6 +44,7 @@ def response(stream, *, fails=False):
                 return page
             if "row" in line:
                 page[line["row"]] = line
+            page.leads = line.get("go", page.leads)
     raise RuntimeError("Player page has no end")
 
 
@@ -188,27 +194,40 @@ def play(door, control, notices):
         notice(notices, "subtitle", "Follow the coast.")
         send(control, order="pause")
         notice(notices, "film", "paused", taken=1)
+
+        def arrive(number, to, key):
+            """The new stream of a jump, with the key picture before this place, still paused."""
+            for _ in range(100):
+                stream, kind, pts = media(source)
+                if stream != number:
+                    require((kind, pts) == (1, to), "Unexpected seek")
+                    break
+            else:
+                raise RuntimeError("No new stream after a jump")
+            paused = False
+            for _ in range(12):
+                active, kind, pts = media(source)
+                require(active == stream, "Previous title crossed a seek")
+                if kind == 4:
+                    paused = True
+                if kind == 3:
+                    require(pts == key and paused, "Expected the preceding paused keyframe")
+                    break
+            else:
+                raise RuntimeError("Seek has no picture")
+            feedback(base, stream, 10)
+            feedback(base, stream, 11, to)
+            return stream
+
+        chapters = page("tracks")["chapters"]["opens"]
+        rows = page(chapters)
+        require([row["title"] for row in rows.values()] == ["Harbor", "Mist", "Landfall"], "Wrong chapters")
+        require(page(chapters, "chapter.1").leads == "film", "A chapter does not lead to the film")
+        number = arrive(number, 3_000_000, 2_000_000)
+        # The base has sent one order, and this was none.
+        notice(notices, "film", "paused", taken=1, position=3000)
         send(control, order="seek", to=4500)
-        for _ in range(100):
-            stream, kind, pts = media(source)
-            if stream != number:
-                require((kind, pts) == (1, 4_500_000), "Unexpected seek")
-                break
-        else:
-            raise RuntimeError("No new stream after a jump")
-        paused = False
-        for _ in range(12):
-            active, kind, pts = media(source)
-            require(active == stream, "Previous title crossed a seek")
-            if kind == 4:
-                paused = True
-            if kind == 3:
-                require(pts == 4_000_000 and paused, "Expected the preceding paused keyframe")
-                break
-        else:
-            raise RuntimeError("Seek has no picture")
-        feedback(base, stream, 10)
-        feedback(base, stream, 11, 4_500_000)
+        arrive(number, 4_500_000, 4_000_000)
         notice(notices, "film", "paused", taken=2, position=4500)
         # End just the retained visit, with neither Stop nor another page request.
         notices.close()
@@ -519,5 +538,5 @@ def run(viewer, mode):
             page("logout", ticket=11)
             require("address" in page("logout", "confirm", ticket=11), "Cannot sign out")
             require(not LOGIN.exists(), "Login remained after sign-out")
-    print("Player process with Jellyfin, separate health probe, subtitle, paused jump and socket close passed.")
+    print("Player process with Jellyfin, separate health probe, subtitle, chapter, paused jump and socket close passed.")
     print("Reopened with the same viewer at 4.5 s, then removed the login.")

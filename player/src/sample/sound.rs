@@ -4,7 +4,7 @@
 //! One book is a file with three marks in it, and the other one a folder with a file for each
 //! chapter. `files` gives them as a server keeps them, so the stand-in server needs no list of its
 //! own. Every sound is as long as it says, and silent.
-use super::{Entry, GONE, Sample, sorted_as};
+use super::{Entry, GONE, Sample, mark, sorted_as};
 use crate::library::{Item, Kind, Result, Song, books, music::Part};
 use std::io::Cursor;
 use std::time::Duration;
@@ -140,11 +140,7 @@ impl Sample {
                 ..entry.item.clone()
             },
             number: entry.item.episode.map(|number| (1, number)),
-            marks: entry
-                .marks
-                .iter()
-                .map(|(at, name)| (Duration::from_secs(*at), Some((*name).into())))
-                .collect(),
+            marks: entry.marks.iter().map(mark).collect(),
             heard: (entry.heard > 0).then(|| format!("2026-12-28T12:{:02}", entry.heard)),
         };
         Ok(entries.map(file).collect())

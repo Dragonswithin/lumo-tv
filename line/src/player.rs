@@ -42,8 +42,8 @@
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
 //!
-//! A row of a page opens the film, so there is no order for that. Sound and subtitles are the page
-//! `TRACKS`. For a song that is the list of all that play. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
+//! A row of a page opens the film, so there is no order for that. Chapters, sound and subtitles are the
+//! page `TRACKS`. For a song that is the list of all that play. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
 //! and their time is the place in the film. The base takes them only during a visit. It leaves the
 //! page on the screen until the pictures really move, so nobody ever looks at a film that stands.
 //!
@@ -66,8 +66,11 @@ pub const READY: &str = "Lumo Player ready";
 pub const USER: u32 = 7348;
 /// The first page of a visit.
 pub const ROOT: &str = "home";
-/// The page with the sound and the subtitles of the film. It can come over the film.
+/// The page with the chapters, the sound and the subtitles of the film. It can come over the film.
 pub const TRACKS: &str = "tracks";
+/// Where an answer leads that is over with these choices, back to the film itself. A page with this
+/// name is the same as `TRACKS`, for a base that does not know it.
+pub const FILM: &str = "film";
 /// Rows that open the next part of a long list of photos and the one before it. The base also follows
 /// them from the last photo of a page and from the first one.
 pub const NEXT: &str = "photos.next";

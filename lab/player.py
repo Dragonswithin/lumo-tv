@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 import select
 import subprocess
-from check_helpers import require
+from check_helpers import add_chapters, require
 
 
 def clip(name, codec, suffix, seconds=10):
@@ -179,6 +179,8 @@ def run(server, library):
         direct = clip("Fog", "libx264", ".mkv", 36 if mode == "seek" else 10)
         if mode == "seek":
             remove_index(direct)
+        if mode == "service":
+            add_chapters(direct, ("Harbor", "Mist", "Landfall"), 3)
         direct.with_suffix(".en.srt").write_text("1\n00:00:01,000 --> 00:00:03,000\nFollow the coast.\n")
     convert = mode == "conversion"
     if mode == "interruption":

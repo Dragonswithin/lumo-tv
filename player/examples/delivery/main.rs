@@ -481,7 +481,15 @@ fn households(library: &mut Jellyfin) {
     // The subtitles of a disc are on in this file. Nobody has chosen them.
     let signs = library.open(&wish(&films[2]));
     assert!(matches!(signs, Ok(Data::File { .. })));
-    let tracks = library.title(&films[2].id).expect("details").tracks;
+    let title = library.title(&films[2].id).expect("details");
+    let marks: Vec<_> = title
+        .marks
+        .iter()
+        .map(|(at, name)| (at.as_secs(), name.as_deref()))
+        .collect();
+    let names = [(0, "The Sign"), (4, "Chapter 2"), (8, "Caf\u{e9}")];
+    assert_eq!(marks, names.map(|(at, name)| (at, Some(name))));
+    let tracks = title.tracks;
     for (language, from) in [("eng", 0), ("eng", 2), ("deu", 0), ("ell", 0)] {
         let is_it = |t: &&Track| t.is_drawn && t.language.as_deref() == Some(language);
         let track = tracks.iter().find(is_it).expect(language);

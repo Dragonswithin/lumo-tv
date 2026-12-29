@@ -168,10 +168,11 @@ impl Showing {
     }
 }
 
-/// A page from which something can start: the one of a film, or a list that can have songs or chapters.
+/// A page from which something can start: the one of a film and the one with its chapters, or a list that
+/// can have songs or the chapters of a book.
 fn starts(name: &str) -> bool {
     let first = name.split('.').next();
-    matches!(first, Some("title" | "list" | "found"))
+    matches!(first, Some("title" | "chapters" | "list" | "found"))
 }
 
 impl Session {
@@ -204,15 +205,10 @@ impl Session {
         }
     }
 
-    pub(super) fn close_tracks(&mut self, name: &str) -> bool {
-        if name == TRACKS
-            && let Some(film) = self.current.as_mut()
-            && film.tracks
-        {
-            film.tracks = false;
-            return true;
-        }
-        false
+    /// Show the film again instead of a page over it.
+    pub(super) fn close_pages(&mut self) -> bool {
+        let film = self.current.as_mut();
+        film.is_some_and(|film| std::mem::take(&mut film.tracks))
     }
 }
 

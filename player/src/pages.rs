@@ -18,6 +18,7 @@ use lumo_line::{
     player,
 };
 pub use songs::Queue;
+use std::time::Duration;
 
 const STALE: &str = "Open this page again.";
 
@@ -30,6 +31,8 @@ pub enum Effect {
     Music(Queue),
     /// Another song of the music that plays.
     Song(usize),
+    /// Another place in the film that plays.
+    Jump(Duration),
 }
 
 pub struct Reply {
@@ -78,6 +81,8 @@ pub struct Visit {
     /// The music that was started last, and which of its songs plays while one does.
     queue: Option<Queue>,
     pub(crate) song: Option<usize>,
+    /// Where the film is that plays.
+    pub(crate) position: Option<Duration>,
     search: String,
     visible: Option<(String, Page)>,
 }
@@ -125,7 +130,7 @@ impl Visit {
         if name.strip_prefix("title.") != Some(&d.title.item.id) {
             return None;
         }
-        let Effect::Play(start) = d.start(true) else {
+        let Effect::Play(start) = d.resume() else {
             return None;
         };
         Some(Program::Film(start))
@@ -156,7 +161,10 @@ impl Visit {
         if ticket != self.ticket {
             return Err(STALE);
         }
-        if watching && name != player::TRACKS && medium(name).is_err() {
+        let is_over_film = [player::TRACKS, player::FILM].contains(&name)
+            || name.starts_with(details::CHAPTERS)
+            || medium(name).is_ok();
+        if watching && !is_over_film {
             return Err("Stop the film first.");
         }
         let signed_in = matches!(library.identity(), Account::SignedIn { .. });
@@ -232,7 +240,16 @@ impl Visit {
                 let queue = self.queue.as_ref().ok_or(STALE)?;
                 Ok(queue.page(self.song.unwrap_or_default()))
             }
-            player::TRACKS if watching => Ok(self.details.as_ref().ok_or(STALE)?.page(true)),
+            player::TRACKS | player::FILM if watching => {
+                Ok(self.details.as_ref().ok_or(STALE)?.page(true))
+            }
+            _ if let Some(id) = name.strip_prefix(details::CHAPTERS) => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                if id != details.title.item.id {
+                    return Err(STALE);
+                }
+                Ok(details.chapters(self.position.filter(|_| watching)))
+            }
             _ if name.starts_with("title.") => {
                 let id = name.strip_prefix("title.").ok_or(STALE)?;
                 if self.details.as_ref().is_none_or(|d| d.title.item.id != id) {
@@ -339,8 +356,24 @@ impl Visit {
                 next = "settings".into();
             }
             (_, "resume" | "play", _) if name.starts_with("title.") => {
-                effect = self.details.as_ref().ok_or(STALE)?.start(row == "resume");
+                let details = self.details.as_ref().ok_or(STALE)?;
+                effect = if row == "resume" {
+                    details.resume()
+                } else {
+                    details.start(Duration::ZERO)
+                };
                 next = name.into();
+            }
+            _ if name.starts_with(details::CHAPTERS) => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                let to = details.chapter(row).ok_or(STALE)?;
+                if watching {
+                    effect = Effect::Jump(to);
+                    next = player::FILM.into();
+                } else {
+                    effect = details.start(to);
+                    next = name.into();
+                }
             }
             (_, details::MARK, _) if name.starts_with("title.") => {
                 let details = self.details.as_ref().ok_or(STALE)?;

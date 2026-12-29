@@ -41,6 +41,8 @@ pub(super) enum Job {
         watching: bool,
         /// Which song of the music plays.
         song: Option<usize>,
+        /// Where the film is that plays.
+        position: Option<Duration>,
         clients: usize,
         revision: u64,
     },
@@ -167,10 +169,12 @@ fn run(
                 order,
                 watching,
                 song,
+                position,
                 revision,
             } => {
                 room.visit.clients = clients;
                 room.visit.song = song;
+                room.visit.position = position;
                 let reply = room.visit.request(library.as_mut(), &order, watching);
                 // Before the base can ask for one of this page.
                 pictures.set(library.pictures());

@@ -226,6 +226,9 @@ pub struct Track {
     pub is_drawn: bool,
 }
 
+/// Where a chapter begins, and what the maker of the file calls it.
+pub type Mark = (Duration, Option<String>);
+
 /// Everything about one film or episode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Title {
@@ -239,6 +242,8 @@ pub struct Title {
     pub parts: Vec<Item>,
     /// The episode after this one, also if it is in the next season.
     pub next: Option<Item>,
+    /// Its chapters in their order. All begin before its end, and no two at the same place.
+    pub marks: Vec<Mark>,
 }
 
 impl Title {

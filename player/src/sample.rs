@@ -10,8 +10,8 @@
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
-    Account, Data, Home, Item, Kind, Library, Login, Medium, Moment, Picture, Pictures, Range,
-    Result, Server, Song, Special, Title, Track, Wish, books, music::Part, search::ranked,
+    Account, Data, Home, Item, Kind, Library, Login, Mark, Medium, Moment, Picture, Pictures,
+    Range, Result, Server, Song, Special, Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
 use std::sync::Arc;
@@ -95,6 +95,14 @@ const CONVERTED: Streams = &[sound("dts", "eng", 6), subtitles("eng")];
 const PLAIN: Streams = &[sound("aac", "eng", 2)];
 const SHOW: Streams = &[sound("ac3", "eng", 6), subtitles("eng"), subtitles("spa")];
 
+/// Those of "Night Flight", in seconds.
+const CHAPTERS: &[(u64, &str)] = &[
+    (0, "The Mail Is Late"),
+    (1_260, "Over the Pass"),
+    (3_900, "The Wrong Voice"),
+    (6_000, "Landing Lights"),
+];
+
 #[derive(Clone, Debug)]
 struct Entry {
     item: Item,
@@ -103,7 +111,7 @@ struct Entry {
     about: &'static str,
     picture: Picture,
     streams: Streams,
-    /// The chapters in a file of a book, and in which place somebody has heard it.
+    /// The chapters in a film or in a file of a book, and in which place somebody has heard it.
     marks: &'static [(u64, &'static str)],
     heard: u32,
 }
@@ -167,6 +175,7 @@ impl Default for Sample {
         let night = sample.film(films, "Night Flight", 2024, 118, CONVERTED);
         sample.entries[night].about = "A mail plane, a storm over the pass and a radio that \
             answers in the wrong voice.";
+        sample.entries[night].marks = CHAPTERS;
         let long = "The Slow and Careful Repair of Every Clock in the Town";
         let clocks = sample.film(films, long, 2023, 47, PLAIN);
         sample.film(films, "Überfahrt nach Süden", 2022, 87, PLAIN);
@@ -343,6 +352,10 @@ impl Sample {
         let parent = self.entries[self.find(id)?].parent;
         Ok((parent != 0).then(|| self.entries[parent].item.clone()))
     }
+}
+
+fn mark((at, name): &(u64, &str)) -> Mark {
+    (Duration::from_secs(*at), Some((*name).into()))
 }
 
 /// What the player makes of a stream. The pictures are track 0.
@@ -530,6 +543,7 @@ impl Library for Sample {
                 .collect(),
             parts,
             next: next.filter(|_| entry.item.kind == Kind::Episode),
+            marks: entry.marks.iter().map(mark).collect(),
         })
     }
 

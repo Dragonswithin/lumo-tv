@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Shared assertions and phone controls for the visible lab checks."""
+"""Shared assertions and phone controls for the visible lab checks, and chapters for the films of others."""
+from pathlib import Path
+import subprocess
 
 
 def require(ok, reason):
@@ -63,3 +65,14 @@ def reboot_and_pair(session, until, show, *, keep, destination="Home"):
     view.submit.click()
     until(lambda: session.paired and session.page == destination, "pairing after restart")
     show()
+
+
+def add_chapters(path, names, seconds):
+    """Chapters of this length. One without a name gets none in the file."""
+    marks = Path("chapters.txt")
+    marks.write_text(";FFMETADATA1\n" + "".join(
+        f"[CHAPTER]\nTIMEBASE=1/1\nSTART={at * seconds}\nEND={(at + 1) * seconds}\n"
+        + (f"title={name}\n" if name else "") for at, name in enumerate(names)), "utf-8")
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-i", str(marks), "-map", "0", "-c", "copy",
+                    "-map_chapters", "1", "chapters.mkv"], check=True)
+    Path("chapters.mkv").replace(path)

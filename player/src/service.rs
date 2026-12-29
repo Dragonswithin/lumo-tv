@@ -240,6 +240,7 @@ impl Service {
                     order: order.clone(),
                     watching: self.transport.playing().is_some(),
                     song: self.transport.playing().and_then(|playing| playing.song()),
+                    position: self.transport.playing().map(|p| p.film().position),
                     revision: room.revision + 1,
                 };
                 if !self.worker.queue(room.owner, job)? {
@@ -298,6 +299,12 @@ impl Service {
                             Effect::Music(queue) => Some(Program::Music(queue)),
                             Effect::Select(pick) => {
                                 self.transport.select(pick, now);
+                                None
+                            }
+                            // The base hears of the new place with the next news, as after a
+                            // choice of another sound.
+                            Effect::Jump(to) => {
+                                self.transport.control_order(Order::Seek(to), now);
                                 None
                             }
                             Effect::Song(number) => {

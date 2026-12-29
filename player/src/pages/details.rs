@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The same selection serves the title page and the film.
 use super::*;
-use crate::library::{Item, Kind, Medium, Track, Wish};
+use crate::library::{Item, Kind, Mark, Medium, Track, Wish};
 use std::time::Duration;
 
 /// The row that says whether somebody has seen it.
 pub(super) const MARK: &str = "mark";
+/// The page with the chapters of the title whose name follows.
+pub(super) const CHAPTERS: &str = "chapters.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -130,16 +132,49 @@ impl Details {
         }
     }
 
-    pub fn start(&self, resume: bool) -> Effect {
+    pub fn start(&self, from: Duration) -> Effect {
         Effect::Play(Box::new(Start {
             title: self.title.clone(),
-            from: if resume {
-                self.title.item.position
-            } else {
-                Duration::ZERO
-            },
+            from,
             selected: self.selected,
         }))
+    }
+
+    pub fn resume(&self) -> Effect {
+        self.start(self.title.item.position)
+    }
+
+    /// Where the chapter of this row begins.
+    pub fn chapter(&self, row: &str) -> Option<Duration> {
+        let number: usize = row.strip_prefix("chapter.")?.parse().ok()?;
+        let (from, _) = self.title.marks.get(number)?;
+        Some(*from)
+    }
+
+    /// `position` is where the film is at the moment. If it does not play, the saved place counts.
+    pub fn chapters(&self, position: Option<Duration>) -> Page {
+        let item = &self.title.item;
+        let saved = Some(item.position).filter(|saved| !saved.is_zero());
+        let here = position.or(saved);
+        let marks = &self.title.marks;
+        let current = here.and_then(|here| marks.iter().rposition(|(from, _)| *from <= here));
+        let row = |(at, (from, name)): (usize, &Mark)| {
+            let name = name
+                .clone()
+                .unwrap_or_else(|| format!("Chapter {}", at + 1));
+            let value = Value::Pick {
+                chosen: current == Some(at),
+                note: words::place(*from),
+            };
+            let row = Row::new(&format!("chapter.{at}"), &words::cut(&name, 64), value);
+            row.with_art(item.art.as_deref())
+        };
+        Page {
+            title: "Chapters".into(),
+            about: words::cut(&item.name, 64),
+            summary: String::new(),
+            rows: marks.iter().enumerate().map(row).collect(),
+        }
     }
 
     fn lookup(&self, medium: Medium) -> Option<&Track> {
@@ -160,8 +195,15 @@ impl Details {
 
     pub fn page(&self, tracks: bool) -> Page {
         let item = &self.title.item;
+        // A single chapter is the whole film.
+        let has_chapters = self.title.marks.len() > 1;
         let title = if tracks {
-            "Sound and Subtitles".into()
+            match has_chapters {
+                // All three words do not fit.
+                true => "Playback",
+                false => "Sound and Subtitles",
+            }
+            .into()
         } else {
             words::cut(&item.name, 64)
         };
@@ -209,6 +251,11 @@ impl Details {
                 page.rows
                     .push(link("next", "Next Episode", &page_of, &name));
             }
+        }
+        if has_chapters {
+            let id = format!("{CHAPTERS}{}", item.id);
+            let count = self.title.marks.len().to_string();
+            page.rows.push(link("chapters", "Chapters", &id, &count));
         }
         for (kind, name, medium) in [
             ("sound", "Sound", Medium::Sound),

@@ -359,7 +359,8 @@ receiver still need independent measurements.
 * OK or Play/Pause toggles pause. Left, Right, Rewind and Forward
   jump by ten seconds. Show the requested position immediately,
   gathering more jumps while waiting for acknowledgement. Info
-  reveals the bar. Up and Down open the track choices. Back or Stop
+  reveals the bar. Up and Down open the chapters, sound and
+  subtitles. Back or Stop
   ends the film and returns to details. Exit leaves Player. The
   volume buttons still control the TV.
 * Place up to three lines of subtitles above the bar. Hide the bar
