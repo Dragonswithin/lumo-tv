@@ -299,8 +299,18 @@ impl Shared {
     /// still needs.
     fn admit(&self, outputs: Outputs, ways: Option<Ways>) -> Option<Duration> {
         let mut state = self.ready(outputs, true);
-        if !state.watch.admits(self.arriving.read()) {
-            return None;
+        let arriving = self.arriving.read();
+        match state.watch.opening(arriving) {
+            Admission::Open => {}
+            Admission::Wait => return None,
+            Admission::Report => {
+                // Logging must never keep the emergency guard from
+                // closing another output. Reuse this admission's read.
+                drop(state);
+                let format = arriving & 0xffff;
+                note!("sound: format guard still holds outputs closed, incoming {format:#x}");
+                return None;
+            }
         }
         self.turn_on(&mut state, outputs);
         state.open = state.open.with(outputs);
@@ -386,6 +396,13 @@ impl Shared {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Admission {
+    Open,
+    Wait,
+    Report,
+}
+
 /// Decides what would be a noise.
 #[derive(Debug, Default)]
 struct Watch {
@@ -393,18 +410,36 @@ struct Watch {
     decoded: bool,
     /// The doors were shut, and `Sound` does not know it yet.
     rang: bool,
+    /// Saturates so a stuck input can never trigger a log flood.
+    refusals: u8,
 }
 
 impl Watch {
     fn select_player(&mut self) {
         self.decoded = true;
         self.rang = false;
+        self.refusals = 0;
     }
 
     fn is_noise(&self, arriving: u32) -> bool {
         // Repeated disagreement with the slower format check does
         // not prove that the next packet is plain sound.
         !self.decoded && arriving & COMPRESSED != 0
+    }
+
+    // One refusal is normal during a format change. Log only the
+    // second in a row, even if the sound controller keeps acknowledging.
+    fn opening(&mut self, arriving: u32) -> Admission {
+        if self.admits(arriving) {
+            self.refusals = 0;
+            return Admission::Open;
+        }
+        self.refusals = self.refusals.saturating_add(1);
+        if self.refusals == 2 {
+            Admission::Report
+        } else {
+            Admission::Wait
+        }
     }
 
     /// Whether a door may open. The sound was as the chain expects it for some time.
@@ -539,6 +574,30 @@ mod tests {
             assert!(watch.admits(PLAIN));
             assert!(watch.is_noise(FIRST_PIECE));
         }
+    }
+
+    #[test]
+    fn report_one_repeat_until_a_safe_open_or_source_change() {
+        let mut watch = Watch::default();
+        for _ in 0..2 {
+            for n in 1..=512 {
+                let expected = if n == 2 {
+                    Admission::Report
+                } else {
+                    Admission::Wait
+                };
+                assert_eq!(watch.opening(DOLBY), expected);
+                assert!(std::mem::take(&mut watch.rang));
+            }
+            assert_eq!(watch.opening(PLAIN), Admission::Open);
+        }
+        assert_eq!(watch.opening(DTS), Admission::Wait);
+        watch.select_player();
+        watch.decoded = false;
+        assert_eq!(watch.opening(DTS), Admission::Wait);
+        assert_eq!(watch.opening(PLAIN), Admission::Report);
+        assert!(std::mem::take(&mut watch.rang));
+        assert_eq!(watch.opening(PLAIN), Admission::Open);
     }
 
     #[test]

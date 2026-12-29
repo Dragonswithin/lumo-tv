@@ -131,6 +131,9 @@ the decoder keeps a stereo path closed. A steady plain signal can
 play again once the sound controller acknowledges the interruption.
 Switching to a movie clears the previous alarm after the HDMI
 outputs close. Returning to HDMI restores the check immediately.
+A second consecutive refusal logs the incoming format once. Further
+refusals stay quiet until a successful opening or a switch to the
+player. This uses the existing format read.
 
 ## How the TV stays on
 
