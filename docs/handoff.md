@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `b8738c5a531c` from `6b30f17`. Only the
+**Installed release** `d64ff51d8f74` from `6f961f1`. Only Player changed.
+The [last position on the TV](changes/player-install.md#saving-the-last-media-time)
+is now 18.000 s on an 18 s movie. The previous release reported
+18.233 s. Chapters and HDMI returned to the requested position.
+Test viewer signed out. HDMI-5 1080p120 SDR, low latency on. No
+pending trial. [HDMI-2 with no signal](hardware.md#first-picture-after-starting-on-hdmi-5)
+left the guard count at zero. Live 4K on HDMI-1 raised it to one.
+
+**Previous release** `b8738c5a531c` from `6b30f17`. Only the
 Web controller changed. [Litefin was then updated](changes/web.md#updating-litefin-on-the-existing-web-engine)
 with the existing engine, server and login policy. Verified
 all three Web apps and the paired list of four apps. Litefin
@@ -13,12 +21,9 @@ and native Lumo Player are both enabled. HDMI-5 1080p120 SDR,
 low latency on. No pending update. No Litefin account or playback test.
 Native [Player chapters and HDMI](changes/player-install.md#chapters-and-hdmi-on-the-tv)
 returned to 11 seconds exactly on a temporary server.
-The [end report fix](changes/player-install.md#saving-the-last-media-time)
-has passed the controller tests and awaits a Player update.
 The [first HDMI-1 visit](hardware.md#first-picture-after-starting-on-hdmi-5)
 raised the memory guard count once. A later first Cast visit
-left it at one. Check a port with no signal first on the next
-otherwise needed restart.
+left it at one.
 
 **Previous release** `8f89b7892d3d` from `85f9066`. The new
 [Player catalog checks](changes/player-install.md#choosing-the-jellyfin-picture-before-requesting-it)

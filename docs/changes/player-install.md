@@ -532,8 +532,8 @@ A temporary viewer signed out after each visit.
 
 The last position at the server was 18,233 ms for an 18,000 ms file.
 The display clock keeps advancing while the last pictures leave
-the decoder. The test measured focus, requests and progress. Motion on the panel
-and the behavior of a household server remain open.
+the decoder. The test measured focus, requests and progress.
+Motion on the panel and the behavior of a household server remain open.
 
 ### Saving the last media time
 
@@ -548,7 +548,20 @@ The controller tests first reproduced the 233 ms overrun and a
 retry that skipped the same interval. After the change both orders
 of the clock and end marker save 18,000 ms. An early but clean end
 at 5,000 ms saves and requests 5,000 ms on retry. A cancelled jump
-still saves the old 19,000 ms. Check the Stopped report on the TV.
+still saves the old 19,000 ms.
+
+On December 29, the Player-only update from `6f961f1` produced two
+matching builds. The three new tests passed in a headless ARM guest.
+The TV kept `d64ff51d8f74`. We played the last seven seconds of the
+same MP4 from chapter three. The starting request was 11,000 ms
+and the first progress report was 11,061 ms, as before. The final
+report changed from 18,233 to exactly 18,000 ms. The server marked
+the film finished. The display counts stayed the same, 180 decoded,
+167 shown and no reported omissions. These include decoding before
+the requested time. The test expected Play after completion. It
+returned to the selected chapter instead, the expected behavior
+when starting from that list. A stream that ends early still needs
+a hardware retry check.
 
 ## Dolby Vision through Jellyfin
 

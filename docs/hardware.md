@@ -51,6 +51,12 @@ address returned HDMI-5 in 113 ms. The radio received nine packets
 and sent none in that interval. Replies may have left by Ethernet.
 Keep a separate path for remote control before testing Wi-Fi alone.
 
+After the restart on `d64ff51d8f74`, the phone API reported automatic
+time in the configured Pacific zone. The calendar and whole second
+agreed with the host within one second including the request duration.
+That checks the result at startup. The time source and drift over a
+longer interval are unverified.
+
 ### First picture after starting on HDMI-5
 
 On December 29 the M60-D1 with `b8738c5a531c` started on
@@ -75,10 +81,16 @@ client. No panel observation or listening check.
 
 [HDMI-5 goes directly to the converter](../base/src/input.rs).
 Both HDMI-1 and Cast here took their pictures from the main
-processor using the [4K link](../base/src/link.rs). After a
-future necessary restart, select an empty socket on the main
-chip first. A count there would separate switching to the chip
-from carrying its first live 4K picture. Keep this single event
+processor using the [4K link](../base/src/link.rs).
+
+On `d64ff51d8f74` the first change from HDMI-5 was to HDMI-2, an
+empty socket on the main chip. After seven seconds there was no
+signal and the count was zero. HDMI-1 then reported 2160p60 SDR
+and the count rose to one. Returning to HDMI-5 kept it there. The
+three hidden ports stayed hidden. This narrows the search to what
+changes with a signal. Selecting a socket on the main chip alone
+was insufficient. Check where the guard count changes relative
+to recognition of the signal and the end of cover. Keep this event
 separate from the [Dolby Vision burst](changes/movie-completion.md#both-halves-at-24-and-30-fps).
 
 ## The video decoder

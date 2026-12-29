@@ -231,6 +231,10 @@ can show the chapter names but cannot start the film there. Both
 archive readers use the actual socket name to check that Base and
 Player agree. Matched older versions still work.
 
+On the [reference TV](changes/player-install.md#chapters-and-hdmi-on-the-tv),
+choosing a chapter during playback preserved Pause. After changing
+inputs and coming back, Resume requested that chapter's exact start.
+
 Use the [combined build](../player/README.md#owner-updates) to change
 versions. It includes the starter so that removal can clear sign-ins
 for every supported server. The reference update changed both installer
