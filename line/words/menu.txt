@@ -1622,6 +1622,10 @@ Done
 Listo
 OK
 
+Clear
+Borrar
+Effacer
+
 At least {} digits
 Al menos {} cifras
 Au moins {} chiffres

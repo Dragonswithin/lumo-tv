@@ -339,6 +339,7 @@ fn focused(keyboard: &Keyboard) -> String {
         Focus::Key(number) => match keyboard.keys()[number].cap {
             Cap::Letter(letter) => return letter.into(),
             Cap::Delete => "Delete",
+            Cap::Clear => "Clear",
             Cap::Shift => "Shift",
             Cap::Signs => "Signs",
             Cap::Show => "Show",

@@ -225,6 +225,9 @@ review the sender's local IP with the original port and path. The
 [updated keyboard](../docs/changes/player-install.md#confirming-a-discovered-address)
 starts on **Done**. Check the address and press OK or edit it first.
 On older builds, move to **Done** before pressing OK.
+In the [newer TV keyboard](../docs/changes/player-install.md#replacing-a-server-address)
+press **Left → OK** from Done to clear a prefilled address before
+pasting a new one. Press Back while empty to leave it unchanged.
 For HTTPS you may need to enter the usual name on the certificate.
 Player never looks up or
 contacts another host on the strength of a reply. A separate subnet or

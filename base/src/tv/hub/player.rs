@@ -55,7 +55,6 @@ pub(super) struct Visit {
 struct Editor {
     row: String,
     keyboard: Keyboard,
-    address: bool,
     shown: bool,
 }
 
@@ -448,20 +447,14 @@ impl Tv {
             Value::Text(q) => {
                 let mut keyboard =
                     Keyboard::new(&q.title, q.secret, q.shortest..=q.longest).with(&q.text);
-                // This row offers a local address for review. A second OK
-                // should accept it, without inserting a letter.
-                let address = p.name == "servers"
-                    && row.id.starts_with("server.")
-                    && !q.secret
-                    && !q.text.is_empty()
-                    && keyboard.is_enough();
-                if address {
-                    keyboard.focus_done();
+                // Both a discovery suggestion and a failed address
+                // can be accepted, corrected or replaced from the phone.
+                if row.id == "address" || p.name == "servers" && row.id.starts_with("server.") {
+                    keyboard.review_address();
                 }
                 p.typing = Some(Editor {
                     row: row.id,
                     keyboard,
-                    address,
                     shown: false,
                 });
                 visit.presented = false;
@@ -555,7 +548,7 @@ impl Tv {
         };
         // A held key or another OK in the batch that opened review must
         // never submit the address before the viewer has seen it.
-        if editor.address
+        if editor.keyboard.reviews_address()
             && matches!(key, Key::Ok | Key::Button(Button::Input))
             && (!editor.shown || held.is_some())
         {

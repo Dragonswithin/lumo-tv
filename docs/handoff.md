@@ -58,7 +58,9 @@ have development checks only.
 [Last Search](changes/player-install.md#returning-to-the-last-server-search)
 keeps Jellyfin results after a failed connection. The
 [Quick Connect check](changes/player-install.md#a-server-with-quick-connect-turned-off)
-also covers a server that cannot issue a code.
+also covers a server that cannot issue a code. The development
+[keyboard](changes/player-install.md#replacing-a-server-address)
+can clear a suggested address before a paste.
 [Original VP9 pictures in Player](changes/player-install.md#original-vp9-in-player)
 passed file and server checks. These changes need a later update.
 

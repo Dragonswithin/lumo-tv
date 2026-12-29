@@ -185,6 +185,8 @@ fn faces(keyboard: &Keyboard) -> Vec<Face> {
             Cap::Letter(letter) => (Sign::Letter(letter), SOFT),
             Cap::Delete if keyboard.text().is_empty() => (Sign::Delete, DIM),
             Cap::Delete => (Sign::Delete, WHITE),
+            Cap::Clear if keyboard.text().is_empty() => (Sign::Word(say("Clear")), DIM),
+            Cap::Clear => (Sign::Word(say("Clear")), WHITE),
             Cap::Shift => {
                 let stays = layer == Layer::Capitals;
                 (Sign::Shift(stays || layer == Layer::Large, stays), WHITE)
@@ -424,5 +426,23 @@ impl Element for Board {
                 key.draw(canvas, INK);
             }
         });
+    }
+}
+
+#[test]
+fn clear_fits_beside_done_in_every_language() {
+    use crate::language::{Language, speak};
+    let mut address = Keyboard::new("Address", false, 1..=128).with("films.invalid");
+    address.review_address();
+    for (language, label) in [
+        (Language::English, "Clear"),
+        (Language::Spanish, "Borrar"),
+        (Language::French, "Effacer"),
+    ] {
+        let caps = speak(language, || faces(&address));
+        let clear = &caps[caps.len() - 2];
+        assert!(matches!(clear.sign, Sign::Word(text) if text == label));
+        assert!(BODY.width(label) + 2 * SPACE <= clear.area.width);
+        assert!(clear.area.right() < caps.last().unwrap().area.x);
     }
 }

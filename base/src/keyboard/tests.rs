@@ -485,3 +485,37 @@ fn a_mistake_in_the_middle_can_be_corrected() {
         assert_eq!(keyboard.tap(key).spot().unwrap().cap, there, "{key:?}");
     }
 }
+
+#[test]
+fn clear_is_only_for_a_prefilled_address_and_changes_no_other_keyboards() {
+    for mut other in [
+        name(),
+        password().with("a password"),
+        Keyboard::pin("Code", false).with("1234"),
+        Keyboard::pin("PIN", true).with("1234"),
+    ] {
+        let original = other.clone();
+        other.review_address();
+        assert_eq!(other, original);
+        assert!(!other.has(Cap::Clear));
+    }
+    let mut address = name().with("cinema.invalid:8096");
+    assert!(!address.has(Cap::Clear));
+    address.review_address();
+    assert!(address.reviews_address());
+    assert_eq!(address.spot().unwrap().cap, Cap::Done);
+    assert!(!address.has(Cap::Show));
+    address.tap(Key::Left);
+    assert_eq!(address.spot().unwrap().cap, Cap::Clear);
+    address.tap(Key::Ok);
+    assert_eq!(address.written(), "");
+    assert_eq!(address.cursor(), 0);
+    assert!(address.has(Cap::Clear));
+    assert!(!address.is_enough());
+    address.take("films.invalid", Instant::now());
+    assert_eq!(address.spot().unwrap().cap, Cap::Done);
+    assert_eq!(
+        address.press(Key::Ok, None, Instant::now()),
+        Some(Typed::Done("films.invalid".into()))
+    );
+}

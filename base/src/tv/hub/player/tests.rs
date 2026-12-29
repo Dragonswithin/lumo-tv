@@ -1069,4 +1069,37 @@ fn confirm_a_suggested_address_with_one_new_ok_after_seeing_it() {
     assert!(
         matches!(tv.ask_hub().map(|ask| ask.order),Some(Request::Choose{row,choice:Choice::Text(address),..}) if row=="server.0" && address.ends_with(":8097"))
     );
+
+    let mut tv = review();
+    draw(&mut tv);
+    press(&mut tv, Key::Left, now);
+    press(&mut tv, Key::Ok, now);
+    assert!(tv.keyboard().unwrap().text().is_empty());
+    assert!(tv.ask_hub().is_none());
+    // Lumo Remote sends no more than sixteen letters in a batch.
+    let replacement = "https://films.example/library/web/index.html#!/home";
+    for letters in replacement.as_bytes().chunks(16) {
+        let text = std::str::from_utf8(letters).unwrap();
+        tv.answer(
+            &serde_json::json!({"order":"type","text":text}).to_string(),
+            now,
+        );
+        assert!(tv.ask_hub().is_none());
+    }
+    press(&mut tv, Key::Ok, now);
+    assert!(
+        matches!(tv.ask_hub().map(|ask| ask.order),Some(Request::Choose{row,choice:Choice::Text(address),..}) if row=="server.0" && address==replacement)
+    );
+
+    let mut tv = review();
+    draw(&mut tv);
+    for key in [Key::Left, Key::Ok, Key::Back] {
+        press(&mut tv, key, now);
+    }
+    assert!(tv.keyboard().is_none() && tv.ask_hub().is_none());
+    press(&mut tv, Key::Ok, now);
+    assert_eq!(
+        tv.keyboard().unwrap().text().iter().collect::<String>(),
+        draft
+    );
 }

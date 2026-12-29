@@ -830,3 +830,26 @@ on the computer followed Settings through a failed edit, OK on the
 retry and the help text on both routes. Check actual discovery,
 readability and response to OK on the owner's network separately.
 Revert the Player and Base changes to return to the generic advice.
+
+## Replacing a server address
+
+The phone's keyboard starts with an empty field. The TV's keyboard
+may already contain a suggested address or the last connection
+attempt. Pasting with both open appends the new text. On `57c6d12`
+the viewer had to remove the old address one character at a time.
+
+Base now offers **Clear** one step left of **Done** for a prefilled
+server address in Player. Clear empties the editor and moves to the
+letters. Back from the empty field leaves the original draft in
+place. A backspace still corrects one character. An empty entry,
+a search, a PIN or a password keeps its usual keys. The extra key
+uses two columns of the space bar. This keeps Done in the same place.
+The phone sends the same keys as before.
+
+A computer test drew the editor over Player. OK accepted a suggested
+address only after it was shown. Back and a digit corrected the port.
+After Clear, four batches of at most sixteen characters submitted
+exactly the new URL on one OK. Clearing and backing out submitted
+nothing. Reopening showed the original address. The English, Spanish
+and French labels fit at 1920×1080. Check the actual phone and panel
+on a later update. Reverting the Base change restores the old layout.

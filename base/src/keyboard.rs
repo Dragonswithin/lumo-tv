@@ -59,6 +59,8 @@ pub enum Cap {
     Letter(char),
     /// Takes the letter before the cursor away.
     Delete,
+    /// Start a replacement address without sending a run of backspaces.
+    Clear,
     Shift,
     Signs,
     /// Makes a password readable, and hides it again.
@@ -110,6 +112,8 @@ pub struct Keyboard {
     /// How many letters the text needs, and how many it can have.
     length: RangeInclusive<usize>,
     kind: Text,
+    /// Keep the same keys throughout a visit to a prefilled address.
+    address: bool,
     /// Nobody can read it at the moment.
     hidden: bool,
     text: Vec<char>,
@@ -159,6 +163,7 @@ impl Keyboard {
             title: title.into(),
             length,
             kind,
+            address: false,
             hidden: kind != Text::Name,
             text: Vec::new(),
             cursor: 0,
@@ -253,8 +258,10 @@ impl Keyboard {
         let digits = DIGITS.chars().map(Cap::Letter).chain([Cap::Delete]);
         let letters = letters.iter().filter(|_| !self.is_pin());
         let letters = letters.flat_map(|row| row.chars()).map(Cap::Letter);
-        // Shift, the signs, the space, Show and Done. Each row is full.
+        // A reviewed address has no Show key. Put Clear in the same
+        // space next to Done. All rows still have eleven columns.
         let [shift, signs, space, show, done] = match self.kind {
+            Text::Name if self.address => [2, 2, 2, 2, 3],
             Text::Name => [2, 2, 4, 0, 3],
             Text::Password => [2, 2, 2, 2, 3],
             Text::NewPin => [0, 0, 0, 5, 6],
@@ -264,7 +271,7 @@ impl Keyboard {
             (Cap::Shift, shift),
             (Cap::Signs, signs),
             (Cap::Letter(' '), space),
-            (Cap::Show, show),
+            (if self.address { Cap::Clear } else { Cap::Show }, show),
             (Cap::Done, done),
         ];
         let mut place = 0;
@@ -327,8 +334,20 @@ impl Keyboard {
         self.focus_done();
     }
 
-    /// A complete suggestion is ready to confirm or edit.
-    pub(crate) fn focus_done(&mut self) {
+    /// Accepting a suggestion, correcting one character and replacing
+    /// the entire address should all be within reach when it opens.
+    pub(crate) fn review_address(&mut self) {
+        if !self.is_secret() && !self.text.is_empty() && self.is_enough() {
+            self.address = true;
+            self.focus_done();
+        }
+    }
+
+    pub(crate) fn reviews_address(&self) -> bool {
+        self.address
+    }
+
+    fn focus_done(&mut self) {
         self.go_to(self.keys().len() - 1);
     }
 
@@ -377,6 +396,13 @@ impl Keyboard {
         match self.keys()[key].cap {
             Cap::Letter(letter) => self.write(letter, now),
             Cap::Delete => self.delete(),
+            Cap::Clear => {
+                self.text.clear();
+                self.cursor = 0;
+                self.fresh = None;
+                self.settle();
+                self.go_to(FIRST);
+            }
             Cap::Shift => {
                 self.layer = match self.layer {
                     Layer::Small | Layer::Signs => Layer::Large,
