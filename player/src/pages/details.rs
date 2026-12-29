@@ -204,6 +204,10 @@ impl Details {
                 Row::new("back", "Back", Value::Leave).with_help("There are no other tracks."),
             );
         }
+        // The same poster beside all of them.
+        for row in &mut page.rows {
+            row.art = item.art.clone().unwrap_or_default();
+        }
         page
     }
 

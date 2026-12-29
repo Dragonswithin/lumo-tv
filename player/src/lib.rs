@@ -17,6 +17,7 @@ pub mod mp4;
 pub mod music;
 pub mod pages;
 pub mod playback;
+mod png;
 pub mod sample;
 pub mod service;
 pub mod subtitles;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One owner for all library operations. A missing server may delay
 //! a page or report, but never the screen loop or a Stop.
+use super::easel::Source;
 use crate::feed::{Feed, song::Song};
 use crate::library::{Account, Library, Moment, Result, Wish};
 use crate::pages::{Access, Reply, Visit};
@@ -96,6 +97,7 @@ fn run(
     jobs: work::Receiver<Task>,
     mut out: Slot<Delivery>,
     active: Arc<AtomicU64>,
+    pictures: Source,
 ) {
     let mut session: Option<Session> = None;
     while let Some(Task(owner, job)) = jobs.recv() {
@@ -114,6 +116,7 @@ fn run(
             Job::Leave => {
                 if let Some(old) = session.take() {
                     old.visit.leave(library.as_mut());
+                    pictures.set(None);
                 }
                 continue;
             }
@@ -166,6 +169,8 @@ fn run(
                 room.visit.clients = clients;
                 room.visit.song = song;
                 let reply = room.visit.request(library.as_mut(), &order, watching);
+                // Before the base can ask for one of this page.
+                pictures.set(library.pictures());
                 Answer::Page {
                     client,
                     order,
@@ -226,14 +231,14 @@ impl AsFd for Worker {
 }
 
 impl Worker {
-    pub fn start(library: Box<dyn Library>) -> io::Result<Self> {
+    pub fn start(library: Box<dyn Library>, pictures: Source) -> io::Result<Self> {
         let active = Arc::new(AtomicU64::new(0));
         let current = active.clone();
         let (jobs, queue) = work::channel();
         let (out, output) = mailbox()?;
         std::thread::Builder::new()
             .name("library".into())
-            .spawn(move || run(library, queue, out, current))?;
+            .spawn(move || run(library, queue, out, current, pictures))?;
         Ok(Self {
             active,
             jobs,
@@ -397,6 +402,8 @@ mod tests {
         let mut service = Service {
             tv_user: server::user_of(remote.get_ref()).unwrap(),
             worker,
+            easel: super::super::easel::Easel::start(Source::default(), root.join("posters"))
+                .unwrap(),
             door: root,
             transport: Transport::new().unwrap(),
             room: None,
@@ -405,6 +412,21 @@ mod tests {
         service.run(&mut server).unwrap();
         assert!(matches!(queue.recv().unwrap().1, Job::Enter(42)));
         (service, server, queue, remote, client)
+    }
+
+    #[test]
+    fn only_the_visit_can_ask_for_a_picture() {
+        let (mut service, mut server, _queue, mut remote, mut client) = visit("look");
+        let line = lumo_line::player::art::look("0a1b");
+        writeln!(remote.get_mut(), "{line}").unwrap();
+        service.run(&mut server).unwrap();
+        let room = service.room.as_ref().unwrap();
+        assert!(server.has(room.owner) && room.revision == 0);
+        writeln!(client.get_mut(), "{line}").unwrap();
+        service.run(&mut server).unwrap();
+        let mut answer = String::new();
+        assert_eq!(client.read_line(&mut answer).unwrap(), 0, "{answer}");
+        assert!(service.room.is_some());
     }
 
     #[test]

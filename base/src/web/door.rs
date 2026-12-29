@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The door for the films in one visit to an app.
+//! The door for the films in one visit to an app. Lumo Player also brings its posters through one.
 //!
 //! The browser decodes no film itself. Its page process has two sinks (`web/movie`) that send the
 //! compressed film through a socket, in the form of `lumo_line::cast::media`. A `Door` is the

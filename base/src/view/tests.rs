@@ -13,6 +13,7 @@ mod films;
 mod hub;
 mod languages;
 mod pages;
+mod posters;
 #[cfg(feature = "menu-gpu")]
 mod slide;
 mod songs;

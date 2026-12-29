@@ -4,7 +4,8 @@
 //! Music and books start from a list. Their screen stays. For music
 //! the arrows choose the song instead of the place in it.
 use super::{Key, Tv};
-use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS};
+use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const CONTROLS: Duration = Duration::from_secs(4);
@@ -20,6 +21,8 @@ pub struct Picture {
     pub first: bool,
     pub words: Vec<String>,
     pub bar: Option<Film>,
+    /// The cover of what plays, if it is here.
+    pub art: Option<Arc<Art>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -109,6 +112,7 @@ impl Showing {
             visible,
             first: !self.begun,
             bar,
+            art: None,
             words: if visible {
                 self.words.clone()
             } else {
@@ -181,6 +185,11 @@ impl Session {
         if self.current.is_none() && self.title.as_deref() != Some(name) {
             self.title = None;
         }
+    }
+
+    /// What plays, or is about to.
+    pub(super) fn film(&self) -> Option<&Film> {
+        self.current.as_ref().map(|current| &current.film)
     }
 
     pub(super) fn reload(&mut self) -> Option<String> {
@@ -415,10 +424,12 @@ impl Tv {
     }
 
     pub fn player_picture(&self) -> Option<Picture> {
-        self.session()?
-            .current
-            .as_ref()?
-            .picture(self.film.is_shown)
+        let visit = self.hub.as_ref()?.player.as_ref()?;
+        let current = visit.movie.current.as_ref()?;
+        Some(Picture {
+            art: visit.posters.get(&current.film.art).cloned(),
+            ..current.picture(self.film.is_shown)?
+        })
     }
 
     pub(in crate::tv) fn movie_key(&mut self, key: Key, now: Instant) -> bool {

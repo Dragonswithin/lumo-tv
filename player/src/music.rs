@@ -171,6 +171,7 @@ impl Music {
                 captions: None,
                 kind: player::Content::Song,
                 next: None,
+                art: String::new(),
             },
             stream: Stream::new(number, &queue.songs, song, from),
             queue,
@@ -209,12 +210,15 @@ impl Music {
         let title = words::cut(&item.name, 64);
         let about = words::cut(&words::list([item.artist.clone(), item.album.clone()]), 64);
         let length = (!item.length.is_zero()).then_some(item.length);
-        let next = self.queue.songs.get(self.queue.at + 1);
-        self.film.kind = match item.kind {
+        let art = item.art.clone().unwrap_or_default();
+        let kind = match item.kind {
             Entry::Chapter => player::Content::Chapter,
             _ => player::Content::Song,
         };
+        let next = self.queue.songs.get(self.queue.at + 1);
         self.film.next = next.map(|item| words::cut(&item.name, 64));
+        self.film.kind = kind;
+        self.film.art = art;
         self.film.title = title;
         self.film.about = about;
         self.film.length = length;

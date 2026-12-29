@@ -158,6 +158,11 @@ impl Set {
         self.until("film details", |s| {
             s.tv.hub_ready() && s.frame().name.starts_with("player.title.")
         });
+        // From the server through Player's own door to the page.
+        self.until("poster", |s| {
+            let art = s.frame().art;
+            art.is_some_and(|art| art.size[1] == 440 && art.colors[0] > 240)
+        });
     }
 
     fn take(&mut self) -> Packet {

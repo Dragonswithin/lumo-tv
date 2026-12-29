@@ -3,19 +3,23 @@
 //! follows.
 //!
 //! There is no picture below it, so it is opaque and stays for as long as the music does. Each
-//! second only the line with the time changes, see `changes`. The drawing at the left is the same
-//! for every song or book, because the decoder of the TV reads films and not the pictures of albums.
+//! second only the line with the time changes, see `changes`. At the left is the cover, if Player has
+//! brought one, and otherwise the same drawing for every song or book.
+use super::poster::{paint, place};
 use super::{Area, Canvas, INK, MINT, SAFE, SOFT, WHITE, right};
 use crate::language;
 use crate::shape::{circle, convex};
 use crate::text::{BODY, LABEL, NAME, SMALL};
 use crate::view::style::{DIM, QUIET};
-use lumo_line::player::{Content, Film, State};
+use lumo_line::player::{Content, Film, State, art::Art};
 use std::time::Duration;
 
 const SIGN: Area = Area::new(SAFE.x, 312, 300, 300);
-const LEFT: i32 = SIGN.right() + 64;
-const WIDTH: i32 = SAFE.right() - LEFT;
+/// The lower edge of a cover. The words beside it are at the same height as beside the drawing.
+const GROUND: i32 = 640;
+/// Everything above the bar.
+const ABOVE: Area = Area::new(0, 0, SAFE.right(), 690);
+const GAP: i32 = 64;
 /// The bar, and the times below it.
 const PROGRESS: Area = Area::new(SAFE.x, 700, SAFE.width, 86);
 const HINT: &str =
@@ -24,13 +28,13 @@ const BOOK: &str =
     "OK plays or pauses. Left or Right skips 10 s. Up or Down shows all chapters. Back stops.";
 
 /// Everything but the time that goes by.
-pub(super) fn changes(before: &Film, now: &Film) -> Area {
+pub(super) fn changes(before: &Film, now: &Film, arts: [Option<&Art>; 2]) -> Area {
     let still = Film {
         position: now.position,
         taken: now.taken,
         ..before.clone()
     };
-    if still == *now {
+    if still == *now && arts[0] == arts[1] {
         PROGRESS
     } else {
         Area::SCREEN
@@ -84,28 +88,44 @@ fn progress(canvas: &mut Canvas, film: &Film, clock: impl Fn(Duration) -> String
     right(canvas, &BODY, track.right(), baseline, SOFT, &clock(length));
 }
 
-pub(super) fn draw(canvas: &mut Canvas, film: &Film, clock: impl Fn(Duration) -> String) {
+pub(super) fn draw(
+    canvas: &mut Canvas,
+    film: &Film,
+    art: Option<&Art>,
+    clock: impl Fn(Duration) -> String,
+) {
     canvas.rounded(Area::SCREEN, 0, INK);
     progress(canvas, film, clock);
-    if canvas.visible(SIGN).is_empty() {
+    if canvas.visible(ABOVE).is_empty() {
         // Only a second has gone by.
         return;
     }
-    sign(canvas, film.kind);
+    let sign = match art.filter(|art| !art.is_none()) {
+        Some(art) => {
+            paint(canvas, SAFE.x, GROUND, art, 1.0);
+            place(SAFE.x, GROUND, art)
+        }
+        None => {
+            sign(canvas, film.kind);
+            SIGN
+        }
+    };
+    let left = sign.right() + GAP;
+    let width = SAFE.right() - left;
     let state = language::say(match film.state {
         State::Opening => "Opening…",
         State::Plays => "Playing",
         State::Waits => "Buffering…",
         State::Paused => "Paused",
     });
-    canvas.text(&BODY, LEFT, SIGN.y + 48, MINT, state);
+    canvas.text(&BODY, left, SIGN.y + 48, MINT, state);
     let mut baseline = SIGN.y + 130;
-    for line in NAME.lines(&film.title, WIDTH, 2) {
-        canvas.text(&NAME, LEFT, baseline, WHITE, &line);
+    for line in NAME.lines(&film.title, width, 2) {
+        canvas.text(&NAME, left, baseline, WHITE, &line);
         baseline += 66;
     }
-    let about = LABEL.fit(&film.about, WIDTH);
-    canvas.text(&LABEL, LEFT, baseline + 4, SOFT, &about);
+    let about = LABEL.fit(&film.about, width);
+    canvas.text(&LABEL, left, baseline + 4, SOFT, &about);
     if let Some(next) = &film.next {
         let next = language::tell(&format!("Next: {next}"));
         let next = BODY.fit(&next, SAFE.width);

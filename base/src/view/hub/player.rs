@@ -34,10 +34,11 @@ pub(super) fn changes(before: &PlayerPicture, now: &PlayerPicture) -> Option<Are
     if before.visible != now.visible {
         return Some(Area::SCREEN);
     }
+    let arts = [before, now].map(|picture| picture.art.as_deref());
     if let (Some(before), Some(now)) = (&before.bar, &now.bar)
         && !(before.has_pictures() && now.has_pictures())
     {
-        return (before != now).then(|| song::changes(before, now));
+        return (before != now || arts[0] != arts[1]).then(|| song::changes(before, now, arts));
     }
     let mut changed = Area::default();
     if before.bar != now.bar {
@@ -110,7 +111,7 @@ fn controls(canvas: &mut Canvas, film: &Film) {
 
 pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
     if let Some(film) = picture.bar.as_ref().filter(|film| !film.has_pictures()) {
-        return song::draw(canvas, film, clock);
+        return song::draw(canvas, film, picture.art.as_deref(), clock);
     }
     if picture.visible {
         canvas.clear(Area::SCREEN);

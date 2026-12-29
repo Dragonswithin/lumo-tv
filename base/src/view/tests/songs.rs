@@ -15,6 +15,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
         captions: None,
         kind: Content::Song,
         next: Some("Unfolded".into()),
+        art: String::new(),
     };
     Scene {
         hub: Some(Box::new(Hub {
@@ -23,6 +24,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
                 first: false,
                 words: Vec::new(),
                 bar: Some(film),
+                art: None,
             }),
             web: None,
             ticket: 1,
@@ -36,6 +38,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
             clock: "21:04".into(),
             source: String::new(),
             signal: None,
+            art: None,
         })),
         ..Scene::default()
     }

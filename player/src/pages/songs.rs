@@ -106,6 +106,7 @@ fn row(id: &str, item: &Item, chosen: bool) -> Row {
         Value::Pick { chosen, note },
     )
     .with_help(&words::cut(&about, 240))
+    .with_art(item.art.as_deref())
 }
 
 /// A song in a list.
@@ -115,7 +116,10 @@ pub(super) fn song(item: &Item) -> Row {
 
 /// What is above the chapters of a book.
 fn book(items: &[Item]) -> Vec<Row> {
-    let row = |id, title, help: String| Row::new(id, title, Value::Action).with_help(&help);
+    let row = |id, title, help: String| {
+        let row = Row::new(id, title, Value::Action).with_help(&help);
+        row.with_art(items[0].art.as_deref())
+    };
     let length: Duration = items.iter().map(|item| item.length).sum();
     let count = match items.len() {
         1 => None,
@@ -150,7 +154,10 @@ pub(super) fn all(items: &[Item]) -> Vec<Row> {
         0 | 1 => return Vec::new(),
         count => format!("{count} songs · {}", words::long(length)),
     };
-    let row = |id, title, help: String| Row::new(id, title, Value::Action).with_help(&help);
+    let row = |id, title, help: String| {
+        let row = Row::new(id, title, Value::Action).with_help(&help);
+        row.with_art(items[0].art.as_deref())
+    };
     vec![
         row("play", "Play", about.clone()),
         row(

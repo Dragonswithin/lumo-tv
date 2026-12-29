@@ -181,6 +181,7 @@ mod tests {
                 length: Duration::from_secs(seconds),
                 position: Duration::ZERO,
                 is_seen: false,
+                art: None,
             },
             number: None,
             marks: Vec::new(),

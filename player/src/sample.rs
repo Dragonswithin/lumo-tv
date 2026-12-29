@@ -9,13 +9,15 @@
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
-    Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Range, Result, Server, Song,
-    Title, Track, Wish, books, music::Part, search::ranked,
+    Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Pictures, Range, Result,
+    Server, Song, Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
+use std::sync::Arc;
+use std::time::Duration;
+mod art;
 mod sound;
 pub use sound::FOLDER;
-use std::time::Duration;
 
 pub const SERVER: &str = "Sample Server";
 pub const ADDRESS: &str = "http://192.0.2.7:8096";
@@ -180,6 +182,7 @@ impl Default for Sample {
         }
         sample.music(root);
         sample.books(root);
+        sample.hang();
         sample
     }
 }
@@ -208,6 +211,7 @@ impl Sample {
                 length: Duration::ZERO,
                 position: Duration::ZERO,
                 is_seen: false,
+                art: None,
             },
             parent,
             about: "",
@@ -365,6 +369,10 @@ impl Library for Sample {
     fn sign_out(&mut self) -> Result<()> {
         self.account = Account::Nobody;
         Ok(())
+    }
+
+    fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        matches!(self.account, Account::SignedIn { .. }).then(|| self.drawn())
     }
 
     fn home(&mut self) -> Result<Home> {

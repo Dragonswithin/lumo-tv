@@ -36,6 +36,8 @@
 //!   `{"order":"next"}` and `{"order":"previous"}`. In a book the arrows go back and forth as in
 //!   a film, and a jump to zero from the first ten seconds leads into the chapter before.
 //!
+//! - `"art":"NAME"` on a song or a chapter is its picture, as on a row of a page. See `art`.
+//!
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
 //!
@@ -46,10 +48,11 @@
 //!
 //! The connection is the visit. When it ends on either side, the film ends, too, and the player
 //! tells the server where that was.
+pub mod art;
 use crate::cast::media::{Kind, Message};
 use crate::hub::valid;
 use crate::json::Value as Json;
-use crate::page::{Fields, LONGEST_TITLE, LONGEST_WHY, clean};
+use crate::page::{self, Fields, LONGEST_TITLE, LONGEST_WHY, clean};
 use std::time::Duration;
 
 /// Stable identity for a foreground visit, independent of its library.
@@ -248,6 +251,8 @@ pub struct Film {
     pub kind: Content,
     /// What comes after a song or a chapter.
     pub next: Option<String>,
+    /// The name of the picture of a song or a book, or nothing.
+    pub art: String,
 }
 
 impl Film {
@@ -302,6 +307,9 @@ impl News {
                 if let Some((_, word)) = sounds.find(|(kind, _)| *kind == film.kind) {
                     fields.push(("kind", word.into()));
                     fields.extend(film.next.as_deref().map(|next| ("next", next.into())));
+                    if !film.art.is_empty() {
+                        fields.push(("art", film.art.as_str().into()));
+                    }
                 }
                 fields
             }
@@ -349,6 +357,10 @@ impl News {
             next: next
                 .map(|next| clean(next, LONGEST_TITLE))
                 .filter(|next| !next.is_empty()),
+            art: match kind {
+                Content::Film => String::new(),
+                _ => page::art(&fields),
+            },
         }))
     }
 }
@@ -385,6 +397,7 @@ mod tests {
             captions: None,
             kind: Content::Film,
             next: None,
+            art: String::new(),
         }
     }
 
@@ -531,10 +544,11 @@ mod tests {
         let mut song = Film {
             kind: Content::Song,
             next: Some("Noon".into()),
+            art: "0a1b".into(),
             ..film(State::Plays)
         };
         let line = News::Film(song.clone()).line();
-        assert!(line.contains("\"kind\":\"song\",\"next\":\"Noon\""));
+        assert!(line.contains("\"kind\":\"song\",\"next\":\"Noon\",\"art\":\"0a1b\""));
         assert_eq!(News::read(&line), Some(News::Film(song.clone())));
         song.next = None;
         song.kind = Content::Chapter;

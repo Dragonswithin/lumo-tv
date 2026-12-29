@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The retained socket is the visit. A page reply alone never grants
 //! permission to show a library, open a film or keep a session alive.
+//! `worker` owns the library, and `easel` brings its pictures beside it.
 mod assistant;
+mod easel;
 mod worker;
 use crate::library::Library;
 use crate::pages::{Access, Effect, Reply};
 use crate::playback::{Event, Program};
 use crate::transport::Transport;
+use easel::{Easel, Source};
 use lumo_line::{
     page::{self, Page, Row, Value},
-    player::{self, News, Order},
+    player::{self, News, Order, art},
     server::Server,
 };
 use std::io::Result;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use worker::{Answer, Job, Worker};
 
@@ -37,6 +40,7 @@ struct Room {
 pub struct Service {
     tv_user: u32,
     worker: Worker,
+    easel: Easel,
     door: PathBuf,
     transport: Transport,
     room: Option<Room>,
@@ -61,9 +65,13 @@ fn settings() -> Page {
 
 impl Service {
     pub fn new(library: Box<dyn Library>, door: PathBuf, tv_user: u32) -> Result<Self> {
+        // The base opens both doors in one folder.
+        let door_of_pictures = Path::new(art::DOOR).file_name().unwrap_or_default();
+        let source = Source::default();
         Ok(Self {
             tv_user,
-            worker: Worker::start(library)?,
+            easel: Easel::start(source.clone(), door.with_file_name(door_of_pictures))?,
+            worker: Worker::start(library, source)?,
             door,
             transport: Transport::new()?,
             room: None,
@@ -340,6 +348,11 @@ impl Service {
                 self.assistant(socket, client, request)?;
             } else if self.room.as_ref().is_some_and(|r| r.assistants.has(client)) {
                 socket.disconnect(client);
+            } else if let Some(name) = art::read_look(line) {
+                match &self.room {
+                    Some(room) if room.owner == client => self.easel.look(name)?,
+                    _ => socket.disconnect(client),
+                }
             } else if let Some(order) = Order::read(line) {
                 self.remote(socket, client, order)?;
             } else if let Some(order) = page::Order::read(line) {

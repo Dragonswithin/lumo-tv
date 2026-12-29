@@ -45,6 +45,7 @@ mod tests {
             length: Duration::ZERO,
             position: Duration::ZERO,
             is_seen: false,
+            art: None,
         };
         let found = vec![
             item("Harbor Wall", Kind::Song, None),

@@ -7,6 +7,7 @@ use crate::settings::{
     general::{HUB, NETWORK},
 };
 use lumo_line::page::{self, Question};
+mod posters;
 mod songs;
 
 pub(super) fn apps(now: Instant, locked: bool) -> Tv {
@@ -341,6 +342,7 @@ fn report(state: State, seconds: u64, taken: u64) -> News {
         captions: None,
         kind: Default::default(),
         next: None,
+        art: String::new(),
     })
 }
 

@@ -50,6 +50,7 @@ impl Part {
             length: Duration::ZERO,
             position: Duration::ZERO,
             is_seen: false,
+            art: None,
         }
     }
 

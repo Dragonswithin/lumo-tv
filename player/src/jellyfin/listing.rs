@@ -81,7 +81,7 @@ impl Active {
     ) -> Result<Vec<T>> {
         pages(max, form, |start, count| {
             let path = format!(
-                "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=false&EnableUserData=true",
+                "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary&EnableUserData=true",
                 self.user_id
             );
             self.client.json(&path, None, until).map_err(error)

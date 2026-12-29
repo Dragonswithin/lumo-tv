@@ -77,6 +77,7 @@ pub(super) fn item(data: &Value) -> Option<Item> {
             Duration::ZERO
         },
         is_seen: user["Played"].as_bool().unwrap_or_default(),
+        art: art::name(data),
     })
 }
 

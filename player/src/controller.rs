@@ -111,6 +111,7 @@ impl Controller {
                 .map(|_| is_drawn),
             kind: Content::Film,
             next: None,
+            art: String::new(),
         };
         let mut this = Self {
             film,

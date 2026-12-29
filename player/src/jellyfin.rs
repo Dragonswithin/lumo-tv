@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A Jellyfin library. A code is polled only while somebody visits
 //! sign-in. The address and device stay the same through a login.
+mod art;
 mod books;
 mod catalog;
 mod delivery;
@@ -349,6 +350,12 @@ impl Library for Jellyfin {
             return Err("Signed out here. The server could not confirm sign-out.");
         }
         Ok(())
+    }
+    fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        let Session::Active(active) = &self.session else {
+            return None;
+        };
+        active.posters().map(|posters| Arc::new(posters) as _)
     }
     fn home(&mut self) -> Result<Home> {
         self.with(|s, t| s.home(t))

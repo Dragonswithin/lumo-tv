@@ -65,6 +65,7 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
         status.as_deref().unwrap_or(&about),
     )
     .with_help(&words::cut(&about, 240))
+    .with_art(item.art.as_deref())
 }
 
 /// What somebody has begun to watch, or the books to listen to.
@@ -87,8 +88,9 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
         ("next", "Next Episodes", &home.next),
     ] {
         if let Some(first) = list.first() {
-            page.rows
-                .push(link(key, label, key, &first.name).with_help(&item_row(first, false).help));
+            let row = link(key, label, key, &first.name);
+            let row = row.with_help(&item_row(first, false).help);
+            page.rows.push(row.with_art(first.art.as_deref()));
         }
     }
     let folders = home.folders.iter().take(60);

@@ -219,6 +219,11 @@ impl Client {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// A small file, no longer than the longest answer.
+    pub fn data(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
+        self.bytes(path, None, until)
+    }
+
     pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {
         self.request(path, None, None, until).map(Stream)
     }

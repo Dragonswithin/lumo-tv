@@ -14,6 +14,7 @@
 //!
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
+use lumo_line::player::art::Art;
 use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish, books};
 use lumo_player::sample::{CODE, DISC, FOLDER, LOOKS, SERVER, Sample, Stream, USER};
 use serde_json::{Value, json};
@@ -82,6 +83,7 @@ enum Answer {
     /// The same as if it was made at this moment: nobody knows its length.
     Running(PathBuf),
     Sound(Vec<u8>),
+    Picture(Vec<u8>),
     Refused(u16),
 }
 
@@ -234,6 +236,11 @@ impl StandIn {
             }
             ("GET", ["items", "ffffffffffffffffffffffffffffffff"]) => Ok(Answer::Refused(403)),
             ("GET", ["items", id]) => self.details(library, id).map(Answer::Json),
+            // The other formats of the real one are none that Player reads.
+            ("GET", ["items", id, "images", "primary"]) if value("format") == "Png" => {
+                let art = library.pictures().and_then(|pictures| pictures.picture(id));
+                art.map(|art| Answer::Picture(png(&art))).ok_or("none")
+            }
             ("POST", ["items", id, "playbackinfo"]) => {
                 self.playback(library, id, &question.body).map(Answer::Json)
             }
@@ -505,6 +512,20 @@ fn entry(item: &Item) -> Value {
         add("ParentIndexNumber", item.season.map(Into::into));
         add("IndexNumber", item.episode.map(Into::into));
     }
+    if let Some(art) = &item.art {
+        let tag = Some(json!("5a3b"));
+        match item.kind {
+            _ if *art == item.id => add("ImageTags", Some(json!({"Primary": tag}))),
+            Kind::Song => {
+                add("AlbumId", Some(art.as_str().into()));
+                add("AlbumPrimaryImageTag", tag);
+            }
+            _ => {
+                add("SeriesId", Some(art.as_str().into()));
+                add("SeriesPrimaryImageTag", tag);
+            }
+        }
+    }
     if item.kind.plays() || item.kind == Kind::Book {
         add("RunTimeTicks", Some(ticks(item.length).into()));
         let is_song = matches!(item.kind, Kind::Song | Kind::Book);
@@ -512,6 +533,36 @@ fn entry(item: &Item) -> Value {
         add("MediaType", Some(medium.into()));
     }
     json
+}
+
+/// A picture as a file, without packing anything. Its checksums are wrong. Player does not read them.
+fn png(art: &Art) -> Vec<u8> {
+    let [width, height] = art.size.map(u32::from);
+    let rows = art.colors.chunks(3 * width as usize);
+    let rows: Vec<u8> = rows.flat_map(|row| [&[0], row].concat()).collect();
+    let mut data = vec![0x78, 0x01];
+    let blocks = rows.chunks(0xffff).collect::<Vec<_>>();
+    for (number, block) in blocks.iter().enumerate() {
+        let length = block.len() as u16;
+        data.push((number + 1 == blocks.len()).into());
+        data.extend([length, !length].iter().flat_map(|half| half.to_le_bytes()));
+        data.extend(*block);
+    }
+    data.extend([0; 4]);
+    let head = [
+        &width.to_be_bytes()[..],
+        &height.to_be_bytes(),
+        &[8, 2, 0, 0, 0],
+    ]
+    .concat();
+    let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (kind, data) in [(b"IHDR", head), (b"IDAT", data), (b"IEND", Vec::new())] {
+        file.extend((data.len() as u32).to_be_bytes());
+        file.extend(kind);
+        file.extend(data);
+        file.extend([0; 4]);
+    }
+    file
 }
 
 /// A file of a book, with its chapters.
@@ -686,6 +737,10 @@ fn send(stream: &mut TcpStream, question: &Question, answer: Answer) -> Result<(
             };
             head("200 OK", pieces(question))?;
             send_all(stream, question, &mut file)
+        }
+        Answer::Picture(data) => {
+            head("200 OK", &format!("Content-Length: {}\r\n", data.len()))?;
+            stream.write_all(&data)
         }
         Answer::Sound(data) => {
             head("200 OK", pieces(question))?;

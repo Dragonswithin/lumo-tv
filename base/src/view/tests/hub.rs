@@ -20,6 +20,7 @@ fn item(id: &str, title: &str, target: &str, summary: &str) -> Item {
             id: target.into(),
             summary: summary.into(),
         },
+        art: String::new(),
     }
 }
 
@@ -43,6 +44,7 @@ fn hub(name: &str, depth: usize, focus: Option<usize>, title: &str, rows: Vec<It
         clock: "8:15 PM".into(),
         source: "HDMI-5".into(),
         signal: None,
+        art: None,
     }
 }
 
@@ -187,7 +189,11 @@ fn every_picture_of_the_hub_is_complete_at_any_pace() {
         .map(|hub| hub.as_ref().map_or_else(Scene::default, at_scene))
         .chain(menus)
         .collect();
-    // From nearly nothing of each movement to nearly all of it.
+    every_picture_is_complete(&scenes);
+}
+
+/// From one to the next and back, from nearly nothing of each movement to nearly all of it.
+pub(super) fn every_picture_is_complete(scenes: &[Scene]) {
     for (pictures, step) in [(1, 1), (2, 1), (4, 1), (3, 4), (13, 1)] {
         let mut tv = Tv::new();
         for (i, scene) in scenes.iter().chain(scenes.iter().rev()).enumerate() {
@@ -631,7 +637,9 @@ fn player_captions_and_bar_clear_without_a_trace() {
                 captions: None,
                 kind: Default::default(),
                 next: None,
+                art: String::new(),
             }),
+            art: None,
         };
         let mut h = hub(
             "player.title.0",

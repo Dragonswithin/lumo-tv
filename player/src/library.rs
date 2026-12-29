@@ -3,7 +3,8 @@
 //!
 //! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
 //! time and takes one call after the other. Each can last as long as the network does, but not
-//! longer than `PATIENCE`, so the owner is a thread that nobody else has to wait for.
+//! longer than `PATIENCE`, so the owner is a thread that nobody else has to wait for. Only its
+//! `Pictures` work beside it.
 //!
 //! A library tells facts, such as a language and a number of channels. The words for the screen
 //! come from the pages. Only a failure is a sentence, and always one of our own: what a server
@@ -16,7 +17,9 @@ pub mod books;
 pub mod music;
 pub mod search;
 
+use lumo_line::player::art::Art;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long a call may take. After that it fails.
@@ -106,6 +109,8 @@ pub struct Item {
     pub position: Duration,
     /// Somebody has seen or heard all of it.
     pub is_seen: bool,
+    /// The name of its poster or cover, for `Pictures`.
+    pub art: Option<String>,
 }
 
 /// What the first page shows.
@@ -258,6 +263,12 @@ pub enum Moment {
     Ends,
 }
 
+/// The posters and covers of a library. It works beside it, from another thread.
+pub trait Pictures: Send + Sync {
+    /// `None` if there is none, or none that anybody can read. It is no larger than `art::MOST`.
+    fn picture(&self, name: &str) -> Option<Art>;
+}
+
 pub trait Library: Send {
     /// Local status. Never sends a request, including when a code is visible.
     fn identity(&self) -> Account;
@@ -290,4 +301,8 @@ pub trait Library: Send {
     /// The whole text of a track with subtitles, as SubRip. The film goes on meanwhile.
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String>;
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()>;
+    /// For the account that is signed in now. It ends with the account.
+    fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        None
+    }
 }

@@ -394,6 +394,21 @@ fn client_matches_every_kind_of_page() {
         );
     }
     let blue = &home.begun[0].id;
+    // The covers go another way than all lists.
+    let [mut found, mut bare] = [0; 2];
+    let [theirs, ours] = [library.pictures().unwrap(), sample.pictures().unwrap()];
+    for name in ["Blue", "Low Water", "Radio", "Upstairs", "Street Recording"] {
+        match sample.search(name).unwrap().remove(0).art {
+            Some(art) => {
+                let picture = theirs.picture(&art);
+                assert!(picture.is_some() && picture == ours.picture(&art), "{name}");
+                found += 1;
+            }
+            None => bare += 1,
+        }
+    }
+    assert_eq!((found, bare), (4, 1));
+    assert!(theirs.picture(&"f".repeat(32)).is_none() && theirs.picture("..").is_none());
     assert_eq!(
         library.subtitles(blue, 3).unwrap(),
         sample.subtitles(blue, 3).unwrap()
