@@ -275,21 +275,48 @@ impl Read for File {
             .reading_index
             .upgrade()
             .map_or_else(|| Instant::now() + PATIENCE, |time| *time);
-        remaining(until)?;
-        if self.stream.is_none() {
-            let next = self
-                .client
-                .request(&self.path, None, Some(self.at), until)?;
-            if next.total != Some(self.length) || next.tag != self.tag {
-                return Err(bad());
+        let mut retry = true;
+        loop {
+            remaining(until)?;
+            if self.stream.is_none() {
+                // Both an explicit seek and a reconnect must match the
+                // original range, length and entity tag. Never retry a
+                // rejected request or restart a converted stream here.
+                let next = self
+                    .client
+                    .request(&self.path, None, Some(self.at), until)?;
+                if next.total != Some(self.length) || next.tag != self.tag {
+                    return Err(bad());
+                }
+                self.stream = Some(Stream(next));
             }
-            self.stream = Some(Stream(next));
+            let stream = self.stream.as_mut().ok_or_else(bad)?;
+            stream.0.reader.get_mut().socket().until = until;
+            let error = match stream.0.read(buf) {
+                Ok(0) => ErrorKind::UnexpectedEof.into(),
+                Ok(count) => {
+                    self.at += count as u64;
+                    return Ok(count);
+                }
+                Err(error) => error,
+            };
+            self.stream = None;
+            if !retry
+                || !matches!(
+                    error.kind(),
+                    ErrorKind::UnexpectedEof
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionAborted
+                        | ErrorKind::BrokenPipe
+                        | ErrorKind::NotConnected
+                )
+            {
+                return Err(error);
+            }
+            // At most one fresh connection without progress. Keep the
+            // deadline and count only bytes actually returned to the reader.
+            retry = false;
         }
-        let stream = self.stream.as_mut().ok_or_else(bad)?;
-        stream.0.reader.get_mut().socket().until = until;
-        let count = stream.0.read(buf)?;
-        self.at += count as u64;
-        Ok(count)
     }
 }
 

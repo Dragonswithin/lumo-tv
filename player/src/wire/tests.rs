@@ -244,3 +244,111 @@ fn https_requires_the_named_server_and_a_public_root() {
     );
     child.join().unwrap();
 }
+
+// Close the first response after 100,000 bytes. The next GET
+// must start at the first byte the caller did not receive.
+fn cut_file(tag: &str, second: Vec<u8>) -> (File, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = Client::new(
+        &listener.local_addr().unwrap().to_string(),
+        "id",
+        Arc::new(RootCertStore::empty()),
+    )
+    .unwrap();
+    let first = format!(
+        "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-999999/1000000\r\nContent-Length: 1000000\r\n{tag}\r\n"
+    );
+    let child = thread::spawn(move || {
+        let (mut first_stream, _) = listener.accept().unwrap();
+        assert!(head(&first_stream).contains("Range: bytes=0-\n"));
+        first_stream.write_all(first.as_bytes()).unwrap();
+        first_stream.write_all(&vec![1; 100_000]).unwrap();
+        drop(first_stream);
+        let (mut next, _) = listener.accept().unwrap();
+        drop(listener);
+        assert!(head(&next).contains("Range: bytes=100000-\n"));
+        next.write_all(&second).unwrap();
+    });
+    (
+        client.file("/file", Instant::now() + PATIENCE).unwrap(),
+        child,
+    )
+}
+
+#[test]
+fn reconnect_at_the_first_missing_byte_under_the_original_deadline() {
+    for tag in ["", "ETag: \"same\"\r\n"] {
+        let mut second = format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 100000-999999/1000000\r\nContent-Length: 900000\r\n{tag}\r\n").into_bytes();
+        second.extend((0..900_000).map(|i| (i % 251) as u8));
+        let (file, child) = cut_file(tag, second);
+        let deadline = Instant::now() + Duration::from_secs(4);
+        file.index(deadline, |mut f, length| {
+            let mut bytes = Vec::new();
+            f.read_to_end(&mut bytes)?;
+            assert_eq!(bytes.len() as u64, length);
+            assert!(bytes[..100_000].iter().all(|&b| b == 1));
+            assert!(
+                bytes[100_000..]
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &b)| b == (i % 251) as u8)
+            );
+            assert_eq!(
+                f.stream.as_mut().unwrap().0.reader.get_mut().socket().until,
+                deadline
+            );
+            Ok(())
+        })
+        .unwrap();
+        child.join().unwrap();
+    }
+}
+
+#[test]
+fn reconnect_rechecks_the_range_identity_and_stops_after_one_retry() {
+    let same = "ETag: \"same\"\r\n";
+    for (range, bytes, tag, expected) in [
+        (
+            "100000-999999/1000000",
+            900000,
+            same,
+            ErrorKind::UnexpectedEof,
+        ),
+        (
+            "100000-999999/1000000",
+            900000,
+            "ETag: \"new\"\r\n",
+            ErrorKind::InvalidData,
+        ),
+        ("100000-999999/1000000", 900000, "", ErrorKind::InvalidData),
+        ("100000-999998/999999", 899999, same, ErrorKind::InvalidData),
+        (
+            "100001-999999/1000000",
+            899999,
+            same,
+            ErrorKind::InvalidData,
+        ),
+    ] {
+        let answer = format!(
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {range}\r\nContent-Length: {bytes}\r\n{tag}\r\n"
+        );
+        let (mut file, child) = cut_file(same, answer.into_bytes());
+        let mut bytes = Vec::new();
+        assert_eq!(file.read_to_end(&mut bytes).unwrap_err().kind(), expected);
+        assert_eq!(file.at, 100_000);
+        assert_eq!(bytes.len(), 100_000);
+        assert!(file.stream.is_none());
+        child.join().unwrap();
+    }
+    let (mut file, child) = cut_file(
+        same,
+        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".to_vec(),
+    );
+    let mut input = Vec::new();
+    assert_eq!(
+        file.read_to_end(&mut input).unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(input.len(), 100_000);
+    child.join().unwrap();
+}

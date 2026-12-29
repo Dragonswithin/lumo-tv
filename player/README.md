@@ -78,8 +78,13 @@ or system proxies. The URL path may contain a proxy prefix.
 
 Opening the index and any fallback request share the original
 operation deadline. After opening, each film read gets a fresh
-timeout. The client
-validates range positions and total length and compares the
+timeout. If an established direct file connection ends early or
+breaks, Player asks once more from the first unread byte within
+the same deadline. It never repeats an HTTP refusal or restarts
+a sequential conversion this way. A local server closed after
+100,000 of 1,000,000 bytes. With and without a tag, the test
+recovered the full byte sequence. The client validates range
+positions and total length and compares the
 entity tag, where available, when opening another range. Servers
 without a tag can replace a file with another of the same size
 without detection. Metadata and subtitle responses are limited
