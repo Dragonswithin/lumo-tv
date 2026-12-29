@@ -652,9 +652,42 @@ for successful bands, from zero through 1080. The previous
 visit. Keep a partial clear separate. Compare the first key,
 row waits, intervals, movie counts and input chooser against the
 [recorded control](#processor-choice-for-the-slide-writer).
-The pixel counts cannot predict the time on the panel. No TV
-measurements on this change yet. Revert the one-time clear and
-its reporting together if it hurts startup or playback.
+For the [TV result](#first-settings-opening-with-the-idle-clear),
+compare entry separately from focus movement. Revert the one-time
+clear and its reporting together if it hurts startup or playback.
+
+## First Settings opening with the idle clear
+
+On `3b77b8530a63` the owner read showed 1,080 rows cleared and
+zero earlier page preparations. Other films had already played since
+the update. Open Settings 4.007 s after the player reports PLAYING on
+the same silent 24 s 4K60 HDR10 loop. Use [the same 18 keys](#one-or-two-frames-before-speeding-up)
+at 840 ms intervals. Check focus and display counters between movements.
+No live log reader, Cast status polls or settings edits.
+
+| Movement | Single | Double | Longer | Uneven | Late |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Settings opening | 11 | 2 | 0 | 4 | 2 |
+| Two Settings rows | 6 | 11 | 0 | 1 | 6 |
+| Picture down | 72 | 3 | 0 | 6 | 3 |
+| Picture up | 68 | 5 | 0 | 6 | 4 |
+| Enter Picture, Back and Exit | 43 | 1 | 0 | 1 | 1 |
+| All | 200 | 22 | 0 | 18 | 16 |
+
+Preparation took 12.441 ms. Six waits for rows totaled 97.082 ms,
+compared with 227.7 ms and 202.7 ms on the earlier A1 and A2.
+No opening interval exceeded two refreshes. These are separate visits.
+An earlier repeat without this change waited just 17 ms. One run
+cannot establish how much of the difference came from the clear.
+
+The first Down press still took two refreshes on all seven steps.
+The second had six singles and four doubles. All 18 keys reached
+their destinations, the longest reply took 21.5 ms and no exchange
+failed. Cast reached FINISHED. The TV counted 1,440 taken, decoded
+and shown, none omitted. The guard stayed at one. HDMI-5 returned
+at 1080p120 SDR with low latency and the original sound settings.
+No camera. Key replies and exchanges cannot measure time to light.
+Keep the clear and investigate those first two rows separately.
 
 ## A keyboard over an app page
 

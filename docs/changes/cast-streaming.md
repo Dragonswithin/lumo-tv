@@ -779,8 +779,43 @@ results. Its delivery can be five times faster as the first request.
 Even a cold jump on the full playlist still failed. The change also
 shortened the playlist and skipped the separate first download.
 We cannot tell which internal fetch path ran from a network trace.
-For a player we control the next useful comparison is the same
-playlist with segment prefetch disabled, keeping ordinary playback
-buffering. The receiver's own page and its settings remain its
-publisher's. Keep the high-only case open. No change to the
+The [isolated follow-up](#without-prefetch-on-our-own-page)
+compares prefetch settings on a page we control. Leave the
+publisher's page and settings alone. No change to the
 [delivery recommendation](#choosing-delivery-for-a-source-we-control).
+
+## Without prefetch on our own page
+
+For a controlled player, keep the [original seven six-second HLS
+parts](#six-second-segments), including AAC in the disconnected
+guest. This uses the earlier 71,739,981-byte sixth part. The recent
+TV tests used a smaller video-only version. Use the archived Base,
+library and 128 MiB limit of `a28f4c3539f7` and the same Shaka
+4.15.56. Change `streaming.segmentPrefetchLimit` from 1 to 0 on
+the local test page. Read it back with the 10 s rebuffering goal
+and the 60 s buffering goal. Start the page once. No receiver or
+service page on the TV changed.
+
+| In the closed ARM guest | Original | Prefetch off |
+| --- | ---: | ---: |
+| First playing report on the page clock | 16.732 s | 6.615 s |
+| Sixth part, first response from the server | 22.127 s | 5.155 s |
+| End on the page clock | 113.479 s | 70.659 s |
+| Last media time | 40.083 s | 40.083 s |
+| Decoded | 960 | 960 |
+| Shown / omitted | 861 / 99 | 862 / 98 |
+
+The shorter transfer exposed another delay. The fifth and sixth
+picture appends each hit the buffer limit once at media times
+10.424 s and 21.699 s. The player requested both parts again.
+The sixth took 5.339 s on retry. Base counted 34 waits totaling
+18.260 s. All 57 independent receiver status requests returned,
+median 7 ms and maximum 57 ms. These measure the receiver,
+separate from the page. No watchdog event or memory exhaustion.
+
+Disabling prefetch reduced the transfer cost here. It did not
+deliver continuous playback. Keep the [delivery recommendation](#choosing-delivery-for-a-source-we-control).
+For an application with its own player, measure a smaller forward
+buffer goal with prefetch still off. Count repeated requests and
+missed pictures separately. The default Cast receiver does not
+give us this setting. Keep its high-only HLS and DASH cases open.
