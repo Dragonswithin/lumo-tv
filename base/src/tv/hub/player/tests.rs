@@ -713,3 +713,48 @@ fn pause_and_stop_can_overtake_an_unsent_jump() {
     tv.player_news(ticket, News::Nothing(None), now);
     assert_eq!(tv.player_order(), None);
 }
+
+#[test]
+fn local_focus_waits_for_the_presented_visit_and_never_returns_its_text() {
+    use serde_json::json;
+    let now = Instant::now();
+    let read = |tv: &Tv| {
+        let value: serde_json::Value = serde_json::from_str(&tv.focus().to_string()).unwrap();
+        (
+            value["page"].clone(),
+            value["row"].clone(),
+            value["opens"].clone(),
+        )
+    };
+    let hidden = (json!("other"), json!(null), json!(null));
+    let mut tv = apps(now, true);
+    assert_eq!(read(&tv), hidden);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("apps"), json!(0), json!("tv.player")));
+    press(&mut tv, Key::Ok, now);
+    assert_eq!(read(&tv), (json!("keyboard"), json!(null), json!(null)));
+
+    let mut tv = open(now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("code", "Code", Value::Fact("123456".into()))],
+        now,
+    );
+    assert_eq!(read(&tv), hidden);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("player"), json!(0), json!("code")));
+    assert!(!tv.focus().to_string().contains("123456"));
+
+    let mut tv = open(now);
+    answer(&mut tv, ROOT, links(), now);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("player"), json!(0), json!("row.0")));
+    press(&mut tv, Key::Down, now);
+    assert_eq!(read(&tv), hidden);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("player"), json!(1), json!("row.1")));
+    let (mut tv, _) = playing(now);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("movie"), json!(null), json!(null)));
+}

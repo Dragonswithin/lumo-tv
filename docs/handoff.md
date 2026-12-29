@@ -5,10 +5,9 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `73f6fbab390f` adds [native Lumo Player](changes/player-install.md#installing-base-and-player-separately)
-alongside Litefin. Its inverse removes Player and its saved
-login and requires confirmation. External rollback
-restores `609c95c799f5`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `c10389d46862` keeps native Lumo Player and adds the
+[local app selection check](changes/player-install.md#checking-a-selection-before-ok). External rollback
+restores `73f6fbab390f`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
@@ -291,9 +290,9 @@ neither can have more than 64 MB. That is in `base/src/parts.rs` and `base/src/p
 guests both were frozen. They answered again after 84 to 94 seconds. Without this they stayed silent for the
 whole trial.
 **A program with a `Limit` has to answer at its socket within a minute,** whatever else it does.
-The reference TV still has no limit for Hub. The [development
-version](issues.md#pending-reliability-and-installation-checks) has a 64 MiB
-Hub limit and a guest check for an absent socket. Phone and network
+The [Hub update](changes/player-install.md#watching-the-services)
+on December 29 added a 64 MiB address limit on the reference TV.
+The guest also exercised recovery after a missing socket. Phone and network
 limits reached the TV on December 28, 2026. In the first 17 minutes there neither was ended without a reason,
 and nobody has frozen one on the TV. The 64 MB themselves were never reached: in a guest the limit was lowered
 from outside, and a `lumo-phone` without memory ended and was back at once.

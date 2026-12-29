@@ -262,6 +262,41 @@ impl Tv {
         (!visit.name.is_empty()).then(|| hub::ID.into())
     }
 
+    /// Report only destinations that Base recognizes. A visit can retain
+    /// the previous selection while the next page is still being drawn.
+    pub(super) fn hub_position(&self) -> (&'static str, Option<usize>, Option<String>) {
+        let Some(visit) = &self.hub else {
+            return ("none", None, None);
+        };
+        let hidden = ("other", None, None);
+        if visit.read_web {
+            return hidden;
+        }
+        let row = visit.row();
+        match self.foreground().as_deref() {
+            Some(lumo_line::player::ID) if self.player_has_media() => ("movie", None, None),
+            Some(lumo_line::player::ID) => {
+                let action = visit
+                    .focus
+                    .zip(row)
+                    .map(|(i, row)| super::report::player_row(i, &row.id));
+                ("player", visit.focus, action)
+            }
+            Some(hub::ID) => {
+                let (page, link) = match visit.name.as_str() {
+                    ROOT => ("watch", "apps"),
+                    "apps" => ("apps", player::LINK),
+                    _ => return hidden,
+                };
+                let opens = row.filter(|r| {
+                    r.id == link && matches!(&r.value, Value::Page { id, .. } if id == link)
+                });
+                (page, visit.focus, opens.map(|_| link.into()))
+            }
+            _ => hidden,
+        }
+    }
+
     pub(super) fn check_hub(&mut self) {
         if !self.has_hub() {
             self.hub = None;

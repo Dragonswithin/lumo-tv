@@ -82,3 +82,28 @@ access, Cast identity, Web Engine, HDMI-5 and sound settings.
 The [inverse](../alone.md#removing-lumo-player) restores
 `609c95c799f5` and needs confirmation to remove Player and any
 saved sign-in. Physical removal has not been tested.
+
+## Checking a selection before OK
+
+The local owner's `lumo-base focus` read now identifies Watch,
+Apps, Player and movie playback. It waits for the current
+selection to reach the display. `opens` names the Apps or
+Player link or a standard Player action. Library rows use
+numbers. Account names, server addresses, titles, code values
+and typed text stay off this interface. The keyboard hides
+the selection. No remote permission changed.
+
+In the ARM guest the paired remote opened Watch, moved to Apps,
+chose Player and opened Server Address. While the keyboard was
+visible the reply hid the action and row, including after text
+entry. Exit returned to HDMI. A selected page tells us where
+the next key will go. A panel recording is still needed to
+tell what picture a person sees.
+
+The M60-D1 kept `c10389d46862` over `73f6fbab390f`. Player,
+its certificate notice and the optional program inventory matched
+the previous package. The real remote reached Apps, the Player
+address field and Quick Connect on a temporary local server.
+The first recording did not resolve the code, so the visit was
+canceled and the TV returned to HDMI-5 with no saved account.
+The previous package keeps Player installed.
