@@ -254,8 +254,12 @@ The last 50 photos, albums, favorites, named people and all photos by
 month are lists of their own. A row says when the photo was taken, by the
 clock of that place. Its description, city and country are beside it.
 An album has the order that was chosen in Immich and also shows what is
-in the archive. A search finds albums and people by their name, and
-photos by what they show if the machine learning of the server is on.
+in the archive. **On This Day** has what was taken on the same day in the
+last 30 years, the last year first. Only Base knows the time zone, so it tells
+Player at the start of each visit which day it is. The list is missing as long
+as the TV has no time or no time zone. A search finds albums and people by
+their name, and photos by what they show if the machine learning of the
+server is on.
 Videos are among the photos, at their place in time.
 
 OK shows a photo on the whole screen. Left and Right, or Up and Down, go to the
