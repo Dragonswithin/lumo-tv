@@ -5,9 +5,9 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `32b464723f99` adds paired [app reports and shortcuts](changes/player-install.md#app-shortcuts-from-a-paired-remote)
-to Phone Control. External rollback
-restores `75804d37d82d`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `2f4561eaaa97` confirms the [active phone prompt](changes/player-install.md#confirming-the-active-phone-prompt)
+before saving a pairing. External rollback
+restores `32b464723f99`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages

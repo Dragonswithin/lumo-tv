@@ -256,3 +256,31 @@ It reached one between Play and the first settled pause and stayed
 there during the caption changes and return to HDMI. No matching
 memory warning or crash was logged. The triggering operation is
 still unknown.
+
+## Confirming the active phone prompt
+
+Release `2f4561eaaa97` pairs the new Base with the Phone Control
+from `32b464723f99`. When a controller enters a code, Base checks
+that the same request is still on a lit screen and clears it in
+one operation. Phone Control saves the new pairing only after
+confirmation. Two independent builds produced the same Base.
+The media code, Cast and the Web Engine payload stayed the same.
+
+Focused checks rejected a different request, a second use, expiry
+and a dismissed prompt. With the legacy command an unnumbered
+prompt still worked. The local focus report omitted the code.
+
+In the isolated ARM guest, the existing controller dismissed a
+second controller's request with Back. Its own app report went
+from no app during the prompt back to HDMI-5. A third controller
+then requested a fresh prompt and paired with the code shown on
+the virtual panel. Both paired controllers reported HDMI-5. The
+external undo restored all twelve programs and libraries. The
+original guest login, pairing and input survived both updates.
+
+On the M60-D1 the normal updater kept the new release and left
+nothing queued. The paired PC remote, a fresh admin login, the
+Cast identity, Web Engine and optional Player all checked out.
+HDMI-5 returned at 1080p120 SDR with low latency on and the same
+audio settings. No new handset was paired on the reference set.
+The exact undo package restores `32b464723f99`.

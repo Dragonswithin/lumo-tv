@@ -49,6 +49,8 @@ The phone API is unchanged. An older Base has no request check. In
 that combination Phone Control verifies a lit screen with a prompt
 and sends its screen mark back on dismissal. This cannot detect every
 change between two similar screens. Update both parts together.
+The [pairing checks](changes/player-install.md#confirming-the-active-phone-prompt)
+cover a dismissed request and a new phone in the isolated guest.
 
 ### Replacing a lost phone
 
