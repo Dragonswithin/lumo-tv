@@ -542,8 +542,10 @@ Home → Apps on the [owner build](changes/player-install.md#installing-base-and
 exercised sign-in, search, captions, pause, return to the same
 row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
 on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-update-pairs)
-cover separate addition, replacement and removal. Keep the
-results distinct from physical TV measurements. Use one TV playback path for films, music
+cover separate addition, replacement and removal. A [real TV
+visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
+Direct Play to the last half-second marker on both halves and a
+return to the same result. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing

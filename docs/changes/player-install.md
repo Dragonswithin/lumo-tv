@@ -107,3 +107,8 @@ address field and Quick Connect on a temporary local server.
 The first recording did not resolve the code, so the visit was
 canceled and the TV returned to HDMI-5 with no saved account.
 The previous package keeps Player installed.
+
+With recording exposure set for the panel, a later visit reached
+[the generated Jellyfin film](../lumo-player.md#native-jellyfin-on-the-m60-d1)
+and returned to the same result. The server, login and library
+were temporary. No assistant permissions changed.

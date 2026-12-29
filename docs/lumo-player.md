@@ -11,6 +11,60 @@ and the [native Lumo Player](changes/player-install.md#installing-base-and-playe
 The two apps have separate sign-ins. Open Home → Apps → Lumo
 Player for the native client.
 
+## Native Jellyfin on the M60-D1
+
+On December 29 the TV ran `c10389d46862` with the same Player
+as [the separate install](changes/player-install.md#installing-base-and-player-separately).
+Home → Apps → Lumo Player opened the client. The paired remote
+entered the address of a temporary Jellyfin 12.4 server. A local
+camera check read Quick Connect on the TV. Only the generated
+library's new viewer signed in. Access for assistants stayed off.
+
+Search found one film. With the English subtitle track selected,
+Jellyfin reported Direct Play for a 24-second silent H.264 Matroska
+film at 960×540 and 24 fps. The server recorded completion. The
+TV counted 576 pictures shown and none left out. The title page
+returned. Back restored the same search result, then Search.
+
+The film carried the same half-second counter on both sides.
+A 30 fps camera recording sampled at 10 Hz gave 234 readable
+pairs. Both sides agreed on every pair, advancing through marks
+1 to 47 in order. Mark 0 and the subtitle text could not be
+confirmed in this recording. The shot verifies motion to the
+last interval. It cannot establish that every frame was visible.
+
+The memory guard count rose from zero to one during the visit
+and stayed there on HDMI-5. There was no matching kernel message.
+When the event occurred and what caused it remain unknown.
+
+In a second Jellyfin visit the server reported Pause at
+4.783 s, a forward jump to 14.783 s and a reverse jump to
+4.783 s. Both jumps stayed paused. The next pause reached
+7.494 s. The test expected Resume to be highlighted automatically
+and stopped. It did not verify a return to this Jellyfin title.
+
+### Resume with the test server
+
+The [stand-in](../player/README.md#the-stand-in-server) used a
+24-second version of First Light and a silent stereo track.
+The real TV returned from the film with Play from Beginning
+selected. Up reached Resume. Back restored the result, Search,
+then Apps. A fresh visit opened Continue Watching. The saved
+position was 7.342 s. The first advancing report was 7.422 s.
+Paused jumps went from 9.027 s to 19.027 s and back. The film
+finished and returned to the same row. The guard stayed at one.
+
+The initial pause report was 7.210 s, 132 ms behind the saved
+position. Check the last held clock against both the title and
+the server. This trial measured the TV controls and server reports
+without a camera. It leaves visible captions, sound and resume
+with the real server open.
+
+The test viewer was signed out through Settings, including once
+with the test server already offline. The local login was absent.
+HDMI-5 returned at 1080p120 SDR with low latency on and the same
+sound settings. Test recordings were analyzed locally and deleted.
+
 ## Evidence on December 28, 2026
 
 The [Jellyfin client](../player/src/jellyfin.rs) ran against a disposable
@@ -73,8 +127,9 @@ the phone pairing, login and HDMI-5. The reference card was unchanged.
 
 Both trials were confined to the guest. Check [mixed-rate
 AVC](issues.md) on the panel before advertising smooth playback.
-Physical playback, subtitle visibility, sound and the behavior
-of an actual library after an update remain unverified. Keep
+See [the later TV check](#native-jellyfin-on-the-m60-d1) for
+physical playback. Sound and the behavior of an actual library
+after an update remain unverified. Keep
 Hub viewing history private until the owner opts in.
 
 ### Untimed films

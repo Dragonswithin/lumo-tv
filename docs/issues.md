@@ -101,8 +101,13 @@ and the earlier manager comparison have different scope.
   the local login, retained Hub and returned through all three inverses.
   [The owner TV](changes/player-install.md#installing-base-and-player-separately)
   kept Player as a separate program alongside Litefin. The first
-  startup had no account. Physical playback, removal and home
-  network discovery still need proof.
+  startup had no account. [Native playback](lumo-player.md#native-jellyfin-on-the-m60-d1)
+  completed a silent 24 s H.264 film. The panel check reached the
+  final mark on both sides. The first half-second remains open.
+  Both paused jumps reached the expected server times. Resume
+  worked with the test server. The initial pause report was 132 ms
+  behind the saved position. Check resume with Jellyfin on the TV.
+  Physical removal and home network discovery still need proof.
 
 ## Release blockers and hardware limits
 
