@@ -774,3 +774,37 @@ and completion overhead open for investigation.
 Single runs under each policy do not establish a repeatable
 gain at every size. No one observed the pictures. These counts
 cannot rule out artifacts or establish smooth motion.
+
+## Allocation during rate estimation
+
+On December 29, we compared the [rate estimator](../../base/src/media/pace.rs)
+at `e21caff` with fixed storage for the opening 32 timestamps and a
+rolling set of four. The original collected two temporary vectors
+even after reaching 60 fps. The new code stops updating the peak at
+the fastest rate it recognizes. It still completes the opening sample.
+Both versions choose the median positive distance between sorted,
+distinct times and use the same tolerance for familiar rates.
+
+On the host, 2,048 sequences of 96 timestamps included nine frame
+rates, whole milliseconds, reordered, repeated and missing times,
+jitter and both signed time limits. Comparing both answers after
+every input matched all 196,608 times. A separate allocator count
+over 432,000 timestamps and one read of the opening rate fell from
+864,006 calls to zero at both 24 and 60 fps. The estimator itself
+grew from 64 to 304 bytes on this computer and has no separate
+buffers.
+
+In an optimized build without the allocation counter, alternating
+the order over seven pairs of runs gave these medians for the whole
+432,000 timestamps.
+
+| Rate | Original | Fixed storage |
+| --- | ---: | ---: |
+| 24 fps | 16.04 ms | 14.34 ms |
+| 60 fps | 19.36 ms | 0.37 ms |
+
+The ranges overlapped at 24 fps. These host costs are tiny compared
+with the playback interval. They give no evidence of a cause for
+dropped pictures, stalls or panel judder. This change leaves the
+AVC switch policy and the optional timestamp sampler alone. The
+physical baseline remains [playback without the sampler](#playback-with-internal-sampling-disabled).

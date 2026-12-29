@@ -8,7 +8,6 @@
 //!
 //! A site that changes the quality in the middle of a movie can change the rate, too. `highest`
 //! follows that for VP9, whose stream says nothing about it.
-use std::collections::VecDeque;
 
 /// So many pictures are enough, and with fewer distances than the second number nobody can tell.
 const ENOUGH: usize = 32;
@@ -21,26 +20,35 @@ const NEAR_PERCENT: i64 = 4;
 /// The times of pictures, in microseconds and in the order of the stream.
 #[derive(Default)]
 pub(super) struct Pace {
-    first: Vec<i64>,
-    last: VecDeque<i64>,
+    first: [i64; ENOUGH],
+    count: usize,
+    last: [i64; LEAST + 1],
     highest: Option<u32>,
 }
 
 impl Pace {
     pub fn note(&mut self, pts: i64) {
-        if self.first.len() < ENOUGH {
-            self.first.push(pts);
+        if self.count < ENOUGH {
+            self.first[self.count] = pts;
+            self.count += 1;
         }
-        if self.last.len() > LEAST {
-            self.last.pop_front();
+        // Once we reach the fastest rate we recognize, no later
+        // window can raise it. Still finish collecting the opening.
+        if self.highest == Some(60) {
+            return;
         }
-        self.last.push_back(pts);
-        self.highest = self.highest.max(rate(self.last.iter().copied()));
+        self.last.rotate_left(1);
+        self.last[LEAST] = pts;
+        if self.count > LEAST {
+            let mut last = self.last;
+            self.highest = self.highest.max(rate(&mut last));
+        }
     }
 
     /// What the movie begins with.
     pub fn rate(&self) -> Option<u32> {
-        rate(self.first.iter().copied())
+        let mut first = self.first;
+        rate(&mut first[..self.count])
     }
 
     /// The highest rate of some pictures in a row until now. A decoder that takes a movie for
@@ -51,17 +59,24 @@ impl Pace {
     }
 }
 
-fn rate(times: impl Iterator<Item = i64>) -> Option<u32> {
-    let mut times: Vec<_> = times.collect();
+/// Use a copy of the times as space for the gaps. Each gap ends
+/// after the position where we store it. Repeated timestamps count once.
+fn rate(times: &mut [i64]) -> Option<u32> {
     times.sort_unstable();
-    times.dedup();
-    let pairs = times.windows(2);
-    let mut steps: Vec<_> = pairs.map(|pair| pair[1].saturating_sub(pair[0])).collect();
-    if steps.len() < LEAST {
+    let mut count = 0;
+    for i in 1..times.len() {
+        let step = times[i].saturating_sub(times[i - 1]);
+        if step > 0 {
+            times[count] = step;
+            count += 1;
+        }
+    }
+    if count < LEAST {
         return None;
     }
+    let steps = &mut times[..count];
     steps.sort_unstable();
-    usual(steps[steps.len() / 2])
+    usual(steps[count / 2])
 }
 
 fn usual(step: i64) -> Option<u32> {
@@ -286,6 +301,22 @@ mod tests {
         // In the order of a stream whose pictures need later ones, and with one missing.
         let stream = [0, 3, 1, 2, 6, 4, 8, 7, 9].map(|i| i * 40_000);
         assert_eq!(rate(stream), Some(25));
+    }
+
+    #[test]
+    fn the_opening_still_counts_after_an_early_fast_burst() {
+        let mut pace = Pace::default();
+        for i in 0..4 {
+            pace.note(i * 16_667);
+        }
+        assert_eq!((pace.rate(), pace.highest()), (Some(60), Some(60)));
+        for i in 0..28 {
+            pace.note(70_000 + i * 41_667);
+        }
+        for i in 0..64 {
+            pace.note(2_000_000 + i * 33_333);
+        }
+        assert_eq!((pace.rate(), pace.highest()), (Some(24), Some(60)));
     }
 
     #[test]
