@@ -166,7 +166,10 @@ pub fn obstacle(track: &Track) -> &'static str {
 }
 
 fn picture(picture: &Picture) -> String {
-    let size = match picture.width.max(picture.height.saturating_mul(16) / 9) {
+    // A film from a phone can stand upright.
+    let long = picture.width.max(picture.height);
+    let short = picture.width.min(picture.height);
+    let size = match long.max(short.saturating_mul(16) / 9) {
         3200.. => "4K",
         2240.. => "1440p",
         1600.. => "1080p",
@@ -340,6 +343,27 @@ mod tests {
             ..wide
         };
         assert_eq!(picture(&old), "1080p");
+    }
+
+    #[test]
+    fn a_picture_on_its_side_has_the_same_size() {
+        for (width, height, size) in [
+            (2160, 3840, "4K"),
+            (1080, 1920, "1080p"),
+            (720, 1280, "720p"),
+            (480, 854, "SD"),
+        ] {
+            for (width, height) in [(width, height), (height, width)] {
+                let range = Range::Sdr;
+                let film = Picture {
+                    width,
+                    height,
+                    range,
+                    is_original: true,
+                };
+                assert_eq!(picture(&film), size, "{width}x{height}");
+            }
+        }
     }
 
     #[test]
