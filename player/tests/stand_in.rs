@@ -288,6 +288,40 @@ fn connected(room: &Room) -> lumo_player::jellyfin::Jellyfin {
 }
 
 #[test]
+fn a_missed_answer_keeps_the_code_on_the_screen() {
+    use lumo_line::{
+        page::{Order, Page, Value},
+        player::address,
+    };
+    use lumo_player::{pages::Visit, sample::LOOKS};
+    let room = Room::new("missed");
+    let mut library = lumo_player::jellyfin::Jellyfin::new(
+        "test-device".into(),
+        std::sync::Arc::new(rustls::RootCertStore::empty()),
+    );
+    library.sign_in(&room.address.to_string()).unwrap();
+    let mut visit = Visit::new(6);
+    let root = address(6, "home");
+    let mut look = || {
+        let order = Order::Page(root.clone());
+        let reply = visit.request(&mut library, &order, false).unwrap();
+        Page::read(&reply.lines, &root).unwrap().rows.remove(0)
+    };
+    let flag = room.films.join("starting");
+    std::fs::write(&flag, []).unwrap();
+    let missed = look();
+    // Base asks again only while a row has this name.
+    assert_eq!(missed.id, "code");
+    assert_eq!(missed.value, Value::Fact(CODE.into()));
+    assert!(missed.help.starts_with("The server is not answering."));
+    std::fs::remove_file(flag).unwrap();
+    for _ in 0..LOOKS {
+        assert_eq!(look().id, "code");
+    }
+    assert_eq!(look().id, "refresh");
+}
+
+#[test]
 fn client_matches_every_kind_of_page() {
     let room = Room::new("client-pages");
     let mut library = connected(&room);

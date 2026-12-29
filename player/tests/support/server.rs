@@ -129,6 +129,9 @@ impl StandIn {
                 *looks = Some(0);
                 return code(*looks);
             }
+            ("GET", ["quickconnect", "connect"]) if self.films.join("starting").exists() => {
+                return Answer::Refused(503);
+            }
             ("GET", ["quickconnect", "connect"]) if value("secret") == SECRET => {
                 *looks = looks.map(|looks| looks + 1);
                 return looks.map_or(Answer::Refused(404), |looks| code(Some(looks)));

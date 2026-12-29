@@ -68,6 +68,13 @@ impl Visit {
                 },
                 Ok(Account::Nobody) => picker(),
                 Err(why) => {
+                    // The code can still be confirmed. Base asks again only
+                    // while it sees one.
+                    if let Account::Code { server, code } = library.identity() {
+                        let mut page = waiting(server, code);
+                        page.rows[0].help = why.into();
+                        return page;
+                    }
                     let mut page = picker();
                     page.rows.insert(
                         0,
