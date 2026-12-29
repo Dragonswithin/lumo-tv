@@ -440,7 +440,9 @@ For each picture the reader adds the sample duration to its
 presentation time in track ticks. It keeps the greatest end time
 across the whole index. Only that result is scaled to the clock in
 the end message. A seek uses the same end time. The last packet in
-decode order can precede another picture on screen.
+decode order can precede another picture on screen. If Resume lands
+inside the final picture, the sender [starts that picture there](../docs/changes/player-install.md#seeking-inside-the-last-image)
+so Base keeps it visible for the remaining time.
 
 The file test compares a progressive HEVC file, an AVC file with
 the index first and a second AVC file with signed composition offsets

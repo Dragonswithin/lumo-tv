@@ -890,27 +890,47 @@ fn held_last_picture(b_frames: &str, expected_end: i64) {
     let movie = mp4::Movie::open(Box::new(file), size, None).unwrap();
     assert!(movie.tracks.video.duration.is_none());
     let mut feed = Feed::new(Data::Mp4(Box::new(movie)), Duration::ZERO, 1).unwrap();
-    for (number, from, expected) in [(1, 0, 240), (2, 11, 48)] {
+    let mut original = Vec::new();
+    for (number, from, expected) in [
+        (1, 0, 240),
+        (2, 11_000_000, 48),
+        (3, 9_950_000, 48),
+        (4, expected_end - 1, 48),
+        (5, expected_end, 48),
+    ] {
         if number != 1 {
-            feed.seek(number, Duration::from_secs(from)).unwrap();
+            feed.seek(number, Duration::from_micros(from as u64))
+                .unwrap();
         }
         let mut pictures = 0;
-        let mut last = None;
+        let mut visible = Vec::new();
         let mut end = None;
         while let Some(m) = feed.message().unwrap() {
             assert_eq!(m.number, number);
             match m.kind {
                 Kind::Picture => {
                     pictures += 1;
-                    last = last.max(Some(m.pts));
+                    if m.pts >= from {
+                        visible.push((m.pts, packet_hash(&m.data)));
+                    }
                 }
                 Kind::VideoEnd => end = Some(m.pts),
-                Kind::Start => assert_eq!(m.pts, from as i64 * 1_000_000),
+                Kind::Start => assert_eq!(m.pts, from),
                 _ => {}
             }
         }
         assert_eq!(pictures, expected);
-        assert_eq!(last, Some(9_958_333));
+        if number == 1 {
+            original = visible;
+            original.sort_unstable();
+            assert_eq!(original.len(), 240);
+            assert_eq!(original.last().unwrap().0, 9_958_333);
+        } else if from < expected_end {
+            let (pts, hash) = original.last().unwrap();
+            assert_eq!(visible, [((*pts).max(from), hash.clone())]);
+        } else {
+            assert!(visible.is_empty());
+        }
         assert_eq!(end, Some(expected_end));
     }
 }

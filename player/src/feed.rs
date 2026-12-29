@@ -95,6 +95,7 @@ struct Stream {
     number: u32,
     first: u32,
     from: i64,
+    held_picture: Option<i64>,
     video: video::Video,
     sound: Option<sound::Sound>,
     done: bool,
@@ -212,6 +213,10 @@ impl Stream {
             number,
             first,
             from,
+            held_picture: match movie {
+                Movie::Mp4(file) => file.held_picture(from)?,
+                Movie::Matroska(_) => None,
+            },
             video,
             sound,
             ready,
@@ -268,7 +273,13 @@ impl Stream {
                 }
             }
             Format::Video(..) => {
-                if let Some((shape, picture)) = self.video.picture(number, &packet)? {
+                if let Some((shape, mut picture)) = self.video.picture(number, &packet)? {
+                    // Base hides pictures older than the seek. Let the
+                    // last one out for the rest of its display interval.
+                    if self.held_picture == Some(packet.pts) {
+                        picture.pts = self.from;
+                        self.held_picture = None;
+                    }
                     self.ready.extend(shape);
                     self.ready.push_back(picture);
                 }

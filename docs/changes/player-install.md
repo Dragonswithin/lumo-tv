@@ -694,3 +694,30 @@ sender. The first and last visible pictures, especially on a seek
 into a long hold, still need a panel check. Cast and Matroska use
 their existing end messages. To undo this change restore the
 earlier Player MP4 and feed sources together.
+
+## Seeking inside the last image
+
+After the [end time correction](#the-last-picture-in-an-mp4), Play
+could last through the still. A seek to 11 seconds sent 48 AVC
+packets, all timed before the target. Base uses those to prepare
+the decoder and has nothing to show. For a seek inside that last
+interval Player now gives the picture with the greatest presentation
+time the requested start time. It does this once, after checking the
+original picture. It leaves the file, sound and video end unchanged.
+
+**December 29, host check from `6c8d2a6`.** With and without reordered
+AVC the last packet for display matched the original at 11 seconds
+and one microsecond before the end. No picture started at the end.
+At 9.950 s the picture due at 9.958333 s kept its timestamp. This
+also uses the [Base correction for reordered input](movie-completion.md#a-seek-into-reordered-pictures).
+
+A fresh Player feed began at 11 s, jumped to zero and then to
+10.05 s, with a separate MP4 for each codec and picture order.
+With and without B pictures, AVC and HEVC all decoded the original
+last image on each jump into the hold. For HEVC with B pictures,
+the Base filter excluded three pictures needing references before
+the key and
+FFmpeg decoded 48 from the 51 received. On the return to zero
+all four files matched all 240 images. These were silent films.
+The panel still needs a paused seek and a Resume check. Revert
+this Player change to undo the adjustment to the last timestamp.

@@ -313,7 +313,9 @@ of the first four seconds and the final image. The file remained
 open through both seeks. [Using the sample durations](changes/player-install.md#the-last-picture-in-an-mp4)
 changed each MP4 end message from 9,999,999 to 10,000,000 microseconds.
 It also kept a still image on the timeline for nearly two more
-seconds in a variable-rate test. Matroska retained the previous
+seconds in a variable-rate test. On [a seek into that image](changes/player-install.md#seeking-inside-the-last-image)
+the sender makes it available at the target time.
+Matroska retained the previous
 result of 9,999,666 microseconds for the ten-second test.
 
 Two silent 1280 × 720 AVC files relied on MP4 timing alone.

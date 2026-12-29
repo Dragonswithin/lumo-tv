@@ -169,6 +169,14 @@ impl Movie {
         Ok(self.video.end()? / 1000)
     }
 
+    /// A seek past the last picture's start can still land inside
+    /// its display interval. Return the original nanosecond timestamp
+    /// so the sender can identify it even among reordered packets.
+    pub(crate) fn held_picture(&self, from_us: i64) -> Result<Option<i64>> {
+        let last = self.video.last_pts;
+        Ok((last / 1000 < from_us && from_us < self.video_end()?).then_some(last))
+    }
+
     /// The decoder receives the preceding sync sample and the
     /// pictures between it and the target. Base suppresses preroll.
     pub fn seek(&mut self, to: Duration) -> Result<()> {

@@ -196,6 +196,7 @@ pub(super) struct Index {
     // advances from here through tables alone without reading media.
     marks: Vec<(i64, Cursor)>,
     latest_key: Option<i64>,
+    pub(super) last_pts: i64,
     end_tick: i64,
 }
 
@@ -301,6 +302,7 @@ impl Index {
                 cursor: Cursor::default(),
                 marks: Vec::new(),
                 latest_key: None,
+                last_pts: i64::MIN,
                 end_tick: i64::MIN,
             },
         ))
@@ -371,6 +373,7 @@ impl Index {
         // The last sample in file order need not be last on screen.
         // Add each sample's own duration before comparing their ends.
         // Convert just the latest end to avoid another division per packet.
+        self.last_pts = self.last_pts.max(sample.pts);
         self.end_tick = self.end_tick.max(sample.end_tick);
         if sample.key {
             if self.latest_key.is_some_and(|prev| sample.pts <= prev) {
