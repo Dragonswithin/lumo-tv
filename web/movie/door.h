@@ -4,7 +4,8 @@
 //
 // One media element of the page is one `Film`, with up to two tracks. Its two sinks find it
 // through the pipeline that they are in. Every start and every seek is a new number in the
-// base. All times are microseconds of the film. The functions can be called from any thread.
+// base, and so is a film that gets more pictures after its end. All times are microseconds of
+// the film. The functions can be called from any thread.
 #pragma once
 #include <gst/gst.h>
 

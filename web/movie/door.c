@@ -80,6 +80,7 @@ typedef struct {
     guint seek;       // which start or seek its data belongs to
     gboolean repeats; // it delivers again what the base has already
     gboolean is_fed;  // the base has some of it since the last seek
+    gboolean is_closed; // and knows its `end`. After that it takes sound, but no pictures
     gint64 last;      // the latest time in the base,
     gint64 end;       // when that is over,
     gint64 whole;     // and up to when nothing is missing
@@ -203,7 +204,8 @@ static void check_supply(Film *film) {
 // Nothing comes for this track any more.
 static void end_track(Film *film, TrackKind kind) {
     Track *track = &film->tracks[kind];
-    if (film->number && track->seek == film->seek && !track->ended) {
+    if (film->number && track->seek == film->seek && !track->ended && !track->is_closed) {
+        track->is_closed = track->is_fed;
         if (track->is_fed)
             say(film, kind == PICTURES ? VIDEO_END : SOUND_END, track->end);
         else if (kind == PICTURES)
@@ -212,6 +214,18 @@ static void end_track(Film *film, TrackKind kind) {
             say(film, READY, 0);
     }
     track->ended = TRUE;
+}
+
+// Where the page has been told that the film is.
+static gint64 place(Film *film) {
+    gint64 now = reached(film), end = G_MININT64;
+    for (int kind = 0; kind < TRACKS; kind++) {
+        const Track *track = &film->tracks[kind];
+        if (track->joined && track->is_fed)
+            end = MAX(end, track->ended || track->is_closed ? track->end : G_MAXINT64);
+    }
+    // The clock of the base goes on after the end.
+    return film->told = MAX(film->told, end == G_MININT64 ? now : MIN(now, end));
 }
 
 // Nothing is missing before this time. Some files just go on later and do not say so before.
@@ -376,6 +390,7 @@ static void start(Film *film, guint seek, gint64 origin) {
     g_array_set_size(film->ahead, 0);
     for (int kind = 0; kind < TRACKS; kind++) {
         film->tracks[kind].is_fed = film->tracks[kind].repeats = FALSE;
+        film->tracks[kind].is_closed = FALSE;
         film->tracks[kind].last = film->tracks[kind].end = film->tracks[kind].whole = origin;
     }
     say(film, START, origin);
@@ -440,6 +455,11 @@ GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *
             if (door.film && door.film != film && door.film->playing && !door.film->has_failed)
                 continue;
             start(film, track->seek, times->origin);
+        } else if (kind == PICTURES && track->is_closed && track->seek == film->seek &&
+                   !film->has_failed) {
+            // The page has added pictures after the last one, or put others in its place. The film
+            // begins again where it is, as after a jump to there, but only for the base.
+            start(film, film->seek, place(film));
         }
         if (film->has_failed) {
             flow = GST_FLOW_ERROR;
@@ -475,6 +495,7 @@ GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *
         send_packet(film->number, kind == PICTURES ? PICTURE : SAMPLES, times->pts, packet);
         packet = NULL;
         track->is_fed = TRUE;
+        track->is_closed = FALSE;
         // A picture can come before others that are shown earlier. They are all there when the
         // next one goes further.
         if (kind == PICTURES && times->pts > track->last)
@@ -518,8 +539,9 @@ GstFlowReturn film_end(Film *film, TrackKind kind) {
         for (;;) {
             // A complete flush can happen before this waiter gets the lock
             // again. Never let an old EOS consume the next stream's reply.
-            if (track->flushing || !track->ended || track->seek != seek ||
-                film->seek != seek || film->number != number) {
+            // The end of the sound stays when only the pictures begin again.
+            if (track->flushing || !track->ended || track->seek != seek || film->seek != seek ||
+                (kind == PICTURES && film->number != number)) {
                 flow = GST_FLOW_FLUSHING;
                 break;
             }
@@ -596,17 +618,8 @@ gboolean film_position(Film *film, gint64 *position) {
     for (int kind = 0; kind < TRACKS; kind++)
         if (film->tracks[kind].joined && film->tracks[kind].seek > film->seek)
             known = FALSE;
-    if (known) {
-        gint64 now = reached(film), end = G_MININT64;
-        for (int kind = 0; kind < TRACKS; kind++) {
-            const Track *track = &film->tracks[kind];
-            if (track->joined && track->is_fed)
-                end = MAX(end, track->ended ? track->end : G_MAXINT64);
-        }
-        // The clock of the base goes on after the end.
-        film->told = MAX(film->told, end == G_MININT64 ? now : MIN(now, end));
-        *position = film->told;
-    }
+    if (known)
+        *position = place(film);
     g_mutex_unlock(&door.lock);
     return known;
 }
