@@ -6,6 +6,16 @@
 //! in nearly every movie.
 use super::headers::{Bits, Unit, sequences};
 
+/// HEVC unit containing the Dolby Vision dynamic metadata (RPU).
+pub const RPU: u8 = 62;
+
+/// Without the two-byte HEVC header. A zero in the four profile
+/// bits identifies pictures whose colors need the description.
+/// An ordinary HDR base layer remains usable without the RPU.
+pub fn requires_vision(description: &[u8]) -> bool {
+    matches!(description, [0x19, _, _, profile, ..] if profile >> 3 & 15 == 0)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sequence {
     pub coded: [u32; 2],

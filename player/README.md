@@ -475,7 +475,10 @@ lengths before it releases a Start message. It uses the same
 [Annex B conversion](../line/src/cast/video/annex.rs) as Cast.
 AVC checks both coded dimensions and the reference count of each
 sequence against the [TV measurements](../docs/changes/movie-completion.md#h264-reference-pictures-at-narrower-widths).
-HEVC checks size, chroma and depth. The same file can keep its
+HEVC checks size, chroma, depth and the need for Dolby Vision
+color processing. A [profile 5 picture mislabeled as SDR](../docs/changes/player-install.md#a-missing-dolby-vision-label)
+can retain incorrect colors through a server conversion. Player
+keeps that picture out of the decoder. The same file can keep its
 decoder identity across a seek. A newly opened film gets a new one.
 If the original picture cannot be used, the client can ask for
 one converted stream. A conversion requested at the start counts

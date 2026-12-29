@@ -14,6 +14,30 @@ use std::io::{Error, ErrorKind, Result};
 use std::time::{Duration, Instant};
 pub use video::DecoderLimit;
 
+/// A profile 5 picture can be signaled only in the video packets.
+/// A server that calls it SDR can preserve the wrong colors even
+/// when asked to convert it. Never send it through the generic retry.
+#[derive(Debug)]
+struct NeedsVision;
+
+impl std::fmt::Display for NeedsVision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(VISION)
+    }
+}
+
+impl std::error::Error for NeedsVision {}
+
+const VISION: &str = "This video needs Dolby Vision. Choose an HDR10 or SDR version.";
+
+pub(crate) fn reason(e: &Error, fallback: &'static str) -> &'static str {
+    if e.get_ref().is_some_and(|e| e.is::<NeedsVision>()) {
+        VISION
+    } else {
+        fallback
+    }
+}
+
 const BAD: &str = "The film could not be read.";
 const REFUSED: &str = "Neither the file nor the server stream fits this TV.";
 fn bad() -> Error {
@@ -98,14 +122,14 @@ impl Feed {
                     Self::convert(library, wish, number)
                 }
             }
-            Err(_) => Err(BAD),
+            Err(e) => Err(reason(&e, BAD)),
         }
     }
 
     /// The same single fallback is available on a decoder refusal.
     pub fn convert(library: &mut dyn Library, wish: &Wish, number: u32) -> library::Result<Self> {
         let data = library.convert(wish)?;
-        let mut feed = Self::new(data, wish.from, number).map_err(|_| REFUSED)?;
+        let mut feed = Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED))?;
         feed.converted = true;
         Ok(feed)
     }

@@ -558,3 +558,31 @@ Quick Connect kept the code on screen until the server recovered.
 The earlier expiry and refusal cases still ended the code. The
 [network checks](../../player/src/failure.rs) kept timeout and socket
 errors distinct. These are host results.
+
+## A missing Dolby Vision label
+
+On December 29 we placed all 194 original 4K24 profile 5 packets
+in an ordinary HEVC MP4. They kept identical hashes. Jellyfin 12.4
+reported SDR at 24 fps and offered the file directly. The first
+version of a packet check asked for a new AVC encode. It received
+194 distinct timestamps within 333 µs of the source. In the
+[same RGB comparison](#dolby-vision-through-jellyfin), the mean
+absolute error against the Dolby Vision render was 59.70, against
+the uncorrected rendering 0.33. All 194 frames were closer to the
+wrong colors. The labeled source had the opposite result.
+
+Player now recognizes the required color description in the
+track configuration and during its existing copy of individual
+HEVC units. It uses [the same test as Base](../../line/src/cast/video/hevc.rs).
+A description carried inside a slice or too short to read does
+not identify the profile. An enhancement to a usable HDR base
+layer can pass. At opening, after a seek or if a later picture
+requires the missing color processing, stop before releasing that
+picture. Avoid asking for a generic conversion of that source.
+
+The corrected lab client declined the mislabeled file, advised
+using an HDR10 or SDR edition, then delivered a different direct
+AVC file. All 48 pictures of the second file decoded. This checks
+packets available to Player. If the server sends a conversion
+before Player sees the original, the original color information
+may already be lost. No panel test or change to HDMI or Cast.

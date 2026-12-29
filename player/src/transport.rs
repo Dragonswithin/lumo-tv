@@ -262,7 +262,10 @@ impl Transport {
     }
 
     fn exchange(&mut self, now: Instant) -> Outcome<()> {
-        if let Some(refusal) = self.reader.arrive().map_err(|_| DATA)?
+        if let Some(refusal) = self
+            .reader
+            .arrive()
+            .map_err(|e| crate::feed::reason(&e, DATA))?
             && let Some(p) = &mut self.current
         {
             match refusal {

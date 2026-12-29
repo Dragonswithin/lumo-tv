@@ -170,10 +170,15 @@ impl Video {
         if first && !packet.key {
             return Ok(None);
         }
-        let [sets, frame] = self
+        let ([sets, frame], vision) = self
             .annex
-            .recorded(packet.bytes(), first)
+            .recorded_video(packet.bytes(), first)
             .ok_or_else(unsupported)?;
+        if vision {
+            // Check before a missing sequence or excessive size could
+            // send a mislabeled picture down the server conversion path.
+            return Err(Error::new(ErrorKind::InvalidData, super::NeedsVision));
+        }
         let bytes = if sets.is_empty() {
             frame.into_owned()
         } else {
@@ -220,6 +225,50 @@ mod tests {
         assert!(convert.recorded(&packet, true).is_none());
         let bad_header = admission(Code::H264, &[0, 0, 1, 103, 0, 0, 1, 101], None, 0).unwrap_err();
         assert!(!bad_header.get_ref().is_some_and(|e| e.is::<DecoderLimit>()));
+    }
+
+    #[test]
+    fn an_unannounced_profile_five_picture_cannot_reach_the_decoder() {
+        let mut private = vec![0; 23];
+        private[0] = 1;
+        private[21] = 3;
+        let format = Format::Video(Code::Hevc, [1920, 1080]);
+        let track = Track {
+            number: 1,
+            format,
+            private,
+            duration: None,
+            delay: 0,
+        };
+        let mut video = Video::new(&track, true).unwrap();
+        video.shape = Some([1920, 1080]);
+        // One slice followed by metadata, in a track with four-byte lengths.
+        let picture = |sort| {
+            Packet::whole(
+                format,
+                2_500_000_000,
+                false,
+                vec![
+                    0, 0, 0, 3, 2, 1, 4, 0, 0, 0, 7, 124, 1, 0x19, 8, 9, sort, 128,
+                ],
+            )
+        };
+        assert!(video.picture(1, &picture(8)).unwrap().is_some());
+        let failed = video
+            .picture(1, &picture(0))
+            .expect_err("profile 5 escaped");
+        assert_eq!(failed.kind(), ErrorKind::InvalidData);
+        assert_eq!(
+            crate::feed::reason(&failed, "unreadable"),
+            crate::feed::VISION
+        );
+        let mut opening = picture(0);
+        opening.key = true;
+        let failed = Video::new(&track, true)
+            .unwrap()
+            .picture(1, &opening)
+            .unwrap_err();
+        assert!(failed.get_ref().unwrap().is::<crate::feed::NeedsVision>());
     }
 
     #[test]

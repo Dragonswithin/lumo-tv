@@ -160,7 +160,10 @@ and the earlier manager comparison have different scope.
 * For Jellyfin, [converting Dolby Vision profile 5](changes/player-install.md#dolby-vision-through-jellyfin)
   produced 194 and 482 complete AVC pictures on the host. Check the
   SDR picture on the panel, particularly color and brightness.
-  The separate internal Dolby Vision guard issue stays open.
+  [A mislabeled source](changes/player-install.md#a-missing-dolby-vision-label)
+  kept the wrong colors through conversion. Player caught it before
+  release to Base. Check sources converted before Player can inspect
+  the original. The internal Dolby Vision guard issue stays open.
 * On later source, [reopening Player after HDMI](changes/player-install.md#returning-after-a-change-of-input)
   resumed at 4.5 s in a Jellyfin lab. Check the first visible page,
   the saved time and Back on hardware. Check skip prompts over

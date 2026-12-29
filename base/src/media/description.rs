@@ -21,18 +21,16 @@ use super::pictures::Store;
 use super::ring::{Bytes, Map, Queue, Table, Window};
 use super::{Turn, call};
 use crate::chip::Chip;
-use lumo_line::cast::video::DOLBY_VISION;
+use lumo_line::cast::video::{
+    DOLBY_VISION,
+    hevc::{RPU as DESCRIPTION, requires_vision},
+};
 use std::io::{Error, ErrorKind, Result};
 use std::ops::Range;
 
-/// The type of an HEVC unit is in the middle of the first of its two bytes. These two have no
-/// meaning for the standard. Dolby Vision uses the first for the description and the other one for
-/// a second layer of the picture.
-const DESCRIPTION: u8 = 62;
+/// Dolby Vision uses a different HEVC unit for a second layer.
 const SECOND_LAYER: u8 = 63;
 const HEAD: usize = 2;
-/// Every description begins with this byte.
-const FIRST_BYTE: u8 = 0x19;
 
 /// Where the decoder has the header of this queue, and the queue itself with the inclusive address
 /// of its last byte, as the decoder counts. Our processor finds the first byte at `BYTES`.
@@ -96,8 +94,7 @@ fn description<'a>(data: &'a [u8], parts: &[(u8, Range<usize>)]) -> Option<&'a [
 /// Whether this picture has a description and means nothing without it. Four bits say which sort of
 /// movie it is, and 0 stands for this one. Apps call it profile 5.
 pub(super) fn is_needed(data: &[u8]) -> bool {
-    let description = description(data, &unknown(data));
-    matches!(description, Some([FIRST_BYTE, _, _, sort, ..]) if sort >> 3 & 15 == 0)
+    description(data, &unknown(data)).is_some_and(requires_vision)
 }
 
 /// Whether the picture processor can work out the light of so many pictures per second, if anybody
