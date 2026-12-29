@@ -7,6 +7,7 @@ mod http;
 mod tests;
 use crate::library::PATIENCE;
 use endpoint::Origin;
+pub(crate) use http::Denial;
 use http::{Body, response};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
 use serde_json::Value;

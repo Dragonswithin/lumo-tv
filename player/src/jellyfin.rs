@@ -6,7 +6,7 @@ mod delivery;
 mod discovery;
 mod storage;
 use crate::library::*;
-use crate::wire::Client;
+use crate::wire::{Client, Denial};
 use rustls::RootCertStore;
 use serde_json::{Value, json};
 use std::io;
@@ -24,9 +24,13 @@ const FORGET: &str = "Could not clear the saved sign-in. Remove this device on t
 const CODE: &str = "This code has expired. Ask for another one.";
 
 fn error(e: io::Error) -> &'static str {
+    match e.get_ref().and_then(|cause| cause.downcast_ref::<Denial>()) {
+        Some(Denial::Unauthorized) => return EXPIRED,
+        Some(Denial::Forbidden) => return "This account cannot access that item.",
+        None => {}
+    }
     match e.kind() {
         io::ErrorKind::NotFound => GONE,
-        io::ErrorKind::PermissionDenied => EXPIRED,
         io::ErrorKind::InvalidData => BAD,
         _ => OFFLINE,
     }
@@ -114,7 +118,14 @@ impl Active {
         if let Some((client, id)) = &self.check {
             let info = client
                 .json("/System/Info/Public", None, until)
-                .map_err(error)?;
+                .map_err(|e| {
+                    // This check sends no token. A denial cannot revoke it.
+                    if e.kind() == io::ErrorKind::PermissionDenied {
+                        "The server did not allow the identity check."
+                    } else {
+                        error(e)
+                    }
+                })?;
             if identifier(&info["Id"])? != id {
                 return Err(EXPIRED);
             }
@@ -337,5 +348,16 @@ impl Library for Jellyfin {
     }
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {
         self.with(|s, t| s.report(moment, position, t))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_permissions_never_revoke_the_login() {
+        assert_ne!(error(io::ErrorKind::PermissionDenied.into()), EXPIRED);
+        assert_ne!(error(io::Error::from_raw_os_error(libc::EACCES)), EXPIRED);
     }
 }

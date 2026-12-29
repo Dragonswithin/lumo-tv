@@ -22,7 +22,7 @@ fn unsupported() -> Error {
     ErrorKind::Unsupported.into()
 }
 fn protected() -> Error {
-    // Reserve PermissionDenied for an expired server credential.
+    // Delivery distinguishes protected files from unsupported layouts.
     ErrorKind::InvalidInput.into()
 }
 

@@ -5,6 +5,23 @@ use std::io::{BufRead, ErrorKind, Read, Result};
 
 const HEAD: usize = 16 * 1024;
 
+/// An HTTP refusal. A local I/O permission failure carries no status.
+#[derive(Debug)]
+pub(crate) enum Denial {
+    Unauthorized,
+    Forbidden,
+}
+
+impl std::fmt::Display for Denial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unauthorized => "HTTP 401",
+            Self::Forbidden => "HTTP 403",
+        })
+    }
+}
+impl std::error::Error for Denial {}
+
 enum Size {
     Left(u64),
     Chunks { left: u64, separator: bool },
@@ -67,7 +84,14 @@ pub(super) fn response<R: BufRead>(mut reader: R, at: Option<u64>) -> Result<Bod
     let status = parsed.code.ok_or_else(bad)?;
     match (status, at) {
         (200 | 204, None) | (206, Some(_)) => {}
-        (401 | 403, _) => return Err(ErrorKind::PermissionDenied.into()),
+        (401 | 403, _) => {
+            let reason = if status == 401 {
+                Denial::Unauthorized
+            } else {
+                Denial::Forbidden
+            };
+            return Err(std::io::Error::new(ErrorKind::PermissionDenied, reason));
+        }
         (404, _) => return Err(ErrorKind::NotFound.into()),
         (500..=599, _) => return Err(ErrorKind::ConnectionAborted.into()),
         _ => return Err(bad()),

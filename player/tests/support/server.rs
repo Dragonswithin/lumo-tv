@@ -115,6 +115,9 @@ impl StandIn {
             }))
         };
         match path {
+            ("GET", ["system", "info", "public"]) if self.films.join("deny-public").exists() => {
+                return Answer::Refused(401);
+            }
             ("GET", ["system", "info", "public"]) => {
                 return Answer::Json(json!({
                     "Id": SERVER_ID, "ServerName": SERVER, "Version": "12.4.0",
@@ -164,6 +167,7 @@ impl StandIn {
                 "" => library.list(value("parentid")).map(list),
                 words => library.search(words).map(list),
             },
+            ("GET", ["items", "ffffffffffffffffffffffffffffffff"]) => Ok(Answer::Refused(403)),
             ("GET", ["items", id]) => self.details(library, id).map(Answer::Json),
             ("POST", ["items", id, "playbackinfo"]) => {
                 self.playback(library, id, &question.body).map(Answer::Json)

@@ -192,9 +192,13 @@ On reopening, compare the public server ID before sending a saved
 credential. This helps when a server changes address. Only HTTPS
 authenticates the endpoint. Sign-out removes and syncs the local file
 first. A failed server logout leaves the token valid on that server.
-Remove the TV from the server's device list if necessary. A rejected
-login clears the local session. The reset and removal checks on an
-installed app are still due.
+Remove the TV from the server's device list if necessary. An HTTP 401 on a signed library
+request clears the local session. A different public server ID
+also revokes access. A forbidden item (HTTP 403), a failed public
+identity check or a local permission error keeps the saved sign-in.
+After a failed identity check, Player checks again before sending
+the credential. The reset and removal checks on an installed app
+are still due.
 
 ## Pages in a visit
 

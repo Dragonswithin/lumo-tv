@@ -524,6 +524,36 @@ mod saved {
     }
 
     #[test]
+    fn a_forbidden_title_keeps_the_session_and_other_items_available() {
+        let test = Test::new("forbidden");
+        let mut library = test.login();
+        let saved = fs::read(&test.file).unwrap();
+        let message = library.title(&"f".repeat(32)).unwrap_err();
+        assert!(matches!(library.identity(), Account::SignedIn { .. }));
+        assert_eq!(message, "This account cannot access that item.");
+        assert!(test.file.exists() && fs::read(&test.file).unwrap() == saved);
+        assert_eq!(library.home().unwrap(), Sample::default().home().unwrap());
+        drop(library);
+        assert_eq!(
+            test.open().unwrap().home().unwrap(),
+            Sample::default().home().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_denied_public_identity_check_does_not_revoke_a_saved_session() {
+        let test = Test::new("public-denied");
+        drop(test.login());
+        let flag = test.room.films.join("deny-public");
+        fs::write(&flag, []).unwrap();
+        let mut library = test.open().unwrap();
+        assert!(library.home().is_err());
+        assert!(test.file.exists());
+        fs::remove_file(flag).unwrap();
+        assert_eq!(library.home().unwrap(), Sample::default().home().unwrap());
+    }
+
+    #[test]
     fn a_revoked_login_is_forgotten() {
         let test = Test::new("renew");
         drop(test.login());
