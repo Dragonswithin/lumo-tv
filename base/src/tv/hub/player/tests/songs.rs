@@ -191,3 +191,73 @@ fn in_a_book_the_arrows_go_back_and_forth() {
     let bar = tv.player_picture().unwrap().bar.unwrap();
     assert_eq!(bar.position, Duration::from_secs(194));
 }
+
+fn return_after_list_play(book: bool, start: &str) -> String {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let ticket = tv.player_visit().unwrap();
+    let list = Value::Page {
+        id: LIST.into(),
+        summary: String::new(),
+    };
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("library", "Library", list)],
+        now,
+    );
+    press(&mut tv, Key::Ok, now);
+    let items = |played: bool| {
+        let mut all = vec![Row::new("play", "Play", Value::Action)];
+        if book {
+            if played {
+                all.insert(0, Row::new("resume", "Resume", Value::Action));
+            }
+        } else {
+            all.push(Row::new("shuffle", "Shuffle", Value::Action));
+        }
+        all.extend(rows("", None));
+        all
+    };
+    answer(&mut tv, LIST, items(false), now);
+    if start == "0" {
+        press(&mut tv, Key::Down, now);
+    }
+    press(&mut tv, Key::Ok, now);
+    let ask = tv.ask_hub().unwrap();
+    assert!(matches!(&ask.order, Request::Choose { row, .. } if row == start));
+    assert!(tv.player_link(ticket));
+    send(&mut tv, ask, LIST, items(false), now);
+    let report = if book { chapter } else { news };
+    tv.player_news(ticket, report(0, State::Opening, 0, 0), now);
+    tv.film(true);
+    tv.pass(now);
+    tv.picture(Some(crate::picture::OWN), now);
+    tv.player_news(ticket, report(0, State::Plays, 1, 0), now);
+    tv.player_news(ticket, report(2, State::Plays, 15, 0), now);
+    press(&mut tv, Key::Back, now);
+    assert_eq!(tv.player_order(), Some(Control::Stop));
+    tv.player_news(ticket, News::Nothing(None), now);
+    tv.pass(now);
+    answer(&mut tv, LIST, items(true), now);
+    press(&mut tv, Key::Ok, now);
+    let Request::Choose { row, .. } = tv.ask_hub().unwrap().order else {
+        panic!("No choice on the list");
+    };
+    row
+}
+
+#[test]
+fn back_after_starting_an_album_restores_the_play_row() {
+    assert_eq!(return_after_list_play(false, "play"), "play");
+}
+
+#[test]
+fn back_after_starting_a_book_selects_resume_when_it_appears() {
+    assert_eq!(return_after_list_play(true, "play"), "resume");
+}
+
+#[test]
+fn returning_to_a_chapter_keeps_the_chapter_when_resume_appears() {
+    assert_eq!(return_after_list_play(true, "0"), "0");
+}

@@ -89,13 +89,13 @@ impl super::Visit {
         };
         // A refreshed search should land on a result, even if the
         // Search Again button survived. Show a failed connection's
-        // explanation before the still-editable address. After a film,
-        // "play" changes from Play to Play from Beginning. Preserve
-        // the viewer's place when Resume becomes the first action.
+        // explanation before the still-editable address. Films and books
+        // offer Resume above Play from Beginning after a stop. Keep an
+        // explicit chapter or song selection when the list comes back.
         let prefer_first = page.rows.first().is_some_and(|row| {
             name == "servers" && row.id.starts_with("server.")
                 || name == ROOT && row.id == "reconnect"
-                || name.starts_with("title.")
+                || (name.starts_with("title.") || name.starts_with("list."))
                     && keep.as_deref() == Some("play")
                     && row.id == "resume"
         });
