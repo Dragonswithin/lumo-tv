@@ -631,6 +631,19 @@ impl Movie {
         set.fits() || (self.from_cast && set.coded == [1440, 1088] && set.references == 10)
     }
 
+    /// Check the incoming part independently of the display clock.
+    /// Its first frame can arrive while the old part is still playing.
+    /// The rate measured so far belongs to that old part.
+    fn check_incoming_size(&self) -> Result<()> {
+        if let Some(size @ [width, height]) = self.shapes.pending()
+            && self.code.rate(size).is_none()
+        {
+            let why = format!("incoming {width} x {height}, {:?}", self.code);
+            return Err(Error::new(ErrorKind::Unsupported, why));
+        }
+        Ok(())
+    }
+
     pub fn put(
         &mut self,
         m: &mut Message,
@@ -638,6 +651,18 @@ impl Movie {
         sound: Option<&mut Sound>,
         turn: Turn,
     ) -> Result<bool> {
+        // Both the backlog and the chip take ownership of picture
+        // bytes below. Reject impossible dimensions before either one.
+        if m.kind == Kind::Picture
+            && !self.refused
+            && let Err(error) = self.check_incoming_size()
+        {
+            if self.is_ready {
+                return Err(error);
+            }
+            self.refuse(&error, turn)?;
+            return Ok(true);
+        }
         // An adaptive stream can change its reference requirements without changing the
         // reported size. Inspect the compressed header before opening or feeding the decoder.
         if m.kind == Kind::Picture

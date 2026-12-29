@@ -26,6 +26,14 @@ impl Shapes {
         self.0.back().map(|(shape, _)| *shape)
     }
 
+    /// The last announcement that has no picture yet. This can be
+    /// well ahead of the size at the display clock.
+    pub fn pending(&self) -> Option<[u16; 2]> {
+        self.0
+            .back()
+            .and_then(|&(size, from)| from.is_none().then_some(size))
+    }
+
     /// A picture with this time has come.
     pub fn note(&mut self, pts: i64) {
         if let Some((_, from @ None)) = self.0.back_mut() {

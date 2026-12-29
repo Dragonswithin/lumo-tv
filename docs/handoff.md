@@ -5,11 +5,10 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `f83d9e7c7ee9` [separates failed films from receiver startup](changes/cast.md#which-cast-failures-should-change-the-input).
-Automatic return after HLS errors remains open. The first
-unsupported size change stopped the decoder. Avoid further
-such TV tests until the new size is checked before submission. External rollback
-restores `b07ca8829d2a`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `e1abc12bd984` [checks the incoming size before submission](changes/movie-completion.md#checking-the-first-packet-at-a-different-size).
+The next HLS title played after a stalled retry. Automatic
+return from that retry remains open. External rollback
+restores `f83d9e7c7ee9`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
 and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).

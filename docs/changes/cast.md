@@ -1104,3 +1104,12 @@ The TV checks did not establish the second-failure and manual
 choice results seen on the host. A new app or stream start is
 observable by Base. An incoming LOAD on the same page can still
 be invisible until its stream starts.
+
+The [incoming size check](movie-completion.md#checking-the-first-packet-at-a-different-size)
+on `e1abc12bd984` kept the unsupported packets out of the decoder.
+On each try the receiver started a single 640×360 picture, then
+retried near the end of the supported segment. The second retry
+was still buffering at 6.952 s a minute after LOAD, with Cast
+selected and no notice in the focus report. A new title in the
+same app played to completion. A media Start can come from the
+page itself. It cannot identify a deliberate request from a phone.

@@ -646,6 +646,67 @@ fn a_late_h264_parameter_set_cannot_overrun_the_reference_stores() {
 }
 
 #[test]
+fn an_unsupported_shape_change_stops_before_the_first_new_packet() {
+    // The display still shows the old part. The test has no decoder.
+    // It must not even open one or queue bytes from the new part.
+    for (code, size) in [
+        (Code::Hevc, [2160, 3840]),
+        (Code::Vp9, [3840, 2400]),
+        (Code::H264, [1080, 1920]),
+        (Code::Vp8, [2560, 1440]),
+    ] {
+        for ready in [false, true] {
+            let mut movie = Movie::new(1, 0, false);
+            let mut decoder = Decoder::new(None);
+            movie.expect_pictures(code, None, &mut decoder);
+            movie.announce_shape([1920, 1080]);
+            movie.shapes.note(0);
+            movie.is_ready = ready;
+            movie.announce_shape(size);
+            assert!(movie.check_limits().is_ok());
+            let mut packet = Message::new(1, Kind::Picture, 8_000_000);
+            packet.data = vec![0, 0, 1, 9];
+            let answer = movie.put(&mut packet, &mut decoder, None, Turn::start());
+            if ready {
+                let err = answer.unwrap_err();
+                assert_eq!(err.kind(), ErrorKind::Unsupported);
+                assert!(err.to_string().contains("incoming"), "{err}");
+                assert!(!movie.refused);
+            } else {
+                assert!(answer.unwrap());
+                assert_eq!(movie.answer, Some(Kind::VideoRefused));
+            }
+            assert_eq!(movie.shapes.at(7_999_999), [1920, 1080]);
+            assert!(movie.video.is_none() && movie.backlog.is_empty());
+            assert_eq!(packet.data, [0, 0, 1, 9]);
+        }
+    }
+}
+
+#[test]
+fn the_last_announcement_applies_without_borrowing_the_previous_rate() {
+    let mut movie = Movie::new(1, 0, false);
+    movie.expect_pictures(Code::Vp9, None, &mut Decoder::new(None));
+    assert!(movie.check_incoming_size().is_ok());
+    movie.announce_shape([1920, 1080]);
+    movie.shapes.note(0);
+    for i in 0..8 {
+        movie.pace.note(i * 16_667);
+    }
+    assert_eq!(movie.pace.rate(), Some(60));
+    movie.announce_shape([4096, 3840]);
+    assert!(movie.check_incoming_size().is_err());
+    // Replace an announcement that never supplied a picture.
+    movie.announce_shape([3840, 2160]);
+    assert!(movie.check_incoming_size().is_ok());
+    assert_eq!(movie.shapes.at(0), [1920, 1080]);
+    movie.shapes.note(8_000_000);
+    assert_eq!(movie.shapes.pending(), None);
+    assert_eq!(movie.shapes.at(7_999_999), [1920, 1080]);
+    assert_eq!(movie.shapes.at(8_000_000), [3840, 2160]);
+}
+
+#[test]
 fn each_code_has_its_own_limits() {
     let mut movie = Movie::new(1, 0, false);
     movie.expect_pictures(Code::Vp9, Some(5), &mut Decoder::new(None));

@@ -648,3 +648,43 @@ passed. The paired updater restores `0fff12f4f319` from outside
 Base. No new panel observation or TV processor timing. A VP9
 picture larger than 2 MiB crossing the end on hardware is still
 unverified.
+
+## Checking the first packet at a different size
+
+An HLS discontinuity on `f83d9e7c7ee9` [changed from landscape
+to portrait](cast.md#which-cast-failures-should-change-the-input).
+The HEVC decoder stopped after accepting pictures from the second
+section. The display was still on the first section. Its known
+dimensions and cadence are a poor test for the next packet.
+
+On `e1abc12bd984` the last announced dimensions apply on the first
+new picture. If no rate is supported at that size, reject it
+before either the backlog or decoder takes the bytes. Preserve
+the current display timeline. A stream that has yet to produce
+its first picture can still take the normal fallback. After
+startup, report failure. This check needs an announcement from
+the sender. The existing rate checks still apply separately.
+
+The negative test on the control reached the absent decoder.
+After the change the packet and queue remained untouched on both
+sides of startup for HEVC, AVC, VP8 and VP9. Replacing an unused
+announcement worked too. The isolated ARM test covered the
+rejection and a legal change to 1440×3120. The guest restored all
+eleven files of `f83d9e7c7ee9`, the pairing and HDMI-5.
+
+On the muted TV the 3840×2160 section supplied 240 pictures at
+30 fps. The incoming 2160×3840 section triggered the new check
+at precisely 240 submitted. Base counted 218 decoded and 210
+shown before closing. The tail of the first section was still
+in flight. No decoder stop or unsupported processor mode was
+reported. The receiver tried again at 6.82 s, reported buffering
+and had yet to give a terminal error 38 s after LOAD.
+
+With a longer observation, Base again refused the change at 240
+submitted, 219 decoded and 210 counted shown. The retry stalled at
+6.952 s. After a minute a supported HLS title in the same session
+reached PLAYING in 6.67 s and FINISHED in 15.00 s. Base counted
+240/240. The guard rose once over the first visit, with no sample
+between selection and playback. It stayed level on the second.
+HDMI-5 at 1080p120 SDR, low latency, normal processing and mute
+were restored. No visible picture check.
