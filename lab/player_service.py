@@ -122,7 +122,9 @@ def blocked():
             live.settimeout(.5)
             send(live, order="alive")
             response(live, fails=True)
-        response(request, fails=True)
+        # The server never answered. The address stays on the page, for another try.
+        setup = response(request)
+        require("reconnect" in setup and setup["address"]["text"] == address, "Missing editable address")
 
 
 def notice(notices, key, value, **expected):
