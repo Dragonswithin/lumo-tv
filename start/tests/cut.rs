@@ -9,95 +9,13 @@
 //! what a card does then, is not in it. `releases` syncs before each link for that.
 use lumo_start::releases;
 use std::ffi::CString;
-use std::fs;
-use std::io::{Error, Result};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use support::Tv;
+use support::cut::cut_after;
 
 mod support;
-
-/// The calls that change something, on the computer that tests this. A TV has some under other names.
-const CHANGES: [libc::c_long; 13] = [
-    libc::SYS_openat,
-    libc::SYS_write,
-    libc::SYS_mkdir,
-    libc::SYS_mkdirat,
-    libc::SYS_rename,
-    libc::SYS_symlink,
-    libc::SYS_symlinkat,
-    libc::SYS_unlink,
-    libc::SYS_unlinkat,
-    libc::SYS_rmdir,
-    libc::SYS_chmod,
-    libc::SYS_fchmod,
-    libc::SYS_mount,
-];
-
-fn ptrace(what: libc::c_uint, child: libc::pid_t, data: usize) {
-    // SAFETY: None of the requests here writes to this process.
-    let done = unsafe { libc::ptrace(what, child, 0_usize, data) };
-    assert_ne!(done, -1, "{}", Error::last_os_error());
-}
-
-/// The number of the call that this process is in.
-fn call(child: libc::pid_t) -> libc::c_long {
-    let text = fs::read_to_string(format!("/proc/{child}/syscall")).unwrap();
-    text.split(' ').next().unwrap().parse().unwrap_or(-1)
-}
-
-/// Do something in a process of its own and end that after so many changes. The answer is whether it
-/// was done before.
-fn cut_after(changes: usize, act: impl FnOnce() -> Result<()>) -> bool {
-    // SAFETY: Only this thread goes on in the child, which ends without a return from here. The C
-    // library keeps its memory usable there.
-    let child = unsafe { libc::fork() };
-    if child == 0 {
-        // SAFETY: These calls have no conditions.
-        unsafe {
-            libc::ptrace(libc::PTRACE_TRACEME, 0, 0_usize, 0_usize);
-            libc::raise(libc::SIGSTOP);
-            let code = i32::from(act().is_err());
-            libc::_exit(code);
-        }
-    }
-    assert!(child > 0);
-    let mut status = 0;
-    let mut wait = || {
-        // SAFETY: The status is a number of this function.
-        assert_eq!(unsafe { libc::waitpid(child, &mut status, 0) }, child);
-        status
-    };
-    assert!(libc::WIFSTOPPED(wait()));
-    let options = libc::PTRACE_O_EXITKILL | libc::PTRACE_O_TRACESYSGOOD;
-    ptrace(libc::PTRACE_SETOPTIONS, child, options as usize);
-    let (mut seen, mut is_inside) = (0, false);
-    loop {
-        ptrace(libc::PTRACE_SYSCALL, child, 0);
-        let status = wait();
-        if libc::WIFEXITED(status) {
-            assert_eq!(libc::WEXITSTATUS(status), 0, "it failed without a cut");
-            return true;
-        }
-        assert!(libc::WIFSTOPPED(status));
-        if libc::WSTOPSIG(status) != libc::SIGTRAP | 0x80 {
-            continue;
-        }
-        // One stop before each call and one after it.
-        is_inside = !is_inside;
-        if is_inside || !CHANGES.contains(&call(child)) {
-            continue;
-        }
-        seen += 1;
-        if seen > changes {
-            // SAFETY: This is the child from above, which still waits.
-            unsafe { libc::kill(child, libc::SIGKILL) };
-            assert!(libc::WIFSIGNALED(wait()));
-            return false;
-        }
-    }
-}
 
 /// What the start of the TV does with a partition that was open for writing.
 fn close(system: &Path) {

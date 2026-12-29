@@ -11,6 +11,8 @@ use std::io::Result;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub mod cut;
+
 const WORLD: &str = "LUMO_TEST_WORLD";
 const STEPS: &str = r#"umask 022; mkdir -p "$LUMO_TEST_WORLD/system"
 mount -t tmpfs system "$LUMO_TEST_WORLD/system"; mkdir "$LUMO_TEST_WORLD/system/bin"
