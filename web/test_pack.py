@@ -15,8 +15,8 @@ import baseline
 from test_support import kit
 from pack import digest, package, publish
 from install import FILMS, LIB, RETIRED, changed_files, send
-from trials import (TRIALS, adapt_library, build, defer_preloads, limit_conversion, main as trials_main,
-                    observe_login, preset, server_url, web_files)
+from trials import (TRIALS, adapt_library, build, defer_preloads, keep_audio_pause, limit_conversion,
+                    main as trials_main, observe_login, preset, server_url, web_files)
 
 
 class PublishedTrials(unittest.TestCase):
@@ -90,6 +90,23 @@ class PublishedTrials(unittest.TestCase):
         self.assertEqual(body.count(b"window.lumoAvcLimits("), 1)
         self.assertIn(b"beforeheaders:b,body:", body)
         self.assertTrue(body.endswith(b"},3e4,after"))
+
+    def test_audio_restart_preserves_pause_only_on_one_known_path(self):
+        folder = self.site / "js"
+        folder.mkdir()
+        module = folder / "player.js"
+        marker = b"startPositionTicks:s,playbackMode:d,_forceDirectStream:o"
+        landing = b"this._pendingStartPositionTicks=null,VP.info(e),"
+        for data in (b"", marker, landing, marker * 2 + landing, marker + landing * 2):
+            module.write_bytes(data)
+            with self.assertRaises(ValueError):
+                keep_audio_pause(self.site)
+            self.assertEqual(module.read_bytes(), data)
+        module.write_bytes(b"before{" + marker + b"}middle;" + landing + b"after()")
+        keep_audio_pause(self.site)
+        body = module.read_bytes()
+        self.assertIn(b"before{" + marker + b",autoPlay:!this.isPaused()}middle;", body)
+        self.assertTrue(body.endswith(b"return this._handleBackendEvent({type:GP.PAUSE});after()"))
 
     def test_read_web_files_only(self):
         self.read("js/main.js")

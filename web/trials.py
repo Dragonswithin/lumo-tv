@@ -200,6 +200,26 @@ def limit_conversion(site, page):
     return page
 
 
+def keep_audio_pause(site):
+    """Pass the current play state into the pinned Litefin audio restart."""
+    module = site / "js/player.js"
+    source = module.read_bytes()
+    marker = b"startPositionTicks:s,playbackMode:d,_forceDirectStream:o"
+    landing = b"this._pendingStartPositionTicks=null,VP.info(e),"
+    if source.count(marker) != 1 or source.count(landing) != 1:
+        raise ValueError("unrecognized Litefin audio restart")
+    # Ask before Litefin stops the old stream. The initial play option
+    # can be out of date in either direction after Pause or Play.
+    change = marker + b",autoPlay:!this.isPaused()"
+    # A seek landing usually announces Play. A deliberately paused
+    # stream needs the normal Pause event instead. It also cancels the
+    # wait for motion, leaving the next OK free to resume.
+    settled = (landing[:-1] + b";if(this._currentPlayOptions?.autoPlay===false&&"
+               b"this._isPaused&&this.isPaused())return this._handleBackendEvent({type:GP.PAUSE});")
+    module.write_bytes(b"/* Lumo TV keeps Pause across a change of audio. */\n" +
+                       source.replace(marker, change).replace(landing, settled))
+
+
 def observe_login(page, app_id):
     # A notification carries no data. Only the isolated world can save
     # selected fields, including the final clear when signing out.
@@ -263,6 +283,7 @@ def build(app_id, archive=None, server=None, *, tv=False, remember=False):
                     defer_preloads(site)
                     adapt_library(site)
                     page = limit_conversion(site, page)
+                    keep_audio_pause(site)
             if remember:
                 page = observe_login(page, app_id)
             index.write_bytes(page)

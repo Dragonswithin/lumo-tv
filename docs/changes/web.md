@@ -682,6 +682,44 @@ build also found that changing sound could release Pause and that
 a new subtitle could wait for motion. Track handling is separate.
 
 
+### Keeping Pause when switching Litefin audio
+
+Litefin 2.12.0 can ask Jellyfin for a new delivery to play a
+different audio track. At 55.6 seconds in the [menu check](#back-from-a-litefin-track-menu),
+the new playlist started moving while the viewer was paused.
+Passing the current play choice into the audio request stopped
+that. After the seek, though, the movie still reported playing
+internally. Both OK presses sent another Pause. The wait for
+motion restarted the stream after about eight seconds.
+
+The [TV package builder](../../web/trials.py) checks the original
+Litefin fingerprint and two unique places in its player. Read
+Pause before stopping the old stream. When a paused start lands
+and both the controller and video still agree on Pause, send
+Litefin its normal pause event. This keeps OK working and cancels
+the wait for motion. An ordinary start keeps the original logic.
+
+On December 29 a headless browser opened the second of two films
+in an isolated Jellyfin 12.4.0 library. Each had English and French
+AAC, with different tones. After four skips the viewer paused at
+40.504495 seconds. Switching to French changed the requested stream
+from 3 in direct MP4 to 4 in HLS. After ten seconds the new picture
+was ready at exactly the same time, with no play event. One OK
+reached 41.551319 seconds. Switching back to English during play
+selected stream 3 again and the clock reached 45.173648 seconds.
+
+A second test used seven-minute titles so Jellyfin would offer
+Resume. Switching to HLS and back to direct MP4 while paused kept
+40.503989 seconds with no play event. Back returned to Resume.
+Jellyfin saved 40.503989 seconds on that film alone and left it
+unwatched. The original text cue disappeared on the second change.
+
+The test browser stayed muted. Confirm the actual sound, picture,
+held text and controls on the TV. Remove the audio adjustment when
+building the TV package to restore the earlier behavior. The plain
+package and the offline motion tests are unchanged.
+
+
 ### Navigation while a worker is busy
 
 The Base channel and viewer queue each stopped accepting arrows
