@@ -223,11 +223,12 @@ static void frame(WPEView *view, WPEBuffer *buffer, gpointer unused) {
     else if (fade)
         fade_until = g_get_monotonic_time() + 150 * G_TIME_SPAN_MILLISECOND;
 }
+static void change_document(void);
 static void page(WebKitWebView *web, WebKitLoadEvent event, gpointer unused) {
     disarm_motion();
     if (event == WEBKIT_LOAD_STARTED) {
         ready = FALSE;
-        buttons.active = buttons.count = 0;
+        change_document();
     }
     if (event == WEBKIT_LOAD_FINISHED) {
         ready = TRUE;
@@ -239,7 +240,10 @@ static void died(WebKitWebView *web, WebKitWebProcessTerminationReason code, gpo
 }
 static gboolean load_error(WebKitWebView *web, WebKitLoadEvent event, const char *uri,
                            GError *error, gpointer unused) {
-    g_main_loop_quit(loop);
+    // A superseded load is allowed to return to the displayed page.
+    // A failed first visit has no page to fall back to.
+    if (!presented || !g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED))
+        g_main_loop_quit(loop);
     return TRUE;
 }
 
@@ -263,29 +267,18 @@ static void key_event(WebKitWebView *web, guint code, guint sym) {
 // and no field contents, URL or account are sent back to the TV process.
 #define WORLD "Lumo keyboard"
 static const char examine[] =
-    "const e=document.activeElement;"
-    "if (!(e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement) || "
-    "e.disabled || e.readOnly || !e.getClientRects().length) return 0;"
-    "const kind=e.type;"
-    "if (!['text','email','tel','search','url','password','number','textarea'].includes(kind))"
-    "return 0;"
-    "const secret=kind==='password' || /token|password|secret|api.?key|pin/i.test("
-    "[e.name,e.id,e.placeholder,e.autocomplete].join(' '));"
-    "const value=await window.webkit.messageHandlers.keyboard.postMessage(secret?2:1);"
-    "if(typeof value!=='string' || !e.isConnected || e!==document.activeElement || "
-    "e.type!==kind || e.disabled || e.readOnly || !e.getClientRects().length) return 1;"
-    "if(e.maxLength>=0 && value.length>e.maxLength) return 1;"
-    "e.value=value;"
-    "e.dispatchEvent(new Event('input',{bubbles:true}));"
-    "e.dispatchEvent(new Event('change',{bubbles:true}));"
-    "return 1;";
-static gboolean checking, arming;
+#include "keyboard.h"
+    "\nreturn edit(request);";
 static WebKitScriptMessageReply *entry;
 static JSCContext *entry_context;
 static gboolean keyboard(WebKitUserContentManager *manager, JSCValue *value,
                          WebKitScriptMessageReply *reply, gpointer unused) {
-    int kind = jsc_value_is_number(value) ? jsc_value_to_int32(value) : 0;
-    if (!checking || entry || !buttons.active || (kind != 1 && kind != 2))
+    if (entry || !jsc_value_is_string(value))
+        return FALSE;
+    char *data = jsc_value_to_string(value);
+    unsigned kind = data ? keyboard_kind(&buttons, data, strlen(data)) : 0;
+    g_free(data);
+    if (!kind)
         return FALSE;
     if (buttons.count) {
         // A key arrived while OK was asking about focus. Never open a
@@ -314,14 +307,27 @@ static void complete(const char *text) {
     g_clear_object(&entry_context);
 }
 
+static void change_document(void) {
+    new_document(&buttons, entry != NULL);
+    complete(NULL);
+}
+
+static void answer_keyboard(const char *text) {
+    if (take_answer(&buttons))
+        complete(text);
+}
+
 static void dispatch_keys(WebKitWebView *web);
 static guint active_code, active_sym;
 
-static void armed(GObject *obj, GAsyncResult *result, gpointer unused) {
+static void armed(GObject *obj, GAsyncResult *result, gpointer request) {
     WebKitWebView *web = WEBKIT_WEB_VIEW(obj);
     JSCValue *value = webkit_web_view_evaluate_javascript_finish(web, result, NULL);
-    arming = FALSE;
-    if (ready && buttons.active) {
+    if (!finish_key(&buttons, KEY_MOTION, GPOINTER_TO_UINT(request))) {
+        g_clear_object(&value);
+        return;
+    }
+    if (ready) {
         if (!buttons.count && value && jsc_value_is_boolean(value) && jsc_value_to_boolean(value)) {
             gint64 now = g_get_monotonic_time();
             movement_until = now + 400 * G_TIME_SPAN_MILLISECOND;
@@ -345,23 +351,25 @@ static void navigate(WebKitWebView *web, guint code, guint sym) {
     g_snprintf(script, sizeof script, "globalThis.lumoArm?.(%u)", buttons.active);
     active_code = code;
     active_sym = sym;
-    arming = TRUE;
-    webkit_web_view_evaluate_javascript(web, script, -1, motion_world, NULL, NULL, armed, NULL);
+    buttons.pending = KEY_MOTION;
+    webkit_web_view_evaluate_javascript(web, script, -1, motion_world, NULL, NULL, armed,
+                                        GUINT_TO_POINTER(buttons.active));
 }
 
-static void focused(GObject *obj, GAsyncResult *result, gpointer unused) {
+static void focused(GObject *obj, GAsyncResult *result, gpointer request) {
     WebKitWebView *web = WEBKIT_WEB_VIEW(obj);
     JSCValue *value = webkit_web_view_call_async_javascript_function_finish(web, result, NULL);
     gboolean handled = value && jsc_value_is_number(value) && jsc_value_to_int32(value);
     g_clear_object(&value);
-    checking = FALSE;
-    if (ready && buttons.active && !handled)
+    if (!finish_key(&buttons, KEY_FOCUS, GPOINTER_TO_UINT(request)))
+        return;
+    if (ready && !handled)
         navigate(web, 36, XKB_KEY_Return);
     dispatch_keys(web);
 }
 
 static void dispatch_keys(WebKitWebView *web) {
-    while (ready && !checking && !arming && buttons.count) {
+    while (ready && buttons.pending == KEY_READY && buttons.count) {
         disarm_motion();
         switch (dequeue(&buttons)) {
         case 'U':
@@ -379,11 +387,14 @@ static void dispatch_keys(WebKitWebView *web) {
         case 'B':
             navigate(web, 9, XKB_KEY_Escape);
             break;
-        case 'O':
-            checking = TRUE;
-            webkit_web_view_call_async_javascript_function(web, examine, -1, NULL, WORLD, NULL,
-                                                           NULL, focused, NULL);
+        case 'O': {
+            char script[sizeof examine + 32];
+            g_snprintf(script, sizeof script, "const request=%u;%s", buttons.active, examine);
+            buttons.pending = KEY_FOCUS;
+            webkit_web_view_call_async_javascript_function(
+                web, script, -1, NULL, WORLD, NULL, NULL, focused, GUINT_TO_POINTER(buttons.active));
             break;
+        }
         }
     }
 }
@@ -412,7 +423,7 @@ static gboolean input(int fd, GIOCondition cond, gpointer data) {
                 text[used] = 0;
                 if (!g_utf8_validate(text, used, NULL) || g_utf8_strlen(text, used) > 256)
                     goto invalid;
-                complete(text);
+                answer_keyboard(text);
                 explicit_bzero(text, used);
                 used = 0;
                 writing = FALSE;
@@ -427,13 +438,13 @@ static gboolean input(int fd, GIOCondition cond, gpointer data) {
             continue;
         }
         if (keys[i] == 'C') {
-            complete(NULL);
+            answer_keyboard(NULL);
             continue;
         }
         // After publishing a keyboard request only the TV's answer can
         // release it. Already queued navigation must never redirect the
         // text for one field to a different field.
-        if (entry || !ready)
+        if (entry || buttons.discard_text || !ready)
             continue;
         if (!enqueue(&buttons, keys[i]))
             goto invalid;
