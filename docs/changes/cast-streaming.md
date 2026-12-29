@@ -713,8 +713,74 @@ For sources we control, prefer the verified seekable MP4 path or
 offer an aligned lower-rate rendition with smaller peak transfers.
 Simply cutting the original into one-second parts left long pauses.
 For third-party HLS, use an offered lower rendition where the sender
-can choose one. A high-only playlist remains an open failure. The next
-comparison should hold picture bytes, advertised rate and request
-length constant and move the padding after the media. Timing before
-and after the first decoded picture from part six would distinguish
-waiting for a whole part from consuming its samples progressively.
+can choose one. A high-only playlist remains an open failure.
+
+### Video before the trailing bytes
+
+The next TV run used `c692b4831a3e` and one new lower-rate encode.
+The padding moved after the last sample of the sixth fragment.
+That fragment grew from 11,693,037 to 71,595,075 bytes. Within
+this encode all 960 sample hashes and times matched before and
+after padding. A full local decode through the HLS playlist matched
+the frame count. The earlier run used a different encode with
+5,670 more bytes in its original sixth part. The padded part length
+and advertised peak rate were identical.
+
+| Sixth GET | Before the index | After the video |
+| --- | ---: | ---: |
+| Last write at the sender | 28.891 s | 29.903 s |
+| Empty send queue | 32.195 s | 32.707 s |
+| Stalled position | 30.145 s | 30.097 s |
+| Requests from the beginning | 3 | 3 |
+| Slowest status reply | 22.922 s | 26.283 s |
+| Submitted / decoded / shown | 720 / 717 / 717 | 720 / 717 / 717 |
+
+In the new layout the PC wrote past the last sample in 663 ms.
+That measures the sender accepting the write. It took 32.707 s
+to observe a drained send queue. A PLAYING report between two
+BUFFERING reports carried the same position. The first retry began
+36.54 s after the original GET. No seventh request or finish arrived.
+No pictures from the sixth segment reached Base even when every
+sample preceded the extra bytes. This leaves download handling,
+the player's own deadline and acceptance of the fragment open.
+HDMI-5, picture settings and mute returned. The guard stayed at one.
+
+### Request the sixth part at startup
+
+The seven original high-rate HLS parts totaled 339,618,985 bytes.
+Use those parts for two silent visits on the same receiver. No padding or change
+to the video. The packet digests and timestamps were checked locally.
+For the first visit start playback at 30.25 s instead of zero. The
+receiver first asked for part one and its queue drained in 3.795 s.
+It skipped the next four parts and asked for the sixth. The PC
+wrote the final byte after 29.645 s and saw an empty send queue at
+32.347 s. Another full GET followed at 36.78 s. No movie reached
+Base during the 90 s trial. No PLAYING or seventh request. Eight
+of nine status requests got replies, the slowest in 20.755 s.
+
+For the next visit, start the playlist itself at media sequence 5
+and set the requested time to 0.25 s. The two remaining segments
+contain the same 240 samples and timing after aligning the origin.
+The host decoded all 240 before the TV run.
+
+Now the same 71,595,075 bytes went first. The PC finished writing
+in 6.104 s and the send queue emptied in 6.405 s. The smaller
+50,307,013-byte last part followed in 15.457 and 17.162 s respectively.
+The receiver asked for each part once. PLAYING came at +33.68 s and
+FINISHED at +43.91 s. The decoder took 240, decoded 240 and showed
+234 with zero marked omitted. Six pictures correspond to the initial
+quarter second at 24 fps. All seven status requests got replies.
+The slowest took 9.126 s during the second part. Both visits ended
+on the original HDMI-5 signal with the original picture settings,
+muted output and unchanged guard count.
+
+A fixed limit on the size of this fragment cannot explain those
+results. Its delivery can be five times faster as the first request.
+Even a cold jump on the full playlist still failed. The change also
+shortened the playlist and skipped the separate first download.
+We cannot tell which internal fetch path ran from a network trace.
+For a player we control the next useful comparison is the same
+playlist with segment prefetch disabled, keeping ordinary playback
+buffering. The receiver's own page and its settings remain its
+publisher's. Keep the high-only case open. No change to the
+[delivery recommendation](#choosing-delivery-for-a-source-we-control).
