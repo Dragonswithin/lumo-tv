@@ -51,6 +51,36 @@ address returned HDMI-5 in 113 ms. The radio received nine packets
 and sent none in that interval. Replies may have left by Ethernet.
 Keep a separate path for remote control before testing Wi-Fi alone.
 
+### First picture after starting on HDMI-5
+
+On December 29 the M60-D1 with `b8738c5a531c` started on
+HDMI-5 at 1080p120 SDR, low latency on. The memory guard count
+was zero. Earlier first visits to Cast often raised this count
+by one. This time we selected HDMI-1 first.
+
+| Input in order | Signal or event | Guard count after settling |
+| --- | --- | ---: |
+| HDMI-5 | After restart | 0 |
+| HDMI-1 | 2160p60 SDR | 1 |
+| HDMI-5 | 1080p120 SDR | 1 |
+| Cast | First 640 × 360 black picture | 1 |
+| HDMI-5 | 1080p120 SDR | 1 |
+
+No movie was sent. The first change occurred before any Cast
+visit or internal film. On the Cast visit the log confirmed the
+[black picture](../base/src/media/blank.rs) at 1.428 s and the
+end of cover at 2.172 s from the pre-request time. The log had
+no corresponding driver error. The count gives no address or
+client. No panel observation or listening check.
+
+[HDMI-5 goes directly to the converter](../base/src/input.rs).
+Both HDMI-1 and Cast here took their pictures from the main
+processor using the [4K link](../base/src/link.rs). After a
+future necessary restart, select an empty socket on the main
+chip first. A count there would separate switching to the chip
+from carrying its first live 4K picture. Keep this single event
+separate from the [Dolby Vision burst](changes/movie-completion.md#both-halves-at-24-and-30-fps).
+
 ## The video decoder
 
 The chip decodes movies by itself. That leaves the processor free, and it is the

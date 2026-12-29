@@ -11,6 +11,10 @@ with the existing engine, server and login policy. Verified
 all three Web apps and the paired list of four apps. Litefin
 and native Lumo Player are both enabled. HDMI-5 1080p120 SDR,
 low latency on. No pending update. No account or playback test.
+The [first HDMI-1 visit](hardware.md#first-picture-after-starting-on-hdmi-5)
+raised the memory guard count once. A later first Cast visit
+left it at one. Check a port with no signal first on the next
+otherwise needed restart.
 
 **Previous release** `8f89b7892d3d` from `85f9066`. The new
 [Player catalog checks](changes/player-install.md#choosing-the-jellyfin-picture-before-requesting-it)
