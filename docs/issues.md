@@ -156,6 +156,8 @@ and the earlier manager comparison have different scope.
   seeks and a converted soundtrack on the TV.
   [Last Search](changes/player-install.md#returning-to-the-last-server-search)
   recovered from a wrong port in the isolated Jellyfin lab.
+  After [Quick Connect was enabled](changes/player-install.md#a-server-with-quick-connect-turned-off)
+  on the test server, Try Again signed in with a new code and no edit.
   [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)

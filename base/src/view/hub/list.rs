@@ -51,7 +51,7 @@ pub(super) fn player_heading_end() -> i32 {
 }
 
 // Player owns the wording, the server choice and the code. Recognize
-// only its two signed-out pages, never a similarly named film or app.
+// only its setup pages, never a similarly named film or app.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Setup {
     Server,
@@ -60,7 +60,10 @@ enum Setup {
 
 impl Setup {
     fn read(hub: &Hub) -> Option<Self> {
-        if !matches!(hub.name.as_str(), "player.home" | "player.servers") {
+        if !matches!(
+            hub.name.as_str(),
+            "player.home" | "player.servers" | "player.setup"
+        ) {
             return None;
         }
         hub.page
@@ -81,6 +84,7 @@ impl Setup {
             (Self::Server, "music", _) => "OK opens the sign-in of a music server.",
             (Self::Server, "photos", _) => "OK opens the sign-in of a photo server.",
             (Self::Server, "refresh", _) => "OK goes on without Jellyfin.",
+            (Self::Server, "last-search", _) => "OK shows the servers found on the last search.",
             (Self::Server, "discover", true) => "Looking for Jellyfin on your network…",
             (Self::Server, _, true) => "Connecting to Jellyfin…",
             (Self::Server, id, false)
@@ -536,4 +540,12 @@ fn setup_is_readable_and_the_code_is_only_a_player_fact() {
     assert!(page(&hub, false).help.contains("Done"));
     hub.page.rows[0].value = Kind::Action;
     assert!(page(&hub, false).help.contains("chooses this server"));
+
+    hub.page.rows[0].id = "last-search".into();
+    for name in ["player.home", "player.setup"] {
+        hub.name = name.into();
+        assert!(Setup::read(&hub) == Some(Setup::Server));
+        assert!(page(&hub, false).help.contains("last search"));
+        assert!(!page(&hub, true).help.contains("Connecting"));
+    }
 }

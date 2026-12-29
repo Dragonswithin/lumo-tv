@@ -23,8 +23,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const FORGET: &str = "Could not clear the saved sign-in. Remove this device on the server.";
-const CODE: &str = "This code has expired. Ask for another one.";
-const REFUSED: &str = "The server refused this code. Ask for another one.";
+pub(super) const QUICK_OFF: &str =
+    "Turn on Quick Connect in the Jellyfin server dashboard, then choose Try Again.";
+pub(super) const CODE_EXPIRED: &str = "This code has expired. Get a new code for this server.";
+pub(super) const CODE_REFUSED: &str =
+    "The server refused this code. Get a new code for this server.";
 
 // A pasted web client link can contain an item ID or a route.
 // Neither belongs in server requests or in a retry field.
@@ -164,8 +167,8 @@ impl Jellyfin {
             Some(Denial::Unauthorized | Denial::Forbidden)
         );
         let why = match e.kind() {
-            io::ErrorKind::NotFound => CODE,
-            _ if is_refusal => REFUSED,
+            io::ErrorKind::NotFound => CODE_EXPIRED,
+            _ if is_refusal => CODE_REFUSED,
             _ => return error(e),
         };
         self.session = Session::None;
@@ -178,7 +181,7 @@ impl Jellyfin {
         };
         if Instant::now() >= p.expires {
             self.session = Session::None;
-            return Err(CODE);
+            return Err(CODE_EXPIRED);
         }
         let path = format!("/QuickConnect/Connect?secret={}", p.secret);
         let status = match p.client.json(&path, None, until) {
@@ -293,12 +296,13 @@ impl Library for Jellyfin {
             })?;
         let server = identifier(&info["Id"])?.to_owned();
         let name = text(&info["ServerName"], 64).ok_or(BAD)?;
-        if client
+        if !client
             .json("/QuickConnect/Enabled", None, until)
             .map_err(error)?
-            != true
+            .as_bool()
+            .ok_or(BAD)?
         {
-            return Err("Turn on Quick Connect in the Jellyfin server dashboard, then try again.");
+            return Err(QUICK_OFF);
         }
         let request = client
             .json("/QuickConnect/Initiate", Some(&json!({})), until)

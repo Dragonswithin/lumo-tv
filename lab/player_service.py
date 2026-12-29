@@ -375,7 +375,22 @@ def discovery(viewer):
                 require(restored[found[0]] == replies[found[0]] and restored["address"]["text"] == typo,
                         "Lost previous server or edit")
                 require("/web/" not in str(restored[found[0]]), "Player kept the web client path")
-            code = page("servers", found[0], value)["code"]["fact"]
+            if not alias and not web:
+                # Discovery can work on a server that cannot issue a code.
+                # This configuration belongs to the disposable server only.
+                config = viewer.request("/System/Configuration")
+                require(config["QuickConnectAvailable"], "Expected Quick Connect at startup")
+                viewer.request("/System/Configuration", {**config, "QuickConnectAvailable": False})
+                disabled = page("servers", found[0])
+                require(list(disabled)[:3] == ["reconnect", "address", "last-search"]
+                        and "Turn on Quick Connect" in disabled["reconnect"]["help"]
+                        and disabled["address"]["text"] and not LOGIN.exists(),
+                        "Missing Quick Connect advice or retry address")
+                viewer.request("/System/Configuration", config)
+                code = page("home", "reconnect")["code"]["fact"]
+                print("Quick Connect off. Retry got a code for the same server after enabling it.")
+            else:
+                code = page("servers", found[0], value)["code"]["fact"]
             require(len(code) == 6 and code.isascii() and code.isdigit() and not LOGIN.exists(),
                     "Expected Quick Connect before any saved account")
             require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")

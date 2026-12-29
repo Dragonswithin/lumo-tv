@@ -121,7 +121,7 @@ impl super::Visit {
         // explicit chapter or song selection when the list comes back.
         let prefer_first = page.rows.first().is_some_and(|row| {
             name == "servers" && row.id.starts_with("server.")
-                || name == ROOT && row.id == "reconnect"
+                || matches!(name, ROOT | "setup") && row.id == "reconnect"
                 || (name.starts_with("title.") || name.starts_with("list."))
                     && keep.as_deref() == Some("play")
                     && row.id == "resume"

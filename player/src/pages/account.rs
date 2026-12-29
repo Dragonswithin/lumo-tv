@@ -53,11 +53,27 @@ impl Setup {
             ..Page::default()
         };
         if let Some(why) = self.failed {
-            page.title = "Could Not Connect".into();
-            page.about = "Check the server address".into();
+            // A disabled feature or an expired code means the server
+            // answered. Keep its address and offer the next useful step.
+            let (title, about, action) = match why {
+                crate::jellyfin::QUICK_OFF => (
+                    "Quick Connect Is Off",
+                    "Enable it on the server",
+                    "Try Again",
+                ),
+                crate::jellyfin::CODE_EXPIRED => {
+                    ("Code Expired", "Keep the same server", "Get a New Code")
+                }
+                crate::jellyfin::CODE_REFUSED => {
+                    ("Code Refused", "Keep the same server", "Get a New Code")
+                }
+                _ => ("Could Not Connect", "Check the server address", "Try Again"),
+            };
+            page.title = title.into();
+            page.about = about.into();
             if !self.address.is_empty() {
                 page.rows.push(
-                    Row::new("reconnect", "Try Again", Value::Action)
+                    Row::new("reconnect", action, Value::Action)
                         .with_help(&format!("{why}  {}", self.address)),
                 );
                 page.rows.push(self.entry());
@@ -362,5 +378,33 @@ impl Visit {
         if matches!(library.identity(), Account::Code { .. }) {
             let _ = library.sign_out();
         }
+    }
+}
+
+#[test]
+fn quick_connect_problems_keep_the_server_for_one_press_retry() {
+    use crate::jellyfin::{CODE_EXPIRED, CODE_REFUSED, QUICK_OFF};
+    use crate::sample::{ADDRESS, Sample};
+
+    for (reason, title, action) in [
+        (CODE_EXPIRED, "Code Expired", "Get a New Code"),
+        (CODE_REFUSED, "Code Refused", "Get a New Code"),
+        (QUICK_OFF, "Quick Connect Is Off", "Try Again"),
+    ] {
+        let mut setup = Setup {
+            address: ADDRESS.into(),
+            failed: Some(reason),
+            ..Setup::default()
+        };
+        let picker = setup.picker(Vec::new());
+        assert_eq!(picker.title, title);
+        assert_eq!(picker.rows[0].title, action);
+        assert!(picker.rows[0].help.contains(reason));
+        assert!(matches!(&picker.rows[1].value, Value::Text(q) if q.text == ADDRESS));
+        let mut server = Sample::without_account();
+        assert_eq!(server.identity(), Account::Nobody);
+        setup.retry(&mut server).unwrap();
+        assert!(matches!(server.identity(), Account::Code { .. }));
+        assert!(setup.retry(&mut server).is_err());
     }
 }

@@ -868,6 +868,53 @@ fn local_focus_waits_for_the_presented_visit_and_never_returns_its_text() {
 }
 
 #[test]
+fn jellyfin_setup_from_settings_focuses_the_retry_after_a_failed_edit() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let link = |id: &str| {
+        Row::new(
+            id,
+            id,
+            Value::Page {
+                id: id.into(),
+                summary: String::new(),
+            },
+        )
+    };
+    answer(&mut tv, ROOT, vec![link("settings")], now);
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, "settings", vec![link("setup")], now);
+    press(&mut tv, Key::Ok, now);
+    let address = Row::new(
+        "address",
+        "Server Address",
+        Value::Text(Question {
+            title: "Server Address".into(),
+            text: String::new(),
+            shortest: 1,
+            longest: 128,
+            secret: false,
+        }),
+    );
+    let find = Row::new("discover", "Find Servers", Value::Action);
+    answer(&mut tv, "setup", vec![find.clone(), address.clone()], now);
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Ok, now);
+    tv.answer(r#"{"order":"type","text":"cinema.invalid"}"#, now);
+    press(&mut tv, Key::Ok, now);
+    let again = Row::new("reconnect", "Try Again", Value::Action);
+    answer(&mut tv, "setup", vec![again, address, find], now);
+    let frame = tv.hub_frame().unwrap();
+    assert_eq!(frame.name, "player.setup");
+    assert_eq!(frame.focus, Some(0));
+    press(&mut tv, Key::Ok, now);
+    let request = tv.ask_hub().unwrap();
+    assert!(
+        matches!(&request.order, Request::Choose {row,choice:Choice::Action,..} if row=="reconnect")
+    );
+}
+
+#[test]
 fn setup_focuses_the_answer_and_back_cancels_only_the_pending_code() {
     let now = Instant::now();
     let mut tv = open(now);

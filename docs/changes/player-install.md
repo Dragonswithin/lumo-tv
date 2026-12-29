@@ -801,3 +801,32 @@ saved position of zero.
 This exercises the real apps, sockets and server with a test display
 clock. The decoder and last visible picture on the TV still need a
 panel check. Reverting removes only this check.
+
+## A server with Quick Connect turned off
+
+On `ba7fa31` a discovered server could answer but decline to issue a
+code. The page still said to check the address. The same advice
+appeared when a code expired or was refused. Opening Jellyfin setup
+from Settings with another library present could leave Edit Address
+selected and the explanation out of view. Last Search had the hint
+for choosing an individual server.
+
+Player now identifies a [disabled Quick Connect](../../player/README.md#finding-a-server)
+and keeps the server for Try Again. For an expired or refused code
+it offers Get a New Code. Base shows the explanation first on both
+setup routes. The Last Search hint describes reopening the results.
+The login protocol, permission to sign in and lifetime of a draft
+stay the same.
+
+In the isolated discovery lab, Jellyfin 12.4.0 answered in 614 ms
+on a network without a default route. After discovery, turn off
+Quick Connect on that test server. Select the result and check
+the explanation, the address and Last Search. No login was saved.
+After enabling Quick Connect again, Try Again returned a code.
+Approval opened the library and sign-out cleared the login.
+
+Player tests also covered the two code failures. Remote key tests
+on the computer followed Settings through a failed edit, OK on the
+retry and the help text on both routes. Check actual discovery,
+readability and response to OK on the owner's network separately.
+Revert the Player and Base changes to return to the generic advice.

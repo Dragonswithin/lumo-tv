@@ -204,6 +204,12 @@ and keeps the proxy prefix. Scheme capitalization is accepted.
 After a failed connection, use **Try Again** or **Edit Address**.
 If the TV found servers, **Last Search** reopens the list without
 sending a new request. **Find Servers** replaces the list.
+
+If **Quick Connect Is Off**, enable it in the Jellyfin dashboard
+and choose **Try Again** on the TV. If a code expires or the server
+refuses it, **Get a New Code** keeps the same address. Each code
+still needs approval from a signed-in Jellyfin app.
+
 The draft and the search results stay only in this visit. Input with credentials, a query
 or invalid syntax is never offered again. **Change Server** drops a
 pending code and clears the draft.

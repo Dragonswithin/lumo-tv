@@ -56,9 +56,11 @@ needs a later Base and phone update. These changes remain off both devices. [MP4
 and the [first Settings and Input openings](changes/menu-rows.md#first-use-of-the-lower-frame)
 have development checks only.
 [Last Search](changes/player-install.md#returning-to-the-last-server-search)
-keeps Jellyfin results after a failed connection.
+keeps Jellyfin results after a failed connection. The
+[Quick Connect check](changes/player-install.md#a-server-with-quick-connect-turned-off)
+also covers a server that cannot issue a code.
 [Original VP9 pictures in Player](changes/player-install.md#original-vp9-in-player)
-passed file and server checks. Both changes need a later update.
+passed file and server checks. These changes need a later update.
 
 **Litefin in development** has browser checks for
 [Back through track menus](changes/web.md#back-from-a-litefin-track-menu),
