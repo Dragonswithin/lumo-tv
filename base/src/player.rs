@@ -2,7 +2,7 @@
 //! The players and other devices at the HDMI sockets: they get the keys that mean nothing to
 //! the TV itself, such as Play, and they hear what the TV shows. In return, a device that
 //! begins to play brings its picture to the screen, and one that goes off takes the TV with
-//! it.
+//! it, unless Lumo Hub covers its picture.
 //!
 //! `cec` has the words of the wire between the TV and these devices. Everybody on it has an
 //! address, which says nothing about the socket. So the TV asks each one for its place. A
@@ -55,7 +55,7 @@ const ANSWERS: Duration = Duration::from_secs(15);
 pub enum Want {
     /// To be shown. It is at this input, which the TV does not show yet.
     Show(Input),
-    /// That the TV goes off. It is the one that the TV shows.
+    /// That the TV goes off. It is the one that the TV shows, and nothing covers its picture.
     Off,
     /// No key, at least not the last one.
     NoKey,
@@ -111,6 +111,8 @@ pub struct Players {
     talks: bool,
     /// What the TV shows, unless it looks switched off.
     shown: Option<Input>,
+    /// Whether something of the TV itself is there instead of that picture, such as Lumo Hub.
+    covered: bool,
     /// By their addresses.
     devices: [Device; ADDRESSES],
     /// Who has said last that it sends the picture.
@@ -151,6 +153,12 @@ impl Players {
             from: now + SETTLED,
             until: now + TOO_LATE,
         });
+    }
+
+    /// Say whether something of the TV itself is there instead of the picture of the input. The
+    /// devices do not hear about it.
+    pub fn cover(&mut self, covered: bool) {
+        self.covered = covered;
     }
 
     /// The TV goes off, or only looks so. What is known about the devices stays.
@@ -220,7 +228,9 @@ impl Players {
                 self.active = Some(from);
                 return self.follow(from, place, now).map(Want::Show);
             }
-            Heard::Off if self.target() == Some(from) => return Some(Want::Off),
+            Heard::Off if self.target() == Some(from) && !self.covered => {
+                return Some(Want::Off);
+            }
             Heard::RefusesKey => return Some(Want::NoKey),
             _ => {}
         }
