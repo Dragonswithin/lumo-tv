@@ -1,0 +1,435 @@
+# Lumo Web Engine
+
+Choose **Inputs → Lumo Hub → Apps**. **Lumo Web Engine** opens Screen
+check. **Immich Lite** and **Litefin**, if installed, appear separately.
+Each opens its own published web interface. Home can keep its assignment
+on the phone. Nothing opens at power-on.
+
+| Control | In an app |
+| --- | --- |
+| Arrows and OK | Move and select. On a text field, press OK to use the TV keyboard. An app may require a first OK to focus the field. |
+| Phone text | With the keyboard visible, type on the paired remote and choose Done to replace the field. |
+| Back | On the keyboard, delete or leave an empty entry. Back hides visible movie controls, then returns to the title. Back from a photo returns to its thumbnail. In an album, continue back to the album and side menu. At the top level, Back returns to Apps. |
+| Exit | Close the app and return to the retained TV input. |
+| Menu and volume | The TV keeps its own menu and audio controls. On the keyboard, Menu changes the character set. |
+
+The [bench record](../docs/changes/web.md) separates display, typing and
+network results from playback. A service may require its own origin policy,
+a platform service, a codec or a login flow that is unavailable here.
+Try a server address before entering credentials. Use HTTPS with a
+certificate the TV trusts. The original trial clears sign-in and browser
+storage on exit. The [updated controller](#saved-sign-ins) can retain one
+session per configured app. Both installed packages request this feature.
+The installed keyboard was checked with an empty field. Saved sign-ins
+were exercised in earlier isolated visits.
+Films with sound play through the TV's own decoder, also in 4K and in HDR.
+[Films in web apps](movie/README.md) lists the formats. That takes an engine
+with the parts for films and a base that knows them. With an older one of
+either, an app that plays a film waits forever, and Back leaves it. Protected
+films, APKs and general browsing are outside the Web Engine.
+
+The installed [viewer 3 build](gpu/BUILD.md) uses Mali for
+supported scrolls and fades. It avoids shading a moving shelf twice.
+Litefin groups poster measurements before adding artwork to the page.
+Base also animates the Settings panel over a connected HDMI signal.
+WebKit still lays out and paints pages on the CPU. See the
+[on-set timings](../docs/changes/web-graphics.md#silent-checks-on-the-reference-tv).
+The [ARM guest results](../docs/changes/web-graphics.md)
+include a separate offline build of Litefin with a generated H.264
+movie.
+The [platform comparison](../docs/changes/web-platforms.md) covers
+the built-in WebKit video route, its current limitations and separate
+picture and control layers.
+
+![Hub's Apps page with the local store and both online trials](../docs/lumo-web.png)
+
+## Find an app
+
+For the development order, real-TV results and choices about graphics,
+saved accounts and playback, see the [Web Engine plan](../docs/web-engine-plan.md).
+
+The TV's **App Store** handles small local packages. The owner installs
+these third-party web trials separately from the computer. From the
+Lumo TV checkout, run `python3 -B web/trials.py --list` to see the
+reviewed versions, network permission, package sizes, test results and
+source downloads. Listing them works offline and never connects to a TV.
+
+| Package | Service | Updated viewer on the TV with disposable accounts |
+| --- | --- | --- |
+| [Immich Lite 0.3.2](https://github.com/cgbeaulieu/immich-lite/releases/tag/v0.3.2) | Immich 4.0.1 | Signed in through a proxy allowing this browser origin. Opened a photo and returned to the timeline. Reopened with the session saved. |
+| [Litefin 2.12.0](https://github.com/MoazSalem/litefin/releases/tag/v2.12.0) | Jellyfin 12.4 | Signed in with Quick Connect, browsed twelve generated titles, opened movie details and went back to the row. Reopened with the session saved. Films played in the emulator only. |
+
+These [offscreen checks](../docs/changes/web.md#release-files-on-the-tv)
+used temporary files in memory. The installed viewer still uses the
+original rendering path and forgets each sign-in.
+
+For more candidates, check [Jellyfin's client directory](https://jellyfin.org/downloads/clients/all/)
+and [Awesome Immich](https://awesome.immich.app/). Look for a
+remote-friendly web interface that can run from locally packaged
+HTML, CSS and JavaScript. Check its license, publisher and dependencies.
+An Android APK, a native TV binary or an app that depends on another
+platform's services needs a separate compatibility review.
+
+### Open the trial apps
+
+1. In **Apps**, choose **Litefin** to connect to a Jellyfin server
+   or **Immich Lite** for an Immich server. Reopen Apps to pick up
+   a newly installed package. Check the [server results](../docs/changes/web.md#browsing-on-isolated-servers)
+   before trying an account.
+2. Check the server address. If it is blank, enter the full address
+   including the scheme and any port.
+   For example, a test installation might use `https://photos.example`.
+   The server must be reachable from the TV. A server or proxy that
+   filters browser requests may need to allow the app origin. The
+   installed first viewer uses `lumo-app://bundle` for both. Viewer 2
+   keeps that address for Immich Lite and gives Litefin
+   `lumo-app://app-litefin`. Other packages get their own origins.
+   Keep normal server access controls in place.
+3. Litefin with a configured server can open the sign-in screen
+   directly. If the address form appears, select **Connect**.
+   In Immich Lite, move down to the sign-in method and fields. A
+   configured copy checks the photo server when the form opens.
+   **Server found** means its public ping returned the expected answer.
+   Allow time for a visible focus change before pressing OK.
+4. On the first release Back closes the whole app. The updated viewer
+   sends Back once per supported inner screen, including an Immich Lite photo, its collection and its section. If that screen stalls,
+   another Back closes the app. A configured package supplies its original server again on
+   every visit. Other packages ask for the address again. Closing the
+   browser clears its temporary files. Sign out inside the app to
+   request a server logout.
+
+With private server addresses, Litefin fetched the Jellyfin sign-in
+list on the TV. Immich Lite reached its server through an owner-managed
+HTTPS route. No household account was used.
+
+In an isolated guest, Litefin opened a Jellyfin 12.4 library with
+a test profile. The clip's details stayed blank. Immich 4.0.1 returned
+an error on the browser's permission check before sign-in. This can
+look like a wrong address even when the server is reachable.
+Changing the password cannot fix a failed permission check.
+In a second guest test, a temporary server-side proxy allowed the app
+origin. Immich Lite then showed the timeline and a full-screen photo
+preview. Lumo installs no proxy. Keep a private server's access
+restricted to trusted clients.
+
+## Build a private release
+
+Use the same locked Rust toolchain and crates as [the base](../base/README.md).
+The build uses Python 3.11 or newer, Bash, curl, bsdtar, GNU tar, Clang
+and LLVM tools, LLD, readelf, pkg-config, Meson, Ninja, update-mime-database
+and the project's unprivileged mount namespace build. Build in the Lumo TV
+checkout on the development machine. Keep the output outside the repository.
+
+```sh
+make test-web test-hub check-hub-release
+make build-web-release OUT="$HOME/.local/share/lumo-tv/releases/hub-web"
+```
+
+[build.sh](build.sh) downloads the exact ARM packages and sources in
+[dependencies.lock](dependencies.lock) and, for films, in
+[movie/inputs.lock](movie/inputs.lock) into a temporary build tree. Each
+input is checked by SHA-256. The build never installs a Debian package
+on the host or executes its package scripts. It builds Mesa's software
+renderer and Bubblewrap, stages the shared-library dependencies of
+[WPE WebKit](https://wpewebkit.org/release/) and compiles Lumo's control
+programs twice. The TV's release reader checks the completed support
+archive. Third-party notices and dependency records remain on the PC.
+
+The builder starts with `$HOME/.local/share/lumo-tv/owner/release.tar`
+and the corresponding owner parts. Set `HUB_BASE` to the exact already
+installed release archive if it is newer. Preserve this private folder.
+Its release includes this owner's access files. Do not publish it.
+Keep separate packages for other owners. Never send the build directory,
+source patch, IPKs or development tools to the TV.
+
+## Installation on the matching Lumo-only TV
+
+Use the [existing release procedure](../docs/alone.md) after the
+[board checks](../docs/board.md#when-a-change-is-allowed) when the owner
+allows the installation. The first command updates the Hub support
+release and restarts the TV once. Check the returned version, phone,
+picture, sound and login before continuing. The second sends just the
+engine to the running release. It checks the installed files afterwards.
+
+```sh
+bash start/alone.sh root@TV update "$RELEASE"
+python3 -B web/install.py root@TV "$RELEASE" --engine
+```
+
+`RELEASE` is the private output directory. Use the owner's existing pinned
+SSH login. Both commands accept its usual `SSH` setting. If an intervening
+system-only update retained the same engine, use the current system
+release as `RELEASE` and add `--runtime-folder "$ENGINE_FOLDER"` to the
+Python command. The installer checks both the running release identifier
+and the engine digest embedded in its controller. Transfer one app
+at a time. For a reviewed web directory with a nonempty `index.html` at
+the root, use a new private output file outside the site.
+
+```sh
+python3 -B web/pack.py "$WEB_DIRECTORY" albums "Albums" "$PACKAGE"
+python3 -B web/install.py root@TV "$RELEASE" --app "$PACKAGE" "$SHA256"
+```
+
+Use the reviewed SHA-256 printed by the first command. Offline is the
+default. Add `--online` to the pack command only for an app allowed to
+reach the network, including local services. The permission is part of
+the fingerprint. Check the publisher and upstream files independently.
+A fingerprint identifies bytes. It does not identify a trusted publisher.
+Only package the app's static web files. No platform service, native
+program, app-store entitlement or phone credentials go into this format.
+The package limit is 12 MiB in at most 768 files, with at most 8 MiB
+in one file and up to eight installed apps.
+
+### Recreate the reviewed packages
+
+[trials.py](trials.py) knows the two [reviewed downloads](../docs/changes/web.md#packages).
+Run it on the owner's computer. Use a private output directory outside
+the checkout. The script checks the download and the resulting package.
+It reads only the named app's static assets, ignores platform services,
+and never executes package scripts. With `--archive FILE.ipk` it uses
+a local copy of that exact download. Run one command per app.
+
+```sh
+python3 -B web/trials.py --online immich-lite "$OUT/immich-lite.lwa"
+python3 -B web/trials.py --online litefin "$OUT/litefin.lwa"
+```
+
+The printed fingerprint is the `SHA256` for the `--app` command above.
+These packages use the publishers' respective licenses. Keep them
+outside the system release. Remove the temporary packages from the
+computer once their installation and verification are complete.
+
+### Set a server for each visit
+
+Put one HTTPS base address per app in an owner-only text file outside
+the checkout. Include any required base path and omit the API suffix.
+For example, the file for a private photo server might contain
+`https://photos.example.test/tv`. Use a fresh output directory.
+
+```sh
+python3 -B web/trials.py --online --server-file "$PRIVATE/litefin.url" litefin "$OUT/litefin.lwa"
+python3 -B web/trials.py --online --server-file "$PRIVATE/immich-lite.url" immich-lite "$OUT/immich-lite.lwa"
+```
+
+The builder verifies the unmodified trial first. Those two commands
+change only `index.html`. It sets the app's server preference in the empty browser
+session before the app starts. Immich Lite also checks
+`/api/server/ping` without cookies. The server or its proxy must
+accept this origin for the required requests, including preflight.
+The helper leaves the server configuration to its owner.
+
+Use the new package fingerprint for installation. The address is
+visible in the app and its files. Keep both files and packages private
+and never include a password, API key or access token. The builder
+rejects URL user information, queries and fragments. A server change
+requires a new package if it should last beyond the current visit.
+
+### Saved sign-ins
+
+The updated packages require viewer 2. Use `--tv` to apply the
+remote and display adjustments. Use `--remember` with a private
+`--server-file` to save a session for that server. Both switches are
+optional. Start with a fresh output directory.
+
+```sh
+python3 -B web/trials.py --online --tv --remember --server-file "$PRIVATE/litefin.url" litefin "$OUT/litefin.lwa"
+python3 -B web/trials.py --online --tv --remember --server-file "$PRIVATE/immich-lite.url" immich-lite "$OUT/immich-lite.lwa"
+```
+
+In Litefin, use **Quick Connect** and approve the displayed code in
+an already signed-in Jellyfin client. Alternatively, select the username
+and password fields with the arrows. OK opens the TV keyboard. Finish
+each entry with **Done**, then choose **Sign in**. The TV never saves the
+password or the code. Immich Lite can retain a login token. Its API key
+mode lasts only for the visit.
+
+In the development viewer, each visit restores a login once. The
+viewer then removes the startup script that held it. A reload can
+still report a new login or a sign-out. Clearing browser storage
+during a visit cannot load the opening account again. A failed
+Immich account check due to a lost connection keeps the session.
+An authentication rejection for the current account clears it.
+If the server is offline, signing out still removes the local sign-in.
+Check the server's sessions once it is reachable to revoke access there.
+
+When a different account takes over, the development controller
+removes the old saved login first. It saves at most one new login
+per second during a visit and flushes a pending choice on exit.
+Sign-out takes effect immediately. If the TV cannot write the
+replacement you may have to sign in again.
+
+The TV stores a private session record outside the browser mount. A
+valid record grants access to that service, so anyone using the TV
+can open the account. Use **Apps → Litefin sign-in** or **Apps → Immich
+Lite sign-in**, select **Forget sign-in** and confirm with OK to clear it
+locally. This works offline. The default choice keeps the sign-in.
+The equivalent owner command is `/system/bin/lumo-web forget litefin`
+or `/system/bin/lumo-web forget immich-lite`. Clearing a local sign-in
+does not revoke the server token. Removing the package deletes its
+record. Disabling the app keeps it.
+
+The [factory reset in this source tree](../base/README.md#what-it-keeps-on-the-tv)
+removes the whole Web app directory, including installed server presets.
+It leaves the Web Engine in place. While a reset is pending the controller
+refuses to reopen an old session, including through its command line.
+
+### Updating an installed runtime
+
+Set `HUB_BASE` to the installed private `release.tar` and
+`WEB_SCOPE=runtime` for a controller or engine update. The builder checks
+the actual Base and Cast pair and replaces only `bin/lumo-web` and
+`etc/version`. It identifies the current engine receipt in that controller.
+The previous payload can be next to the archive or in the local release
+collection. To choose a different location, set
+`LUMO_WEB_PREVIOUS_RECEIPT` to its absolute `engine.json` path. The
+contents must still match. A new installation that also needs Base uses
+`WEB_SCOPE=all` and requires matching sources.
+
+The result includes the previous system bytes under `rollback/`, receipts
+and a component list for each direction. If the engine changes, both
+payloads stay on the host. After installing the prepared support update
+and checking a fresh login, inspect free space and transfer the changes.
+
+```sh
+python3 -B web/install.py root@TV "$RELEASE" --upgrade --check-only
+python3 -B web/install.py root@TV "$RELEASE" --upgrade
+```
+
+For an undo while the new controller is running, use `--undo-upgrade`
+in the same order, verify the previous engine, then use the independent
+starter to apply `"$RELEASE/rollback"`. The engine commands also accept
+a matching previous folder explicitly. Do not remove apps or sign-ins
+to undo a runtime change.
+
+For a release with
+all earlier files and a controller that supports refresh, follow
+the prepared support update with the command below.
+
+```sh
+python3 -B web/install.py root@TV "$RELEASE" --refresh "$PREVIOUS_ENGINE_FOLDER"
+```
+
+This sends only changed files. The TV checks their expected sizes,
+permissions and hashes against the new release and verifies the
+remaining files in place. It replaces the receipt last. If interrupted
+before the new receipt, retry the same transfer after checking the
+settled version and inventory. The installed apps and their network
+permissions stay in place. A disabled runtime stays disabled. Use
+`--engine` only for an absent runtime. An identical runtime needs no
+transfer. Refresh accepts additions but cannot remove old libraries.
+For the NEON build, use the [matched engine upgrade](gpu/BUILD.md#restricted-engine-upgrade)
+and verify both payloads. The same upgrade takes a viewer 3 engine to one
+with the parts for films, or to a repaired one with the same files, and back.
+Its controller has to include the original receipt when built. Never mix an
+older controller with a new runtime.
+
+### Replacing the two configured trial apps
+
+The new controller can replace one configured package at a time. Keep
+both package files on the computer. The host checks the requested hashes
+and identity and sends the new package. The controller verifies the
+existing installation, the requested replacement and the enabled state.
+Both packages must be online variants of the same app. Generate each
+from the same private server file and check both package hashes. The
+controller checks the allowed file changes and cannot compare an
+address embedded in the old page with the new server setting. Saved
+or pending account state blocks the change.
+
+```sh
+python3 -B web/install.py root@TV "$RELEASE" --update-app "$NEW_PACKAGE" "$OLD_SHA256" "$NEW_SHA256"
+```
+
+Verify the installed inventory after each change. On Linux 3.10 a
+directory replacement needs two renames. An interruption can leave
+that app unavailable until the same transfer is repeated. Complete
+the retry before signing in. Reverse one app at a time with the old
+package and swapped hashes. Restore the original packages before
+returning to viewer 0. Disabled apps count too.
+
+### Inspect, disable or remove
+
+Run `/system/bin/lumo-web status` on the TV to read the local inventory,
+network permissions and presentation state. `verify` reads every installed
+file against its receipt. After closing the web app, use `disable albums`,
+`enable albums` or `remove albums` with the same program. Reopen Apps to
+refresh the list. Omit the app ID to act on the runtime. Remove its
+installed web apps first for complete removal. Removing this runtime
+never deletes other extras. The controller stays with the matching
+support release and needs no daemon. The TV and native Hub pages work
+without a runtime.
+
+## Runtime boundary
+
+The release embeds a list of executable paths, modes, sizes and hashes.
+An incoming engine is a stream of bytes in that order. Apps include
+a bounded JSON file list and data. The TV checks both, writes a private
+draft, reads back every file and renames the complete directory. It
+checks the selected files again at launch. A partial draft cannot launch.
+The manager holds a nonblocking lock through the visit.
+
+A trusted supervisor creates separate Bubblewrap environments for
+the view, renderer and network process. Each has its own PID, mount,
+IPC and hostname namespaces, a distinct unprivileged user, empty
+capabilities, `no_new_privs`, a syscall filter and a small set of devices.
+The renderer and view always lack external networking. Only an online
+app's network process can use outgoing IP sockets. It sees a resolver
+snapshot and the packaged public trust roots. It has no incoming web
+service. This processor has no instructions for AES, so the network
+process offers ChaCha20 first and leaves AES-256-GCM out, which most
+servers would choose. A server that knows nothing else cannot be reached.
+The viewer gives the selected read-only app its own local
+origin. In a package with saved sign-in, a content security policy
+restricts network requests to the configured HTTPS service and, for
+Litefin, its secure WebSocket endpoint. A private channel to the
+controller is available only to the top-level viewer. The controller
+stores a session token and, for Jellyfin, user and client identifiers
+in a mode 0600 file. Nothing mounts this file in a web process. New
+windows and page permission requests are denied.
+
+This kernel cannot start WebKit's own nested child sandbox. The warning
+remains visible in the development harness. The outer launcher requires
+its own isolation checks before starting either WebKit helper. Failure
+closes that visit. These controls have been tested for the specific apps
+and kernel here. They are not a general assurance for arbitrary sites.
+See [runtime](runtime) and the [test record](../docs/changes/web.md).
+
+## Read-only MCP
+
+The TV command is `/system/bin/lumo-web mcp`. It opens stdio for a local
+owner session. The development command uses the same three tools against
+a private release, with no TV access. Build the inspector with
+`make build-web-inspector OUT="$HOME/.local/bin"`. Start the client with
+the following command and arguments, substituting absolute paths.
+
+```json
+{
+  "command": "/absolute/path/lumo-web-mcp",
+  "args": ["mcp", "--review", "/absolute/path/to/private/release"]
+}
+```
+
+Call `web_status` first and check the reported scope. `web_capabilities`
+describes the limits. `web_verify` checks the payload. Review mode never
+reports live viewing or validates a running TV. The client can inspect
+only this one scope. Disconnect by removing the entry from the client.
+No listener, pairing token, write tool or background job is needed.
+
+## Private scratch for host checks
+
+The media lab examples use this Bash function from the repository
+root. Each command and its consumers share one private directory on
+disk. Files in that directory disappear when the command finishes.
+Run only the checks affected by the change.
+
+```bash
+lumo_web_check() (
+    set -eu
+    umask 077
+    scratch=$(mktemp -d /var/tmp/project-step.XXXXXXXX)
+    trap 'rm -rf -- "$scratch"' EXIT
+    trap 'exit 130' HUP INT TERM
+    export TMPDIR="$scratch" TEMP="$scratch" TMP="$scratch"
+    export CARGO_TARGET_DIR="$scratch/target" PYTHONPYCACHEPREFIX="$scratch/pycache"
+    "$@"
+)
+```

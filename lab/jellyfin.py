@@ -400,6 +400,10 @@ def tv_library(mode):
 def main():
     require(socket.if_nameindex() == [(1, "lo")] and Path.cwd() == Path("/work"),
             "Use make check-jellyfin in a private network namespace")
+    if sys.argv[1:] == ["--player"]:
+        import player_client
+        player_client.run(server, Library)
+        return
     if sys.argv[1:] in (["--tv"], ["--hd"], ["--stream"], ["--transcode"], ["--sender"], ["--uhd"], ["--uhd-long"], ["--uhd-seek"]):
         tv_library(sys.argv[1])
         return

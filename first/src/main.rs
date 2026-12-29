@@ -50,6 +50,12 @@ fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         None if cover::is_laid(system) => eprintln!("Lumo runs already"),
         None => return begin(system),
+        // An offline drive builder can identify this inventory
+        // contract without starting the program or touching a TV.
+        Some("reader") => {
+            println!("Lumo restore inventory 1");
+            return ExitCode::SUCCESS;
+        }
         Some("check") => match package::key() {
             Ok(key) => {
                 println!("key {}", key.map(|byte| format!("{byte:02x}")).concat());

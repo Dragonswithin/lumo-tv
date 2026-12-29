@@ -4,6 +4,10 @@
 //! Without an answer the receiver takes the TV for a developer's device and opens Chrome's
 //! debugging port to the network. So this says that it is a finished product. The serial number
 //! stays empty, and the receiver then uses the network address, which every device at home sees anyway.
+//!
+//! The receiver also asks for the model through its board-name field
+//! when preparing protected playback. Use the same actual TV model for
+//! both requests. This supplies no serial number, licence or credentials.
 use crate::cxx::{List, Object, Table, Text, This, end};
 use std::ffi::c_void;
 
@@ -62,7 +66,7 @@ static INFO: Table<Info> = Table {
         serial_number: nothing,
         product_name: model,
         device_model: model,
-        board_name: nothing,
+        board_name: model,
         board_revision: nothing,
         manufacturer: maker,
         system_build: nothing,
@@ -80,4 +84,19 @@ static THE_INFO: Object<Info, ()> = Object {
 #[unsafe(export_name = "_ZN10chromecast16CastSysInfoShlib6CreateERKNSt3__16vectorINS1_12basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEENS6_IS8_EEEE")]
 extern "C" fn create(_: This) -> *const c_void {
     (&raw const THE_INFO).cast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_receiver_gets_the_same_real_model_without_a_device_identifier() {
+        let info = THE_INFO.calls;
+        let this = (&raw const THE_INFO).cast_mut().cast();
+        for read in [info.product_name, info.device_model, info.board_name] {
+            assert_eq!(read(this).short_bytes(), b"M60-D1");
+        }
+        assert!((info.serial_number)(this).short_bytes().is_empty());
+    }
 }

@@ -2,15 +2,15 @@
 //! The radio's part of the program, in a thread of its own.
 //!
 //! The driver can need seconds for a request, and nothing else may wait for that. The
-//! thread gives the chip its firmware (`chip`), loads the kernel's drivers, and then lets
-//! a `Station` work with the real radio. If the radio is gone, it begins again.
+//! thread has the chip and the kernel's drivers started (`helper`), and then lets a `Station`
+//! work with the real radio. If the radio is gone, it begins again.
 //!
 //! The rest of the program only passes on orders and hears what has happened. It also
 //! takes care of the address behind the radio, exactly as for the cable.
 //!
 //! Nothing here says in which country the TV is. The chip would not hear of it, and the
 //! limits of its transmitter are in its own files, see `chip`.
-use crate::chip;
+use crate::helper::Starter;
 use crate::link::{Hardware, Link, links, switch};
 use crate::netlink::Netlink;
 use crate::network::Network;
@@ -18,21 +18,13 @@ use crate::order::{Failure, Order, Outcome, State};
 use crate::radio::Radio;
 use crate::station::{Air, Report, Station};
 use crate::store::{Known, Store};
-use crate::system::load_module;
 use lumo_line::mailbox::{Mailbox, Slot, mailbox};
 use lumo_line::wait;
-use std::ffi::CStr;
-use std::fs::File;
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// The kernel's drivers for the chip, in this order, with their parameters.
-const DRIVERS: [(&str, &CStr); 2] = [
-    ("/drivers/cfg80211.ko", c""),
-    ("/drivers/brcm/bcmdhd.ko", c"iface_name=mlan"),
-];
 /// How long the driver can take to show the radio.
 const START: Duration = Duration::from_secs(20);
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
@@ -43,8 +35,8 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 pub struct Options {
     /// The interface of the radio. If it exists already, no driver is needed.
     pub interface: String,
-    /// The folder with the chip's firmware.
-    pub firmware: PathBuf,
+    /// Brings the chip and its drivers up.
+    pub starter: Starter,
     /// The folder for the known networks.
     pub settings: PathBuf,
 }
@@ -143,17 +135,16 @@ impl Worker {
     }
 
     /// Bring the radio up. The answer has its hardware address, too.
-    fn start(&self) -> Result<(Radio, Hardware)> {
+    fn start(&mut self) -> Result<(Radio, Hardware)> {
         let mut kernel = Netlink::open(libc::NETLINK_ROUTE)?;
         if self.find(&mut kernel)?.is_none() {
-            chip::prepare(&self.options.firmware)?;
-            for (path, parameters) in DRIVERS {
-                let done = File::open(path).and_then(|file| load_module(&file, parameters));
-                match done {
-                    Err(e) if e.raw_os_error() == Some(libc::EEXIST) => {}
-                    Err(e) => return Err(Error::new(e.kind(), format!("{path}: {e}"))),
-                    Ok(()) => {}
+            match self.options.starter.start() {
+                // Only a new start of the whole program has the rights for a new helper.
+                Err(e) if e.kind() == ErrorKind::BrokenPipe => {
+                    eprintln!("radio: its helper has ended, so the network starts again");
+                    std::process::exit(1);
                 }
+                done => done?,
             }
         }
         let begin = Instant::now();

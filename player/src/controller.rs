@@ -1,0 +1,578 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! One film, driven by Base's display clock. No waiting on server,
+//! file or socket here. The transport carries out events in order.
+#[cfg(test)]
+mod tests;
+
+use crate::library::{Medium, Moment, Wish};
+use crate::pages::{Selection, Start};
+use crate::subtitles::Subtitles;
+use crate::words;
+use lumo_line::cast::media::{Kind, Message};
+use lumo_line::player::{Film, News, Order, State};
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+const REVEAL: Duration = Duration::from_millis(50);
+const AHEAD: Duration = Duration::from_secs(1);
+const REPORT: Duration = Duration::from_secs(10);
+// Leave time for a failed delivery followed by one conversion. A
+// steady stream of Held messages must not hide an abandoned film.
+const STUCK: Duration = Duration::from_secs(30);
+const FAILED: &str = "The film stopped. Try playing it again.";
+const SHORT: &str = "The film ended early. Try playing it again.";
+const TIMEOUT: &str = "The film stopped responding. Check the server and try again.";
+
+#[derive(Debug)]
+pub enum Event {
+    Open {
+        number: u32,
+        wish: Wish,
+        convert: bool,
+    },
+    Seek {
+        number: u32,
+        to: Duration,
+    },
+    Captions {
+        id: String,
+        track: u32,
+    },
+    Save(Moment, Duration),
+    Wire(Message),
+    Tell(News),
+    Over {
+        id: String,
+        position: Duration,
+        finished: bool,
+    },
+}
+
+struct Stream {
+    number: u32,
+    from: Duration,
+    direct: bool,
+    converted: bool,
+    sent: bool,
+    ready: bool,
+    visible: bool,
+    end: Option<Duration>,
+    dropped: Option<u64>,
+}
+
+impl Stream {
+    fn new(number: u32, from: Duration, converted: bool) -> Self {
+        Self {
+            number,
+            from,
+            converted,
+            direct: false,
+            sent: false,
+            ready: false,
+            visible: false,
+            end: None,
+            dropped: None,
+        }
+    }
+}
+
+pub struct Controller {
+    title: Start,
+    film: Film,
+    stream: Stream,
+    events: VecDeque<Event>,
+    paused: bool,
+    done: bool,
+    last_sent: Option<u32>,
+    /// Count every order of this visit, even across films.
+    taken: u64,
+    /// Position of the most recent picture confirmed by the base.
+    confirmed: Duration,
+    dropped: Option<u64>,
+    /// The server has heard the start of this delivery.
+    reported: bool,
+    after_seek: bool,
+    progress: Instant,
+    report: Instant,
+    subtitles: Subtitles,
+    // Kept only for this title so Off then On can restore the same track.
+    caption_track: Option<u32>,
+    next_caption: Option<Duration>,
+    reads: u64,
+    held: bool,
+    text_ready: bool,
+    lines: Vec<String>,
+}
+
+impl Controller {
+    pub fn new(title: Start, number: u32, taken: u64, now: Instant) -> Self {
+        let item = &title.title.item;
+        let tracks =
+            title.title.tracks.iter().filter(|track| {
+                track.medium == Medium::Subtitles && words::obstacle(track).is_empty()
+            });
+        let caption_track = tracks
+            .clone()
+            .find(|track| Some(track.number) == title.selected.subtitles)
+            .or_else(|| tracks.clone().find(|track| track.is_usual))
+            .or_else(|| tracks.clone().next())
+            .map(|track| track.number);
+        let film = Film {
+            state: State::Opening,
+            title: words::cut(&item.name, 64),
+            about: words::cut(
+                &words::list([Some(words::number(item)), item.year.map(|n| n.to_string())]),
+                64,
+            ),
+            position: title.from,
+            length: (!item.length.is_zero()).then_some(item.length),
+            taken,
+            captions: caption_track
+                .filter(|_| title.selected.subtitles.is_none())
+                .map(|_| false),
+        };
+        let mut this = Self {
+            film,
+            stream: Stream::new(number, title.from, false),
+            events: VecDeque::new(),
+            paused: false,
+            done: false,
+            last_sent: None,
+            taken,
+            confirmed: title.title.item.position,
+            dropped: Some(0),
+            reported: false,
+            after_seek: false,
+            progress: now,
+            report: now + REPORT,
+            subtitles: Subtitles::default(),
+            caption_track,
+            next_caption: None,
+            reads: 0,
+            held: false,
+            text_ready: false,
+            lines: vec![],
+            title,
+        };
+        this.tell();
+        this.open();
+        this.request_text();
+        this
+    }
+
+    pub fn next_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+    pub fn number(&self) -> u32 {
+        self.stream.number
+    }
+    pub fn taken(&self) -> u64 {
+        self.taken
+    }
+    /// Cumulative count for this title. A displayed section with no
+    /// measurement makes the total unknown, including after a seek.
+    pub fn dropped(&self) -> Option<u64> {
+        Some(self.dropped?.saturating_add(self.stream.dropped?))
+    }
+    pub fn film(&self) -> &Film {
+        &self.film
+    }
+    pub(crate) fn title(&self) -> &crate::library::Title {
+        &self.title.title
+    }
+    pub(crate) fn feedback(&self) -> (u64, bool, bool) {
+        (self.reads, self.held, self.text_ready)
+    }
+
+    pub fn selection(&self) -> Selection {
+        self.title.selected
+    }
+    pub fn id(&self) -> &str {
+        &self.title.title.item.id
+    }
+
+    fn tell(&mut self) {
+        self.events
+            .push_back(Event::Tell(News::Film(self.film.clone())));
+    }
+
+    fn open(&mut self) {
+        self.events.push_back(Event::Open {
+            number: self.stream.number,
+            wish: self.title.wish(),
+            convert: self.stream.converted,
+        });
+    }
+
+    pub fn opened(&mut self, number: u32, direct: bool, converted: bool) {
+        if number == self.number() && !self.done {
+            self.stream.direct = direct;
+            self.stream.converted |= converted;
+        }
+    }
+
+    fn request_text(&mut self) {
+        self.subtitles = Subtitles::default();
+        self.text_ready = self.title.selected.subtitles.is_none();
+        self.film.captions = self
+            .caption_track
+            .filter(|_| self.text_ready)
+            .map(|_| false);
+        self.clear_text();
+        if let Some(track) = self.title.selected.subtitles {
+            if self.title().tracks.iter().any(|t| {
+                t.number == track && t.medium == Medium::Subtitles && words::obstacle(t).is_empty()
+            }) {
+                self.caption_track = Some(track);
+            }
+            self.events.push_back(Event::Captions {
+                id: self.id().into(),
+                track,
+            });
+        }
+    }
+
+    pub fn captions(&mut self, id: &str, track: u32, text: Subtitles) {
+        if !self.done && self.id() == id && self.title.selected.subtitles == Some(track) {
+            if !text.has_words() {
+                self.missing_captions(id, track);
+                return;
+            }
+            self.subtitles = text;
+            self.text_ready = true;
+            if self.caption_track == Some(track) {
+                self.film.captions = Some(true);
+                self.tell();
+            }
+            self.next_caption = Some(Duration::ZERO);
+            self.show_text();
+        }
+    }
+
+    pub(crate) fn missing_captions(&mut self, id: &str, track: u32) {
+        if !self.done
+            && !self.text_ready
+            && self.id() == id
+            && self.title.selected.subtitles == Some(track)
+        {
+            self.events.push_back(Event::Tell(News::Notice(
+                "Subtitles are unavailable.".into(),
+            )));
+            if self.caption_track == Some(track) {
+                self.film.captions = Some(false);
+                self.tell();
+            }
+        }
+    }
+
+    fn clear_text(&mut self) {
+        self.next_caption = Some(Duration::ZERO);
+        if !self.lines.is_empty() {
+            self.lines.clear();
+            self.events.push_back(Event::Tell(News::Subtitle(vec![])));
+        }
+    }
+
+    fn show_text(&mut self) {
+        if !self.stream.visible || self.next_caption.is_none_or(|at| at > self.confirmed) {
+            return;
+        }
+        let (lines, next) = self.subtitles.at(self.confirmed);
+        self.next_caption = next;
+        if self.lines != lines {
+            self.lines = lines.clone();
+            self.events.push_back(Event::Tell(News::Subtitle(lines)));
+        }
+    }
+
+    fn save(&mut self, moment: Moment) {
+        self.events.push_back(Event::Save(moment, self.confirmed));
+    }
+
+    fn progress(&mut self, now: Instant) {
+        if self.reported {
+            self.save(if self.paused {
+                Moment::Paused
+            } else {
+                Moment::Plays
+            });
+        }
+        self.report = now + REPORT;
+    }
+
+    fn control(&mut self, kind: Kind) {
+        if self.stream.sent {
+            self.events
+                .push_back(Event::Wire(Message::new(self.number(), kind, 0)));
+        }
+    }
+
+    pub fn fail(&mut self, why: &'static str) {
+        self.finish(false, Some(why));
+    }
+
+    fn finish(&mut self, finished: bool, why: Option<&str>) {
+        if self.done {
+            return;
+        }
+        self.done = true;
+        if let Some(number) = self.last_sent {
+            self.events
+                .push_back(Event::Wire(Message::new(number, Kind::Stop, 0)));
+        }
+        self.clear_text();
+        if self.reported {
+            self.save(Moment::Ends);
+        }
+        self.events
+            .push_back(Event::Tell(News::Nothing(why.map(String::from))));
+        self.events.push_back(Event::Over {
+            id: self.id().into(),
+            position: self.confirmed,
+            finished,
+        });
+    }
+
+    fn jump(&mut self, to: Duration, reopen: bool, convert: bool, now: Instant) {
+        let Some(number) = self.number().checked_add(1) else {
+            self.fail(FAILED);
+            return;
+        };
+        let to = self
+            .film
+            .length
+            .map_or(to, |length| to.min(length.saturating_sub(REVEAL)));
+        let keep = self.stream.direct && !reopen;
+        // Hold the old movie until a fresh Start arrives. An intervening
+        // Stop would throw away the decoder on a same-file jump.
+        self.control(Kind::Pause);
+        self.clear_text();
+        self.title.from = to;
+        // A refusal or a cancelled seek may never have shown anything.
+        if self.stream.visible || self.stream.dropped.is_some() {
+            self.dropped = self.dropped();
+        }
+        self.stream = Stream::new(number, to, convert || self.stream.converted);
+        self.film.position = to;
+        self.film.state = State::Opening;
+        self.progress = now;
+        self.after_seek = true;
+        self.tell();
+        if keep {
+            self.stream.direct = true;
+            self.events.push_back(Event::Seek { number, to });
+        } else {
+            if self.reported {
+                self.save(Moment::Ends);
+            }
+            self.reported = false;
+            self.open();
+        }
+    }
+
+    pub fn select(&mut self, selected: Selection, now: Instant) {
+        if self.done {
+            return;
+        }
+        let old = self.selection();
+        self.title.selected = selected;
+        if old.sound != selected.sound {
+            self.jump(self.film.position, true, false, now);
+        }
+        if old.subtitles != selected.subtitles {
+            self.request_text();
+            self.tell();
+        }
+    }
+
+    pub fn order(&mut self, order: Order, now: Instant) {
+        if self.done || matches!(order, Order::Visit(_)) {
+            return;
+        }
+        self.taken = self.taken.saturating_add(1);
+        self.control_order(order, now);
+    }
+
+    /// A local assistant uses the same operations without claiming that
+    /// Base has sent more remote orders than it has actually sent.
+    pub(crate) fn control_order(&mut self, order: Order, now: Instant) {
+        if self.done {
+            return;
+        }
+        match order {
+            Order::Stop => self.finish(false, None),
+            Order::Seek(to) => self.jump(to, false, false, now),
+            Order::Captions(on) => {
+                if let Some(track) = self.caption_track {
+                    let selected = on.then_some(track);
+                    if selected != self.title.selected.subtitles || (on && !self.text_ready) {
+                        self.title.selected.subtitles = selected;
+                        self.request_text();
+                    }
+                }
+                if !self.after_seek {
+                    self.film.taken = self.taken;
+                }
+                self.tell();
+            }
+            Order::Pause | Order::Play => {
+                let hold = order == Order::Pause;
+                if hold != self.paused {
+                    self.paused = hold;
+                    self.progress = now;
+                    self.control(if hold { Kind::Pause } else { Kind::Resume });
+                    if self.stream.visible {
+                        self.film.state = if hold { State::Paused } else { State::Waits };
+                        self.progress(now);
+                    }
+                }
+                // Never acknowledge a jump before its picture arrives.
+                if !self.after_seek {
+                    self.film.taken = self.taken;
+                }
+                self.tell();
+            }
+            Order::Visit(_) => {}
+        }
+    }
+
+    /// Pace the source against the display. Leave room for reordered
+    /// frames, while keeping a Pause from sitting behind a whole movie.
+    pub fn accepts(&self, msg: &Message) -> bool {
+        if self.done || msg.number != self.number() {
+            return true;
+        }
+        !matches!(msg.kind, Kind::Picture | Kind::Frame | Kind::Sound)
+            || instant(msg.pts) <= self.film.position.saturating_add(AHEAD)
+    }
+
+    pub fn packet(&mut self, msg: Message) {
+        if self.done || msg.number != self.number() {
+            return;
+        }
+        let start = msg.kind == Kind::Start;
+        if start {
+            self.stream.sent = true;
+            self.last_sent = Some(msg.number);
+        }
+        if msg.kind == Kind::VideoEnd {
+            self.stream.end = Some(instant(msg.pts));
+        }
+        self.events.push_back(Event::Wire(msg));
+        if start && self.paused {
+            self.control(Kind::Pause);
+        }
+    }
+
+    pub fn hear(&mut self, msg: &Message, now: Instant) {
+        if self.done || msg.number != self.number() || !self.stream.sent {
+            return;
+        }
+        match msg.kind {
+            Kind::VideoTaken => {}
+            Kind::VideoReady => self.stream.ready = true,
+            Kind::LeftOut => {
+                if let Ok(count) = u32::try_from(msg.pts) {
+                    self.stream.dropped = self.stream.dropped.max(Some(count.into()));
+                }
+            }
+            Kind::VideoRefused if !self.stream.ready && !self.stream.converted => {
+                self.jump(self.stream.from, true, true, now);
+            }
+            Kind::Failed | Kind::VideoRefused => self.fail(FAILED),
+            Kind::Held | Kind::Clock if msg.pts != i64::MIN => {
+                self.clock(instant(msg.pts), msg.kind == Kind::Held, now);
+            }
+            Kind::VideoDrained => {
+                let Some(end) = self.stream.end else {
+                    self.fail(SHORT);
+                    return;
+                };
+                // A server can close a stream between complete packets.
+                // Allow a little container rounding and a short tail.
+                let short = self
+                    .film
+                    .length
+                    .is_some_and(|length| end.saturating_add(Duration::from_secs(2)) < length);
+                if !self.stream.ready
+                    || !self.stream.visible
+                    || short
+                    || self.confirmed.saturating_add(REVEAL) < end
+                {
+                    self.fail(SHORT);
+                } else {
+                    self.finish(true, None);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn clock(&mut self, at: Duration, held: bool, now: Instant) {
+        if !self.stream.ready || at < self.stream.from {
+            return;
+        }
+        if !self.stream.visible
+            && if held {
+                !self.paused
+            } else {
+                at.saturating_sub(self.stream.from) < REVEAL
+            }
+        {
+            return;
+        }
+        self.reads = self.reads.saturating_add(1);
+        self.held = held;
+        let first = !self.stream.visible;
+        self.stream.visible = true;
+        if first || at > self.confirmed {
+            self.progress = now;
+        }
+        self.confirmed = at.max(if first {
+            Duration::ZERO
+        } else {
+            self.confirmed
+        });
+        self.film.position = self.confirmed;
+        let before = self.film.state;
+        self.film.state = if self.paused {
+            State::Paused
+        } else if held {
+            State::Waits
+        } else {
+            State::Plays
+        };
+        self.film.taken = self.taken;
+        let due = now >= self.report;
+        if first || before != self.film.state || due {
+            self.tell();
+        }
+        // After a jump Base ignores stale cues until this confirmation.
+        self.show_text();
+        if due {
+            self.report = now + REPORT;
+        }
+        let begin = !self.reported;
+        if begin {
+            self.reported = true;
+            self.save(Moment::Begins);
+            self.report = now + REPORT;
+        }
+        if self.after_seek || (first && self.paused) || (due && !self.paused && !begin) {
+            self.progress(now);
+        }
+        self.after_seek = false;
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        if !(self.done || self.paused && self.stream.visible)
+            && now.saturating_duration_since(self.progress) >= STUCK
+        {
+            self.fail(TIMEOUT);
+        }
+    }
+}
+
+fn instant(pts: i64) -> Duration {
+    Duration::from_micros(pts.max(0) as u64)
+}

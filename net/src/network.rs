@@ -23,7 +23,7 @@ const PASSPHRASE: u8 = 2;
 pub const TKIP: u8 = 2;
 pub const AES: u8 = 4;
 /// The bit of an access point that accepts only devices with protected management
-/// packets, which this radio does not have.
+/// packets. The radio seems to know them, but Lumo does not set them up yet.
 const PROTECTED_MANAGEMENT: u16 = 0x40;
 
 /// How a network is protected.

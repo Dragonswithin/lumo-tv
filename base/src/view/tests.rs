@@ -4,11 +4,17 @@
 use super::part::Element;
 use super::*;
 use crate::area::Area;
-use crate::signal::Hdr;
+use crate::signal::{Hdr, Purpose};
 use crate::text::{BODY, NAME, SMALL};
+use std::time::Duration;
 
 mod boards;
+mod films;
+mod hub;
+mod languages;
 mod pages;
+#[cfg(feature = "menu-gpu")]
+mod slide;
 mod whole;
 
 /// What a TV may cut off at its edges: a twentieth.
@@ -22,6 +28,7 @@ fn socket(number: u8, name: Option<&str>, state: State) -> Socket {
         input: Input::hdmi(number).unwrap(),
         name: name.map(Into::into),
         state,
+        purpose: None,
     }
 }
 
@@ -52,6 +59,7 @@ fn choice(name: Option<&str>, chosen: u8, focus: u8) -> Scene {
                 .collect(),
             chosen: Input::hdmi(chosen).unwrap(),
             focus: Input::hdmi(focus).map_or(crate::input::Card::Menu, crate::input::Card::Socket),
+            hub: None,
             has_cast: false,
         }),
         ..Scene::default()
@@ -284,7 +292,13 @@ fn the_words_about_an_hdr_picture_are_never_cut() {
             rate: 120,
             hdr: Some(hdr),
         });
-        let label = |name| words::Label::new(&socket(1, name, state), now).area();
+        let label = |name| {
+            let socket = Socket {
+                purpose: Some(Purpose::Computer),
+                ..socket(1, name, state)
+            };
+            words::Label::new(&socket, now).area()
+        };
         let words = format!("1080p 120 {}", hdr.name());
         let both = NAME.width("HDMI-1") + BODY.width(&words);
         assert!(label(None).width > both, "{words}");
@@ -293,6 +307,32 @@ fn the_words_about_an_hdr_picture_are_never_cut() {
         let card = choice::words(&socket(1, None, state));
         assert_eq!(card, "1080p 120 HDR");
         assert!(SMALL.width(&card) <= choice::ROOM);
+    }
+}
+
+#[test]
+fn the_label_says_what_lumo_chose_the_mode_for_if_there_is_room() {
+    let width = |name, rate, purpose| {
+        let socket = Socket {
+            purpose,
+            ..socket(1, name, picture(1920, 1080, rate))
+        };
+        words::Label::new(&socket, Instant::now()).area().width
+    };
+    for (rate, purpose, word, name) in [
+        (24, Purpose::Film, " \u{b7} Film", "Blu-ray-Spieler"),
+        (120, Purpose::Game, " \u{b7} Game", "PlayStation 5"),
+        (60, Purpose::Computer, " \u{b7} Computer", "Büro-PC"),
+        (60, Purpose::Any, "", "Nintendo Switch"),
+    ] {
+        for name in [None, Some(name)] {
+            let more = width(name, rate, Some(purpose)) - width(name, rate, None);
+            assert!((more - BODY.width(word)).abs() <= 1, "{word}: {more}");
+        }
+        assert_eq!(
+            width(Some(LONG), rate, Some(purpose)),
+            width(Some(LONG), rate, None)
+        );
     }
 }
 
@@ -307,7 +347,9 @@ fn everything_comes_fast_and_leaves_nothing_behind() {
         assert!(came <= Duration::from_millis(longest), "{came:?} {scene:?}");
         let went = tv.rest(&Scene::default());
         assert!(tv.is_clear());
-        assert!((150..=200).contains(&went.as_millis()), "{went:?}");
+        // The choice of the input goes with the whole screen, see `View::next_choice`.
+        let fades = if scene.choice.is_some() { 0 } else { 150 };
+        assert!((fades..=200).contains(&went.as_millis()), "{went:?}");
         // Then there is nothing to do.
         tv.changed();
         assert_eq!(
@@ -338,6 +380,11 @@ fn a_part_drawn_again_gives_the_same_picture_as_everything_new() {
         choice(Some("PlayStation 5"), 4, 2),
         label(socket(1, None, State::Connected)),
         label(socket(1, None, picture(1920, 1080, 60))),
+        // The same picture, but now Lumo has chosen a mode for it.
+        label(Socket {
+            purpose: Some(Purpose::Film),
+            ..socket(1, None, picture(1920, 1080, 60))
+        }),
         label(socket(2, Some("Xbox"), State::Empty)),
         notice("Short."),
         notice(LONG),
@@ -481,6 +528,78 @@ fn another_focus_draws_only_the_cards_on_its_way() {
 }
 
 #[test]
+fn the_focus_glides_from_one_row_to_the_other() {
+    use crate::input::Card;
+    let at = |focus| {
+        let mut scene = choice(None, 1, 5);
+        let choice = scene.choice.as_mut().unwrap();
+        (choice.hub, choice.has_cast, choice.focus) = (Some(false), true, focus);
+        scene
+    };
+    let mut tv = Tv::new();
+    tv.rest(&at(Card::Hub));
+    let hdmi3 = Card::Socket(Input::hdmi(3).unwrap());
+    for focus in [hdmi3, Card::Hub, Card::Menu, Card::Socket(Input::CAST)] {
+        let took = tv.rest(&at(focus));
+        assert!(
+            (130..=200).contains(&took.as_millis()),
+            "{focus:?} {took:?}"
+        );
+        assert!(tv.is_complete());
+    }
+}
+
+#[test]
+fn only_the_rows_of_the_choice_move_if_there_is_nothing_else() {
+    use crate::slide::Side;
+    let still = |scene: &Scene| {
+        let mut tv = Tv::new();
+        tv.rest(scene);
+        tv
+    };
+    let (open, nothing) = (choice(Some("Xbox"), 1, 2), Scene::default());
+    let height = crate::HEIGHT - still(&open).visible().y as usize;
+    let mut tv = Tv::new();
+    for (scene, side) in [
+        (&open, Some(Side::Below)),
+        (&choice(Some("Xbox"), 1, 3), None),
+        (&nothing, Some(Side::Above)),
+        (&open, Some(Side::Below)),
+        (&nothing, Some(Side::Above)),
+    ] {
+        tv.draw(scene);
+        assert_eq!(tv.view.turn(), side, "{scene:?}");
+        if side.is_some() {
+            assert_eq!(tv.view.rows(), height);
+            assert!(tv.canvas.pixels() == still(scene).canvas.pixels());
+            assert!(tv.rest(scene) < PICTURE);
+        }
+        tv.rest(scene);
+        assert_eq!(tv.view.turn(), None);
+    }
+    // What is beside it stays where it is, also while it goes.
+    for beside in [
+        label(socket(1, None, State::Connected)),
+        volume(20, false),
+        notice("A sentence."),
+        pin("4827"),
+        trouble(State::Empty),
+        welcome(),
+    ] {
+        let both = Scene {
+            choice: open.choice.clone(),
+            ..beside.clone()
+        };
+        let mut tv = still(&beside);
+        for scene in [&both, &beside, &open] {
+            tv.draw(scene);
+            assert_eq!(tv.view.turn(), None, "{scene:?}");
+            tv.rest(scene);
+        }
+    }
+}
+
+#[test]
 fn hidden_inputs_leave_no_gap() {
     let mut few = choice(None, 1, 5);
     let sockets = &mut few.choice.as_mut().unwrap().sockets;
@@ -532,7 +651,7 @@ fn every_choice_fits_on_the_screen() {
 }
 
 #[test]
-fn chromecast_has_a_card_above_the_sockets() {
+fn chromecast_has_a_card_above_the_sockets_beside_the_hub() {
     use crate::input::Card;
     let sockets = {
         let mut tv = Tv::new();
@@ -542,14 +661,22 @@ fn chromecast_has_a_card_above_the_sockets() {
     let mut tv = Tv::new();
     let hdmi2 = Card::Socket(Input::hdmi(2).unwrap());
     let cast = Card::Socket(Input::CAST);
-    // Every way between the two rows.
-    for focus in [hdmi2, cast, Card::Menu, cast, hdmi2] {
+    // Every way between the two rows, with and without the Hub.
+    for (hub, focus) in [
+        (None, hdmi2),
+        (None, cast),
+        (None, Card::Menu),
+        (None, cast),
+        (Some(false), Card::Hub),
+        (Some(false), cast),
+        (Some(false), hdmi2),
+    ] {
         let mut scene = choice(None, 1, 5);
         let choice = scene.choice.as_mut().unwrap();
-        (choice.has_cast, choice.focus) = (true, focus);
+        (choice.hub, choice.has_cast, choice.focus) = (hub, true, focus);
         for _ in 0..30 {
             tv.view.draw(&mut tv.canvas, &scene, tv.now);
-            assert!(tv.is_complete(), "{focus:?}");
+            assert!(tv.is_complete(), "{hub:?} {focus:?}");
             tv.now += PICTURE;
         }
         let visible = tv.visible();
@@ -557,9 +684,13 @@ fn chromecast_has_a_card_above_the_sockets() {
         assert!(visible.y < sockets.y, "it is above them");
         let mut new = Tv::new();
         new.rest(&scene);
-        assert!(tv.canvas.pixels() == new.canvas.pixels(), "{focus:?}");
+        assert!(
+            tv.canvas.pixels() == new.canvas.pixels(),
+            "{hub:?} {focus:?}"
+        );
     }
 }
+
 #[test]
 fn the_middle_shows_one_thing_at_a_time() {
     let mut tv = Tv::new();

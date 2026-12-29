@@ -22,6 +22,7 @@
 //! the number for a new phone, and a notice goes below it meanwhile.
 mod board;
 mod choice;
+mod hub;
 mod menu;
 mod page;
 mod part;
@@ -34,22 +35,28 @@ mod volume;
 mod welcome;
 mod words;
 
+use crate::HEIGHT;
 use crate::area::Area;
 use crate::canvas::Canvas;
+use crate::graphics::{Controls, Overlay};
 use crate::input::Input;
 use crate::keyboard::Keyboard;
-use crate::signal::Signal;
+use crate::refresh::PICTURE;
+use crate::signal::{Purpose, Signal};
+use crate::slide::Side;
+pub use hub::Hub;
+use hub::Stage;
+pub(crate) use hub::WebView;
 pub use page::{Page, Row, Value};
-use part::{Change, Part};
-use std::cmp::Reverse;
-use std::time::{Duration, Instant};
-
-/// The time from one picture of the panel to the next.
-const PICTURE: Duration = Duration::from_micros(16_683);
+use part::{Change, Element, Part};
+use std::cmp::{Ordering, Reverse};
+use std::sync::Arc;
+use std::time::Instant;
 
 /// Everything that should be on the screen. The default is nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    pub hub: Option<Box<Hub>>,
     /// Lumo's name, for the time until the first picture.
     pub welcome: bool,
     pub volume: Option<Volume>,
@@ -85,6 +92,8 @@ pub struct Choice {
     /// The input whose picture is on the screen.
     pub chosen: Input,
     pub focus: crate::input::Card,
+    /// When present, whether the Hub is the selected source.
+    pub hub: Option<bool>,
     /// Whether Chromecast is there, too.
     pub has_cast: bool,
 }
@@ -96,6 +105,8 @@ pub struct Socket {
     /// The name of the device, if somebody gave it one.
     pub name: Option<String>,
     pub state: State,
+    /// What Lumo has chosen the picture mode for, if it has.
+    pub purpose: Option<Purpose>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -110,9 +121,31 @@ pub enum State {
     Picture(Signal),
 }
 
+/// The first menu at rest, without any of the current overlays.
+/// The same menu paints the final page during a real slide.
+pub(crate) struct FirstMenu(menu::Menu);
+
+impl FirstMenu {
+    pub(crate) fn new(page: &Page, now: Instant) -> Self {
+        Self(menu::Menu::new(page, now))
+    }
+
+    pub(crate) fn draw(&self, canvas: &mut Canvas) {
+        self.0.draw(canvas);
+    }
+}
+
 /// The elements on a canvas, on their way to a scene.
 #[derive(Default)]
 pub struct View {
+    hub: Stage,
+    /// From where the last picture comes, if it pushes the one before off the screen, and
+    /// how many rows of the screen move for that.
+    turn: Option<(Side, usize)>,
+    /// Keep only the transparent portions that must sit over video.
+    /// Static TV controls are shared across frames and redraws.
+    pub(crate) controls: Controls,
+    controls_at: Option<Instant>,
     welcome: Part<welcome::Logo>,
     trouble: Part<words::Trouble>,
     label: Part<words::Label>,
@@ -128,8 +161,140 @@ pub struct View {
 }
 
 impl View {
+    /// A closing panel still belongs to the menu until its last step.
+    pub(crate) fn menu_visible(&self) -> bool {
+        self.menu.is_visible()
+    }
+
+    /// The entire moving Settings panel, only when it is alone over the
+    /// input. A part leaving its old place can still need the canvas.
+    pub(crate) fn menu_slide(&mut self) -> Option<(Arc<Overlay>, i32, i32)> {
+        if self.hub.shown().is_some()
+            || self.welcome.is_visible()
+            || self.trouble.is_visible()
+            || self.label.is_visible()
+            || self.choice.is_visible()
+            || self.terms.is_visible()
+            || self.board.is_visible()
+            || self.pin.is_visible()
+            || self.notice.is_visible()
+            || self.volume.is_visible()
+        {
+            return None;
+        }
+        self.menu.slide(sheet::PANEL)
+    }
+
+    /// The side from which the last picture has to push the one before off the screen, see
+    /// `Layer::turn`. Other pictures take the place of the one before at once.
+    pub fn turn(&self) -> Option<Side> {
+        self.turn.map(|(side, _)| side)
+    }
+
+    /// How many rows of the screen move for that. All of them, unless only the choice of the
+    /// input comes or goes.
+    pub fn rows(&self) -> usize {
+        self.turn.map_or(HEIGHT, |(_, rows)| rows)
+    }
+
+    /// The choice of the input is low on the screen. If there is nothing else, it comes from
+    /// below the screen and goes back there. Something else would move with it, so then it
+    /// moves by itself.
+    fn next_choice(&self, scene: &Scene, now: Instant) -> Option<(Side, usize)> {
+        let (side, area) = match (self.choice.shown(), &scene.choice) {
+            (None, Some(choice)) => (Side::Below, choice::Dock::new(choice, now).area()),
+            (Some(dock), None) => (Side::Above, dock.area()),
+            _ => return None,
+        };
+        let others = Scene {
+            choice: None,
+            ..scene.clone()
+        };
+        let mut places = self.places().into_iter();
+        let is_alone = others == Scene::default()
+            && places.all(|place| place.is_empty() || place == self.choice.place());
+        is_alone.then_some((side, HEIGHT - area.y as usize))
+    }
+
+    /// The side from which the menu and the keyboard of the next picture push the last one off
+    /// the screen. They are floors below the picture of the input, as the pages of the Hub are:
+    /// first those of the menu, see `Page::floor`, and the keyboard is the lowest. `None` is for
+    /// the same floor. A page of the Hub has to stay where it is, so over one they move by
+    /// themselves.
+    fn next_floor(&self, scene: &Scene, keyboard: Option<&Keyboard>) -> Option<Side> {
+        if scene.hub.is_some() || self.hub.shown().is_some() {
+            return None;
+        }
+        let types = self.board.is_visible() || keyboard.is_some();
+        if cfg!(feature = "menu-gpu") && !types {
+            // The renderer moves the panel, see `menu_slide`.
+            return None;
+        }
+        const LOWEST: usize = usize::MAX;
+        let (menu, page) = (self.menu.shown(), scene.page.as_ref());
+        let from = match menu {
+            _ if self.board.is_visible() => LOWEST,
+            menu => menu.map_or(0, menu::Menu::floor),
+        };
+        let to = match page {
+            _ if keyboard.is_some() => LOWEST,
+            page => page.map_or(0, Page::floor),
+        };
+        match to.cmp(&from) {
+            Ordering::Less => Some(Side::Above),
+            Ordering::Greater => Some(Side::Below),
+            // A key can lead to another page without the one between them.
+            Ordering::Equal if from == LOWEST => None,
+            Ordering::Equal => {
+                let is_other = |(menu, page): (&menu::Menu, &Page)| !menu.shows(page);
+                menu.zip(page).is_some_and(is_other).then_some(Side::Below)
+            }
+        }
+    }
+
+    /// The Hub can come soon. Get ready what takes long to draw.
+    pub fn expect_hub(&mut self) {
+        self.hub.prepare();
+    }
+
+    pub(crate) fn has_video(&self) -> bool {
+        matches!(self.hub.shown().and_then(|h| h.web.as_ref()),
+            Some(WebView::Ready(f)) if f.video().is_some())
+    }
+
+    /// A GPU picture fills the menu layer. Video can carry the TV's
+    /// volume and notice artwork. Menus, PINs and text entry stay on
+    /// the TV's own canvas and always preempt it. So does a page over a
+    /// film of the TV's decoder, because a GPU picture has no holes.
+    pub(crate) fn graphics(&self) -> Option<&lumo_line::web::Frame> {
+        if self.hub_uncovered()
+            && !self.welcome.is_visible()
+            && !self.trouble.is_visible()
+            && !self.label.is_visible()
+            && let hub = self.hub.shown()?
+            && let Some(WebView::Ready(frame)) = &hub.web
+            && !hub.film
+            && (frame.video().is_some() || !self.notice.is_visible() && !self.volume.is_visible())
+        {
+            Some(frame)
+        } else {
+            None
+        }
+    }
+
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The new scene can already be clear while an old panel is fading
+    /// out above the Hub. Do not acknowledge a selection through it.
+    pub fn hub_uncovered(&self) -> bool {
+        self.hub.shown().is_some_and(|hub| !hub.covered)
+            && !self.choice.is_visible()
+            && !self.menu.is_visible()
+            && !self.terms.is_visible()
+            && !self.board.is_visible()
+            && !self.pin.is_visible()
     }
 
     /// Draw what has changed since the last call, always on the same canvas. Returns when
@@ -147,10 +312,14 @@ impl View {
         keyboard: Option<&Keyboard>,
         now: Instant,
     ) -> Option<Instant> {
+        let floor = self.next_floor(scene, keyboard);
+        let floor = floor.map(|side| (side, HEIGHT));
+        let turn = floor.or_else(|| self.next_choice(scene, now));
         let mut change = Change {
             screen: canvas,
             places: self.places().into(),
             areas: Vec::new(),
+            turns: turn.is_some(),
             spare: std::mem::take(&mut self.spare),
         };
         // What the menu and the keyboard leave room for, and what they do not.
@@ -158,6 +327,12 @@ impl View {
         let page = scene.page.as_ref().filter(|_| keyboard.is_none());
         let is_free = page.is_none() && keyboard.is_none();
         let open = if is_free { scene } else { &alone };
+        let stays = !is_free || open.choice.is_some();
+        let hub = self
+            .hub
+            .follow(scene.hub.as_deref(), stays, now, &mut change);
+        let hub_turn = self.hub.turn().map(|side| (side, HEIGHT));
+        self.turn = hub_turn.or(turn);
         // The middle has room for one of the two. The other one has to be gone first.
         let welcome = open.welcome.then_some(&());
         let welcome = welcome.filter(|_| !self.trouble.is_visible());
@@ -165,12 +340,30 @@ impl View {
         let trouble = open.trouble.as_ref().filter(|_| !open.welcome);
         let trouble = trouble.filter(|_| !self.welcome.is_visible());
         let trouble = self.trouble.follow(trouble, now, &mut change);
+        if turn.is_some() {
+            // The page before goes with the last picture.
+            self.menu.follow(None, now, &mut change);
+        }
         let waits = open.welcome && !self.welcome.is_visible();
         let note = scene.notice.clone().map(|sentence| words::Note {
             sentence,
             is_below: scene.pin.is_some(),
         });
+        // The ordinary menu exchange waits for the panel. While a
+        // GPU frame is pending a report can wake us earlier.
+        // Redraw TV controls at most once per refresh, even while
+        // accepting intervening keys and frame completions.
+        let movie = self.has_video();
+        let controls_at = if movie {
+            self.controls_at
+                .filter(|at| now < *at + PICTURE)
+                .unwrap_or(now)
+        } else {
+            now
+        };
+        self.controls_at = movie.then_some(controls_at);
         let next = [
+            hub,
             waits.then_some(now),
             welcome,
             trouble,
@@ -181,8 +374,30 @@ impl View {
                 .follow(page.filter(|_| scene.terms).map(|_| &()), now, &mut change),
             self.board.follow(keyboard, now, &mut change),
             self.pin.follow(scene.pin.as_ref(), now, &mut change),
-            self.notice.follow(note.as_ref(), now, &mut change),
-            self.volume.follow(scene.volume.as_ref(), now, &mut change),
+            {
+                let before = change.areas.len();
+                let next = self.notice.follow(note.as_ref(), controls_at, &mut change);
+                self.controls.0[0] = control(
+                    &self.notice,
+                    movie,
+                    change.areas.len() != before,
+                    self.controls.0[0].take(),
+                );
+                next
+            },
+            {
+                let before = change.areas.len();
+                let next = self
+                    .volume
+                    .follow(scene.volume.as_ref(), controls_at, &mut change);
+                self.controls.0[1] = control(
+                    &self.volume,
+                    movie,
+                    change.areas.len() != before,
+                    self.controls.0[1].take(),
+                );
+                next
+            },
         ];
         // The panel does not take a picture that is the same as before, so there is nothing
         // to wait for.
@@ -191,7 +406,13 @@ impl View {
         } = change;
         self.spare = spare;
         areas.retain(|area| !canvas.visible(*area).is_empty());
-        let earliest = if areas.is_empty() { now + PICTURE } else { now };
+        let earliest = if movie {
+            controls_at + PICTURE
+        } else if areas.is_empty() {
+            now + PICTURE
+        } else {
+            now
+        };
         // Nothing is drawn twice. The largest area comes first, and the others only add what
         // they have beside it.
         areas.sort_by_key(|area| Reverse(area.width * area.height));
@@ -202,7 +423,10 @@ impl View {
             }
             for area in rest {
                 canvas.within(area, |canvas| {
-                    canvas.clear(area);
+                    // The Hub leaves nothing of the last picture.
+                    if self.hub.shown().is_none() {
+                        canvas.clear(area);
+                    }
                     self.draw_elements(canvas);
                 });
             }
@@ -212,8 +436,13 @@ impl View {
     }
 
     /// Where all elements are now.
-    fn places(&self) -> [Area; 10] {
+    fn places(&self) -> [Area; 11] {
         [
+            if self.hub.shown().is_some() {
+                Area::SCREEN
+            } else {
+                Area::default()
+            },
             self.welcome.place(),
             self.trouble.place(),
             self.choice.place(),
@@ -231,6 +460,7 @@ impl View {
     fn draw_elements(&self, canvas: &mut Canvas) {
         self.welcome.draw(canvas);
         self.trouble.draw(canvas);
+        self.hub.draw(canvas, self.menu.panel());
         self.choice.draw(canvas);
         self.menu.draw(canvas);
         self.terms.draw(canvas);
@@ -240,6 +470,32 @@ impl View {
         self.notice.draw(canvas);
         self.volume.draw(canvas);
     }
+}
+
+fn control<T: part::Element>(
+    part: &Part<T>,
+    movie: bool,
+    changed: bool,
+    cached: Option<Arc<Overlay>>,
+) -> Option<Arc<Overlay>> {
+    let area = part.place().common(Area::SCREEN);
+    if !movie || area.is_empty() {
+        return None;
+    }
+    if !changed && cached.is_some() {
+        return cached;
+    }
+    let mut picture = Canvas::sized(area);
+    picture.moved(-area.x, -area.y, |c| part.draw(c));
+    Some(Arc::new(Overlay {
+        area: (
+            area.x as usize,
+            area.y as usize,
+            area.width as usize,
+            area.height as usize,
+        ),
+        pixels: picture.pixels(),
+    }))
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@
 //! Nothing here waits. `go_on` does what is possible at once, and `server` calls it again
 //! when there is more to read or to write.
 use crate::http::{self, Request, Unclear};
-use crate::reply::{Refusal, Reply};
+use crate::reply::{Delivery, Pending, Refusal, Reply};
 use rustls::{ServerConfig, ServerConnection};
 use std::io::{Error, ErrorKind, Read, Result, Write, sink};
 use std::net::TcpStream;
@@ -40,6 +40,8 @@ pub struct Connection {
     tls: ServerConnection,
     /// What has arrived and is not used yet.
     input: Vec<u8>,
+    /// Keep HTTP order on this connection while others can still send keys.
+    waiting: Option<(Request, Pending)>,
     /// Whether the phone will not send any more.
     has_left: bool,
     /// Whether the connection ends as soon as everything is sent.
@@ -59,6 +61,7 @@ impl Connection {
             stream,
             tls,
             input: Vec::new(),
+            waiting: None,
             has_left: false,
             last: false,
             step: Step::Greeting,
@@ -76,6 +79,12 @@ impl Connection {
         self.since + if self.is_resting() { REST } else { PATIENCE }
     }
 
+    pub(crate) fn next(&self) -> Instant {
+        self.waiting.as_ref().map_or(self.deadline(), |(_, wait)| {
+            self.deadline().min(wait.next())
+        })
+    }
+
     pub fn is_resting(&self) -> bool {
         self.step == Step::Rest
     }
@@ -86,10 +95,10 @@ impl Connection {
     }
 
     /// Read, answer and write as far as possible. After an error the connection is over.
-    pub fn go_on(
+    pub(crate) fn go_on(
         &mut self,
         now: Instant,
-        answer: &mut impl FnMut(&Request) -> Reply,
+        answer: &mut impl FnMut(&Request, Option<Pending>) -> Delivery,
     ) -> Result<()> {
         let mut has_answered = false;
         self.receive()?;
@@ -97,16 +106,35 @@ impl Connection {
             if self.last {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
-            match http::take(&mut self.input) {
-                Ok(None) if self.has_left => return Err(ErrorKind::UnexpectedEof.into()),
-                Ok(None) => break,
-                Ok(Some(request)) => {
-                    self.last = request.last;
-                    self.say(&answer(&request))?;
+            let (request, pending) = if let Some((request, wait)) = self.waiting.take() {
+                if self.has_left {
+                    return Err(ErrorKind::ConnectionAborted.into());
                 }
-                Err(Unclear(code)) => {
-                    self.last = true;
-                    self.say(&Reply::bare(code, Refusal::INVALID_PARAMETER))?;
+                if wait.next() > now {
+                    self.waiting = Some((request, wait));
+                    break;
+                }
+                (request, Some(wait))
+            } else {
+                match http::take(&mut self.input) {
+                    Ok(None) if self.has_left => return Err(ErrorKind::UnexpectedEof.into()),
+                    Ok(None) => break,
+                    Ok(Some(request)) => (request, None),
+                    Err(Unclear(code)) => {
+                        self.last = true;
+                        self.say(&Reply::bare(code, Refusal::INVALID_PARAMETER))?;
+                        continue;
+                    }
+                }
+            };
+            match answer(&request, pending) {
+                Delivery::Now(reply) => {
+                    self.last = request.last;
+                    self.say(&reply)?;
+                }
+                Delivery::Later(wait) => {
+                    self.waiting = Some((request, wait));
+                    break;
                 }
             }
             has_answered = true;
@@ -115,7 +143,7 @@ impl Connection {
             Step::Greeting
         } else if self.tls.wants_write() {
             Step::Answer
-        } else if self.input.is_empty() {
+        } else if self.input.is_empty() && self.waiting.is_none() {
             Step::Rest
         } else {
             Step::Request

@@ -42,10 +42,30 @@ pub union Text {
     long: [usize; 3],
 }
 
+#[cfg(not(test))]
 unsafe extern "C" {
     /// `operator new` of the receiver, which later frees the memory with its own `operator delete`.
     #[link_name = "_Znwj"]
     pub fn new(size: usize) -> *mut u8;
+}
+
+// Host tests have no C++ receiver allocator. Reading the inline
+// model and empty serial must not allocate any receiver memory.
+#[cfg(test)]
+pub(crate) unsafe fn new(_: usize) -> *mut u8 {
+    panic!("no receiver allocator during unit tests")
+}
+
+#[cfg(test)]
+impl Text {
+    pub(crate) fn short_bytes(&self) -> &[u8] {
+        // SAFETY: Only the inline form is used by these tests. Its first
+        // byte is written for either form. Check the tag before the body.
+        let first = unsafe { self.short[0] };
+        assert_eq!(first & 1, 0);
+        // SAFETY: the short constructor initializes all twelve bytes.
+        unsafe { &self.short[1..1 + usize::from(first / 2)] }
+    }
 }
 
 impl From<&str> for Text {

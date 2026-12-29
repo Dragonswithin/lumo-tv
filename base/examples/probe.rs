@@ -439,7 +439,7 @@ impl Lab {
                 for (place, socket) in a.bytes().enumerate() {
                     let bytes = match socket {
                         b'0' => [0; 256],
-                        socket => card(socket - b'0', false, Formats::NONE),
+                        socket => card(socket - b'0', false, Formats::NONE, false),
                     };
                     for (piece, bytes) in bytes.chunks(16).enumerate() {
                         let mut data = vec![(place * 16 + piece) as u8];
@@ -454,14 +454,15 @@ impl Lab {
             "card" => {
                 let surround = b == "surround";
                 let formats = Format::COMPRESSED.into_iter().filter(|_| surround);
-                card(number(a) as u8, b == "full" || surround, formats.collect())
+                let full = b == "full" || surround;
+                card(number(a) as u8, full, formats.collect(), surround)
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect()
             }
             "card5" => {
                 let mut data = 256u32.to_le_bytes().to_vec();
-                data.extend(card(5, a == "full", Formats::NONE));
+                data.extend(card(5, a == "full", Formats::NONE, false));
                 self.converter()?.tell(0x0514, &data)?;
                 self.converter()?.tell(0x051d, &[])?;
                 format!("{}", self.converter()?.ask(0x0515, &[])? == data)

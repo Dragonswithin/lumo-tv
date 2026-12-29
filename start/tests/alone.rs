@@ -6,7 +6,6 @@
 use lumo_start::{clean, cover, releases};
 use std::fs;
 use std::io::Result;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,21 +21,24 @@ struct Tv {
 }
 
 impl Tv {
-    /// An archive with one program that says which release it is.
-    fn archive(&self, name: &str, text: &str) -> Vec<u8> {
-        let tree = self.around.join("make/tree");
-        let _ = fs::remove_dir_all(&tree);
-        for folder in ["bin", "etc", "original"] {
-            fs::create_dir_all(tree.join(folder)).unwrap();
-        }
-        let program = tree.join("bin/run_plfapp.sh");
-        fs::write(&program, text).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::write(tree.join("etc/version"), format!("{name}\n")).unwrap();
-        let mut tar = Command::new("tar");
-        tar.args(["-c", "--format=ustar", "-C"]);
-        tar.arg(self.around.join("make")).arg("tree");
-        tar.output().unwrap().stdout
+    /// Give the Base stub a different body for each release.
+    fn archive(&self, text: &str, owner: &str) -> Vec<u8> {
+        let work = self.around.join("make");
+        let _ = fs::remove_dir_all(&work);
+        fs::create_dir(&work).unwrap();
+        let made = Command::new("bash")
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/release.sh"))
+            .arg(&work)
+            .args([text, owner])
+            .env("TEST_ADDITIONS", if text == "2" { "yes" } else { "no" })
+            .output()
+            .unwrap();
+        assert!(
+            made.status.success(),
+            "{}",
+            String::from_utf8_lossy(&made.stderr)
+        );
+        made.stdout
     }
 
     /// A start of the TV up to the moment when `init` goes on: what runs then.
@@ -105,8 +107,13 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
 
     // Nothing starts before there is a release.
     assert!(tv.start().is_err() && clean::put_first(system, &first).is_err());
-    releases::replace(system, &tv.archive("one", "1")).unwrap();
-    assert_eq!(tv.folder(), "current r-one ");
+    let one = tv.archive("1", "A");
+    let two = tv.archive("2", "A");
+    let other = tv.archive("2", "B");
+    let a = releases::version_in(&one).unwrap();
+    let b = releases::version_in(&two).unwrap();
+    releases::replace(system, &one).unwrap();
+    assert_eq!(tv.folder(), format!("current r-{a} "));
     clean::put_first(system, &first).unwrap();
     clean::take_first_back(system).unwrap();
     assert_eq!(fs::read(system.join(clean::FIRST)).unwrap(), b"first\n");
@@ -116,8 +123,19 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
     assert!(fs::write(system.join("x"), "").is_err());
     assert!(fs::write(system.join("original/x"), "").is_err());
 
+    // Repacking the same software for somebody else's set is a valid
+    // archive but cannot replace the running owner's access or radio.
+    tv.below(|system| {
+        assert!(releases::version_in(&other).is_ok());
+        assert!(releases::offer(system, &other, &system.join(format!("lumo/r-{a}"))).is_err());
+        assert!(!releases::has_next(system));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(tv.start().unwrap(), "1");
+
     // A new one that nobody keeps runs once.
-    tv.below(|system| releases::offer(system, &tv.archive("two", "2"), &system.join("lumo/r-one")))
+    tv.below(|system| releases::offer(system, &two, &system.join(format!("lumo/r-{a}"))))
         .unwrap();
     assert!(releases::has_next(system));
     assert_eq!(tv.start().unwrap(), "2");
@@ -125,19 +143,27 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
     assert_eq!(tv.start().unwrap(), "1");
 
     // One that somebody keeps is the only one afterwards.
-    tv.below(|system| releases::offer(system, &tv.archive("two", "2"), &system.join("lumo/r-one")))
+    tv.below(|system| releases::offer(system, &two, &system.join(format!("lumo/r-{a}"))))
         .unwrap();
     assert_eq!(tv.start().unwrap(), "2");
-    let running = tv.below(|system| Ok(system.join("lumo/r-two"))).unwrap();
+    let running = tv
+        .below(|system| Ok(system.join(format!("lumo/r-{b}"))))
+        .unwrap();
     releases::settle(system, &running).unwrap();
-    assert_eq!(tv.folder(), "current first-before r-two ");
+    assert_eq!(tv.folder(), format!("current first-before r-{b} "));
 
     // What is no whole release changes nothing.
-    let good = tv.archive("three", "3");
-    let unsafe_name = tv.archive("../three", "3");
+    let good = tv.archive("3", "A");
+    let mut unsafe_name = good.clone();
+    let index = unsafe_name
+        .windows(17)
+        .position(|s| s == b"tree/etc/version\0")
+        .unwrap()
+        + 512;
+    unsafe_name[index..index + 3].copy_from_slice(b"../");
     for bad in [&good[..2048], b"", &unsafe_name] {
         assert!(releases::replace(system, bad).is_err());
-        assert_eq!(tv.folder(), "current first-before r-two ");
+        assert_eq!(tv.folder(), format!("current first-before r-{b} "));
     }
 
     // Restore mode can bring the release again that is there and damaged.
@@ -155,11 +181,22 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
     fs::write(system.join("rest"), "").unwrap();
     change("ro");
     assert!(tv.start().is_err());
-    for expected in ["r-two-2", "r-two"] {
-        releases::replace(system, &tv.archive("two", "2")).unwrap();
+    for expected in [format!("r-{b}-2"), format!("r-{b}")] {
+        releases::replace(system, &two).unwrap();
         assert_eq!(tv.folder(), format!("current first-before {expected} "));
     }
     assert_eq!(tv.start().unwrap(), "2");
+
+    // Both the running update reader and the persistent restore
+    // reader saw the new program and its licence on the same drive.
+    assert_eq!(
+        fs::read(system.join("bin/lumo-player-2")).unwrap(),
+        b"player\n"
+    );
+    assert_eq!(
+        fs::read(system.join("etc/licenses/Codec2-LICENSE")).unwrap(),
+        b"licence\n"
+    );
 
     // The rest goes by the list.
     tv.below(|system| {
@@ -170,7 +207,7 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(tv.folder(), "current r-two ");
+    assert_eq!(tv.folder(), format!("current r-{b} "));
     assert_eq!(fs::read_dir(system).unwrap().count(), 2);
     assert_eq!(tv.start().unwrap(), "2");
 }

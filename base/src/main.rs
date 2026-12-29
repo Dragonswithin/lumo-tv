@@ -19,12 +19,15 @@
 //! somebody switches the TV off before that. If an update did not work and the version before
 //! it runs again (`lumo_start::versions`), the TV says so once.
 use lumo_base::bus::Bus;
+use lumo_base::cable;
 use lumo_base::cec::{Place, SOUND_BAR};
 use lumo_base::clients::{self, Question};
 use lumo_base::clock::kernel;
 use lumo_base::controller::{Controller, Message, Press, Reason};
 use lumo_base::converter::Converter;
+use lumo_base::crew;
 use lumo_base::devices;
+use lumo_base::dolby;
 use lumo_base::edid;
 use lumo_base::factory::Factory;
 use lumo_base::guard;
@@ -32,26 +35,34 @@ use lumo_base::guest::{Guests, Reply};
 use lumo_base::input::Input;
 use lumo_base::keys::Key;
 use lumo_base::layer::Changes;
+use lumo_base::lock;
 use lumo_base::note;
 use lumo_base::parts::{self, Parts};
 use lumo_base::reset;
+use lumo_base::restart::{self, Cause};
 use lumo_base::screen::Screen;
 use lumo_base::settings::Settings;
-use lumo_base::settings::general::ROOT_ACCESS;
+use lumo_base::settings::general::{ROOT_ACCESS, SOFTWARE_UPDATE};
+use lumo_base::shield;
 use lumo_base::signal::Signal;
 use lumo_base::sound;
 use lumo_base::sound_bar;
 use lumo_base::store::{self, Store};
-use lumo_base::tv::{Order, Tv};
-use lumo_base::worker::{self, Job, News};
-use lumo_start::plan::{self, Plan, System};
-use lumo_start::{FOLDER, SYSTEM, cover, login, releases, versions};
+use lumo_base::tv::{Order, Tv, only_asks};
+use lumo_base::worker::{self, Job, MovieSource, News};
+use lumo_line::cast::media::Link;
+use lumo_line::web::EXTRAS;
+use lumo_start::plan;
+use lumo_start::{FOLDER, SYSTEM, cover, login, releases, update, versions};
 use std::io::{Error, Result};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
+
+mod player_link;
+mod web;
 
 /// The controller hears a sign of life every few seconds and waits `PATIENCE` seconds
 /// for the next one. Without news from the chips for `SILENCE`, it hears no more.
@@ -69,9 +80,12 @@ const POWER_CUT: Duration = Duration::from_secs(5);
 /// without a picture gets the original back by unplugging the TV, see `plan`.
 const PROOF: Duration = Duration::from_secs(180);
 /// What the TV says after an update that did not work.
+const TRIAL: &str = "This is a new version. Keep it under System, Software Update.";
 const GONE_BACK: &str = "The new version of Lumo TV did not start, so the former one is back.";
 
 const HELP: &str = "usage: lumo-base [settings=FOLDER]
+       lumo-base graphics   read the running TV's display counters
+       lumo-base focus      read the menu location without its text
     settings=FOLDER  for what the TV remembers. Without this it is a folder on the data
                      partition, and lumo-base mounts that partition first.";
 
@@ -88,10 +102,19 @@ enum Event {
     Question(Question),
     /// A program of Lumo has answered a question about its pages.
     Guest(Reply),
+    /// The optional source has finished starting or has gone away.
+    Hub(bool),
+    CastEnded,
+    Web(web::Event),
+    Player(player_link::Message),
+    /// The optional renderer has a report. Only Screen owns its data.
+    Graphics,
 }
 
 /// The other programs of Lumo: when they run, and their pages of the menu.
 struct Programs {
+    web: Option<web::Player>,
+    player: Option<player_link::Player>,
     parts: Parts,
     guests: Guests,
 }
@@ -112,6 +135,25 @@ fn settings(arguments: &[String]) -> std::result::Result<Option<&Path>, ()> {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    // Only these two local reads. Never forward a caller's line to
+    // the running TV, and never start another supervisor on failure.
+    if let [one] = arguments.as_slice()
+        && matches!(one.as_str(), "graphics" | "focus")
+    {
+        let request = format!(r#"{{"order":"{one}"}}"#);
+        let reply = lumo_line::client::Client::open(Path::new(clients::FOLDER), SIGN)
+            .and_then(|mut client| client.ask(&request));
+        if let Ok(lines) = reply
+            && let [report, done] = lines.as_slice()
+            && report.starts_with(&format!(r#"{{"{one}":{{"#))
+            && *done == format!(r#"{{"done":"{one}"}}"#)
+        {
+            println!("{report}");
+            return ExitCode::SUCCESS;
+        }
+        eprintln!("Display information unavailable.");
+        return ExitCode::FAILURE;
+    }
     let Ok(settings) = settings(&arguments) else {
         eprintln!("{HELP}");
         return ExitCode::from(2);
@@ -137,6 +179,12 @@ fn has_worked() {
 }
 
 /// Start everything and stay in the main loop. It only ends after an error or for a `reset`.
+/// The optional first page never wakes the TV or displaces a device
+/// that asked for an input. An incomplete reset keeps all extras shut.
+fn interactive_start(first: bool, asleep: bool, device: bool, reset: &Result<bool>) -> bool {
+    !asleep && !device && reset.as_ref().is_ok_and(|done| first || *done)
+}
+
 /// `first` says whether the TV has just started, and not only this program.
 fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let controller = Arc::new(Controller::open()?);
@@ -151,7 +199,11 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         controller.restart_converter()?;
     }
     // Nobody should notice when this program starts again while the TV looks switched off.
-    let Reason { asleep, device } = controller.reason().unwrap_or_else(|error| {
+    let Reason {
+        asleep,
+        device,
+        restarts,
+    } = controller.reason().unwrap_or_else(|error| {
         note!("{error}");
         Reason::default()
     });
@@ -164,20 +216,43 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     }
     let folder = settings.unwrap_or(Path::new(store::FOLDER));
     // Nobody may read a setting before this, and no other program may run.
-    let reset = reset::finish(folder, &parts::settings());
-    let store = Store::open(folder)?;
-    let text = if reset.is_ok() { store.text() } else { "" };
+    let reset = reset::finish(folder, &parts::settings(), Path::new(EXTRAS));
+    let expected = reset.is_ok().then(|| restart::recall(folder)).flatten();
+    if let Some(count) = restarts.filter(|_| first) {
+        note!("{}", restart::explain(expected, count));
+    }
+    let store = if reset.is_ok() {
+        Store::open(folder)?
+    } else {
+        Store::during_reset(folder)
+    };
+    // Check before Parts starts, since Phone Control will create its
+    // certificate. A private settings path belongs to a separate lab.
+    let setup = settings.is_none()
+        && interactive_start(first, asleep, device.is_some(), &reset)
+        && store.unconfigured(Path::new(parts::PHONE_FOLDER));
+    let text = store.text();
     let start = if asleep { Tv::asleep } else { Tv::new };
-    let mut tv = start(Settings::read(text), Instant::now());
+    let mut saved = Settings::read(text);
+    if reset.is_ok() {
+        match lock::is_forgotten(folder) {
+            Ok(false) => {}
+            Ok(true) => {
+                note!("the owner has forgotten the PIN, so it and all locks are gone");
+                saved.keep_pin(None);
+            }
+            Err(error) => note!("the PIN stays: {error}"),
+        }
+    }
+    let mut tv = start(saved, Instant::now());
     // The device stays the reason for as long as the TV is on. Later, a person may have
     // chosen another input.
     let device = device.filter(|_| first && !asleep);
     let called = device.and_then(|place| wake_for(place, &mut tv));
     // The devices read their cards once, so the right ones have to be there first.
     let promise = tv.promise();
-    let [hdmi_1, ..] = promise.full_color;
-    controller.full_color(hdmi_1)?;
-    let cards = edid::for_controller(promise.sound);
+    controller.full_color(promise.full_color)?;
+    let cards = edid::for_controller(promise.sound, dolby::is_possible());
     let given = controller.give_cards(&cards);
 
     let (sender, events) = channel();
@@ -197,6 +272,13 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let converter = Arc::new(Converter::new(bus.clone()));
     follow_layer(converter.clone())?;
     let factory = Factory::read();
+    let hub = sender.clone();
+    let cast = sender.clone();
+    let graphics = sender.clone();
+    let player = reset
+        .is_ok()
+        .then(|| player_link::Player::new(sender.clone()));
+    let web = reset.is_ok().then(|| web::Player::new(sender.clone()));
     let news = move |news| sender.send(Event::News(news)).is_ok();
     let order = match called {
         _ if asleep => Order::Sleep,
@@ -211,28 +293,42 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let jobs = worker::start(bus, converter, hands, factory, promise, first, news)?;
     // The chips can need more time for their start than a device for its picture.
     tv.expect_picture(Instant::now());
-    let screen = Screen::open()?;
+    let screen = Screen::open(move || {
+        let _ = graphics.send(Event::Graphics);
+    })?;
     carry_out(order, &tv, &jobs);
     if let Err(error) = devices::protect() {
         note!("other programs may reach the chips or the TV's keys: {error}");
+    }
+    if let Err(error) = shield::on() {
+        note!("not every protection of the kernel is on: {error}");
     }
     if settings.is_none()
         && let Err(error) = store::protect()
     {
         note!("other programs may replace the folders of Lumo: {error}");
     }
+    let reset_failed = reset.is_err();
     let parts = match reset {
         Ok(done) => {
             if done {
                 note!("as new");
                 tv.say("Lumo TV is as new.", Instant::now());
             }
-            Parts::start(tv.settings())
+            Parts::start(
+                tv.settings(),
+                &jobs,
+                move |running| {
+                    let _ = hub.send(Event::Hub(running));
+                },
+                move || {
+                    let _ = cast.send(Event::CastEnded);
+                },
+            )
         }
         Err(error) => {
             note!("the reset is not complete: {error}");
-            tv.say("Not everything could be deleted.", Instant::now());
-            Parts::default()
+            Parts::for_login()
         }
     };
     let (mut switches, mut folders) = (parts.switches(), parts.folders());
@@ -241,10 +337,20 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         switches.push(&ROOT_ACCESS);
         folders.push((&ROOT_ACCESS, login::MENU.into()));
     }
+    let can_update = update::is_there(Path::new(SYSTEM));
+    if can_update {
+        switches.push(&SOFTWARE_UPDATE);
+        folders.push((&SOFTWARE_UPDATE, update::MENU.into()));
+    }
     let begun = tv.input();
     tv.found(switches);
+    tv.monitor_receiver(Instant::now());
     if tv.input() != begun && !asleep {
         carry_out(Order::Show(tv.input()), &tv, &jobs);
+    }
+    tv.hub_running(false, Instant::now());
+    if setup {
+        tv.offer_phone_setup(Instant::now());
     }
     let is_beside = cover::is_laid(Path::new(SYSTEM)) && !releases::is_alone(Path::new(SYSTEM));
     if is_beside {
@@ -253,6 +359,16 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
             note!("the new version of Lumo has not worked, so this is the former one");
             tv.say_first(GONE_BACK, Instant::now());
         }
+    } else if can_update && update::is_trial(Path::new(SYSTEM)) {
+        tv.say_first(TRIAL, Instant::now());
+    }
+    // The screen can still be dark during the first few seconds.
+    // A reminder about the trial must not obscure an incomplete reset.
+    if reset_failed {
+        tv.say_first(
+            "Reset incomplete. Apps are off. Restart to try again.",
+            Instant::now(),
+        );
     }
     std::thread::Builder::new().name("proof".into()).spawn(|| {
         std::thread::sleep(PROOF);
@@ -260,7 +376,16 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     })?;
     let hear = move |reply| replies.send(Event::Guest(reply)).is_ok();
     let guests = Guests::start(folders, hear)?;
-    let programs = Programs { parts, guests };
+    let programs = Programs {
+        parts,
+        guests,
+        web,
+        player,
+    };
+    // This thread draws. The others are there already and keep the usual place.
+    if let Err(error) = crew::go_first() {
+        note!("the menus wait for other programs: {error}");
+    }
     stay(tv, store, screen, programs, &controller, &jobs, &events)
 }
 
@@ -281,7 +406,11 @@ fn stay(
     loop {
         let now = Instant::now();
         if now >= sign {
-            if now - alive < SILENCE {
+            worker::report_media_delay(now);
+            let answers = now - alive < SILENCE;
+            // They can come back before the controller loses its patience.
+            store.expect_restart((!answers).then_some(Cause::Silence));
+            if answers {
                 // A lost one does no harm, because the next one comes long before `PATIENCE` is
                 // over.
                 attempt("sign of life", controller.sign_of_life(PATIENCE));
@@ -294,21 +423,41 @@ fn stay(
             light = tv.light();
             attempt("light", light.map_or(Ok(()), |on| controller.light(on)));
         }
-        let other = tv.next().map_or(sign, |next| next.min(sign));
-        let next = screen.show(now).map_or(other, |next| next.min(other));
+        let other = tv
+            .next()
+            .into_iter()
+            .chain(programs.player.as_ref().and_then(player_link::Player::next))
+            .fold(sign, Instant::min);
+        let next = screen
+            .show(now, &mut tv)
+            .map_or(other, |next| next.min(other));
+        // A paused movie may never send another frame. Close its
+        // channel and display Apps before waiting for another key.
+        if tv.close_unplayable_video(now) {
+            if let Some(web) = &mut programs.web {
+                web.follow(&mut tv);
+            }
+            screen.look_at(&tv);
+            continue;
+        }
         let wait = next.saturating_duration_since(Instant::now());
         let event = events.recv_timeout(wait);
-        let is_same = match event {
+        let is_same = match &event {
             Ok(Event::News(News::Alive)) => {
                 alive = Instant::now();
                 true
             }
-            Err(RecvTimeoutError::Timeout) => true,
+            Ok(Event::Question(question)) => only_asks(&question.line),
+            Ok(Event::Graphics) | Err(RecvTimeoutError::Timeout) => true,
             _ => false,
         };
-        // The chips are alive, or the next picture of a movement is due. The screen has this
-        // state already.
+        // The chips are alive, another program only asks, or the next picture of a movement is
+        // due. The screen has this state already.
         if is_same && Instant::now() < other {
+            if let Ok(Event::Question(question)) = event {
+                let (answer, _) = tv.answer(&question.line, Instant::now());
+                question.answer(answer);
+            }
             continue;
         }
         tv.tell_time(kernel::now(), Instant::now());
@@ -333,16 +482,27 @@ fn stay(
                 return Err(Error::other("the chips have to be set up again"));
             }
             Ok(Event::News(News::Picture(picture))) => {
-                let signal = on_input(tv.input(), picture);
+                let signal = on_input(tv.shown(), picture);
                 match signal {
-                    Some(signal) => note!("{}: {signal}", tv.input()),
-                    None => note!("{}: no picture", tv.input()),
+                    Some(signal) => note!("{}: {signal}", tv.shown()),
+                    None => note!("{}: no picture", tv.shown()),
                 }
                 tv.picture(signal, Instant::now());
                 None
             }
             Ok(Event::News(News::Coming(coming))) => {
                 tv.coming(coming, Instant::now());
+                None
+            }
+            Ok(Event::News(News::Cable(cable::News::Again))) => {
+                tv.expect_picture(Instant::now());
+                None
+            }
+            Ok(Event::News(News::Cable(cable::News::Fails(input)))) => {
+                tv.give_up_full_color(input, Instant::now())
+            }
+            Ok(Event::News(News::Cable(cable::News::Doubt(input)))) => {
+                tv.doubt_full_color(input, Instant::now());
                 None
             }
             Ok(Event::News(News::Connected(sockets))) => {
@@ -357,6 +517,18 @@ fn stay(
                 tv.hears(sound);
                 None
             }
+            Ok(Event::News(News::FilterRests(rests))) => {
+                tv.noise_filter_rests(rests);
+                None
+            }
+            Ok(Event::News(News::Film(is_there))) => {
+                tv.film(is_there);
+                None
+            }
+            Ok(Event::News(News::Movies(has_decoder))) => {
+                tv.takes_movies(has_decoder);
+                None
+            }
             Ok(Event::Question(question)) => {
                 let (answer, order) = tv.answer(&question.line, Instant::now());
                 question.answer(answer);
@@ -366,7 +538,28 @@ fn stay(
                 tv.hear_guest(&reply, Instant::now());
                 None
             }
-            Ok(Event::News(News::Alive)) | Err(RecvTimeoutError::Timeout) => None,
+            Ok(Event::CastEnded) => {
+                tv.receiver_ended(Instant::now());
+                None
+            }
+            Ok(Event::News(News::CastMovie(started))) => tv.cast_movie(started, Instant::now()),
+            Ok(Event::Hub(running)) => {
+                tv.hub_running(running, Instant::now());
+                None
+            }
+            Ok(Event::Web(event)) => {
+                accept_movie(jobs, MovieSource::Web, event.apply(&mut tv, Instant::now()));
+                None
+            }
+            Ok(Event::Player(event)) => {
+                accept_movie(
+                    jobs,
+                    MovieSource::Player,
+                    event.apply(&mut tv, Instant::now()),
+                );
+                None
+            }
+            Ok(Event::Graphics | Event::News(News::Alive)) | Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => {
                 return Err(Error::other("nobody is left to report anything"));
             }
@@ -390,6 +583,12 @@ fn stay(
         }
         store.keep(tv.settings().text());
         programs.parts.follow(tv.settings());
+        if let Some(web) = &mut programs.web {
+            web.follow(&mut tv);
+        }
+        if let Some(player) = &mut programs.player {
+            player.follow(&mut tv);
+        }
         for order in orders.into_iter().flatten() {
             match order {
                 Order::Off => {
@@ -397,23 +596,22 @@ fn stay(
                     has_worked();
                     let wake = controller.devices_may_wake(tv.talks_to_players());
                     attempt("devices", wake);
-                    switch_off(controller, &store, jobs);
+                    switch_off(controller, &store, &programs.parts, jobs);
                 }
                 Order::Restart => {
                     // A phone that wants this gets its answer before its program ends.
                     programs.parts.end();
                     programs.parts.wait();
                     has_worked();
-                    restart(controller, &store, jobs);
+                    restart(controller, &mut store, jobs);
                 }
                 Order::Original { once } => {
-                    let later = if once { System::Lumo } else { System::Original };
-                    let plan = Plan::new(System::Original, later);
+                    let plan = plan::original(Path::new(FOLDER), once);
                     match plan::save(Path::new(FOLDER), plan) {
                         Ok(()) => {
                             programs.parts.end();
                             programs.parts.wait();
-                            restart(controller, &store, jobs);
+                            restart(controller, &mut store, jobs);
                         }
                         Err(error) => {
                             note!("no original system: {error}");
@@ -461,6 +659,19 @@ fn wake_for(place: Place, tv: &mut Tv) -> Option<Order> {
         note!("the device at {input} switches the TV on");
     }
     order
+}
+
+fn accept_movie(
+    jobs: &Sender<Job>,
+    source: MovieSource,
+    film: Option<std::os::unix::net::UnixStream>,
+) {
+    if let Some(film) = film {
+        match Link::new(film) {
+            Ok(link) => drop(jobs.send(Job::Media(source, link))),
+            Err(e) => note!("no connection for a film: {e}"),
+        }
+    }
 }
 
 /// Tell the chips what has changed. If their thread has ended, the main loop finds out.
@@ -547,15 +758,18 @@ fn attempt(what: &str, done: Result<()>) {
 }
 
 /// Go to standby. The next start is a complete one.
-fn switch_off(controller: &Controller, store: &Store, jobs: &Sender<Job>) -> ! {
+fn switch_off(controller: &Controller, store: &Store, parts: &Parts, jobs: &Sender<Job>) -> ! {
     note!("standby");
     rest(store, jobs);
+    // The screen is dark by now. A program can still have something to write, such as what an app has just stored.
+    parts.wait();
     insist("standby", || controller.switch_off())
 }
 
 /// The same, but the controller switches the TV on again.
-fn restart(controller: &Controller, store: &Store, jobs: &Sender<Job>) -> ! {
+fn restart(controller: &Controller, store: &mut Store, jobs: &Sender<Job>) -> ! {
     note!("the TV starts again");
+    store.expect_restart(Some(Cause::Ordered));
     rest(store, jobs);
     insist("restart", || controller.restart())
 }
@@ -652,6 +866,23 @@ fn follow_layer(converter: Arc<Converter>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_requires_an_interactive_boot_or_completed_reset() {
+        assert!(interactive_start(true, false, false, &Ok(false)));
+        assert!(interactive_start(false, false, false, &Ok(true)));
+        assert!(!interactive_start(false, false, false, &Ok(false)));
+        for done in [false, true] {
+            assert!(!interactive_start(true, true, false, &Ok(done)));
+            assert!(!interactive_start(true, false, true, &Ok(done)));
+        }
+        assert!(!interactive_start(
+            true,
+            false,
+            false,
+            &Err(Error::other("incomplete"))
+        ));
+    }
 
     #[test]
     fn a_late_picture_does_not_count_for_another_input() {

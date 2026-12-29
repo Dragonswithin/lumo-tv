@@ -19,8 +19,8 @@
 //! - `{"page":"wifi","title":"Wi-Fi","about":"","summary":"Home"}`, see `Page`.
 //! - `{"row":"ID","title":"...","help":"...","obstacle":"..."}` with one of these, see
 //!   `Value`: `"fact":"text"`, `"opens":"ID"` with a `"summary"`, `"switch":true`,
-//!   `"asks":"title"` with `"text"`, `"shortest"`, `"longest"` and `"secret"`,
-//!   `"leaves":true`, or nothing for an action.
+//!   `"chosen":true` with a `"note"`, `"asks":"title"` with `"text"`, `"shortest"`,
+//!   `"longest"` and `"secret"`, `"leaves":true`, or nothing for an action.
 //!
 //! The second one ends when the program has taken it. If the effect takes longer, the page
 //! shows it. `{"go":"ID"}` before the end names the page that has to be on the screen now,
@@ -34,10 +34,10 @@ use std::fmt;
 /// More rows are left out. Nobody would go through them with the arrows.
 const MOST_ROWS: usize = 100;
 /// In letters. The menu has no room for more.
-const LONGEST_TITLE: usize = 64;
+pub(crate) const LONGEST_TITLE: usize = 64;
 const LONGEST_HELP: usize = 240;
 /// The reason of a refusal comes over the picture for a few seconds.
-const LONGEST_WHY: usize = 80;
+pub(crate) const LONGEST_WHY: usize = 80;
 /// The limits for a text that somebody has to type.
 const LONGEST_TEXT: usize = 128;
 
@@ -73,6 +73,11 @@ pub enum Value {
         summary: String,
     },
     Switch(bool),
+    /// One of several values, of which one is chosen. To choose it is an action.
+    Pick {
+        chosen: bool,
+        note: String,
+    },
     /// Asks for a text.
     Text(Question),
     /// Something that the program does.
@@ -126,6 +131,10 @@ impl Row {
                 fields.push(("summary", summary.as_str().into()));
             }
             Value::Switch(on) => fields.push(("switch", (*on).into())),
+            Value::Pick { chosen, note } => {
+                fields.push(("chosen", (*chosen).into()));
+                fields.push(("note", note.as_str().into()));
+            }
             Value::Text(question) => fields.extend([
                 ("asks", question.title.as_str().into()),
                 ("text", question.text.as_str().into()),
@@ -149,6 +158,11 @@ impl Row {
             }
         } else if let Some(Json::Flag(on)) = fields.get("switch") {
             Value::Switch(*on)
+        } else if let Some(Json::Flag(chosen)) = fields.get("chosen") {
+            Value::Pick {
+                chosen: *chosen,
+                note: fields.clean("note", LONGEST_TITLE),
+            }
         } else if let Some(title) = fields.text("asks") {
             let count = |name| match fields.get(name) {
                 Some(Json::Number(count)) => usize::try_from(*count).ok(),
@@ -332,32 +346,33 @@ impl Answer {
     }
 }
 
-struct Fields(Vec<(String, Json)>);
+/// One line, by the names of its values.
+pub(crate) struct Fields(Vec<(String, Json)>);
 
 impl Fields {
-    fn read(line: &str) -> Option<Self> {
+    pub fn read(line: &str) -> Option<Self> {
         json::read(line).map(Self)
     }
 
-    fn get(&self, name: &str) -> Option<&Json> {
+    pub fn get(&self, name: &str) -> Option<&Json> {
         let field = self.0.iter().find(|(known, _)| known == name);
         field.map(|(_, value)| value)
     }
 
-    fn text(&self, name: &str) -> Option<&str> {
+    pub fn text(&self, name: &str) -> Option<&str> {
         match self.get(name)? {
             Json::Text(text) => Some(text),
             _ => None,
         }
     }
 
-    fn clean(&self, name: &str, longest: usize) -> String {
+    pub fn clean(&self, name: &str, longest: usize) -> String {
         clean(self.text(name).unwrap_or_default(), longest)
     }
 }
 
 /// A text without signs that nobody can see, and not longer than there is room for.
-fn clean(text: &str, longest: usize) -> String {
+pub(crate) fn clean(text: &str, longest: usize) -> String {
     let letters = text.chars().filter(|letter| !letter.is_control());
     letters.take(longest).collect()
 }
@@ -378,6 +393,10 @@ mod tests {
             id: "net Home".into(),
             summary: "Connected".into(),
         };
+        let pick = |chosen| Value::Pick {
+            chosen,
+            note: "5 GHz".into(),
+        };
         let mut blocked = Row::new("scan", "Search Again", Value::Action);
         blocked.obstacle = "The radio is off.".into();
         Page {
@@ -390,6 +409,8 @@ mod tests {
                 Row::new("password", "Other Password", Value::Text(password)),
                 Row::new("address", "Address", Value::Fact("192.0.2.7".into())),
                 Row::new("back", "Cancel", Value::Leave),
+                Row::new("fast", "Fast", pick(true)),
+                Row::new("slow", "Slow", pick(false)),
                 blocked,
             ],
         }

@@ -11,7 +11,9 @@
 //! the order has asked for comes before that. A program can also tell all of its clients
 //! some news at any time. What orders and news there are is up to each program.
 //!
-//! A program can also bring a `page` along for the menu of the TV.
+//! A program can also bring a `page` along for the menu of the TV. All of them write English,
+//! and `language` has the words for the other languages of the screen. The optional player
+//! keeps an extra connection open for the duration of a visit.
 //!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
@@ -19,11 +21,18 @@ pub mod cast;
 pub mod client;
 #[cfg(feature = "dice")]
 pub mod dice;
+pub mod graphics;
+pub mod hub;
 pub mod json;
+pub mod language;
 pub mod lines;
 pub mod mailbox;
 pub mod page;
+pub mod player;
+pub mod process;
+pub mod reset;
 pub mod server;
 mod wait;
+pub mod web;
 
 pub use wait::wait;

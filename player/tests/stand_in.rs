@@ -1,0 +1,624 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Whether the stand-in server says the same as the sample, and is as strict as a real server.
+//! The tests speak to it over loopback, each to one of its own.
+#[path = "support/server.rs"]
+mod server;
+
+use lumo_player::library::{Item, Library};
+use lumo_player::sample::{CODE, Sample};
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+
+const KEY: &str = "5a3b1e00000000000000000000000004";
+
+struct Room {
+    address: SocketAddr,
+    films: PathBuf,
+}
+
+impl Room {
+    fn new(name: &str) -> Self {
+        let name = format!("lumo-player-{name}-{}", std::process::id());
+        let films = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&films).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let folder = films.clone();
+        std::thread::spawn(move || server::serve(listener, &folder));
+        Self { address, films }
+    }
+
+    /// One question on a connection of its own: the head of the answer and its data.
+    fn ask(&self, first: &str, fields: &str, body: &str) -> (String, Vec<u8>) {
+        let mut stream = TcpStream::connect(self.address).unwrap();
+        let length = body.len();
+        let head = format!("{first} HTTP/1.0\r\n{fields}Content-Length: {length}\r\n\r\n");
+        stream.write_all((head + body).as_bytes()).unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        let end = answer
+            .windows(4)
+            .position(|end| end == b"\r\n\r\n")
+            .unwrap();
+        let data = answer.split_off(end + 4);
+        (String::from_utf8(answer).unwrap(), data)
+    }
+
+    fn post(&self, path: &str, body: &Value) -> Value {
+        let fields = format!("Authorization: MediaBrowser Client=\"Test\", Token=\"{KEY}\"\r\n");
+        let method = if body.is_null() { "GET" } else { "POST" };
+        let (head, data) = self.ask(&format!("{method} {path}"), &fields, &body.to_string());
+        assert!(head.starts_with("HTTP/1.1 20"), "{path}: {head}");
+        serde_json::from_slice(&data).unwrap_or_default()
+    }
+
+    fn get(&self, path: &str) -> Value {
+        self.post(path, &Value::Null)
+    }
+
+    /// The names of a list are those of the sample.
+    fn compare(&self, path: &str, items: &[Item]) {
+        let list = self.get(path);
+        let ids = list["Items"].as_array().unwrap().iter();
+        let ids: Vec<_> = ids.map(|item| item["Id"].as_str().unwrap()).collect();
+        let expected: Vec<_> = items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, expected, "{path}");
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.films).unwrap();
+    }
+}
+
+#[test]
+fn a_code_leads_to_the_key() {
+    let room = Room::new("code");
+    let public = room.ask("GET /System/Info/Public", "", "");
+    assert!(public.0.contains("200 OK"));
+    for path in ["/UserViews", "/Items", "/lab/reports"] {
+        assert!(room.ask(&format!("GET {path}"), "", "").0.contains("401"));
+    }
+    let start = room.post("/QuickConnect/Initiate", &json!({}));
+    assert_eq!(start["Code"], CODE);
+    let secret = json!({"Secret": start["Secret"]});
+    let sign_in = "POST /Users/AuthenticateWithQuickConnect";
+    // The real one also refuses before somebody has confirmed it.
+    assert!(room.ask(sign_in, "", &secret.to_string()).0.contains("401"));
+    let look = format!(
+        "/QuickConnect/Connect?secret={}",
+        start["Secret"].as_str().unwrap()
+    );
+    let looks = std::iter::repeat_with(|| room.get(&look)["Authenticated"] == true);
+    assert_eq!(
+        looks.take(10).position(|is_confirmed| is_confirmed),
+        Some(3)
+    );
+    let account = room.post("/Users/AuthenticateWithQuickConnect", &secret);
+    assert_eq!(account["AccessToken"], KEY);
+}
+
+#[test]
+fn it_says_the_same_as_the_sample() {
+    let room = Room::new("lists");
+    let mut sample = Sample::default();
+    let home = sample.home().unwrap();
+    room.compare("/UserViews?userId=1", &home.folders);
+    room.compare("/UserItems/Resume", &home.begun);
+    room.compare("/Shows/NextUp", &home.next);
+    let [films, shows] = &home.folders[..] else {
+        panic!()
+    };
+    let films = sample.list(&films.id).unwrap();
+    let folder = format!("/Items?parentId={}", home.folders[0].id);
+    room.compare(&folder, &films);
+    room.compare(&format!("{folder}&startIndex=80&limit=2"), &films[80..82]);
+    room.compare(
+        "/Items?searchTerm=low%20tide",
+        &sample.search("low tide").unwrap(),
+    );
+    let shows = sample.list(&shows.id).unwrap();
+    let seasons = sample.list(&shows[0].id).unwrap();
+    room.compare(&format!("/Shows/{}/Seasons", shows[0].id), &seasons);
+    let path = format!("/Shows/{}/Episodes?seasonId={}", shows[0].id, seasons[1].id);
+    room.compare(&path, &sample.list(&seasons[1].id).unwrap());
+
+    let blue = room.get(&format!("/Items/{}", home.begun[0].id));
+    assert_eq!(
+        (&blue["Name"], &blue["Type"]),
+        (&"Blue Hour".into(), &"Movie".into())
+    );
+    assert_eq!(
+        blue["UserData"]["PlaybackPositionTicks"],
+        43 * 60 * 10_000_000_u64
+    );
+    let streams = blue["MediaStreams"].as_array().unwrap();
+    let codecs: Vec<_> = streams.iter().map(|stream| &stream["Codec"]).collect();
+    assert_eq!(codecs, ["hevc", "eac3", "aac", "subrip", "subrip"]);
+    assert_eq!(
+        room.get(&format!("/Items/{}", shows[0].id))["Type"],
+        "Series"
+    );
+    let subtitles = format!(
+        "GET /Videos/{0}/{0}/Subtitles/3/Stream.srt",
+        home.begun[0].id
+    );
+    let key = format!("Authorization: MediaBrowser Token=\"{KEY}\"\r\n");
+    let (_, text) = room.ask(&subtitles, &key, "");
+    let text = String::from_utf8(text).unwrap();
+    assert!(text.contains("\r\n00:43:10,000 --> 00:43:14,000\r\nFrom 00:43:10\r\n"));
+}
+
+#[test]
+fn a_film_comes_as_the_file_or_as_the_server_makes_it() {
+    let room = Room::new("films");
+    let mut sample = Sample::default();
+    let [blue, night] = ["Blue", "Night"].map(|name| sample.search(name).unwrap().remove(0).id);
+    let profile = json!({"DeviceProfile": {"DirectPlayProfiles": [
+        {"Type": "Video", "Container": "mkv", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"},
+    ]}});
+    let form = |id: &str| {
+        let source = &room.post(&format!("/Items/{id}/PlaybackInfo"), &profile)["MediaSources"][0];
+        let url = source["TranscodingUrl"].as_str().map(str::to_owned);
+        (source["SupportsDirectPlay"] == true, url)
+    };
+    assert_eq!(form(&blue), (true, None));
+    let (is_file, url) = form(&night);
+    assert!(!is_file);
+
+    let data: Vec<u8> = (0..10_000_u32).map(|i| i as u8).collect();
+    std::fs::write(room.films.join(format!("{blue}.mkv")), &data).unwrap();
+    std::fs::write(room.films.join(format!("{night}-60.mkv")), &data).unwrap();
+    let key = format!("Authorization: MediaBrowser Token=\"{KEY}\"\r\n");
+    let ask = |path: &str, range: &str| {
+        let (head, data) = room.ask(&format!("GET {path}"), &format!("{key}{range}"), "");
+        (head.split(' ').nth(1).unwrap().to_owned(), head, data)
+    };
+    let file = format!("/Videos/{blue}/stream?static=true&mediaSourceId={blue}");
+    let (status, _, all) = ask(&file, "");
+    assert_eq!((status.as_str(), &all), ("200", &data));
+    let (status, head, part) = ask(&file, "Range: bytes=9990-\r\n");
+    assert_eq!((status.as_str(), &part[..]), ("206", &data[9990..]));
+    assert!(head.contains("Content-Range: bytes 9990-9999/10000"));
+    let (status, _, part) = ask(&file, "Range: bytes=256-511\r\n");
+    assert_eq!((status.as_str(), &part[..]), ("206", &data[256..512]));
+    assert_eq!(ask(&file, "Range: bytes=10000-\r\n").0, "416");
+    let made = url.unwrap();
+    assert_eq!(ask(&made, "").0, "404");
+    let (status, _, all) = ask(&format!("{made}&StartTimeTicks=600000000"), "");
+    assert_eq!((status.as_str(), &all), ("200", &data));
+}
+
+#[test]
+fn it_keeps_what_a_client_reports() {
+    let room = Room::new("reports");
+    let night = Sample::default().search("Night").unwrap().remove(0).id;
+    let report = |event: &str, minutes: u64, is_paused: bool| {
+        let ticks = minutes * 60 * 10_000_000;
+        let body = json!({"ItemId": night, "PositionTicks": ticks, "IsPaused": is_paused});
+        room.post(&format!("/Sessions/Playing{event}"), &body);
+    };
+    report("", 0, false);
+    report("/Progress", 9, true);
+    report("/Stopped", 10, false);
+    let first = &room.get("/UserItems/Resume")["Items"][0];
+    assert_eq!(first["Id"], night);
+    assert_eq!(
+        first["UserData"]["PlaybackPositionTicks"],
+        6_000_000_000_u64
+    );
+    let events = room.get("/lab/reports");
+    let events = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|report| &report["event"]);
+    assert_eq!(
+        events.collect::<Vec<_>>(),
+        ["playing", "progress", "stopped"]
+    );
+}
+
+#[test]
+fn a_connection_stays_and_lists_come_in_chunks() {
+    let room = Room::new("chunks");
+    let mut stream = TcpStream::connect(room.address).unwrap();
+    let ask = format!(
+        "GET /Items?searchTerm=e HTTP/1.1\r\nAuthorization: MediaBrowser Token=\"{KEY}\"\r\n\r\n"
+    );
+    // The second one is there before the first one has its answer.
+    stream.write_all(ask.repeat(2).as_bytes()).unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let answers: Vec<_> = answer.split("HTTP/1.1 200 OK").skip(1).collect();
+    assert_eq!(answers.len(), 2);
+    for answer in answers {
+        let (head, mut rest) = answer.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains("Transfer-Encoding: chunked"));
+        let mut chunks = 0;
+        let mut json = String::new();
+        loop {
+            let (length, more) = rest.split_once("\r\n").unwrap();
+            let length = usize::from_str_radix(length, 16).unwrap();
+            json += &more[..length];
+            rest = &more[length + 2..];
+            if length == 0 {
+                break;
+            }
+            chunks += 1;
+        }
+        assert!(chunks > 1 && rest.is_empty());
+        let json: Value = serde_json::from_str(&json).unwrap();
+        let count = Sample::default().search("e").unwrap().len();
+        assert_eq!(json["TotalRecordCount"], count);
+    }
+}
+
+fn connected(room: &Room) -> lumo_player::jellyfin::Jellyfin {
+    use lumo_player::{
+        library::Account,
+        sample::{LOOKS, SERVER},
+    };
+    let mut library = lumo_player::jellyfin::Jellyfin::new(
+        "test-device".into(),
+        std::sync::Arc::new(rustls::RootCertStore::empty()),
+    );
+    assert_eq!(library.account().unwrap(), Account::Nobody);
+    assert!(library.home().is_err());
+    library.sign_in(&room.address.to_string()).unwrap();
+    for _ in 0..LOOKS {
+        assert_eq!(
+            library.account().unwrap(),
+            Account::Code {
+                server: SERVER.into(),
+                code: CODE.into()
+            }
+        );
+    }
+    assert_eq!(
+        library.account().unwrap(),
+        Sample::default().account().unwrap()
+    );
+    assert!(library.sign_in("other").is_err());
+    library
+}
+
+#[test]
+fn client_matches_every_kind_of_page() {
+    let room = Room::new("client-pages");
+    let mut library = connected(&room);
+    let mut sample = Sample::default();
+    let home = library.home().unwrap();
+    assert_eq!(home, sample.home().unwrap());
+    let mut folders = home.folders;
+    let mut total = 0;
+    while let Some(folder) = folders.pop() {
+        let entries = library.list(&folder.id).unwrap();
+        total += entries.len();
+        assert_eq!(entries, sample.list(&folder.id).unwrap());
+        folders.extend(entries.into_iter().filter(|entry| !entry.kind.plays()));
+    }
+    assert!(total > 90);
+    for terms in ["Blue", "Überfahrt", "Radio", "Everything & the rest"] {
+        assert_eq!(
+            library.search(terms).unwrap(),
+            sample.search(terms).unwrap()
+        );
+    }
+    for entry in home
+        .begun
+        .iter()
+        .chain(&home.next)
+        .chain(&sample.search("Night").unwrap())
+    {
+        assert_eq!(
+            library.title(&entry.id).unwrap(),
+            sample.title(&entry.id).unwrap()
+        );
+    }
+    let blue = &home.begun[0].id;
+    assert_eq!(
+        library.subtitles(blue, 3).unwrap(),
+        sample.subtitles(blue, 3).unwrap()
+    );
+    assert!(library.title("..").is_err());
+    library.sign_out().unwrap();
+    assert!(library.list(blue).is_err());
+    assert!(library.search("Night").is_err());
+}
+
+#[test]
+fn client_selects_ranges_remux_and_resume() {
+    use lumo_player::library::{Data, Moment, Wish};
+    use std::io::{Seek, SeekFrom};
+    use std::time::Duration;
+    let room = Room::new("client-data");
+    let mut library = connected(&room);
+    let id = library.search("Blue").unwrap().remove(0).id;
+    let source = b"just test bytes";
+    std::fs::write(room.films.join(format!("{id}.mkv")), source).unwrap();
+    let wish = Wish {
+        id: id.clone(),
+        from: Duration::ZERO,
+        sound: None,
+    };
+    let Data::File { mut file, .. } = library.open(&wish).unwrap() else {
+        panic!("expected an unchanged file")
+    };
+    file.seek(SeekFrom::End(-5)).unwrap();
+    let mut part = String::new();
+    file.read_to_string(&mut part).unwrap();
+    assert_eq!(part, "bytes");
+    drop(file);
+    let position = Duration::from_secs(1264);
+    library.report(Moment::Begins, Duration::ZERO).unwrap();
+    library.report(Moment::Paused, position).unwrap();
+    library.report(Moment::Ends, position).unwrap();
+    assert!(library.report(Moment::Plays, position).is_err());
+    let last = library.home().unwrap().begun.remove(0);
+    assert_eq!(last.id, id);
+    assert_eq!(last.position, position);
+    let events = room.get("/lab/reports");
+    assert_eq!(events.as_array().unwrap().len(), 3);
+    assert_eq!(events[1]["body"]["IsPaused"], true);
+    std::fs::write(room.films.join(format!("{id}-60.mkv")), source).unwrap();
+    let seek = Wish {
+        from: Duration::from_secs(60),
+        ..wish
+    };
+    let Data::Stream {
+        mut stream,
+        zero,
+        video_converted: true,
+    } = library.convert(&seek).unwrap()
+    else {
+        panic!("expected a new stream")
+    };
+    assert_eq!(zero, Duration::ZERO);
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, source);
+}
+
+#[test]
+fn a_revoked_viewer_cannot_return_to_the_library() {
+    let room = Room::new("revoked");
+    let mut library = connected(&room);
+    room.post("/Sessions/Logout", &json!({}));
+    assert!(library.home().is_err());
+    assert_eq!(
+        library.account().unwrap(),
+        lumo_player::library::Account::Nobody
+    );
+    assert!(library.search("Fog").is_err());
+}
+
+mod saved {
+    use super::*;
+    use lumo_player::jellyfin::{Allowed, Jellyfin};
+    use lumo_player::library::Account;
+    use lumo_player::sample::LOOKS;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+    struct Test {
+        room: Room,
+        folder: PathBuf,
+        base: PathBuf,
+        file: PathBuf,
+    }
+
+    impl Test {
+        fn new(name: &str) -> Self {
+            let room = Room::new(name);
+            let base = room.films.join("base");
+            let folder = room.films.join("player");
+            let file = folder.join("session.json");
+            fs::create_dir(&base).unwrap();
+            fs::create_dir(&folder).unwrap();
+            fs::set_permissions(&folder, Permissions::from_mode(0o700)).unwrap();
+            Self {
+                room,
+                folder,
+                base,
+                file,
+            }
+        }
+        fn open(&self) -> std::io::Result<Jellyfin> {
+            Allowed::after_reset(&self.base)?
+                .saved(&self.folder, rustls::RootCertStore::empty().into())
+        }
+        fn login(&self) -> Jellyfin {
+            let mut library = self.open().unwrap();
+            assert_eq!(library.account().unwrap(), Account::Nobody);
+            library.sign_in(&self.room.address.to_string()).unwrap();
+            for _ in 0..LOOKS {
+                assert!(matches!(library.account().unwrap(), Account::Code { .. }));
+                assert!(!self.file.exists());
+            }
+            assert_eq!(
+                library.account().unwrap(),
+                Sample::default().account().unwrap()
+            );
+            assert_eq!(fs::metadata(&self.file).unwrap().mode() & 0o777, 0o600);
+            library
+        }
+        fn another(&self, offline: bool) -> std::thread::JoinHandle<()> {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut data: Value = serde_json::from_slice(&fs::read(&self.file).unwrap()).unwrap();
+            data["address"] = format!("http://{}", listener.local_addr().unwrap()).into();
+            fs::write(&self.file, serde_json::to_vec(&data).unwrap()).unwrap();
+            std::thread::spawn(move || {
+                let mut stream = listener.accept().unwrap().0;
+                let mut input = [0; 4096];
+                let n = stream.read(&mut input).unwrap();
+                let head = std::str::from_utf8(&input[..n]).unwrap();
+                assert!(head.starts_with("GET /System/Info/Public "));
+                assert!(!head.contains(KEY));
+                if !offline {
+                    let body = json!({"Id":"b".repeat(32)}).to_string();
+                    write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",body.len(),body).unwrap();
+                }
+            })
+        }
+    }
+
+    #[test]
+    fn restart_reset_and_sign_out() {
+        let test = Test::new("restart");
+        let mut first = test.open().unwrap();
+        first.sign_in(&test.room.address.to_string()).unwrap();
+        drop(first);
+        let library = test.login();
+        assert!(test.open().is_err());
+        drop(library);
+        let marker = test.base.join(lumo_line::reset::MARK);
+        fs::write(&marker, []).unwrap();
+        assert!(test.open().is_err());
+        assert!(test.file.exists());
+        fs::remove_file(marker).unwrap();
+        let mut library = test.open().unwrap();
+        assert_eq!(
+            library.account().unwrap(),
+            Sample::default().account().unwrap()
+        );
+        assert_eq!(library.home().unwrap(), Sample::default().home().unwrap());
+        library.sign_out().unwrap();
+        drop(library);
+        assert!(!test.file.exists());
+        assert_eq!(test.open().unwrap().account().unwrap(), Account::Nobody);
+    }
+
+    #[test]
+    fn worker_uses_only_the_directory_opened_at_start() {
+        let test = Test::new("moved");
+        let mut library = test.open().unwrap();
+        let saved = test.room.films.join("moved");
+        fs::rename(&test.folder, &saved).unwrap();
+        fs::create_dir(&test.folder).unwrap();
+        fs::write(&test.file, "unrelated").unwrap();
+        let address = test.room.address.to_string();
+        let mut library = std::thread::spawn(move || {
+            library.sign_in(&address).unwrap();
+            for _ in 0..LOOKS {
+                assert!(matches!(library.account().unwrap(), Account::Code { .. }));
+            }
+            assert!(matches!(
+                library.account().unwrap(),
+                Account::SignedIn { .. }
+            ));
+            library
+        })
+        .join()
+        .unwrap();
+        let file = saved.join("session.json");
+        assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
+        assert!(!saved.join("session.new").exists());
+        library.sign_out().unwrap();
+        assert!(!file.exists());
+        assert_eq!(fs::read_to_string(&test.file).unwrap(), "unrelated");
+    }
+
+    #[test]
+    fn a_revoked_login_is_forgotten() {
+        let test = Test::new("renew");
+        drop(test.login());
+        test.room.post("/Sessions/Logout", &json!({}));
+        assert!(test.open().unwrap().home().is_err());
+        assert_eq!(test.open().unwrap().account().unwrap(), Account::Nobody);
+    }
+
+    #[test]
+    fn server_replaced_at_same_address() {
+        let test = Test::new("changed-server");
+        drop(test.login());
+        let server = test.another(false);
+        assert!(test.open().unwrap().home().is_err());
+        server.join().unwrap();
+        assert_eq!(test.open().unwrap().account().unwrap(), Account::Nobody);
+    }
+
+    #[test]
+    fn local_sign_out_precedes_server_logout() {
+        let test = Test::new("depart");
+        drop(test.login());
+        let server = test.another(true);
+        let message = test.open().unwrap().sign_out().unwrap_err();
+        server.join().unwrap();
+        assert!(message.starts_with("Signed out here."));
+        assert!(!test.file.exists());
+        assert_eq!(test.open().unwrap().account().unwrap(), Account::Nobody);
+    }
+
+    #[test]
+    fn private_single_file_and_incomplete_writes() {
+        let test = Test::new("single-file");
+        drop(test.login());
+        let other = test.base.join("other");
+        fs::rename(&test.file, &other).unwrap();
+        symlink(&other, &test.file).unwrap();
+        assert!(test.open().is_err());
+        fs::remove_file(&test.file).unwrap();
+        fs::hard_link(&other, &test.file).unwrap();
+        assert!(test.open().is_err());
+        fs::remove_file(&other).unwrap();
+        let set = |path, mode| fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
+        set(&test.folder, 0o755);
+        assert!(test.open().is_err());
+        set(&test.folder, 0o700);
+        set(&test.file, 0o644);
+        assert!(test.open().is_err());
+        set(&test.file, 0o600);
+        let new = test.folder.join("session.new");
+        fs::rename(&test.file, &new).unwrap();
+        assert_eq!(test.open().unwrap().account().unwrap(), Account::Nobody);
+        assert!(!new.exists());
+        fs::write(&test.file, [b'a'; 4097]).unwrap();
+        set(&test.file, 0o600);
+        assert!(test.open().is_err());
+    }
+
+    #[test]
+    fn offline_home_keeps_an_exit_without_disclosing_the_login() {
+        use lumo_line::{
+            page::{Answer, Choice, Order, Page},
+            player::address,
+        };
+        use lumo_player::pages::Visit;
+        let test = Test::new("offline-page");
+        drop(test.login());
+        let server = test.another(true);
+        let mut app = test.open().unwrap();
+        let mut visit = Visit::new(6);
+        let root = address(6, "home");
+        let reply = visit
+            .request(&mut app, &Order::Page(root.clone()), false)
+            .unwrap();
+        server.join().unwrap();
+        let page = Page::read(&reply.lines, &root).unwrap();
+        assert_eq!(
+            page.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["retry", "settings"]
+        );
+        assert!(!reply.lines.join("").contains(KEY));
+        let confirm = address(6, "logout");
+        visit
+            .request(&mut app, &Order::Page(confirm.clone()), false)
+            .unwrap();
+        let logout = Order::Choose {
+            page: confirm.clone(),
+            row: "confirm".into(),
+            choice: Choice::Action,
+        };
+        let reply = visit.request(&mut app, &logout, false).unwrap();
+        assert_eq!(Answer::read(&reply.lines).go.as_deref(), Some("home"));
+        let start = Page::read(&reply.lines, &confirm).unwrap();
+        assert!(start.rows[0].help.starts_with("Signed out here."));
+        assert_eq!(app.identity(), Account::Nobody);
+        assert!(!test.file.exists());
+    }
+}

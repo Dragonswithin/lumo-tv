@@ -3,6 +3,7 @@
 //! base does, plays the radio's part, and moves the time forward by itself. Each page that
 //! it sees has to fit on the screen.
 use super::super::*;
+use crate::firewall::Guard;
 use crate::fixed::Fixed;
 use crate::lease::Lease;
 use crate::link::Address;
@@ -10,6 +11,7 @@ use crate::port::About;
 use crate::ports::Medium;
 use crate::way::{Reach, Way};
 use crate::wish::Obstacle;
+use lumo_line::language::faults;
 use lumo_line::page::{Answer, Page, Row, Value};
 use std::net::Ipv4Addr;
 
@@ -34,6 +36,7 @@ pub struct Person {
     pub is_lent: bool,
     pub known: Vec<Vec<u8>>,
     pub test: Option<(Way, Reach)>,
+    pub firewall: Option<Guard>,
     /// Everything that the menu has said.
     pub heard: String,
 }
@@ -74,6 +77,7 @@ impl Person {
             is_lent: true,
             known: Vec::new(),
             test: None,
+            firewall: None,
             heard: String::new(),
         }
     }
@@ -118,6 +122,7 @@ impl Person {
             radio: about(Medium::Radio),
             known: &self.known,
             test: self.test.as_ref().map(|(way, reach)| (way, *reach)),
+            firewall: self.firewall,
         };
         let lines = self.menu.answer(&order, &view, self.now);
         self.heard += &lines.concat();
@@ -136,7 +141,26 @@ impl Person {
                 assert!(text.chars().count() <= ROOM, "too long: {text}");
             }
         }
+        let faults = faults(&page, &self.names());
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
         Some(page)
+    }
+
+    /// The names of all networks that the menu knows, which stay the same in every language.
+    fn names(&self) -> Vec<String> {
+        let (menu, air) = (&self.menu, &self.air);
+        let found = menu.found.iter().map(|network| &network.name);
+        let tried = menu.failed.iter().map(|(name, _)| name);
+        let chosen = menu.joining.iter().map(|(_, name)| name);
+        let own = match air {
+            State::Joined { name, .. } | State::Joining(name) => Some(name),
+            State::Alone(Some((name, _))) => Some(name),
+            _ => None,
+        };
+        let names = found.chain(tried).chain(chosen).chain(own);
+        let open = name_of(&menu.open, NETWORK).or(name_of(&menu.open, FORGET));
+        let names = names.chain(&menu.hidden).chain(&self.known).chain(&open);
+        names.map(|name| pages::title(name)).collect()
     }
 
     pub fn page(&mut self, id: &str) -> Page {
@@ -150,6 +174,7 @@ impl Person {
             Value::Fact(text) => text,
             Value::Page { summary, .. } => format!("{summary} >"),
             Value::Switch(on) => format!("{on}"),
+            Value::Pick { chosen, note } => format!("{chosen} {note}"),
             Value::Text(question) => format!("[{}]", question.title),
             Value::Action => "!".into(),
             Value::Leave => "<".into(),

@@ -9,7 +9,11 @@
 //! The helpers start with the first work and then sleep until there is more. To wake them
 //! takes a fifth of the time that new threads take, but still about a tenth of a
 //! millisecond. So they are only woken for a large part of the screen.
+//!
+//! While Chromecast plays a movie, other programs want all four processors, too. A menu
+//! needs them for a moment only, but at once. So every thread that draws calls `go_first`.
 use crate::{HEIGHT, WIDTH};
+use std::io::{Error, Result};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{LazyLock, Mutex, PoisonError, TryLockError};
 use std::thread::Builder;
@@ -19,6 +23,30 @@ const HELPERS: usize = 3;
 
 /// Less than this many pixels, like a step in the menu, is done in time without help.
 const LARGE: usize = WIDTH * HEIGHT / 10;
+
+/// The place of a thread that draws, where 0 is usual and -20 the very first. If it shares a
+/// processor with a usual one, this gives it nine tenths of the time, and it need not wait
+/// for the other one to finish its turn. On the TV, 20 of 280 steps of the menu came late over
+/// a movie in 1080p at 60 without this, and 7 of 307 with it. The movie lost no picture.
+const FIRST: i32 = -10;
+
+/// Let the calling thread go before those of other programs from now on. What it starts
+/// later, a thread or a program, gets the usual place.
+pub fn go_first() -> Result<()> {
+    let policy = libc::SCHED_OTHER | libc::SCHED_RESET_ON_FORK;
+    let none: libc::c_int = 0;
+    // The C library of the TV has no working function for this.
+    // SAFETY: The kernel reads one number during the call. 0 is the calling thread.
+    let done = unsafe { libc::syscall(libc::SYS_sched_setscheduler, 0, policy, &raw const none) };
+    if done < 0 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: This takes only numbers. In Linux, 0 is the calling thread and not its program.
+    match unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, FIRST) } {
+        0 => Ok(()),
+        _ => Err(Error::last_os_error()),
+    }
+}
 
 static CREW: LazyLock<Mutex<Crew>> = LazyLock::new(|| Mutex::new(Crew::start()));
 
@@ -60,6 +88,8 @@ impl Crew {
             let (helper, orders) = channel::<Work>();
             let answer = answer.clone();
             let help = move || {
+                // The main thread says so if this is not possible.
+                let _ = go_first();
                 for work in orders {
                     // Also if the work panics.
                     let _answer = OnDrop(|| _ = answer.send(()));
@@ -122,6 +152,24 @@ mod tests {
             });
             assert_eq!(threads.into_inner().unwrap().len(), HELPERS + 1);
         }
+    }
+
+    /// Only a program with the rights of the TV's base may do this. `None` is without them.
+    #[test]
+    fn what_a_first_thread_starts_has_the_usual_place() {
+        // SAFETY: This takes only numbers and answers with one.
+        let place = || unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+        let usual = place();
+        let places = std::thread::spawn(move || {
+            let can = go_first().is_ok();
+            can.then(|| (place(), std::thread::spawn(place).join().unwrap()))
+        });
+        let places = places.join().unwrap();
+        assert!(
+            places.is_none_or(|places| places == (FIRST, 0)),
+            "{places:?}"
+        );
+        assert_eq!(place(), usual);
     }
 
     #[test]

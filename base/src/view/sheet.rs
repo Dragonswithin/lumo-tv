@@ -5,6 +5,8 @@
 //! sides. An arrow at its upper or lower edge shows that there are more rows. A bright bar
 //! shows the focus and glides from row to row, and to the title. For a level only a part
 //! of it is bright, up to the value.
+mod cache;
+
 use super::page::{Page, Scale};
 use super::row::{ALONE, BRIGHT, LISTED, Tone};
 use super::style::{
@@ -92,6 +94,8 @@ struct Now {
 
 pub struct Sheet {
     page: Page,
+    list: cache::List,
+    scrolling: bool,
     /// The help on the screen, and its lines.
     help: String,
     lines: Vec<String>,
@@ -121,6 +125,10 @@ fn targets(page: &Page) -> [f32; 6] {
     [bar as f32, scrolled as f32, from, to, knob(page), works]
 }
 
+fn position(y: i32, scroll: i32) -> Area {
+    Area::new(LIST.x, LIST.y + y - scroll, LIST.width, PITCH)
+}
+
 /// The place of the knob in the row with the focus.
 fn knob(page: &Page) -> f32 {
     let row = page.row();
@@ -139,6 +147,8 @@ impl Sheet {
         let glide = |value| Glide::new(value, MOVE);
         Self {
             page: page.clone(),
+            list: cache::List::default(),
+            scrolling: false,
             help: page.help.clone(),
             lines: wrapped(&page.help),
             glides: [
@@ -170,6 +180,17 @@ impl Sheet {
         self.page.depth
     }
 
+    pub fn floor(&self) -> usize {
+        self.page.floor()
+    }
+
+    /// Whether a person sees the bar and the list at rest, though the slow end of their way
+    /// may not be over.
+    pub fn has_arrived(&self) -> bool {
+        let [bar, scrolled, ..] = targets(&self.page).map(|value| value.round() as i32);
+        (bar, scrolled) == (self.now.bar, self.now.scrolled)
+    }
+
     pub fn moves(&self, now: Instant) -> bool {
         self.help != self.page.help || self.glides.iter().any(|glide| glide.moves(now))
     }
@@ -186,9 +207,11 @@ impl Sheet {
         for (value, glide) in values.iter_mut().zip(&mut self.glides) {
             *value = glide.toward(*value, now);
         }
+        let [bar, scrolled, from, to, knob, works] = values;
+        (self.now.bar, self.now.scrolled) = (bar.round() as i32, scrolled.round() as i32);
         // The help changes while the focus rests, so that nothing flickers while somebody
         // holds a key.
-        let is_gone = before.help == 0.0 && !self.glides[0].moves(now);
+        let is_gone = before.help == 0.0 && self.has_arrived();
         let is_old = self.help != self.page.help;
         if is_old && is_gone {
             self.help.clone_from(&self.page.help);
@@ -196,19 +219,18 @@ impl Sheet {
         }
         let help = if is_old && !is_gone { 0.0 } else { 1.0 };
         let help = self.glides[6].toward(help, now);
-        let [bar, scrolled, from, to, knob, works] = values;
         self.now = Now {
-            bar: bar.round() as i32,
-            scrolled: scrolled.round() as i32,
             fill: [from, to],
             knob,
             works,
             help,
+            ..self.now
         };
         if help != before.help {
             changes.areas.push(HELP);
         }
         let scrolls = self.now.scrolled != before.scrolled;
+        self.scrolling = scrolls;
         if scrolls {
             changes.areas.push(SCROLLED);
         }
@@ -249,6 +271,7 @@ impl Sheet {
         let changed = rows.filter(|(_, (old, new))| old != new);
         let areas = changed.map(|(row, _)| self.row(row).common(LIST));
         changes.areas.extend(areas.filter(|area| !area.is_empty()));
+        self.list.change(&self.page, page);
         self.page.clone_from(page);
     }
 
@@ -283,7 +306,7 @@ impl Sheet {
     }
 
     fn at(&self, y: i32) -> Area {
-        Area::new(LIST.x, LIST.y + y - self.now.scrolled, LIST.width, PITCH)
+        position(y, self.now.scrolled)
     }
 
     /// The rows that `area` touches.
@@ -305,24 +328,31 @@ impl Sheet {
         tone.write(canvas, area, row, knob, presence);
     }
 
-    /// Draw the page on the panel. `presence` is how much of it is there, 0 to 1. The row
-    /// with the focus is left out if it is somewhere else, `alone`.
-    pub fn draw(&self, canvas: &mut Canvas, presence: f32, alone: bool) {
+    /// Draw the page on the panel. `presence` is how much of it is there, and `bar` how much
+    /// of the bar on it, 0 to 1. Without a bar, the row with the focus is somewhere else.
+    pub fn draw(&self, canvas: &mut Canvas, presence: f32, bar: Option<f32>) {
         self.write_title(canvas, false, presence);
         canvas.within(LIST, |canvas| {
             for row in self
                 .rows(LIST)
-                .filter(|row| !alone || Some(*row) != self.page.focus)
+                .filter(|row| bar.is_some() || Some(*row) != self.page.focus)
             {
                 // Only a row on its way in or out is faint.
                 let inside = self.row(row).common(LIST).height as f32 / PITCH as f32;
-                self.write(canvas, &LISTED, row, presence * inside);
+                let opacity = presence * inside;
+                let draw = |canvas: &mut Canvas| self.write(canvas, &LISTED, row, opacity);
+                let moving = Some(row) == self.page.focus && self.now.knob != knob(&self.page);
+                if self.scrolling && !moving && opacity == 1.0 {
+                    self.list.paint(canvas, self.row(row), row, draw);
+                } else {
+                    draw(canvas);
+                }
             }
         });
         self.draw_arrows(canvas, presence);
-        if !alone {
+        if let Some(bar) = bar {
             canvas.within(self.seen_bar(), |canvas| {
-                self.draw_bar(canvas, self.bar(), 0.0, presence);
+                self.draw_bar(canvas, self.bar(), 0.0, presence * bar);
             });
         }
         for (line, y) in self.lines.iter().zip((FIRST..).step_by(LINE as usize)) {

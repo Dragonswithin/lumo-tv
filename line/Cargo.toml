@@ -7,7 +7,7 @@ license = "GPL-2.0-or-later"
 description = "How the programs of Lumo TV speak with each other: JSON objects, one on each line, over a socket"
 
 [features]
-# Chance for the tests of the other crates. No program has it.
+# What only the tests of the other crates need: chance, and a look at the translations of a page. No program has it.
 dice = []
 
 [dependencies]

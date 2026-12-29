@@ -117,7 +117,11 @@ pub fn input(base: Base, _: &Caller, arguments: &Value) -> Outcome {
         base,
         json!({"order": "set", "path": INPUT, "value": value, "from": known}),
     )?;
-    let state = State::ask(base)?;
+    let state = if wanted == lumo_line::hub::ID {
+        inputs::confirm_hub(base)?
+    } else {
+        State::ask(base)?
+    };
     let screen = ask(base, "screen")?;
     let present = &screen["input"]["id"];
     let input = state.inputs().find(|input| input["id"] == *present);

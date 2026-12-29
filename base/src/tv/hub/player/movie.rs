@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A film occupies an open title, with a short-lived status panel.
+//! Only Player's confirmations advance the picture after a jump.
+use super::{Key, Tv};
+use lumo_line::player::{Film, News, Order, State, TRACKS};
+use std::time::{Duration, Instant};
+
+const CONTROLS: Duration = Duration::from_secs(4);
+const SECOND: Duration = Duration::from_secs(1);
+const SKIP: Duration = Duration::from_secs(10);
+// Player times out a stalled stream after 30 s. Leave it time to report
+// its own reason first. A paused film has no progress deadline.
+const TIMEOUT: Duration = Duration::from_secs(35);
+
+/// Text and progress for one picture. A hidden panel needs no clock ticks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub visible: bool,
+    pub first: bool,
+    pub words: Vec<String>,
+    pub bar: Option<Film>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct Session {
+    // The number continues across titles until the visit ends.
+    taken: u64,
+    // One Player visit can play several titles, including the same
+    // title twice. Invalidate old settings after each new media link.
+    instance: u64,
+    offered_captions: bool,
+    next: Option<Order>,
+    link: bool,
+    title: Option<String>,
+    reload: Option<String>,
+    current: Option<Box<Showing>>,
+}
+
+#[derive(Debug, Clone)]
+struct Showing {
+    film: Film,
+    when: Instant,
+    controls: Option<Instant>,
+    tick: Option<Instant>,
+    until: Option<Instant>,
+    // Tracks uses the guest list. Back can close it without asking for
+    // a title page that the guest cannot serve during playback.
+    tracks: bool,
+    begun: bool,
+    words: Vec<String>,
+    shown_at: Duration,
+    paused: bool,
+    stopping: bool,
+}
+
+impl Showing {
+    fn begin(film: Film, now: Instant) -> Self {
+        Self {
+            when: now,
+            controls: Some(now + CONTROLS),
+            tick: None,
+            until: Some(now + TIMEOUT),
+            tracks: false,
+            begun: false,
+            words: vec![],
+            shown_at: film.position,
+            paused: false,
+            film,
+            stopping: false,
+        }
+    }
+
+    fn step(&mut self, now: Instant) {
+        self.controls.take_if(|until| *until <= now);
+        if self.controls.is_some() && self.film.state == State::Plays && !self.tracks {
+            let position = self
+                .film
+                .position_after(now.saturating_duration_since(self.when));
+            self.shown_at = Duration::from_secs(position.as_secs());
+            self.tick = Some(now + SECOND - (position - self.shown_at));
+        } else {
+            self.shown_at = self.film.position;
+            self.tick = None;
+        }
+    }
+
+    fn picture(&self, shown: bool) -> Option<Picture> {
+        if self.tracks {
+            return None;
+        }
+        let visible = shown && self.film.state != State::Opening;
+        let bar =
+            (!visible || self.controls.is_some() || self.film.state != State::Plays).then(|| {
+                Film {
+                    position: self.shown_at,
+                    ..self.film.clone()
+                }
+            });
+        Some(Picture {
+            visible,
+            first: !self.begun,
+            bar,
+            words: if visible {
+                self.words.clone()
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    fn expect(&mut self, order: Order, now: Instant) {
+        self.film.position = self
+            .film
+            .position_after(now.saturating_duration_since(self.when));
+        self.when = now;
+        self.until = Some(now + TIMEOUT);
+        match order {
+            Order::Seek(to) => {
+                self.film.position = to;
+                self.film.state = State::Opening;
+                self.words.clear();
+            }
+            Order::Play | Order::Pause => {
+                self.paused = order == Order::Pause;
+                // A change of mind while seeking is not a picture.
+                if self.film.state != State::Opening {
+                    self.film.state = if self.paused {
+                        State::Paused
+                    } else {
+                        State::Waits
+                    };
+                }
+            }
+            Order::Stop => {
+                self.stopping = true;
+                self.words.clear();
+                self.until = Some(now + super::super::PATIENCE);
+            }
+            Order::Captions(on) => {
+                self.film.captions = None;
+                if !on {
+                    self.words.clear();
+                }
+            }
+            Order::Visit(_) => {}
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn present(&mut self, name: &str) {
+        if self.current.is_none() && self.reload.is_none() {
+            self.title = name.starts_with("title.").then(|| name.to_owned());
+        }
+    }
+
+    pub(super) fn leaving(&mut self, name: &str) {
+        if self.current.is_none() && self.title.as_deref() != Some(name) {
+            self.title = None;
+        }
+    }
+
+    pub(super) fn reload(&mut self) -> Option<String> {
+        self.reload.take()
+    }
+
+    pub(super) fn page(&mut self, name: &str) {
+        if name == TRACKS
+            && let Some(film) = self.current.as_mut()
+        {
+            film.tracks = true;
+        }
+    }
+
+    pub(super) fn close_tracks(&mut self, name: &str) -> bool {
+        if name == TRACKS
+            && let Some(film) = self.current.as_mut()
+            && film.tracks
+        {
+            film.tracks = false;
+            return true;
+        }
+        false
+    }
+}
+
+impl Tv {
+    fn session(&self) -> Option<&Session> {
+        Some(&self.hub.as_ref()?.player.as_ref()?.movie)
+    }
+
+    /// One connection per title, including a confirmed local MCP launch.
+    pub fn player_link(&mut self, ticket: u64) -> bool {
+        let Some(p) = self.hub.as_mut().and_then(|v| v.player.as_mut()) else {
+            return false;
+        };
+        let s = &mut p.movie;
+        if p.ticket != ticket || s.title.is_none() || s.link || s.reload.is_some() {
+            return false;
+        }
+        s.link = true;
+        s.instance = s.instance.wrapping_add(1);
+        s.offered_captions = false;
+        true
+    }
+
+    pub(in crate::tv) fn player_has_media(&self) -> bool {
+        self.session().is_some_and(|s| s.link)
+    }
+
+    /// A public setting for this active movie only. Never put an item
+    /// identifier, language preference or the title into a phone reply.
+    pub(in crate::tv) fn caption_setting(&self) -> Option<(String, &'static str)> {
+        let p = self.hub.as_ref()?.player.as_ref()?;
+        let s = &p.movie;
+        let c = s.current.as_ref()?;
+        if !self.screen_on()
+            || !self.player_enabled()
+            || !self.hub_ready()
+            || !self.film.is_shown
+            || !s.link
+            || c.stopping
+            || c.tracks
+            || c.film.state == State::Opening
+            || s.next.is_some()
+            || c.film.taken != s.taken
+        {
+            return None;
+        }
+        let word = if c.film.captions? { "On" } else { "Off" };
+        Some((format!("{}.{}", p.ticket, s.instance), word))
+    }
+
+    pub(in crate::tv) fn set_captions(&mut self, word: &str, now: Instant) -> bool {
+        let Some((_, current)) = self.caption_setting() else {
+            return false;
+        };
+        if current == word {
+            return true;
+        }
+        if !matches!(word, "On" | "Off") {
+            return false;
+        }
+        let s = &mut self.hub.as_mut().unwrap().player.as_mut().unwrap().movie;
+        let order = Order::Captions(word == "On");
+        s.next = Some(order);
+        s.taken = s.taken.saturating_add(1);
+        s.current.as_mut().unwrap().expect(order, now);
+        true
+    }
+
+    pub(in crate::tv) fn choose_captions(&mut self, movie: Option<&str>, now: Instant) -> bool {
+        if self
+            .caption_setting()
+            .is_none_or(|(id, _)| Some(id.as_str()) != movie)
+        {
+            return false;
+        }
+        self.ask_player(TRACKS, None, now);
+        true
+    }
+
+    pub fn player_order(&mut self) -> Option<Order> {
+        self.hub.as_mut()?.player.as_mut()?.movie.next.take()
+    }
+
+    pub fn player_news(&mut self, ticket: u64, news: News, now: Instant) {
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        let Some(p) = visit.player.as_mut().filter(|p| p.ticket == ticket) else {
+            return;
+        };
+        if p.opening.is_some() {
+            if news == News::Nothing(None) {
+                self.player_ready(ticket, now);
+            } else {
+                self.player_failed(ticket, now);
+            }
+            return;
+        }
+        let s = &mut p.movie;
+        match news {
+            News::Film(film) => {
+                if s.title.is_none() || film.taken != s.taken || s.reload.is_some() {
+                    return;
+                }
+                let current = s
+                    .current
+                    .get_or_insert_with(|| Box::new(Showing::begin(film.clone(), now)));
+                if current.stopping {
+                    return;
+                }
+                current.when = now;
+                if film.state != State::Opening {
+                    current.paused = film.state == State::Paused;
+                } else {
+                    current.words.clear();
+                }
+                current.until = (film.state != State::Paused).then_some(now + TIMEOUT);
+                current.begun |= film.state != State::Opening;
+                s.offered_captions |= film.captions.is_some();
+                if s.offered_captions && film.captions != Some(true) {
+                    current.words.clear();
+                }
+                current.film = film;
+                current.step(now);
+            }
+            News::Notice(text) => {
+                if s.current.as_ref().is_some_and(|c| !c.stopping) {
+                    self.say(&text, now);
+                }
+            }
+            News::Subtitle(words) => {
+                if let Some(film) = s.current.as_mut()
+                    && !film.stopping
+                    && film.film.taken == s.taken
+                    && (!s.offered_captions || film.film.captions == Some(true))
+                {
+                    film.words = words;
+                }
+            }
+            News::Nothing(why) => {
+                if s.current.take().is_none() && !s.link {
+                    return;
+                }
+                s.link = false;
+                s.next = None;
+                let title = s.title.take();
+                visit.presented = false;
+                if visit.pending.is_some() {
+                    s.reload = title;
+                } else if let Some(title) = title {
+                    self.ask_player(&title, None, now);
+                }
+                if let Some(why) = why {
+                    self.say(&why, now);
+                }
+            }
+        }
+    }
+
+    pub(in crate::tv) fn movie_deadline(&self) -> Option<Instant> {
+        let c = self.session()?.current.as_ref()?;
+        [c.until, c.controls, c.tick].into_iter().flatten().min()
+    }
+
+    pub(in crate::tv) fn check_movie(&mut self, now: Instant) {
+        let Some(p) = self.hub.as_mut().and_then(|v| v.player.as_mut()) else {
+            return;
+        };
+        let Some(c) = p.movie.current.as_mut() else {
+            return;
+        };
+        if c.until.is_some_and(|until| now >= until) {
+            let ticket = p.ticket;
+            self.player_failed(ticket, now);
+        } else {
+            c.step(now);
+        }
+    }
+
+    pub fn player_picture(&self) -> Option<Picture> {
+        self.session()?
+            .current
+            .as_ref()?
+            .picture(self.film.is_shown)
+    }
+
+    pub(in crate::tv) fn movie_key(&mut self, key: Key, now: Instant) -> bool {
+        let Some(visit) = self.hub.as_mut() else {
+            return false;
+        };
+        let Some(p) = visit.player.as_mut() else {
+            return false;
+        };
+        let s = &mut p.movie;
+        let Some(c) = s.current.as_mut() else {
+            return false;
+        };
+        if c.tracks
+            && !matches!(
+                key,
+                Key::Play | Key::Pause | Key::Rewind | Key::Forward | Key::Stop
+            )
+        {
+            return false;
+        }
+        if c.stopping {
+            return true;
+        }
+        let position = c.film.position_after(now.saturating_duration_since(c.when));
+        let order = match key {
+            Key::Play => Some(Order::Play),
+            Key::Pause => Some(Order::Pause),
+            Key::Ok | Key::PlayPause => Some(if c.paused { Order::Play } else { Order::Pause }),
+            Key::Back | Key::Stop => Some(Order::Stop),
+            Key::Right | Key::Forward => {
+                let to = position.saturating_add(SKIP);
+                Some(Order::Seek(
+                    c.film
+                        .length
+                        .map_or(to, |end| to.min(end.saturating_sub(SECOND))),
+                ))
+            }
+            Key::Left | Key::Rewind => Some(Order::Seek(position.saturating_sub(SKIP))),
+            Key::Up | Key::Down if visit.pending.is_none() => {
+                self.ask_player(TRACKS, None, now);
+                return true;
+            }
+            _ => None,
+        };
+        if let Some(order) = order {
+            if s.next.is_some() {
+                return true;
+            }
+            s.next = Some(order);
+            s.taken = s.taken.saturating_add(1);
+            c.expect(order, now);
+        }
+        c.controls = Some(now + CONTROLS);
+        c.step(now);
+        true
+    }
+}

@@ -10,9 +10,13 @@
 //! `hush` and `go_on` only use the mute, for a change that takes a moment while sound is playing.
 //! The device at the optical socket keeps its signal then.
 //!
+//! What stands behind a switch needs some time after it, and a device at the optical socket has to
+//! find the signal again. So an output can also be on and muted. `wake` turns it on as soon as
+//! somebody knows that it will open, and `doze` closes it only that far.
+//!
 //! In an emergency there is none. A device can change from plain to compressed sound at any
 //! moment, and compressed sound that is played as plain sound is a noise at full level.
-//! `tone::HELD` keeps every sound inside for long enough to notice that and to shut all doors
+//! `Tone::orders` keeps every sound inside for long enough to notice that and to shut all doors
 //! before it gets out. `Sound` looks too rarely for this and can be busy with a chip for a
 //! second. So while a door is open, a thread of its own looks at what arrives. After an
 //! emergency the doors stay shut until `Sound` has asked with `rang` and then opens them again.
@@ -31,9 +35,9 @@ use crate::wiring::Ways;
 use std::io::Result;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// The time between two looks. `tone::HELD` counts with it and with the one or two milliseconds
+/// The time between two looks. `tone::SHUTTING` counts with it and with the few milliseconds
 /// that the orders take. All looks together take 1 to 2 percent of one processor in the
 /// emulator.
 const LOOK: Duration = Duration::from_millis(5);
@@ -45,9 +49,9 @@ const MUTING: Duration = Duration::from_millis(5);
 /// The bits with which the audio processor says that compressed sound arrives on the line that
 /// `Sound` has chosen. The lower five are the kind of a piece, and the upper one follows with the
 /// second piece. Plain sound has none of them, and a device without sound has none either. All of
-/// this was read on a TV. How long the kind takes after the first words was only timed there with
-/// `subject::FORM`, see `tone::NOTICING`. What a TV shows for a device that only marks its sound
-/// as compressed is not known. The pieces follow anyway, so nobody waits for that.
+/// this was read on a TV, and `tone::SHUTTING` has how long it took there from the first piece until
+/// all doors were shut. What a TV shows for a device that only marks its sound as compressed is not
+/// known. The pieces follow anyway, so nobody waits for that.
 const COMPRESSED: u32 = 0x3f;
 
 /// Some of the outputs.
@@ -96,6 +100,16 @@ impl Outputs {
     fn with(self, others: Self) -> Self {
         Self::ALL.without(Self::ALL.without(self).without(others))
     }
+
+    /// Those that are also among the others.
+    fn among(self, others: Self) -> Self {
+        self.without(self.without(others))
+    }
+
+    /// Whether a switch stands behind one of them.
+    fn have_a_switch(self) -> bool {
+        self.speakers || self.optical
+    }
 }
 
 pub struct Doors(Arc<Shared>);
@@ -114,6 +128,13 @@ struct Shared {
 struct State {
     /// The outputs that can be heard, or will be in a moment.
     open: Outputs,
+    /// All that are on. Those that are not open are muted.
+    on: Outputs,
+    /// When a switch was turned on last.
+    since: Option<Instant>,
+    /// Last speaker switch in either direction. Emergency shutdown
+    /// always wins, but a quick stop or restart must let it settle.
+    speaker_switch: Option<Instant>,
     /// The ways that lead to them.
     ways: Option<Ways>,
     watch: Watch,
@@ -159,6 +180,15 @@ impl Doors {
         self.0.lock().watch.decoded = compressed;
     }
 
+    /// Only after the previous input closed and before connecting the
+    /// player's outputs. There is no HDMI poll to acknowledge its alarm
+    /// while the player owns the sound chain.
+    pub fn select_player(&self) {
+        let mut state = self.0.lock();
+        debug_assert_eq!(state.on, Outputs::NONE);
+        state.watch.select_player();
+    }
+
     /// Mute these outputs for a moment and wait until they are silent. They stay open.
     pub fn hush(&self, outputs: Outputs, ways: Option<Ways>) {
         if outputs != Outputs::NONE {
@@ -170,28 +200,70 @@ impl Doors {
     /// Let them be heard again, but not those that were shut in the meantime.
     pub fn go_on(&self, outputs: Outputs, ways: Option<Ways>) {
         let state = self.0.lock();
-        let still = outputs.without(outputs.without(state.open));
-        self.0.fade(still, ways, true);
+        self.0.fade(outputs.among(state.open), ways, true);
+    }
+
+    /// Only the player can warm muted outputs. If the speakers were
+    /// just disabled, their normal opening will wait for them.
+    pub fn wake(&self, mut outputs: Outputs) {
+        let mut state = self.0.lock();
+        if state.watch.decoded && state.watch.admits(self.0.arriving.read()) {
+            if !state.before_switch(outputs, true, Instant::now()).is_zero() {
+                outputs.speakers = false;
+            }
+            self.0.turn_on(&mut state, outputs);
+        }
+    }
+
+    /// Mute everything at once. Only outputs that are still wanted
+    /// and can be safely muted may stay powered during a pause.
+    pub fn doze(&self, keep: Outputs, ways: Option<Ways>) {
+        self.hush(self.open(), ways);
+        self.0.turn_off(Outputs::ALL.without(keep)).open = Outputs::NONE;
+    }
+
+    pub fn close(&self, outputs: Outputs, ways: Option<Ways>) {
+        self.hush(outputs.among(self.open()), ways);
+        let mut state = self.0.turn_off(outputs);
+        state.open = state.open.without(outputs);
     }
 
     /// Open these outputs and close the others. They share the time that the amplifier needs.
     pub fn turn_to(&self, goal: Outputs, ways: Option<Ways>) {
         let shared = &self.0;
-        let now = self.open();
-        let (closing, opening) = (now.without(goal), goal.without(now));
-        if closing != Outputs::NONE {
-            shared.fade(closing, ways, false);
-            sleep(FADE);
-            let mut state = shared.lock();
-            shared.switch(closing, false);
-            state.open = state.open.without(closing);
-        }
-        if opening != Outputs::NONE && shared.admit(opening, ways) {
-            sleep(RISE);
+        self.close(Outputs::ALL.without(goal), ways);
+        let opening = goal.without(self.open());
+        if opening != Outputs::NONE
+            && let Some(wait) = shared.admit(opening, ways)
+        {
+            sleep(wait);
             // Not those that were shut in the meantime.
             let state = shared.lock();
-            let still = opening.without(opening.without(state.open));
-            shared.fade(still, ways, true);
+            shared.fade(opening.among(state.open), ways, true);
+        }
+    }
+}
+
+impl State {
+    fn before_switch(&self, change: Outputs, on: bool, now: Instant) -> Duration {
+        if change.speakers
+            && self.on.speakers != on
+            && let Some(last) = self.speaker_switch
+        {
+            RISE.saturating_sub(now.saturating_duration_since(last))
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    /// How long these outputs, which are on, still need until they can be heard. The return channel
+    /// and the analog socket have no switch, so there is nothing to wait for.
+    fn need(&self, outputs: Outputs, now: Instant) -> Duration {
+        match self.since {
+            Some(since) if outputs.have_a_switch() => {
+                RISE.saturating_sub(now.saturating_duration_since(since))
+            }
+            _ => Duration::ZERO,
         }
     }
 }
@@ -201,17 +273,50 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Turn on what stands behind these outputs, unless that would be a noise.
-    fn admit(&self, outputs: Outputs, ways: Option<Ways>) -> bool {
-        let mut state = self.lock();
-        if !state.watch.admits(self.arriving.read()) {
-            return false;
+    /// Release the lock while waiting. The guard must be able to
+    /// cut off a dangerous HDMI signal at any point.
+    fn ready(&self, outputs: Outputs, on: bool) -> MutexGuard<'_, State> {
+        loop {
+            let state = self.lock();
+            let left = state.before_switch(outputs, on, Instant::now());
+            if left.is_zero() {
+                return state;
+            }
+            drop(state);
+            sleep(left);
         }
-        self.switch(outputs, true);
+    }
+
+    fn turn_off(&self, outputs: Outputs) -> MutexGuard<'_, State> {
+        let mut state = self.ready(outputs, false);
+        let closing = outputs.among(state.on);
+        self.switch(&mut state, closing, false);
+        state.on = state.on.without(outputs);
+        state
+    }
+
+    /// Turn on what stands behind these outputs, unless that would be a noise, and say how long it
+    /// still needs.
+    fn admit(&self, outputs: Outputs, ways: Option<Ways>) -> Option<Duration> {
+        let mut state = self.ready(outputs, true);
+        if !state.watch.admits(self.arriving.read()) {
+            return None;
+        }
+        self.turn_on(&mut state, outputs);
         state.open = state.open.with(outputs);
         state.ways = ways;
         self.opened.notify_one();
-        true
+        Some(state.need(outputs, Instant::now()))
+    }
+
+    /// Turn on those of these outputs that are off.
+    fn turn_on(&self, state: &mut State, outputs: Outputs) {
+        let more = outputs.without(state.on);
+        if more.have_a_switch() {
+            self.switch(state, more, true);
+            state.since = Some(Instant::now());
+        }
+        state.on = state.on.with(more);
     }
 
     /// The work of the thread.
@@ -239,7 +344,7 @@ impl Shared {
     /// first order. The third also reaches a sound bar at the return channel, but not what waits
     /// behind the mute already. So that is thrown away. `Sound` has to set the times again.
     fn shut(&self, state: &mut State) {
-        self.switch(Outputs::ALL, false);
+        self.switch(state, Outputs::ALL, false);
         self.fade(Outputs::ALL, state.ways, false);
         if let Some(ways) = state.ways {
             sleep(MUTING);
@@ -248,6 +353,7 @@ impl Shared {
             }
         }
         state.open = Outputs::NONE;
+        state.on = Outputs::NONE;
         state.watch.rang = true;
     }
 
@@ -269,12 +375,13 @@ impl Shared {
     }
 
     /// Switch what stands behind the outputs.
-    fn switch(&self, outputs: Outputs, on: bool) {
+    fn switch(&self, state: &mut State, outputs: Outputs, on: bool) {
         if outputs.optical {
             self.optical_mute.write((!on).into());
         }
         if let (true, Some(amplifier)) = (outputs.speakers, &self.amplifier) {
             report("switch", amplifier.output(on));
+            state.speaker_switch = Some(Instant::now());
         }
     }
 }
@@ -296,6 +403,11 @@ impl Watch {
     /// looks at the wrong place, and a TV without any sound would be worse than one without
     /// this watch.
     const MOST: u8 = 5;
+
+    fn select_player(&mut self) {
+        self.decoded = true;
+        self.rang = false;
+    }
 
     fn is_noise(&self, arriving: u32) -> bool {
         !self.decoded && arriving & COMPRESSED != 0 && self.refused < Self::MOST
@@ -319,6 +431,55 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_early_stop_or_restart_does_not_cycle_the_speakers_too_fast() {
+        let now = Instant::now();
+        for on in [false, true] {
+            let state = State {
+                speaker_switch: Some(now),
+                on: Outputs {
+                    speakers: on,
+                    ..Outputs::NONE
+                },
+                ..State::default()
+            };
+            assert_eq!(state.before_switch(Outputs::ALL, on, now), Duration::ZERO);
+            assert_eq!(
+                state.before_switch(Outputs::DIGITAL, !on, now),
+                Duration::ZERO
+            );
+            assert_eq!(state.before_switch(Outputs::SPEAKERS, !on, now), RISE);
+            assert_eq!(
+                state.before_switch(Outputs::ALL, !on, now + FADE),
+                RISE - FADE
+            );
+            assert_eq!(
+                state.before_switch(Outputs::ALL, !on, now + RISE),
+                Duration::ZERO
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_switch_takes_time_and_what_has_passed_counts() {
+        let now = Instant::now();
+        let state = State {
+            since: Some(now),
+            ..State::default()
+        };
+        let need = |outputs| {
+            let after = |ms| state.need(outputs, now + Duration::from_millis(ms));
+            [0, 65, 165, 900].map(|ms| after(ms).as_millis())
+        };
+        assert_eq!(need(Outputs::ALL), [165, 100, 0, 0]);
+        assert_eq!(need(Outputs::SPEAKERS), [165, 100, 0, 0]);
+        let return_channel = Outputs {
+            digital: true,
+            ..Outputs::NONE
+        };
+        assert_eq!(need(return_channel), [0; 4]);
+    }
 
     // Read on a TV, which says everything twice, in both halves.
     const PLAIN: u32 = 0x0200_0200;
@@ -356,6 +517,22 @@ mod tests {
         assert!(!watch.admits(PLAIN), "nobody has asked yet");
         assert!(std::mem::take(&mut watch.rang));
         assert!(watch.admits(PLAIN));
+    }
+
+    #[test]
+    fn an_alarm_belongs_to_the_input_that_triggered_it() {
+        let mut watch = Watch::default();
+        assert!(!watch.admits(DOLBY));
+        watch.decoded = true;
+        assert!(
+            !watch.admits(DOLBY),
+            "a format change cannot clear an alarm"
+        );
+        watch.select_player();
+        assert!(watch.admits(DOLBY), "HDMI no longer feeds the player");
+        watch.decoded = false;
+        assert!(!watch.admits(DOLBY), "back on HDMI, protection still works");
+        assert!(!watch.admits(PLAIN), "still waiting for acknowledgement");
     }
 
     #[test]

@@ -1,0 +1,115 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Use the TV's still surfaces and focus color. Let Litefin own its
+   controls and keep its network, profile and playback flows intact. */
+*, *::after, *::before {
+    transition-duration: 0s !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    filter: none !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
+}
+.login-page {
+    background: #0a1720 !important;
+    color: #f4f5ef !important;
+    font-family: 'DejaVu Sans', sans-serif !important;
+}
+.login-page .login-container {
+    border: none !important;
+    background: transparent !important;
+    width: 880px !important;
+    max-width: 92% !important;
+    padding: 10px 48px !important;
+    margin: auto !important;
+}
+.login-page .login-header { margin: 0 0 36px !important; }
+.login-page .login-tagline { display: none !important; }
+.login-page .login-logo { color: #f4f5ef !important; font-size: 56px !important; }
+.login-page .manual-section:not(.hidden) {
+    display: flex !important;
+    flex-flow: column !important;
+    gap: 16px !important;
+}
+.login-page .manual-section .login-actions,
+.login-page .manual-section .input-group { display: contents !important; }
+.login-page .manual-section h2 { display: none !important; }
+.login-page .manual-section .quick-connect-btn { order: -2; margin-bottom: 24px !important; }
+.login-page .manual-section .btn, .login-page .tv-input, .login-page .quick-connect-section .btn {
+    width: 100% !important;
+    min-height: 78px !important;
+    margin: 0 !important;
+    padding: 12px 26px !important;
+    color: #f4f5ef !important;
+    background: #172d39 !important;
+    font: 30px 'DejaVu Sans', sans-serif !important;
+    border: 2px solid #3a5260 !important;
+    border-radius: 20px !important;
+    outline: none !important;
+    transform: none !important;
+}
+.login-page .manual-section .btn:focus, .login-page .tv-input:focus, .login-page .quick-connect-section .btn:focus {
+    background: #72edc6 !important;
+    border-color: #72edc6 !important;
+    color: #0a1720 !important;
+}
+.login-page .tv-input::placeholder { color: #b0c5cf !important; }
+.login-page .tv-input:focus::placeholder { color: #0a1720 !important; }
+.login-page .quick-connect-code { color: #72edc6 !important; }
+.login-page .quick-connect-instructions, .login-page .quick-connect-status {
+    color: #b0c5cf !important;
+    font-size: 28px !important;
+}
+.login-page .login-error { font-size: 26px !important; }
+
+/* A quiet, opaque surface matches Hub. Let other user-selected themes
+   keep their own palette. */
+html:root[data-theme-mode="black"] {
+    --jf-background: #0a1720 !important;
+    --jf-background-rgb: 10,23,32 !important;
+    --jf-background-alt: #102330 !important;
+    --jf-card-bg: #172d39 !important;
+    --jf-text-primary: #f4f5ef !important;
+    --jf-text-secondary: #b0c5cf !important;
+    --jf-accent: #72edc6 !important;
+    --jf-accent-rgb: 114,237,198 !important;
+    --jf-accent-content-color: #0a1720 !important;
+    --jf-primary-btn-color: #0a1720 !important;
+    --jf-focus-border-color: #72edc6 !important;
+}
+
+/* Keep the poster itself still. Updating its border, scale or stacking
+   order repaints the artwork on every move. The title uses the TV's
+   focus colors and remains legible even against a pale image. */
+html body .media-card,
+html body .media-card.focused,
+html body .media-card:focus {
+    transform: none !important;
+    z-index: auto !important;
+    outline: none !important;
+    background-color: transparent !important;
+    border-color: transparent !important;
+}
+html body .media-card .card-image,
+html body .media-card.focused .card-image { border-color: transparent !important; }
+html body .media-card .card-overlay-tint { background: rgba(0, 0, 0, .35) !important; }
+html body .media-card .card-overlay-label { transform: translate(-50%, -50%) !important; }
+html body .media-card .card-title, html body .media-card .card-subtitle {
+    color: #f4f5ef !important;
+}
+html body .media-card .card-title {
+    padding: 4px 8px !important;
+    border-radius: 10px !important;
+}
+html body .media-card.focused .card-title, html body .media-card:focus .card-title {
+    color: #0a1720 !important;
+    background-color: #72edc6 !important;
+}
+
+/* Preserve the image's size and lazy-load events. Only hide the image
+   while its prepared cover is immediately next to it. */
+html body .home-page .media-card .card-image,
+html body .home-page .media-card .card-overlay-tint,
+html body .home-page .media-card img { border-radius: 0 !important; }

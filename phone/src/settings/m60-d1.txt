@@ -1,8 +1,11 @@
 # The settings that phones know from the M60-D1, in the order and with the words of its network
 # interface. src/settings/table.rs reads this file. A phone sees only those entries that this
 # TV has a value for. The others wait for the part of Lumo that will have one. What only the
-# original's own programs and services had is not here. `software` and the entries that begin
-# with `google` are Lumo's own. By the first one, a phone knows this TV from an original one.
+# original's own programs and services had is not here. `software`, `show_casts`,
+# `wake_for_casts`, `remember_app_data` and the entries that begin with `google` are Lumo's own.
+# By the first one, a phone knows this TV from an original one. `google_video` is the largest
+# picture and the most pictures per second that the TV shows for Google's Cast receiver, like
+# 1920x1080@60. Without it a phone should not send more than every receiver can show, 1280x720@30.
 #
 # One line for each entry, with two spaces for each folder around it:
 #   name "Label" kind flags
@@ -338,5 +341,10 @@ system "System" menu
     advertising "Advertising" menu unlisted
 cast "Cast Settings" menu unlisted
   soft_ap_status "Setup Network" list off_on readonly
+  google_cast_id "Google Cast ID" T_STRING_V1 readonly
+  google_video "Largest Cast Video" T_STRING_V1 readonly
   google_terms "Google's Terms" list off_on
+  show_casts "Show Casts at Once" list off_on
+  wake_for_casts "Casts Turn On the TV" list off_on
   google_reports "Reports to Google" list off_on
+  remember_app_data "Remember App Data" list off_on

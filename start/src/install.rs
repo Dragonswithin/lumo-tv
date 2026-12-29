@@ -11,12 +11,11 @@
 //! the original first (`cover::lift`). It must not be the installed file itself when that one
 //! goes: the kernel closes a partition only when no deleted file on it is still in use.
 use crate::cover::mount;
-use crate::hook;
+use crate::{archive, hook};
 use std::fs::{self, File, FileTimes, Metadata, Permissions};
 use std::io::{Error, ErrorKind, Result, Write};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-use std::time::{Duration, UNIX_EPOCH};
 
 const DRAFT: &str = "new";
 const FOLDER_RIGHTS: u32 = 0o755;
@@ -30,6 +29,16 @@ pub fn is_there(system: &Path) -> bool {
 /// An error if this TV has a script that `install` does not know. This only reads.
 pub fn check(system: &Path) -> Result<()> {
     let script = system.join(hook::SCRIPT);
+    let about = script.symlink_metadata()?;
+    if !about.is_file() || about.nlink() != 1 {
+        return Err(unknown(&script));
+    }
+    let folder = system.join(hook::FOLDER);
+    match folder.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => (),
+        Err(error) => return Err(error),
+        Ok(_) => archive::check_folder(&folder)?,
+    }
     let now = fs::read(&script)?;
     match hook::remove(&now).or_else(|| hook::add(&now)) {
         Some(_) => Ok(()),
@@ -37,8 +46,49 @@ pub fn check(system: &Path) -> Result<()> {
     }
 }
 
+/// An interrupted first installation may have placed its own starter
+/// before adding the line, or the line before adding the login. Never
+/// adopt another installation or replace the owner's files.
+pub fn first_check(system: &Path, program: &[u8]) -> Result<()> {
+    let folder = system.join(hook::FOLDER);
+    match folder.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+        Ok(_) => archive::check_folder(&folder)?,
+    }
+    let installed = is_there(system);
+    for item in fs::read_dir(&folder)? {
+        let path = item?.path();
+        let info = path.symlink_metadata()?;
+        let matches = match path.file_name().and_then(|s| s.to_str()) {
+            Some("access") if installed => {
+                archive::check_folder(&path)?;
+                true
+            }
+            _ if !info.is_file() || info.nlink() != 1 || info.mode() & 0o022 != 0 => false,
+            Some("lumo-start") => info.len() == program.len() as u64 && fs::read(&path)? == program,
+            Some("lumo-start.new") => {
+                info.len() <= program.len() as u64 && program.starts_with(&fs::read(&path)?)
+            }
+            Some("startup.part") => {
+                let script = fs::read(system.join(hook::SCRIPT))?;
+                let content = hook::add(&script).ok_or_else(|| unknown(&path))?;
+                info.len() <= content.len() as u64 && content.starts_with(&fs::read(&path)?)
+            }
+            _ => false,
+        };
+        if !matches {
+            return Err(Error::other(
+                "an existing system folder needs the owner's attention",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Let the TV ask `program` at its start. A second time only writes what is different.
 pub fn install(system: &Path, program: &[u8]) -> Result<()> {
+    check(system)?;
     let script = system.join(hook::SCRIPT);
     let before = fs::read(&script)?;
     let about = fs::metadata(&script)?;
@@ -70,6 +120,7 @@ pub fn install(system: &Path, program: &[u8]) -> Result<()> {
 
 /// Take the line and the program away. The script is as it was before `install`.
 pub fn remove(system: &Path) -> Result<()> {
+    check(system)?;
     let script = system.join(hook::SCRIPT);
     let now = fs::read(&script)?;
     let about = fs::metadata(&script)?;
@@ -88,8 +139,6 @@ pub fn remove(system: &Path) -> Result<()> {
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
             _ => {}
         }
-        // What a power cut has left behind.
-        let _ = fs::remove_file(script.with_extension(DRAFT));
         File::open(system)?.sync_all()
     })
 }
@@ -128,13 +177,32 @@ pub(crate) fn replace(
     rights: u32,
     like: Option<&Metadata>,
 ) -> Result<()> {
-    let draft = path.with_extension(DRAFT);
-    let mut file = File::create(&draft)?;
+    // Never borrow an adjacent name in the owner's bin directory.
+    // The script and Lumo's private draft are on the same file system.
+    let draft = if path.ends_with(hook::SCRIPT) {
+        let system = path
+            .parent()
+            .and_then(Path::parent)
+            .ok_or_else(|| unknown(path))?;
+        system.join(hook::FOLDER).join("startup.part")
+    } else {
+        path.with_extension(DRAFT)
+    };
+    // A previous interrupted write must never cause us to truncate the
+    // target of a link, or expose the new key before setting its mode.
+    match fs::remove_file(&draft) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => (),
+    }
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&draft)?;
     file.write_all(bytes)?;
     if let Some(like) = like {
-        chown(&draft, Some(like.uid()), Some(like.gid()))?;
-        let seconds = Duration::from_secs(like.mtime().try_into().unwrap_or(0));
-        file.set_times(FileTimes::new().set_modified(UNIX_EPOCH + seconds))?;
+        std::os::unix::fs::fchown(&file, Some(like.uid()), Some(like.gid()))?;
+        file.set_times(FileTimes::new().set_modified(like.modified()?))?;
     }
     file.set_permissions(Permissions::from_mode(rights & 0o777))?;
     file.sync_all()?;

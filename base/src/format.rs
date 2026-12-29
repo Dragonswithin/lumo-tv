@@ -79,24 +79,14 @@ impl fmt::Display for Format {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heard {
     pub format: Format,
-    /// Whether it leaves for a sound bar or the optical socket as it arrived. If not, those get
-    /// stereo.
-    pub handed_on: bool,
+    /// The form in which a sound bar or the optical socket gets it.
+    pub leaves: Format,
 }
 
 impl Heard {
-    /// The format that leaves the TV.
-    pub fn leaves(self) -> Format {
-        if self.handed_on {
-            self.format
-        } else {
-            Format::Stereo
-        }
-    }
-
     /// Whether nobody plays it: the TV has no decoder for it, and no device gets it.
     pub fn is_lost(self) -> bool {
-        !self.handed_on && !self.format.is_played()
+        !self.leaves.is_compressed() && !self.format.is_played()
     }
 }
 
@@ -138,6 +128,13 @@ impl fmt::Display for Formats {
     }
 }
 
+/// Whether a device that plays Dolby Digital but not Plus gets Plus in the older form. Without
+/// that, it gets stereo.
+///
+/// The TV's decoder makes the older form, and nobody has heard that on a real TV yet. So this stays off
+/// until somebody has.
+const CONVERTS_PLUS: bool = false;
+
 /// The form of the sound for a digital device, which is a sound bar at the return channel or
 /// anything at the optical socket.
 ///
@@ -152,7 +149,8 @@ pub enum Digital {
     Pcm,
     DolbyDigital,
     /// Both formats that fit through every optical cable. Dolby Digital Plus needs four times
-    /// the rate, so it only goes to a sound bar that has said that it can play it.
+    /// the rate, so it only goes to a sound bar that has said that it can play it. The others get
+    /// stereo, or Dolby Digital with `CONVERTS_PLUS`.
     Bitstream,
 }
 
@@ -166,6 +164,35 @@ impl Digital {
             (Self::DolbyDigital, Some(known)) => known & dolby,
             (Self::Bitstream, None) => Formats::from_iter([Format::DolbyDigital, Format::Dts]),
             (Self::Auto | Self::Bitstream, Some(known)) => known,
+        }
+    }
+
+    /// The format for the selected output. A receiver that cannot play
+    /// Plus gets stereo while `CONVERTS_PLUS` is off.
+    pub fn sent(self, known: Option<Formats>, format: Format) -> Format {
+        let played = self.untouched(known);
+        match format {
+            format if played.has(format) => format,
+            Format::DolbyDigitalPlus if CONVERTS_PLUS && played.has(Format::DolbyDigital) => {
+                Format::DolbyDigital
+            }
+            _ => Format::Stereo,
+        }
+    }
+
+    /// The same for sound of the Cast player. Plus can only leave straight from a socket, so of the
+    /// player's own the device gets Dolby Digital at best.
+    pub fn sent_from_inside(self, known: Option<Formats>, format: Format) -> Format {
+        let dolby = Formats::from_iter([Format::DolbyDigital]);
+        self.sent(known.map(|known| known & dolby), format)
+    }
+
+    /// The choice that leaves this format out, for a device that turned out not to play it.
+    pub fn without(self, format: Format) -> Self {
+        match (self, format) {
+            // `DolbyDigital` leaves out nothing else.
+            (Self::Bitstream, Format::Dts) => Self::DolbyDigital,
+            _ => Self::Pcm,
         }
     }
 
@@ -216,6 +243,70 @@ mod tests {
         let film = set(&[dolby, plus]);
         assert_eq!(sent(Some(film)), [film, set(&[]), set(&[dolby]), film]);
         assert_eq!(sent(Some(Formats::NONE)), [Formats::NONE; 4]);
+    }
+
+    #[test]
+    fn plus_leaves_in_the_older_form_only_for_a_device_that_does_not_play_it() {
+        let [dolby, plus, dts] = Format::COMPRESSED;
+        let bar = |formats: &[Format]| Some(Formats::from_iter(formats.iter().copied()));
+        let older = if CONVERTS_PLUS { dolby } else { Format::Stereo };
+        for (mode, known, sent) in [
+            (Digital::Pcm, None, Format::Stereo),
+            (Digital::Auto, None, Format::Stereo),
+            (Digital::DolbyDigital, None, older),
+            (Digital::Bitstream, None, older),
+            (Digital::Auto, bar(&[dolby]), older),
+            (Digital::Auto, bar(&[dolby, plus]), plus),
+            (Digital::DolbyDigital, bar(&[dolby, plus]), older),
+            (Digital::Bitstream, bar(&[dts]), Format::Stereo),
+            (Digital::Pcm, bar(&[dolby, plus]), Format::Stereo),
+        ] {
+            assert_eq!(mode.sent(known, plus), sent, "{mode:?}, {known:?}");
+        }
+        // Nothing else changes its form, except into stereo.
+        assert_eq!(Digital::DolbyDigital.sent(None, dts), Format::Stereo);
+        assert_eq!(Digital::Bitstream.sent(None, dts), dts);
+        assert_eq!(
+            Digital::Bitstream.sent(None, Format::Stereo),
+            Format::Stereo
+        );
+    }
+
+    #[test]
+    fn the_player_never_sends_what_can_only_leave_from_a_socket() {
+        let [dolby, plus, dts] = Format::COMPRESSED;
+        let bars = [
+            &[][..],
+            &[dolby],
+            &[plus],
+            &[dolby, plus],
+            &[dolby, plus, dts],
+        ];
+        let bars = bars.map(|formats| Some(Formats::from_iter(formats.iter().copied())));
+        for known in bars.into_iter().chain([None]) {
+            for mode in [Digital::Auto, Digital::DolbyDigital, Digital::Bitstream] {
+                let film = mode.sent_from_inside(known, dolby);
+                assert_eq!(film, mode.sent(known, dolby));
+                assert!(matches!(film, Format::Stereo | Format::DolbyDigital));
+                let older = if CONVERTS_PLUS { film } else { Format::Stereo };
+                let sent = mode.sent_from_inside(known, plus);
+                assert_eq!(sent, older, "{mode:?}, {known:?}");
+            }
+            assert_eq!(Digital::Pcm.sent_from_inside(known, plus), Format::Stereo);
+        }
+    }
+
+    #[test]
+    fn a_format_that_a_device_does_not_play_goes_away_for_good() {
+        for mode in [Digital::DolbyDigital, Digital::Bitstream] {
+            for format in Format::COMPRESSED {
+                let left = mode.without(format).untouched(None);
+                assert!(!left.has(format), "{mode:?}, {format}");
+            }
+        }
+        // Dolby Digital may still be right then.
+        let left = Digital::Bitstream.without(Format::Dts);
+        assert_eq!(left, Digital::DolbyDigital);
     }
 
     #[test]

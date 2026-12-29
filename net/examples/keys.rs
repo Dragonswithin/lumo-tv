@@ -11,10 +11,14 @@
 //! There it can also ask the access point for new keys, which is a right of a station
 //! that `lumo-net` itself has no use for.
 //!
+//! As root it first gives up the same rights as `lumo-net`, so it also shows that the others are
+//! enough for the keys.
+//!
 //! The arguments are the interface, the name of the network, the passphrase, how many
 //! seconds to stay, and seconds after which it asks for a new `group` or `pair` key, such
 //! as `group:3`. One line follows for each thing that happens. `lumo-net` must not use
 //! the radio meanwhile.
+use lumo_line::process::is_root;
 use lumo_line::wait;
 use lumo_net::handshake::{GroupKey, Nonce};
 use lumo_net::link::{Hardware, links};
@@ -23,10 +27,12 @@ use lumo_net::network::{AES, Network, Security, wish};
 use lumo_net::order::State;
 use lumo_net::packet::{ACCESS, Packets};
 use lumo_net::radio::Radio;
+use lumo_net::rights;
 use lumo_net::secret::{expand, hmac};
 use lumo_net::station::{Air, Report, Station};
 use lumo_net::store::{Known, Store};
 use std::io::{ErrorKind, Result};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// The radio, the start of the program, and the last answer with the TV's own number.
@@ -131,6 +137,11 @@ fn run(
     seconds: u64,
     requests: &[String],
 ) -> Result<()> {
+    let settings = Path::new("/tmp/keys");
+    if is_root() {
+        rights::hand_over(&[settings])?;
+        rights::give_up()?;
+    }
     let start = Instant::now();
     let mut kernel = Netlink::open(libc::NETLINK_ROUTE)?;
     let link = links(&mut kernel)?
@@ -138,7 +149,7 @@ fn run(
         .find(|l| l.name == interface);
     let link = link.ok_or(ErrorKind::NotFound)?;
     let air = Pretend(Radio::open(link.index)?, start, Vec::new());
-    let store = Store::open("/tmp/keys".as_ref());
+    let store = Store::open(settings);
     let mut station = Station::new(air, link.hardware, store, start);
     let before = Instant::now();
     let known = Known::new(name.into(), passphrase, false)?;

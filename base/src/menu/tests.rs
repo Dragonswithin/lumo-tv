@@ -6,8 +6,10 @@ use crate::guest::{Ask, Reply};
 use crate::input::Input;
 use crate::keys::Button;
 use crate::look::{Level, Look, Mode};
-use crate::settings::cast::GOOGLE_TERMS;
-use crate::settings::general::{CURRENT_INPUT, MUTE, NETWORK, PHONE_CONTROL, ROOT_ACCESS, VOLUME};
+use crate::settings::cast::{GOOGLE_TERMS, REMEMBER_APP_DATA};
+use crate::settings::general::{
+    CURRENT_INPUT, MUTE, NETWORK, PHONE_CONTROL, ROOT_ACCESS, SOFTWARE_UPDATE, VOLUME,
+};
 use crate::settings::picture::BACKLIGHT;
 use crate::settings::{Settings, all};
 use crate::signal::{Hdr, Signal};
@@ -17,6 +19,7 @@ use crate::view::{Row, Value};
 mod calibration;
 mod date;
 mod guests;
+mod lock;
 mod time;
 
 const UP: Key = Key::Button(Button::Louder);
@@ -140,6 +143,45 @@ impl Person {
         }
         self
     }
+}
+
+#[test]
+fn the_menu_says_why_lumo_has_chosen_the_mode() {
+    let mut person = Person::new(1);
+    person.press(&[Key::Menu]).open(&["Picture"]);
+    let help = person.go_to("Automatic Mode").page().help;
+    assert!(help.starts_with("Lumo chooses"), "{help}");
+    // It is on until somebody chooses.
+    assert!(person.tv.looks().by_purpose.is_some());
+    // A film begins while the page is open.
+    let film = person
+        .tv
+        .signal()
+        .map(|signal| Signal { rate: 24, ..signal });
+    person.tv.picture(film, person.now);
+    let help = person.page().help;
+    assert!(help.starts_with("This is a film"), "{help}");
+    // Off keeps the mode, and the picture hears about the light of the room.
+    person.orders.clear();
+    person.press(&[Key::Ok]);
+    assert_eq!(person.orders, [Order::Look]);
+    assert_eq!(person.tv.looks().usual, Look::CALIBRATED);
+    person.press(&[Key::Ok]);
+    assert_eq!(person.tv.looks().usual, person.copy().tv.looks().usual);
+    assert!(person.tv.looks().by_purpose.is_some());
+    // Another mode turns it off.
+    person.press(&[Key::Up, Key::Right, Key::Down]);
+    assert_eq!(person.row().title, "Automatic Mode");
+    assert_eq!(person.tv.looks().usual, Look::CALIBRATED_DARK);
+    assert!(person.tv.looks().by_purpose.is_none());
+    // Chromecast has no picture that comes from somewhere.
+    let mut cast = Person::new(1);
+    cast.tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
+    cast.tv.change(&GOOGLE_TERMS, 1, cast.now);
+    cast.tv.show_open(Input::CAST, cast.now);
+    assert_eq!(cast.tv.input(), Input::CAST);
+    let titles = cast.press(&[Key::Menu]).open(&["Picture"]).page().rows;
+    assert!(titles.iter().all(|row| row.title != "Automatic Mode"));
 }
 
 #[test]
@@ -293,6 +335,22 @@ fn what_has_no_effect_says_why_and_does_nothing() {
 }
 
 #[test]
+fn the_noise_filter_says_that_it_rests_for_a_movie() {
+    let mut person = Person::new(1);
+    person.press(&[Key::Menu]).open(&["Picture", "Noise"]);
+    person.go_to("Signal Noise");
+    assert!(person.row().works);
+    person.tv.noise_filter_rests(true);
+    assert!(!person.row().works && person.page().help.contains("memory"));
+    // The filter for blocks needs no earlier pictures.
+    person.go_to("Block Noise");
+    assert!(person.row().works);
+    person.tv.noise_filter_rests(false);
+    person.go_to("Signal Noise");
+    assert!(person.row().works);
+}
+
+#[test]
 fn a_page_says_when_it_is_about_the_hdr_picture() {
     let mut person = Person::new(1);
     person
@@ -329,7 +387,8 @@ fn a_program_has_a_switch_only_if_it_is_there() {
     person.press(&[Key::Menu]).open(&["System"]);
     let count = person.page().rows.len();
     person.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
-    assert_eq!(person.page().rows.len(), count + 2);
+    // Each installed program has a page. Phone Control also exposes setup.
+    assert_eq!(person.page().rows.len(), count + 3);
     person.open(&["Phone Control", "Phone Control"]);
     assert_eq!(person.tv.value(&PHONE_CONTROL), 0);
     person.press(&[Key::Ok, Key::Back]);
@@ -358,6 +417,21 @@ fn nobody_accepts_the_terms_of_google_by_mistake() {
     assert_eq!(person.tv.value(&GOOGLE_TERMS), 1);
     person.press(&[Key::Ok]);
     assert_eq!(person.tv.value(&GOOGLE_TERMS), 0);
+}
+
+#[test]
+fn nobody_deletes_the_data_of_apps_by_mistake() {
+    let mut person = Person::new(1);
+    person.tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
+    person.tv.change(&GOOGLE_TERMS, 1, person.now);
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "Google Chromecast"]);
+    assert_ne!(person.row().title, REMEMBER_APP_DATA.title);
+    person.press(&[Key::Ok]);
+    assert_eq!(person.tv.value(&REMEMBER_APP_DATA), 1);
+    person.open(&[REMEMBER_APP_DATA.title]);
+    assert_eq!(person.tv.value(&REMEMBER_APP_DATA), 0);
 }
 
 #[test]
@@ -771,6 +845,104 @@ fn the_small_remote_control_reaches_everything() {
 }
 
 #[test]
+fn rear_buttons_reach_setup_and_the_two_local_services() {
+    use lumo_line::page::{Order as AskFor, Page as Sheet, Row as Item, Value as Kind};
+    const SELECT: Key = Key::Button(Button::Input);
+    let mut owner = Person::new(1);
+    owner.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
+    owner.programs = Box::new(|ask| {
+        let AskFor::Page(id) = &ask.order else {
+            panic!("navigation never changes a setting")
+        };
+        let title = match (ask.part.path, id.as_str()) {
+            ("lumo/network", "wifi") => "Wi-Fi",
+            ("lumo/phone_control", "devices") => "Paired Devices",
+            (_, "") => ask.part.title,
+            _ => return None,
+        };
+        let first = Item::new("first", "Ready", Kind::Fact("".into()));
+        Some(
+            Sheet {
+                title: title.into(),
+                rows: vec![first],
+                ..Sheet::default()
+            }
+            .lines(id),
+        )
+    });
+    let before = owner.tv.settings().text();
+    let choose = |owner: &mut Person, name: &str| {
+        for _ in 0..=owner.page().rows.len() {
+            if owner.page().row().is_some_and(|r| r.title == name) {
+                owner.press(&[SELECT]);
+                return;
+            }
+            owner.press(&[DOWN]);
+        }
+        panic!("missing {name}");
+    };
+    owner.press(&[SELECT, UP, SELECT]);
+    choose(&mut owner, "System");
+    choose(&mut owner, "Set Up a Phone");
+    assert_eq!(owner.page().title, "Set Up a Phone");
+    assert_eq!(owner.row().title, "Wi-Fi");
+    owner.wait(45_000);
+    owner.press(&[SELECT]);
+    assert_eq!(owner.page().title, "Wi-Fi");
+    owner.press(&[UP, SELECT, DOWN, SELECT]);
+    assert_eq!(owner.row().title, "Bluetooth");
+    assert!(!owner.row().works);
+    assert!(owner.page().help.contains("virtual"));
+    owner.press(&[DOWN, SELECT]);
+    assert_eq!(owner.page().title, "Phone Control");
+    owner.press(&[UP, UP, SELECT, DOWN, SELECT]);
+    assert_eq!(owner.page().title, "Paired Devices");
+    owner.press(&[UP, SELECT, DOWN, SELECT]);
+    assert!(owner.tv.menu().is_none());
+    assert_eq!(owner.tv.settings().text(), before);
+    assert_eq!(owner.tv.input(), Input::hdmi(1).unwrap());
+    assert_eq!(owner.tv.volume(), 20);
+    assert!(owner.orders.is_empty());
+}
+
+#[test]
+fn phone_setup_respects_missing_or_disabled_extras_and_remote_exit() {
+    let mut owner = Person::new(5);
+    owner.press(&[Key::Menu]).open(&["System"]);
+    assert!(
+        !owner
+            .page()
+            .rows
+            .iter()
+            .any(|r| r.title == "Set Up a Phone")
+    );
+    owner.tv.found(vec![&PHONE_CONTROL]);
+    owner.open(&["Set Up a Phone"]);
+    assert!(owner.page().rows.iter().take(4).all(|row| !row.works));
+    owner.press(&[Key::Exit]);
+    owner.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
+    owner.tv.change(&NETWORK, 0, owner.now);
+    let before = owner.tv.settings().text();
+    owner
+        .press(&[Key::Menu])
+        .open(&["System", "Set Up a Phone"]);
+    assert!(owner.row().works);
+    assert!(owner.page().rows[1..4].iter().all(|row| !row.works));
+    owner.press(&[Key::Ok]);
+    assert_eq!(owner.page().title, "Network");
+    owner.press(&[Key::Back, Key::Back]);
+    assert_eq!(owner.row().title, "Set Up a Phone");
+    owner.press(&[Key::Exit]);
+    assert!(owner.tv.menu().is_none());
+    assert_eq!(owner.tv.settings().text(), before);
+    assert!(
+        !index::list(&owner.tv)
+            .iter()
+            .any(|entry| entry.pages.iter().any(|page| page == "Set Up a Phone"))
+    );
+}
+
+#[test]
 fn the_link_key_shows_how_to_pair_a_phone() {
     let mut person = Person::new(1);
     person.press(&[Key::Link]);
@@ -846,6 +1018,8 @@ fn every_setting_is_on_a_page() {
     person.tv.found(vec![
         &NETWORK,
         &PHONE_CONTROL,
+        &crate::settings::general::HUB,
+        &crate::settings::general::PLAYER,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
     collect(person.press(&[Key::Menu]), &mut titles);

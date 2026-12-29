@@ -92,6 +92,18 @@ pub static PICTURE_MODE: Setting = Setting {
     usual: Usual::Value(0),
 };
 
+/// Whether Lumo chooses the mode of an input. It has no line of its own, see `modes`. Most people never
+/// look for a picture mode, so this is on until somebody chooses one for that input.
+pub static AUTOMATIC_MODE: Setting = Setting {
+    path: "lumo/*/automatic_mode",
+    title: "Automatic Mode",
+    help: "Lumo chooses the picture mode. Films, games and computers get their own. Choosing one \
+           yourself turns this off.",
+    kind: Kind::Switch,
+    scope: Scope::Input,
+    usual: Usual::Value(1),
+};
+
 pub static AUTO_BRIGHTNESS: Setting = Setting {
     path: "picture/auto_brightness_control",
     title: "Auto Brightness Control",
@@ -328,8 +340,9 @@ pub fn all() -> impl Iterator<Item = &'static Setting> {
 }
 
 /// All of them but those for tuning single colors.
-static COMMON: [&Setting; 25] = [
+static COMMON: [&Setting; 26] = [
     &PICTURE_MODE,
+    &AUTOMATIC_MODE,
     &AUTO_BRIGHTNESS,
     &BACKLIGHT,
     &BRIGHTNESS,

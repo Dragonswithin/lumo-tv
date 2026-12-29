@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Driver for lab/player.py. Only the lab's private namespace.
+use lumo_player::jellyfin::Jellyfin;
+use lumo_player::library::{Account, Data, Library, Medium, Moment, Wish};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::Arc;
+use std::time::Duration;
+
+fn main() {
+    assert_eq!(
+        std::env::var("LUMO_TEST_LIBRARY").as_deref(),
+        Ok("isolated")
+    );
+    assert_eq!(
+        std::env::current_dir().unwrap(),
+        std::path::Path::new("/work")
+    );
+    let mut library = Jellyfin::new("lumo-test".into(), Arc::new(rustls::RootCertStore::empty()));
+    library.sign_in("127.0.0.1:8096").expect("initiate");
+    let Account::Code { code, .. } = library.account().expect("code") else {
+        panic!("code not ready")
+    };
+    // A pipe to the temporary second client. No log or argument holds the code.
+    println!("{code}");
+    io::stdout().flush().unwrap();
+    let mut ready = String::new();
+    io::stdin().read_line(&mut ready).unwrap();
+    assert_eq!(ready.trim(), "ok");
+    assert!(
+        matches!(library.account().expect("login"),Account::SignedIn{user,..} if user=="Guest")
+    );
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("uhd") {
+        return uhd(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("mp4") {
+        return mp4(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("conversion") {
+        return conversion(&mut library, false);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("portrait") {
+        return conversion(&mut library, true);
+    }
+    let home = library.home().expect("home");
+    assert_eq!(home.folders.len(), 1);
+    let list = library.list(&home.folders[0].id).expect("movies");
+    assert_eq!(list.len(), 2);
+    let first = library.search("Fog").expect("search").remove(0);
+    let title = library.title(&first.id).expect("details");
+    assert!(title.picture.is_original);
+    let subtitle = title
+        .tracks
+        .iter()
+        .find(|t| t.medium == Medium::Subtitles)
+        .expect("subtitle");
+    let text = library
+        .subtitles(&first.id, subtitle.number)
+        .expect("read caption");
+    assert!(text.contains("Follow the coast."));
+    let wish = Wish {
+        id: first.id.clone(),
+        from: Duration::ZERO,
+        sound: None,
+    };
+    let Data::File {
+        mut file,
+        sound: None,
+    } = library.open(&wish).expect("original file")
+    else {
+        panic!("wanted a direct file")
+    };
+    let mut header = [0; 4];
+    file.read_exact(&mut header).unwrap();
+    assert_eq!(header, [0x1a, 0x45, 0xdf, 0xa3]);
+    file.seek(SeekFrom::End(-64)).unwrap();
+    let mut tail = Vec::new();
+    file.read_to_end(&mut tail).unwrap();
+    assert_eq!(tail.len(), 64);
+    std::fs::write("tail", tail).unwrap();
+    drop(file);
+    let position = Duration::from_millis(4500);
+    library
+        .report(Moment::Begins, Duration::ZERO)
+        .expect("start");
+    library.report(Moment::Paused, position).expect("pause");
+    library.report(Moment::Ends, position).expect("end");
+    let title = library.title(&first.id).expect("progress");
+    assert_eq!(title.item.position, position);
+    assert!(
+        library
+            .home()
+            .unwrap()
+            .begun
+            .iter()
+            .any(|item| item.id == first.id && item.position == position)
+    );
+    let second = library.search("Rain").unwrap().remove(0);
+    let wish = Wish {
+        id: second.id,
+        from: position,
+        sound: None,
+    };
+    let Data::Stream {
+        stream,
+        zero,
+        video_converted: false,
+    } = library.open(&wish).expect("MP4 in Matroska")
+    else {
+        panic!("wanted a stream")
+    };
+    assert_eq!(zero, Duration::ZERO);
+    let mut out = std::fs::File::create("remux.mkv").unwrap();
+    let bytes = io::copy(&mut stream.take(2_000_000), &mut out).unwrap();
+    assert!((1024..2_000_000).contains(&bytes));
+    library.sign_out().expect("sign out");
+    assert!(matches!(library.account().unwrap(), Account::Nobody));
+    assert!(library.home().is_err());
+}
+
+// Only in the private lab. Read the same messages as Base, without
+// running a compositor, speaker or display. Keep timing separate from
+// the second pass in which FFmpeg compares the resulting pictures.
+fn uhd(library: &mut Jellyfin) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+    use std::time::Instant;
+    let wish = Wish {
+        id: library.search("Coast").unwrap().remove(0).id,
+        from: Duration::ZERO,
+        sound: None,
+    };
+    let mut film = io::BufWriter::new(std::fs::File::create("received.hevc").unwrap());
+    let mut times = Vec::new();
+    let start = Instant::now();
+    let data = library.open(&wish).expect("direct 4K file");
+    assert!(matches!(&data, Data::Mp4(_)));
+    let mut feed = Feed::new(data, Duration::ZERO, 1).unwrap();
+    assert!(feed.can_seek() && !feed.converted());
+    let mut first = None;
+    let mut end = None;
+    let mut size = None;
+    let mut delays = Vec::new();
+    let mut last = start;
+    let mut bytes = 0;
+    while let Some(message) = feed.message().unwrap() {
+        assert!(end.is_none());
+        match message.kind {
+            Kind::Start => {}
+            Kind::VideoShape => {
+                if message.first().is_some() {
+                    assert_eq!(message.code(), Some(lumo_line::cast::video::Code::Hevc));
+                } else {
+                    size = message.shape();
+                }
+            }
+            Kind::Picture => {
+                assert_eq!(size, Some([3840, 2160]));
+                let now = Instant::now();
+                if first.is_none() {
+                    first = Some(now - start);
+                } else {
+                    delays.push(now - last);
+                }
+                last = now;
+                times.push(message.pts);
+                film.write_all(&message.data).unwrap();
+                bytes += message.data.len();
+            }
+            Kind::VideoEnd => end = Some(message.pts),
+            kind => panic!("unexpected message {kind:?}"),
+        }
+    }
+    film.flush().unwrap();
+    let total = start.elapsed();
+    assert_eq!(times.len(), 960);
+    assert!(end.unwrap().abs_diff(40_000_000) <= 2);
+    let mut pts = std::fs::File::create("present").unwrap();
+    for time in times {
+        writeln!(pts, "{time}").unwrap();
+    }
+    delays.sort();
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak = status.lines().find(|l| l.starts_with("VmPeak:")).unwrap();
+    let report = format!(
+        "Direct, 960 pictures, {bytes} bytes, first {:?}, elapsed {total:?}, p95 {:?}, max {:?}, end {:?} us, {peak}",
+        first.unwrap(),
+        delays[delays.len() * 95 / 100],
+        delays.last().unwrap(),
+        end.unwrap()
+    );
+    std::fs::write("measure", report).unwrap();
+    library.sign_out().unwrap();
+}
+
+fn mp4(library: &mut Jellyfin) {
+    use ring::digest::{SHA256, digest};
+    let from = Duration::from_millis(4500);
+    let id = library.search("Rain").unwrap().remove(0).id;
+    let wish = Wish {
+        id: id.clone(),
+        from,
+        sound: None,
+    };
+    let Data::Mp4(mut file) = library.open(&wish).expect("open MP4") else {
+        panic!("expected a direct MP4")
+    };
+    library.report(Moment::Begins, from).unwrap();
+    for position in [4500, 8300, 0] {
+        file.seek(Duration::from_millis(position)).unwrap();
+        let mut output = std::fs::File::create(format!("seek-{position}")).unwrap();
+        while let Some(packet) = file.packet().unwrap() {
+            write!(output, "{} ", packet.pts).unwrap();
+            for byte in digest(&SHA256, packet.bytes()).as_ref() {
+                write!(output, "{byte:02x}").unwrap();
+            }
+            writeln!(output).unwrap();
+        }
+    }
+    drop(file);
+    library.report(Moment::Paused, from).unwrap();
+    library.report(Moment::Ends, from).unwrap();
+    assert_eq!(library.title(&id).unwrap().item.position, from);
+
+    let id = library.search("Clouds").unwrap().remove(0).id;
+    let wish = Wish {
+        id,
+        from,
+        sound: None,
+    };
+    let Data::Stream {
+        stream,
+        zero,
+        video_converted: false,
+    } = library.open(&wish).expect("remux another MP4")
+    else {
+        panic!("a file with two media regions needs Matroska")
+    };
+    assert_eq!(zero, Duration::ZERO);
+    let mut output = std::fs::File::create("remux.mkv").unwrap();
+    let n = io::copy(&mut stream.take(2_000_000), &mut output).unwrap();
+    assert!((1024..2_000_000).contains(&n));
+    library.report(Moment::Begins, from).unwrap();
+    library.report(Moment::Ends, from).unwrap();
+    library.sign_out().unwrap();
+}
+
+fn conversion(library: &mut Jellyfin, portrait: bool) {
+    use lumo_line::cast::{h264, media::Kind};
+    use lumo_player::feed::Feed;
+    let cases = if portrait {
+        [
+            ("Turned", "turned", 5, true),
+            ("Upright", "upright", 6, true),
+        ]
+    } else {
+        [("Dense", "converted", 5, true), ("Fog", "next", 6, false)]
+    };
+    for (name, out, number, must_convert) in cases {
+        let id = library.search(name).unwrap().remove(0).id;
+        let wish = Wish {
+            id: id.clone(),
+            from: Duration::ZERO,
+            sound: None,
+        };
+        // Only the Dense sample's extra references are invisible
+        // in the catalogue. Both phone samples need conversion upfront.
+        assert_eq!(library.title(&id).unwrap().picture.is_original, !portrait);
+        let mut feed = Feed::open(library, &wish, number).expect("open with conversion");
+        assert_eq!(feed.converted(), must_convert);
+        assert_eq!(feed.can_seek(), !must_convert);
+        let mut output = std::fs::File::create(format!("{out}.h264")).unwrap();
+        let mut headers = 0;
+        let mut frames = 0;
+        let mut finished = None;
+        while let Some(message) = feed.message().expect("read pictures") {
+            assert_eq!(message.number, number);
+            match message.kind {
+                Kind::Start => library.report(Moment::Begins, Duration::ZERO).unwrap(),
+                Kind::VideoShape => {
+                    if let Some(first) = message.first() {
+                        assert_eq!(first, number);
+                    }
+                }
+                Kind::Picture => {
+                    for set in h264::headers(&message.data) {
+                        let info = set.unwrap();
+                        assert!(info.fits());
+                        headers += 1;
+                        if headers == 1 {
+                            eprintln!(
+                                "{name} delivered {:?}, {} references, converted {must_convert}",
+                                info.coded, info.references
+                            );
+                        }
+                    }
+                    output.write_all(&message.data).unwrap();
+                    frames += 1;
+                }
+                Kind::VideoEnd => finished = Some(Duration::from_micros(message.pts as u64)),
+                other => panic!("Unexpected {other:?}"),
+            }
+        }
+        assert!(headers > 0 && frames > 0);
+        library.report(Moment::Ends, finished.unwrap()).unwrap();
+    }
+    library.sign_out().unwrap();
+}

@@ -1,0 +1,24 @@
+[package]
+name = "lumo-window"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "The isolated ARM EGL window for Lumo Web Engine"
+
+[lib]
+crate-type = ["cdylib"]
+path = "window.rs"
+
+[features]
+cast = []
+
+[dependencies]
+libc = "=0.2.191"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

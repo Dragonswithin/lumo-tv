@@ -8,6 +8,7 @@ use super::sheet::PANEL;
 use super::style::{INK, SAFE, SOFT, WHITE, panel};
 use crate::area::Area;
 use crate::canvas::Canvas;
+use crate::language::say;
 use crate::text::{BODY, NAME, SMALL};
 use std::time::Instant;
 
@@ -135,7 +136,7 @@ impl Element for Terms {
     fn draw(&self, canvas: &mut Canvas) {
         panel(canvas, PLACE, RADIUS);
         let words = PLACE.x + PADDING;
-        canvas.text(&NAME, words, PLACE.y + 68, WHITE, WORDS);
+        canvas.text(&NAME, words, PLACE.y + 68, WHITE, say(WORDS));
         let tiles = [words, PLACE.right() - PADDING - TILE];
         for (code, x) in CODES.iter().zip(tiles) {
             let y = PLACE.y + ABOVE;
@@ -148,7 +149,7 @@ impl Element for Terms {
                     canvas.paint(Area::new(place.0, place.1, SQUARE, SQUARE), |_, _| INK);
                 }
             }
-            canvas.text(&BODY, x, y + TILE + 48, WHITE, code.title);
+            canvas.text(&BODY, x, y + TILE + 48, WHITE, say(code.title));
             canvas.text(&SMALL, x, y + TILE + 92, SOFT, code.address);
         }
     }
@@ -157,19 +158,24 @@ impl Element for Terms {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::{Language, speak};
 
     #[test]
     fn both_codes_and_their_words_have_room() {
         let tiles = 2 * (PADDING + TILE);
         assert!(tiles + PADDING <= WIDTH, "{tiles} of {WIDTH}");
-        let words = NAME.width(WORDS);
-        assert!(words <= WIDTH - 2 * PADDING, "{words}");
+        for language in Language::ALL {
+            speak(language, || {
+                let words = say(WORDS);
+                assert!(NAME.width(words) <= WIDTH - 2 * PADDING, "{words}");
+                for title in CODES.map(|code| say(code.title)) {
+                    assert!(BODY.width(title) <= TILE + PADDING / 2, "{title}");
+                }
+            });
+        }
         for code in CODES {
-            let words = [BODY.width(code.title), SMALL.width(code.address)];
-            assert!(
-                words.iter().all(|width| *width <= TILE + PADDING / 2),
-                "{words:?}"
-            );
+            let words = SMALL.width(code.address);
+            assert!(words <= TILE + PADDING / 2, "{words}");
             // The three large marks, by which a camera finds a code, are complete.
             let corner = |right: i32, row: usize| code.rows[row] >> right & 0x7f;
             for (right, top) in [(22, 0), (0, 0), (22, 22)] {

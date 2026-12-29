@@ -10,19 +10,21 @@
 //! while it starts. Without it the screen stays black until somebody casts. So the receiver has to
 //! start once more when the first one arrives, see `follow`.
 //!
-//! Nothing else that the receiver writes there stays. Making the TV as new deletes the folder.
+//! Nothing else in the receiver's settings stays. `pages` keeps what its pages have stored. Making the
+//! TV as new deletes the folder.
 use crate::choices;
 use serde_json::{Map, Value};
-use std::fs::{self, File, Permissions};
-use std::io::{ErrorKind, Result};
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{ErrorKind, Read, Result, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 /// The receiver's names for them: its number at home, the one for Google's servers, and the key for
 /// its encrypted connections.
-const FIELDS: [&str; 3] = ["ssdp-udn", "cloud-device-id", "pkcs8-rsa-private-key"];
+const FIELDS: [&str; 3] = [NUMBER, "cloud-device-id", "pkcs8-rsa-private-key"];
+const NUMBER: &str = "ssdp-udn";
 /// The receiver's name for Google's page while nobody casts. Its value is a text with JSON in it.
 const IDLE: &str = "last-idle-screen-config";
 /// How the address of such a page begins: the receiver's own page, which shows another one.
@@ -33,13 +35,80 @@ const FILE: &str = "identity";
 /// letters, and what Google sends about the page 1000.
 const LONGEST: usize = 8192;
 const LARGEST_FILE: u64 = 256 * 1024;
+/// The receiver polls five times per second. A full or read-only
+/// store should get a chance to recover without hammering flash.
+const RETRY: Duration = Duration::from_secs(5);
+
+/// A replacement can have the same modification time as the file it replaces.
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    device: u64,
+    inode: u64,
+    length: u64,
+    written: SystemTime,
+    changed: (i64, i64),
+}
+
+impl Stamp {
+    fn of(file: &Metadata) -> Result<Self> {
+        Ok(Self {
+            device: file.dev(),
+            inode: file.ino(),
+            length: file.len(),
+            written: file.modified()?,
+            changed: (file.ctime(), file.ctime_nsec()),
+        })
+    }
+}
+
+/// Open once. The receiver can replace its settings while we look at them, or keep
+/// writing after the size check. Never wait for a pipe or follow the receiver's links.
+fn settings(path: &Path, seen: Option<Stamp>) -> Result<Option<(Stamp, Map<String, Value>)>> {
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Err(error)
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::ENOENT | libc::ELOOP | libc::ENXIO)
+            ) =>
+        {
+            return Ok(None);
+        }
+        file => file?,
+    };
+    let about = file.metadata()?;
+    if !about.is_file() || !(1..=LARGEST_FILE).contains(&about.len()) {
+        return Ok(None);
+    }
+    let stamp = Stamp::of(&about)?;
+    if seen == Some(stamp) {
+        return Ok(None);
+    }
+    let mut bytes = vec![0; stamp.length as usize];
+    match (&file).read_exact(&mut bytes) {
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Ok(None),
+        read => read?,
+    }
+    if Stamp::of(&file.metadata()?)? != stamp {
+        return Ok(None);
+    }
+    let fields = understand(&bytes);
+    Ok(FIELDS
+        .iter()
+        .all(|name| fields.contains_key(*name))
+        .then_some((stamp, fields)))
+}
 
 pub struct Identity {
     /// The way to Lumo's folder, which the receiver's space covers.
     folder: Option<File>,
     fields: Map<String, Value>,
     /// When the receiver had last written its settings.
-    seen: Option<SystemTime>,
+    seen: Option<Stamp>,
+    retry_at: Option<Instant>,
 }
 
 impl Identity {
@@ -48,10 +117,14 @@ impl Identity {
             folder: File::open(folder).ok(),
             fields: Map::new(),
             seen: None,
+            retry_at: None,
         };
-        match this.place(FILE).map(fs::read) {
-            Some(Ok(text)) => this.fields = understand(&text),
-            Some(Err(error)) if error.kind() != ErrorKind::NotFound => {
+        match this
+            .place(FILE)
+            .map(|path| settings(Path::new(&path), None))
+        {
+            Some(Ok(Some((_, fields)))) => this.fields = fields,
+            Some(Err(error)) => {
                 eprintln!("lumo-cast: phones will see a new device: {error}");
             }
             _ => {}
@@ -63,33 +136,67 @@ impl Identity {
         self.fields.clone()
     }
 
+    /// The number at home as the receiver announces it in the network: 32 hexadecimal digits
+    /// without the lines between them. `None` until it has made one up.
+    pub fn number(&self) -> Option<String> {
+        let text = self.fields.get(NUMBER)?.as_str()?;
+        let digits = text.replace('-', "").to_ascii_lowercase();
+        let is_one = digits.len() == 32 && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+        is_one.then_some(digits)
+    }
+
     /// Keep what the receiver has written, once it has everything. `home` is its home folder. True
     /// means that it has to start again to show Google's page, because it did not know one so far.
     pub fn follow(&mut self, home: &Path) -> Result<bool> {
-        let file = home.join(choices::FILE);
-        let Ok(about) = fs::symlink_metadata(&file) else {
-            return Ok(false);
-        };
-        let written = about.modified().ok();
-        if written == self.seen || !about.is_file() || about.len() > LARGEST_FILE {
+        self.follow_at(home, Instant::now())
+    }
+
+    fn follow_at(&mut self, home: &Path, now: Instant) -> Result<bool> {
+        if self.retry_at.is_some_and(|next| now < next) {
             return Ok(false);
         }
-        self.seen = written;
-        let now = understand(&fs::read(&file)?);
-        let is_whole = FIELDS.iter().all(|name| now.contains_key(*name));
-        if !is_whole || now == self.fields {
+        let result = self.save_changes(home);
+        self.retry_at = result.is_err().then(|| now.max(Instant::now()) + RETRY);
+        result
+    }
+
+    fn save_changes(&mut self, home: &Path) -> Result<bool> {
+        let Some((stamp, now)) = settings(&home.join(choices::FILE), self.seen)? else {
+            return Ok(false);
+        };
+        if now == self.fields {
+            self.seen = Some(stamp);
             return Ok(false);
         }
         let (Some(new), Some(place)) = (self.place("identity.new"), self.place(FILE)) else {
             return Ok(false);
         };
-        fs::write(&new, "")?;
-        fs::set_permissions(&new, Permissions::from_mode(0o600))?;
-        fs::write(&new, Value::Object(now.clone()).to_string())?;
-        File::open(&new)?.sync_all()?;
-        fs::rename(new, place)?;
+        // A previous start may have stopped before rename. Discard that name without
+        // opening its target. The new file must be private from the first byte.
+        match fs::remove_file(&new) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&new)?;
+        let save = || -> Result<()> {
+            output.write_all(&serde_json::to_vec(&now)?)?;
+            output.sync_all()?;
+            fs::rename(&new, place)?;
+            Ok(())
+        };
+        save().inspect_err(|_| {
+            let _ = fs::remove_file(&new);
+        })?;
+        if let Some(folder) = &self.folder {
+            folder.sync_all()?;
+        }
         let is_first = now.contains_key(IDLE) && !self.fields.contains_key(IDLE);
         self.fields = now;
+        self.seen = Some(stamp);
         Ok(is_first)
     }
 
@@ -141,6 +248,68 @@ fn is_from_google(page: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn an_untrusted_file_cannot_replace_the_last_good_identity() {
+        let root = std::env::temp_dir().join(format!("lumo-settings-{}", std::process::id()));
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let path = home.join(choices::FILE);
+        let good =
+            json!({"ssdp-udn": "one", "cloud-device-id": "CD", "pkcs8-rsa-private-key": "a+/="});
+        let mut next = good.clone();
+        next[NUMBER] = "two".into();
+        let mut current = Identity::load(&root);
+        fs::write(&path, good.to_string()).unwrap();
+        let written = path.metadata().unwrap().modified().unwrap();
+        current.follow(&home).unwrap();
+        fs::remove_file(&path).unwrap();
+        let other = root.join("other");
+        fs::write(&other, next.to_string()).unwrap();
+        symlink(&other, &path).unwrap();
+        assert!(!current.follow(&home).unwrap());
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(!current.follow(&home).unwrap());
+        fs::remove_dir(&path).unwrap();
+        let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: The path is a valid C string for the duration of the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        assert!(!current.follow(&home).unwrap());
+        fs::remove_file(&path).unwrap();
+        let mut large = next.to_string().into_bytes();
+        large.resize(LARGEST_FILE as usize + 1, b' ');
+        fs::write(&path, &large).unwrap();
+        assert!(!current.follow(&home).unwrap());
+        fs::write(&path, b"{").unwrap();
+        assert!(!current.follow(&home).unwrap());
+        assert_eq!(Value::Object(current.fields()), good);
+        assert_eq!(Value::Object(Identity::load(&root).fields()), good);
+
+        // A failed write must be retried even if the receiver never writes again.
+        let temporary = root.join("identity.new");
+        fs::create_dir(&temporary).unwrap();
+        fs::write(&path, &large[..LARGEST_FILE as usize]).unwrap();
+        File::open(&path).unwrap().set_modified(written).unwrap();
+        assert!(current.follow(&home).is_err());
+        assert_eq!(Value::Object(current.fields()), good);
+        assert_eq!(Value::Object(Identity::load(&root).fields()), good);
+        fs::remove_dir(&temporary).unwrap();
+        let next_try = current.retry_at.unwrap();
+        assert!(
+            !current
+                .follow_at(&home, next_try - Duration::from_millis(1))
+                .unwrap()
+        );
+        assert_eq!(Value::Object(current.fields()), good);
+        symlink(&other, &temporary).unwrap();
+        current.follow_at(&home, next_try).unwrap();
+        assert!(current.retry_at.is_none());
+        assert_eq!(Value::Object(Identity::load(&root).fields()), next);
+        assert_eq!(fs::read_to_string(other).unwrap(), next.to_string());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_new_start_is_the_same_device_and_nothing_else_stays() {
@@ -170,6 +339,27 @@ mod tests {
             assert_eq!(Value::Object(Identity::load(&folder).fields()), who);
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn phones_can_compare_its_number_with_the_announcement() {
+        let of = |number: Value| Identity {
+            folder: None,
+            fields: Map::from_iter([(NUMBER.into(), number)]),
+            seen: None,
+            retry_at: None,
+        };
+        let announced = Some("0123456789abcdef0123456789abcdef".into());
+        for number in [
+            "01234567-89ab-cdef-0123-456789abcdef",
+            "0123456789ABCDEF0123456789ABCDEF",
+        ] {
+            assert_eq!(of(number.into()).number(), announced);
+        }
+        let wrong = ["", "12-ab", "0123456789abcdef0123456789abcdeg"].map(Value::from);
+        for number in wrong.into_iter().chain([json!(12), Value::Null]) {
+            assert_eq!(of(number.clone()).number(), None, "{number}");
+        }
     }
 
     #[test]

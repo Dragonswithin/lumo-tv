@@ -4,7 +4,7 @@
 //! `Menu` knows the open pages and which row has the focus. What is on the pages is in
 //! `pages`. `time` has the time zones and `date` what sets the clock by hand. Some pages
 //! come from Lumo's other programs: `guests` keeps them and `visit` says what the menu does
-//! with them. `index` lists what all pages together have to offer. `Tv` passes on the keys
+//! with them. `lock` asks for the PIN of the locked inputs. `index` lists what all pages together have to offer. `Tv` passes on the keys
 //! and closes the menu when it is over.
 //!
 //! Left and Right change a value where it is. OK opens what has more to it: a page, all
@@ -14,24 +14,31 @@
 //!
 //! The TV itself has only three buttons for moving and choosing. For them the title of a
 //! page is one more place to go to, and OK goes back from there.
+use crate::format::Format;
 use crate::keyboard::{Keyboard, Typed};
 use crate::keys::Key;
+use crate::language;
 use crate::settings::cast::GOOGLE_TERMS;
 use crate::settings::general::PHONE_CONTROL;
 use crate::settings::modes::Refused;
 use crate::settings::picture::{self, PICTURE_MODE, SIZE};
 use crate::settings::{Kind, LONGEST_NAME, Setting};
+use crate::tv::locks::Goal;
 use crate::tv::{Order, Tv};
 use crate::view::Page;
 use date::Draft;
 use lumo_line::page::{Choice, Value as GuestValue};
 use pages::{Entry, Place};
+use setup::SetupRow;
 use std::time::{Duration, Instant};
+use visit::has_pages;
 
 mod date;
 pub mod guests;
 pub mod index;
+mod lock;
 mod pages;
+mod setup;
 mod time;
 mod visit;
 
@@ -67,6 +74,16 @@ struct Typing {
     /// complete.
     row: Option<String>,
     keyboard: Keyboard,
+}
+
+impl Typing {
+    fn stays(&self) -> Duration {
+        match self.entry {
+            // A device can bring the question by itself, and then it covers the picture.
+            Entry::EnterPin(_) => STAYS,
+            _ => TYPING_STAYS,
+        }
+    }
 }
 
 /// The open menu.
@@ -159,11 +176,43 @@ impl Menu {
         }
     }
 
+    /// Ask only whether somebody hears this format.
+    pub fn audible(format: Format, now: Instant) -> Self {
+        Self {
+            pages: vec![(Place::Audible(format), Some(0))],
+            ..Self::open(now)
+        }
+    }
+
     /// Whether a person can accept Google's terms on this page, and has not done it yet.
     pub fn asks_for_terms(&self, tv: &Tv) -> bool {
         let place = self.pages.last().map(|(place, _)| *place);
         let asks = [Place::Terms, Place::Part(&GOOGLE_TERMS)].map(Some);
         asks.contains(&place) && tv.value(&GOOGLE_TERMS) == 0
+    }
+
+    /// Fixed navigation landmarks for the owner's display measurements.
+    /// Never include editable labels, values or rows in a private prompt.
+    pub(crate) fn position(&self, tv: &Tv) -> (&'static str, Option<usize>, Option<String>) {
+        if self.is_hidden() || self.is_opening() || !self.is_list() || self.single.is_some() {
+            return ("other", None, None);
+        }
+        let name = match self.place() {
+            Place::Main => "settings",
+            Place::Picture => "picture",
+            Place::Inputs => "inputs",
+            Place::Input(_) => "input",
+            _ => return ("other", None, None),
+        };
+        let (_, rows, row) = self.top(tv);
+        let opens = row.and_then(|i| match rows[i] {
+            Entry::Open(Place::Picture) => Some("picture".into()),
+            Entry::Open(Place::Inputs) => Some("inputs".into()),
+            Entry::Open(Place::Input(input)) => Some(input.id()),
+            Entry::InputName(_) => Some("name".into()),
+            _ => None,
+        });
+        (name, row, opens)
     }
 
     /// Whether nobody has seen it yet, because its first page has not come.
@@ -192,7 +241,7 @@ impl Menu {
     pub fn take_text(&mut self, text: &str, now: Instant) -> bool {
         if let Some(typing) = &mut self.typing {
             typing.keyboard.take(text, now);
-            self.until = now + TYPING_STAYS;
+            self.until = now + typing.stays();
         }
         self.typing.is_some()
     }
@@ -203,8 +252,8 @@ impl Menu {
         let depth = self.pages.len() - 1;
         let help = match focus {
             Some(row) => entries[row].help(tv),
-            None if depth > 0 => "Back to the page before.".into(),
-            None => "Closes the menu.".into(),
+            None if depth > 0 => language::say("Back to the page before.").into(),
+            None => language::say("Closes the menu.").into(),
         };
         Page {
             depth,
@@ -255,12 +304,15 @@ impl Menu {
 
     /// Open a page, as soon as its program has answered if it has one.
     fn show(&mut self, place: Place, tv: &mut Tv, now: Instant) {
+        if place == Place::Setup {
+            self.until = now + TYPING_STAYS;
+        }
         let parts = match place {
             Place::Part(part) => vec![part],
             Place::System => tv.parts().to_vec(),
             _ => Vec::new(),
         };
-        for part in parts {
+        for part in parts.into_iter().filter(|part| has_pages(part)) {
             tv.guests_mut().number(part, "", now);
         }
         if place.is_ready(tv) {
@@ -281,6 +333,10 @@ impl Menu {
         now: Instant,
     ) -> Outcome {
         self.until = now + STAYS;
+        if self.pages.iter().any(|(place, _)| *place == Place::Setup) {
+            // Allow time to find the phone and open the remote app.
+            self.until = now + TYPING_STAYS;
+        }
         // Another key is more important than a page that has not come yet.
         (self.opening, self.hidden) = (None, false);
         if let Some(mut typing) = self.typing.take() {
@@ -289,10 +345,15 @@ impl Menu {
                     self.keep(typing, now);
                     None
                 }
-                Some(Typed::Left) => None,
+                Some(Typed::Left) => {
+                    self.leave_pin();
+                    None
+                }
                 Some(Typed::Done(text)) => self.use_text(typing, &text, tv, now),
             };
-            return Outcome { open: true, order };
+            // Without a page, the menu was only there for the PIN.
+            let open = !self.pages.is_empty();
+            return Outcome { open, order };
         }
         let (_, entries, focus) = self.top(tv);
         let key = match key {
@@ -333,7 +394,15 @@ impl Menu {
             }
             Key::Ok if entry.obstacle(tv).is_some() => None,
             Key::Ok => {
-                open = !matches!(entry, Entry::ScreenOff | Entry::Refuse | Entry::Accept);
+                open = !matches!(
+                    entry,
+                    Entry::Setup(SetupRow::Later)
+                        | Entry::ScreenOff
+                        | Entry::Refuse
+                        | Entry::Accept
+                        | Entry::NotHeard(_)
+                        | Entry::Heard(_)
+                );
                 self.choose(entry, tv, now)
             }
             _ => None,
@@ -345,8 +414,8 @@ impl Menu {
     }
 
     fn keep(&mut self, typing: Typing, now: Instant) {
+        self.until = now + typing.stays();
         self.typing = Some(typing);
-        self.until = now + TYPING_STAYS;
     }
 
     /// Open the keyboard for a name.
@@ -371,6 +440,8 @@ impl Menu {
             }
             Entry::InputName(input) => tv.name_input(input, text),
             Entry::TvName => tv.name_tv(text),
+            Entry::EnterPin(goal) => return self.use_pin(goal, text, tv, now),
+            Entry::NewPin => self.use_new_pin(text, tv, now),
             _ => match tv.save_mode(text) {
                 Ok(order) => {
                     let name = tv.settings().mode_title(tv.input());
@@ -470,6 +541,14 @@ impl Menu {
                 return None;
             }
             Entry::Open(_) if by > 0 && held.is_none() => return self.choose(entry, tv, now),
+            Entry::LockHub if held.is_none() => {
+                tv.lock_hub(by > 0);
+                return None;
+            }
+            Entry::Lock(input) if held.is_none() => {
+                tv.lock(input, by > 0);
+                return None;
+            }
             Entry::Date(draft, unit) => {
                 self.go_on(draft.turned(unit, by, held));
                 return None;
@@ -504,6 +583,14 @@ impl Menu {
     /// OK on a row.
     fn choose(&mut self, entry: Entry, tv: &mut Tv, now: Instant) -> Option<Order> {
         match entry {
+            Entry::Setup(row) => {
+                row.choose(self, tv, now);
+                None
+            }
+            Entry::Open(Place::Locks) if tv.has_pin() => {
+                self.ask_for_pin(Goal::Locks, tv, now);
+                None
+            }
             Entry::Open(place) => {
                 self.show(place, tv, now);
                 None
@@ -581,10 +668,39 @@ impl Menu {
             }
             Entry::Refuse => None,
             Entry::Accept => tv.accept_terms(now),
+            Entry::NotHeard(format) => tv.is_not_heard(format, now),
+            Entry::Heard(format) => {
+                tv.is_heard(format);
+                None
+            }
             Entry::Restart => Some(Order::Restart),
             Entry::OriginalOnce => Some(Order::Original { once: true }),
             Entry::OriginalForGood => Some(Order::Original { once: false }),
+            Entry::ResetEverything if tv.has_pin() => {
+                self.ask_for_pin(Goal::Reset, tv, now);
+                None
+            }
             Entry::ResetEverything => Some(Order::Reset),
+            Entry::EnterPin(goal) => {
+                self.type_pin(goal, now);
+                None
+            }
+            Entry::NewPin => {
+                self.type_new_pin(now);
+                None
+            }
+            Entry::RemovePin => {
+                self.remove_pin(tv, now);
+                None
+            }
+            Entry::LockHub => {
+                tv.lock_hub(!tv.hub_locked());
+                None
+            }
+            Entry::Lock(input) => {
+                tv.lock(input, !tv.is_locked(input));
+                None
+            }
             Entry::Silent | Entry::Version | Entry::Resolution | Entry::SoundFormat => None,
         }
     }

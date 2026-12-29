@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The same selection serves the title page and the film.
+use super::*;
+use crate::library::{Medium, Track, Wish};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub sound: Option<u32>,
+    pub subtitles: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub title: Title,
+    pub from: Duration,
+    pub selected: Selection,
+}
+
+impl Start {
+    pub fn wish(&self) -> Wish {
+        Wish {
+            id: self.title.item.id.clone(),
+            sound: self.selected.sound,
+            from: self.from,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Languages {
+    sound: Option<String>,
+    subtitles: Option<String>,
+    off: bool,
+}
+
+pub(super) struct Details {
+    pub title: Title,
+    pub selected: Selection,
+}
+
+impl Details {
+    pub fn new(title: Title, languages: &Languages) -> Self {
+        let preferred = |medium, language: &Option<String>| {
+            let tracks = title
+                .tracks
+                .iter()
+                .filter(|t| t.medium == medium && words::obstacle(t).is_empty());
+            let preferred = language
+                .as_ref()
+                .and_then(|lang| tracks.clone().find(|t| t.language.as_ref() == Some(lang)));
+            preferred
+                .or_else(|| tracks.clone().find(|t| t.is_usual))
+                .or_else(|| {
+                    (medium == Medium::Sound)
+                        .then(|| tracks.clone().next())
+                        .flatten()
+                })
+                .map(|t| t.number)
+        };
+        let selected = Selection {
+            sound: preferred(Medium::Sound, &languages.sound),
+            subtitles: if languages.off {
+                None
+            } else {
+                preferred(Medium::Subtitles, &languages.subtitles)
+            },
+        };
+        Self { title, selected }
+    }
+
+    pub fn start(&self, resume: bool) -> Effect {
+        Effect::Play(Box::new(Start {
+            title: self.title.clone(),
+            from: if resume {
+                self.title.item.position
+            } else {
+                Duration::ZERO
+            },
+            selected: self.selected,
+        }))
+    }
+
+    fn lookup(&self, medium: Medium) -> Option<&Track> {
+        let chosen = match medium {
+            Medium::Sound => self.selected.sound,
+            Medium::Subtitles => self.selected.subtitles,
+        };
+        self.title
+            .tracks
+            .iter()
+            .find(|t| t.medium == medium && Some(t.number) == chosen)
+    }
+
+    pub fn form(&self) -> String {
+        words::form(&self.title, self.lookup(Medium::Sound))
+    }
+
+    pub fn page(&self, tracks: bool) -> Page {
+        let item = &self.title.item;
+        let title = if tracks {
+            "Sound and Subtitles".into()
+        } else {
+            words::cut(&item.name, 64)
+        };
+        let mut page = Page {
+            title,
+            about: words::cut(
+                &words::list([
+                    item.show.clone(),
+                    words::full_number(item),
+                    item.year.map(|year| year.to_string()),
+                    (!item.length.is_zero()).then(|| words::long(item.length)),
+                ]),
+                64,
+            ),
+            summary: self.form(),
+            rows: vec![],
+        };
+        if !tracks {
+            let about = words::cut(&self.title.about, 240);
+            let beginning = if item.position.is_zero() {
+                "Play"
+            } else {
+                let resume = format!("Resume at {}", words::place(item.position));
+                page.rows
+                    .push(Row::new("resume", &resume, Value::Action).with_help(&about));
+                "Play from Beginning"
+            };
+            page.rows
+                .push(Row::new("play", beginning, Value::Action).with_help(&about));
+        }
+        for (kind, name, medium) in [
+            ("sound", "Sound", Medium::Sound),
+            ("subtitles", "Subtitles", Medium::Subtitles),
+        ] {
+            if self.title.tracks.iter().any(|t| t.medium == medium) {
+                let summary = self
+                    .lookup(medium)
+                    .map(words::track)
+                    .unwrap_or_else(|| "Off".into());
+                let id = format!("{kind}.{}", item.id);
+                page.rows.push(link(kind, name, &id, &summary));
+            }
+        }
+        if tracks && page.rows.is_empty() {
+            page.rows.push(
+                Row::new("back", "Back", Value::Leave).with_help("There are no other tracks."),
+            );
+        }
+        page
+    }
+
+    pub fn picks(&self, medium: Medium) -> Page {
+        let sound = medium == Medium::Sound;
+        let mut page = Page {
+            title: if sound { "Sound" } else { "Subtitles" }.into(),
+            about: words::cut(&self.title.item.name, 64),
+            summary: self.form(),
+            rows: vec![],
+        };
+        if !sound {
+            page.rows.push(Row::new(
+                "off",
+                "Off",
+                Value::Pick {
+                    chosen: self.selected.subtitles.is_none(),
+                    note: String::new(),
+                },
+            ));
+        }
+        let selected = self.lookup(medium);
+        for track in self
+            .title
+            .tracks
+            .iter()
+            .filter(|t| t.medium == medium)
+            .take(96)
+        {
+            let text = words::cut(&words::track(track), 64);
+            let note = words::channels(track);
+            let mut row = Row::new(
+                &format!("pick.{}", track.number),
+                &text,
+                Value::Pick {
+                    chosen: selected == Some(track),
+                    note,
+                },
+            );
+            row.obstacle = words::obstacle(track).into();
+            if sound {
+                row.help = words::form(&self.title, Some(track));
+            }
+            page.rows.push(row);
+        }
+        page
+    }
+
+    pub fn pick(&mut self, medium: Medium, row: &str, prefs: &mut Languages) -> Result<()> {
+        if row == "off" && medium == Medium::Subtitles {
+            self.selected.subtitles = None;
+            prefs.off = true;
+            prefs.subtitles = None;
+            return Ok(());
+        }
+        let number: u32 = row
+            .strip_prefix("pick.")
+            .and_then(|n| n.parse().ok())
+            .ok_or(STALE)?;
+        let track = self
+            .title
+            .tracks
+            .iter()
+            .find(|t| t.medium == medium && t.number == number && words::obstacle(t).is_empty())
+            .ok_or(STALE)?;
+        match medium {
+            Medium::Sound => {
+                self.selected.sound = Some(number);
+                prefs.sound = track.language.clone();
+            }
+            Medium::Subtitles => {
+                self.selected.subtitles = Some(number);
+                prefs.off = false;
+                prefs.subtitles = track.language.clone();
+            }
+        }
+        Ok(())
+    }
+}

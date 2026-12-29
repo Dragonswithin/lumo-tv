@@ -8,16 +8,19 @@
 //! converter on HDMI-5.
 //!
 //! A socket must not promise more than Lumo can show and play at the time. Every socket has
-//! two cards. The careful one stops at 300 MHz and 8 bits per color, which every cable and
-//! device can do. The one with full color promises what the socket really takes: 600 MHz on
-//! HDMI-1, and 375 MHz on the others.
+//! two cards. The careful one stops at 300 MHz, which every cable for 4K can carry. The one with
+//! full color promises what the socket really takes: 600 MHz on HDMI-1, and 375 MHz on the others.
+//! Both promise 10 and 12 bits per color. A cable only feels the clock, and more bits need a faster
+//! one, so the limit of the card counts for them as well.
 //!
 //! Both promise HDR pictures on HDMI-1 to HDMI-4, whose pictures pass through the chip that
 //! understands them. The careful card has enough room for a film in 4K: with half of the
-//! colors (4:2:2), 12 bits fit into the space of 8.
+//! colors (4:2:2), 12 bits fit into the space of 8. In 1080p at 60 Hz it has room for 12 bits with
+//! all colors. Dolby Vision is only among them if `dolby` has set the chip up for it.
 //!
-//! Both can also promise the compressed sound that `Digital::promised` names. Most devices
-//! only send such sound if they find it here.
+//! Both can also promise the compressed sound that `Digital::promised` names, see `SURROUND`. Most
+//! devices only send such sound if they find it here.
+use crate::dolby;
 use crate::format::{Format, Formats};
 use crate::input::Input;
 
@@ -28,12 +31,15 @@ const HALF: usize = LENGTH / 2;
 ///
 /// A device that finds it here changes from stereo to compressed sound with every film. Until
 /// the TV has noticed that, only the quick look of `sound::doors` keeps a noise at full level
-/// from the speakers. So this stays off until a real TV has shown that the look is in time.
+/// from the speakers. On a real TV, with its sound muted, that look was in time 12 of 12 times. This
+/// stays off until a person has listened to such a change as well.
 pub const SURROUND: bool = false;
 
 /// What the cards promise besides the usual.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Promise {
+    /// The sockets whose full color somebody has turned on. `cable` does not take it from them.
+    pub by_hand: [bool; Input::ALL.len()],
     /// The sockets with full color, in the order of their numbers.
     pub full_color: [bool; Input::ALL.len()],
     /// The compressed sound that all sockets take.
@@ -68,6 +74,8 @@ const FULL_HD_60: Timing = Timing {
 const PANEL: [u16; 2] = [1329, 748];
 /// The highest clock without full color, in MHz.
 const CAREFUL: u16 = 300;
+/// 10 and 12 bits per color, both also with all colors (4:4:4).
+const MORE_BITS: u8 = 0x38;
 /// The last socket whose picture passes through the picture processor.
 const LAST_WITH_HDR: u8 = 4;
 
@@ -97,19 +105,19 @@ fn takes_all(socket: u8, full_color: bool) -> bool {
     fastest(socket, full_color) >= UHD_60.clock / 100
 }
 
-/// One of the two cards for a socket, 1 to 5.
-pub fn card(socket: u8, full_color: bool, sound: Formats) -> [u8; LENGTH] {
+/// One of the two cards for a socket, 1 to 5. HDMI-5 never has `dolby_vision`.
+pub fn card(socket: u8, full_color: bool, sound: Formats, dolby_vision: bool) -> [u8; LENGTH] {
     let mut card = [0; LENGTH];
     card[..HALF].copy_from_slice(&screen(takes_all(socket, full_color)));
-    card[HALF..].copy_from_slice(&abilities(socket, full_color, sound));
+    card[HALF..].copy_from_slice(&abilities(socket, full_color, sound, dolby_vision));
     card
 }
 
 /// The bytes for the four places of the power controller: both cards of HDMI-1 and those
 /// that HDMI-2 to HDMI-4 share.
-pub fn for_controller(sound: Formats) -> [[u8; LENGTH]; 4] {
+pub fn for_controller(sound: Formats, dolby_vision: bool) -> [[u8; LENGTH]; 4] {
     let places = [(1, false), (1, true), (2, false), (2, true)];
-    places.map(|(socket, full)| card(socket, full, sound))
+    places.map(|(socket, full)| card(socket, full, sound, dolby_vision))
 }
 
 /// The first half, for a socket that takes the fastest timing or not.
@@ -158,8 +166,31 @@ fn description(format: Format) -> [u8; 3] {
     [format.code() << 3 | (channels - 1), rates, last as u8]
 }
 
+/// What a device has to know for Dolby Vision, in the first version of Dolby's own block. With
+/// that one, the device leaves it to the TV to fit the light to the panel. `fast` says whether
+/// 3840x2160 with 60 pictures per second fits through the socket. Others have room for half as
+/// many.
+///
+/// The picture comes packed into RGB with 8 bits, which needs no promise. A bit for 12 bits with
+/// half of the colors would allow another form, which the picture processor cannot read.
+fn dolby_vision(fast: bool) -> [u8; 25] {
+    /// Red, green, blue and white of sRGB, as in the first half of the card.
+    const COLORS: [[f64; 2]; 4] = [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06], [0.3127, 0.3290]];
+    /// The version of the part of the processor that fits the light: 2.8.
+    const VERSION: u8 = 0x28;
+    // Two numbers of 12 bits, with the lowest four of both in the first byte.
+    let pair = |[a, b]: [u16; 2]| [(a << 4 | b & 15) as u8, (a >> 4) as u8, (b >> 4) as u8];
+    let colors = COLORS.map(|color| pair(color.map(|part| (part * 4096.0).round() as u16)));
+    let mut block = [0; 25];
+    block[..5].copy_from_slice(&[1, 0x46, 0xd0, 0, u8::from(fast) << 1]);
+    block[5..17].copy_from_slice(colors.as_flattened());
+    block[17..20].copy_from_slice(&pair(dolby::light()));
+    block[20] = VERSION;
+    block
+}
+
 /// The second half.
-fn abilities(socket: u8, full_color: bool, sound: Formats) -> [u8; HALF] {
+fn abilities(socket: u8, full_color: bool, sound: Formats, dolby_vision: bool) -> [u8; HALF] {
     let all = takes_all(socket, full_color);
     let mut blocks = Vec::new();
     let mut block = |kind: u8, content: &[u8]| {
@@ -180,8 +211,8 @@ fn abilities(socket: u8, full_color: bool, sound: Formats) -> [u8; HALF] {
     block(4, &[1, 0, 0]);
     // The address of the socket for HDMI-CEC, 10 and 12 bits per color, the highest clock
     // that older devices understand in units of 5 MHz, and the slow UHD timings.
-    let bits = if full_color { 0x38 } else { 0 };
-    let mut hdmi = vec![0x03, 0x0c, 0, socket << 4, 0, bits, (CAREFUL / 5) as u8];
+    let clock = (CAREFUL / 5) as u8;
+    let mut hdmi = vec![0x03, 0x0c, 0, socket << 4, 0, MORE_BITS, clock];
     hdmi.extend([0x20, 0, (OLD_UHD.len() as u8) << 5]);
     hdmi.extend(OLD_UHD);
     block(3, &hdmi);
@@ -210,6 +241,11 @@ fn abilities(socket: u8, full_color: bool, sound: Formats) -> [u8; HALF] {
         block(7, &[15, 0x0f]);
     } else {
         block(7, &[&[14], &UHD[..]].concat());
+    }
+    // This comes last, so that nothing else moves with it. The controller writes the address of
+    // HDMI-2 to HDMI-4 into their card, and it is not known how it finds the place.
+    if dolby_vision && socket <= LAST_WITH_HDR {
+        block(7, &self::dolby_vision(all));
     }
 
     let mut half = [0; HALF];
@@ -273,24 +309,30 @@ mod tests {
     fn both_halves_add_up_and_name_the_socket() {
         let kinds = [(false, STEREO), (true, STEREO), (true, everything())];
         for (socket, (full, sound)) in (1..=5).flat_map(|socket| kinds.map(|kind| (socket, kind))) {
-            let card = card(socket, full, sound);
-            for half in card.chunks(HALF) {
-                let sum = half.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
-                assert_eq!(sum, 0);
-            }
-            let hdmi = [0x03, 0x0c, 0, socket << 4, 0];
-            assert_eq!(card.windows(5).filter(|w| *w == hdmi).count(), 1);
+            let place = |dolby_vision| {
+                let card = card(socket, full, sound, dolby_vision);
+                for half in card.chunks(HALF) {
+                    let sum = half.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
+                    assert_eq!(sum, 0);
+                }
+                let hdmi = [0x03, 0x0c, 0, socket << 4, 0];
+                assert_eq!(card.windows(5).filter(|w| *w == hdmi).count(), 1);
+                card.windows(5).position(|w| w == hdmi)
+            };
+            assert_eq!(place(false), place(true));
         }
     }
 
     #[test]
     fn the_blocks_fill_exactly_the_stated_length() {
-        for (full, sound, expected) in [
-            (false, STEREO, vec![2, 1, 4, 3, 7, 7, 7, 7]),
-            (true, STEREO, vec![2, 1, 4, 3, 3, 7, 7, 7, 7]),
-            (true, everything(), vec![2, 1, 4, 3, 3, 7, 7, 7, 7]),
+        for (full, sound, dolby_vision, expected) in [
+            (false, STEREO, false, vec![2, 1, 4, 3, 7, 7, 7, 7]),
+            (true, STEREO, false, vec![2, 1, 4, 3, 3, 7, 7, 7, 7]),
+            (true, everything(), false, vec![2, 1, 4, 3, 3, 7, 7, 7, 7]),
+            // The longest one.
+            (true, everything(), true, vec![2, 1, 4, 3, 3, 7, 7, 7, 7, 7]),
         ] {
-            let half = abilities(1, full, sound);
+            let half = abilities(1, full, sound, dolby_vision);
             let (end, mut at, mut kinds) = (usize::from(half[2]), 4, Vec::new());
             while at < end {
                 kinds.push(half[at] >> 5);
@@ -306,16 +348,53 @@ mod tests {
     fn only_the_sockets_of_the_picture_processor_promise_hdr() {
         let has = |card: &[u8], block: &[u8]| card.windows(block.len()).any(|w| w == block);
         for (socket, full) in (1..=5).flat_map(|socket| [(socket, false), (socket, true)]) {
-            let card = card(socket, full, everything());
-            assert_eq!(has(&card, &[0xe3, 6, 0x0d, 1]), socket != 5);
-            assert_eq!(has(&card, &[0xe3, 5, 0xc0, 0]), socket != 5);
+            let card = |dolby_vision| card(socket, full, everything(), dolby_vision);
+            for dolby_vision in [false, true] {
+                let card = card(dolby_vision);
+                assert_eq!(has(&card, &[0xe3, 6, 0x0d, 1]), socket != 5);
+                assert_eq!(has(&card, &[0xe3, 5, 0xc0, 0]), socket != 5);
+            }
+            let block = [0xf9, 1, 0x46, 0xd0, 0];
+            assert_eq!(has(&card(true), &block), socket != 5);
+            assert!(!has(&card(false), &block));
+        }
+    }
+
+    #[test]
+    fn dolby_vision_comes_packed_and_names_the_same_panel_as_the_rest() {
+        let three = |block: &[u8], at: usize| {
+            let [low, a, b] = [0, 1, 2].map(|i| u16::from(block[at + i]));
+            [a << 4 | low >> 4, b << 4 | low & 15]
+        };
+        for (socket, full, flags) in [(1, true, 2), (1, false, 0), (2, true, 0), (2, false, 0)] {
+            let half = abilities(socket, full, STEREO, true);
+            let end = usize::from(half[2]);
+            assert_eq!(half[end - 26], 7 << 5 | 25);
+            let block = &half[end - 25..end];
+            // Version 0 of the block, neither another form nor lamps that the device dims.
+            assert_eq!(block[..5], [1, 0x46, 0xd0, 0, flags]);
+            assert_eq!(three(block, 17), dolby::light());
+            assert_eq!(block[20..], [0x28, 0, 0, 0, 0]);
+            // The first half has the same colors with 10 bits, their lowest two in two bytes.
+            let first = screen(false);
+            for (i, at) in (0..4).zip([27, 29, 31, 33]) {
+                let low = first[25 + i / 2] >> (4 - i % 2 * 4);
+                let [x, y] = [low >> 2 & 3, low & 3].map(u16::from);
+                let rough = [
+                    u16::from(first[at]) << 2 | x,
+                    u16::from(first[at + 1]) << 2 | y,
+                ];
+                for (fine, rough) in three(block, 5 + 3 * i).into_iter().zip(rough) {
+                    assert!(fine.abs_diff(rough * 4) <= 2, "{i}: {fine} {rough}");
+                }
+            }
         }
     }
 
     #[test]
     fn compressed_sound_follows_stereo_and_is_only_there_if_it_is_promised() {
         let sounds = |sound: Formats| {
-            let half = abilities(5, false, sound);
+            let half = abilities(5, false, sound, false);
             let at = 5 + MODES.len();
             assert_eq!(half[at] >> 5, 1);
             half[at + 1..][..usize::from(half[at] & 31)].to_vec()
@@ -336,15 +415,29 @@ mod tests {
             names.next().map(|block| (block[4], block[6]))
         };
         for socket in 1..=5 {
-            assert_eq!(forum(&card(socket, false, STEREO)), None);
+            assert_eq!(forum(&card(socket, false, STEREO, true)), None);
             let expected = if socket == 1 { (120, 3) } else { (75, 1) };
-            assert_eq!(forum(&card(socket, true, STEREO)), Some(expected));
-            let first = |full| card(socket, full, STEREO)[HALF + 5];
+            assert_eq!(forum(&card(socket, true, STEREO, true)), Some(expected));
+            let first = |full| card(socket, full, STEREO, true)[HALF + 5];
             assert_eq!(first(false), MODES[0]);
             assert_eq!(first(true), if socket == 1 { UHD[0] } else { MODES[0] });
         }
-        let [careful, full, others, others_full] = for_controller(STEREO);
+        let [careful, full, others, others_full] = for_controller(STEREO, true);
         assert!(careful != full && others != others_full && careful != others);
+    }
+
+    #[test]
+    fn every_card_promises_more_bits_within_its_own_clock() {
+        for (socket, full) in (1..=5).flat_map(|socket| [(socket, false), (socket, true)]) {
+            let card = card(socket, full, STEREO, true);
+            let mut hdmi = card.windows(7).filter(|w| w[..3] == [0x03, 0x0c, 0]);
+            let hdmi = hdmi.next().unwrap();
+            // 12 and 10 bits per color, and all colors with both.
+            assert_eq!(hdmi[5], 1 << 5 | 1 << 4 | 1 << 3, "{socket} {full}");
+            assert_eq!(u16::from(hdmi[6]) * 5, 300);
+        }
+        // 1080p at 60 Hz with 12 bits needs half as much again as with 8.
+        const { assert!(FULL_HD_60.clock / 100 * 3 / 2 < CAREFUL) };
     }
 
     #[test]

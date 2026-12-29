@@ -1,0 +1,19 @@
+# Optional host integration check only. Tested together in a disposable
+# Python 3.14 environment. Nothing here belongs in a Lumo TV package.
+homeassistant==2026.12.3
+vizaio==0.7.1
+# Core loads the following components even with the minimal test profile.
+ha-ffmpeg==3.2.2
+infrared-protocols==10.9.0
+aiohasupervisor==0.11.0
+home-assistant-frontend==20261125.7
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+rf-protocols==4.3.0
+numpy==2.5.5
+mutagen==1.48.1
+PyTurboJPEG==1.8.3
+av==19.0.2
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2

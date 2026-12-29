@@ -3,12 +3,15 @@
 /m60/target/
 /manager/target/
 /home/target/
+/hub/target/
+/web/target/
 /home/phone/target/
 /line/target/
 /start/target/
 /base/target/
 /net/target/
 /phone/target/
+/player/target/
 __pycache__/
 *.py[cod]
 

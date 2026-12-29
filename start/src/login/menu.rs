@@ -167,6 +167,7 @@ pub fn choose(state: &State, page: &str, row: &str, choice: &Choice) -> Result<S
 mod tests {
     use super::super::keys;
     use super::*;
+    use lumo_line::language::faults;
 
     fn state(text: &str) -> State {
         State {
@@ -182,6 +183,10 @@ mod tests {
     /// The titles of the rows, as the menu gets them.
     fn titles(state: &State, id: &str) -> Vec<String> {
         let page = Page::read(&page(state, id).unwrap().lines(id), id).unwrap();
+        let keys = state.keys.iter();
+        let own = keys.flat_map(|key| [key.name(), key.kind(), key.end()].map(String::from));
+        let faults = faults(&page, &own.collect::<Vec<_>>());
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
         page.rows.into_iter().map(|row| row.title).collect()
     }
 

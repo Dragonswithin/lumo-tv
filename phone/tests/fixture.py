@@ -57,6 +57,17 @@ def main(file, address, screen):
     new["unsupported"] = ask(terms, result="URI_NOT_FOUND")
     for name in KEYS:
         ask("/key_command/", fixture[name])
+    # Home is asynchronous. Use the hash of the displayed source, and
+    # exercise both of the lists consumed by the phone and automation.
+    if any(item["CNAME"] == "lumohub" for item in new["initial"]["ITEMS"][0]["VALUE"]):
+        end = time.monotonic() + 3
+        while ask(LIVE + "current_input")["ITEMS"][0]["VALUE"] != "Lumo Hub":
+            if time.monotonic() > end:
+                raise SystemExit("Home never reached the Hub screen")
+            time.sleep(0.02)
+        assert [item["CNAME"] for item in ask(LIVE + "current_inputs")["ITEMS"][0]["VALUE"]
+                if item["SELECTED"]] == ["lumohub"]
+        assert sum(item["CNAME"] == "lumohub" for item in ask(LIVE + "name_input")["ITEMS"]) == 1
     choose("hdmi1")
     if not new.keys() <= fixture.keys():
         raise SystemExit("Lumo Remote has another fixture now")

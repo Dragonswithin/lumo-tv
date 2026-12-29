@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Use the same opaque surfaces and selection colors as the television.
+   Keep the full-size photo, pan controls and slideshow transitions intact. */
+html, body, #setup, #browse { background: #0a1720 !important; color: #f4f5ef; }
+#setup { font-family: 'DejaVu Sans', sans-serif; }
+.setup-bg { display: none; }
+#setup *, #browse .tile, #browse .thumb, #browse #rail, #browse .rail-item {
+    box-shadow: none !important;
+    transition: none !important;
+    text-shadow: none !important;
+}
+#setup .hint, #setup label, #setup .msg:not(.error), #setup .brand-name span { color: #b0c5cf; }
+#setup input, #setup .chip, #setup .seg, #setup .segmented,
+#setup button, #rail { background: #172d39; color: #f4f5ef; }
+#setup input { border: 3px solid #3a5260; }
+#setup input:focus { border-color: #72edc6; }
+#setup .seg.on, #rail .rail-item.current { background: #285063; color: #f4f5ef; }
+#setup .seg:focus, #setup .chip:focus, #setup button:focus,
+#rail .rail-item.focused, #rail .rail-item.focused .icon {
+    background: #72edc6;
+    border-color: #72edc6;
+    color: #0a1720;
+}
+#rail .rail-item.current:not(.focused) .icon { color: #72edc6; }
+#browse .tile.photo { border-radius: 0; }
+#browse .tile.focused {
+    z-index: auto;
+    transform: none;
+    outline: 5px solid #72edc6;
+    outline-offset: -5px;
+}
+/* A blurred date badge costs about 100 ms on every selection, even
+   between two photographs taken in the same month. */
+#browse #when {
+    background: #172d39;
+    border-radius: 0;
+    box-shadow: none;
+}
+/* Keep the border above the cached photograph and the tile stationary. */
+#browse .tile.photo.focused { outline: none; }
+#browse .tile.photo::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 5px solid transparent;
+    pointer-events: none;
+}
+#browse .tile.photo.focused::after { border-color: #72edc6; }

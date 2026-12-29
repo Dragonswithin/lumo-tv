@@ -64,8 +64,9 @@ impl Room {
     }
 
     fn go_to(&mut self, title: &str) {
-        while row(&self.screen())["title"] != title {
-            self.press(&["down"]).unwrap();
+        let mut screen = self.screen();
+        while row(&screen)["title"] != title {
+            screen = self.press(&["down"]).unwrap()["screen"].clone();
         }
     }
 }
@@ -158,7 +159,7 @@ fn the_first_look_tells_what_the_tv_does() {
         !status.to_string().contains("LAB0123"),
         "nobody needs the serial number"
     );
-    room.lab.play(Format::DolbyDigital, false);
+    room.lab.play(Format::DolbyDigital, Format::Stereo);
     let status = room.tool("tv_status", json!({})).unwrap();
     assert_eq!(status["sound_format"], "Dolby Digital");
     room.lab.set("audio/tv_speakers", "Off");

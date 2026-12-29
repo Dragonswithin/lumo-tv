@@ -13,8 +13,13 @@
 //!
 //! In a dark room a usual picture needs less light. `light` says how bright the room is, and
 //! `Looks::of` has the look for that.
+//!
+//! If nobody has chosen a picture mode, Lumo takes one that fits the purpose of the picture, see
+//! `Mode::for_purpose`. The way to that is the same as for HDR: `Looks` has all of them, and the
+//! first picture of a signal decides. So nothing changes while somebody watches.
+//! A movie from the net keeps the usual mode, see `Looks::for_movies`.
 use crate::fit::Fit;
-use crate::signal::Signal;
+use crate::signal::{Purpose, Signal};
 use tuner::Tuner;
 
 pub mod steps;
@@ -70,21 +75,37 @@ pub enum Mode {
     Computer,
 }
 
-/// The looks of an input for both kinds of a picture. Which one it needs is only known when
+/// The looks of an input for every kind of a picture. Which one it needs is only known when
 /// the picture arrives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Looks {
     pub usual: Look,
     pub hdr: Look,
+    /// The same two for each purpose, in the order of `Purpose::ALL`, if Lumo chooses the mode.
+    /// Those above are the ones for `Purpose::Any` then.
+    pub by_purpose: Option<Box<[[Look; 2]; Purpose::ALL.len()]>>,
 }
 
 impl Looks {
+    /// The same without a choice by the purpose, see `Settings::for_movie`.
+    pub fn for_movies(self) -> Self {
+        Self {
+            by_purpose: None,
+            ..self
+        }
+    }
+
     /// The look for this picture in a room with this much light, 0 to 100, see `light`.
     pub fn of(&self, signal: Signal, light: u8) -> Look {
+        let own = self.by_purpose.as_ref();
+        let [usual, hdr] = match own.map(|looks| &looks[signal.purpose() as usize]) {
+            Some([usual, hdr]) => [usual, hdr],
+            None => [&self.usual, &self.hdr],
+        };
         if signal.is_hdr() {
-            self.hdr.clone()
+            hdr.clone()
         } else {
-            self.usual.in_light(light)
+            usual.in_light(light)
         }
     }
 }
@@ -139,6 +160,17 @@ impl Mode {
         Self::Computer,
     ];
 
+    /// The one that Lumo chooses for a picture. Films get the colors that they were made with and no
+    /// motion that is not in them. For a game the time counts, and for a computer every pixel.
+    pub fn for_purpose(purpose: Purpose) -> Self {
+        match purpose {
+            Purpose::Any => Self::Standard,
+            Purpose::Film => Self::Calibrated,
+            Purpose::Game => Self::Game,
+            Purpose::Computer => Self::Computer,
+        }
+    }
+
     /// The usual values of this mode.
     pub fn look(self) -> Look {
         match self {
@@ -156,6 +188,7 @@ impl Mode {
         Looks {
             usual: self.look(),
             hdr: self.hdr_look(),
+            by_purpose: None,
         }
     }
 

@@ -47,7 +47,11 @@ fn world(steps: &str) -> Output {
             "-c",
             &script,
         ])
-        .args(["test", program])
+        .args([
+            "test",
+            program,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/release.sh"),
+        ])
         .stdin(Stdio::null())
         .env("TMPDIR", Path::new(env!("CARGO_TARGET_TMPDIR")))
         .output()
@@ -249,14 +253,13 @@ fn a_bad_folder_ends_with_the_original() {
     );
 }
 
-/// An archive as `tools/base.sh` makes it. `$1` of `version` is what the version calls itself.
+/// Use the production writer and keep the content-derived name.
 const VERSIONS: &str = r#"
 at=$tv/data/lumo-system
+fixture=$2
 version() {
-    rm -rf "$tv/made"; mkdir -p "$tv/made/tree/bin" "$tv/made/tree/original"
-    mkdir "$tv/made/tree/etc"; echo "$1" > "$tv/made/tree/etc/version"
-    echo "$1" > "$tv/made/tree/bin/run_plfapp.sh"; chmod 755 "$tv/made/tree/bin/run_plfapp.sh"
-    tar --format=ustar --owner=0 --group=0 --sort=name -C "$tv/made" -cf - tree
+    rm -rf "$tv/made"; mkdir "$tv/made"
+    bash "$fixture" "$tv/made" "$1"
 }
 restart() { if [ -d "$tv/system/original" ]; then umount -l "$tv/system"; fi; $start choose; runs; }
 named() { $start status | grep '^version'; }
@@ -270,7 +273,7 @@ fn an_update_takes_over_at_the_next_start_and_goes_if_it_fails() {
         $start next lumo; is "$(restart)" lumo; is "$(waits)" "no no "
         version two | $start update; is "$(runs)" lumo; is "$(waits)" "yes no "
         is "$(named)" "version unknown"
-        is "$(restart)" two; is "$(named)" "version two"; is "$(waits)" "no yes "; is "$(cat "$at/plan")" "lumo 1"
+        is "$(restart)" two; is "$(named)" "version $(cat "$tv/made/tree/etc/version")"; is "$(waits)" "no yes "; is "$(cat "$at/plan")" "lumo 1"
         # It has three tries, and then the one before it has three.
         is "$(restart)" two; is "$(restart)" two; is "$(cat "$at/plan")" "lumo 3"
         is "$(restart)" lumo; is "$(waits)" "no no "; is "$(cat "$at/plan")" "lumo 1"
@@ -292,7 +295,7 @@ fn the_first_version_comes_the_same_way() {
         # A login can leave every right to a new file, or none.
         for mask in 000 077; do
             rm -r "$at"; version one > "$tv/one"; (umask "$mask"; $start update < "$tv/one")
-            is "$(stat -c %a "$at" "$at/new/bin" "$at/new/bin/run_plfapp.sh" | tr '\n' ' ')" "755 755 755 "
+            is "$(stat -c %a "$at" "$at/new/bin" "$at/new/bin/lumo-base" | tr '\n' ' ')" "755 755 755 "
         done
         is "$(restart)" original
         $start next lumo original; is "$(restart)" one; is "$(restart)" original

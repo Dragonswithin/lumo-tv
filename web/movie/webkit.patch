@@ -1,0 +1,216 @@
+Let WebKit's player work with a film that no page ever paints.
+
+Applies to WPE WebKit 2.54.6. `web/gpu/tests/wpe-build/prepare.py` applies it for the platform
+build. With WebKit's own way for a TV's decoder ("hole punch") the sinks of `web/movie` hand the
+compressed film over, and the page has a hole above it. That code expects WebKit's compositor and a
+sink that brings pictures back. Lumo has neither, so four places need help:
+
+* videoSinkCapsChanged: go on without a first picture, because none comes back.
+* configureElement: obey WPE_SHELL_DISABLE_MEDIA_DISK_CACHE for a file, too. The viewer has no disk.
+* paint: make the hole here when the page is painted without a compositor.
+* createVideoSink: learn the size of the film from the sink's pad, as the usual sink reports it.
+
+One place concerns the end of a film:
+
+* prepareSeek: jump at once after the end of a file. The end leaves the film paused. WebKit would
+  wait for a change of that state, and none comes before somebody plays the film again.
+
+Two places concern the pieces of a film that a page hands to Media Source:
+
+* setupDemuxing: `lumopieces` in front of the reader for MP4, where WebKit has an element that does
+  nothing. It corrects a wrong time that FFmpeg writes, see pieces.c.
+* playbackPosition: no time after the end. The last packet of sound can be longer than its piece
+  says. WebKit looks for missing data four times a second, finds none for such a time and pauses. It
+  only takes this for the end of the film if the two times are equal, and the page waits for good.
+
+Five more places tell a page what the TV shows. WebKit has fixed answers there for this port:
+
+* color-gamut, dynamic-range and MediaCapabilities: the page hears yes to HDR if the launcher has
+  set LUMO_MOVIE_HDR. The film keeps its own colors. Only the page above it stays in ordinary ones.
+* vp09: a yes for profile 0 only. The others have more than 8 bits or more color than the TV's
+  decoder can read.
+* dvh1 and dvhe require dolby-vision in LUMO_MOVIE_ALSO. Profile 5 is limited to levels
+  01 through 07. Check an explicit rate in both type and MediaCapabilities questions.
+  The base also checks timestamps because a stream can change speed during playback.
+
+--- a/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/MediaPlayerPrivateGStreamer.cpp
+@@ -782,7 +782,10 @@
+     m_isSeeking = true;
+     m_seekTarget = target;
+ 
+-    if (getStateResult == GST_STATE_CHANGE_ASYNC || state < GST_STATE_PAUSED || m_isEndReached) {
++    // Lumo: the end of a file leaves the pipeline paused. Its state would not change again before play(), so
++    // nothing would run a pending seek.
++    bool restsAtEnd = m_isEndReached && !player->isLooping() && getStateResult == GST_STATE_CHANGE_SUCCESS && state == GST_STATE_PAUSED;
++    if (getStateResult == GST_STATE_CHANGE_ASYNC || state < GST_STATE_PAUSED || (m_isEndReached && !restsAtEnd)) {
+         m_isSeekPending = true;
+         if (m_isEndReached && (!player->isLooping() || !isSeamlessSeekingEnabled())) {
+             GST_DEBUG_OBJECT(pipeline(), "[Seek] reset pipeline");
+@@ -1434,7 +1437,8 @@
+ 
+     GST_DEBUG_OBJECT(videoSinkPad, "Received new caps: %" GST_PTR_FORMAT, caps.get());
+ 
+-    if (!hasFirstVideoSampleReachedSink()) {
++    // Below a hole no sample ever comes back from the sink.
++    if (!isHolePunchRenderingEnabled() && !hasFirstVideoSampleReachedSink()) {
+         // We want to wait for the sink to receive the first buffer before emitting dimensions, since only by then we
+         // are guaranteed that any potential tag event with a rotation has been handled.
+         GST_DEBUG_OBJECT(videoSinkPad, "Ignoring notify::caps until the first buffer reaches the sink.");
+@@ -1759,6 +1763,11 @@
+     else if (m_canFallBackToLastFinishedSeekPosition)
+         playbackPosition = m_seekTarget.time;
+ 
++    // Lumo: the last packet of sound can be longer than its piece says. There is no data for a time after the
++    // end, so WebKit would pause there for good, without the end.
++    if (isMediaSource())
++        playbackPosition = std::min(playbackPosition, duration());
++
+     setCachedPosition(playbackPosition);
+     invalidateCachedPositionOnNextIteration();
+     return playbackPosition;
+@@ -2828,7 +2837,7 @@
+     if (startsWith(name.span(), "urisourcebin"_s) && !m_isLegacyPlaybin && m_preload == MediaPlayer::Preload::Auto) {
+         if (isBlob)
+             g_object_set(element, "ring-buffer-max-size", static_cast<guint64>(2 * MB), nullptr);
+-        else if (!isMediaSource() && !isMediaStreamPlayer())
++        else if (!isMediaSource() && !isMediaStreamPlayer() && !isMediaDiskCacheDisabled())
+             g_object_set(element, "download", TRUE, nullptr);
+     }
+ 
+@@ -4350,6 +4359,12 @@
+     if (!m_pageIsVisible || isSuspended())
+         return;
+ 
++    if (isHolePunchRenderingEnabled()) {
++        // The film is below the page. The compositor would make the hole, but this may be painting without one.
++        context.clearRect(rect);
++        return;
++    }
++
+     // Keep a reference to the sample to avoid keeping the sampleMutex locked, which would be prone
+     // to deadlocks if triggerRepaint is called while the video frame converter is blocked on its
+     // state change.
+@@ -4584,6 +4599,12 @@
+         m_videoSink = createHolePunchVideoSink();
+         // Do not check the m_videoSink value. The nullptr case will trigger auto-plugging in playbin.
+         pushNextHolePunchBuffer();
++        if (m_videoSink) {
++            GRefPtr pad = adoptGRef(gst_element_get_static_pad(m_videoSink.get(), "sink"));
++            g_signal_connect(pad.get(), "notify::caps", G_CALLBACK(+[](GstPad* videoSinkPad, GParamSpec*, MediaPlayerPrivateGStreamer* player) {
++                player->videoSinkCapsChanged(videoSinkPad);
++            }), this);
++        }
+         return m_videoSink.get();
+     }
+ 
+--- a/Source/WebCore/css/query/MediaQueryFeatures.cpp
++++ b/Source/WebCore/css/query/MediaQueryFeatures.cpp
+@@ -386,7 +386,7 @@
+                     return true;
+                 if (frame->settings().forcedSupportsHighDynamicRangeValue() == ForcedAccessibilityValue::Off)
+                     return false;
+-                return screenSupportsHighDynamicRange(protect(frame->mainFrame().virtualView()).get());
++                return screenSupportsExtendedColor(protect(frame->mainFrame().virtualView()).get());
+             }();
+ 
+             MatchingIdentifiers identifiers { CSSValueStandard };
+--- a/Source/WebCore/platform/graphics/gstreamer/GStreamerRegistryScanner.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/GStreamerRegistryScanner.cpp
+@@ -560,7 +560,9 @@
+             m_decoderCodecMap.add("vp9"_s, vp9DecoderAvailable);
+             m_decoderCodecMap.add("x-vp9"_s, vp9DecoderAvailable);
+             m_decoderCodecMap.add("vp9.0"_s, vp9DecoderAvailable);
+-            m_decoderCodecMap.add("vp09*"_s, vp9DecoderAvailable);
++            // The TV's decoder has profile 0 only, that is 8 bits.
++            m_decoderCodecMap.add("vp09"_s, vp9DecoderAvailable);
++            m_decoderCodecMap.add("vp09.00*"_s, vp9DecoderAvailable);
+         }
+         if (opusSupported)
+             m_decoderMimeTypeSet.add(("audio/webm"_s));
+@@ -594,6 +596,12 @@
+         m_decoderCodecMap.add("x-h265"_s, h265DecoderAvailable);
+         m_decoderCodecMap.add("hvc1*"_s, h265DecoderAvailable);
+         m_decoderCodecMap.add("hev1*"_s, h265DecoderAvailable);
++        // Dolby Vision in one layer is HEVC, too. The launcher says whether the TV can show it.
++        const char* also = g_getenv("LUMO_MOVIE_ALSO");
++        if (also && strstr(also, "dolby-vision")) {
++            for (auto codec : { "dvh1.05.0[1-7]"_s, "dvhe.05.0[1-7]"_s, "dvh1.08*"_s, "dvhe.08*"_s })
++                m_decoderCodecMap.add(codec, h265DecoderAvailable);
++        }
+     }
+ 
+     if (shouldAddMP4Container) {
+@@ -872,6 +880,20 @@
+     return false;
+ }
+ 
++// A single-layer profile 5 stream needs a brightness description on every
++// frame. The television can process at most 30 per second. Profile 8 can
++// play its underlying HEVC image without that processing.
++static bool exceedsLumoVisionRate(const Vector<String>& codecs, double rate)
++{
++    if (rate <= 30)
++        return false;
++    for (auto& codec : codecs) {
++        if (codec.startsWithIgnoringASCIICase("dvh1.05."_s) || codec.startsWithIgnoringASCIICase("dvhe.05."_s))
++            return true;
++    }
++    return false;
++}
++
+ MediaPlayerEnums::SupportsType GStreamerRegistryScanner::isContentTypeSupported(Configuration configuration, const ContentType& contentType, const Vector<ContentType>& contentTypesRequiringHardwareSupport, CaseSensitiveCodecName caseSensitive) const
+ {
+     VideoDecodingLimits* videoDecodingLimits = nullptr;
+@@ -907,6 +929,8 @@
+         return SupportsType::IsNotSupported;
+ 
+     const auto& codecs = contentType.codecs();
++    if (configuration == Configuration::Decoding && exceedsLumoVisionRate(codecs, frameRate))
++        return SupportsType::IsNotSupported;
+ 
+ #if ENABLE(ENCRYPTED_MEDIA)
+     String cryptoblockformat = contentType.parameter("cryptoblockformat"_s);
+@@ -1136,7 +1160,7 @@
+ #if ENABLE(WPE_PLATFORM)
+         Ref platformScreen = PlatformScreen::singleton();
+         auto* scrData = platformScreen->screenData(platformScreen->primaryScreenDisplayID());
+-        if (!scrData || !scrData->screenSupportsHighDynamicRange) {
++        if ((!scrData || !scrData->screenSupportsHighDynamicRange) && !screenSupportsExtendedColor()) {
+             // Check HDR metadata field
+             if (videoConfiguration.hdrMetadataType.has_value())
+                 return { false, false, nullptr };
+@@ -1155,6 +1179,8 @@
+             return { false, false, nullptr };
+ 
+         auto codecs = contentType.codecs();
++        if (configuration == Configuration::Decoding && exceedsLumoVisionRate(codecs, videoConfiguration.framerate))
++            return { false, false, nullptr };
+         allCodecs.appendVector(codecs);
+         videoCodecs.appendVector(WTF::move(codecs));
+     }
+--- a/Source/WebCore/platform/wpe/PlatformScreenWPE.cpp
++++ b/Source/WebCore/platform/wpe/PlatformScreenWPE.cpp
+@@ -152,7 +152,9 @@
+ 
+ bool screenSupportsExtendedColor(Widget*)
+ {
+-    return false;
++    // Pages ask this about films. The TV shows them itself below the page, in the colors of the film.
++    static const bool filmsInHDR = getenv("LUMO_MOVIE_HDR");
++    return filmsInHDR;
+ }
+ 
+ } // namespace WebCore
+--- a/Source/WebCore/platform/graphics/gstreamer/mse/AppendPipeline.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/mse/AppendPipeline.cpp
+@@ -124,7 +124,8 @@
+ 
+     if (type.endsWith("mp4"_s) || type.endsWith("aac"_s)) {
+         m_demux = makeGStreamerElement("qtdemux"_s);
+-        m_typefind = makeGStreamerElement("identity"_s);
++        // Media servers cut films with FFmpeg, and that can give two pictures the same time.
++        m_typefind = makeGStreamerElement("lumopieces"_s);
+         GRefPtr<GstCaps> caps = adoptGRef(gst_caps_new_simple("video/quicktime", "variant", G_TYPE_STRING, "mse-bytestream", NULL));
+         gst_app_src_set_caps(GST_APP_SRC(m_appsrc.get()), caps.get());
+     } else if (type.endsWith("webm"_s)) {

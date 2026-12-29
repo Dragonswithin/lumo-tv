@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! How the pages say what a `library` knows: times, numbers of episodes, languages, tracks, and
+//! whether the TV gets a film as it is.
+use crate::library::{Item, Medium, Picture, Range, Title, Track};
+use std::time::Duration;
+
+/// How long something is, such as `1 h 32 min`. Less than a minute counts as one.
+pub fn long(time: Duration) -> String {
+    let minutes = time.as_secs().div_ceil(60);
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{} min", minutes.max(1)),
+        (hours, 0) => format!("{hours} h"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+/// A place in a film, such as `1:02:05`.
+pub fn place(position: Duration) -> String {
+    let seconds = position.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    match hours {
+        0 => format!("{minutes}:{seconds:02}"),
+        _ => format!("{hours}:{minutes:02}:{seconds:02}"),
+    }
+}
+
+/// `S2 E4`, as far as the numbers are known.
+pub fn number(item: &Item) -> String {
+    let part = |letter: &str, number: Option<u32>| number.map(|number| format!("{letter}{number}"));
+    let parts = [part("S", item.season), part("E", item.episode)];
+    parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
+/// The same for somebody who has time to read.
+pub fn full_number(item: &Item) -> Option<String> {
+    match (item.season, item.episode) {
+        (Some(season), Some(episode)) => Some(format!("Season {season}, episode {episode}")),
+        (None, Some(episode)) => Some(format!("Episode {episode}")),
+        _ => None,
+    }
+}
+
+/// How much of it is still to see, if somebody has begun.
+pub fn left(item: &Item) -> Option<String> {
+    let left = item.length.checked_sub(item.position)?;
+    (!item.position.is_zero() && !left.is_zero()).then(|| format!("{} left", long(left)))
+}
+
+/// What is known of these, with a point between two of them.
+pub fn list<const N: usize>(parts: [Option<String>; N]) -> String {
+    let there = parts.into_iter().flatten().filter(|part| !part.is_empty());
+    there.collect::<Vec<_>>().join(" · ")
+}
+
+/// The name of a language in English, and whether the TV has its letters.
+fn language(code: &str) -> Option<(&'static str, bool)> {
+    let known = |names: &[(&'static str, &'static str)]| {
+        let is_it = |(codes, _): &&(&str, &str)| codes.split(' ').any(|known| known == code);
+        names.iter().find(is_it).map(|(_, name)| *name)
+    };
+    let latin = known(&LATIN).map(|name| (name, true));
+    latin.or_else(|| known(&OTHERS).map(|name| (name, false)))
+}
+
+/// Codes of ISO 639-2. Some languages have two.
+const LATIN: [(&str, &str); 36] = [
+    ("eng", "English"),
+    ("spa", "Spanish"),
+    ("fre fra", "French"),
+    ("ger deu", "German"),
+    ("ita", "Italian"),
+    ("por", "Portuguese"),
+    ("dut nld", "Dutch"),
+    ("swe", "Swedish"),
+    ("nor nob nno", "Norwegian"),
+    ("dan", "Danish"),
+    ("fin", "Finnish"),
+    ("ice isl", "Icelandic"),
+    ("pol", "Polish"),
+    ("cze ces", "Czech"),
+    ("slo slk", "Slovak"),
+    ("slv", "Slovenian"),
+    ("hrv", "Croatian"),
+    ("bos", "Bosnian"),
+    ("hun", "Hungarian"),
+    ("rum ron", "Romanian"),
+    ("tur", "Turkish"),
+    ("est", "Estonian"),
+    ("lav", "Latvian"),
+    ("lit", "Lithuanian"),
+    ("alb sqi", "Albanian"),
+    ("cat", "Catalan"),
+    ("baq eus", "Basque"),
+    ("glg", "Galician"),
+    ("gle", "Irish"),
+    ("wel cym", "Welsh"),
+    ("lat", "Latin"),
+    ("ind", "Indonesian"),
+    ("may msa", "Malay"),
+    ("fil tgl", "Filipino"),
+    ("swa", "Swahili"),
+    ("afr", "Afrikaans"),
+];
+const OTHERS: [(&str, &str); 26] = [
+    ("rus", "Russian"),
+    ("ukr", "Ukrainian"),
+    ("bel", "Belarusian"),
+    ("bul", "Bulgarian"),
+    ("mac mkd", "Macedonian"),
+    ("srp", "Serbian"),
+    ("gre ell", "Greek"),
+    ("heb", "Hebrew"),
+    ("ara", "Arabic"),
+    ("per fas", "Persian"),
+    ("urd", "Urdu"),
+    ("hin", "Hindi"),
+    ("ben", "Bengali"),
+    ("pan", "Punjabi"),
+    ("mar", "Marathi"),
+    ("tam", "Tamil"),
+    ("tel", "Telugu"),
+    ("kan", "Kannada"),
+    ("mal", "Malayalam"),
+    ("tha", "Thai"),
+    ("vie", "Vietnamese"),
+    ("chi zho", "Chinese"),
+    ("jpn", "Japanese"),
+    ("kor", "Korean"),
+    ("geo kat", "Georgian"),
+    ("arm hye", "Armenian"),
+];
+
+/// What a track is called.
+pub fn track(track: &Track) -> String {
+    let code = track.language.as_deref();
+    let language = code.and_then(language).map(|(name, _)| name);
+    match (language, track.name.as_deref()) {
+        (Some(language), None) => language.into(),
+        // The name often says the language again.
+        (Some(language), Some(name)) if name.contains(language) => name.into(),
+        (Some(language), Some(name)) => format!("{language}, {name}"),
+        (None, Some(name)) => name.into(),
+        (None, None) => format!("Track {}", track.number),
+    }
+}
+
+/// How many channels its sound has, as people say it.
+pub fn channels(track: &Track) -> String {
+    match track.channels {
+        0 => String::new(),
+        1 => "Mono".into(),
+        2 => "Stereo".into(),
+        count @ (6 | 8) => format!("{}.1", count - 1),
+        count => format!("{count} channels"),
+    }
+}
+
+/// Why somebody could not read these subtitles, or nothing.
+pub fn obstacle(track: &Track) -> &'static str {
+    let code = track.language.as_deref();
+    let is_readable = code.and_then(language).is_none_or(|(_, is_latin)| is_latin);
+    match track.medium {
+        Medium::Subtitles if !is_readable => "The TV has no letters for this language yet.",
+        _ => "",
+    }
+}
+
+fn picture(picture: &Picture) -> String {
+    let size = match picture.width.max(picture.height.saturating_mul(16) / 9) {
+        3200.. => "4K",
+        2240.. => "1440p",
+        1600.. => "1080p",
+        1200.. => "720p",
+        _ => "SD",
+    };
+    let range = match picture.range {
+        Range::Sdr => return size.into(),
+        Range::Hdr10 => "HDR10",
+        Range::Hlg => "HLG",
+        Range::DolbyVision => "Dolby Vision",
+    };
+    format!("{size} {range}")
+}
+
+/// What the TV gets of a film with this sound, in one honest line.
+pub fn form(title: &Title, sound: Option<&Track>) -> String {
+    let is_sound_original = sound.is_none_or(|track| track.is_original);
+    let form = match (title.picture.is_original, is_sound_original) {
+        (true, true) => "Plays as it is",
+        (true, false) => "The server converts the sound",
+        (false, true) => "The server converts the picture",
+        (false, false) => "The server converts picture and sound",
+    };
+    format!("{}   ·   {form}", picture(&title.picture))
+}
+
+/// The beginning of a longer text, up to the end of a word.
+pub fn cut(text: &str, letters: usize) -> String {
+    if letters == 0 {
+        return String::new();
+    }
+    let Some((limit, next)) = text.char_indices().nth(letters - 1) else {
+        return text.into();
+    };
+    if limit + next.len_utf8() == text.len() {
+        return text.into();
+    }
+    let mut short = text[..limit].to_owned();
+    if !next.is_whitespace()
+        && !matches!(next, ',' | ';' | ':' | '.' | '-')
+        && let Some(end) = short.rfind(char::is_whitespace).filter(|end| *end > 0)
+    {
+        short.truncate(end);
+    }
+    let end = short.trim_end_matches([',', ';', ':', '.', '-', ' ']).len();
+    short.truncate(end);
+    short + "…"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::Library;
+    use crate::sample::Sample;
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn times_are_as_long_as_they_have_to_be() {
+        for (seconds, expected) in [
+            (0, "1 min"),
+            (61, "2 min"),
+            (3600, "1 h"),
+            (5520, "1 h 32 min"),
+        ] {
+            assert_eq!(long(Duration::from_secs(seconds)), expected);
+        }
+        for (seconds, expected) in [(0, "0:00"), (65, "1:05"), (3725, "1:02:05")] {
+            assert_eq!(place(Duration::from_secs(seconds)), expected);
+        }
+    }
+
+    #[test]
+    fn an_episode_has_its_numbers_and_a_film_what_is_left() {
+        let home = Sample::default().home().unwrap();
+        let [film, episode] = &home.begun[..] else {
+            panic!()
+        };
+        assert_eq!((number(film), full_number(film)), (String::new(), None));
+        assert_eq!(left(film).as_deref(), Some("49 min left"));
+        assert_eq!(number(episode), "S2 E4");
+        assert_eq!(full_number(episode).as_deref(), Some("Season 2, episode 4"));
+        assert_eq!(left(&home.next[0]), None);
+        let special = Item {
+            season: None,
+            ..episode.clone()
+        };
+        assert_eq!(number(&special), "E4");
+        assert_eq!(full_number(&special).as_deref(), Some("Episode 4"));
+        let over = Item {
+            position: film.length + MINUTE,
+            ..film.clone()
+        };
+        assert_eq!(left(&over), None);
+    }
+
+    #[test]
+    fn a_track_is_called_what_people_call_it() {
+        let named = |code: Option<&str>, name: Option<&str>, medium, channels| Track {
+            number: 3,
+            medium,
+            language: code.map(Into::into),
+            name: name.map(Into::into),
+            channels,
+            is_original: true,
+            is_usual: false,
+        };
+        let sound = |code, name, count| named(code, name, Medium::Sound, count);
+        for (track, title, note) in [
+            (sound(Some("eng"), None, 6), "English", "5.1"),
+            (
+                sound(Some("deu"), Some("Kommentar"), 2),
+                "German, Kommentar",
+                "Stereo",
+            ),
+            (
+                sound(Some("eng"), Some("English (Atmos)"), 8),
+                "English (Atmos)",
+                "7.1",
+            ),
+            (sound(None, Some("Music"), 4), "Music", "4 channels"),
+            (sound(Some("xyz"), None, 1), "Track 3", "Mono"),
+        ] {
+            let found = (super::track(&track), super::channels(&track));
+            assert_eq!(found, (title.into(), note.into()));
+            assert_eq!(obstacle(&track), "");
+        }
+        let words = |code| obstacle(&named(Some(code), None, Medium::Subtitles, 0));
+        assert_eq!([words("ger"), words("zxx")], [""; 2]);
+        assert!(words("ell").contains("no letters"));
+        assert_eq!(obstacle(&sound(Some("ell"), None, 2)), "");
+    }
+
+    #[test]
+    fn one_line_says_what_the_server_has_to_do() {
+        let mut sample = Sample::default();
+        let mut form = |name: &str| {
+            let id = sample.search(name).unwrap().remove(0).id;
+            let mut title = sample.title(&id).unwrap();
+            let sound = title.tracks[0].clone();
+            let first = super::form(&title, Some(&sound));
+            title.picture.is_original = false;
+            title.picture.range = Range::DolbyVision;
+            [first, super::form(&title, Some(&sound))]
+        };
+        assert_eq!(
+            form("Blue Hour"),
+            [
+                "4K HDR10   ·   Plays as it is",
+                "4K Dolby Vision   ·   The server converts the picture",
+            ]
+        );
+        assert_eq!(
+            form("Night Flight"),
+            [
+                "1080p   ·   The server converts the sound",
+                "1080p Dolby Vision   ·   The server converts picture and sound",
+            ]
+        );
+        let wide = Picture {
+            width: 3840,
+            height: 1606,
+            range: Range::Sdr,
+            is_original: true,
+        };
+        assert_eq!(picture(&wide), "4K");
+        let old = Picture {
+            width: 1440,
+            height: 1080,
+            ..wide
+        };
+        assert_eq!(picture(&old), "1080p");
+    }
+
+    #[test]
+    fn a_text_ends_with_a_word() {
+        assert_eq!(
+            cut("The last ferry has left.", 30),
+            "The last ferry has left."
+        );
+        assert_eq!(cut("The last ferry, it has left.", 16), "The last ferry…");
+        assert_eq!(cut("Überfahrtsgesellschaft", 5), "Über…");
+        assert_eq!(cut("Short", 0), "");
+        assert_eq!(cut("Stars", 1), "…");
+        assert_eq!(cut("Qué tal", 7), "Qué tal");
+        assert_eq!(cut("Time to go home", 11), "Time to go…");
+        assert_eq!(cut("Time to go home", 10), "Time to…");
+        let ferry = cut("The last ferry has left.", 20);
+        assert!(ferry.chars().count() <= 20, "{ferry}");
+    }
+}

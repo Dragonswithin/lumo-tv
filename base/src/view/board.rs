@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The keyboard on the screen: a panel low in the picture, with the text above the keys.
 //!
-//! It comes from below the screen and goes back there. The bright bar of the focus glides
-//! from key to key, over the text while the arrows move the cursor, and to the title. The
-//! arrow there means the same as on a page of the menu: back. Everything that the bar
-//! covers has dark letters. What the keys do is the work of `Keyboard`.
+//! It comes from below the screen and goes back there, and the menu goes up meanwhile. There
+//! is a letter in nearly every row of it. To write all of them in every picture would take
+//! the TV too long, so the whole screen moves, see `View::turn`. Over a page of the Hub, which
+//! has to stay where it is, only the keyboard does.
+//!
+//! The bright bar of the focus glides from key to key, over the text while the arrows move
+//! the cursor, and to the title. The arrow there means the same as on a page of the menu:
+//! back. Everything that the bar covers has dark letters. What the keys do is the work of
+//! `Keyboard`.
 use super::part::{Element, Step};
 use super::style::{
     DIM, INK, MINT, QUIET, RIM, SAFE, SOFT, THICK_GLASS, WHITE, back, faded, moved,
@@ -13,10 +18,10 @@ use crate::HEIGHT;
 use crate::area::Area;
 use crate::canvas::Canvas;
 use crate::keyboard::{COLUMNS, Cap, Focus, Keyboard, Layer, ROWS, Spot};
+use crate::language::{say, tell};
 use crate::motion::Glide;
 use crate::shape::{convex, line, outline};
 use crate::text::{BODY, CODE, Font, LABEL, SMALL};
-use std::borrow::Cow;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -44,6 +49,12 @@ const INSET: i32 = 26;
 const ARROW: i32 = 34;
 const MOVE: Duration = Duration::from_millis(130);
 const MENU: &str = "MENU";
+
+/// A keyboard with fewer rows has a lower panel, and everything on it is this much further
+/// down than in the constants.
+fn depth(keyboard: &Keyboard) -> i32 {
+    PITCH.1 * (ROWS - keyboard.rows()) as i32
+}
 
 pub struct Board {
     shown: Keyboard,
@@ -105,14 +116,14 @@ impl Text {
         }
     }
 
-    /// Draw it with the cursor. If it is too long for the field, the cursor is in the
+    /// Draw it in this field, with the cursor. If it is too long for the field, the cursor is in the
     /// middle, or closer to the end that it is near.
-    fn draw(&self, canvas: &mut Canvas, font: &Font, color: u32, cursor: u32) {
+    fn draw(&self, canvas: &mut Canvas, field: Area, font: &Font, color: u32, cursor: u32) {
         let inside = Area::new(
-            FIELD.x + INSET,
-            FIELD.y,
-            FIELD.width - 2 * INSET,
-            FIELD.height,
+            field.x + INSET,
+            field.y,
+            field.width - 2 * INSET,
+            field.height,
         );
         let (place, end) = (self.places[self.cursor], self.places[self.letters.len()]);
         let beyond = (end - inside.width).max(0);
@@ -140,12 +151,17 @@ impl Text {
 /// What the text needs or has, in words.
 fn note(keyboard: &Keyboard) -> String {
     let (count, length) = (keyboard.text().len(), keyboard.length());
+    let what = if keyboard.is_pin() {
+        "digits"
+    } else {
+        "characters"
+    };
     if count < *length.start() && *length.start() > 1 {
-        format!("At least {} characters", length.start())
+        tell(&format!("At least {} {what}", length.start()))
     } else if count == *length.end() {
-        format!("No more than {count} characters")
+        tell(&format!("No more than {count} {what}"))
     } else if keyboard.is_secret() {
-        format!("{count} characters")
+        tell(&format!("{count} {what}"))
     } else {
         String::new()
     }
@@ -153,12 +169,12 @@ fn note(keyboard: &Keyboard) -> String {
 
 /// How the keys look now.
 fn faces(keyboard: &Keyboard) -> Vec<Face> {
-    let layer = keyboard.layer();
+    let (layer, depth) = (keyboard.layer(), depth(keyboard));
     let face = |spot: Spot| {
         let (left, top) = (spot.columns.start as i32, spot.row as i32);
         let area = Area::new(
             KEYS.x + PITCH.0 * left + SPACE,
-            KEYS.y + PITCH.1 * top + SPACE,
+            KEYS.y + depth + PITCH.1 * top + SPACE,
             PITCH.0 * spot.columns.len() as i32 - 2 * SPACE,
             PITCH.1 - 2 * SPACE,
         );
@@ -175,10 +191,10 @@ fn faces(keyboard: &Keyboard) -> Vec<Face> {
             }
             Cap::Signs if layer == Layer::Signs => (Sign::Word("abc"), WHITE),
             Cap::Signs => (Sign::Word("#+="), WHITE),
-            Cap::Show if keyboard.is_hidden() => (Sign::Word("Show"), WHITE),
-            Cap::Show => (Sign::Word("Hide"), WHITE),
-            Cap::Done if keyboard.is_enough() => (Sign::Word("Done"), MINT),
-            Cap::Done => (Sign::Word("Done"), DIM),
+            Cap::Show if keyboard.is_hidden() => (Sign::Word(say("Show")), WHITE),
+            Cap::Show => (Sign::Word(say("Hide")), WHITE),
+            Cap::Done if keyboard.is_enough() => (Sign::Word(say("Done")), MINT),
+            Cap::Done => (Sign::Word(say("Done")), DIM),
         };
         Face {
             area,
@@ -269,27 +285,42 @@ impl Sign {
 }
 
 impl Board {
+    fn header(&self) -> Area {
+        HEADER.moved(0, depth(&self.shown))
+    }
+
+    fn field(&self) -> Area {
+        FIELD.moved(0, depth(&self.shown))
+    }
+
+    fn panel(&self) -> Area {
+        let depth = depth(&self.shown);
+        Area::new(PANEL.x, PANEL.y + depth, PANEL.width, PANEL.height - depth)
+    }
+
     /// The area of what has the focus.
     fn target(&self) -> Area {
         match self.shown.focus() {
             Focus::Title => {
                 let width = 2 * INSET + ARROW + LABEL.width(&self.title());
-                Area::new(HEADER.x, HEADER.y, width, HEADER.height)
+                let header = self.header();
+                Area::new(header.x, header.y, width, header.height)
             }
-            Focus::Text => FIELD,
+            Focus::Text => self.field(),
             Focus::Key(key) => self.keys[key].area,
         }
     }
 
     /// The title, as much of it as there is room for beside the note.
-    fn title(&self) -> Cow<'_, str> {
+    fn title(&self) -> String {
         let note = SMALL.width(&note(&self.shown));
         let room = HEADER.width - 3 * INSET - ARROW - note - 14;
-        LABEL.fit(self.shown.title(), room)
+        LABEL.fit(&tell(self.shown.title()), room).into_owned()
     }
 
     fn write_title(&self, canvas: &mut Canvas, color: u32, sign: u32) {
-        let (left, middle) = (HEADER.x + INSET, HEADER.y + HEADER.height / 2);
+        let header = self.header();
+        let (left, middle) = (header.x + INSET, header.y + header.height / 2);
         back(canvas, left, middle, sign);
         let line = middle + LABEL.capital / 2;
         canvas.text(&LABEL, left + ARROW, line, color, &self.title());
@@ -330,15 +361,15 @@ impl Element for Board {
         let text = Text::new(keyboard, now);
         if text != self.text {
             self.text = text;
-            again.push(FIELD);
+            again.push(self.field());
         }
         if *keyboard != self.shown {
             let keys = faces(keyboard);
             if keyboard.title() != self.shown.title() || keys.len() != self.keys.len() {
-                // It asks for another text.
+                // It asks for another text, maybe on a panel with another height.
                 again.push(PANEL);
             } else if note(keyboard) != note(&self.shown) {
-                again.push(HEADER);
+                again.push(self.header());
             }
             let others = keys.iter().zip(&self.keys).filter(|(new, old)| new != old);
             again.push(others.fold(Area::default(), |all, (new, _)| all.around(new.area)));
@@ -359,7 +390,7 @@ impl Element for Board {
     }
 
     fn area(&self) -> Area {
-        PANEL
+        self.panel()
     }
 
     fn way(&self) -> (i32, i32) {
@@ -368,16 +399,17 @@ impl Element for Board {
     }
 
     fn draw(&self, canvas: &mut Canvas) {
-        canvas.rounded(PANEL, RADIUS, THICK_GLASS);
-        canvas.rim(PANEL, RADIUS, 2, RIM);
+        let (panel, header, field) = (self.panel(), self.header(), self.field());
+        canvas.rounded(panel, RADIUS, THICK_GLASS);
+        canvas.rim(panel, RADIUS, 2, RIM);
         self.write_title(canvas, WHITE, SOFT);
         let note = note(&self.shown);
-        let left = HEADER.right() - INSET - SMALL.width(&note);
-        let line = HEADER.y + (HEADER.height + LABEL.capital) / 2;
+        let left = header.right() - INSET - SMALL.width(&note);
+        let line = header.y + (header.height + LABEL.capital) / 2;
         canvas.text(&SMALL, left, line, SOFT, &note);
-        canvas.rounded(FIELD, KEY_RADIUS, faded(QUIET, 0.5));
+        canvas.rounded(field, KEY_RADIUS, faded(QUIET, 0.5));
         let font = font(&self.shown);
-        self.text.draw(canvas, font, WHITE, MINT);
+        self.text.draw(canvas, field, font, WHITE, MINT);
         for key in &self.keys {
             if key.is_button {
                 canvas.rounded(key.area, KEY_RADIUS, faded(QUIET, 0.5));
@@ -387,7 +419,7 @@ impl Element for Board {
         canvas.rounded(self.bar, KEY_RADIUS, MINT);
         canvas.within(self.bar, |canvas| {
             self.write_title(canvas, INK, INK);
-            self.text.draw(canvas, font, INK, INK);
+            self.text.draw(canvas, field, font, INK, INK);
             for key in &self.keys {
                 key.draw(canvas, INK);
             }

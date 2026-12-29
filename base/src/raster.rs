@@ -17,6 +17,10 @@ pub const BLOCK: usize = 16;
 
 const PAIRS: usize = BLOCK / 2;
 
+/// Changes with this many other blocks between them are reported on their own. A call of
+/// the driver's `write` costs as much as five blocks in it.
+const APART: usize = 6;
+
 /// In the place of the color of a block that has more than one. No pixel has this value,
 /// because a clear one is always 0.
 const MIXED: u32 = 1;
@@ -236,8 +240,8 @@ impl<'a> Row<'a> {
 
     /// Become like the row `y` of `other`, which is as wide, in all blocks that have a part
     /// of these columns. `places` has one for each pair of pixels in the row. `put` gets
-    /// every pair that was not the same, with its place. Returns the columns from the first
-    /// block to the last one that had any.
+    /// every pair that was not the same, with its place. `done` gets the columns of whole
+    /// blocks that hold all of them, in one piece or in a few that are far apart.
     pub fn follow<P>(
         &mut self,
         other: &Raster,
@@ -245,7 +249,8 @@ impl<'a> Row<'a> {
         columns: Range<usize>,
         places: &mut [P],
         mut put: impl FnMut(&mut P, [u32; 2]),
-    ) -> Range<usize> {
+        mut done: impl FnMut(Range<usize>),
+    ) {
         let blocks = around(&columns);
         let places = &mut places.as_chunks_mut::<PAIRS>().0[blocks.clone()];
         let others = other.blocks(y);
@@ -255,6 +260,11 @@ impl<'a> Row<'a> {
         let pixels = self.pixels[blocks.clone()].iter_mut();
         let pixels = pixels.zip(&other.pixels[others]);
         let mut changed = 0..0;
+        let mut done = |blocks: Range<usize>| {
+            if !blocks.is_empty() {
+                done(blocks.start * BLOCK..blocks.end * BLOCK);
+            }
+        };
         let all = blocks.zip(colors).zip(pixels).zip(places);
         for (((block, (old, new)), (pixels, others)), places) in all {
             if old == new && *new != MIXED {
@@ -273,12 +283,12 @@ impl<'a> Row<'a> {
                     continue;
                 }
             }
-            if changed.is_empty() {
-                changed.start = block * BLOCK;
+            if changed.is_empty() || block >= changed.end + APART {
+                done(std::mem::replace(&mut changed, block..block));
             }
-            changed.end = (block + 1) * BLOCK;
+            changed.end = block + 1;
         }
-        changed
+        done(changed);
     }
 
     /// Give each of these columns the color that `new` makes of the one that it has.
@@ -366,7 +376,7 @@ mod tests {
         pixels.collect()
     }
 
-    const SIZE: (usize, usize) = (100, 3);
+    const SIZE: (usize, usize) = (260, 3);
 
     /// Do something with a raster and the same with a plain picture.
     fn step(dice: &mut Dice, raster: &mut Raster, plain: &mut [Vec<u32>]) {
@@ -439,13 +449,19 @@ mod tests {
                 let mut reported = Vec::new();
                 let put = |i: &mut usize, new| reported.push((*i, new));
                 let mut row = copy.row(y);
-                let changed = row.follow(&raster, y, 0..SIZE.0, &mut places, put);
+                let mut parts = Vec::new();
+                let done = |part| parts.push(part);
+                row.follow(&raster, y, 0..SIZE.0, &mut places, put, done);
                 assert_eq!(reported, expected);
-                let [first, last] = [expected.first(), expected.last()];
-                let blocks = [first, last].map(|pair| pair.map(|pair| pair.0 / PAIRS * BLOCK));
-                let blocks = blocks[0].zip(blocks[1]);
-                let expected = blocks.map_or(0..0, |(first, last)| first..last + BLOCK);
-                assert_eq!(changed, expected);
+                let mut expected: Vec<Range<usize>> = Vec::new();
+                for block in reported.iter().map(|(pair, _)| pair / PAIRS * BLOCK) {
+                    let near = |part: &&mut Range<usize>| block < part.end + APART * BLOCK;
+                    match expected.last_mut().filter(near) {
+                        Some(part) => part.end = block + BLOCK,
+                        None => expected.push(block..block + BLOCK),
+                    }
+                }
+                assert_eq!(parts, expected);
                 assert_eq!(pixels(&copy, y, 0..SIZE.0), new);
             }
         }
@@ -461,7 +477,8 @@ mod tests {
         for (y, expected) in plain.iter().enumerate() {
             let mut places = vec![false; SIZE.0.next_multiple_of(BLOCK) / 2];
             let put = |place: &mut bool, _| *place = true;
-            copy.row(y).follow(&raster, y, 0..SIZE.0, &mut places, put);
+            copy.row(y)
+                .follow(&raster, y, 0..SIZE.0, &mut places, put, drop);
             assert!(places.iter().all(|place| *place));
             assert_eq!(&pixels(&copy, y, 0..SIZE.0), expected);
         }

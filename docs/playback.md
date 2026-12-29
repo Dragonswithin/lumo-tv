@@ -1,9 +1,12 @@
 # Playback and Cast on the existing TV
 
-Keep SmartCast's built-in receiver, media services, decoder, audio
-routing and display controls. Lumo TV is improving the surrounding
-userspace. It does not supply a receiver or make a new claim about what
-the M60-D1 can decode.
+**This page is from the time when SmartCast still ran on the TV.** Lumo now has
+its own base and [Google's receiver](changes/cast.md) as an extra, and movies
+are to go through [the chip's decoder](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard).
+
+The plan at that time was to keep SmartCast's built-in receiver, media services,
+decoder, audio routing and display controls, and to improve the userspace
+around them.
 
 The [input and app manager](changes/manager.md) models a foreground
 app separately from the launch reply. Even a ready app does not

@@ -1,4 +1,142 @@
-# What Lumo's manager answers a phone
+# Phone control on Lumo TV
+
+## Phone Control on the bare system
+
+December 28, 2026. The current service is [lumo-phone](../phone/src/lib.rs).
+It asks Base and Network for live state. Its [request dispatcher](../phone/src/api.rs)
+and [Android contract](../phone/tests/LumoPhoneContractTest.kt) describe
+the implementation. The emulator comparison below predates this service.
+
+| Request | Current behavior |
+| --- | --- |
+| Device information and power state | Readable on the local network without pairing. Changes still require permission. |
+| Pairing start, pair and cancel | The TV alone displays the PIN. [Phone Control](../phone/src/pages.rs) lists paired devices and lets a viewer remove one. Assistant rights are separate. |
+| Settings and keys | A paired remote can use the settings and key interfaces. Only available [live values](../phone/src/settings/values.rs) appear. Invalid or stale changes are refused. |
+| Closed Captions | During a supported Lumo Player film, `closed_captions/closed_captions_enabled` follows its text track. CC opens the same track list as Up. Other sources keep their own caption controls. |
+| Inputs | [Input Control](../phone/src/inputs.rs) lists the physical sources and available optional inputs. Hub uses `lumohub` and the receiver uses `chromecast`. Opening Hub waits for its first page. |
+| Apps | Paired control clients can read `GET /app/current`. A write is refused. Selecting Hub and identifying a visible app are separate reads. There is no arbitrary URL launch or stock catalog. |
+
+### Pairing a phone
+
+Open **Menu → System → Set Up a Phone**. With no remote, press
+Input on the back, use Volume to reach Menu, then Input to open
+it. Use the same buttons to reach System and the setup page.
+Select a page title to go back. **Not Now** closes setup.
+
+* **Wi-Fi** opens the network list. If Network is off, turn it on
+  first. A TV already on the same network over Ethernet needs no
+  Wi-Fi change.
+* **Bluetooth** is for the virtual setup only. The physical TV
+  leaves its Bluetooth radio alone.
+* **Pair a Phone** opens Phone Control. Turn it on there if needed.
+  Opening setup never changes these switches.
+* **Lost Phone** opens the list of paired devices directly.
+
+On the home network, choose the TV in Lumo Remote and type the
+code that appears on the TV. A request lasts two minutes. Each of
+the first two mistakes gives another 30 seconds. Back, Exit,
+Screen Off and standby dismiss the prompt. With no remote, press
+Input on the back of the TV to dismiss the code. That press leaves
+the selected input and menu alone. Ask for another code
+after turning the screen on again. Dismissing a prompt lets another
+phone try immediately without resetting the wrong-answer limits.
+
+[Phone Control](../phone/src/pairing.rs) asks [Base](../base/src/tv/talk.rs)
+to confirm and dismiss the matching prompt in one step before saving
+a key. A failed replacement leaves the earlier key intact. Turning off
+AI Assistants also blocks a pending assistant before it gets a key.
+The phone API is unchanged. An older Base has no request check. In
+that combination Phone Control verifies a lit screen with a prompt
+and sends its screen mark back on dismissal. This cannot detect every
+change between two similar screens. Update both parts together.
+
+### Replacing a lost phone
+
+In **Menu → System → Phone Control → Paired Devices**, select the
+lost phone, open **Remove** and choose **Remove** again. The first
+choice on the confirmation screen is **Cancel**. This leaves the TV
+name, certificate, network, other devices and settings alone. Another
+paired remote can also use the existing device removal action.
+
+Once removal succeeds, the lost phone's old key and any open renewal
+for that device stop working. Pair the new phone with a fresh code.
+If the TV cannot save the removal, the old phone still has access.
+A disconnected phone stays paired until you remove it.
+
+### Caption control
+
+The [caption switch](../base/src/tv/hub/player/movie.rs) offers
+Off and On when the playing or paused movie has a usable text track.
+On restores the last track selected for this movie, otherwise the
+server's usual readable track or the first readable one. It needs
+loaded cues. A gap between lines leaves it on. Off clears the words
+immediately. A new movie, including a replay, invalidates the old
+settings hash. The movie receipt stays between Base and Phone Control.
+No CC control is inferred for HDMI, Cast, browser apps or a TV tuner.
+On an earlier Player without the optional report, use its track menu.
+
+### Identifying the foreground app
+
+The [live identity](../phone/src/inputs.rs) is `ITEM.TYPE = T_APP_V1`.
+`ITEM.VALUE` contains `NAME_SPACE`, `APP_ID` and a null `MESSAGE`.
+The service confirms the source and the app from one Base reply.
+
+| Namespace | Example IDs | Meaning |
+| --- | --- | --- |
+| 8 | `hdmi5`, `chromecast` | A source. The latter identifies the receiver input only. |
+| 3 | `lumohub`, `lumoplayer`, `app.scores` | A presented Hub page, Player or local package. |
+| 4 | `web.photos` | An installed Web app whose first frame has reached the display. |
+
+While covered by a menu, PIN or source picker, during private entry,
+while opening, in standby or with the screen off, the value is null.
+No title, counter, URL, credentials or session address accompanies an ID.
+Older builds without this field return `URI_NOT_FOUND`.
+A stale or inconsistent source cannot confirm another app.
+In the isolated [Android contract](../phone/tests/LumoPhoneContractTest.kt),
+the v1.7.0 client selected HDMI-5, Hub and HDMI-1 over paired HTTPS
+and read the expected identity each time.
+
+A paired controller can send `PUT /app/launch` with one of the
+installed program or Web identities as `VALUE`. For example, after
+installing Scoreboard in the local store, send
+
+```json
+{"VALUE":{"NAME_SPACE":3,"APP_ID":"app.scoreboard","MESSAGE":null}}
+```
+
+Use the input menu to select HDMI, Chromecast or Hub. A shortcut
+accepts no URL, deep link, installation or account action. It can
+start from an available input, Watch or Apps. Use the ordinary
+navigation and PIN prompt for a lock. It leaves a different active
+app, private sheet or blank screen alone.
+
+[Base](../base/src/tv/hub/shortcut.rs) prepares the exact enabled
+row, with a new display ticket after adding local Web and Player
+choices. Only a separate confirmation from the same paired connection
+can activate that row. A key press, new lock or stale ticket stops
+the shortcut. [Phone Control](../phone/src/launch.rs) rechecks the
+pairing before confirming once. Other connections can still send keys.
+It reports success only for the requested foreground app. An app
+already on screen stays at its current position. A slow first frame
+can still arrive after the four-second wait. Read `/app/current`
+before retrying.
+
+The targeted JVM test on the isolated network refused a missing
+package, launched it after installation, kept its selected button on
+a second request and returned to Apps and the original HDMI input.
+This checks paired control with a software display. Physical launch
+timing, empty accounts, real Web and Player startup and discovery of
+the installed app list in Home Assistant remain open.
+
+[Lumo Remote](remote.md#lumo-hub-on-the-base) can choose Hub as an
+input and operate its pages. The earlier stock shortcut check only
+queries the current app on a SmartCast input. Keep those source IDs
+distinct from the Lumo inputs. [Home Assistant Core](changes/hub.md#finding-lumo-tv-in-home-assistant)
+found the service, paired and operated Hub in isolation. Check the
+physical network, firewall, lost-phone recovery and caption settings
+separately. A subtitle track selected within Player is app-specific.
+
+## Earlier manager comparison
 
 **M60-D1 · SmartCast 11.0.120.1-1 · December 22, 2026 · emulator only**
 
@@ -9,7 +147,7 @@ requests it answers, where it differs on purpose and how both were compared.
 [Remote control](remote.md#lumo-home-control-contract) describes the part that Lumo
 Home handles itself.
 
-Nothing here is installed on a TV.
+This comparison used the earlier Home manager in a guest.
 
 ## The requests
 
@@ -139,7 +277,7 @@ is not built yet.
 The checks that need no TV run with `make test-home`. The made-up TV for them is
 in [synthetic.rs](../home/synthetic.rs).
 
-## What is missing
+## Gaps at the time of that comparison
 
 - **What the TV asks.** Streaming apps, the first setup and more of the TV's own
   programs [use the manager too](roadmap.md#what-the-tv-asks-of-the-manager).

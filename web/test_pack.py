@@ -1,0 +1,791 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Package tests. No TV or network."""
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
+from io import BytesIO, StringIO
+import json
+import tarfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+import os
+from unittest.mock import patch
+
+import baseline
+from test_support import kit
+from pack import digest, package, publish
+from install import FILMS, LIB, RETIRED, changed_files, send
+from trials import (TRIALS, adapt_library, build, defer_preloads, limit_conversion, main as trials_main,
+                    observe_login, preset, server_url, web_files)
+
+
+class PublishedTrials(unittest.TestCase):
+    def setUp(self):
+        sandbox = TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.site = Path(sandbox.name) / "site"
+        self.site.mkdir()
+
+    def read(self, name, kind=tarfile.REGTYPE):
+        data = BytesIO()
+        with tarfile.open(fileobj=data, mode="w:gz") as out:
+            for field, item_type in [("services/other/worker", tarfile.REGTYPE),
+                                     ("applications/example/" + name, kind)]:
+                member = tarfile.TarInfo("usr/palm/" + field)
+                member.type = item_type
+                member.size = 4 if item_type == tarfile.REGTYPE else 0
+                out.addfile(member, BytesIO(b"page"))
+        web_files(data.getvalue(), self.site, "example")
+
+    def test_tv_changes_only_the_two_speculative_loads(self):
+        js = self.site / "js/main-d91a9049.js"
+        js.parent.mkdir()
+        source = (b'x.task.runWhenIdle(()=>{log.info("Prewarming");load();});'
+                  b'doWork("idle");doWork("play")')
+        js.write_bytes(source)
+        defer_preloads(self.site)
+        tuned = js.read_bytes()
+        guard = b'false&&'
+        self.assertEqual(tuned.count(guard), 2)
+        self.assertEqual(tuned.split(b"\n", 1)[1].replace(guard, b""), source)
+        for other in (b"unknown", source + source):
+            js.write_bytes(other)
+            with self.assertRaises(ValueError):
+                defer_preloads(self.site)
+            self.assertEqual(js.read_bytes(), other)
+
+    def test_tv_library_preserves_the_browser_probe_and_rejects_changed_layouts(self):
+        directory = self.site / "js"
+        directory.mkdir()
+        motion, device = directory / "main-84781932.js", directory / "main-e96e9bea.js"
+        a = b"const u=n-l/2+o/2,m=Math.max(0,d-l);"
+        b = b'getFallbackDeviceId("litefin_web_"),o=document.createElement("video");'
+        for layout, probe in [(b"", b), (a, b""), (a + a, b), (a, b + b)]:
+            motion.write_bytes(layout)
+            device.write_bytes(probe)
+            with self.assertRaises(ValueError):
+                adapt_library(self.site)
+            self.assertEqual((motion.read_bytes(), device.read_bytes()), (layout, probe))
+        motion.write_bytes(a)
+        device.write_bytes(b)
+        adapt_library(self.site)
+        self.assertIn(b"window.lumoRowOffset(e,a,n,o,l,d,n-l/2+o/2)", motion.read_bytes())
+        self.assertIn(b + b'if(typeof o.canPlayType!=="function")o.canPlayType=()=>"";', device.read_bytes())
+
+    def test_litefin_conversion_only_changes_one_recognized_request(self):
+        folder = self.site / "js"
+        folder.mkdir()
+        module = folder / "player.js"
+        marker = b"headers:b,body:JSON.stringify(l)},3e4,"
+        head = b"<head></head>"
+        for data, page in [(b"", head), (marker * 2, head), (marker, head * 2)]:
+            module.write_bytes(data)
+            with self.assertRaises(ValueError):
+                limit_conversion(self.site, page)
+            self.assertEqual(module.read_bytes(), data)
+        module.write_bytes(b"before" + marker + b"after")
+        page = limit_conversion(self.site, head)
+        self.assertIn(b"window.lumoAvcLimits =", page)
+        body = module.read_bytes()
+        self.assertEqual(body.count(b"window.lumoAvcLimits("), 1)
+        self.assertIn(b"beforeheaders:b,body:", body)
+        self.assertTrue(body.endswith(b"},3e4,after"))
+
+    def test_read_web_files_only(self):
+        self.read("js/main.js")
+        self.assertEqual((self.site / "js/main.js").read_bytes(), b"page")
+        self.assertEqual(list(self.site.iterdir()), [self.site / "js"])
+        with self.assertRaises(FileExistsError):
+            self.read("js/main.js")
+
+    def test_list_never_fetches_or_writes(self):
+        result = StringIO()
+        with patch("trials.subprocess.run") as command, redirect_stdout(result):
+            trials_main(["--list"])
+            command.assert_not_called()
+        self.assertEqual(list(self.site.iterdir()), [])
+        listing = result.getvalue()
+        self.assertIn("network access", listing)
+        self.assertIn("films need an engine", listing)
+        self.assertIn("--remember", listing)
+        for app_id, trial in TRIALS.items():
+            for field in [app_id, trial.version, trial.title, trial.url,
+                          f"{trial.package_bytes:,}", trial.tested]:
+                self.assertIn(field, listing)
+
+    def test_list_is_separate_from_network_consent(self):
+        output = str(self.site / "unused")
+        for args in [["--list", "litefin"], ["--list", "--archive", output],
+                     ["--list", "--server-file", output],
+                     ["--list", "--online", "litefin", output], ["litefin", output],
+                     ["--online"], ["--online", "litefin"]]:
+            with self.subTest(args=args), patch("trials.build") as make, redirect_stderr(StringIO()):
+                with self.assertRaises(SystemExit) as stopped:
+                    trials_main(args)
+                self.assertEqual(stopped.exception.code, 2)
+                make.assert_not_called()
+                self.assertFalse(Path(output).exists())
+
+    def test_only_the_server_is_preselected(self):
+        address = "https://media.example.test:8443/photos"
+        self.assertEqual(server_url(address + "/\n"), address)
+        page = b"<html><head><script src='app.js'></script></head></html>"
+        for name, key in [("immich-lite", "immichlite.server"), ("litefin", "litefin:serverUrl")]:
+            self.assertEqual(TRIALS[name].server_key, key)
+            html = preset(page, key, address).decode()
+            self.assertIn(f'localStorage.setItem("{key}","{address}")', html)
+            self.assertIn(f'if(!localStorage.getItem("{key}"))', html)
+            self.assertLess(html.index("localStorage"), html.index("app.js"))
+            self.assertEqual(html.count("setItem("), 1)
+            self.assertEqual("/api/server/ping" in html, name == "immich-lite")
+            if name == "immich-lite":
+                self.assertIn("credentials:'omit'", html)
+                self.assertIn("redirect:'error'", html)
+                self.assertNotIn("/api/auth/login", html)
+        for broken in (b"", b"<head><head>"):
+            with self.assertRaises(ValueError):
+                preset(broken, "test", address)
+
+    def test_presets_reject_login_data_and_script_content(self):
+        for value in ("http://example.test", "https://user:pw@example.test", "https://a?key=x",
+                      "https://a#key", "https://a:0", "https://a:65536", "https://a/../b",
+                      "https://bad..name", "https://a/u%40b", "https://a/</script>",
+                      "https://a\\b", "https://a\nhttps://b", "https://a\t", "https://a/-'"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                server_url(value)
+        info = self.site / "server"
+        info.write_text("https://server.example.test/?key=private")
+        with patch("trials.build") as make, redirect_stderr(StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                trials_main(["--online", "--server-file", str(info), "litefin",
+                             str(self.site / "output")])
+            make.assert_not_called()
+            self.assertNotIn("private", err.getvalue())
+
+    def test_immich_expiry_handler_needs_the_reviewed_client(self):
+        client = b'<script src="js/immich.js"></script>'
+        for page in [b"<head></head>", client + client]:
+            with self.assertRaisesRegex(ValueError, "Immich Lite account"):
+                observe_login(page, "immich-lite")
+        self.assertNotIn(b"Immich.Client", observe_login(b"<head></head>", "litefin"))
+
+    def test_private_package_requires_a_verified_original(self):
+        trial = TRIALS["immich-lite"]
+        ipk = self.site.parent / "fixture.ipk"
+        ipk.write_bytes(b"local fixture")
+        archive = BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:gz") as out:
+            entry = b'<head></head><script src="js/immich.js"></script>'
+            for path, data in [("index.html", entry), ("app.js", b"run()")]:
+                (self.site / path).write_bytes(data)
+                member = tarfile.TarInfo(f"usr/palm/applications/{trial.root}/{path}")
+                member.size = len(data)
+                out.addfile(member, BytesIO(data))
+        plain = package(self.site, "immich-lite", trial.title, online=True)
+        fixture = replace(trial, package_bytes=len(plain), source=digest(ipk.read_bytes()),
+                          result=digest(plain))
+        address = "https://photos.example.test/tv"
+        with patch("trials.subprocess.run") as extract, patch.dict(TRIALS):
+            extract.return_value.stdout = archive.getvalue()
+            TRIALS["immich-lite"] = fixture
+            self.assertEqual(build("immich-lite", ipk), plain)
+            private = build("immich-lite", ipk, address)
+            saved = build("immich-lite", ipk, address, remember=True)
+            on_tv = build("immich-lite", ipk, address, tv=True, remember=True)
+            self.assertIn(b"lumo-cover", on_tv)
+            self.assertNotIn(b"lumoRowOffset", on_tv)
+            self.assertNotIn(b"lumo-cover", saved)
+            self.assertIn(b"lumo-login-update", on_tv)
+            self.assertEqual(json.loads(saved.split(b"\n", 1)[0])["remember"], address)
+            self.assertIn(b"lumo-login-update", saved)
+            self.assertIn(b"Immich.Client.prototype", saved)
+            self.assertLess(saved.index(b"js/immich.js"), saved.index(b"Immich.Client.prototype"))
+            self.assertNotIn(b"Immich.Client.prototype", private)
+            self.assertNotIn(b"lumo-login-update", private)
+            with self.assertRaises(ValueError):
+                build("immich-lite", ipk, remember=True)
+            self.assertEqual(private, build("immich-lite", ipk, address))
+            before, after = [json.loads(p.split(b"\n", 1)[0]) for p in (plain, private)]
+            self.assertTrue(after["online"])
+            self.assertEqual([a[0] for a, b in zip(before["files"], after["files"], strict=True)
+                              if a != b], ["index.html"])
+            self.assertIn(address.encode(), private)
+            self.assertNotIn(address.encode(), plain)
+            TRIALS["immich-lite"] = replace(fixture, result=digest(private))
+            with self.assertRaisesRegex(ValueError, "differs from the tested trial"):
+                build("immich-lite", ipk, address)
+            ipk.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "unexpected publisher"):
+                build("immich-lite", ipk, address)
+
+    def test_reject_other_inputs_and_links(self):
+        for name, kind in [("../bad", tarfile.REGTYPE), ("/absolute", tarfile.REGTYPE),
+                           ("link", tarfile.SYMTYPE), ("alias", tarfile.LNKTYPE)]:
+            with self.assertRaises(ValueError):
+                self.read(name, kind)
+        self.assertEqual(list(self.site.iterdir()), [])
+        old = self.site / "existing.ipk"
+        publish(old, b"unreviewed")
+        self.assertEqual(old.stat().st_mode & 0o777, 0o600)
+        with self.assertRaisesRegex(ValueError, "publisher archive"):
+            build("litefin", old)
+        with self.assertRaises(FileExistsError):
+            publish(old, b"replacement")
+        self.assertEqual(old.read_bytes(), b"unreviewed")
+
+
+class ReceiverBaseline(unittest.TestCase):
+    def setUp(self):
+        sandbox = TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.root = Path(sandbox.name).resolve()
+        for name, content in (("base/src/lib.rs", "mod media;"),
+                              ("line/src/lib.rs", "pub mod cast;"),
+                              ("base/src/main.rs", "worker::report_media_delay(now);")):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        self.sources = ("cast/src", "line/src/cast")
+        for name in self.sources:
+            (self.root / name).mkdir(parents=True)
+        self.pins = {}
+        for version in (b"a", b"b"):
+            self.write_sources(version, version)
+            products = (version + b"launcher", version + b"library", b"notice")
+            self.archive(version.decode(), products)
+            self.pins[tuple(map(digest, products))] = tuple(
+                baseline.fingerprint(self.root, (name,)) for name in self.sources)
+        self.enterContext(patch.object(baseline, "RECEIVERS", self.pins))
+        self.enterContext(patch.object(baseline, "SOURCES", tuple((s,) for s in self.sources)))
+
+    def write_sources(self, cast, line):
+        for name, data in zip(self.sources, (cast, line)):
+            (self.root / name / "media.rs").write_bytes(data)
+
+    def archive(self, name, contents):
+        path = self.root / name
+        with tarfile.open(path, "w") as out:
+            for file, data in reversed(list(zip(baseline.PRODUCTS, contents))):
+                member = tarfile.TarInfo(file)
+                member.mode = 0o755 if file == baseline.LAUNCHER else 0o644
+                member.size = len(data)
+                out.addfile(member, BytesIO(data))
+        return path
+
+    def test_receiver_requires_a_bounded_regular_file(self):
+        alias = self.root / "alias"
+        alias.symlink_to(self.root / "a")
+        with self.assertRaisesRegex(ValueError, "linked"):
+            baseline.receiver(alias)
+        alias.unlink()
+        os.mkfifo(alias)
+        with self.assertRaisesRegex(ValueError, "invalid"):
+            baseline.receiver(alias)
+        alias.unlink()
+        with alias.open("wb") as stream:
+            stream.truncate(baseline.release.MAX_RELEASE + 1)
+        with self.assertRaisesRegex(ValueError, "invalid"):
+            baseline.receiver(alias)
+
+    def test_each_receiver_requires_its_own_sources_and_identical_output(self):
+        for name, other in (("a", "b"), ("b", "a")):
+            saved, changed = self.root / name, self.root / other
+            self.write_sources(name.encode(), name.encode())
+            baseline.check(self.root, saved, saved)
+            with self.assertRaisesRegex(SystemExit, "changed the saved Cast"):
+                baseline.check(self.root, saved, changed)
+            with self.assertRaisesRegex(SystemExit, "matching software receiver"):
+                baseline.check(self.root, changed)
+            self.write_sources(name.encode(), other.encode())
+            with self.assertRaisesRegex(SystemExit, "matching software receiver"):
+                baseline.check(self.root, saved)
+
+    def test_launcher_only_change_requires_its_own_cast_sources(self):
+        self.write_sources(b"c", b"b")
+        products = (b"clauncher", b"blibrary", b"notice")
+        current = self.archive("c", products)
+        previous = self.root / "b"
+        self.pins[tuple(map(digest, products))] = tuple(
+            baseline.fingerprint(self.root, (name,)) for name in self.sources)
+        baseline.check(self.root, current, current)
+        with self.assertRaisesRegex(SystemExit, "changed the saved Cast"):
+            baseline.check(self.root, current, previous)
+        with self.assertRaisesRegex(SystemExit, "matching software receiver"):
+            baseline.check(self.root, previous)
+        self.write_sources(b"b", b"b")
+        baseline.check(self.root, previous, previous)
+        with self.assertRaisesRegex(SystemExit, "matching software receiver"):
+            baseline.check(self.root, current)
+
+    def test_reject_incomplete_or_mixed_products_before_checking_sources(self):
+        for parts in ((b"alauncher",), (b"blauncher",), (b"alauncher", b"blibrary", b"notice"),
+                      (b"blauncher", b"alibrary", b"notice"), (b"blauncher", b"blibrary", b"other")):
+            with self.subTest(parts=parts), self.assertRaisesRegex(SystemExit, "Incomplete"):
+                baseline.receiver(self.archive("mixed.tar", parts))
+
+
+class Refresh(unittest.TestCase):
+    def test_only_changed_ranges_in_release_order(self):
+        def receipt(parts):
+            return {"sha256": digest(b"".join(parts)),
+                    "files": [[str(n), len(v), True, digest(v)] for n, v in enumerate(parts)]}
+
+        previous = receipt([b"a", b"b", b"c", b"d"])
+        current = receipt([b"a", b"XY", b"c", b"Z"])
+        delta = BytesIO()
+        indexes = changed_files(previous, current, BytesIO(b"aXYcZ"), delta)
+        self.assertEqual((indexes, delta.read()), ("1,3", b"XYZ"))
+        for data in (b"aXYc", b"aXYcZZ", b"aQYcZ"):
+            with self.assertRaises(ValueError):
+                changed_files(previous, current, BytesIO(data), BytesIO())
+        extra = BytesIO()
+        indexes = changed_files(receipt([b"a"]), current, BytesIO(b"aXYcZ"), extra)
+        self.assertEqual((indexes, extra.read()), ("1,2,3", b"XYcZ"))
+        for before in (current, receipt([b"a"] * 5), dict(previous, sha256="bad")):
+            with self.assertRaises(ValueError):
+                changed_files(before, current, BytesIO(b"aXYcZ"), BytesIO())
+
+
+class EngineUpgrade(unittest.TestCase):
+    """From the engine for the processor alone to the first one with a graphics renderer."""
+    viewers = None, 3
+    growing = {"upgrade": 5, "undo": 18}
+
+    def parts(self):
+        """The files of both engines."""
+        same, webkit = ("launch", b"same", True), LIB + "libWPEWebKit-2.0.so.1"
+        return ([same, (webkit, b"cpu", False)] + [(name, name.encode(), False) for name in sorted(RETIRED)],
+                [same, (webkit, b"neon", False)] + [
+                    ("gpu/" + name, name.encode(), not name.endswith(".so"))
+                    for name in ("boot", "libMali.so", "liblumo_window.so", "renderer")])
+
+    def setUp(self):
+        sandbox = TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.system = Path(sandbox.name)
+        self.cpu, self.gpu = self.system / "old", self.system / "new"
+        self.apps = [{"id": "litefin", "enabled": False, "saved_login": True}]
+        self.pair = []
+        self.deltas = {}
+        parts = self.parts()
+        for folder, viewer, files, others in zip((self.cpu, self.gpu), self.viewers, parts, parts[::-1]):
+            folder.mkdir()
+            body = b"".join(data for _, data, _ in files)
+            self.pair.append(digest(body))
+            self.deltas[digest(body)] = b"".join(part[1] for part in files if part not in others)
+            manifest = {"format": 1, "engine": "2.54.6", "sha256": digest(body),
+                        "files": [[name, len(data), run, digest(data)] for name, data, run in files]}
+            if viewer:
+                manifest["viewer"] = viewer
+            (folder / "engine.json").write_text(json.dumps(manifest))
+            (folder / "engine.bin").write_bytes(body)
+        self.release = kit(self.system, self.gpu, self.cpu)
+
+    def transfer(self, direction="upgrade", check_only=False, *, complete=False, pending=False,
+                 free=1 << 30, mismatch=None):
+        import subprocess
+        before, after = self.pair if direction == "upgrade" else self.pair[::-1]
+        delta = b"" if complete else self.deltas[after]
+        retry = 0 if pending or complete else (1 << 20) + self.growing[direction] * 4096
+        if mismatch == "reserve":
+            retry -= 1
+        pair = before + " " + after
+        self.commands = []
+
+        def mock_ssh(argv, **kwargs):
+            cmd = argv[-1].removeprefix("/system/bin/")
+            self.commands.append(cmd)
+            if cmd == "lumo-start status":
+                reply = f"only system yes\nkept yes\nversion {self.release}\nanother version waits no"
+            elif cmd == "lumo-web status":
+                reply = json.dumps({"payload_sha256": self.pair[1], "apps": self.apps})
+            elif cmd == "lumo-web upgrade-check " + pair:
+                reply = json.dumps({"from": before, "to": after if mismatch != "pair" else before,
+                                    "state": "disabled", "complete": complete, "bytes": len(delta),
+                                    "pending": pending, "retry_reserve": retry,
+                                    "available": free, "reclaimable": 0,
+                                    "required": 0 if complete else len(delta) + (32 << 20) + retry})
+            elif cmd == "lumo-web upgrade " + pair:
+                self.assertEqual(kwargs["stdin"].read(), delta)
+                reply = json.dumps({"payload_sha256": after, "state": "disabled", "webkit": "test",
+                                    "apps": self.apps if mismatch != "apps" else []})
+            else:
+                self.assertEqual(cmd, "lumo-web verify-upgrade " + pair)
+                reply = "verified " + (after if mismatch != "readback" else before)
+            return subprocess.CompletedProcess(argv, 0, reply.encode())
+
+        with patch("install.subprocess.run", side_effect=mock_ssh), redirect_stdout(StringIO()) as out:
+            send("root@tv.invalid", self.system, previous=self.cpu, runtime=self.gpu,
+                 direction=direction, check_only=check_only)
+            return out.getvalue()
+
+    def test_verify_headroom_and_send_only_compiled_changes_in_either_direction(self):
+        for direction in ("upgrade", "undo"):
+            plan = json.loads(self.transfer(direction, True))
+            self.assertEqual(plan["required"], plan["bytes"] + (32 << 20) + plan["retry_reserve"])
+            self.assertEqual(len(self.commands), 3)
+            replay = plan["bytes"] + (32 << 20)
+            self.transfer(direction, pending=True, free=replay)
+            with self.assertRaisesRegex(ValueError, "insufficient space"):
+                self.transfer(direction, pending=True, free=replay - 1)
+            with self.assertRaisesRegex(ValueError, "unexpected upgrade"):
+                self.transfer(direction, pending=True, complete=True)
+            for done in (False, True):
+                self.transfer(direction, complete=done)
+                self.assertEqual(len(self.commands), 5)
+            for dry_run in (True, False):
+                with self.assertRaisesRegex(ValueError, "insufficient space"):
+                    self.transfer(direction, dry_run, free=plan["required"] - 1)
+                self.assertEqual(len(self.commands), 3)
+
+    def test_withdrawn_active_kit_can_only_send_its_verified_inverse(self):
+        for current in self.system, self.gpu:
+            marker = current / "SUPERSEDED"
+            marker.touch()
+            self.transfer("undo")
+            with self.assertRaises(ValueError):
+                self.transfer("upgrade")
+            self.assertFalse(self.commands)
+            marker.unlink()
+
+        for target in self.system / "rollback", self.cpu:
+            marker = target / "SUPERSEDED"
+            marker.touch()
+            with self.assertRaises(ValueError):
+                self.transfer("undo")
+            self.assertFalse(self.commands)
+            marker.unlink()
+
+        (self.system / "SUPERSEDED").touch()
+        with patch.object(baseline.release, "WITHDRAWN", {self.release}):
+            self.transfer("undo", check_only=True)
+        for item in ("release.tar", "engine.bin", "rollback/components.json", "old/engine.json"):
+            path = self.system / item
+            data = path.read_bytes()
+            path.write_bytes(data + b"x")
+            with self.assertRaises(ValueError):
+                self.transfer("undo")
+            self.assertFalse(self.commands)
+            path.write_bytes(data)
+
+    def test_wrong_pair_inventory_and_readback_fail_closed(self):
+        for reason, count in (("pair", 3), ("reserve", 3), ("apps", 4), ("readback", 5)):
+            with self.assertRaises(ValueError):
+                self.transfer(mismatch=reason)
+            self.assertEqual(len(self.commands), count)
+
+    def test_reject_engine_links_corruption_and_unexpected_paths_offline(self):
+        def reject():
+            with patch("install.subprocess.run", side_effect=AssertionError("unexpected SSH")):
+                with self.assertRaises(ValueError):
+                    send("root@tv.invalid", self.system, previous=self.cpu, runtime=self.gpu,
+                         direction="upgrade")
+
+        for folder in (self.cpu, self.gpu):
+            marker = folder / "SUPERSEDED"
+            marker.touch()
+            reject()
+            marker.unlink()
+            path = folder / "engine.bin"
+            body = path.read_bytes()
+            # Detect even changed bytes that would be skipped in a delta.
+            path.write_bytes(b"X" + body[1:])
+            reject()
+            path.write_bytes(body)
+            copy = path.rename(folder / "original")
+            path.symlink_to(copy)
+            reject()
+            path.unlink()
+            copy.rename(path)
+            manifest = folder / "engine.json"
+            original = manifest.read_bytes()
+            for name in ("../escape", "launch", LIB + "libOther.so.1"):
+                changed = json.loads(original)
+                changed["files"][-1][0] = name
+                manifest.write_text(json.dumps(changed))
+                reject()
+            manifest.write_bytes(b'{"format":1,' + original[1:])
+            reject()
+            manifest.write_bytes(original)
+
+
+class FilmsUpgrade(EngineUpgrade):
+    """From an engine without films to one with them."""
+    viewers = 3, 3
+    growing = {"upgrade": 3, "undo": 0}
+
+    def parts(self):
+        same = [("launch", b"same", True), ("gpu/boot", b"boot", True)]
+        webkit = LIB + "libWPEWebKit-2.0.so.1"
+        return (same + [(webkit, b"silent engine", False)],
+                same + [(webkit, b"engine with films", False),
+                 (LIB + "libavcodec.so.63", b"sound", False), (FILMS, b"pictures", False)])
+
+    def test_only_libraries_may_come_with_the_films(self):
+        manifest = self.gpu / "engine.json"
+        original = manifest.read_bytes()
+        for at, field, value in ((-2, 0, "foreground/other"), (-2, 2, True), (-1, 0, LIB + "other.so")):
+            changed = json.loads(original)
+            changed["files"][at][field] = value
+            manifest.write_text(json.dumps(changed))
+            with self.assertRaisesRegex(ValueError, "upgrade layout"):
+                self.transfer()
+            self.assertEqual(self.commands, [])
+
+
+class RepairedFilms(EngineUpgrade):
+    """From an engine with films to a repaired one with the same files."""
+    viewers = 3, 3
+    growing = {"upgrade": 1, "undo": 1}
+
+    def parts(self):
+        same = [("launch", b"same", True), ("gpu/boot", b"boot", True)]
+        return tuple(same + [(LIB + "libWPEWebKit-2.0.so.1", webkit, False), (FILMS, sink, False)]
+                     for webkit, sink in ((b"longer than before", b"first"), (b"repaired", b"second")))
+
+
+class OwnerTransfer(unittest.TestCase):
+    def setUp(self):
+        sandbox = TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.system = Path(sandbox.name)
+        self.runtime = self.system / "runtime"
+        self.runtime.mkdir()
+        self.payload = digest(b"engine")
+        (self.runtime / "engine.json").write_text(json.dumps({"sha256": self.payload}))
+        self.package = self.system / "app.lwa"
+        self.package.write_bytes(b"test")
+        self.calls = []
+        self.installed = []
+        self.release = kit(self.system, self.runtime)
+
+    def run_ssh(self, argv, **kwargs):
+        import subprocess
+
+        cmd = argv[-1].removeprefix("/system/bin/lumo-web ")
+        self.calls.append(cmd)
+        if cmd == "/system/bin/lumo-start status":
+            reply = f"only system yes\nkept yes\nversion {self.release}\nanother version waits no"
+        elif cmd == "verify":
+            reply = "verified " + self.payload
+        else:
+            apps = []
+            if cmd != "status":
+                self.assertEqual(cmd, "add " + digest(b"test"))
+                self.assertEqual(kwargs["stdin"].read(), b"test")
+                apps = self.installed
+            reply = json.dumps({"state": "enabled", "webkit": "test",
+                                "payload_sha256": self.payload, "apps": apps})
+        return subprocess.CompletedProcess(argv, 0, reply.encode())
+
+    def transfer(self):
+        with patch("install.subprocess.run", side_effect=self.run_ssh), patch("builtins.print"):
+            send("root@tv.invalid", self.system, self.package, digest(b"test"),
+                 runtime=self.runtime)
+
+    def test_replacing_one_app_keeps_the_other_app_and_accepts_an_interrupted_transfer(self):
+        import subprocess
+
+        (self.runtime / "engine.json").write_text(json.dumps({"sha256": self.payload, "viewer": 3}))
+        self.release = kit(self.system, self.runtime)
+        old = digest(b"trial")
+        data = b'{"format":1,"id":"litefin","online":true}\nasset'
+        self.package.write_bytes(data)
+        target = digest(data)
+        app = dict(id="litefin", title="Litefin", online=True, enabled=False, saved_login=False)
+        other = dict(id="immich-lite", title="Immich Lite", online=True, enabled=True)
+
+        def ssh(argv, **options):
+            command = argv[-1].removeprefix("/system/bin/lumo-web ")
+            if command in ("/system/bin/lumo-start status", "verify"):
+                return self.run_ssh(argv, **options)
+            items = [other] if interrupted else [other, app]
+            if command != "status":
+                self.assertEqual(command, f"update-app litefin {old} {target}")
+                self.assertEqual(options["stdin"].read(), data)
+                items = [dict(other, enabled=not wrong), app]
+            reply = dict(state=state, webkit="test", payload_sha256=self.payload, apps=items)
+            return subprocess.CompletedProcess(argv, 0, json.dumps(reply).encode())
+
+        def update():
+            send("root@tv.invalid", self.system, self.package, target, runtime=self.runtime,
+                 replace_app=old)
+
+        with patch("install.subprocess.run", side_effect=ssh), patch("builtins.print"):
+            for state, interrupted in [("enabled", False), ("disabled", False), ("enabled", True)]:
+                wrong = False
+                update()
+                wrong = True
+                with self.assertRaisesRegex(ValueError, "unexpected app change"):
+                    update()
+
+    def test_reject_unreviewed_app_updates_before_contacting_owner(self):
+        data = b'{"format":1,"id":"litefin","online":true}\nasset'
+        self.package.write_bytes(data)
+        with patch("install.subprocess.run", side_effect=AssertionError("unexpected SSH")):
+            for old, new in [(digest(data), digest(data)), ("bad", digest(data)),
+                             (digest(b"old"), digest(b"bad")), (digest(b"old"), digest(data))]:
+                with self.assertRaises(ValueError):
+                    send("root@tv.invalid", self.system, self.package, new,
+                         runtime=self.runtime, replace_app=old)
+            (self.runtime / "engine.json").write_text(json.dumps({"sha256": self.payload, "viewer": 3}))
+            for trial in [data.replace(b"litefin", b"other"), data.replace(b"true", b"false")]:
+                self.package.write_bytes(trial)
+                with self.assertRaisesRegex(ValueError, "unexpected TV app"):
+                    send("root@tv.invalid", self.system, self.package, digest(trial),
+                         runtime=self.runtime, replace_app=digest(b"old"))
+
+    def rejects_before_ssh(self, **options):
+        with patch("install.subprocess.run", side_effect=AssertionError("unexpected SSH")) as ssh:
+            with self.assertRaisesRegex(ValueError, "superseded package"):
+                send("root@tv.invalid", self.system, **options)
+            ssh.assert_not_called()
+
+    def test_withdrawn_support_runtime_and_refresh_sources_stop_locally(self):
+        previous = self.system / "previous"
+        previous.mkdir()
+        for folder in (self.system, self.runtime, previous):
+            with self.subTest(folder=folder.name):
+                marker = folder / "SUPERSEDED"
+                marker.touch()
+                self.rejects_before_ssh(runtime=self.runtime, previous=previous)
+                if folder != previous:
+                    self.rejects_before_ssh(runtime=self.runtime)
+                    self.rejects_before_ssh(runtime=self.runtime, app=self.package)
+                marker.unlink()
+
+    def test_links_and_nested_app_packages_honor_the_kit_marker(self):
+        retired = self.system / "retired"
+        apps = retired / "apps"
+        apps.mkdir(parents=True)
+        (retired / "SUPERSEDED").touch()
+        package = apps / "demo.lwa"
+        package.write_bytes(b"test")
+        alias = self.system / "demo.lwa"
+        alias.symlink_to(package)
+        for path in (package, alias):
+            self.rejects_before_ssh(runtime=self.runtime, app=path, expected=digest(b"test"))
+        package.unlink()
+        apps.rmdir()
+        apps.symlink_to(self.system)
+        self.rejects_before_ssh(runtime=self.runtime, app=apps / "app.lwa")
+        target = retired / "release.tar"
+        archive = self.system / "release.tar"
+        archive.rename(target)
+        archive.symlink_to(target)
+        self.rejects_before_ssh()
+
+    def test_a_retired_file_cannot_be_linked_into_an_unmarked_refresh_folder(self):
+        retired = self.system / "retired"
+        retired.mkdir()
+        (retired / "SUPERSEDED").symlink_to("missing")
+        previous = self.system / "previous"
+        previous.mkdir()
+        for folder in (self.runtime, previous):
+            with self.subTest(folder=folder.name):
+                link = folder / "engine.bin"
+                link.symlink_to(retired / "engine.bin")
+                self.rejects_before_ssh(runtime=self.runtime, previous=previous)
+                link.unlink()
+
+    def test_current_cpu_viewer_can_refresh_a_legacy_receipt(self):
+        import subprocess
+
+        previous = self.system / "previous"
+        previous.mkdir()
+        for folder, data in [(previous, b"old"), (self.runtime, b"engine")]:
+            receipt = {"format": 1, "engine": "2.54.6", "sha256": digest(data),
+                       "files": [["foreground/view", len(data), True, digest(data)]]}
+            if folder == self.runtime:
+                receipt["viewer"] = 2
+            (folder / "engine.json").write_text(json.dumps(receipt))
+            (folder / "engine.bin").write_bytes(data)
+        self.release = kit(self.system, self.runtime, previous)
+
+        def reply(argv, **kwargs):
+            command = argv[-1].removeprefix("/system/bin/lumo-web ")
+            if command == "status":
+                body = {"state": "incompatible", "payload_sha256": self.payload, "apps": []}
+            elif command == f"refresh {digest(b'old')} 0":
+                self.assertEqual(kwargs["stdin"].read(), b"engine")
+                body = {"state": "enabled", "apps": [], "webkit": "test"}
+            else:
+                return self.run_ssh(argv, **kwargs)
+            return subprocess.CompletedProcess(argv, 0, json.dumps(body).encode())
+
+        with patch("install.subprocess.run", side_effect=reply), patch("builtins.print"):
+            send("root@tv.invalid", self.system, runtime=self.runtime, previous=previous)
+        self.assertEqual(self.calls[-1], "verify")
+
+    def test_match_both_receipts_before_sending(self):
+        self.release = "000000000002"
+        with self.assertRaisesRegex(ValueError, "settled"):
+            self.transfer()
+        self.assertEqual(len(self.calls), 1)
+        self.release = kit(self.system, self.runtime)
+        self.payload = digest(b"another engine")
+        with self.assertRaisesRegex(ValueError, "different Web Engine"):
+            self.transfer()
+        self.assertEqual(self.calls[-1], "status")
+        self.assertEqual(len(self.calls), 3)
+
+    def test_requires_one_new_enabled_app_and_full_readback(self):
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            self.transfer()
+        self.installed = [{"id": "photos", "enabled": True}]
+        self.transfer()
+        self.assertEqual(self.calls[-1], "verify")
+
+
+class Assets(unittest.TestCase):
+    def setUp(self):
+        sandbox = TemporaryDirectory()
+        self.addCleanup(sandbox.cleanup)
+        self.site = Path(sandbox.name) / "site"
+        self.site.mkdir()
+        self.entry = self.site / "index.html"
+        self.entry.write_bytes(b"<html>test</html>")
+
+    def test_reproducible_files_and_permission(self):
+        script = self.site / "js" / "main.js"
+        script.parent.mkdir()
+        script.write_bytes(b"hello")
+        data = package(self.site, "events", "Event list")
+        self.assertEqual(data, package(self.site, "events", "Event list"))
+        header, body = data.split(b"\n", 1)
+        index = json.loads(header)
+        self.assertFalse(index["online"])
+        self.assertEqual(index["files"][1], ["js/main.js", 5, False, digest(b"hello")])
+        self.assertEqual(body, self.entry.read_bytes() + b"hello")
+        permitted = package(self.site, "events", "Event list", True)
+        self.assertNotEqual(digest(data), digest(permitted))
+        self.assertTrue(json.loads(permitted.split(b"\n", 1)[0])["online"])
+
+    def test_names(self):
+        for app, title in (("screen","A"),("../id","B"),("123","C"),
+                           ("pictures","<title>"),("pictures","bad\nentry")):
+            with self.assertRaises(ValueError):
+                package(self.site, app, title)
+
+    def test_links_native_programs_and_oversize(self):
+        item = self.site / "extra"
+        item.symlink_to(self.entry)
+        with self.assertRaises(ValueError):
+            package(self.site, "id", "Title")
+        item.unlink()
+        item.write_bytes(b"\x7fELF")
+        with self.assertRaises(ValueError):
+            package(self.site, "id", "Title")
+        with item.open("wb") as stream:
+            stream.truncate((8 << 20) + 1)
+        with self.assertRaises(ValueError):
+            package(self.site, "id", "Title")
+
+    def test_no_entry(self):
+        self.entry.unlink()
+        with self.assertRaises(ValueError):
+            package(self.site, "id", "Title")
+
+
+if __name__ == "__main__":
+    unittest.main()

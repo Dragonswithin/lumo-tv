@@ -1,0 +1,26 @@
+[package]
+name = "lumo-player"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "Films from the owner's own server on Lumo TV"
+
+[dependencies]
+httparse = "1"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+lumo-line = { path = "../line" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+
+[dev-dependencies]
+ring = "0.17"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

@@ -7,6 +7,8 @@ use super::style::{GOLD, MINT, SAFE, SOFT, WHITE, panel};
 use super::{Socket, State, pin};
 use crate::area::Area;
 use crate::canvas::Canvas;
+use crate::language::{say, tell};
+use crate::signal::Purpose;
 use crate::text::{BODY, LABEL, NAME, TITLE};
 use std::f32::consts::TAU;
 use std::time::{Duration, Instant};
@@ -18,7 +20,8 @@ const HEIGHT: i32 = 96;
 const RADIUS: i32 = 30;
 const PADDING: i32 = 36;
 
-/// The name of a socket or its device, and the picture that it sends.
+/// The name of a socket or its device, and the picture that it sends. If Lumo has chosen a picture
+/// mode for it, it says what for.
 pub struct Label {
     title: String,
     detail: String,
@@ -38,18 +41,33 @@ impl Label {
             .clone()
             .unwrap_or_else(|| socket.input.to_string());
         let detail = match socket.state {
-            State::Empty => "Not connected".into(),
+            State::Empty => say("Not connected").into(),
             // The TV is still looking for the picture.
             State::Connected => String::new(),
-            State::Asleep => "Asleep".into(),
+            State::Asleep => say("Asleep").into(),
             State::Picture(signal) => signal.to_string(),
         };
+        // The purpose is only there beside the whole name, because the menu says it, too.
+        let detail = purpose(socket)
+            .map(|word| format!("{detail} \u{b7} {word}"))
+            .filter(|both| NAME.width(&title) + BODY.width(both) <= BOTH_WIDTH)
+            .unwrap_or(detail);
         // A long name makes room for a picture with long words, such as one in Dolby Vision.
         let room = TITLE_WIDTH.min(BOTH_WIDTH - BODY.width(&detail));
         Self {
             title: NAME.fit(&title, room).into(),
             detail,
         }
+    }
+}
+
+/// The word for what Lumo has chosen the picture mode for.
+fn purpose(socket: &Socket) -> Option<&'static str> {
+    match (socket.state, socket.purpose?) {
+        (State::Picture(_), Purpose::Film) => Some(say("Film")),
+        (State::Picture(_), Purpose::Game) => Some(say("Game")),
+        (State::Picture(_), Purpose::Computer) => Some(say("Computer")),
+        _ => None,
     }
 }
 
@@ -110,7 +128,7 @@ pub struct Notice {
 }
 
 /// With this, no notice at the upper right reaches the middle of the picture.
-const LINE_WIDTH: i32 = 720;
+pub const LINE_WIDTH: i32 = 720;
 const LINE: i32 = 52;
 /// The bright mark before the sentence, and the space that it takes.
 const MARK: i32 = 8;
@@ -187,8 +205,8 @@ const MIDDLE: (i32, i32) = (960, 542);
 const TROUBLE_SIZE: (i32, i32) = (1040, 316);
 
 impl Trouble {
-    fn words(&self) -> (&'static str, [String; 2]) {
-        match self.socket.state {
+    pub fn words(&self) -> (&'static str, [String; 2]) {
+        let (title, lines) = match self.socket.state {
             State::Empty => (
                 "No signal",
                 [
@@ -210,7 +228,8 @@ impl Trouble {
                     "Choose a lower resolution on the device.".into(),
                 ],
             ),
-        }
+        };
+        (say(title), lines.map(|line: String| tell(&line)))
     }
 }
 

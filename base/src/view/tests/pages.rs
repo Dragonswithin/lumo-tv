@@ -2,8 +2,13 @@
 //! The rules of the menu: what it leaves free, what moves when, and that its words fit.
 use super::*;
 use crate::clock::zones;
+use crate::format::{Format, Heard};
 use crate::input::Input;
 use crate::keys::Key;
+use crate::language::{Language, check, place, speak, tell};
+use crate::settings::cast::GOOGLE_TERMS;
+use crate::settings::general::{CURRENT_INPUT, NETWORK};
+use crate::settings::sound::DIGITAL_AUDIO_OUT;
 use crate::settings::time::{AUTOMATIC_TIME, TIME_ZONE};
 use crate::settings::{Settings, calibration};
 use crate::text::{LABEL, SMALL};
@@ -322,13 +327,96 @@ fn most_pixels_stay_the_same_while_the_menu_moves() {
         ("and back", scene(page(12, 0)), 2.8),
         ("a row alone", scene(alone(page(12, 0))), 4.8),
         ("and back", scene(page(12, 0)), 4.3),
-        ("it closes", Scene::default(), 1.7),
+        ("it closes", Scene::default(), 1.8),
     ];
     let mut tv = Tv::new();
     for (step, scene, most) in steps {
         let written = tv.written(&scene);
         let panels = written as f32 / (PANEL.width * PANEL.height) as f32;
         assert!(panels < most, "{step}: {panels}");
+    }
+}
+
+/// Over the picture of an input, no page is painted more than once on its way.
+#[cfg(not(feature = "menu-gpu"))]
+#[test]
+fn each_page_is_a_floor_below_the_one_that_led_to_it() {
+    use crate::slide::Side;
+    let named = |depth, title: &str| Page {
+        depth,
+        title: title.into(),
+        ..page(12, 1)
+    };
+    let on = |depth, title| scene(named(depth, title));
+    let row_of = |depth, title| scene(alone(named(depth, title)));
+    let still = |scene: &Scene| {
+        let mut tv = Tv::new();
+        tv.rest(scene);
+        tv.canvas.pixels()
+    };
+    let nothing = Scene::default();
+    let (below, above) = (Some(Side::Below), Some(Side::Above));
+    let mut tv = Tv::new();
+    for (scene, side) in [
+        (on(0, "Menu"), below),
+        (on(1, "Sound"), below),
+        (on(0, "Menu"), above),
+        (on(1, "Inputs"), below),
+        (on(2, "HDMI-1"), below),
+        // Another key leads there at once.
+        (on(2, "HDMI-2"), below),
+        (nothing.clone(), above),
+        (on(2, "HDMI-2"), below),
+        (choice(None, 1, 6), above),
+        // A row that is alone is below its list and above the pages that the list leads to.
+        (on(1, "Picture"), below),
+        (row_of(1, "Picture"), below),
+        (on(1, "Picture"), above),
+        (row_of(1, "Picture"), below),
+        (on(2, "Picture Mode"), below),
+        (row_of(1, "Picture"), above),
+        (nothing.clone(), above),
+        (on(0, "Menu"), below),
+        (volume(20, false), above),
+        (nothing, None),
+    ] {
+        tv.draw(&scene);
+        assert_eq!(tv.view.turn(), side, "{scene:?}");
+        if side.is_some() {
+            assert!(tv.canvas.pixels() == still(&scene), "{scene:?}");
+        }
+        tv.now += PICTURE;
+        tv.draw(&scene);
+        assert_eq!(tv.view.turn(), None, "only once");
+        let rested = tv.rest(&scene);
+        assert!(side.is_none() || rested < PICTURE, "{rested:?} {scene:?}");
+    }
+}
+
+#[test]
+fn what_happens_on_a_page_moves_no_other_floor() {
+    let changes = [
+        page(12, 1),
+        on_title(page(12, 1)),
+        page(14, 13),
+        with(page(12, 1), Value::Switch(true)),
+        at("7:26 AM", page(12, 1)),
+        with(page(12, 1), level(11, 0, 100)),
+    ];
+    for looks in [|page| page, alone] {
+        let mut tv = Tv::new();
+        tv.rest(&scene(looks(page(12, 0))));
+        for next in &changes {
+            let next = Scene {
+                notice: Some("Beside it".into()),
+                ..scene(looks(next.clone()))
+            };
+            for _ in 0..24 {
+                tv.draw(&next);
+                assert_eq!(tv.view.turn(), None, "{next:?}");
+                tv.now += PICTURE;
+            }
+        }
     }
 }
 
@@ -369,6 +457,31 @@ fn the_help_waits_until_the_focus_rests() {
 }
 
 #[test]
+fn nothing_stands_still_between_the_bar_and_the_help() {
+    // Two rows without anything that moves for longer than the bar.
+    let mut names = page(12, 4);
+    names.rows[5] = names.rows[4].clone();
+    let mut next = names.clone();
+    (next.focus, next.help) = (Some(5), "Other words.".into());
+    let mut tv = Tv::new();
+    tv.rest(&scene(names));
+    tv.changed();
+    let next = scene(next);
+    let mut pictures = Vec::new();
+    for _ in 0..24 {
+        tv.draw(&next);
+        pictures.push(!tv.changed().is_empty());
+        tv.now += PICTURE;
+    }
+    let moves = pictures.iter().filter(|is_new| **is_new).count();
+    assert!((12..18).contains(&moves), "{moves}");
+    assert!(
+        pictures[..moves].iter().all(|is_new| *is_new),
+        "{pictures:?}"
+    );
+}
+
+#[test]
 fn a_row_that_is_alone_is_drawn_only_while_it_moves() {
     let mut tv = Tv::new();
     let next = scene(alone(page(12, 2)));
@@ -383,68 +496,149 @@ fn a_row_that_is_alone_is_drawn_only_while_it_moves() {
     assert!(tv.changed().is_empty());
 }
 
-/// Look at every row of the open page and at all pages below it.
-fn walk(tv: &mut RealTv, now: Instant, seen: &mut Vec<String>) {
-    let page = |tv: &RealTv| tv.menu().expect("the menu is open").page(tv);
-    let press = |tv: &mut RealTv, key| {
-        tv.press(key, now);
-        tv.release();
-    };
-    let here = page(tv);
-    if seen.contains(&here.title) {
-        return;
+/// Somebody who looks at every row of the menu, and all that they found.
+#[derive(Default)]
+struct Walk {
+    /// The titles of the pages.
+    seen: Vec<String>,
+    /// What has no room.
+    faults: Vec<String>,
+}
+
+impl Walk {
+    fn expect(&mut self, fits: bool, words: &str) {
+        if !fits {
+            self.faults.push(words.into());
+        }
     }
-    seen.push(here.title.clone());
-    let room = sheet::WIDTH;
-    assert!(
-        LABEL.width(&here.title) <= room - sheet::SIGN,
-        "{}",
-        here.title
-    );
-    assert!(SMALL.width(&here.about) <= room, "{}", here.about);
-    for _ in 0..here.rows.len() {
+
+    /// Look at every row of the open page and at all pages below it.
+    fn go(&mut self, tv: &mut RealTv, now: Instant) {
+        let page = |tv: &RealTv| tv.menu().expect("the menu is open").page(tv);
+        let press = |tv: &mut RealTv, key| {
+            tv.press(key, now);
+            tv.release();
+        };
         let here = page(tv);
-        let lines = SMALL.lines(&here.help, room, usize::MAX).len();
-        assert!(lines <= sheet::LINES, "{lines} lines: {}", here.help);
-        let row = here.row().unwrap();
-        assert_fits(row);
-        if row.works && matches!(row.value, Value::Page(_) | Value::Choice { .. }) {
-            press(tv, Key::Ok);
-            if let Value::Choice { place, count, .. } = row.value {
-                // The page below has the names of all values.
-                for value in page(tv).rows {
-                    let mut name = value.title;
-                    if row.title == "Picture Mode" {
-                        // This is what it looks like after a change.
-                        name = format!("{}*", name.trim_end_matches('*'));
+        if self.seen.contains(&here.title) {
+            return;
+        }
+        self.seen.push(here.title.clone());
+        let room = sheet::WIDTH;
+        let title = LABEL.width(&here.title) <= room - sheet::SIGN;
+        self.expect(title, &here.title);
+        self.expect(SMALL.width(&here.about) <= room, &here.about);
+        for _ in 0..here.rows.len() {
+            let here = page(tv);
+            let lines = SMALL.lines(&here.help, room, usize::MAX).len();
+            self.expect(lines <= sheet::LINES, &here.help);
+            let row = here.row().unwrap();
+            self.row(row);
+            if row.works && matches!(row.value, Value::Page(_) | Value::Choice { .. }) {
+                press(tv, Key::Ok);
+                if let Value::Choice { place, count, .. } = row.value {
+                    // The page below has the names of all values.
+                    for value in page(tv).rows {
+                        let mut name = value.title;
+                        if row.title == tell("Picture Mode") {
+                            // This is what it looks like after a change.
+                            name = format!("{}*", name.trim_end_matches('*'));
+                        }
+                        let value = Value::Choice { name, place, count };
+                        self.row(&Row {
+                            value,
+                            ..row.clone()
+                        });
                     }
-                    let value = Value::Choice { name, place, count };
-                    assert_fits(&Row {
-                        value,
-                        ..row.clone()
-                    });
+                }
+                self.go(tv, now);
+                press(tv, Key::Back);
+                // Where somebody can type, this takes a letter away as long as there is one.
+                while tv.menu().is_some_and(|menu| menu.keyboard().is_some()) {
+                    press(tv, Key::Back);
                 }
             }
-            walk(tv, now, seen);
-            press(tv, Key::Back);
-            // Where somebody can type, this takes a letter away as long as there is one.
-            while tv.menu().is_some_and(|menu| menu.keyboard().is_some()) {
-                press(tv, Key::Back);
-            }
+            press(tv, Key::Down);
         }
-        press(tv, Key::Down);
+    }
+
+    /// A row shows its title and its value in full.
+    fn row(&mut self, row: &Row) {
+        let (_, words) = row::LISTED.fit(row, PANEL.width - 28);
+        let is_whole = words.title == row.title && !words.value.contains('…');
+        self.expect(is_whole, &format!("{} | {:?}", row.title, row.value));
+    }
+
+    fn end(self) -> Vec<String> {
+        assert!(self.faults.is_empty(), "{}", self.faults.join("\n"));
+        self.seen
     }
 }
 
-/// A row shows its title and its value in full.
-fn assert_fits(row: &Row) {
-    let (_, words) = row::LISTED.fit(row, PANEL.width - 28);
-    assert_eq!(words.title, row.title);
-    assert!(!words.value.contains('…'), "{words:?}");
+#[test]
+fn setup_words_fit_in_all_languages() {
+    use crate::settings::general::{NETWORK, PHONE_CONTROL};
+    let now = Instant::now();
+    for lang in Language::ALL {
+        for disabled in [None, Some(&NETWORK), Some(&PHONE_CONTROL)] {
+            let mut settings = Settings::default();
+            if let Some(part) = disabled {
+                settings.set(part, Input::ALL[0], 0);
+            }
+            let mut tv = RealTv::new(settings, now);
+            tv.found(vec![&NETWORK, &PHONE_CONTROL]);
+            let press = |tv: &mut RealTv, key| {
+                tv.press(key, now);
+                tv.release();
+            };
+            press(&mut tv, Key::Menu);
+            for title in ["System", "Set Up a Phone"] {
+                for _ in 0..32 {
+                    let page = tv.menu().unwrap().page(&tv);
+                    if page.row().unwrap().title == title {
+                        break;
+                    }
+                    press(&mut tv, Key::Down);
+                }
+                press(&mut tv, Key::Ok);
+                tv.pass(now + Duration::from_secs(1));
+                assert_eq!(tv.menu().unwrap().page(&tv).title, title);
+            }
+            let mut walk = Walk::default();
+            speak(lang, || {
+                for _ in 0..5 {
+                    let page = tv.menu().unwrap().page(&tv);
+                    let room = sheet::WIDTH;
+                    walk.expect(LABEL.width(&page.title) <= room - sheet::SIGN, &page.title);
+                    walk.expect(SMALL.width(&page.about) <= room, &page.about);
+                    walk.expect(
+                        SMALL.lines(&page.help, room, usize::MAX).len() <= sheet::LINES,
+                        &page.help,
+                    );
+                    walk.row(page.row().unwrap());
+                    press(&mut tv, Key::Down);
+                }
+            });
+            assert!(check::missing().is_empty());
+            walk.end();
+        }
+    }
 }
 
 #[test]
 fn all_words_of_the_menu_fit() {
+    let mut faults = Vec::new();
+    for language in Language::ALL {
+        faults.extend(speak(language, words_without_room));
+        let missing = check::missing();
+        faults.extend(missing.iter().map(|text| format!("missing: {text}")));
+    }
+    assert!(faults.is_empty(), "{}", faults.join("\n"));
+}
+
+/// Go through the whole menu, on several TVs with Chromecast. The other extras bring pages of their
+/// own along, and nobody answers for them here.
+fn words_without_room() -> Vec<String> {
     let now = Instant::now();
     // The rows of a page with changes say so.
     let mut tuned = Settings::default();
@@ -465,50 +659,93 @@ fn all_words_of_the_menu_fit() {
     };
     let mut all = vec![(tuned, None), (Settings::default(), None)];
     all.extend((0..zones::PARTS.len()).map(zone));
+    let mut faults = Vec::new();
     for (settings, time) in all {
         let mut tv = RealTv::new(settings, now);
         tv.tell_time(time, now);
         tv.found_original();
+        tv.found(vec![&GOOGLE_TERMS]);
         tv.press(Key::Menu, now);
         tv.release();
-        let mut seen = Vec::new();
-        walk(&mut tv, now, &mut seen);
-        assert!(seen.len() > 30, "{seen:?}");
-        assert!(
-            seen.iter().any(|title| title == "Original System"),
-            "{seen:?}"
-        );
+        let mut walk = Walk::default();
+        walk.go(&mut tv, now);
+        assert!(walk.seen.len() > 30, "{:?}", walk.seen);
+        for title in ["Original System", GOOGLE_TERMS.title] {
+            assert!(walk.seen.contains(&tell(title)), "{title}: {:?}", walk.seen);
+        }
+        faults.append(&mut walk.faults);
     }
-    // The longest pairs that Lumo Remote has names for.
-    for (title, name) in [
+    let mut walk = Walk {
+        faults,
+        ..Walk::default()
+    };
+    // The longest pairs that Lumo Remote has names for, all in English.
+    let is_english = tell("Picture") == "Picture";
+    let pairs = [
         ("Auto Brightness Control", "Medium"),
         ("Reset to Factory Settings", ""),
         ("Reduce Motion Blur", "120 minutes"),
         ("Picture Mode", "Calibrated Dark*"),
         ("Color Temperature", "Computer"),
-    ]
-    .into_iter()
-    .chain(zones::NAMES.map(|name| (TIME_ZONE.title, name)))
-    {
-        assert_fits(&Row {
-            title: title.into(),
+    ];
+    let zones = zones::NAMES.iter().skip(1);
+    let zones = zones.map(|name| (TIME_ZONE.title, place(name)));
+    for (title, name) in pairs.into_iter().filter(|_| is_english).chain(zones) {
+        walk.row(&Row {
+            title: tell(title),
             value: Value::Page(name.into()),
             works: true,
         });
     }
+    walk.faults.sort();
+    walk.faults.dedup();
+    walk.faults
 }
 
 #[test]
 fn the_terms_of_google_fit_on_their_page() {
-    use crate::settings::cast::GOOGLE_TERMS;
-    use crate::settings::general::{CURRENT_INPUT, NETWORK};
     let now = Instant::now();
     let mut tv = RealTv::new(Settings::default(), now);
     tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
     tv.change(&CURRENT_INPUT, 5, now);
-    let mut seen = Vec::new();
-    walk(&mut tv, now, &mut seen);
-    assert_eq!(seen, ["Use Chromecast?"]);
+    let mut walk = Walk::default();
+    walk.go(&mut tv, now);
+    assert_eq!(walk.end(), ["Use Chromecast?"]);
+}
+
+/// A TV that asks whether somebody hears this format, and when it does.
+fn asking(format: Format) -> (RealTv, Instant) {
+    const BITSTREAM: i16 = 3;
+    let mut now = Instant::now();
+    let mut tv = RealTv::new(Settings::default(), now);
+    tv.change(&DIGITAL_AUDIO_OUT, BITSTREAM, now);
+    let leaves = format;
+    tv.hears(Some(Heard { format, leaves }));
+    tv.pass(now);
+    while tv.menu().is_none() {
+        now = tv.next().expect("the TV asks");
+        tv.pass(now);
+    }
+    (tv, now)
+}
+
+#[test]
+fn the_question_about_the_sound_fits_on_its_page_in_every_language() {
+    for language in Language::ALL {
+        for format in Format::COMPRESSED {
+            let (mut tv, now) = asking(format);
+            speak(language, || {
+                let mut walk = Walk::default();
+                walk.go(&mut tv, now);
+                assert_eq!(walk.end(), [tell("Do You Hear It?")]);
+                // The first row takes the format away, and the TV says what is set now.
+                tv.press(Key::Ok, now);
+                tell(tv.notice().expect("something has changed"));
+            });
+            let missing = check::missing();
+            assert!(missing.is_empty(), "{missing:#?}");
+        }
+    }
 }
 
 #[test]

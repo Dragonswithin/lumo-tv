@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The few calls to the kernel that Rust's own library does not have. All of the
 //! program's `unsafe` is here.
+pub use lumo_line::process::{become_user, end_signal, is_root};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Result};
-use std::mem::MaybeUninit;
 use std::net::{Ipv4Addr, UdpSocket};
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
-use std::os::unix::process::parent_id;
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd};
 use std::time::Duration;
 
 /// Sleep until one of the files is ready or the time is over. Each file comes with
@@ -28,25 +27,6 @@ pub fn wait(files: &[(BorrowedFd, bool)], time: Duration) -> Result<Vec<bool>> {
         return Err(error);
     }
     Ok(list.iter().map(|entry| entry.revents != 0).collect())
-}
-
-/// A file that becomes readable when somebody asks the program to end (`SIGTERM` or
-/// `SIGINT`). To be called before any other thread starts.
-pub fn end_signal() -> Result<OwnedFd> {
-    let mut set = MaybeUninit::uninit();
-    // SAFETY: `sigemptyset` fills `set`, and the other calls only read or change it.
-    let fd = unsafe {
-        libc::sigemptyset(set.as_mut_ptr());
-        libc::sigaddset(set.as_mut_ptr(), libc::SIGTERM);
-        libc::sigaddset(set.as_mut_ptr(), libc::SIGINT);
-        libc::sigprocmask(libc::SIG_BLOCK, set.as_ptr(), std::ptr::null_mut());
-        libc::signalfd(-1, set.as_ptr(), libc::SFD_CLOEXEC)
-    };
-    if fd < 0 {
-        return Err(Error::last_os_error());
-    }
-    // SAFETY: `fd` is new and nobody else owns it.
-    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 /// A socket for messages to a group of devices, and only in the network that has given the
@@ -89,36 +69,6 @@ pub fn group_socket(group: Ipv4Addr, port: u16, address: Ipv4Addr) -> Result<Udp
     socket.set_multicast_ttl_v4(255)?;
     socket.set_ttl(255)?;
     Ok(socket)
-}
-
-/// Whether the program may do everything on the TV.
-pub fn is_root() -> bool {
-    // SAFETY: This only reads a number.
-    unsafe { libc::geteuid() == 0 }
-}
-
-/// Go on as this user and in this group alone, for good. Only root can do that.
-pub fn become_user(user: u32, group: u32) -> Result<()> {
-    let check = |result: libc::c_int| match result {
-        0.. => Ok(()),
-        _ => Err(Error::last_os_error()),
-    };
-    let parent = parent_id();
-    let mut signal: libc::c_int = 0;
-    // SAFETY: The kernel gets numbers and an empty list, and writes one number to `signal`.
-    unsafe {
-        check(libc::prctl(libc::PR_GET_PDEATHSIG, &raw mut signal))?;
-        check(libc::setgroups(0, std::ptr::null()))?;
-        check(libc::setgid(group))?;
-        check(libc::setuid(user))?;
-        // With the change of the user the kernel forgets that the program has to end
-        // together with the one that started it.
-        check(libc::prctl(libc::PR_SET_PDEATHSIG, signal as libc::c_ulong))?;
-    }
-    if parent_id() != parent {
-        return Err(Error::other("the program that started this one has ended"));
-    }
-    Ok(())
 }
 
 /// Give the kernel a sum of chance events for its random numbers, and say how many bits of

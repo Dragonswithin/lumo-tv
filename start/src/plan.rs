@@ -121,6 +121,24 @@ pub fn load(folder: &Path) -> Plan {
     Plan::read(&text).unwrap_or(Plan::ORIGINAL)
 }
 
+/// A missing or unreadable file means the original at startup, but
+/// it is not proof that this trial saved its automatic return.
+pub fn returns_to_original(folder: &Path) -> bool {
+    fs::read_to_string(folder.join(FILE)).is_ok_and(|text| text == Plan::ORIGINAL.text())
+}
+
+/// The menu can ask for a single visit to the original only if the
+/// owner has already chosen Lumo for subsequent starts. On an
+/// unapproved trial the original must remain the default.
+pub fn original(folder: &Path, once: bool) -> Plan {
+    let current = load(folder);
+    if once && current.later == System::Lumo && !current.has_failed() {
+        Plan::new(System::Original, System::Lumo)
+    } else {
+        Plan::ORIGINAL
+    }
+}
+
 /// Remember the plan. It is on the card when this returns without an error.
 pub fn save(folder: &Path, plan: Plan) -> Result<()> {
     let draft = folder.join(DRAFT);
@@ -162,6 +180,24 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn only_an_approved_start_can_return_to_lumo_through_the_menu() {
+        for text in [
+            None,
+            Some("broken"),
+            Some("original\n"),
+            Some("lumo original\n"),
+            Some("lumo 3\n"),
+        ] {
+            let folder = Folder::new(text);
+            assert_eq!(returns_to_original(&folder.0), text == Some("original\n"));
+            assert_eq!(original(&folder.0, true), Plan::ORIGINAL);
+        }
+        let folder = Folder::new(Some("lumo"));
+        assert_eq!(original(&folder.0, true), Plan::new(Original, Lumo));
+        assert_eq!(original(&folder.0, false), Plan::ORIGINAL);
+    }
 
     struct Folder(PathBuf);
 

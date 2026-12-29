@@ -2,32 +2,43 @@
 //! The screen layer that Lumo draws on.
 //!
 //! The picture processor lays this layer over the video. The driver shows any piece of
-//! the screen memory in it. `Layer` uses two whole frames there: it writes into the
-//! hidden one and then exchanges them between two pictures of the panel, so nobody sees a
+//! the screen memory in it. `Layer` uses three whole frames there: it writes into a hidden
+//! one and then exchanges them between two pictures of the panel, so nobody sees a
 //! half-drawn one. To write is slow. So a program draws on a `Canvas` in ordinary memory,
-//! and `Frames` writes only what a frame does not have yet.
+//! and `Frames` writes only what a frame does not have yet. `Pace` knows when the panel
+//! takes its pictures. It says when the hidden frame can be written, when to exchange the
+//! two, and whether the driver has to wait until the panel has taken the new one.
+//!
+//! With `turn`, a picture does not take the place of the old one at once but pushes it off
+//! the screen, see `slide`. For that the layer only begins at another row in every picture.
 //!
 //! The layer has its own line to the frame converter. Before the driver stops or changes
 //! what goes over it, the converter must stop showing it. The driver has no way to the
 //! converter, so it asks a program: `Changes` waits for that. One thread must serve it
 //! for as long as anything uses the layer.
 use crate::canvas::Canvas;
+use crate::clock::kernel;
 use crate::driver::{Driver, Request};
-use crate::frames::{FRAME, Frames};
+use crate::frames::{COUNT, FRAME, Frames, MIDDLE};
+use crate::pace::{CanvasFrame, Pace};
+use crate::refresh::Exchange;
+use crate::slide::{self, Panel, Side, Slide};
 use crate::{HEIGHT, WIDTH};
+use lumo_line::graphics::{self as slots, Slot};
 use std::io::Result;
 use std::os::fd::AsFd;
+use std::time::Instant;
 
-const DEVICE: &str = "/dev/hidtv2dge";
+pub(crate) const DEVICE: &str = "/dev/hidtv2dge";
 /// The number of the layer for menus. Its picture goes to the converter on a line of
 /// its own.
 const LAYER: u32 = 2;
 /// Where the screen memory begins for the chips.
 const MEMORY: u32 = 0x2570_0000;
+const _: () = assert!(MEMORY == slots::MEMORY && COUNT * FRAME <= slots::CAST_OFFSET as usize);
+const _: () = assert!(WIDTH == slots::WIDTH as usize && HEIGHT == slots::HEIGHT as usize);
 const DEPTH: u32 = 32;
 const ROW: u32 = WIDTH as u32 * 4;
-/// Exchange the frames between two pictures of the panel.
-const IN_STEP: u32 = 1;
 
 // SAFETY: The driver reads 64 bytes. The one address among them, where this program
 // sees the frame, is 0. The driver only stores it.
@@ -41,47 +52,177 @@ const CHANGE: Request<[u32; 5]> = unsafe { Request::new(0xf010) };
 // SAFETY: The driver reads and writes 8 bytes.
 const CONFIRM: Request<[u32; 2]> = unsafe { Request::new(0xf011) };
 
-/// The screen layer with its two frames.
+/// The screen layer with its frames.
 pub struct Layer {
     driver: Driver,
     frames: Frames,
+    graphics: bool,
+    pub pace: Pace,
+    /// The way of the last picture, if it is still coming in.
+    slide: Option<Slide>,
+    /// Whether `update` has something left to do although the canvas stays as it is.
+    again: bool,
 }
 
 impl Layer {
+    /// Ordinary file for the idle screen test. The unused driver
+    /// rejects every exchange, so the test cannot accidentally show it.
+    #[cfg(all(test, not(feature = "menu-gpu")))]
+    pub(crate) fn idle(frames: Frames) -> Self {
+        Self {
+            driver: Driver::open("/dev/null").unwrap(),
+            frames,
+            graphics: false,
+            pace: Pace::default(),
+            slide: None,
+            again: false,
+        }
+    }
+
     /// Take the layer. It stays hidden until `show`.
     pub fn open() -> Result<Self> {
         let driver = Driver::open(DEVICE)?;
         let frames = Frames::new(driver.as_fd().try_clone_to_owned()?.into())?;
-        let layer = Self { driver, frames };
+        let mut layer = Self {
+            driver,
+            frames,
+            graphics: false,
+            pace: Pace::default(),
+            slide: None,
+            again: false,
+        };
+        layer.pace.refresh.ticks(kernel::tick());
         // The driver refuses to exchange the frames of a layer without a form.
         layer.describe()?;
         Ok(layer)
     }
 
-    /// Bring a canvas to the screen. If it has changed, this waits until the panel has
-    /// taken the new picture, up to 17 ms, and returns true. If not, the hidden frame gets
-    /// what it misses, and the next picture has less to write.
+    /// Bring a canvas to the screen. If it has changed, this returns true. The panel takes
+    /// the picture as soon as it can. This waits for that only after the last picture of a
+    /// movement, for up to 27 ms, and before that only until the hidden frame is free. If
+    /// the canvas is the same, that frame gets what it misses, and the next picture has less
+    /// to write.
     pub fn update(&mut self, canvas: &mut Canvas) -> Result<bool> {
-        let Some(hidden) = self.frames.prepare(canvas) else {
-            return Ok(false);
+        let is_new = if self.slide.is_some() {
+            let time = self.pace.time();
+            let mut rows = Rows(&self.driver, &mut self.pace);
+            slide::go_on(&mut self.slide, time, canvas, &mut self.frames, &mut rows)?;
+            true
+        } else {
+            self.replace(canvas)?
         };
-        self.exchange(hidden)?;
+        self.again = self.slide.is_some() || self.frames.shown != MIDDLE;
+        Ok(is_new)
+    }
+
+    /// Like `update`, but the canvas comes in from one side and pushes the old picture off
+    /// the screen. This ends when all of it is written, after the first pictures of the
+    /// movement. `update` does the others. The screen moves by so many `rows`, see
+    /// `Slide::new`: all of them, unless one of the two pictures is empty.
+    pub fn turn(&mut self, canvas: &mut Canvas, side: Side, rows: usize) -> Result<bool> {
+        if self.graphics {
+            // Only a picture in the frames can be pushed away.
+            return self.update(canvas);
+        }
+        let mut panel = Rows(&self.driver, &mut self.pace);
+        let way = (side, rows);
+        slide::turn(&mut self.slide, way, canvas, &mut self.frames, &mut panel)?;
+        self.again = true;
         Ok(true)
     }
 
-    /// Show the hidden frame from the next picture of the panel on.
-    fn exchange(&mut self, hidden: usize) -> Result<()> {
-        let place = MEMORY + (hidden * FRAME) as u32;
-        let (width, height) = (WIDTH as u32, HEIGHT as u32);
-        let mut frame = [LAYER, place, IN_STEP, width, height, DEPTH, ROW, place];
-        self.driver.send(&EXCHANGE, &mut frame)?;
+    /// Whether to call `update` once more at once, even if nothing is new: a picture is still
+    /// coming in, or has to go to the middle frame. This says so only once after each
+    /// `update`, because another program can take over the screen in between.
+    pub fn again(&mut self) -> bool {
+        std::mem::take(&mut self.again)
+    }
+
+    /// Whether a person sees more of the last canvas than of the one before.
+    pub fn is_mostly_there(&self) -> bool {
+        self.slide.is_none_or(|slide| slide.is_mostly_there())
+    }
+
+    fn replace(&mut self, canvas: &mut Canvas) -> Result<bool> {
+        let painted = Instant::now();
+        // SAFETY: only reads the processor of the calling thread.
+        let core = unsafe { libc::sched_getcpu() };
+        self.pace.free();
+        let writable = Instant::now();
+        let hidden = match self.frames.prepare(canvas) {
+            Some(hidden) => hidden,
+            // The retained CPU image can be unchanged even though the
+            // display is reading a different buffer (e.g. after video).
+            None if self.graphics => self.frames.shown,
+            None => {
+                self.rest()?;
+                return Ok(false);
+            }
+        };
+        let frame = CanvasFrame {
+            painted,
+            writable,
+            ready: Instant::now(),
+            core,
+        };
+        let waits = self.pace.turn();
+        let end = exchange(&self.driver, place(hidden * HEIGHT), waits)?;
+        self.pace.canvas_taken(frame, &end);
         self.frames.shown = hidden;
+        self.graphics = false;
+        Ok(true)
+    }
+
+    /// The middle frame has the picture on the screen now. Show that one, so there is a frame
+    /// at each side for the next picture that comes in.
+    fn rest(&mut self) -> Result<()> {
+        if self.frames.shown != MIDDLE {
+            let waits = self.pace.is_unsure();
+            let exchange = exchange(&self.driver, place(MIDDLE * HEIGHT), waits)?;
+            self.pace.repeated(&exchange);
+            self.frames.shown = MIDDLE;
+        }
+        Ok(())
+    }
+
+    /// The ordinary display exchange owns both frames through its
+    /// completion. A slide can also expose part of the one beside it.
+    pub(crate) fn can_prepare(&self) -> bool {
+        !self.graphics && self.slide.is_none() && self.frames.shown == MIDDLE
+    }
+
+    pub(crate) fn prepare_below(&mut self, first: usize, band: &Canvas) -> bool {
+        if !self.can_prepare() {
+            return false;
+        }
+        self.pace.free();
+        self.frames.prepare_below(first, band)
+    }
+
+    /// A new producer must never calibrate over the visible frame.
+    pub(crate) fn on_canvas(&self) -> bool {
+        !self.graphics
+    }
+
+    /// Keep both CPU frames intact. The renderer knows only three slots,
+    /// never the display driver or the TV's menu layer. It draws into the
+    /// old slot as soon as this returns, so the panel must have left it.
+    pub(crate) fn graphics(&mut self, slot: Slot) -> Result<()> {
+        self.exchange(slot.address(), true)?;
+        self.graphics = true;
+        self.slide = None;
+        Ok(())
+    }
+
+    fn exchange(&mut self, place: u32, waits: bool) -> Result<()> {
+        let exchange = exchange(&self.driver, place, waits)?;
+        self.pace.taken(&exchange);
         Ok(())
     }
 
     /// Tell the driver the form of the layer's frames.
     fn describe(&self) -> Result<()> {
-        let place = MEMORY + (self.frames.shown * FRAME) as u32;
+        let place = place(self.frames.shown * HEIGHT);
         let (width, height) = (WIDTH as u32, HEIGHT as u32);
         let mut form = [0; 16];
         form[..7].copy_from_slice(&[LAYER, 0, place, ROW, DEPTH, width, height]);
@@ -94,6 +235,57 @@ impl Layer {
     pub fn show(&self, on: bool) -> Result<()> {
         self.driver.send(&SHOW, &mut [LAYER, on.into()]).map(drop)
     }
+}
+
+/// What moves the screen through the frames, while somebody else writes into them.
+struct Rows<'a>(&'a Driver, &'a mut Pace);
+
+impl Panel for Rows<'_> {
+    fn free(&mut self) {
+        self.1.free();
+    }
+
+    fn next(&mut self) -> Instant {
+        self.1.begin(Instant::now())
+    }
+
+    fn prepared(&mut self, elapsed: std::time::Duration) {
+        self.1.slide.prepare.add(elapsed);
+    }
+
+    fn waited(&mut self, elapsed: std::time::Duration) {
+        self.1.slide.rows.add(elapsed);
+    }
+
+    fn show(&mut self, row: usize, goes_on: bool) -> Result<()> {
+        if goes_on {
+            self.1.go_on();
+        }
+        let waits = self.1.turn();
+        let exchange = exchange(self.0, place(row), waits)?;
+        self.1.slide.exchange(waits, exchange.back - exchange.call);
+        self.1.taken(&exchange);
+        Ok(())
+    }
+}
+
+/// Where a row of the frames is for the chips.
+fn place(row: usize) -> u32 {
+    MEMORY + row as u32 * ROW
+}
+
+/// Let the layer begin at this place from the next picture of the panel on. If this `waits`,
+/// the panel has taken it at the end. The driver answers nobody else until then.
+fn exchange(driver: &Driver, place: u32, waits: bool) -> Result<Exchange> {
+    let (width, height) = (WIDTH as u32, HEIGHT as u32);
+    let waits_too = waits.into();
+    let mut frame = [LAYER, place, waits_too, width, height, DEPTH, ROW, place];
+    let before = kernel::sleeps();
+    let call = Instant::now();
+    driver.send(&EXCHANGE, &mut frame)?;
+    let back = Instant::now();
+    let sleeps = waits.then(|| kernel::sleeps().wrapping_sub(before));
+    Ok(Exchange { call, back, sleeps })
 }
 
 /// What the converter must know about the layer's line.

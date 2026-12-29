@@ -25,6 +25,11 @@
 //!
 //! `menu` has the pages of all this in the menu of the TV.
 //!
+//! `firewall` keeps everybody out who is not at home, with the kernel's `filter`.
+//!
+//! The program gives up all rights that it does not need (`rights`). A second process, the
+//! `helper`, keeps the one for starting the radio.
+//!
 //! `link`, `netlink` and `packet` speak with the kernel through the calls in `system`.
 //!
 //! The network is a program of its own, so that a fault in it cannot take away the
@@ -37,10 +42,13 @@ pub mod choice;
 pub mod clock;
 pub mod dhcp;
 pub mod file;
+pub mod filter;
+pub mod firewall;
 pub mod fixed;
 pub mod former;
 pub mod handshake;
 pub mod hardware;
+pub mod helper;
 #[cfg(test)]
 mod hostile;
 pub mod lease;
@@ -56,6 +64,7 @@ pub mod port;
 pub mod ports;
 pub mod program;
 pub mod radio;
+pub mod rights;
 pub mod secret;
 pub mod station;
 pub mod store;

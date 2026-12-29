@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! One selected origin. No implicit proxy, cross-origin request or redirect.
+use super::{bad, remaining};
+use std::io::{Error, ErrorKind, Result};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::{
+    OnceLock,
+    mpsc::{SyncSender, sync_channel},
+};
+use std::time::Instant;
+
+#[derive(Clone)]
+pub(super) struct Origin {
+    pub host: String,
+    pub authority: String,
+    pub tls: bool,
+    port: u16,
+    prefix: String,
+}
+
+fn valid_host(host: &str) -> bool {
+    let edge = |b: u8| b.is_ascii_alphanumeric();
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && edge(label.as_bytes()[0])
+                && edge(label.as_bytes()[label.len() - 1])
+                && label.bytes().all(|b| edge(b) || b == b'-')
+        })
+}
+
+impl Origin {
+    pub(super) fn read(address: &str) -> Result<Self> {
+        let address = address.trim();
+        if address.len() > 512 {
+            return Err(bad());
+        }
+        let (tls, rest, default) = if let Some(rest) = address.strip_prefix("https://") {
+            (true, rest, 443)
+        } else if let Some(rest) = address.strip_prefix("http://") {
+            (false, rest, 80)
+        } else {
+            // A bare address is Jellyfin's local server.
+            (false, address, 8096)
+        };
+        let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let prefix = path.trim_end_matches('/');
+        if !prefix.is_empty()
+            && !prefix.split('/').all(|part| {
+                !matches!(part, "" | "." | "..")
+                    && part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+            })
+        {
+            return Err(bad());
+        }
+        let (name, port) = if let Some(v6) = authority.strip_prefix('[') {
+            let (ip, after) = v6.split_once(']').ok_or_else(bad)?;
+            if !matches!(ip.parse(), Ok(IpAddr::V6(_))) {
+                return Err(bad());
+            }
+            let port = if after.is_empty() {
+                None
+            } else {
+                Some(after.strip_prefix(':').ok_or_else(bad)?)
+            };
+            (ip, port)
+        } else {
+            let (name, port) = authority
+                .split_once(':')
+                .map_or((authority, None), |(h, p)| (h, Some(p)));
+            if !valid_host(name) {
+                return Err(bad());
+            }
+            (name, port)
+        };
+        let port = match port {
+            Some(p) if p.bytes().all(|b| b.is_ascii_digit()) => {
+                p.parse::<u16>().ok().filter(|p| *p != 0).ok_or_else(bad)?
+            }
+            Some(_) => return Err(bad()),
+            None => default,
+        };
+        let host = name.to_ascii_lowercase();
+        let authority = if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        };
+        let prefix = if prefix.is_empty() {
+            String::new()
+        } else {
+            format!("/{prefix}")
+        };
+        let origin = Self {
+            host,
+            authority,
+            tls,
+            port,
+            prefix,
+        };
+        if let Ok(ip) = origin.host.parse()
+            && !origin.allowed(ip)
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(origin)
+    }
+
+    fn allowed(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        if ip.is_unspecified() || ip.is_multicast() {
+            return false;
+        }
+        let local = match ip {
+            IpAddr::V4(v4) => v4.is_private() || v4.is_loopback(),
+            IpAddr::V6(v6) => v6.is_unique_local() || v6.is_loopback(),
+        };
+        self.tls || local
+    }
+
+    pub(super) fn address(&self) -> String {
+        let scheme = if self.tls { "https" } else { "http" };
+        format!("{scheme}://{}{}", self.authority, self.prefix)
+    }
+
+    pub(super) fn path(&self, path: &str) -> Result<String> {
+        let plain = path.split('?').next().unwrap_or_default();
+        if !path.starts_with('/')
+            || plain.contains("//")
+            || path.len() > 8192
+            || !path
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !b"#\\".contains(&b))
+            || plain
+                .split('/')
+                .any(|p| matches!(p, "." | "..") || p.contains('%'))
+        {
+            return Err(bad());
+        }
+        // Some installations include the base path in delivery URLs.
+        if plain
+            .strip_prefix(&self.prefix)
+            .is_some_and(|rest| rest.starts_with('/'))
+        {
+            Ok(path.to_owned())
+        } else {
+            Ok(format!("{}{path}", self.prefix))
+        }
+    }
+
+    pub(super) fn connect(&self, until: Instant) -> Result<TcpStream> {
+        let addresses = match self.host.parse::<IpAddr>() {
+            Ok(ip) => vec![SocketAddr::new(ip, self.port)],
+            Err(_) => resolve(self.host.clone(), self.port, until)?,
+        };
+        let mut last = Error::from(ErrorKind::AddrNotAvailable);
+        let mut usable = addresses
+            .into_iter()
+            .filter(|a| self.allowed(a.ip()))
+            .peekable();
+        while let Some(addr) = usable.next() {
+            let mut wait = remaining(until)?;
+            if usable.peek().is_some() {
+                wait = wait.min(std::time::Duration::from_secs(2));
+            }
+            match TcpStream::connect_timeout(&addr, wait) {
+                Ok(stream) => return Ok(stream),
+                Err(error) => last = error,
+            }
+        }
+        Err(last)
+    }
+}
+
+// A blocked system resolver cannot hold up the visit or accumulate
+// unbounded threads when somebody tries again.
+struct Lookup(String, u16, SyncSender<Result<Vec<SocketAddr>>>);
+fn resolve(name: String, port: u16, until: Instant) -> Result<Vec<SocketAddr>> {
+    static NAMES: OnceLock<Option<SyncSender<Lookup>>> = OnceLock::new();
+    let names = NAMES
+        .get_or_init(|| {
+            let (tx, rx) = sync_channel(1);
+            std::thread::Builder::new()
+                .name("player-dns".into())
+                .spawn(move || {
+                    while let Ok(Lookup(host, port, reply)) = rx.recv() {
+                        let result = (host.as_str(), port)
+                            .to_socket_addrs()
+                            .map(|addrs| addrs.take(8).collect());
+                        let _ = reply.send(result);
+                    }
+                })
+                .ok()
+                .map(|_| tx)
+        })
+        .as_ref()
+        .ok_or(ErrorKind::NotConnected)?;
+    let (reply, result) = sync_channel(1);
+    names
+        .try_send(Lookup(name, port, reply))
+        .map_err(|_| ErrorKind::WouldBlock)?;
+    result
+        .recv_timeout(remaining(until)?)
+        .map_err(|_| ErrorKind::TimedOut)?
+}

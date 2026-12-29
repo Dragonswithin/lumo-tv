@@ -1,0 +1,637 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Real silent files, independent packet boundaries and presentation
+//! times. Run separately with make check-player-files.
+use lumo_player::library::Data;
+use lumo_player::matroska::Movie;
+use ring::digest::{SHA256, digest};
+use std::{fs, io::Cursor, path::Path, process::Command, time::Duration};
+
+struct Film(std::path::PathBuf);
+impl Drop for Film {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+type Record = (i64, bool, String);
+fn reference(path: &Path) -> Vec<Record> {
+    let result = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_packets",
+            "-show_entries",
+            "packet=pts_time,flags,data_hash",
+            "-show_data_hash",
+            "sha256",
+            "-of",
+            "json",
+        ])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    data["packets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            let time = v["pts_time"].as_str().unwrap().parse::<f64>().unwrap();
+            let key = v["flags"].as_str().unwrap().contains('K');
+            let hash = v["data_hash"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("SHA256:")
+                .unwrap();
+            ((time * 1e9).round() as i64, key, hash.to_owned())
+        })
+        .collect()
+}
+
+fn packet_hash(bytes: &[u8]) -> String {
+    digest(&SHA256, bytes)
+        .as_ref()
+        .iter()
+        .fold(String::new(), |mut out, byte| {
+            use std::fmt::Write;
+            write!(out, "{byte:02x}").unwrap();
+            out
+        })
+}
+
+fn read(movie: &mut Movie) -> Vec<Record> {
+    let mut seen = Vec::new();
+    while let Some(packet) = movie.packet().unwrap() {
+        let hash = packet_hash(packet.bytes());
+        seen.push((packet.pts, packet.key, hash));
+        assert!(seen.len() <= 256);
+    }
+    seen
+}
+
+fn compare(expected: &[Record], seen: &[Record]) {
+    assert_eq!(seen.len(), expected.len());
+    for (n, (reference, got)) in expected.iter().zip(seen).enumerate() {
+        assert_eq!(reference, got, "packet {n}");
+    }
+}
+
+fn generate(name: &str, codec: &str) -> (Film, std::path::PathBuf) {
+    make_file(name, codec, "video.mkv", &[])
+}
+
+fn make_file(
+    name: &str,
+    codec: &str,
+    filename: &str,
+    options: &[&str],
+) -> (Film, std::path::PathBuf) {
+    let root = std::env::temp_dir().join(format!("player-{}-{name}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let room = Film(root);
+    let source = room.0.join(filename);
+    let mut command = Command::new("ffmpeg");
+    command.args([
+        "-v",
+        "error",
+        "-nostdin",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=320x180:rate=24:duration=10",
+        "-an",
+        "-c:v",
+        codec,
+        "-threads",
+        "2",
+        "-preset",
+        "veryfast",
+        "-g",
+        "48",
+        "-sc_threshold",
+        "0",
+    ]);
+    if codec == "libx265" {
+        command.args(["-x265-params", "log-level=error:pools=2:frame-threads=2"]);
+    }
+    assert!(
+        command
+            .args(options)
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success()
+    );
+    (room, source)
+}
+
+fn mp4_file(name: &str, codec: &str, options: &[&str]) {
+    use lumo_player::mp4;
+    let (_room, source) = make_file(name, codec, "video.mp4", options);
+    let expected = reference(&source);
+    assert_eq!(expected.len(), 240);
+    let file = fs::File::open(&source).unwrap();
+    let length = file.metadata().unwrap().len();
+    let mut movie = mp4::Movie::open(Box::new(file), length, None).unwrap();
+    for ms in [None, Some(8300), Some(4500), Some(1999), Some(0)] {
+        let mut first = 0;
+        if let Some(ms) = ms {
+            movie.seek(Duration::from_millis(ms)).unwrap();
+            first = expected
+                .iter()
+                .rposition(|r| r.1 && r.0 <= ms as i64 * 1_000_000)
+                .unwrap();
+        }
+        for (i, (pts, key, hash)) in expected.iter().enumerate().skip(first) {
+            let packet = movie.packet().unwrap().unwrap();
+            assert_eq!(*key, packet.key, "{name} key flag {i}");
+            assert_eq!(hash, &packet_hash(packet.bytes()), "{name} bytes {i}");
+            // ffprobe writes times to six decimal places.
+            assert!(
+                pts.abs_diff(packet.pts) <= 501,
+                "{name} sample {i} {} vs {pts}",
+                packet.pts
+            );
+        }
+        assert!(movie.packet().unwrap().is_none());
+        println!("{name} at {ms:?} ms matched all packets from {first}");
+    }
+}
+
+#[test]
+#[ignore = "requires ffmpeg and ffprobe"]
+fn mp4_avc_index_first() {
+    mp4_file("mp4-avc", "libx264", &["-movflags", "+faststart"]);
+}
+
+#[test]
+#[ignore = "requires ffmpeg and ffprobe"]
+fn mp4_hevc_index_last() {
+    mp4_file("mp4-hevc", "libx265", &[]);
+}
+
+#[test]
+#[ignore = "requires ffmpeg and ffprobe"]
+fn mp4_signed_offsets_at_ntsc_rate() {
+    mp4_file(
+        "mp4-signed",
+        "libx264",
+        &["-r", "24000/1001", "-movflags", "+negative_cts_offsets"],
+    );
+}
+
+fn file_test(name: &str, codec: &str) {
+    let (room, source) = generate(name, codec);
+    let expected = reference(&source);
+    assert_eq!(expected.len(), 240);
+    let mut movie = Movie::open(Data::File {
+        file: Box::new(fs::File::open(&source).unwrap()),
+        sound: None,
+    })
+    .unwrap();
+    compare(&expected, &read(&mut movie));
+    for ms in [8300, 4500, 0] {
+        movie.seek(Duration::from_millis(ms)).unwrap();
+        let seen = read(&mut movie);
+        let first = seen.first().unwrap();
+        assert!(first.1);
+        let start = expected.iter().position(|frame| frame == first).unwrap();
+        let target = ms as i64 * 1_000_000;
+        let preceding = expected.iter().rposition(|r| r.1 && r.0 <= target).unwrap();
+        assert_eq!(start, preceding);
+        compare(&expected[start..], &seen);
+        println!(
+            "{name} at {ms} ms started with packet {start} at {} ms",
+            first.0 / 1_000_000
+        );
+    }
+    let stream = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(&source)
+        .args(["-an", "-c:v", "copy", "-f", "matroska", "pipe:1"])
+        .output()
+        .unwrap();
+    assert!(stream.status.success());
+    let running = room.0.join("stream.mkv");
+    fs::write(&running, &stream.stdout).unwrap();
+    let mut movie = Movie::open(Data::Stream {
+        stream: Box::new(Cursor::new(stream.stdout)),
+        video_converted: false,
+        zero: Duration::ZERO,
+    })
+    .unwrap();
+    let expected = reference(&running);
+    assert_eq!(expected.len(), 240);
+    compare(&expected, &read(&mut movie));
+}
+
+#[test]
+#[ignore = "requires ffmpeg and ffprobe"]
+fn avc_file_and_stream() {
+    file_test("avc", "libx264");
+}
+
+#[test]
+#[ignore = "requires ffmpeg and ffprobe"]
+fn hevc_file_and_stream() {
+    file_test("hevc", "libx265");
+}
+
+fn images(path: &Path) -> Vec<String> {
+    let result = Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-threads", "2", "-i"])
+        .arg(path)
+        .args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-fps_mode",
+            "passthrough",
+            "-threads",
+            "1",
+            "-f",
+            "framehash",
+            "-hash",
+            "sha256",
+            "pipe:1",
+        ])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    String::from_utf8(result.stdout)
+        .unwrap()
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+        .map(|s| s.rsplit_once(',').unwrap().1.trim().to_owned())
+        .collect()
+}
+
+fn delivered(name: &str, codec: &str, code: lumo_line::cast::video::Code, mp4: bool) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+    use std::io::Write;
+    let (room, source) = if mp4 {
+        make_file(&format!("direct-{name}"), codec, "video.mp4", &[])
+    } else {
+        generate(name, codec)
+    };
+    let reference = images(&source);
+    assert_eq!(reference.len(), 240);
+    let file = fs::File::open(&source).unwrap();
+    let data = if mp4 {
+        let n = file.metadata().unwrap().len();
+        Data::Mp4(Box::new(
+            lumo_player::mp4::Movie::open(Box::new(file), n, None).unwrap(),
+        ))
+    } else {
+        Data::File {
+            file: Box::new(file),
+            sound: None,
+        }
+    };
+    let mut feed = Feed::new(data, Duration::ZERO, 17).unwrap();
+    assert!(feed.can_seek() && !feed.converted());
+    for (n, ms, key) in [(17, 0, 0), (18, 8300, 192), (19, 4500, 96)] {
+        if n != 17 {
+            feed.seek(n, Duration::from_millis(ms)).unwrap();
+        }
+        let begin = feed.message().unwrap().unwrap();
+        assert_eq!(begin.kind, Kind::Start);
+        assert_eq!(begin.number, n);
+        assert_eq!(begin.pts, ms as i64 * 1000);
+        let what = feed.message().unwrap().unwrap();
+        assert_eq!(what.first(), Some(17));
+        assert_eq!(what.code(), Some(code));
+        let size = feed.message().unwrap().unwrap();
+        if code == lumo_line::cast::video::Code::H264 {
+            use lumo_line::player::FilmRate;
+            assert_eq!(FilmRate::read(&size), Some((FilmRate::Cinema, [320, 180])));
+        } else {
+            assert_eq!(size.shape(), Some([320, 180]));
+        }
+        let path = room.0.join(format!("output-{n}.{name}"));
+        let mut out = fs::File::create(&path).unwrap();
+        let mut end = None;
+        while let Some(message) = feed.message().unwrap() {
+            assert_eq!(message.number, n);
+            assert!(end.is_none());
+            match message.kind {
+                Kind::Picture => out.write_all(&message.data).unwrap(),
+                Kind::VideoEnd => end = Some(message.pts),
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        drop(out);
+        assert!(end.unwrap().abs_diff(10_000_000) < 1500);
+        let decoded = images(&path);
+        assert_eq!(decoded.len(), reference.len() - key);
+        let diff = decoded
+            .iter()
+            .zip(&reference[key..])
+            .position(|(x, y)| x != y);
+        assert_eq!(diff, None, "first different picture in {name} at {ms} ms");
+        println!(
+            "{name} from {ms} ms, {} equal pictures, {} in the first four seconds, end {} us",
+            decoded.len(),
+            decoded.len().min(96),
+            end.unwrap()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn a_server_stream_with_a_duration_is_still_allowed_to_change_speed() {
+    use lumo_player::feed::Feed;
+    let (_room, path) = generate("variable", "libx264");
+    let stream = Box::new(fs::File::open(&path).unwrap());
+    let mut feed = Feed::new(
+        Data::Stream {
+            stream,
+            video_converted: true,
+            zero: Duration::ZERO,
+        },
+        Duration::ZERO,
+        3,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        feed.message().unwrap().unwrap();
+    }
+    assert!(feed.converted());
+    let size = feed.message().unwrap().unwrap();
+    assert_eq!(size.shape(), Some([320, 180]));
+    assert!(lumo_line::player::FilmRate::read(&size).is_none());
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn h264_as_sent_to_base() {
+    delivered("h264", "libx264", lumo_line::cast::video::Code::H264, false);
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn hevc_as_sent_to_base() {
+    delivered("hevc", "libx265", lumo_line::cast::video::Code::Hevc, false);
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn mp4_h264_as_sent_to_base() {
+    delivered("h264", "libx264", lumo_line::cast::video::Code::H264, true);
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn mp4_hevc_as_sent_to_base() {
+    delivered("hevc", "libx265", lumo_line::cast::video::Code::Hevc, true);
+}
+
+// The peer supplies a synthetic display clock only. No player, screen
+// or speakers on this computer are involved.
+mod transport {
+    use super::*;
+    use lumo_line::{
+        cast::media::{Kind, Link, Message},
+        player::{News, Order, State},
+        wait,
+    };
+    use lumo_player::{
+        controller::Event,
+        feed::Feed,
+        library::Library,
+        pages::{Selection, Start},
+        sample::Sample,
+        transport::Transport,
+    };
+    use std::{
+        io::{Read, Seek},
+        os::fd::AsFd,
+        os::unix::net::UnixStream,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+            mpsc::{self, Receiver, Sender},
+        },
+        time::Instant,
+    };
+
+    fn begin(t: &mut Transport) -> (Link, u32) {
+        let (movie, base) = UnixStream::pair().unwrap();
+        let mut s = Sample::default();
+        let id = s.search("First Light").unwrap().remove(0).id;
+        let mut title = s.title(&id).unwrap();
+        title.item.length = Duration::from_secs(10);
+        let start = Start {
+            title,
+            from: Duration::ZERO,
+            selected: Selection::default(),
+        };
+        t.start(movie, start, Instant::now()).unwrap();
+        assert!(matches!(t.next_event(), Some(Event::Tell(News::Film(_)))));
+        let Some(Event::Open { number, .. }) = t.next_event() else {
+            panic!()
+        };
+        (Link::new(base).unwrap(), number)
+    }
+
+    fn feed(source: &Path, n: u32) -> Feed {
+        let data = Data::File {
+            file: Box::new(fs::File::open(source).unwrap()),
+            sound: None,
+        };
+        Feed::new(data, Duration::ZERO, n).unwrap()
+    }
+
+    fn say(peer: &mut Link, number: u32, kind: Kind, pts: i64) {
+        assert!(peer.send(&Message::new(number, kind, pts)).unwrap());
+    }
+
+    fn turn(t: &mut Transport, peer: &Link, end: Instant) {
+        assert!(Instant::now() < end, "media reply timed out");
+        let files: Vec<_> = t.files().chain([peer.as_fd()]).collect();
+        wait(&files, Duration::from_millis(2)).unwrap();
+        t.run(Instant::now());
+    }
+
+    #[test]
+    #[ignore = "generated silent file"]
+    fn clocks_and_a_paused_seek_over_the_socket() {
+        let (_room, source) = generate("socket", "libx264");
+        let mut t = Transport::new().unwrap();
+        for jump in [false, true] {
+            let (mut peer, first) = begin(&mut t);
+            t.loaded(first, Ok(feed(&source, first)));
+            let end = Instant::now() + Duration::from_secs(5);
+            let mut paused = false;
+            let mut resumed = false;
+            let mut stream = first;
+            let mut pictures = 0;
+            let mut starts = 0;
+            let mut drained = false;
+            while t.playing().is_some() {
+                turn(&mut t, &peer, end);
+                if t.playing().is_none() {
+                    break;
+                }
+                if paused && !resumed && t.playing().unwrap().film().state == State::Paused {
+                    assert_eq!(
+                        t.playing().unwrap().film().position,
+                        Duration::from_millis(4500)
+                    );
+                    t.order(Order::Play, Instant::now());
+                    resumed = true;
+                }
+                while let Some(m) = peer.take().unwrap() {
+                    if m.number != stream {
+                        continue;
+                    }
+                    match m.kind {
+                        Kind::Start => {
+                            starts += 1;
+                            assert_eq!(m.pts, if stream == first { 0 } else { 4_500_000 });
+                        }
+                        Kind::VideoShape if m.code().is_some() => {
+                            assert_eq!(m.first(), Some(first));
+                            say(&mut peer, stream, Kind::VideoTaken, 0);
+                        }
+                        Kind::Picture => {
+                            pictures += 1;
+                            if pictures == 1 {
+                                say(&mut peer, stream, Kind::VideoReady, 0);
+                            }
+                            if paused && !resumed {
+                                say(&mut peer, stream, Kind::Held, 4_500_000);
+                            } else {
+                                say(&mut peer, stream, Kind::Clock, m.pts);
+                            }
+                            if jump && stream == first && pictures == 24 {
+                                t.order(Order::Pause, Instant::now());
+                                t.order(Order::Seek(Duration::from_millis(4500)), Instant::now());
+                                stream += 1;
+                                pictures = 0;
+                            }
+                        }
+                        Kind::Pause => paused = true,
+                        Kind::VideoEnd => {
+                            say(&mut peer, stream, Kind::Clock, m.pts);
+                            say(&mut peer, stream, Kind::VideoDrained, 0);
+                            drained = true;
+                        }
+                        Kind::VideoShape | Kind::Resume => {}
+                        _ => panic!("unexpected {:?}", m.kind),
+                    }
+                }
+            }
+            let mut clean = false;
+            while let Some(event) = t.next_event() {
+                if let Event::Over { finished, .. } = event {
+                    clean = finished;
+                }
+            }
+            assert!(clean && drained);
+            assert_eq!(pictures, if jump { 144 } else { 240 });
+            assert_eq!(starts, if jump { 2 } else { 1 });
+            assert_eq!(jump, resumed);
+            eprintln!(
+                "Silent socket, {starts} starts, {pictures} pictures on final stream, clean drain."
+            );
+        }
+    }
+
+    struct Gate {
+        file: fs::File,
+        hold: Arc<AtomicBool>,
+        blocked: Sender<()>,
+        release: Receiver<()>,
+    }
+    impl Read for Gate {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.hold.swap(false, Ordering::AcqRel) {
+                let _ = self.blocked.send(());
+                let _ = self.release.recv_timeout(Duration::from_secs(5));
+            }
+            self.file.read(buf)
+        }
+    }
+    impl Seek for Gate {
+        fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.file.seek(pos)
+        }
+    }
+
+    #[test]
+    #[ignore = "generated silent file"]
+    fn stop_while_a_read_is_stuck_then_disconnect_and_open_again() {
+        let (_room, source) = generate("stuck", "libx264");
+        let mut t = Transport::new().unwrap();
+        let (mut peer, n) = begin(&mut t);
+        let (unlock, release) = mpsc::channel();
+        let (blocked, busy) = mpsc::channel();
+        let hold = Arc::new(AtomicBool::new(false));
+        let reader = Gate {
+            file: fs::File::open(&source).unwrap(),
+            hold: hold.clone(),
+            blocked,
+            release,
+        };
+        let f = Feed::new(
+            Data::File {
+                file: Box::new(reader),
+                sound: None,
+            },
+            Duration::ZERO,
+            n,
+        )
+        .unwrap();
+        hold.store(true, Ordering::Release);
+        t.loaded(n, Ok(f));
+        let end = Instant::now() + Duration::from_secs(3);
+        while busy.try_recv().is_err() {
+            turn(&mut t, &peer, end);
+            while let Some(m) = peer.take().unwrap() {
+                if m.kind == Kind::Picture {
+                    say(&mut peer, n, Kind::VideoReady, 0);
+                    say(&mut peer, n, Kind::Clock, m.pts);
+                }
+            }
+        }
+        let now = Instant::now();
+        t.order(Order::Stop, now);
+        assert!(t.playing().is_none());
+        assert!(now.elapsed() < Duration::from_millis(150));
+        while t.next_event().is_some() {}
+        unlock.send(()).unwrap();
+        let (base, number) = begin(&mut t);
+        assert!(number > n);
+        drop(base);
+        t.run(Instant::now());
+        assert!(matches!(
+            t.next_event(),
+            Some(Event::Tell(News::Nothing(Some(_))))
+        ));
+        assert!(matches!(
+            t.next_event(),
+            Some(Event::Over {
+                finished: false,
+                ..
+            })
+        ));
+        let (mut peer, last) = begin(&mut t);
+        t.loaded(number, Err("stale"));
+        t.loaded(last, Ok(feed(&source, last)));
+        loop {
+            turn(&mut t, &peer, end);
+            if let Some(m) = peer.take().unwrap() {
+                assert_eq!((m.number, m.kind), (last, Kind::Start));
+                break;
+            }
+        }
+        t.leave(Instant::now());
+        assert!(t.playing().is_none());
+    }
+}

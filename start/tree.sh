@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Makes the folder that lies over /system while Lumo runs. src/lib.rs says how it gets there.
 #
-#   tree.sh PROGRAMS TREE [OWNER]
+#   tree.sh [--hub|--hub-web] PROGRAMS TREE [OWNER]
 #
 # PROGRAMS has Lumo's programs for the TV, see tools/base.sh. TREE must not exist yet. The
 # places are those where the locked `init` looks for a service. It finds only two there:
@@ -24,20 +24,49 @@
 # them out.
 set -euo pipefail
 umask 022
+hub=no
+web=no
+if [[ ${1:-} == --hub || ${1:-} == --hub-web ]]; then
+    [[ $1 != --hub-web ]] || web=yes
+    hub=yes
+    shift
+fi
 [[ $# == [23] && ! -e $2 ]] ||
-    { echo 'usage: tree.sh PROGRAMS TREE [OWNER], and TREE is new' >&2; exit 2; }
+    { echo 'usage: tree.sh [--hub|--hub-web] PROGRAMS TREE [OWNER], and TREE is new' >&2; exit 2; }
 mkdir -p -- "$2"/{bin,etc,original}
 install -m 755 -t "$2/bin" -- "$1"/lumo-{base,net,phone,cast,start,fallback,hostkey}
+if [[ -f $1/libcast_lumo.so ]]; then
+    install -m 644 "$1/libcast_lumo.so" "$2/bin/libcast_lumo.so"
+fi
+if [[ $hub == yes ]]; then
+    # Only the release builder requests the extra. The catalog has gone
+    # through the same reader that validates apps on the TV.
+    install -m 755 "$1/lumo-hub" "$2/bin/lumo-hub"
+    if [[ $web == yes ]]; then
+        # Only the controller and its trusted file list go in the system
+        # release. The optional WebKit payload lives with the extras.
+        install -m 755 "$1/lumo-web" "$2/bin/lumo-web"
+    fi
+    mkdir -p "$2/share/lumo-hub"
+    install -m 644 -t "$2/share/lumo-hub" -- "$1/catalog"/*.lumo
+fi
 ln -s lumo-base "$2/bin/run_plfapp.sh"
 # The shell of Lumo's own login, see src/login.rs.
 ln -s lumo-start "$2/bin/lumo-shell"
 # The terms of Dropbear and of its C library ask for their text beside the program.
 mkdir "$2/etc/licenses"
 install -m 644 -t "$2/etc/licenses" -- "$1"/{Dropbear-LICENSE,musl-COPYRIGHT}
+if [[ -f $1/FFmpeg-LICENSE ]]; then
+    install -m 644 -t "$2/etc/licenses" -- "$1/FFmpeg-LICENSE"
+fi
 if [[ $# == 3 ]]; then
     mkdir "$2/bin/wifi" "$2/owner"
     install -m 644 -t "$2/bin/wifi" -- "$3"/wifi/*
     install -m 644 -t "$2/owner" -- "$3/authorized_keys"
+    # Beside the original there is no update from the menu, see src/update.rs.
+    if [[ -f $1/lumo-update ]]; then
+        install -m 755 "$1/lumo-update" "$2/bin/lumo-update"
+    fi
 else
     # The firmware for the radio chip stays where the maker has put it.
     ln -s /system/original/bin/wifi "$2/bin/wifi"
@@ -51,6 +80,20 @@ else
     printf 'exec /system/bin/lumo-start inside /system/bin/clean_debug_log.sh\n'
 fi > "$2/bin/clean_debug_log.sh"
 chmod 755 -- "$2/bin/clean_debug_log.sh"
+# A release may add individual programs or licences. The same
+# inventory is checked on the PC and by the persistent USB reader.
+if [[ -e $1/additions || -L $1/additions ]]; then
+    python3 -BI - "$(dirname -- "$0")" "$1/additions" "$2" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import release
+try:
+    release.extend(Path(sys.argv[2]), Path(sys.argv[3]))
+except (ValueError, OSError) as error:
+    raise SystemExit(f"Invalid additions: {error}") from None
+PY
+fi
 # Twelve digits are enough to tell two versions apart.
 name=$(cd "$2" && export LC_ALL=C &&
     { find . -type f -print0 | sort -z | xargs -0 sha256sum; find . -type l -printf '%p %l\n' | sort; } |

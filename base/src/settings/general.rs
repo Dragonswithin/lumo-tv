@@ -4,6 +4,7 @@
 //! `SLEEP_TIMER` and `MUTE` count for one evening. `tv::Tv` has their values, and there
 //! is no line for them.
 use super::{Kind, Scope, Setting, Usual};
+use crate::language::Language;
 
 /// The input to begin with. It is the last one that somebody chose. The words are those of
 /// `Input`, in the order of its numbers.
@@ -51,6 +52,21 @@ pub static VOLUME_CONTROL_DISPLAY: Setting = Setting {
     usual: Usual::Value(1),
 };
 
+/// The language of the screen, see `language`. The network interface keeps its English words.
+pub static LANGUAGE: Setting = Setting {
+    path: "system/menu_language",
+    title: "Menu Language",
+    help: "The language of the menu and of the messages on this TV.",
+    // In the order of `Language::ALL`.
+    kind: Kind::Choice(&[
+        Language::English.name(),
+        Language::Spanish.name(),
+        Language::French.name(),
+    ]),
+    scope: Scope::Tv,
+    usual: Usual::Value(0),
+};
+
 pub static SLEEP_TIMER: Setting = Setting {
     path: "timers/sleep_timer",
     title: "Sleep Timer",
@@ -96,15 +112,17 @@ pub static POWER_INDICATOR: Setting = Setting {
     usual: Usual::Value(0),
 };
 
-/// Which of its two cards a socket shows, see `Input::has_full_color`.
+/// Which of its two cards a socket shows, see `edid`. It is on from the start, because nobody looks
+/// for a switch while the picture is good. The few cables that are too bad for it turn it off, see
+/// `cable`. They do not do that after somebody has turned it on.
 pub static FULL_COLOR: Setting = Setting {
     path: "devices/*/hdmi_color",
     title: "Full UHD Color",
-    help: "The device may send finer colors in 4K. If it shows no picture then, turn this \
-           off again.",
+    help: "The device may send finer colors in 4K. If no picture comes, the TV turns this \
+           off, unless you turned it on. A better cable can help.",
     kind: Kind::Switch,
     scope: Scope::Input,
-    usual: Usual::Value(0),
+    usual: Usual::Value(1),
 };
 
 /// Whether an input is in the list of all inputs. The one in use always is.
@@ -137,6 +155,26 @@ pub static PHONE_CONTROL: Setting = Setting {
     usual: Usual::Value(1),
 };
 
+/// Only shown when the separately installed application is present.
+pub static HUB: Setting = Setting {
+    path: "lumo/hub",
+    title: lumo_line::hub::NAME,
+    help: "Adds Lumo Hub to Inputs and opens it with the TV's Home key.",
+    kind: Kind::Switch,
+    scope: Scope::Tv,
+    usual: Usual::Value(1),
+};
+
+/// No server is contacted at startup.
+pub static PLAYER: Setting = Setting {
+    path: "lumo/player",
+    title: lumo_line::player::NAME,
+    help: "Play films from your server in Lumo Hub. Requires the network. Turning this off keeps your sign-in.",
+    kind: Kind::Switch,
+    scope: Scope::Tv,
+    usual: Usual::Value(1),
+};
+
 /// The page of Lumo's own login, see `lumo_start::login`. That program does not need this one, so
 /// it has its switch itself. This one is always on and in no list, and only names the page.
 pub static ROOT_ACCESS: Setting = Setting {
@@ -148,11 +186,23 @@ pub static ROOT_ACCESS: Setting = Setting {
     usual: Usual::Value(1),
 };
 
-pub static ALL: [&Setting; 12] = [
+/// The page about new versions of Lumo, see `lumo_start::update`. The same program answers for it, and
+/// there is nothing to switch. So it only names the page, like `ROOT_ACCESS`.
+pub static SOFTWARE_UPDATE: Setting = Setting {
+    path: "lumo/software_update",
+    title: "Software Update",
+    help: "Brings a new version of Lumo TV from a USB drive.",
+    kind: Kind::Switch,
+    scope: Scope::Tv,
+    usual: Usual::Value(1),
+};
+
+pub static ALL: [&Setting; 15] = [
     &CURRENT_INPUT,
     &VOLUME,
     &MUTE,
     &VOLUME_CONTROL_DISPLAY,
+    &LANGUAGE,
     &SLEEP_TIMER,
     &AUTO_POWER_OFF,
     &POWER_MODE,
@@ -161,4 +211,6 @@ pub static ALL: [&Setting; 12] = [
     &HIDE_INPUT,
     &NETWORK,
     &PHONE_CONTROL,
+    &HUB,
+    &PLAYER,
 ];

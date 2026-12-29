@@ -4,15 +4,59 @@
 //! Programs use the short one, such as `hdmi1`. The one that is printed on the TV, such as
 //! `HDMI-1`, stands where the present input is told. A person can give an input a name of
 //! its own. Without one, the printed name takes its place.
+use crate::reply::{Fields, Refusal};
 use crate::settings::table::{ROOT, table};
 use crate::state::State;
-use lumo_line::cast;
+use lumo_line::{cast, hub};
 use serde_json::{Value, json};
 
 const CURRENT: &str = "devices/current_input";
+pub const APP: &str = "/app/current";
+
+/// Current-app namespaces of the remote protocol. A receiver input
+/// makes no assertion about which Google app is running inside it.
+const INPUT: u8 = 8;
+const PROGRAM: u8 = 3;
+const PAGE: u8 = 4;
+
+pub(crate) fn app_namespace(id: &str) -> Option<u8> {
+    if hub::program(id) {
+        Some(if id.starts_with("web.") {
+            PAGE
+        } else {
+            PROGRAM
+        })
+    } else if id == cast::ID || matches!(id.as_bytes(), [b'h', b'd', b'm', b'i', b'1'..=b'5']) {
+        Some(INPUT)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn presented(tv: &State) -> Result<Option<&str>, Refusal> {
+    let Some(id) = tv.foreground()? else {
+        return Ok(None);
+    };
+    let source = match app_namespace(id).ok_or(Refusal::FAILURE)? {
+        INPUT => id,
+        _ => hub::ID,
+    };
+    let name = printed(source).ok_or(Refusal::FAILURE)?;
+    if tv.word(CURRENT) != Some(name) || tv.inputs().filter(|i| i["id"] == source).count() != 1 {
+        return Err(Refusal::FAILURE);
+    }
+    Ok(Some(id))
+}
+
+pub fn current_app(tv: &State) -> Result<Fields, Refusal> {
+    let value = presented(tv)?
+        .map(|id| json!({"NAME_SPACE":app_namespace(id), "APP_ID":id, "MESSAGE":null}));
+    let item = json!({"TYPE":"T_APP_V1", "VALUE":value});
+    Ok(Fields::from_iter([("ITEM".into(), item)]))
+}
 
 /// The inputs that are programs, each with its ID and its name.
-const PROGRAMS: [(&str, &str); 1] = [(cast::ID, cast::NAME)];
+const PROGRAMS: [(&str, &str); 2] = [(cast::ID, cast::NAME), (hub::ID, hub::NAME)];
 
 /// The name of an input that is a program.
 fn program(id: &str) -> Option<&'static str> {
@@ -59,6 +103,31 @@ pub fn name<'a>(tv: &'a State, id: &str) -> Option<&'a str> {
         return printed(id);
     }
     Some(own)
+}
+
+/// A physical source is selected as soon as the base tunes it. For the
+/// optional input the first page must have reached the layer. Only repeat
+/// the read, never the selection. This runs outside the display loop.
+pub fn confirm_hub(base: &mut dyn crate::program::Program) -> Result<State, crate::reply::Refusal> {
+    use crate::reply::Refusal;
+    use std::time::{Duration, Instant};
+    let until = Instant::now() + Duration::from_millis(950);
+    loop {
+        let state = State::ask(base)?;
+        if state.word(CURRENT) == Some(hub::NAME) {
+            return Ok(state);
+        }
+        if !state
+            .inputs()
+            .any(|input| input["id"] == hub::ID && input["opening"] == true)
+        {
+            return Err(Refusal::FAILURE);
+        }
+        if Instant::now() >= until {
+            return Err(Refusal::BUSY);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }
 
 /// The printed name of the input that a program means by one of its two fixed names.

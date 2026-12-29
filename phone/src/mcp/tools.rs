@@ -189,7 +189,7 @@ static TOOLS: [Tool; 10] = [
         needs: &["input", "from"],
         takes: || {
             let input = |text: &str| {
-                json!({"type": "string", "enum": ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5", lumo_line::cast::ID],
+                json!({"type": "string", "enum": ["hdmi1", "hdmi2", "hdmi3", "hdmi4", "hdmi5",lumo_line::cast::ID,lumo_line::hub::ID],
                     "description": text})
             };
             json!({

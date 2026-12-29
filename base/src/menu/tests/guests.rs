@@ -173,6 +173,31 @@ fn the_login_has_its_switch_itself() {
 }
 
 #[test]
+fn the_page_about_updates_has_nothing_of_the_base() {
+    let mut person = Person::new(1);
+    person.programs = Box::new(|ask| {
+        assert_eq!(ask.part, &SOFTWARE_UPDATE);
+        let page = Pages {
+            title: "Software Update".into(),
+            rows: vec![Line::new("install", "Install From USB", Kind::Action)],
+            ..Pages::default()
+        };
+        let mut lines = match &ask.order {
+            Asked::Page(id) => page.lines(id),
+            Asked::Choose { .. } => Vec::new(),
+        };
+        lines.push(DONE.into());
+        Some(lines)
+    });
+    person.tv.found(vec![&SOFTWARE_UPDATE]);
+    person.press(&[Key::Menu]).open(&["System"]);
+    person.go_to("Software Update");
+    assert_eq!(person.row().value, Value::Page(String::new()));
+    person.press(&[Key::Ok]);
+    assert_eq!(titles(&person), ["Install From USB"]);
+}
+
+#[test]
 fn a_page_opens_as_its_program_describes_it() {
     let (mut person, radio) = person();
     person.go_to("Network");
@@ -333,6 +358,22 @@ fn a_text_is_for_the_row_that_asked_for_it() {
     person.now = now;
     person.type_text("a");
     assert_eq!(*heard.borrow(), ["row 1"], "it was the second one before");
+}
+
+#[test]
+fn nobody_asks_the_cast_receiver_for_pages() {
+    let (mut person, _) = person();
+    person.press(&[Key::Exit]);
+    person.tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
+    person.tv.change(&GOOGLE_TERMS, 1, person.now);
+    // `Radio::answer` fails if somebody asks for another program than the network.
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "Google Chromecast"]);
+    let own = crate::settings::cast::ALL.map(|setting| setting.title);
+    assert_eq!(titles(&person), own);
+    person.wait(5000).press(&[Key::Back]);
+    assert_eq!(person.row().value, Value::Page("On".into()));
 }
 
 #[test]

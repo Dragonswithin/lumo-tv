@@ -20,8 +20,8 @@ pub const KEY: usize = 32;
 
 /// On the system partition. The release that runs stays, too.
 const SYSTEM: [&str; 3] = [FIRST, "lumo/access", "lumo/current"];
-/// On the data partition: what the programs of Lumo have stored, Google's Cast receiver if the owner
-/// has brought it, and the calibration that the factory has made for this panel.
+/// The base's data and this panel's calibration. Optional programs are
+/// checked against the running release below.
 const DATA: [&str; 7] = [
     "lumo",
     "lumo-cast",
@@ -62,11 +62,19 @@ pub fn is_first(program: &[u8]) -> bool {
     program.starts_with(b"\x7fELF") && end.is_some_and(|end| program[end..].starts_with(MARK))
 }
 
-pub fn data(place: &Path) -> Part {
-    Part {
+pub fn data(place: &Path, running: &Path) -> Result<Part> {
+    let mut part = Part {
         place: place.into(),
         stays: DATA.map(PathBuf::from).into(),
+    };
+    // Keep the library even with the System switch off. A read error
+    // must stop the inventory before it can mistake an app for leftovers.
+    for app in ["lumo-hub", "lumo-player"] {
+        if running.join("bin").join(app).try_exists()? {
+            part.stays.push(app.into());
+        }
     }
+    Ok(part)
 }
 
 /// A partition that Lumo does not use at all.
@@ -158,6 +166,29 @@ pub fn take_first_back(system: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn a_hub_release_keeps_its_private_library() {
+        let root = std::env::temp_dir().join(format!("lumo-data-{}", std::process::id()));
+        let place = root.join("data");
+        let running = root.join("release");
+        fs::create_dir(&root).unwrap();
+        for dir in ["lumo-hub", "lumo-hub-other", "lumo-phone", "Factory"] {
+            fs::create_dir_all(place.join(dir)).unwrap();
+        }
+        fs::create_dir_all(running.join("bin")).unwrap();
+        let extra = PathBuf::from("lumo-hub-other");
+        let leftovers = || data(&place, &running).unwrap().list().unwrap();
+        assert_eq!(leftovers(), [PathBuf::from("lumo-hub"), extra.clone()]);
+        fs::write(running.join("bin/lumo-hub"), b"present").unwrap();
+        fs::write(place.join("lumo-hub/library"), b"app").unwrap();
+        fs::create_dir(place.join("lumo-player")).unwrap();
+        fs::write(place.join("lumo-player/session.json"), b"private").unwrap();
+        assert_eq!(leftovers(), [extra.clone(), PathBuf::from("lumo-player")]);
+        fs::write(running.join("bin/lumo-player"), b"present").unwrap();
+        assert_eq!(leftovers(), [extra]);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn only_what_is_on_the_list_stays() {

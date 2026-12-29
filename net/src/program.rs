@@ -4,8 +4,8 @@
 //! First it switches on the interface inside the TV, because nothing else does. The kernel
 //! tells when a cable is plugged in or pulled, and the radio's own thread (`wireless`) when the
 //! TV has joined a network. Then `ports` takes care of the addresses, and the program of the
-//! name servers and of the time. A fault in one part is written to standard error, and
-//! everything else goes on.
+//! name servers and of the time. `firewall` hears of every new address. A fault in one part is
+//! written to standard error, and everything else goes on.
 //!
 //! The clients on the socket hear the state as `{"state":{...}}` with these parts:
 //!
@@ -28,6 +28,8 @@
 use crate::check::Checks;
 use crate::clock::Clock;
 use crate::complain;
+use crate::firewall::{self, Firewall};
+use crate::hardware::Recorded;
 use crate::lease::Lease;
 use crate::link;
 use crate::menu::{Menu, View, sentence};
@@ -62,22 +64,25 @@ pub struct Options {
     /// The name of the TV for the network. Without one the TV does not tell any.
     pub host: Option<String>,
     pub cable: String,
-    /// The copy of the maker's record, which has the hardware address of the cable.
-    pub record: PathBuf,
+    /// The hardware address of the cable from the maker's record.
+    pub recorded: Recorded,
     pub radio: wireless::Options,
     /// The name of a public time server, or nothing.
     pub time: String,
     /// The folder with the socket of the base, which owns the clock and the screen.
     pub base: PathBuf,
+    /// Something that is there only if Lumo is the only system. Then there is a firewall.
+    pub alone: PathBuf,
 }
 
 pub struct Program {
     run: PathBuf,
     base: PathBuf,
-    record: PathBuf,
+    recorded: Recorded,
     /// Tells when something is different about an interface.
     events: Netlink,
     end: OwnedFd,
+    firewall: Firewall,
     ports: Ports,
     clock: Clock,
     clock_set: Option<i64>,
@@ -108,15 +113,23 @@ impl Program {
         // Nothing of Lumo needs it, but the page of Google's Cast receiver asks its own program that way.
         link::switch(&mut events, link::INSIDE, true).unwrap_or_else(complain);
         events.join(link::EVENTS)?;
+        for group in firewall::EVENTS {
+            // Without them the firewall only follows more slowly.
+            events.join(group).unwrap_or_else(complain);
+        }
+        // Before the TV has an address.
+        let mut firewall = Firewall::new(options.alone, &options.radio.settings);
+        firewall.follow();
         let names = [options.cable, options.radio.interface.clone()];
         let ports = Ports::new(names, options.host, &options.radio.settings)?;
         Ok(Self {
             server: Server::open(&options.run)?,
             run: options.run,
             base: options.base.clone(),
-            record: options.record,
+            recorded: options.recorded,
             events,
             end,
+            firewall,
             ports,
             clock: Clock::start(options.time.clone(), options.base)?,
             clock_set: None,
@@ -135,7 +148,7 @@ impl Program {
 
     /// Work until somebody asks the program to end.
     pub fn run(&mut self) -> Result<()> {
-        self.ports.identify_cable(&self.record);
+        self.ports.identify_cable(&self.recorded);
         self.look();
         loop {
             self.publish();
@@ -175,6 +188,7 @@ impl Program {
     }
 
     fn look(&mut self) {
+        self.firewall.follow();
         self.ports.look(match &self.air {
             State::Joined { name, .. } => Some(name),
             _ => None,
@@ -304,12 +318,17 @@ impl Program {
             radio: self.ports.about(Medium::Radio),
             known: &self.known,
             test: self.checks.last(),
+            firewall: self.firewall.guard(),
         };
         for line in self.menu.answer(order, &view, Instant::now()) {
             self.server.say(client, &line);
         }
         for (number, order) in self.menu.orders() {
             self.obey(number, order);
+        }
+        if let Some(on) = self.menu.firewall() {
+            // The page shows how it is, so a person sees if this did not work.
+            self.firewall.turn(on).unwrap_or_else(complain);
         }
     }
 

@@ -8,6 +8,7 @@ use super::part::{Element, Step};
 use super::style::{SAFE, SOFT, WHITE, panel};
 use crate::area::Area;
 use crate::canvas::Canvas;
+use crate::language::say;
 use crate::text::{Font, NUMBER, SMALL, TITLE};
 use std::time::Instant;
 
@@ -20,9 +21,9 @@ const RADIUS: i32 = 36;
 const PADDING: i32 = 36;
 /// Between the number and the words.
 const SPACE: i32 = 40;
-const WORDS: &str = "Type this number into the phone that wants to control this TV.";
+pub const WORDS: &str = "Enter this code on your phone. Rear Input cancels.";
 /// The width of these words in three lines, and from one line to the next.
-const WIDTH: i32 = 353;
+pub const WIDTH: i32 = 353;
 const LINE: i32 = 42;
 /// A longer number has smaller digits.
 const LARGE: usize = 4;
@@ -78,7 +79,7 @@ impl Element for Pin {
         let middle = area.y + area.height / 2;
         let line = middle + font.capital / 2;
         canvas.text(font, area.x + PADDING, line, WHITE, &self.number);
-        let lines = SMALL.lines(WORDS, WIDTH, 3);
+        let lines = SMALL.lines(say(WORDS), WIDTH, 3);
         let first = middle + SMALL.capital / 2 - LINE * (lines.len() as i32 - 1) / 2;
         for (line, y) in lines.iter().zip((first..).step_by(LINE as usize)) {
             canvas.text(&SMALL, RIGHT - PADDING - WIDTH, y, SOFT, line);

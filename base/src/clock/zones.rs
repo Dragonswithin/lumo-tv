@@ -14,6 +14,7 @@
 //! names the release. The test in `tests/database.rs` compares all rows with it, and its
 //! header says how to renew them.
 use super::Rule;
+use crate::language;
 use std::ops::Range;
 
 /// The word for a TV that does not know where it is.
@@ -397,9 +398,10 @@ impl Zone {
             Some(rule) if rule.has_summer() => "Has daylight saving time.",
             _ => "Has no daylight saving time.",
         };
+        let summer = language::say(summer);
         match self.places {
             "" => summer.into(),
-            places => format!("{places}. {summer}"),
+            places => format!("{}. {summer}", language::place(places)),
         }
     }
 }

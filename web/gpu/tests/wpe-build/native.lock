@@ -1,0 +1,10 @@
+# Private amd64 build tools from the same signed Debian sid snapshot.
+a71a918ffe2e55eca6cfecd949049ece5d43cedd3d5aa67a209405adbbd26c58  pool/main/g/gperf/gperf_3.3-1_amd64.deb
+3ed2cd1666bb12315542f03c892e98d83efb382b7de1747d60d9960899857ed5  pool/main/libx/libxcrypt/libcrypt1_4.5.2+20251210-1_amd64.deb
+a6ae68bc64fa5ea54ee23bc9ab635ae97be22a93953a780c5e37f4f2eb71ea6a  pool/main/r/ruby3.3/libruby3.3_3.3.14-0.1_amd64.deb
+f193ac33f529464584b08ec228436afc9704e4dd8923ad64bbe02b96554c8484  pool/main/liby/libyaml/libyaml-0-2_0.2.7-1_amd64.deb
+fa35daf8557d329eb47a3baf09f1cfc82703088f24929927d38a1b2c81e6ceda  pool/main/r/ruby-csv/ruby-csv_3.4.0-1_all.deb
+3c3b9e496d9d2bc07aa29e5d485fce430c77881fc63e79af1b83c5dcd4a8f861  pool/main/r/ruby-did-you-mean/ruby-did-you-mean_2.0.0-2_all.deb
+fca29b2ccbe8ee62b46dc775871c8cdfeb8c6babe098be645a7dd70bfa47242e  pool/main/r/rubygems/ruby-rubygems_4.1.2-1_all.deb
+285bdc4f065ac20214c4b7f2e80ee1691d27d4be473f1f27bc87f085bd0253fd  pool/main/r/ruby3.3/ruby3.3_3.3.14-0.1_amd64.deb
+0996bcae28b17755f451499c9d33a889cb1def61193bbf0e09af8479e8dec7ce  pool/main/u/unifdef/unifdef_2.12-1.1_amd64.deb

@@ -1,0 +1,17 @@
+# Local media experiment only. Debian sid armhf 2026-12-27 02:10:25 UTC.
+# InRelease 01d9ed3c62bb65ef540916307d7b6e65b348e8a2c56f22cb83c9638d2e3911d5
+# main/binary-armhf/Packages.xz 07da05c4f6f1e4447cbdff8c6d93138b858105e7ba209db0c8f2d6cd559e5a24
+# main/source/Sources.xz c9e0cfa2d74c2b033d02321cc24877524d6ba1cea133d501a03c170daed61bbc
+# Debian archive signers verified with gpgv (primary fingerprints).
+# B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8
+# 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+# The three GStreamer runtime packages already pinned by web/dependencies.lock
+# are byte-identical in this signed index. Only these inputs are additional.
+10e2844f22dae90adf39d2f03dd5df0a463c931214ff3ae60988d246291d2554  pool/main/g/gstreamer1.0/libgstreamer1.0-dev_1.28.10-1_armhf.deb
+23c9d64606edac9d9f02bc7ff6ebe5ebfc29044b59fce3dfb345cfb93b3e1195  pool/main/g/gst-plugins-base1.0/libgstreamer-plugins-base1.0-dev_1.28.10-1_armhf.deb
+b2b192a9af0cbafd5ef16f9df6841fca8478815f9aa4d1335af88bca07c0f636  pool/main/g/gst-plugins-base1.0/gstreamer1.0-plugins-base_1.28.10-1_armhf.deb
+daa9b7d62d6ea792c1b341ba8fdfdf4531e2079bd6496515c98b7baab9b4d077  pool/main/g/gst-plugins-good1.0/gstreamer1.0-plugins-good_1.28.10-1_armhf.deb
+f20e208cf1041eee5b5845cc1cb228c479a6a2c3e85bd859562bb075f361186b  pool/main/g/gst-plugins-bad1.0/gstreamer1.0-plugins-bad_1.28.10-3+b1_armhf.deb
+9a77709355ac1435227836c346dfbeac11c55d8403ada96f4b8843549452e528  pool/main/g/gst-plugins-bad1.0/libgstreamer-plugins-bad1.0-0_1.28.10-3+b1_armhf.deb
+75a2846bcc81a82d31fc41f0d2ccf3fa3e03c9883df4d833639f4f85d6909153  pool/main/g/gst-libav1.0/gstreamer1.0-libav_1.28.10-1_armhf.deb
+1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  pool/main/f/ffmpeg/ffmpeg_9.1.orig.tar.xz

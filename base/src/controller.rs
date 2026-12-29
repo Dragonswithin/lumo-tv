@@ -80,12 +80,21 @@ const SECOND_CARD: u8 = 0x1a;
 /// since the main processor stopped. If an HDMI device has switched the TV on, the answer
 /// also has its address in `ADDRESS_AT` and the two bytes of its place from `PLACE_AT` on.
 /// The controller forgets the device when the TV goes off the next time.
+///
+/// After a restart by the controller itself, `RESTART_AT` has the value `RESTARTED`, and
+/// `RESTARTS_AT` counts since the TV has had power. An order to restart and a missing sign of
+/// life give the same answer. The value stays through a later standby. But then one of the bytes
+/// before `WOKEN_BY` is not 0, as after each start by power, a key, the clock or a device.
 const REASON: u8 = 0x53;
 const NAME_AT: usize = 14;
 const SILENT_AT: usize = 10;
 const POWER_AT: usize = 12;
 const ADDRESS_AT: usize = 9;
 const PLACE_AT: usize = 4;
+const WOKEN_BY: usize = 10;
+const RESTART_AT: usize = 18;
+const RESTARTED: u8 = 0x10;
+const RESTARTS_AT: usize = 21;
 /// Set the controller's clock, and ask for it: the seconds since the beginning of 1970 in
 /// four bytes, the highest one first.
 const SET_CLOCK: u8 = 0x22;
@@ -217,6 +226,9 @@ pub struct Reason {
     /// The place of the HDMI device that has switched the TV on, if it was one. It stays
     /// here until the TV goes off again.
     pub device: Option<Place>,
+    /// If the controller has restarted the TV: how often it did since the TV has had power. It
+    /// does not say whether that was an order or a missing sign of life, see `restart`.
+    pub restarts: Option<u8>,
 }
 
 impl Reason {
@@ -224,10 +236,12 @@ impl Reason {
     fn read(answer: &[u8]) -> Self {
         let byte = |place: usize| answer.get(place).copied().unwrap_or(0);
         let set = |place| byte(place) != 0;
+        let restarted = byte(RESTART_AT) == RESTARTED && !(0..WOKEN_BY).any(set);
         Self {
             // A person who has pressed Power since then wants it on.
             asleep: set(SILENT_AT) && !set(POWER_AT),
             device: set(ADDRESS_AT).then(|| [byte(PLACE_AT), byte(PLACE_AT + 1)].into()),
+            restarts: restarted.then(|| byte(RESTARTS_AT)),
         }
     }
 }
@@ -390,9 +404,11 @@ impl Controller {
         self.command(SET_CLOCK, &seconds.to_be_bytes())
     }
 
-    /// Choose which of its two cards HDMI-1 shows. The device on it starts again.
-    pub fn full_color(&self, on: bool) -> Result<()> {
-        self.command(MORE, &[SECOND_CARD, on.into()])
+    /// Choose for each of HDMI-1 to HDMI-4 which of its two cards it shows. If one of them changes,
+    /// the devices on all four start again: the controller hides the TV from them, and shows it
+    /// after half a second. It does that also on a socket that `present` has hidden.
+    pub fn full_color(&self, sockets: [bool; Input::ALL.len()]) -> Result<()> {
+        self.command(MORE, &[SECOND_CARD, second_cards(sockets)])
     }
 
     /// Choose who may talk to the TV on the wire between the HDMI devices. After the start,
@@ -543,9 +559,22 @@ impl Controller {
     }
 }
 
+/// One bit for each socket whose second card counts. The converter has the card of HDMI-5.
+fn second_cards([chips @ .., _]: [bool; Input::ALL.len()]) -> u8 {
+    let bits = (0..).zip(chips).map(|(place, on)| u8::from(on) << place);
+    bits.sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_socket_of_the_controller_has_its_own_bit_for_the_second_card() {
+        assert_eq!(second_cards([false, false, false, false, true]), 0);
+        assert_eq!(second_cards([true, false, false, true, false]), 9);
+        assert_eq!(second_cards([true; 5]), 15);
+    }
 
     #[test]
     fn frames_have_three_sizes_and_add_up_to_nothing() {
@@ -594,6 +623,27 @@ mod tests {
         let place = |number| Some(Place::on(Input::hdmi(number).unwrap()));
         assert_eq!(device([0, 0, 1, 0x82, 0x30, 0, 0, 0, 0, 8]), place(3));
         assert_eq!(device([0, 0, 0, 0x42, 0x10, 0, 0, 0, 0, 4]), place(1));
+    }
+
+    #[test]
+    fn a_restart_by_the_controller_is_no_other_start() {
+        // What the controller's program answers in the emulator, by place.
+        let restarts = |bytes: &[(usize, u8)]| {
+            let mut answer = [0; LONGEST];
+            answer[NAME_AT] = REASON;
+            for (place, byte) in bytes {
+                answer[*place] = *byte;
+            }
+            Reason::read(&answer).restarts
+        };
+        // Power came, then two restarts in a row, then standby and the Power key.
+        assert_eq!(restarts(&[(7, 1), (16, 1)]), None);
+        assert_eq!(restarts(&[(16, 2), (18, 0x10), (21, 1)]), Some(1));
+        assert_eq!(restarts(&[(16, 3), (18, 0x10), (21, 2)]), Some(2));
+        assert_eq!(restarts(&[(2, 1), (16, 4), (18, 0x10), (21, 2)]), None);
+        // The clock instead of the key.
+        assert_eq!(restarts(&[(0, 1), (16, 5), (18, 0x10), (21, 2)]), None);
+        assert_eq!(Reason::read(&[0; 4]).restarts, None);
     }
 
     #[test]

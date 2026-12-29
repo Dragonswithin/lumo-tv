@@ -2,9 +2,15 @@
 //! What the other programs of Lumo can ask the TV for, and what they hear.
 //!
 //! `clients` brings each line and takes the answer back, in the form that `lumo_line`
-//! describes. These are the orders:
+//! describes. `clients::rights` says which program can give which order, so a new order needs a
+//! place there, too. These are the orders:
 //!
 //! - `{"order":"state"}` asks for everything that the TV shows and what is set.
+//!   `foreground` names the input or presented app, or is null under a cover,
+//!   while opening or while dark. A Cast input never identifies a sender app.
+//! - `{"order":"app","id":"app.scores"}` requests the Apps row. The returned
+//!   ticket must be ready in state before confirming with the same order and
+//!   `"ticket":"…"`. Only the later foreground report confirms a launch.
 //! - `{"order":"set","path":"picture/backlight","value":71}` changes a setting.
 //! - `{"order":"do","path":"timers/blank_screen"}` starts something: that one turns the
 //!   screen off. `reset_picture_mode`, `delete_picture_mode` and `save_picture_mode` below
@@ -12,14 +18,18 @@
 //!   new name as its `value`. `picture/color_calibration/reset_color_tuner` gives the white
 //!   balance and the color tuner of that mode their usual values again.
 //!   `system/reset_and_admin/factory_reset` makes the TV as new. The answer comes first, and
-//!   then all programs of Lumo end and start again. `service_reset` next to it restarts the
+//!   then all programs of Lumo end and start again. If the TV has a PIN, it asks for that on
+//!   the screen first. `service_reset` next to it restarts the
 //!   whole TV and keeps everything.
 //! - `{"order":"press","key":"menu"}` is a short press of a key, see `Key::named`. `hold`
 //!   says that it is down or still down, and `release` that it came up.
 //! - `{"order":"type","text":"..."}` writes into the text that the TV asks for at the
 //!   moment. A backspace, `\u0008`, takes the letter before it away.
 //! - `{"order":"pin","pin":"1234"}` shows the number that a person has to type into a new
-//!   phone. Without a `pin` it goes away.
+//!   phone. Without a `pin` it goes away. Phone Control can supply a
+//!   six-digit `request` on both orders. Then removal only succeeds while
+//!   the matching prompt is visible. The reply gives `pairing` (true at
+//!   the start and false on completion), never either number.
 //! - `{"order":"say","text":"..."}` shows a sentence for a few seconds.
 //! - `{"order":"time","ms":1798125931000}` sets the clock, in milliseconds since the
 //!   beginning of 1970 in UTC. It fails if a person has decided to set it by hand. Without
@@ -27,8 +37,16 @@
 //!   too.
 //! - `{"order":"input"}` asks only for the `id` of the input on the screen, or null while the TV
 //!   shows none. `lumo-cast` asks this several times per second.
+//! - `{"order":"receiver","number":"..."}` says by which number Google's Cast receiver announces
+//!   itself in the network, in 32 hexadecimal digits. This comes from `lumo-cast`, too.
+//! - `{"order":"casting","on":true}` says that somebody has started something on that receiver,
+//!   and with `false` that nothing of that runs any more. The TV may change its input for it, see
+//!   `casting`. Only with `"by_sender":true` as well may it turn on for it: then a phone or another
+//!   program in the same network has done so for certain. This also comes from `lumo-cast`.
 //! - `{"order":"settings"}` and `{"order":"screen"}` describe the TV for somebody who
 //!   cannot see it, see `report`.
+//! - `{"order":"graphics"}` reads the base's cumulative local display counters.
+//! - `{"order":"focus"}` reads a fixed location and row for local menu measurements.
 //!
 //! Some programs act for an assistant and not for a person with a phone. It may do the same.
 //! These fields are for them:
@@ -46,6 +64,8 @@
 //! - `time`: the day and the time where the TV is, in the form of e-mails (RFC 2822). It is
 //!   null if the TV does not know both the time and its time zone.
 //! - `clock`: whether it knows the time, also without a time zone.
+//! - `dolby_vision`: whether a movie from the net may come in Dolby Vision, see `dolby`. That is
+//!   false for the first seconds, until the picture processor has been set up for it.
 //! - `picture`: `width`, `height`, `interlaced` and `rate` of the picture that comes in, or
 //!   null. `hdr` has the name of its kind if it is an HDR picture, and null if not.
 //! - `sound`: the `format` of the sound that comes in, and the one that `leaves` the TV for a
@@ -56,6 +76,9 @@
 //! - `devices`: everybody who has told the TV a name over HDMI-CEC. `address` is the number that
 //!   it has there, `input` the `id` of the socket that leads to it, and `name` what it calls
 //!   itself. A device without HDMI-CEC is not in this list.
+//! - `receiver`: the `number` of Google's Cast receiver and the largest `video` that the TV can
+//!   play for it, like `1920x1080@60`, see `receiver`. It is null while there is no receiver, and
+//!   `video` alone is null while the TV's own decoder does not take the movies.
 //! - `settings`: a `path` and a `value` for each. `obstacle` says why a setting has no
 //!   effect at the moment. The picture mode also has its `choices`, because people can
 //!   save more.
@@ -63,15 +86,19 @@
 //! A path is the place below `tv_settings/` in the TV's network interface, and a value is
 //! the one that the interface has: a number for a level and a word for everything else.
 //! Names are settings here, too.
-use super::{Order, PIN_STAYS, Tv};
+use super::locks::Goal;
+use super::{Order, PIN_STAYS, PairingPrompt, Tv};
+use crate::dolby;
 use crate::input::Input;
 use crate::keys::Key;
 use crate::settings::cast;
-use crate::settings::general::CURRENT_INPUT;
+use crate::settings::general::{CURRENT_INPUT, HUB, PLAYER};
 use crate::settings::modes::Refused;
 use crate::settings::{Kind, Setting, all};
 use crate::signal::Hdr;
+use lumo_line::hub;
 use lumo_line::json::{Value, read};
+use lumo_line::player::{CAPTIONS, CHOOSE_CAPTIONS};
 use std::time::Instant;
 
 pub(super) const TV_NAME: &str = "system/cast_name";
@@ -139,9 +166,26 @@ fn find(path: &str) -> Option<(&'static Setting, Option<Input>)> {
     })
 }
 
+/// The word for the order in a line, as `Tv::answer` understands it.
+pub fn order_of(line: &str) -> Option<String> {
+    Fields(read(line)?).text("order").map(Into::into)
+}
+
+/// Whether the order in a line only asks. The TV is the same after its answer, so the screen
+/// has nothing new to show. `lumo-cast` alone asks five times per second.
+pub fn only_asks(line: &str) -> bool {
+    let order = order_of(line).unwrap_or_default();
+    [
+        "state", "settings", "screen", "web", "graphics", "focus", "input",
+    ]
+    .contains(&order.as_str())
+}
+
 impl Tv {
     /// Answer a line of another program, and do what it asks for.
     pub fn answer(&mut self, line: &str, now: Instant) -> (Vec<String>, Option<Order>) {
+        // The main loop does nothing else for a pure question, see `only_asks`.
+        self.time.pass(now);
         let fields = Fields(read(line).unwrap_or_default());
         let order = fields.text("order").unwrap_or_default();
         let mut answer = Vec::new();
@@ -149,6 +193,9 @@ impl Tv {
             "state" => Some(("state", self.state())),
             "settings" => Some(("settings", self.describe_settings())),
             "screen" => Some(("screen", self.describe_screen())),
+            "web" => Some(("web", self.web_display())),
+            "graphics" => Some(("graphics", self.timing.report())),
+            "focus" => Some(("focus", self.focus())),
             "input" => Some(("input", self.shown_input().into())),
             _ => None,
         };
@@ -157,8 +204,17 @@ impl Tv {
             Some(why) => Err(why),
             None => self.obey(order, &fields, now),
         };
+        if outcome.is_ok() && order == "pin" && fields.get("request").is_some() {
+            answer.push(Value::Object(vec![("pairing", self.pin.is_some().into())]).to_string());
+        }
         // These come from a person or an assistant. The others are of the programs themselves.
-        if outcome.is_ok() && matches!(order, "set" | "do" | "type" | "pin") {
+        if outcome.is_ok()
+            && order == "app"
+            && let Some((ticket, _)) = self.shortcut()
+        {
+            answer.push(Value::Object(vec![("ticket", ticket.to_string().into())]).to_string());
+        }
+        if outcome.is_ok() && matches!(order, "set" | "do" | "type" | "pin" | "app") {
             self.timers.used(now);
         }
         // Everything else is about what can be seen or heard, which is nothing while the TV
@@ -182,6 +238,13 @@ impl Tv {
         if seen.is_some_and(|seen| seen != self.mark()) {
             return Some(OTHER_SCREEN);
         }
+        if fields.text("path") == Some(CAPTIONS)
+            && self.caption_setting().is_none_or(|(movie, word)| {
+                Some(movie.as_str()) != fields.text("movie") || Some(word) != fields.text("from")
+            })
+        {
+            return Some(OTHER_SCREEN);
+        }
         let from = fields.get("from")?;
         let value = self.present(fields.text("path")?)?;
         (*from != value).then_some(OTHER_VALUE)
@@ -192,10 +255,30 @@ impl Tv {
         let key = || Key::named(fields.text("key")?);
         let key = || key().ok_or("no such key");
         match order {
-            "state" | "settings" | "screen" | "input" => Ok(None),
+            "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus" => Ok(None),
+            "app" => {
+                let id = fields.text("id").ok_or(NO_VALUE)?;
+                let accepted = match fields.get("ticket") {
+                    None => self.prepare_shortcut(id, now),
+                    Some(Value::Text(t)) => self.take_shortcut(id, t, now),
+                    _ => false,
+                };
+                accepted.then_some(None).ok_or(NO_VALUE)
+            }
             "set" => self.set(path()?, fields.get("value"), now),
-            "do" => self.start(path()?, fields.text("value")),
+            "do" => self.start(path()?, fields.text("value"), now),
             "time" => self.take_time(fields.get("ms"), now),
+            "receiver" => {
+                let number = fields.text("number").unwrap_or_default();
+                self.meet_receiver(number).then_some(None).ok_or(NO_VALUE)
+            }
+            "casting" => match fields.get("on") {
+                Some(Value::Flag(on)) => {
+                    let by_sender = matches!(fields.get("by_sender"), Some(Value::Flag(true)));
+                    Ok(self.casts(*on, by_sender, now))
+                }
+                _ => Err(NO_VALUE),
+            },
             "press" => {
                 let order = self.press(key()?, now);
                 self.release();
@@ -214,19 +297,13 @@ impl Tv {
                 Ok(None)
             }
             "pin" | "type" | "say" if self.asleep => Err("the TV is off"),
-            "pin" => {
-                let pin = fields.text("pin");
-                let digits = |pin: &str| pin.bytes().all(|digit| digit.is_ascii_digit());
-                if pin.is_some_and(|pin| !digits(pin) || !(1..=LONGEST_PIN).contains(&pin.len())) {
-                    return Err(NO_VALUE);
-                }
-                self.pin = pin.map(|pin| (pin.into(), now + PIN_STAYS));
-                Ok(None)
-            }
+            "pin" => self.pairing_prompt(fields, now),
             "type" => {
                 let text = fields.text("text").unwrap_or_default();
                 let menu = self.menu.as_mut();
-                let taken = menu.is_some_and(|menu| menu.take_text(text, now));
+                let taken = menu.is_some_and(|menu| menu.take_text(text, now))
+                    || self.web_take_text(text, now)
+                    || self.player_take_text(text, now);
                 taken.then_some(None).ok_or("nothing asks for text")
             }
             "say" => {
@@ -240,8 +317,67 @@ impl Tv {
         }
     }
 
+    fn pairing_prompt(&mut self, fields: &Fields, now: Instant) -> Outcome {
+        let request = match fields.get("request") {
+            None => None,
+            Some(Value::Number(n @ 100_000..=999_999)) => Some(*n),
+            _ => return Err(NO_VALUE),
+        };
+        match fields.get("pin") {
+            Some(Value::Text(code))
+                if (1..=LONGEST_PIN).contains(&code.len())
+                    && code.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                if !self.screen_on() {
+                    return Err("the screen is off");
+                }
+                self.cancel_shortcut();
+                self.pin = Some(PairingPrompt {
+                    code: code.clone(),
+                    request,
+                    until: now + PIN_STAYS,
+                });
+            }
+            Some(_) => return Err(NO_VALUE),
+            None => {
+                // Checking and taking the live prompt must happen in one
+                // turn. Back, Screen Off or a new request invalidates it.
+                if request.is_some()
+                    && (!self.screen_on()
+                        || self
+                            .pin
+                            .as_ref()
+                            .is_none_or(|p| p.request != request || p.until <= now))
+                {
+                    return Err(OTHER_SCREEN);
+                }
+                self.pin = None;
+            }
+        }
+        Ok(None)
+    }
+
     fn set(&mut self, path: &str, value: Option<&Value>, now: Instant) -> Outcome {
         let value = value.ok_or(NO_VALUE)?;
+        if path == CAPTIONS {
+            return match value {
+                Value::Text(word) if self.set_captions(word, now) => Ok(None),
+                _ => Err(NO_VALUE),
+            };
+        }
+        if path == CURRENT_INPUT.path && matches!(value,Value::Text(name) if name==hub::NAME) {
+            if !self.has_hub() || self.asleep || self.listening {
+                return Err(NO_VALUE);
+            }
+            self.open_hub(now);
+            return Ok(None);
+        }
+        if [&HUB, &PLAYER]
+            .into_iter()
+            .any(|part| path == part.path && !self.parts.contains(&part))
+        {
+            return Err(NO_SETTING);
+        }
         if cast::ALL
             .iter()
             .any(|own| own.path == path && self.lacks_cast_for(own))
@@ -267,6 +403,10 @@ impl Tv {
         if is_cast && !self.has_cast() {
             return Err(NO_VALUE);
         }
+        if is_cast && !self.cast_network() {
+            self.say(super::casting::OFFLINE, now);
+            return Err(super::casting::OFFLINE);
+        }
         Ok(self.change_of(setting, input, value, now))
     }
 
@@ -290,13 +430,19 @@ impl Tv {
         }
     }
 
-    fn start(&mut self, path: &str, value: Option<&str>) -> Outcome {
+    fn start(&mut self, path: &str, value: Option<&str>, now: Instant) -> Outcome {
         match path {
+            CHOOSE_CAPTIONS => self
+                .choose_captions(value, now)
+                .then_some(None)
+                .ok_or(NO_VALUE),
             SCREEN_OFF if self.listening || self.asleep => Ok(None),
             SCREEN_OFF => Ok(self.listen()),
             RESET_MODE => Ok(self.reset_mode()),
             RESET_TUNER => Ok(self.reset_tuner()),
             DELETE_MODE => Ok(self.delete_mode()),
+            RESET_TV if self.has_pin() && self.asleep => Err("the TV is off"),
+            RESET_TV if self.has_pin() => Ok(self.ask_for_pin(Goal::Reset, now)),
             RESET_TV => Ok(Some(Order::Reset)),
             // It would come back with a picture, although somebody has switched it off.
             RESTART_TV if self.asleep => Err("the TV is off"),
@@ -319,7 +465,10 @@ impl Tv {
         if self.asleep || self.listening {
             return None;
         }
-        Some(id(self.input))
+        Some(match self.hub_selected() {
+            true => hub::ID.into(),
+            false => id(self.input),
+        })
     }
 
     fn state(&self) -> Value {
@@ -342,6 +491,16 @@ impl Tv {
         if self.has_cast() {
             inputs.push(input(Input::CAST));
         }
+        if self.has_hub() {
+            inputs.push(Value::Object(vec![
+                ("id", hub::ID.into()),
+                ("connected", Value::Nothing),
+                (
+                    "opening",
+                    (self.hub.is_some() && !self.hub_selected()).into(),
+                ),
+            ]));
+        }
         let picture = self.signal.map(|signal| {
             Value::Object(vec![
                 ("width", i64::from(signal.width).into()),
@@ -354,7 +513,7 @@ impl Tv {
         let sound = self.sound.map(|sound| {
             Value::Object(vec![
                 ("format", sound.format.title().into()),
-                ("leaves", sound.leaves().title().into()),
+                ("leaves", sound.leaves.title().into()),
             ])
         });
         Value::Object(vec![
@@ -363,10 +522,24 @@ impl Tv {
             ("screen", (!self.listening).into()),
             ("time", self.stamp().into()),
             ("clock", self.knows_time().into()),
+            ("dolby_vision", dolby::is_ready().into()),
             ("picture", picture.into()),
             ("sound", sound.into()),
             ("inputs", inputs.into()),
+            ("foreground", self.foreground().into()),
+            (
+                "shortcut",
+                self.shortcut()
+                    .map(|(ticket, ready)| {
+                        Value::Object(vec![
+                            ("ticket", ticket.to_string().into()),
+                            ("ready", ready.into()),
+                        ])
+                    })
+                    .into(),
+            ),
             ("devices", devices.into()),
+            ("receiver", self.describe_receiver()),
             ("settings", self.set_values().into()),
         ])
     }
@@ -374,6 +547,9 @@ impl Tv {
     fn set_values(&self) -> Vec<Value> {
         let mut values = Vec::new();
         for setting in all() {
+            if [&HUB, &PLAYER].contains(&setting) && !self.parts.contains(&setting) {
+                continue;
+            }
             if self.lacks_cast_for(setting) {
                 continue;
             }
@@ -407,12 +583,22 @@ impl Tv {
             let name = self.settings.input_name(input).unwrap_or_default();
             values.push(entry(name_path(input), name.into()));
         }
+        if let Some((movie, word)) = self.caption_setting() {
+            values.push(Value::Object(vec![
+                ("path", CAPTIONS.into()),
+                ("value", word.into()),
+                ("movie", movie.into()),
+            ]));
+        }
         values.push(entry(TV_NAME.into(), self.settings.tv_name().into()));
         values
     }
 
     /// The value with this path as `state` has it.
     fn present(&self, path: &str) -> Option<Value> {
+        if path == CAPTIONS {
+            return Some(self.caption_setting()?.1.into());
+        }
         if path == TV_NAME {
             return Some(self.settings.tv_name().into());
         }
@@ -427,6 +613,9 @@ impl Tv {
 
     /// The value of a setting as the network interface has it.
     fn word(&self, setting: &Setting, input: Input) -> Value {
+        if *setting == CURRENT_INPUT && self.hub_selected() {
+            return hub::NAME.into();
+        }
         self.word_for(setting, input, self.value_of(setting, input))
     }
 

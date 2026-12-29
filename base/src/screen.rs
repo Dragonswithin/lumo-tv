@@ -7,15 +7,21 @@
 //!
 //! If the layer takes no picture, the TV goes on without one and tries again. The keys
 //! and the inputs work without it.
+mod ready;
+mod timing;
+
 use crate::canvas::Canvas;
+use crate::graphics::Graphics;
 use crate::input::Input;
 use crate::keyboard::Keyboard;
+use crate::language::{self, speak};
 use crate::layer::Layer;
 use crate::note;
 use crate::tv::Tv;
 use crate::view::{Choice, Scene, Socket, State, View, Volume};
 use std::io::Result;
 use std::time::{Duration, Instant};
+pub(crate) use timing::Timing;
 
 /// How long to wait before another try with the layer.
 const AGAIN: Duration = Duration::from_millis(200);
@@ -23,9 +29,12 @@ const AGAIN: Duration = Duration::from_millis(200);
 pub struct Screen {
     layer: Layer,
     canvas: Canvas,
+    graphics: Graphics,
     view: View,
+    ready: ready::Ready,
     /// What is on the screen, and the keyboard over it.
     scene: Scene,
+    scene_cost: crate::pace::Cost,
     keyboard: Option<Keyboard>,
     /// Whether the TV still waits for its first picture.
     welcome: bool,
@@ -34,7 +43,7 @@ pub struct Screen {
 
 impl Screen {
     /// Take the layer and show it, empty.
-    pub fn open() -> Result<Self> {
+    pub fn open(wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let mut layer = Layer::open()?;
         let mut canvas = Canvas::new();
         layer.update(&mut canvas)?;
@@ -42,8 +51,11 @@ impl Screen {
         Ok(Self {
             layer,
             canvas,
+            graphics: Graphics::new(wake),
             view: View::new(),
+            ready: ready::Ready::default(),
             scene: Scene::default(),
+            scene_cost: crate::pace::Cost::default(),
             keyboard: None,
             welcome: true,
             failed: false,
@@ -53,22 +65,136 @@ impl Screen {
     /// Take over the state after anything in it can have changed. A page of the menu takes
     /// as long to put together as to draw, so this is not a part of every picture.
     pub fn look_at(&mut self, tv: &Tv) {
+        let start = Instant::now();
         self.welcome &= tv.signal().is_none() && !tv.trouble();
-        self.scene = scene(tv, self.welcome);
+        let next = speak(tv.language(), || scene(tv, self.welcome));
+        if next.page.is_some() != self.scene.page.is_some() {
+            self.graphics.panel.cancel();
+        }
+        self.scene = next;
+        if tv.has_hub() {
+            self.view.expect_hub();
+        }
         self.keyboard = tv.keyboard().cloned();
+        self.scene_cost.add(start.elapsed());
     }
 
     /// Show it as it should look by now. Returns when to call this again if nothing else
-    /// happens. While something moves, it waits for the panel, up to 17 ms.
-    pub fn show(&mut self, now: Instant) -> Option<Instant> {
+    /// happens. While something moves, it waits for the panel, see `Layer::update`.
+    pub fn show(&mut self, now: Instant, tv: &mut Tv) -> Option<Instant> {
+        tv.timing.scene = self.scene_cost;
         let (canvas, keyboard) = (&mut self.canvas, self.keyboard.as_ref());
-        let next = self.view.draw_with(canvas, &self.scene, keyboard, now);
-        match self.layer.update(&mut self.canvas) {
-            Ok(_) => {
+        // Qualification takes longer than an opening animation. Warm
+        // the optional renderer over a picture, before the first key.
+        let settings =
+            (tv.signal().is_some() || self.scene.page.is_some() || self.view.menu_visible())
+                && self.scene.hub.is_none()
+                && keyboard.is_none()
+                && self.scene.pin.is_none()
+                && !tv.hub_selected()
+                && tv.web_visit().is_none()
+                && !tv.is_asleep()
+                && tv.input() != Input::CAST;
+        self.graphics
+            .prepare_panel(settings, self.layer.on_canvas());
+        let start = Instant::now();
+        // What moves is drawn as it should be when the panel takes this picture.
+        let time = self.layer.pace.begin(now);
+        let next = speak(tv.language(), || {
+            self.view.draw_with(canvas, &self.scene, keyboard, time)
+        });
+        let next = self.layer.pace.drawn(next);
+        let draw = start.elapsed();
+        self.graphics.controls.clone_from(&self.view.controls);
+        // Keep the CPU scene current even when the panel is moving on
+        // the GPU. Any new overlay or late frame can use it immediately.
+        if let Some(wake) = self.graphics.panel.show(
+            || self.view.menu_slide(),
+            |slot| {
+                let start = Instant::now();
+                let shown = self.layer.graphics(slot).map(|()| true);
+                tv.timing.panel = self.layer.pace.panel();
+                tv.timing
+                    .exchange(timing::Path::Motion, draw, start, Instant::now(), shown)
+            },
+        ) {
+            tv.timing.follow(now, Some(now), None);
+            self.failed = false;
+            return Some(wake);
+        }
+        if tv.signal().is_none() && !self.view.menu_visible() {
+            self.graphics.prepare_panel(false, false);
+        }
+        let frame = self.view.graphics();
+        // The panel gets dark at once with the TV, so no page moves away before that.
+        let turn = self.view.turn().filter(|_| !tv.is_asleep());
+        if turn.is_some() {
+            self.ready.forget();
+        }
+        let rows = self.view.rows();
+        let result = self.graphics.update(tv.web_visit(), frame, now, |slot| {
+            let path = match slot {
+                None => timing::Path::Canvas,
+                Some(_) if frame.is_some_and(|f| f.video().is_some()) => timing::Path::Video,
+                Some(_) => timing::Path::Motion,
+            };
+            let start = Instant::now();
+            let shown = match slot {
+                Some(slot) => self.layer.graphics(slot).map(|()| true),
+                None => match turn {
+                    Some(side) => self.layer.turn(canvas, side, rows),
+                    None => self.layer.update(canvas),
+                },
+            };
+            tv.timing.panel = self.layer.pace.panel();
+            tv.timing.exchange(path, draw, start, Instant::now(), shown)
+        });
+        let again = self.layer.again().then(Instant::now);
+        let next = again.or(next);
+        // A Web transition advances on flip reports, independent of the
+        // native view's next timer. Completion ends its burst immediately.
+        let pending = frame.map(|f| f.video().is_none() && matches!(result, Ok((false, _))));
+        tv.timing.follow(now, next, pending);
+        // An earlier movie picture may have reached the layer even
+        // while the current scene is still waiting for its own draw.
+        tv.web_graphics(self.graphics.status);
+        match result {
+            Ok((shown, wake)) => {
                 self.failed = false;
-                next
+                if shown
+                    && self.view.hub_uncovered()
+                    && self.layer.is_mostly_there()
+                    && (frame.is_some() || !self.view.has_video())
+                {
+                    tv.presented(&self.scene);
+                }
+                let next = next.into_iter().chain(wake).min();
+                // A valid CPU canvas reports shown even when the
+                // frame did not change. Use scene and motion here.
+                let idle = next.is_none()
+                    && turn.is_none()
+                    && frame.is_none()
+                    && self.layer.can_prepare()
+                    && self.keyboard.is_none()
+                    && tv.menu().is_none()
+                    && tv.web_visit().is_none()
+                    && self.scene == Scene::default();
+                let start = Instant::now();
+                let mut wrote = false;
+                let prepare = self.ready.follow(tv, now, idle, |first, canvas| {
+                    wrote = self.layer.prepare_below(first, canvas);
+                    wrote
+                });
+                if wrote {
+                    self.layer.pace.slide.preview.add(start.elapsed());
+                    tv.timing.panel = self.layer.pace.panel();
+                }
+                next.or(prepare)
             }
             Err(error) => {
+                // Never wrap a new producer onto a slot that a failed
+                // handoff might have left on screen.
+                self.graphics.prepare_panel(false, false);
                 if !self.failed {
                     note!("the screen layer: {error}");
                     self.failed = true;
@@ -79,15 +205,16 @@ impl Screen {
     }
 }
 
-/// What of the state is on the screen. If two things would be in the same place, `view`
+/// What of the state is on the screen, in the language of `language::speak`. If two things would be in the same place, `view`
 /// decides which one waits.
-pub(crate) fn scene(tv: &Tv, welcome: bool) -> Scene {
+pub fn scene(tv: &Tv, welcome: bool) -> Scene {
     if tv.is_asleep() {
         return Scene::default();
     }
-    let trouble = tv.trouble() && tv.signal().is_none();
+    let hub = tv.hub_frame().map(Box::new);
+    let trouble = hub.is_none() && tv.trouble() && tv.signal().is_none();
     Scene {
-        welcome,
+        welcome: welcome && hub.is_none(),
         volume: tv
             .level()
             .volume
@@ -103,12 +230,14 @@ pub(crate) fn scene(tv: &Tv, welcome: bool) -> Scene {
                 .collect(),
             chosen: tv.input(),
             focus: choice.focus,
+            hub: tv.has_hub().then_some(tv.hub_selected()),
             has_cast: tv.has_cast(),
         }),
         // The words about the trouble already name the input.
-        label: (tv.shows_label() && !trouble).then(|| socket(tv, tv.input())),
+        label: (hub.is_none() && tv.shows_label() && !trouble).then(|| socket(tv, tv.input())),
+        hub,
         trouble: trouble.then(|| socket(tv, tv.input())),
-        notice: tv.notice().map(Into::into),
+        notice: tv.notice().map(language::tell),
         pin: tv.pin().map(Into::into),
         page: tv
             .menu()
@@ -132,6 +261,7 @@ fn socket(tv: &Tv, input: Input) -> Socket {
         input,
         name: tv.shown_name(input),
         state,
+        purpose: tv.settings().chosen_for(input).filter(|_| chosen),
     }
 }
 

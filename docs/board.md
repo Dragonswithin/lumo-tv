@@ -189,7 +189,9 @@ owner's choice survives a restart. Every extra follows these rules:
 1. **In the emulator: any time.** Everything outside the locked start may
    change without asking. Work on [one change at a time](changes/README.md)
    and confirm that the original is back afterwards.
-2. **Ready for a TV: when all of this has passed in the guest.**
+2. **Ready for a TV: when all of this has passed in the guest.** Each point
+   has to pass once. A later version repeats a point only if it changes
+   what the point checks.
    - It does the original's whole job, including the phone's existing keys.
    - The TV starts, stays on and returns to its input. Other services behave
      as before.
@@ -200,14 +202,27 @@ owner's choice survives a restart. Every extra follows these rules:
    - A new login works through the owner's own SSH server and through the
      backup login.
    - A program from the "last" list returns to the stock version by itself.
-3. **On the owner's TV: only after the owner approves that one change by
-   name.** Neither an emulator pass nor an approval for another change
-   counts. Save the original on the PC and on the TV, and open a new login
-   first. Change one thing and restart at most once. Then check the file, the
-   services and the screen before anything else.
+3. **On the reference TV during the current Lumo testing stage.** On
+   December 26, 2026 the owner granted standing permission for real TV
+   testing, replacing the earlier per-build approval rule. Once the
+   relevant checks pass, proceed to the set without another prompt.
+   This covers normal updates of checked builds, a planned restart,
+   input switching, playback and verified undo. Save the original on the
+   PC and TV and open a new login first. Change one thing and restart
+   at most once for that change. Check the files, access, services and
+   screen, then record the result before another change.
 
-**Today:** no Lumo program is installed on the TV. Experiments on it have been
-paused since December 20, 2026, and only the owner can lift that.
+Coordinate a single slot across sessions before connecting. Give ten
+seconds' notice before a planned restart and again before interrupting
+the input. Return to the original input after testing. When the owner
+is away, report measurements and leave in-room observations unconfirmed.
+
+**An owner hold overrides the testing grant.** Pause all TV access,
+including status reads, in every session and helper until the owner
+releases the TV. A time estimate does not release it. The standing grant
+applies to this testing stage on this set. It never authorizes a
+destructive installation, recovery experiment or change to the locked
+start. See the [current handoff](handoff.md) for the installed system.
 
 ## If SSH is lost
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The places that a picture can come from: the sockets, and Chromecast inside the TV.
+//! The places that a picture can come from: the sockets, and Chromecast and apps inside the TV.
 //!
 //! Everything that differs between them is here, so that no other module has to know
 //! that HDMI-5 ends at another chip or in which order the board connects the others.
@@ -19,7 +19,7 @@ pub enum Path {
     Inside,
 }
 
-/// An HDMI socket by the number on the back of the TV, 1 to 5, or `CAST`.
+/// An HDMI socket by the number on the back of the TV, 1 to 5, or `CAST` or `APP`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Input(u8);
 
@@ -28,6 +28,7 @@ pub struct Input(u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Card {
     Socket(Input),
+    Hub,
     Menu,
 }
 
@@ -35,6 +36,7 @@ impl Card {
     pub fn id(self) -> String {
         match self {
             Self::Socket(input) => input.id(),
+            Self::Hub => lumo_line::hub::ID.into(),
             Self::Menu => "menu".into(),
         }
     }
@@ -47,6 +49,9 @@ impl Input {
     pub const ALL: [Self; 5] = [Self(1), Self(2), Self(3), Self(4), Self(5)];
     /// What a phone sends to the Chromecast in the TV. It is only there with `lumo-cast`.
     pub const CAST: Self = Self(6);
+    /// A film in an app of Lumo Hub. Nobody can choose this: it takes the place of the chosen
+    /// input until the film is over, see `tv::film`.
+    pub const APP: Self = Self(7);
 
     pub fn hdmi(number: u8) -> Option<Self> {
         (1..=5).contains(&number).then_some(Self(number))
@@ -61,13 +66,13 @@ impl Input {
     /// The processor's number for the first channel of its receiver.
     pub const FIRST_SOURCE: u32 = 0x20;
 
-    /// Whether a person can choose between the two cards of the socket, see `edid`. The TV's
-    /// network interface has this for these two only.
-    pub fn has_full_color(self) -> bool {
-        matches!(self.0, 1 | 5)
+    /// Whether it is one of the sockets on the back of the TV.
+    pub fn is_socket(self) -> bool {
+        self.path() != Path::Inside
     }
 
-    /// The number on the back of the TV. `CAST` has the next one, which is on no socket.
+    /// The number on the back of the TV. `CAST` and `APP` have the next ones, which are on no
+    /// socket.
     pub fn number(self) -> u8 {
         self.0
     }
@@ -76,6 +81,7 @@ impl Input {
     pub fn id(self) -> String {
         match self {
             Self::CAST => cast::ID.into(),
+            Self::APP => "app".into(),
             Self(number) => format!("hdmi{number}"),
         }
     }
@@ -98,6 +104,7 @@ impl std::fmt::Display for Input {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match *self {
             Self::CAST => f.write_str(cast::NAME),
+            Self::APP => f.write_str("an app"),
             Self(number) => write!(f, "HDMI-{number}"),
         }
     }
@@ -119,6 +126,7 @@ mod tests {
         assert_eq!(Input(3).id(), "hdmi3");
         assert!(!Input::ALL.contains(&Input::CAST));
         assert_eq!(Input::CAST.path(), Path::Inside);
+        assert_eq!(Input::APP.path(), Path::Inside);
         assert_eq!(Input::CAST.id(), "chromecast");
         assert_eq!(Input::at(0), Input::hdmi(1));
         assert_eq!(Input::at(5), Some(Input::CAST));

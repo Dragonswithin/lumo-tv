@@ -34,6 +34,20 @@ struct Window {
     bytes: usize,
 }
 
+/// Check both addresses supplied by the driver and descriptors supplied by the
+/// processor before using them as offsets into a mapping. The TV has 32-bit
+/// pointers. Neither subtraction nor the end of the piece may wrap.
+fn piece_offset(base: usize, bytes: usize, address: usize, length: usize) -> Option<usize> {
+    let offset = address.checked_sub(base)?;
+    (base.is_multiple_of(4)
+        && address != 0
+        && address.is_multiple_of(4)
+        && length != 0
+        && offset <= bytes.checked_sub(length)?
+        && address.checked_add(length - 1).is_some())
+    .then_some(offset)
+}
+
 // SAFETY: The mapping stays until the drop, and only `Shared` reads or writes it, each
 // one its own piece.
 unsafe impl Send for Window {}
@@ -50,13 +64,15 @@ impl Drop for Window {
 pub struct Memory {
     driver: Arc<Driver>,
     window: Arc<Window>,
+    /// Where the kernel sees the same memory. Another driver that shares it asks for that.
+    kernel: u32,
 }
 
 impl Memory {
     pub fn open(driver: Arc<Driver>) -> Result<Self> {
         let mut place = [0; 5];
         driver.send(&PLACE, &mut place)?;
-        let [_, physical, wanted, bytes, _] = place;
+        let [_, physical, wanted, bytes, kernel] = place;
         let bytes = bytes as usize;
         // The address is a wish. The kernel only departs from it if something is there.
         // SAFETY: A new shared mapping replaces nothing.
@@ -82,19 +98,59 @@ impl Memory {
             return Err(Error::other("the place for the shared memory is taken"));
         }
         let window = Arc::new(window);
-        Ok(Self { driver, window })
+        Ok(Self {
+            driver,
+            window,
+            kernel,
+        })
+    }
+
+    /// The whole memory for another driver: its physical address and the one in the kernel.
+    pub(crate) fn pool(&self) -> [u32; 2] {
+        [self.window.physical, self.kernel]
+    }
+
+    /// The address returned by Thal_AVStream_AudioNew belongs to the audio processor.
+    /// Thal_AVStream_AudioFree takes it back. Never return it to the Linux allocator.
+    pub(crate) fn audio_descriptor(&self, address: u32) -> Result<Shared> {
+        self.lent(address, 5)
+    }
+
+    /// Words at an address that a processor has named, or that `Shared::retain` left to one.
+    /// They stay taken after the drop.
+    pub(crate) fn lent(&self, address: u32, words: usize) -> Result<Shared> {
+        let offset = piece_offset(
+            self.window.physical as usize,
+            self.window.bytes,
+            address as usize,
+            words.checked_mul(4).ok_or(ErrorKind::InvalidData)?,
+        )
+        .ok_or(ErrorKind::InvalidData)?;
+        Ok(Shared {
+            driver: None,
+            window: self.window.clone(),
+            offset,
+            words,
+        })
     }
 
     /// Take a piece of this many words, filled with zeros.
     pub fn take(&self, words: usize) -> Result<Shared> {
-        let mut piece = [0, (words * 4) as u32];
+        let bytes = words
+            .checked_mul(4)
+            .filter(|&n| n != 0 && n <= self.window.bytes)
+            .ok_or(ErrorKind::OutOfMemory)?;
+        let mut piece = [0, u32::try_from(bytes).map_err(|_| ErrorKind::OutOfMemory)?];
         self.driver.send(&TAKE, &mut piece)?;
-        let offset = (piece[0] as usize).wrapping_sub(self.window.start.addr().get());
-        if piece[0] == 0 || !offset.is_multiple_of(4) || offset + words * 4 > self.window.bytes {
-            return Err(ErrorKind::OutOfMemory.into());
-        }
+        let offset = piece_offset(
+            self.window.start.addr().get(),
+            self.window.bytes,
+            piece[0] as usize,
+            bytes,
+        )
+        .ok_or(ErrorKind::OutOfMemory)?;
         let shared = Shared {
-            driver: self.driver.clone(),
+            driver: Some(self.driver.clone()),
             window: self.window.clone(),
             offset,
             words,
@@ -108,13 +164,19 @@ impl Memory {
 
 /// A piece of the shared memory.
 pub struct Shared {
-    driver: Arc<Driver>,
+    driver: Option<Arc<Driver>>,
     window: Arc<Window>,
     offset: usize,
     words: usize,
 }
 
 impl Shared {
+    /// Give this reservation to a driver or processor that uses it until the
+    /// TV restarts. Drop our handles but do not give the bytes back to Linux.
+    pub(crate) fn retain(mut self) {
+        self.driver = None;
+    }
+
     /// The address by which the other processors know the piece.
     pub fn address(&self) -> u32 {
         self.window.physical + self.offset as u32
@@ -146,6 +208,23 @@ impl Drop for Shared {
     fn drop(&mut self) {
         let address = self.window.start.addr().get() + self.offset;
         // Without this the piece stays taken until the next start of the TV.
-        let _ = self.driver.order(&RETURN, address as u32);
+        if let Some(driver) = &self.driver {
+            let _ = driver.order(&RETURN, address as u32);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_descriptor_has_to_fit_entirely_in_the_mapping() {
+        assert_eq!(piece_offset(4096, 24, 4100, 20), Some(4));
+        assert_eq!(piece_offset(4097, 24, 4100, 20), None);
+        for (at, size) in [(4092, 20), (4098, 20), (4104, 20), (4096, 28), (4096, 0)] {
+            assert_eq!(piece_offset(4096, 24, at, size), None);
+        }
+        assert_eq!(piece_offset(usize::MAX - 7, 24, usize::MAX - 3, 20), None);
     }
 }

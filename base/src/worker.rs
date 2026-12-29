@@ -7,13 +7,19 @@
 //! counts, see `Waiting`.
 //!
 //! The worker looks after the picture and the sound between two jobs and reports `News`
-//! when something changes, and `Alive` after every round. It also reports when the return
+//! when something changes, and `Alive` about once per second. It also reports when the return
 //! channel is open or closed, because the sound bar waits for that, and sound that nobody
 //! plays, because a person should know why it is silent. If a chip never answers,
 //! `Alive` stays away, and the main program ends the signs of life that keep the TV on.
 //! The frame converter can start again on its own or stop answering, see `pulse`. After
 //! `Lost`, the worker ends, and the main program with it.
+//!
+//! The movies that come over a `Job::Media` go through this thread as well, because they need both
+//! chips: `media::Player` has the decoder and the clock, and `Picture` the way of a movie to the
+//! screen. After every round each of the two hears what the other one needs to know. For the movies
+//! this thread gets a processor before the others, see `lumo_line::cast::priority`.
 use crate::bus::Bus;
+use crate::cable;
 use crate::chip::Chip;
 use crate::chips::Chips;
 use crate::controller::Controller;
@@ -23,12 +29,16 @@ use crate::factory::Factory;
 use crate::format::{Formats, Heard};
 use crate::input::Input;
 use crate::look::Looks;
+use crate::media::Player;
+pub use crate::media::{MovieSource, report_media_delay};
 use crate::note;
 use crate::picture::{Picture, Sockets};
 use crate::pulse::Pulse;
 use crate::signal::Signal;
 use crate::sound::Sound;
 use crate::tone::Tone;
+use lumo_line::cast::media::Link;
+use lumo_line::cast::priority;
 use std::io::Result;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -42,9 +52,15 @@ const QUICK_LOOK: Duration = Duration::from_millis(40);
 const SOCKETS: Duration = Duration::from_millis(900);
 /// The time between two rounds while the TV looks switched off.
 const SLEEP: Duration = Duration::from_secs(5);
+/// How often the main program hears at most that the chips still answer. It goes through the whole
+/// screen after each word, and during a movie a round can take only 10 ms.
+const ALIVE: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub enum Job {
+    /// The next connection from the same input replaces the previous one.
+    /// Web and Player share an input. Each has its own picture reports.
+    Media(MovieSource, Link),
     /// Show an input, and how its picture has to look.
     Show(Input, Looks),
     /// Other picture settings for the same input.
@@ -77,6 +93,8 @@ pub enum News {
     Picture(Option<(Input, Signal)>),
     /// Whether a picture can still come of what the device sends, see `Picture::is_coming`.
     Coming(bool),
+    /// What the cable of the chosen socket has to do with a missing picture.
+    Cable(cable::News),
     /// Which sockets have a device.
     Connected(Sockets),
     /// The return channel is open or closed now.
@@ -84,7 +102,17 @@ pub enum News {
     /// The sound of the chosen socket begins, or something else becomes of it. `None` when it is
     /// over.
     Sound(Option<Heard>),
-    /// Another round is done.
+    /// An app of Lumo Hub has a film now, or none any more.
+    Film(bool),
+    /// Whether the TV's own decoder takes the movies of the Cast receiver. Otherwise the main
+    /// processor has to decode them.
+    Movies(bool),
+    /// A new Cast stream (possibly in the background), or a terminal
+    /// media failure on the selected input.
+    CastMovie(bool),
+    /// Whether the noise filter rests, because a movie needs its memory.
+    FilterRests(bool),
+    /// The chips still answer, see `ALIVE`.
     Alive,
     /// The converter has started again and forgotten everything.
     Lost,
@@ -93,6 +121,7 @@ pub enum News {
 /// What the chips have to do next.
 #[derive(Debug, Default)]
 struct Waiting {
+    media: Vec<(MovieSource, Link)>,
     show: Option<Input>,
     looks: Option<Looks>,
     tone: Option<Tone>,
@@ -121,6 +150,7 @@ impl Waiting {
 
     fn add(&mut self, job: Job) {
         match job {
+            Job::Media(sender, link) => self.media.push((sender, link)),
             Job::Show(input, looks) => {
                 (self.show, self.looks, self.rest) = (Some(input), Some(looks), false);
             }
@@ -140,8 +170,15 @@ impl Waiting {
         self,
         picture: &mut Picture,
         mut sound: Option<&mut Sound>,
+        player: &mut Player,
         news: &impl Fn(News) -> bool,
     ) {
+        for (sender, link) in self.media {
+            player.connect(sender, link, sound.as_deref_mut());
+        }
+        if self.rest || self.off.is_some() || self.show.is_some() {
+            player.select(self.show, sound.as_deref_mut());
+        }
         // The sound of a TV that goes off ends before the return channel does, so that a sound
         // bar does not hear a cut.
         if (self.rest || self.off.is_some())
@@ -165,6 +202,11 @@ impl Waiting {
             if let Some(sound) = &mut sound {
                 sound.choose(input);
             }
+            // The first movie would have to wait until the chips have changed for it.
+            if picture.is_new_to_movies(input) {
+                player.get_display_ready();
+            }
+            picture.expect_movie(player.has_movie(Instant::now()), None);
             picture.choose(input);
         }
         if let Some(looks) = self.looks {
@@ -217,27 +259,53 @@ pub fn start(
     });
     let (mut picture, pulse) = (picture?, pulse?);
     picture.converter_listens(factory.panel);
-    let sound = Sound::start(chip, bus)
+    let sound = Sound::start(chip.clone(), bus)
         .inspect_err(|error| note!("there is no sound: {error}"))
         .ok();
     thread::Builder::new()
         .name("chips".into())
-        .spawn(move || work(picture, sound, pulse, &jobs, news))?;
+        .spawn(move || work(picture, sound, pulse, chip, &jobs, news))?;
     Ok(sender)
+}
+
+/// At 24 fps the processor can report a different latency after it
+/// has opened the picture. Sample it once more at that edge, while
+/// the first AAC packet is still preceded by silence. The converter
+/// still has its own busy interval and its normal settled reading.
+#[derive(Default)]
+struct FilmStart(bool);
+
+impl FilmStart {
+    fn reveal(&mut self, changed: bool, rate: Option<u16>, visible: bool) -> bool {
+        if changed {
+            self.0 = rate == Some(24);
+        }
+        visible && std::mem::take(&mut self.0)
+    }
 }
 
 fn work(
     mut picture: Picture,
     mut sound: Option<Sound>,
     mut pulse: Pulse,
+    chip: Arc<Chip>,
     jobs: &Receiver<Job>,
     news: impl Fn(News) -> bool,
 ) {
+    if let Err(error) = priority::go_first() {
+        note!("movies wait for a processor like everything else: {error}");
+    }
+    let mut player = Player::new(Some(chip));
     let (mut signal, mut connected, mut heard) = (None, None, None);
+    let (mut movie, mut film) = (None, false);
     let mut coming = false;
+    let mut takes_movies = false;
+    let mut filter_rests = false;
     // Whether the time that the picture takes is only known from the picture before.
     let mut guessed = false;
+    let mut film_start = FilmStart::default();
     let mut sockets = Instant::now();
+    let mut alive = sockets;
     loop {
         let sound_comes = sound.as_ref().is_some_and(Sound::is_coming);
         let pause = match picture.expects_picture() || sound_comes {
@@ -245,29 +313,60 @@ fn work(
             true => QUICK_LOOK,
             false => LOOK,
         };
-        let Some(waiting) = Waiting::take(jobs, pause) else {
+        let Some(waiting) = Waiting::take(jobs, player.pause_between_looks(pause)) else {
             return;
         };
         let new_look = waiting.looks.is_some();
-        waiting.carry_out(&mut picture, sound.as_mut(), &news);
+        waiting.carry_out(&mut picture, sound.as_mut(), &mut player, &news);
         let now = picture.follow();
+        let new_movie = picture.movie() != movie;
+        movie = picture.movie();
         let new_picture = now != signal;
         if new_picture {
             signal = now;
             news(News::Picture(signal));
         }
+        let cable = picture.follow_cards();
         if picture.is_coming() != coming {
             coming = !coming;
             news(News::Coming(coming));
         }
+        if let Some(cable) = cable {
+            news(News::Cable(cable));
+        }
+        let visible = picture.shows_movie();
+        let reveal = film_start.reveal(new_movie, movie.map(|s| s.rate), visible);
         if let Some(sound) = &mut sound {
-            if signal.is_some() && (new_picture || new_look || guessed && !picture.is_busy()) {
-                guessed = picture.is_busy();
+            let is_new = new_picture || new_movie || new_look;
+            if signal.is_some() && (is_new || guessed && (reveal || picture.has_settled())) {
+                guessed = !picture.has_settled();
                 match picture.delay() {
                     Ok(time) => sound.picture_takes(time),
                     Err(error) => note!("the time of the picture: {error}"),
                 }
             }
+        }
+        // The outputs know now how long a new movie takes, so its sound can begin.
+        player.display_has(visible);
+        player.follow(now.map(|(input, _)| input), sound.as_mut());
+        let at = Instant::now();
+        picture.expect_movie(player.has_movie(at), player.frame(at));
+        if picture.leave_memory(player.work()) != filter_rests {
+            filter_rests = !filter_rests;
+            news(News::FilterRests(filter_rests));
+        }
+        if player.has_film(Instant::now()) != film {
+            film = !film;
+            news(News::Film(film));
+        }
+        if let Some(started) = player.cast_event() {
+            news(News::CastMovie(started));
+        }
+        if player.has_decoder() != takes_movies {
+            takes_movies = !takes_movies;
+            news(News::Movies(takes_movies));
+        }
+        if let Some(sound) = &mut sound {
             sound.follow(signal.is_some());
             let now = sound.heard();
             if now != heard {
@@ -296,8 +395,12 @@ fn work(
             news(News::Lost);
             return;
         }
-        if !news(News::Alive) {
-            return;
+        let now = Instant::now();
+        if now >= alive {
+            alive = now + ALIVE;
+            if !news(News::Alive) {
+                return;
+            }
         }
     }
 }
@@ -305,6 +408,22 @@ fn work(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_new_24_fps_film_needs_one_more_delay_reading() {
+        let mut movie = FilmStart::default();
+        assert!(!movie.reveal(true, Some(24), false));
+        assert!(!movie.reveal(false, Some(24), false));
+        assert!(movie.reveal(false, Some(24), true));
+        assert!(!movie.reveal(false, Some(24), true));
+        assert!(!movie.reveal(false, Some(24), false));
+        assert!(!movie.reveal(false, Some(24), true));
+        for next in [None, Some(25), Some(30), Some(60)] {
+            assert!(!movie.reveal(true, Some(24), false));
+            assert!(!movie.reveal(true, next, true));
+            assert!(!movie.reveal(false, next, true));
+        }
+    }
     use crate::look::Mode;
 
     #[test]

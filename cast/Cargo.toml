@@ -22,6 +22,10 @@ required-features = ["sign"]
 test = false
 
 [features]
+# The isolated picture decoder belongs to the optional receiver release.
+software-video = []
+# Enable the isolated EGL window in a Cast-only release.
+gpu-video = ["software-video"]
 # Builds lumo-cast-sign, which needs the TV's C library.
 sign = []
 

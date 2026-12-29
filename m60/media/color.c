@@ -20,24 +20,29 @@ static inline void stretch(uint8_t *out, uint32x4_t px) {
     vst1_u32((uint32_t *)(out + 8), vext_u32(a, b, 1));
     vst1_u32((uint32_t *)(out + 16), b);
 }
-// Caller provides a packed 720p or 1080p picture and an output band.
+// Caller provides a packed 720p or 1080p picture and a full-width output
+// band. Convert only [left, right) in source pixels, in whole NEON groups.
 // At 720p duplicate the middle two pixels of each four and the second
-// row of each pair. No sampling across the picture edges.
-void lumo_sdr(unsigned w, const uint8_t *src, uint32_t *pixels, unsigned first, unsigned rows) {
+// row of each pair. No sampling across the rectangle edges.
+void lumo_sdr_region(unsigned w, const uint8_t *src, uint32_t *pixels, unsigned first,
+                     unsigned rows, unsigned left, unsigned right) {
     if (w != 1280 && w != 1920)
         return;
     unsigned h = w == 1920 ? 1080 : 720;
-    if (first >= h || rows > h - first || ((first | rows) & 1))
+    if (first >= h || rows > h - first || ((first | rows) & 1) ||
+        left >= right || right > w || ((left | right) & 15))
         return;
     const uint8_t *u0 = src + w * h, *v0 = u0 + w * h / 4;
     uint8_t *dest = (uint8_t *)pixels;
+    // 16 source pixels occupy 24 or 16 output pixels respectively.
+    unsigned offset = left * (w == 1280 ? 6 : 4);
     uint8x8_t neutral = vdup_n_u8(128);
     for (unsigned row = first; row < first + rows; row += 2) {
         const uint8_t *y = src + row * w;
         const uint8_t *u = u0 + row * w / 4;
         const uint8_t *v = v0 + row * w / 4;
-        uint8_t *out = dest;
-        for (unsigned x = 0; x < w; x += 16) {
+        uint8_t *out = dest + offset;
+        for (unsigned x = left; x < right; x += 16) {
             int16x8_t cb = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(u + x / 2), neutral));
             int16x8_t cr = vreinterpretq_s16_u16(vsubl_u8(vld1_u8(v + x / 2), neutral));
             int16x8_t r = vmulq_n_s16(cr, 229);
@@ -65,9 +70,13 @@ void lumo_sdr(unsigned w, const uint8_t *src, uint32_t *pixels, unsigned first, 
             out += w == 1920 ? 64 : 96;
         }
         if (w == 1280) {
-            memcpy(dest + 15360, dest + 7680, 7680);
+            memcpy(dest + 15360 + offset, dest + 7680 + offset, (right - left) * 6);
             dest += 23040;
         } else
             dest += 15360;
     }
+}
+
+void lumo_sdr(unsigned w, const uint8_t *src, uint32_t *pixels, unsigned first, unsigned rows) {
+    lumo_sdr_region(w, src, pixels, first, rows, 0, w);
 }

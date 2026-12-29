@@ -11,7 +11,7 @@
 //! falls as steeply as the order allows. It is made of parts of the second order. The
 //! output of a part is b0 times its input, b1 and b2 times the two inputs before that, and
 //! a1 and a2 times the two outputs before. `list` writes all parts down in the form of the
-//! effects.
+//! effects. The factors are only right for one sampling rate, so each rate has its own list.
 //!
 //! The effects calculate with 32 bits, and a number that gets too large wraps around. In
 //! parts that use their own output again, that could start a loud tone without an end. So
@@ -20,9 +20,9 @@
 use std::array;
 use std::f64::consts::PI;
 
-/// Numbers of the settings for this filter: a switch, and the list. The effects have a
-/// filter of their own without a list, but it lets the full swing through at 50 Hz if the
-/// volume and the bass band are at their highest.
+/// Numbers of the settings for this filter: a switch, and the list. The effects have filters of
+/// their own for the time without a list, but those are weak. The one for 48 kHz lets the full
+/// swing through at 50 Hz if the volume and the bass band are at their highest.
 pub const ON: u32 = 0x1001_6406;
 pub const LIST: u32 = 0x1001_6408;
 
@@ -35,8 +35,6 @@ const EDGE: f64 = 100.0;
 /// loudest volume by 10 dB, and surround by 12 dB if both sides are opposite. Even with all
 /// of them 60 Hz stays 10 dB below the full swing, and 50 Hz stays 26 dB below.
 const ORDER: usize = 10;
-/// The effects run at this rate, whatever arrives at the socket.
-const RATE: f64 = 48000.0;
 /// Bits by which the first part makes the sound smaller. The numbers inside can get 7 times
 /// as large as what comes in.
 const SMALLER: u32 = 3;
@@ -50,12 +48,12 @@ const ONE: f64 = (1u32 << (32 - SHIFT)) as f64;
 /// stops at the end of the range.
 const GAIN: [u32; 2] = [1 + SMALLER, 0x7fff_ffff];
 
-/// The filter in the form of the effects: the order, a shift and the factors of each part,
-/// and the gain.
-pub fn list() -> [u32; WORDS] {
+/// The filter for sound with this many samples in a second, in the form of the effects: the
+/// order, a shift and the factors of each part, and the gain.
+pub fn list(rate: u32) -> [u32; WORDS] {
     let mut list = [0; WORDS];
     let word = |factor: f64| (factor * ONE).round() as i32 as u32;
-    let parts = parts().map(|factors| [&[SHIFT], &factors.map(word)[..]].concat());
+    let parts = parts(rate).map(|factors| [&[SHIFT], &factors.map(word)[..]].concat());
     let words = [vec![ORDER as u32], parts.concat(), GAIN.to_vec()].concat();
     list[..words.len()].copy_from_slice(&words);
     list
@@ -63,8 +61,8 @@ pub fn list() -> [u32; WORDS] {
 
 /// The factors b0, b1, b2, a1 and a2 of each part. The last part lifts the sound around the
 /// edge by 10 dB, and the ones before it take more than that away there.
-fn parts() -> [[f64; 5]; ORDER / 2] {
-    let edge = (PI * EDGE / RATE).tan();
+fn parts(rate: u32) -> [[f64; 5]; ORDER / 2] {
+    let edge = (PI * EDGE / f64::from(rate)).tan();
     let square = edge * edge;
     array::from_fn(|i| {
         let angle = PI * (2 * i + 1) as f64 / (2 * ORDER) as f64;
@@ -81,9 +79,12 @@ mod tests {
     use super::*;
     use crate::tone::louder;
 
+    /// All rates that the effects can work with.
+    const RATES: [u32; 3] = [32000, 44100, 48000];
+
     /// The factors of the parts, read back from the list.
-    fn read() -> Vec<[f64; 5]> {
-        let list = list();
+    fn read(rate: u32) -> Vec<[f64; 5]> {
+        let list = list(rate);
         assert_eq!(list[0] as usize, ORDER);
         let (parts, gain) = list[1..].as_chunks();
         assert_eq!(gain, GAIN);
@@ -95,15 +96,15 @@ mod tests {
     }
 
     /// What the filter does to a sine of this frequency.
-    fn decibels(hertz: f64) -> f64 {
-        let angle = 2.0 * PI * hertz / RATE;
+    fn decibels(rate: u32, hertz: f64) -> f64 {
+        let angle = 2.0 * PI * hertz / f64::from(rate);
         let size = |now: f64, before: f64, earlier: f64| {
             let ((sin, cos), (sin2, cos2)) = (angle.sin_cos(), (2.0 * angle).sin_cos());
             (now + before * cos + earlier * cos2).hypot(before * sin + earlier * sin2)
         };
         let part = |[b0, b1, b2, a1, a2]: [f64; 5]| size(b0, b1, b2) / size(1.0, -a1, -a2);
         let gain = f64::from(1 << SMALLER);
-        20.0 * (gain * read().into_iter().map(part).product::<f64>()).log10()
+        20.0 * (gain * read(rate).into_iter().map(part).product::<f64>()).log10()
     }
 
     #[test]
@@ -111,18 +112,23 @@ mod tests {
         let volume = 20.0 * (f64::from(louder(100).1) / f64::from(louder(80).1)).log10();
         assert!((volume - 10.0).abs() < 0.01);
         let (band, surround) = (12.0, 12.0);
-        for (hertz, most) in [(60, -10.0), (50, -26.0), (40, -45.0), (5, -45.0)] {
-            let left = decibels(f64::from(hertz)) + volume + band + surround;
-            assert!(left < most, "{hertz} Hz has {left} dB");
+        for rate in RATES {
+            for (hertz, most) in [(60, -10.0), (50, -26.0), (40, -45.0), (5, -45.0)] {
+                let left = decibels(rate, f64::from(hertz)) + volume + band + surround;
+                assert!(left < most, "{hertz} Hz has {left} dB at a rate of {rate}");
+            }
         }
     }
 
     #[test]
     fn what_the_speakers_can_play_stays_as_it_is() {
-        assert!((decibels(EDGE) + 3.01).abs() < 0.01);
-        assert!((decibels(120.0) + 0.11).abs() < 0.01);
-        for hertz in (150..24000).step_by(50) {
-            assert!(decibels(f64::from(hertz)).abs() < 0.01, "{hertz} Hz");
+        for rate in RATES {
+            assert!((decibels(rate, EDGE) + 3.01).abs() < 0.01);
+            assert!((decibels(rate, 120.0) + 0.11).abs() < 0.01);
+            for hertz in (150..rate / 2).step_by(50) {
+                let change = decibels(rate, f64::from(hertz));
+                assert!(change.abs() < 0.01, "{hertz} Hz at a rate of {rate}");
+            }
         }
     }
 
@@ -130,21 +136,23 @@ mod tests {
     fn no_sound_brings_a_number_to_the_end_of_its_range() {
         // The sizes of all that follows a single 1 add up to the most that any sound within
         // the range can cause. Here 1 is the end of the range.
-        let mut sound = vec![0.0; 48000];
-        sound[0] = 1.0;
-        for [b0, b1, b2, a1, a2] in read() {
-            let (mut next, mut later, mut most) = (0.0, 0.0, [0.0f64; 3]);
-            for sample in &mut sound {
-                let output = b0 * *sample + next;
-                next = b1 * *sample + a1 * output + later;
-                later = b2 * *sample + a2 * output;
-                *sample = output;
-                for (most, number) in most.iter_mut().zip([output, next, later]) {
-                    *most += f64::abs(number);
+        for rate in RATES {
+            let mut sound = vec![0.0; 48000];
+            sound[0] = 1.0;
+            for [b0, b1, b2, a1, a2] in read(rate) {
+                let (mut next, mut later, mut most) = (0.0, 0.0, [0.0f64; 3]);
+                for sample in &mut sound {
+                    let output = b0 * *sample + next;
+                    next = b1 * *sample + a1 * output + later;
+                    later = b2 * *sample + a2 * output;
+                    *sample = output;
+                    for (most, number) in most.iter_mut().zip([output, next, later]) {
+                        *most += f64::abs(number);
+                    }
                 }
+                assert!(most.iter().all(|most| *most < 0.9), "{most:?} at {rate}");
             }
-            assert!(most.iter().all(|most| *most < 0.9), "{most:?}");
+            assert!(sound[47000..].iter().all(|sample| sample.abs() < 1e-9));
         }
-        assert!(sound[47000..].iter().all(|sample| sample.abs() < 1e-9));
     }
 }

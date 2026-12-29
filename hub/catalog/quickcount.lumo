@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "id": "quickcount",
+  "title": "Quick Count",
+  "version": 1,
+  "summary": "Five mental math puzzles for the couch. Play at your own pace and check your score.",
+  "screens": [
+    {
+      "heading": "1 of 5",
+      "body": "You have 12 apples. You give 3 away and buy 8. How many are in your bag?",
+      "choices": [{"label": "15", "to": 1}, {"label": "17", "to": 1, "count": "add_a"}, {"label": "23", "to": 1}]
+    },
+    {
+      "heading": "2 of 5",
+      "body": "Three friends each bring two boxes with four pencils in each box. How many pencils are there?",
+      "choices": [{"label": "24", "to": 2, "count": "add_a"}, {"label": "12", "to": 2}, {"label": "18", "to": 2}]
+    },
+    {
+      "heading": "3 of 5",
+      "body": "A clock reads 4:48. What will it read in 27 minutes?",
+      "choices": [{"label": "5:05", "to": 3}, {"label": "5:25", "to": 3}, {"label": "5:15", "to": 3, "count": "add_a"}]
+    },
+    {
+      "heading": "4 of 5",
+      "body": "A row of eight beads is repeated five times. One bead in every row is gold. How many are not gold?",
+      "choices": [{"label": "32", "to": 4}, {"label": "35", "to": 4, "count": "add_a"}, {"label": "39", "to": 4}]
+    },
+    {
+      "heading": "5 of 5",
+      "body": "Four people split a bill of 84 equally. They each leave 3 more. How much did each person pay?",
+      "choices": [{"label": "24", "to": 5, "count": "add_a"}, {"label": "21", "to": 5}, {"label": "27", "to": 5}]
+    },
+    {
+      "heading": "$a out of 5",
+      "body": "The answers were 17 apples, 24 pencils, 5:15, 35 beads and 24 per person.",
+      "choices": [{"label": "Play again", "to": 0, "count": "reset"}]
+    }
+  ]
+}

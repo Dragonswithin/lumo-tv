@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Player uses Hub's list and keys but never its socket. Only a row
+//! inserted by Base can start a visit, after the app lock if present.
+//! A fresh connection acknowledges it before the first page request.
+use super::{
+    Answer, Choice, Key, Move, PLAYER, Page, Pending, Place, Reply, Request, Row, Tv, Value,
+};
+use crate::keyboard::{Keyboard, Typed};
+use lumo_line::{
+    hub,
+    player::{self, ROOT},
+};
+use std::time::{Duration, Instant};
+
+mod movie;
+pub use movie::Picture;
+
+pub(super) const LINK: &str = "tv.player";
+const HELP: &str = "Watch films and series from your Jellyfin server.";
+const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Apps.";
+// The guest thread waits ten seconds for a remote page. A local
+// connection to a running process should arrive considerably sooner.
+const PAGE: Duration = Duration::from_secs(11);
+const LOGIN: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Debug)]
+pub(super) struct Visit {
+    movie: movie::Session,
+    pub(super) ticket: u64,
+    pub(super) opening: Option<Instant>,
+    pub(super) poll: Option<Instant>,
+    apps: Page,
+    focus: Option<usize>,
+    pub(super) name: String,
+    pub(super) history: Vec<Place>,
+    typing: Option<(String, Keyboard)>,
+}
+
+impl Visit {
+    pub(super) fn presented(&mut self) {
+        self.movie.present(&self.name);
+    }
+}
+
+impl super::Visit {
+    pub(super) fn offer_player(&mut self, enabled: bool) {
+        self.page.rows.retain(|r| r.id != LINK);
+        if enabled {
+            self.page.rows.push(
+                Row::new(
+                    LINK,
+                    player::NAME,
+                    Value::Page {
+                        id: LINK.into(),
+                        summary: "Jellyfin".into(),
+                    },
+                )
+                .with_help(HELP),
+            );
+        }
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.pending.is_some() || self.player.as_ref().is_some_and(|p| p.opening.is_some())
+    }
+
+    fn accept_player_page(&mut self, name: &str, page: Page, now: Instant) {
+        let current = self.row().map(|r| r.id.clone());
+        let Some(p) = &mut self.player else { return };
+        let keep = if p.name == name {
+            current
+        } else if let Some(index) = p.history.iter().rposition(|place| place.name == name) {
+            // Back, a completed track choice or a return after sign-in.
+            p.history.truncate(index + 1);
+            p.history.pop().and_then(|place| place.row)
+        } else {
+            if name == ROOT {
+                p.history.clear();
+            } else if !p.name.is_empty() {
+                p.history.push(Place {
+                    name: p.name.clone(),
+                    row: current,
+                });
+            }
+            None
+        };
+        let at = keep
+            .and_then(|id| page.rows.iter().position(|row| row.id == id))
+            .or_else(|| {
+                page.rows
+                    .iter()
+                    .position(|r| matches!(r.value, Value::Pick { chosen: true, .. }))
+            });
+        self.focus = Some(at.unwrap_or(0));
+        p.name = name.into();
+        p.movie.page(name);
+        p.poll = if name == ROOT && page.rows.iter().any(|r| r.id == "code") {
+            Some(now + LOGIN)
+        } else if name == ROOT && page.rows.len() == 1 && page.rows[0].id == "refresh" {
+            Some(now)
+        } else {
+            None
+        };
+        self.page = page;
+        self.presented = false;
+    }
+}
+
+impl Tv {
+    pub fn player_visit(&self) -> Option<u64> {
+        Some(self.hub.as_ref()?.player.as_ref()?.ticket)
+    }
+
+    pub(super) fn open_player(&mut self, now: Instant) {
+        if !self.player_enabled() {
+            return;
+        }
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        if visit.name != "apps"
+            || visit.player.is_some()
+            || visit.row().is_none_or(|row| row.id != LINK)
+        {
+            return;
+        }
+        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        visit.player = Some(Visit {
+            movie: movie::Session::default(),
+            ticket: self.hub_ticket,
+            opening: Some(now + super::PATIENCE),
+            poll: None,
+            apps: visit.page.clone(),
+            focus: visit.focus,
+            name: String::new(),
+            history: vec![],
+            typing: None,
+        });
+        visit.presented = false;
+    }
+
+    pub fn player_ready(&mut self, ticket: u64, now: Instant) {
+        let Some(p) = self.hub.as_mut().and_then(|v| v.player.as_mut()) else {
+            return;
+        };
+        if p.ticket == ticket
+            && let Some(deadline) = p.opening.take()
+        {
+            if now >= deadline {
+                self.player_failed(ticket, now);
+            } else {
+                self.ask_player(ROOT, None, now);
+            }
+        }
+    }
+
+    pub fn player_failed(&mut self, ticket: u64, now: Instant) {
+        if self.player_visit() == Some(ticket) {
+            self.close_player();
+            self.say(UNAVAILABLE, now);
+        }
+    }
+
+    pub(super) fn close_player(&mut self) {
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        let Some(p) = visit.player.take() else { return };
+        visit.pending = None;
+        visit.page = p.apps;
+        visit.focus = p.focus;
+        visit.read_web = true;
+        visit.presented = false;
+        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+    }
+
+    pub(in crate::tv) fn check_player(&mut self) {
+        if !self.player_enabled() {
+            self.close_player();
+        }
+        if let Some(visit) = self.hub.as_mut()
+            && visit.name == "apps"
+            && visit.player.is_none()
+            && visit.web.is_none()
+            && visit.account.is_none()
+            && visit.locks.is_none()
+        {
+            visit.review = None;
+            visit.read_web = true;
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        }
+    }
+
+    pub(super) fn ask_player(
+        &mut self,
+        name: &str,
+        choice: Option<(String, Choice)>,
+        now: Instant,
+    ) {
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        if visit.busy() {
+            return;
+        }
+        let Some(p) = visit.player.as_mut() else {
+            return;
+        };
+        p.movie.leaving(name);
+        p.poll = None;
+        let page = player::address(p.ticket, name);
+        let request = match choice {
+            Some((row, choice)) => Request::Choose { page, row, choice },
+            None => Request::Page(page),
+        };
+        // The visit and the page stack identify destinations here.
+        // Hub's moves are for Hub replies only.
+        visit.pending = Some(Pending {
+            request,
+            sent: false,
+            step: Move::Refresh,
+            until: now + PAGE,
+        });
+        visit.presented = false;
+        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+    }
+
+    pub(super) fn hear_player(&mut self, reply: &Reply, now: Instant) -> bool {
+        if reply.ask.part != &PLAYER {
+            return false;
+        }
+        let address = match &reply.ask.order {
+            Request::Page(id) | Request::Choose { page: id, .. } => id,
+        };
+        if address.is_empty() {
+            return false;
+        } // System settings
+        let Some((ticket, name)) = player::read_address(address) else {
+            return true;
+        };
+        if self.player_visit() != Some(ticket) {
+            return true;
+        }
+        let Some(visit) = self.hub.as_mut() else {
+            return true;
+        };
+        let Some(pending) = &visit.pending else {
+            return true;
+        };
+        if !pending.sent || reply.ask.order != pending.request {
+            return true;
+        }
+        if now >= pending.until {
+            self.player_failed(ticket, now);
+            return true;
+        }
+        visit.pending = None;
+        if let Some(title) = visit.player.as_mut().and_then(|p| p.movie.reload()) {
+            self.ask_player(&title, None, now);
+            return true;
+        }
+        let Some(lines) = &reply.lines else {
+            self.player_failed(ticket, now);
+            return true;
+        };
+        let answer = Answer::read(lines);
+        if let Some(why) = answer.why {
+            if visit.player.as_ref().is_some_and(|p| p.name.is_empty()) {
+                self.close_player();
+            }
+            self.say(if why.is_empty() { UNAVAILABLE } else { &why }, now);
+            return true;
+        }
+        let name = answer.go.as_deref().unwrap_or(name);
+        let Some(page) = Page::read(lines, address).filter(|page| {
+            hub::valid(name)
+                && !page.title.is_empty()
+                && !page.rows.is_empty()
+                && page.rows.iter().all(|row| {
+                    hub::valid(&row.id)
+                        && !row.title.is_empty()
+                        && match &row.value {
+                            Value::Page { id, .. } => hub::valid(id),
+                            Value::Switch(_) => false,
+                            _ => true,
+                        }
+                })
+        }) else {
+            self.player_failed(ticket, now);
+            return true;
+        };
+        visit.accept_player_page(name, page, now);
+        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        true
+    }
+
+    fn back_player(&mut self, now: Instant) {
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        if !visit.busy()
+            && let Some(p) = &mut visit.player
+            && p.movie.close_tracks(&p.name)
+        {
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            visit.presented = false;
+            return;
+        }
+        let previous = visit.player.as_ref().and_then(|p| p.history.last());
+        if !visit.busy()
+            && let Some(place) = previous
+        {
+            let name = place.name.clone();
+            self.ask_player(&name, None, now);
+        } else {
+            // Even an unresponsive server cannot hold the viewer here.
+            self.close_player();
+        }
+    }
+
+    pub(super) fn player_key(&mut self, key: Key, linear: bool, now: Instant) {
+        if self.pin.is_some() || self.movie_key(key, now) {
+            return;
+        }
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        if key == Key::Back {
+            self.back_player(now);
+            return;
+        }
+        if visit.busy() || self.pin.is_some() {
+            return;
+        }
+        if matches!(key, Key::Up | Key::Down | Key::Right | Key::Left) {
+            let before = visit.focus;
+            let jump = !linear && matches!(key, Key::Left | Key::Right);
+            if jump && let Some(i) = visit.focus {
+                let last = visit.page.rows.len().saturating_sub(1);
+                visit.focus = Some(if key == Key::Left {
+                    i.saturating_sub(7)
+                } else {
+                    (i + 7).min(last)
+                });
+            } else {
+                visit.move_focus(key, linear);
+            }
+            if visit.focus != before {
+                visit.presented = false;
+                self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            }
+            return;
+        }
+        if key != Key::Ok || !visit.presented {
+            return;
+        }
+        let Some(row) = visit.row().cloned() else {
+            self.back_player(now);
+            return;
+        };
+        if !row.obstacle.is_empty() {
+            self.say(&row.obstacle, now);
+            return;
+        }
+        let Some(p) = &mut visit.player else { return };
+        match row.value {
+            Value::Page { id, .. } if p.history.len() < 24 => self.ask_player(&id, None, now),
+            Value::Page { .. } => self.say("Go back before opening another page.", now),
+            Value::Text(q) => {
+                p.typing = Some((
+                    row.id,
+                    Keyboard::new(&q.title, q.secret, q.shortest..=q.longest).with(&q.text),
+                ));
+                visit.presented = false;
+                self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            }
+            Value::Action | Value::Pick { .. } => {
+                let name = p.name.clone();
+                self.ask_player(&name, Some((row.id, Choice::Action)), now);
+            }
+            Value::Leave => self.back_player(now),
+            Value::Fact(_) | Value::Switch(_) => {}
+        }
+    }
+
+    pub(in crate::tv) fn player_keyboard(&self) -> Option<&Keyboard> {
+        if self.choice.is_some()
+            || self.menu.is_some()
+            || self.pin.is_some()
+            || self.asleep
+            || self.listening
+        {
+            return None;
+        }
+        Some(&self.hub.as_ref()?.player.as_ref()?.typing.as_ref()?.1)
+    }
+
+    pub(in crate::tv) fn player_take_text(&mut self, text: &str, now: Instant) -> bool {
+        if self.player_keyboard().is_none() {
+            return false;
+        }
+        let Some((_, k)) = self
+            .hub
+            .as_mut()
+            .and_then(|v| v.player.as_mut())
+            .and_then(|p| p.typing.as_mut())
+        else {
+            return false;
+        };
+        k.take(text, now);
+        true
+    }
+
+    pub(in crate::tv) fn player_typing_key(
+        &mut self,
+        key: Key,
+        held: Option<Duration>,
+        now: Instant,
+    ) -> bool {
+        if self.player_keyboard().is_none() || key == Key::Exit {
+            return false;
+        }
+        let Some(visit) = self.hub.as_mut() else {
+            return false;
+        };
+        let Some(p) = visit.player.as_mut() else {
+            return false;
+        };
+        let Some((row, k)) = &mut p.typing else {
+            return false;
+        };
+        if let Some(done) = k.press(key, held, now) {
+            let id = row.clone();
+            p.typing = None;
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            if let Typed::Done(text) = done {
+                let name = p.name.clone();
+                self.ask_player(&name, Some((id, Choice::Text(text))), now);
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

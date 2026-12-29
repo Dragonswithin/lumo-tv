@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+use super::*;
+use rustls::{ServerConfig, ServerConnection, pki_types::PrivatePkcs8KeyDer};
+use std::io::BufRead;
+use std::net::TcpListener;
+use std::thread;
+
+#[test]
+fn one_server_and_one_base_path() {
+    let home = Origin::read("192.168.2.3").unwrap();
+    assert_eq!(home.address(), "http://192.168.2.3:8096");
+    let proxy = Origin::read("https://[fd00::1]/jellyfin/").unwrap();
+    assert_eq!(proxy.address(), "https://[fd00::1]:443/jellyfin");
+    for path in ["/Items?ID=1", "/jellyfin/Items?ID=1"] {
+        assert_eq!(proxy.path(path).unwrap(), "/jellyfin/Items?ID=1");
+    }
+    for path in [
+        "https://other/",
+        "//other",
+        "/a/../b",
+        "/a/%2e%2e",
+        "/a\\b",
+        "/x\r\nbad",
+        "/#bad",
+    ] {
+        assert!(proxy.path(path).is_err(), "{path}");
+    }
+    for name in [
+        "",
+        ":0",
+        "http://host:0",
+        "user@host",
+        "file:///name",
+        "[::ffff:1.1.1.1]",
+        "host:65536",
+        "http://1.1.1.1",
+        "http://169.254.10.1",
+        "site/%20",
+        "site/x/../y",
+        "site?x#1",
+        "http://0.0.0.0",
+        "http://[::]",
+    ] {
+        assert!(Origin::read(name).is_err(), "{name}");
+    }
+    assert!(
+        Client::new(
+            "https://example.org",
+            "id",
+            Arc::new(RootCertStore::empty())
+        )
+        .is_err()
+    );
+    let local = Client::new("127.0.0.1", "id", Arc::new(RootCertStore::empty())).unwrap();
+    assert!(local.clone().signed("token\r\n").is_err());
+    assert!(
+        local
+            .clone()
+            .signed("local")
+            .unwrap()
+            .signed("other")
+            .is_err()
+    );
+    assert!(matches!(local.json("/",None,Instant::now()),Err(e) if e.kind()==ErrorKind::TimedOut));
+}
+
+fn parse(text: &str, at: Option<u64>) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    let mut source = response(BufReader::with_capacity(1, text.as_bytes()), at)?;
+    source.read_to_end(&mut data)?;
+    Ok(data)
+}
+
+#[test]
+fn framing_has_one_end_even_across_packet_boundaries() {
+    let read = |text: &str| parse(&format!("HTTP/1.1 200 OK\r\n{text}"), None);
+    assert_eq!(read("Content-Length: 3\r\n\r\nabcXYZ").unwrap(), b"abc");
+    assert_eq!(read("\r\nabc").unwrap(), b"abc");
+    assert_eq!(
+        read("Transfer-Encoding: Chunked\r\n\r\n1;note\r\na\r\n2\r\nbc\r\n0\r\nOther: ok\r\n\r\n")
+            .unwrap(),
+        b"abc"
+    );
+    for bad in [
+        "Content-Length: 5\r\n\r\nabc",
+        "Content-Length: 0\r\nContent-length: 1\r\n\r\na",
+        "Transfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n0\r\n\r\n",
+        "Content-Encoding: gzip\r\n\r\n",
+        "Content-Range: bytes 0-2/3\r\n\r\nabc",
+        "Transfer-Encoding: chunked\r\n\r\n2\r\nabc\r\n0\r\n\r\n",
+        "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+        "Transfer-Encoding: chunked\r\n\r\n+1\r\na\r\n0\r\n\r\n",
+        "Transfer-Encoding: chunked\r\n\r\n0\r\n",
+    ] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
+    assert!(read(&format!("Field: {}\r\n\r\n", "x".repeat(16384))).is_err());
+    assert!(
+        parse(
+            "HTTP/1.1 302 Found\r\nLocation: http://other/\r\n\r\n",
+            None
+        )
+        .is_err()
+    );
+    assert_eq!(parse("HTTP/1.1 204 OK\r\n\r\n", None).unwrap(), b"");
+}
+
+#[test]
+fn ranges_have_to_be_exact_and_can_exceed_four_gib() {
+    let reply = |range: &str| {
+        parse(
+            &format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {range}\r\nContent-Length: 2\r\n\r\nxy"
+            ),
+            Some(5_000_000_000),
+        )
+    };
+    assert_eq!(reply("5000000000-5000000001/5000000002").unwrap(), b"xy");
+    for range in [
+        "0-1/2",
+        "5000000000-5000000001/5000000003",
+        "5000000000-5000000000/5000000001",
+        "5000000000-18446744073709551615/0",
+    ] {
+        assert!(reply(range).is_err(), "{range}");
+    }
+}
+
+fn head(r: impl Read) -> String {
+    let mut lines = BufReader::new(r).lines().map(|line| line.unwrap());
+    let mut text = String::new();
+    for line in lines.by_ref() {
+        if line.is_empty() {
+            break;
+        }
+        text.push_str(&line);
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn seeking_checks_the_version_again() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = Client::new(
+        &listener.local_addr().unwrap().to_string(),
+        "id",
+        Arc::new(RootCertStore::empty()),
+    )
+    .unwrap();
+    let child = thread::spawn(move || {
+        for (offset, tag) in [(0, "one"), (4, "one"), (1, "two")] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = head(&stream);
+            assert!(request.contains(&format!("Range: bytes={offset}-")));
+            let bytes = &"abcdef"[offset..];
+            write!(stream,"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {offset}-5/6\r\nContent-Length: {}\r\nETag: \"{tag}\"\r\n\r\n{bytes}",bytes.len()).unwrap();
+        }
+    });
+    let f = client.file("/file", Instant::now() + PATIENCE).unwrap();
+    let mut out = [0; 2];
+    let deadline = Instant::now() + PATIENCE;
+    let mut f = f
+        .index(deadline, |mut f, length| {
+            assert_eq!(length, 6);
+            assert_eq!(*f.reading_index.upgrade().unwrap(), deadline);
+            f.read_exact(&mut out)?;
+            assert_eq!(&out, b"ab");
+            Ok(f)
+        })
+        .unwrap();
+    assert!(f.reading_index.upgrade().is_none());
+    assert_eq!(f.seek(SeekFrom::End(-2)).unwrap(), 4);
+    f.read_exact(&mut out).unwrap();
+    assert_eq!(&out, b"ef");
+    assert_eq!(f.read(&mut out).unwrap(), 0);
+    assert!(f.seek(SeekFrom::Current(-7)).is_err());
+    f.seek(SeekFrom::Start(1)).unwrap();
+    assert_eq!(f.read(&mut out).unwrap_err().kind(), ErrorKind::InvalidData);
+    child.join().unwrap();
+    // Even a new range may not extend the caller's budget.
+    assert_eq!(
+        f.index(Instant::now(), |mut f, _| {
+            assert_eq!(f.read(&mut out).unwrap_err().kind(), ErrorKind::TimedOut);
+            Ok(())
+        })
+        .unwrap_err()
+        .kind(),
+        ErrorKind::TimedOut
+    );
+}
+
+#[test]
+fn https_requires_the_named_server_and_a_public_root() {
+    let server = rcgen::generate_simple_self_signed(["localhost".to_string()]).unwrap();
+    let key = PrivatePkcs8KeyDer::from(server.signing_key.serialize_der());
+    let cert = server.cert.der().clone();
+    let mut roots = RootCertStore::empty();
+    roots.add(cert.clone()).unwrap();
+    let config = Arc::new(
+        ServerConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key.into())
+            .unwrap(),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let child = thread::spawn(move || {
+        for success in [false, true] {
+            let (net, _) = listener.accept().unwrap();
+            let mut stream = StreamOwned::new(ServerConnection::new(config.clone()).unwrap(), net);
+            if !success {
+                assert!(stream.read(&mut [0; 1]).is_err());
+                continue;
+            }
+            let request = head(&mut stream);
+            assert!(request.starts_with("GET /jellyfin/info HTTP/1.1"));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue")
+                .unwrap();
+            stream.flush().unwrap();
+        }
+    });
+    let roots = Arc::new(roots);
+    let wrong = Client::new(&format!("https://{addr}"), "id", roots.clone()).unwrap();
+    assert!(
+        wrong
+            .json("/info", None, Instant::now() + PATIENCE)
+            .is_err()
+    );
+    let right = Client::new(
+        &format!("https://localhost:{}/jellyfin", addr.port()),
+        "id",
+        roots,
+    )
+    .unwrap();
+    assert_eq!(
+        right
+            .json("/info", None, Instant::now() + PATIENCE)
+            .unwrap(),
+        Value::Bool(true)
+    );
+    child.join().unwrap();
+}

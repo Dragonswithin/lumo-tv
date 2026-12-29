@@ -192,7 +192,7 @@ mod tests {
             tv.hear(&level(35, muted), now);
             tv.hears(Some(Heard {
                 format: Format::Dts,
-                handed_on: false,
+                leaves: Format::Stereo,
             }));
             tv.pass(now);
             assert_eq!(tv.notice().is_none(), muted);

@@ -10,7 +10,10 @@ package app.lumoremote
 
 import java.io.File
 import java.net.Proxy
+import java.net.UnixDomainSocketAddress
 import java.net.URL
+import java.nio.channels.Channels
+import java.nio.channels.SocketChannel
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLHandshakeException
 import org.json.JSONArray
@@ -132,12 +135,12 @@ class LumoPhoneContractTest {
     }
 
     @Test
-    fun everyInputCanBeChosenAndNamed() {
+    fun everyPhysicalInputCanBeChosenAndNamed() {
         val device = pair()
         val menus = Menus(device, "tv")
         val inputs = device.inputs()
         val ids = (1..5).map { "hdmi$it" }
-        assertEquals(ids, inputs.map { it.id })
+        assertEquals(ids + "lumohub", inputs.map { it.id })
         assertTrue(inputs.all { it.availableOnRemote })
         for (id in ids.drop(1) + "hdmi1") {
             assertTrue(device.selectInput(id))
@@ -152,6 +155,98 @@ class LumoPhoneContractTest {
             menus.change("devices/$id", "name_input", "HDMI-${id.last()}")
         }
         assertEquals("Lounge", menus.change("system", "cast_name", "Lounge"))
+    }
+
+    @Test
+    fun hubIsASelectableSourceWithOrWithoutTheHomeShortcut() {
+        val device = pair()
+        val inputs = device.inputs()
+        val hub = inputs.single { it.id == "lumohub" }
+        assertEquals("Lumo Hub", hub.label)
+        assertTrue(hub in inputs.homeInputs())
+        assertFalse(hub.smartCast)
+        fun selected() = device.currentInputs(inputs).single { it.selected }.id
+        fun active() = checkNotNull(publicDevices(store.snapshot()).activeTv)
+        val home = TvHome(store, TvAppAccess(store, lan))
+        home.choose(active().id, "hdmi5")
+        assertTrue(device.selectInput("hdmi5"))
+        assertTrue(device.selectInput(hub.id))
+        assertTrue(device.selectInput(hub.id))
+        assertEquals(hub.id, selected())
+        assertEquals("hdmi5", active().returnInput)
+        assertTrue(home.go(active(), automatic = false) { true })
+        assertEquals("hdmi5", selected())
+        home.choose(active().id, hub.id)
+        assertTrue(home.go(active(), automatic = false) { true })
+        assertEquals(hub.id, selected())
+        device.key("back", "tv")
+        assertEquals("hdmi5", selected())
+        assertTrue(device.selectInput(hub.id))
+        assertTrue(device.selectInput("hdmi5"))
+        assertEquals("hdmi5", selected())
+        assertTrue(device.selectInput(hub.id))
+        assertTrue(device.selectInput("hdmi1"))
+        assertEquals("hdmi1", selected())
+    }
+
+    /** Only the test reads the simulated display. All actions go through the paired phone. */
+    private fun awaitHub(page: String, focus: String): String {
+        val address = UnixDomainSocketAddress.of(File(screen.parentFile, "base/socket").path)
+        repeat(150) {
+            val state = SocketChannel.open(address).use { connection ->
+                val request = JSONObject().put("order", "screen").toString()
+                Channels.newOutputStream(connection).write((request + "\n").toByteArray())
+                val line = Channels.newInputStream(connection).bufferedReader().readLine()
+                JSONObject(line).getJSONObject("screen")
+            }
+            val hub = state.optJSONObject("hub")
+            if (hub != null && hub.getBoolean("ready") && hub.getString("page") == page &&
+                hub.getString("focus") == focus
+            ) {
+                assertEquals("lumohub", state.getJSONObject("input").getString("id"))
+                return state.getString("mark")
+            }
+            Thread.sleep(20)
+        }
+        throw AssertionError("The virtual TV did not display $page at $focus")
+    }
+
+    @Test
+    fun localAppCanBeInstalledPlayedAndRemovedWithTheRemoteAlone() {
+        val device = pair()
+        val inputs = device.inputs()
+        fun key(name: String, page: String, focus: String): String {
+            device.key(name, "tv")
+            return awaitHub(page, focus)
+        }
+        assertTrue(device.selectInput("hdmi5"))
+        assertTrue(device.selectInput("lumohub"))
+        awaitHub("Watch", "return")
+        key("right", "Watch", "details")
+        key("ok", "Signal info", "back")
+        key("back", "Watch", "details")
+        key("left", "Watch", "return")
+        key("down", "Watch", "store")
+        key("ok", "App Store", "lanternbay")
+        key("down", "App Store", "quickcount")
+        key("down", "App Store", "scoreboard")
+        key("ok", "Scoreboard", "install")
+        key("ok", "Scoreboard", "open")
+        val first = key("ok", "Scoreboard", "button0")
+        assertTrue(first != key("ok", "Scoreboard", "button0"))
+        key("back", "Scoreboard", "open")
+        key("down", "Scoreboard", "disable")
+        key("ok", "Scoreboard", "enable")
+        key("ok", "Scoreboard", "open")
+        key("down", "Scoreboard", "disable")
+        key("down", "Scoreboard", "remove")
+        key("ok", "Remove app?", "back")
+        key("down", "Remove app?", "remove")
+        key("ok", "App Store", "scoreboard")
+        key("ok", "Scoreboard", "install")
+        device.key("exit", "tv")
+        assertEquals("hdmi5", device.currentInputs(inputs).single { it.selected }.id)
+        assertTrue(device.selectInput("hdmi1"))
     }
 
     /** Every menu that the app shows, and every setting in it that a person can change. */
@@ -292,6 +387,56 @@ class LumoPhoneContractTest {
     }
 
     @Test
+    fun launchUsesAnInstalledHubRowAndConfirmsThePresentedFrame() {
+        val device = pair()
+        val target = json("NAME_SPACE" to 3, "APP_ID" to "app.scoreboard", "MESSAGE" to JSONObject.NULL)
+        fun launch() = device.put("/app/launch", json("VALUE" to target))
+        fun foreground() = device.get("/app/current").getJSONObject("ITEM").getJSONObject("VALUE")
+        fun key(name: String, page: String, focus: String) {
+            device.key(name, "tv")
+            awaitHub(page, focus)
+        }
+        assertTrue(device.selectInput("hdmi5"))
+        refusal(RemoteException::class.java) { launch() }
+        assertEquals("hdmi5", foreground().getString("APP_ID"))
+        assertTrue(device.selectInput("lumohub"))
+        awaitHub("Watch", "return")
+        key("down", "Watch", "store")
+        key("ok", "App Store", "lanternbay")
+        key("down", "App Store", "quickcount")
+        key("down", "App Store", "scoreboard")
+        key("ok", "Scoreboard", "install")
+        key("ok", "Scoreboard", "open")
+        device.key("exit", "tv")
+        launch()
+        awaitHub("Scoreboard", "button0")
+        assertEquals("app.scoreboard", foreground().getString("APP_ID"))
+        key("down", "Scoreboard", "button1")
+        launch()
+        awaitHub("Scoreboard", "button1")
+        key("back", "Apps", "app.scoreboard")
+        device.key("exit", "tv")
+        assertEquals("hdmi5", foreground().getString("APP_ID"))
+    }
+
+    @Test
+    fun currentAppDistinguishesPresentedHubAndHdmi() {
+        val device = pair()
+        fun checkApp(source: String, namespace: Int) {
+            assertTrue(device.selectInput(source))
+            val item = device.get("/app/current").getJSONObject("ITEM")
+            assertEquals("T_APP_V1", item.getString("TYPE"))
+            val app = item.getJSONObject("VALUE")
+            assertEquals(namespace, app.getInt("NAME_SPACE"))
+            assertEquals(source, app.getString("APP_ID"))
+            assertTrue(app.has("MESSAGE") && app.isNull("MESSAGE"))
+        }
+        checkApp("hdmi5", 8)
+        checkApp("lumohub", 3)
+        checkApp("hdmi1", 8)
+    }
+
+    @Test
     fun theTvTellsWhatItIsAndHowItIsConnected() {
         val device = pair()
         assertEquals(WifiConnection("Ethernet", "Connected", ""), DeviceWifi(device, WifiDevice.TV).connection())
@@ -299,8 +444,7 @@ class LumoPhoneContractTest {
         assertEquals(listOf("Lumo Remote"), phones.map { it.label })
         assertEquals(R.string.mobile_current, phones.single().valueLabel)
         // What Lumo TV does not have is only not offered, which is no fault for the app.
-        for (path in listOf("/app/current", "/menu_native/dynamic/tv_settings/$TV_TERMS_PATH")) {
-            assertTrue(path, refusal(RemoteException::class.java) { device.get(path) }.notOffered)
-        }
+        val path = "/menu_native/dynamic/tv_settings/$TV_TERMS_PATH"
+        assertTrue(path, refusal(RemoteException::class.java) { device.get(path) }.notOffered)
     }
 }

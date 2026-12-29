@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Lumo Player shows films from the owner's own server.
+//!
+//! The base of Lumo TV draws its pages, knows the keys and plays the pictures and the sound.
+//! `lumo_line::player` has the words between the two. In here everything meets at one interface, the
+//! `library`: what the pages, the film and the assistants want from a server, whatever program runs
+//! there. `sample` is a library without any server, for tests and drawn pictures.
+//!
+//! What comes next, and in which order, is in `docs/lumo-player.md`.
+pub mod controller;
+pub mod feed;
+pub mod jellyfin;
+pub mod library;
+pub mod matroska;
+pub mod mcp;
+pub mod mp4;
+pub mod pages;
+pub mod sample;
+pub mod service;
+pub mod subtitles;
+pub mod transport;
+pub mod wire;
+pub mod words;

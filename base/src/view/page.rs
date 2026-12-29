@@ -25,6 +25,14 @@ pub struct Page {
     pub alone: bool,
 }
 
+impl Page {
+    /// How far it lies below the picture of an input, which is 0, see `View::next_floor`. A
+    /// row that is alone lies right below its list, and above the pages that the list leads to.
+    pub fn floor(&self) -> usize {
+        1 + 2 * self.depth + usize::from(self.alone)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub title: String,

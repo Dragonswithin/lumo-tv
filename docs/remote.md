@@ -1,6 +1,7 @@
-# Remote control on SmartCast
+# Remote control on Lumo TV
 
-Lumo TV keeps the existing SmartCast controls on the M60-D1. The
+Lumo TV's [Phone Control](../phone/src/lib.rs) serves the existing
+remote API on the M60-D1. The
 [Android client](https://github.com/Dragonswithin/lumo-remote) has its
 own code and [model guide](https://lumotv.org/remote/compatibility/).
 Using a paired remote and having root access are separate capabilities.
@@ -14,6 +15,34 @@ The optional [PC status view](../manager/README.md#pc-status-view)
 opens one read-only Lumo CLI session per snapshot. It reads the
 input, status and input again, then closes the session. A change of
 input clears the reading. There is no idle poll or automatic retry.
+
+## Lumo Hub on the base
+
+The current Android source reads the [app report](phone-api.md#phone-control-on-the-bare-system)
+only for one selected, enabled Hub. It shows Player or the public ID
+of a local or Web app above the remote. A missing or inconsistent
+report keeps the input label. Neither Home nor playback treats these
+as stock apps. Three JVM checks, Android lint and an unsigned release
+build passed. This change has no phone installation or panel result.
+
+The [Hub](../hub/README.md) has its own source ID `lumohub` and the name
+`Lumo Hub`. Keep the Home destination chosen in Lumo Remote. Either select
+Hub directly or press Input, Up and OK from HDMI. When the TV receives
+its native Home key, it opens Hub or returns to the picture. With the
+extra off, Home has its original input-card behavior.
+
+**Watch** opens on Return. Right selects Details, which opens Signal info.
+Down from Return selects the first favorite, initially App Store. Down
+again reaches Apps. Devices, TV tools and Favorites are to its right.
+The arrows stop at the ends of each row. If a row is shorter, Up or Down
+stops at its last item. Channel keys step through all items on a small remote.
+
+Arrows move focus. OK acts on a visible item. Back returns to its parent
+with the previous focus. Back at the root or Exit within an app restores
+the picture. A new HDMI selection ends a visit even if that socket is
+already underneath. Input, Menu, pairing, volume and power stay with the
+base. [The test record](changes/hub.md) separates the Android client,
+Home Assistant Core and guest display checks.
 
 ## Lumo Home control contract
 
@@ -125,7 +154,7 @@ installation while the remaining requirements are open.
 
 ## Exit on the M60-D1
 
-**Use SmartCast code set 4, code 3 for Exit on the tested M60-D1.**
+**Use code set 4, code 3 for Exit on the tested M60-D1.**
 On December 20, 2026, a phone camera recorded the TV on HDMI-5 at
 1080p120 with Settings open on Audio. The same paired CLI sent single
 keypress requests to the same TV. For the follow-up, only the Exit

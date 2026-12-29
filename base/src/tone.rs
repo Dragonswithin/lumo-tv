@@ -16,6 +16,7 @@
 //! The speakers get the sound with all settings. The devices at the optical and the analog
 //! socket get it without them, because they have effects of their own. `Digital` says which
 //! compressed sound a digital device gets as it arrived. The rest reaches it as stereo.
+use crate::edid::SURROUND;
 use crate::format::{Digital, Format};
 use crate::wiring::{Way, Ways};
 
@@ -126,8 +127,10 @@ const ALWAYS: [Effect; 7] = [
 const BROADCAST: f32 = -24.0;
 
 /// The effects make everything quieter by this factor at first, so that none of them can
-/// overdrive the sound. The limiter has to take it back.
-const ROOM: f32 = 8.0;
+/// overdrive the sound. The limiter has to take it back. It is 8 after the start of the TV and 4
+/// for good as soon as the effects have been told a sampling rate. `sound/chain.rs` does that
+/// first, so that the first film with another rate does not make everything twice as loud.
+const ROOM: f32 = 4.0;
 
 /// Subjects of an order to the audio processor.
 pub mod subject {
@@ -163,24 +166,27 @@ fn travel(format: Format) -> [u32; 2] {
     }
 }
 
-/// Milliseconds that the audio processor may take to notice that compressed sound arrives in
-/// the place of plain sound. Until then it passes a noise on, and `sound::doors` has to shut the
-/// outputs before that leaves. The head of a piece tells it. But a device can begin in the
-/// middle of a piece, and the longest ones, those of DTS, are 43 long. With up to 16, no sound
-/// would have to wait.
-///
-/// The time after a head comes on top of the 43. The TV's own outputs have 10 to spare for it,
-/// the return channel has 2. It is not known exactly. An M60-D1 was asked for the form 11 times
-/// in the first 54 after a head, for the first time after 5, and never called it plain. What
-/// `sound::doors` looks at came at most 6 later than that answer.
-const NOTICING: u32 = 45;
-/// Milliseconds for which plain sound stays inside at least. `sound::doors` needs up to 7 to look
-/// at the audio processor and to silence the TV's own outputs, and 8 more for the return
-/// channel.
-const HELD: u32 = NOTICING + 15;
+/// Milliseconds from the head of the first piece of compressed sound until `sound::doors` has shut
+/// all outputs. Until then the audio processor passes a noise on. An M60-D1 took 10.8 to 16.7 in
+/// 12 tries: about 5 until the audio processor names the kind, up to 5 until the next look, and
+/// the orders. The TV's own outputs are silent some milliseconds before the return channel, which is
+/// the last one.
+const SHUTTING: u32 = 17;
+/// The longest pieces at 48 kHz, in milliseconds. A device can begin in the middle of one, and only
+/// the head of the next one tells what it is.
+const DOLBY_PIECE: u32 = 32;
+const DTS_PIECE: u32 = 43;
+/// Nobody has measured how long an output plays on after its order, so there is some time for that.
+const SPARE: u32 = 11;
+/// Milliseconds for which plain sound stays inside at least. While no socket promises DTS, only a
+/// device that ignores its card sends that, and then there is no time to spare for its longest
+/// pieces. More than needed would make the sound of a picture with low latency later for everybody.
+const HELD: u32 = DOLBY_PIECE + SHUTTING + SPARE;
+const HELD_FOR_DTS: u32 = DTS_PIECE + SHUTTING + SPARE;
+const _: () = assert!(HELD >= DTS_PIECE + SHUTTING);
 /// With more, HDMI-5 would have its sound noticeably late (ITU-R BT.1359). Such a TV must not
-/// ask for compressed sound, see `edid::SURROUND`.
-const _: () = assert!(HELD < 125);
+/// ask for compressed sound, see `SURROUND` and `Digital::promised`.
+const _: () = assert!(HELD_FOR_DTS < 125);
 
 /// The same as `travel` for Dolby Digital that leaves the optical socket as it arrived. The audio
 /// processor only holds back whole pieces, so it rounds an order to 32 milliseconds.
@@ -192,7 +198,7 @@ const UNNOTICED: u32 = 45;
 /// steps always fits.
 const STEP: u32 = 40;
 /// Quarter decibels for silence.
-const SILENT: i32 = -512;
+pub(crate) const SILENT: i32 = -512;
 
 /// The volume where the amplifier has its full swing and sound is as loud as it arrives.
 ///
@@ -270,6 +276,21 @@ impl Tone {
         (self.leveling, self.surround) != (before.leveling, before.surround)
     }
 
+    /// Whether the change from another tone gives the outputs other times to wait. They throw
+    /// away what waits then, which clicks.
+    pub fn moves(&self, before: &Self) -> bool {
+        (self.lip_sync, self.held()) != (before.lip_sync, before.held())
+    }
+
+    /// How long plain sound has to stay inside, because it can turn into a noise.
+    fn held(&self) -> u32 {
+        // Only the word of a person lets the sockets promise DTS.
+        match SURROUND && self.digital.untouched(None).has(Format::Dts) {
+            true => HELD_FOR_DTS,
+            false => HELD,
+        }
+    }
+
     /// Settings of the effects that belong together.
     fn groups(&self) -> [Vec<Effect>; 2] {
         [
@@ -287,7 +308,11 @@ impl Tone {
     pub fn orders(&self, ways: Ways, volume: u8, picture: u32, format: Format) -> [Order; 6] {
         let later = STEP * u32::from(self.lip_sync);
         // Only plain sound can turn into a noise.
-        let least = if format.is_compressed() { 0 } else { HELD };
+        let least = if format.is_compressed() {
+            0
+        } else {
+            self.held()
+        };
         let wait = |until: u32, takes: u32| until.max(least).saturating_sub(takes);
         let [speakers, sockets] = travel(format);
         // Nothing holds back what goes straight from one socket to the other.
@@ -377,11 +402,31 @@ mod tests {
 
     #[test]
     fn plain_sound_stays_inside_until_a_noise_could_be_stopped() {
-        for picture in 0..=250 {
-            let orders = orders(&STANDARD, 50, picture);
-            for (wait, takes) in delays(&orders).into_iter().zip([40, 31, 31]) {
-                assert!(wait + takes >= HELD as i32, "{picture}");
+        for (digital, piece, spare) in [
+            (Digital::Pcm, DOLBY_PIECE, SPARE),
+            (Digital::Auto, DOLBY_PIECE, SPARE),
+            (Digital::DolbyDigital, DOLBY_PIECE, SPARE),
+            (
+                Digital::Bitstream,
+                DTS_PIECE,
+                if SURROUND { SPARE } else { 0 },
+            ),
+            // This device ignores what the socket promises.
+            (Digital::Pcm, DTS_PIECE, 0),
+        ] {
+            let tone = Tone {
+                digital,
+                ..STANDARD
+            };
+            for picture in 0..=250 {
+                let orders = orders(&tone, 50, picture);
+                for (wait, takes) in delays(&orders).into_iter().zip([40, 31, 31]) {
+                    let noise = (piece + SHUTTING + spare) as i32;
+                    assert!(wait + takes >= noise, "{digital:?}, {picture}");
+                }
             }
+            let is_longer = SURROUND && digital == Digital::Bitstream;
+            assert_eq!(tone.moves(&STANDARD), is_longer);
         }
         // This goes to its decoder and is no noise, so it does not wait.
         let dolby = orders_for(&STANDARD, 50, 0, Format::DolbyDigital);
@@ -429,7 +474,7 @@ mod tests {
         assert!((level(100) - 20.0).abs() < 0.001);
         assert_eq!((quieter(0), louder(0)), (None, louder(80)));
         // The effects take a gain of up to 0x17_c000.
-        assert_eq!((louder(80).1, louder(255).1), (0x1_0000, 0x3_298b));
+        assert_eq!((louder(80).1, louder(255).1), (0x8000, 0x1_94c6));
     }
 
     #[test]

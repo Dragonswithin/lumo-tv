@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What is set, what a file keeps of it, and the picture modes.
-use super::general::{AUTO_POWER_OFF, CURRENT_INPUT, HIDE_INPUT, SLEEP_TIMER, VOLUME};
+use super::general::{AUTO_POWER_OFF, CURRENT_INPUT, FULL_COLOR, HIDE_INPUT, SLEEP_TIMER, VOLUME};
 use super::modes::Refused;
 use super::picture::{
-    ASPECT_RATIO, BACKLIGHT, COLOR_SPACE, COLOR_TEMPERATURE, GAME_LOW_LATENCY, GAMMA,
-    HORIZONTAL_POSITION, HORIZONTAL_SIZE, PICTURE_MODE, TINT, VERTICAL_POSITION, VERTICAL_SIZE,
+    ASPECT_RATIO, AUTOMATIC_MODE, BACKLIGHT, COLOR_SPACE, COLOR_TEMPERATURE, GAME_LOW_LATENCY,
+    GAMMA, HORIZONTAL_POSITION, HORIZONTAL_SIZE, PICTURE_MODE, TINT, VERTICAL_POSITION,
+    VERTICAL_SIZE,
 };
 use super::sound::{AUDIO_MODE, BAND_3K_HZ, BAND_100_HZ, CEC, SPEAKERS};
 use super::time::TIME_ZONE;
@@ -12,7 +13,7 @@ use super::*;
 use crate::controller::Talk;
 use crate::fit::{Aspect, Fit};
 use crate::look::tuner::{self, Tuner};
-use crate::look::{ColorTemperature, Mode, Range};
+use crate::look::{ColorTemperature, Level, Mode, Range};
 
 fn hdmi(number: u8) -> Input {
     Input::hdmi(number).unwrap()
@@ -167,6 +168,136 @@ fn an_hdr_picture_has_values_of_its_own_in_the_same_mode() {
         (looks.usual.mode, looks.usual.fit),
         (Mode::Game, looks.hdr.fit)
     );
+}
+
+/// A picture with this many lines and this rate.
+fn arrives(settings: &mut Settings, height: u16, rate: u16) {
+    settings.for_picture(Some(Signal {
+        width: 1920,
+        height,
+        interlaced: false,
+        rate,
+        hdr: None,
+    }));
+}
+
+/// The mode of each socket for a picture that arrives, and whether Lumo has chosen it.
+fn modes_for(settings: &mut Settings, height: u16, rate: u16) -> [(String, bool); 5] {
+    arrives(settings, height, rate);
+    Input::ALL.map(|input| {
+        let is_automatic = settings.value(&AUTOMATIC_MODE, input) != 0;
+        (settings.mode_title(input), is_automatic)
+    })
+}
+
+/// The file of a new one is empty, and that of one after a reset, see `reset`.
+#[test]
+fn lumo_chooses_the_mode_of_every_socket_of_a_new_tv() {
+    let mut settings = Settings::read("");
+    for (height, rate, name) in [
+        (1080, 60, "Standard"),
+        (1080, 24, "Calibrated"),
+        (1080, 120, "Game"),
+        (1200, 60, "Computer"),
+    ] {
+        let modes = modes_for(&mut settings, height, rate);
+        assert_eq!(modes, [name; 5].map(|name| (name.into(), true)));
+    }
+    assert!(!settings.is_changed(&AUTOMATIC_MODE, hdmi(1)));
+    assert_eq!(settings.text(), "", "nobody has chosen anything");
+}
+
+#[test]
+fn a_mode_that_somebody_chose_before_lumo_could_stays() {
+    // On HDMI-1 somebody only changed a value.
+    let file = "hdmi1.Standard.backlight = 44\nhdmi2.picture_mode = Vivid\n\
+                hdmi3.picture_mode = Standard\nhdmi4.picture_mode = mode1\n\
+                hdmi5.picture_mode = Computer\nmode1.from = Calibrated Dark\n\
+                mode1.name = Night\n";
+    let mut settings = Settings::read(file);
+    for (height, rate, first) in [
+        (1080, 60, "Standard*"),
+        (1080, 24, "Calibrated"),
+        (1080, 120, "Game"),
+    ] {
+        let modes = modes_for(&mut settings, height, rate);
+        let [one, others @ ..] = modes.each_ref().map(|(name, on)| (name.as_str(), *on));
+        assert_eq!(one, (first, true));
+        let chosen = ["Vivid", "Standard", "Night", "Computer"];
+        assert_eq!(others, chosen.map(|name| (name, false)), "{height} {rate}");
+    }
+    assert_eq!(settings.text(), file);
+}
+
+#[test]
+fn lumo_chooses_a_mode_until_a_person_does() {
+    let mut settings = Settings::default();
+    // A change counts for the mode of that moment, and is back with the next film.
+    arrives(&mut settings, 1080, 24);
+    settings.set(&BACKLIGHT, hdmi(1), 44);
+    arrives(&mut settings, 1080, 60);
+    assert_eq!(settings.value(&BACKLIGHT, hdmi(1)), 70);
+    arrives(&mut settings, 1080, 24);
+    assert_eq!(settings.value(&BACKLIGHT, hdmi(1)), 44);
+    assert_eq!(settings.mode_title(hdmi(1)), "Calibrated*");
+    // Whoever turns it off keeps what is on the screen, and whoever chooses turns it off.
+    settings.set(&AUTOMATIC_MODE, hdmi(1), 0);
+    assert!(settings.is_changed(&AUTOMATIC_MODE, hdmi(1)));
+    assert_eq!(settings.chosen_for(hdmi(1)), None);
+    arrives(&mut settings, 1080, 60);
+    assert_eq!(settings.mode_title(hdmi(1)), "Calibrated*");
+    settings.set(&AUTOMATIC_MODE, hdmi(1), 1);
+    assert_eq!(settings.mode_title(hdmi(1)), "Standard");
+    assert!(settings.text().contains("hdmi1.picture_mode = Automatic\n"));
+    choose(&mut settings, hdmi(1), "Standard");
+    arrives(&mut settings, 1080, 120);
+    assert_eq!(settings.mode_title(hdmi(1)), "Standard");
+    assert_eq!(settings.value(&AUTOMATIC_MODE, hdmi(1)), 0);
+    assert_eq!(settings.mode_title(hdmi(2)), "Game", "each input by itself");
+}
+
+#[test]
+fn a_mode_that_lumo_chooses_follows_the_light_of_the_room() {
+    let mut settings = Settings::default();
+    let level = |settings: &Settings| settings.look(hdmi(1)).auto_brightness;
+    for (height, rate, own) in [(1080, 24, Level::Off), (1080, 120, Level::Off)] {
+        arrives(&mut settings, height, rate);
+        assert_eq!(level(&settings), Level::Medium);
+        settings.set(&AUTOMATIC_MODE, hdmi(1), 0);
+        assert_eq!(level(&settings), own);
+        settings.set(&AUTOMATIC_MODE, hdmi(1), 1);
+    }
+    // This one has little light by itself.
+    arrives(&mut settings, 1200, 60);
+    assert_eq!(settings.look(hdmi(1)), Look::COMPUTER);
+}
+
+#[test]
+fn the_looks_have_a_mode_for_every_picture_that_can_come() {
+    let mut settings = Settings::default();
+    let film = Signal {
+        width: 3840,
+        height: 2160,
+        interlaced: false,
+        rate: 24,
+        hdr: None,
+    };
+    let bright = Signal {
+        hdr: Some(crate::signal::Hdr::Hdr10),
+        ..film
+    };
+    let mode = |settings: &Settings, signal| settings.looks(hdmi(1)).of(signal, 100).mode;
+    assert_eq!(mode(&settings, film), Mode::Calibrated);
+    assert_eq!(mode(&settings, Signal { rate: 120, ..film }), Mode::Game);
+    let look = settings.looks(hdmi(1)).of(bright, 100);
+    assert_eq!(look, Mode::Calibrated.hdr_look());
+    // They do not depend on the picture before it.
+    let before = settings.looks(hdmi(1));
+    arrives(&mut settings, 1080, 120);
+    assert_eq!(settings.looks(hdmi(1)), before);
+    choose(&mut settings, hdmi(1), "Vivid");
+    assert_eq!(settings.looks(hdmi(1)), Mode::Vivid.looks());
+    assert_eq!(mode(&settings, film), Mode::Vivid);
 }
 
 #[test]
@@ -504,7 +635,7 @@ fn every_setting_is_one_of_the_interface_with_its_words_and_limits() {
     assert!(interface.len() > 250);
     let settings = Settings::default();
     let own = |setting: &&Setting| {
-        ["lumo/", "cast/google_"]
+        ["lumo/", "cast/"]
             .iter()
             .any(|own| setting.path.starts_with(own))
     };
@@ -513,18 +644,26 @@ fn every_setting_is_one_of_the_interface_with_its_words_and_limits() {
         [
             "lumo/network",
             "lumo/phone_control",
+            "lumo/hub",
+            "lumo/player",
+            "lumo/*/automatic_mode",
             "cast/google_terms",
-            "cast/google_reports"
+            "cast/show_casts",
+            "cast/wake_for_casts",
+            "cast/google_reports",
+            "cast/remember_app_data"
         ]
     );
     assert!(!interface.keys().any(|path| path.starts_with("lumo")));
     for setting in all().filter(|setting| !own(setting)) {
         for input in Input::ALL {
             let path = setting.path.replace('*', &folder(input));
-            // Not every input has every setting there either.
+            // Not every input has every setting there either. Full color is only there for HDMI-1
+            // and HDMI-5, and in the menu for all sockets.
+            let is_more = *setting == FULL_COLOR && (2..=4).contains(&input.number());
             assert_eq!(
                 interface.contains_key(&path),
-                setting.is_for(input),
+                setting.is_for(input) && !is_more,
                 "{path}"
             );
             let Some((title, kind)) = interface.get(&path) else {

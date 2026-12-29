@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The file on a USB drive that restore mode accepts.
+//! The file on a USB drive that restore mode and `lumo-update` accept.
 //!
 //! It is `MAGIC`, a signature of 64 bytes (Ed25519) and the archive of a release
 //! (`lumo_start::archive`). The signature covers `MAGIC` and the archive. Only the owner of the
 //! TV can make it, with a key that never comes to the TV.
 //!
 //! The public half is at the end of the installed `lumo-first`, behind `MARK`. So restore mode
-//! depends on no second file, and a drive cannot bring a key of its own.
+//! depends on no second file, and a drive cannot bring a key of its own. `lumo-update` reads the
+//! key from there, too.
 use lumo_start::clean::{KEY, MARK};
 use ring::signature::{ED25519, UnparsedPublicKey};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom};
+use std::path::Path;
 
 pub const FILE: &str = "lumo-restore.bin";
 pub const MAGIC: &[u8; 16] = b"Lumo restore 1\n\0";
@@ -39,7 +41,12 @@ pub fn open<'a>(file: &'a [u8], key: &[u8; KEY]) -> Result<&'a [u8]> {
 
 /// The owner's key at the end of the running program.
 pub fn key() -> Result<[u8; KEY]> {
-    let mut program = File::open("/proc/self/exe")?;
+    key_of(Path::new("/proc/self/exe"))
+}
+
+/// The owner's key at the end of this file.
+pub fn key_of(program: &Path) -> Result<[u8; KEY]> {
+    let mut program = File::open(program)?;
     let mut end = [0; MARK.len() + KEY];
     program.seek(SeekFrom::End(-(end.len() as i64)))?;
     program.read_exact(&mut end)?;

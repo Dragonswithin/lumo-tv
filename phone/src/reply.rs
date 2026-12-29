@@ -3,7 +3,30 @@
 //!
 //! Programs compare the word for the outcome, so it is that of the interface. The sentence
 //! beside it is for people, who find it in the log of such a program.
+use crate::launch::Launch;
+use crate::settings::CaptionChange;
 use serde_json::{Map, Value, json};
+use std::time::Instant;
+
+/// One outstanding response per connection. Other clients still run.
+pub(crate) enum Delivery {
+    Now(Reply),
+    Later(Pending),
+}
+
+pub(crate) enum Pending {
+    Launch(Launch),
+    Captions(CaptionChange),
+}
+
+impl Pending {
+    pub(crate) fn next(&self) -> Instant {
+        match self {
+            Self::Launch(request) => request.next,
+            Self::Captions(request) => request.next,
+        }
+    }
+}
 
 /// Why nothing was done, or why nobody knows whether it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

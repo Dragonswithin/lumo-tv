@@ -12,6 +12,7 @@ use super::talk::{NO_VALUE, Outcome};
 use super::{Order, Tv};
 use crate::clock::zones::{self, Zone};
 use crate::clock::{Daylight, Local, YEARS, is_possible};
+use crate::language;
 use crate::settings::time::{AUTOMATIC_TIME, DAYLIGHT_SAVINGS, TIME_FORMAT, TIME_ZONE};
 use lumo_line::json::Value;
 use std::time::{Duration, Instant};
@@ -156,11 +157,11 @@ impl Tv {
     /// The day where the TV is, or why there is none.
     pub(crate) fn date(&self) -> String {
         let Some(zone) = self.zone() else {
-            return "No time zone is set.".into();
+            return language::say("No time zone is set.").into();
         };
         match self.local(zone) {
-            Some((local, _)) => local.date(),
-            None => "The TV does not know the time.".into(),
+            Some((local, _)) => language::date(&local),
+            None => language::say("The TV does not know the time.").into(),
         }
     }
 
@@ -172,7 +173,10 @@ impl Tv {
 
     /// When the clock on the screen has to change.
     pub(super) fn next_minute(&self) -> Option<Instant> {
-        let Told { time, at } = self.time.told.filter(|_| self.menu.is_some())?;
+        let Told { time, at } = self
+            .time
+            .told
+            .filter(|_| self.menu.is_some() || self.hub.is_some())?;
         let gone = Duration::from_nanos((time.as_nanos() % MINUTE.as_nanos()) as u64);
         Some(at + (MINUTE - gone))
     }

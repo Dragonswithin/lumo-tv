@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Host generators stay native. The compiler, headers and ELF libraries
+# use only the pinned hard-float Web SDK.
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR armv7l)
+set(CMAKE_SYSROOT "$ENV{WPE_SYSROOT}")
+set(CMAKE_FIND_ROOT_PATH "${CMAKE_SYSROOT}")
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+set(CMAKE_C_COMPILER clang)
+set(CMAKE_CXX_COMPILER clang++)
+set(CMAKE_ASM_COMPILER clang)
+set(CMAKE_AR llvm-ar)
+set(CMAKE_RANLIB llvm-ranlib)
+set(CMAKE_STRIP llvm-strip)
+set(CMAKE_NM llvm-nm)
+foreach(lang C CXX ASM)
+    set(CMAKE_${lang}_COMPILER_TARGET arm-linux-gnueabihf)
+    set(CMAKE_${lang}_COMPILER_EXTERNAL_TOOLCHAIN "${CMAKE_SYSROOT}/usr")
+    # Match Debian armhf's 64-bit time_t and off_t interfaces in all units.
+    set(CMAKE_${lang}_FLAGS_INIT "-mcpu=cortex-a9 -mthumb -mfpu=neon -mfloat-abi=hard -D_FILE_OFFSET_BITS=64 -D_TIME_BITS=64 -ffile-prefix-map=$ENV{WPE_WORK}=/build -fstack-protector-strong")
+endforeach()
+foreach(kind EXE SHARED MODULE)
+    set(CMAKE_${kind}_LINKER_FLAGS_INIT "-fuse-ld=lld -Wl,-z,relro,-z,now,-z,noexecstack,--threads=3,--gc-sections,-rpath-link,${CMAKE_SYSROOT}/usr/lib/arm-linux-gnueabihf")
+endforeach()

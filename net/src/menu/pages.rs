@@ -4,7 +4,8 @@
 //! They are for a person in front of the TV who may know nothing about networks. So they
 //! tell in plain words how it is, and what to do next if something does not work. What
 //! somebody has typed as a password is on none of them.
-use super::{FORGET, LONGEST_NAME, Menu, NETWORK, TEST, WIFI, address, name_of, page_of};
+use super::{FIREWALL, FORGET, LONGEST_NAME, Menu, NETWORK, TEST, WIFI, address, name_of, page_of};
+use crate::firewall::Guard;
 use crate::network::Security;
 use crate::order::{Failure, State};
 use crate::port::About;
@@ -38,6 +39,8 @@ pub struct View<'a> {
     pub known: &'a [Vec<u8>],
     /// The last test of the connection: the way that it was about, and how far the TV got.
     pub test: Option<(&'a Way, Reach)>,
+    /// `None` if the TV cannot have a firewall.
+    pub firewall: Option<Guard>,
 }
 
 impl View<'_> {
@@ -165,6 +168,21 @@ pub(super) fn opens(row: &str, title: &str, page: &str, summary: &str) -> Row {
     Row::new(row, title, Value::Page { id, summary })
 }
 
+fn firewall(guard: Guard) -> Row {
+    let help = match guard {
+        Guard::On => {
+            "Only devices in your home network can reach the TV. For a login from elsewhere, turn \
+             this off."
+        }
+        Guard::Off => "Every device that finds the TV can try to connect to it.",
+        Guard::Broken => {
+            "It does not work at the moment, so every device can try to connect. Restart the TV."
+        }
+    };
+    let is_on = guard != Guard::Off;
+    Row::new(FIREWALL, "Firewall", Value::Switch(is_on)).with_help(help)
+}
+
 impl Menu {
     pub(super) fn page(&self, id: &str, view: &View) -> Option<Page> {
         if let Some(name) = name_of(id, NETWORK) {
@@ -219,6 +237,7 @@ impl Menu {
                  server and a public time server.",
             ));
         }
+        rows.extend(view.firewall.map(firewall));
         Page {
             title: "Network".into(),
             summary: used,

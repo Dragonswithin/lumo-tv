@@ -3,18 +3,21 @@
 //!
 //! It is one small file on the TV's data partition. The locked system does not mount that
 //! partition, so `mount` does. If it fails, everything still works, but the TV forgets its
-//! settings when it switches off. What the lines mean is up to `settings`. The partition also
+//! settings when it switches off. What the lines mean is up to `settings`. Only root can
+//! read the file, because `lock` keeps the sum of a PIN there. The partition also
 //! has the folders of Lumo's other programs, and `protect` keeps strangers away from their
 //! names.
 //!
 //! A thread of its own writes the file once the settings have been calm for a moment. So
 //! a held volume key costs one write and never has to wait for the storage. The new
-//! file replaces the old one only when it is complete.
+//! file replaces the old one only when it is complete. The same thread leaves the word of
+//! `restart`.
 use crate::note;
+use crate::restart::{self, Cause};
 use std::ffi::CString;
 use std::fs::{self, File, Permissions};
 use std::io::{Error, ErrorKind, Result, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
@@ -22,7 +25,7 @@ use std::time::Duration;
 const PARTITION: &str = "/dev/block/platform/sigma-sdhci.0/by-name/data";
 const PLACE: &str = "/data";
 /// The folder for everything that belongs to Lumo.
-pub const FOLDER: &str = "/data/lumo";
+pub const FOLDER: &str = lumo_line::reset::BASE;
 const FILE: &str = "base.conf";
 /// A new file until it is complete.
 const DRAFT: &str = "base.new";
@@ -62,6 +65,8 @@ pub fn protect() -> Result<()> {
 
 enum Job {
     Write(String),
+    /// Leave word about a restart, or take it back.
+    Restart(Option<Cause>),
     /// Write at once what still waits, then answer.
     Finish(Sender<()>),
 }
@@ -71,10 +76,24 @@ pub struct Store {
     folder: PathBuf,
     /// The newest text.
     text: String,
+    /// The word that `restart` has from here.
+    expected: Option<Cause>,
     writer: Sender<Job>,
 }
 
 impl Store {
+    /// A failed reset must neither open the old file nor save anything
+    /// alongside it. Only the folder is kept for an explicit retry.
+    pub fn during_reset(folder: &Path) -> Self {
+        let (writer, _) = channel();
+        Self {
+            folder: folder.into(),
+            text: String::new(),
+            expected: None,
+            writer,
+        }
+    }
+
     /// Read the file in `folder`. Without a readable one, `text` is empty.
     pub fn open(folder: &Path) -> Result<Self> {
         let text = fs::read(folder.join(FILE)).unwrap_or_else(|error| {
@@ -91,8 +110,26 @@ impl Store {
         Ok(Self {
             folder: folder.into(),
             text: String::from_utf8_lossy(&text).into(),
+            expected: None,
             writer,
         })
+    }
+
+    /// A clean install or a completed reset, before the phone service
+    /// creates its identity. Existence suffices. In particular, never
+    /// open another program's certificate, device list or permissions.
+    pub fn unconfigured(&self, phones: &Path) -> bool {
+        let missing = |path: PathBuf| {
+            path.symlink_metadata()
+                .is_err_and(|error| error.kind() == ErrorKind::NotFound)
+        };
+        self.text.is_empty()
+            && lumo_line::reset::directory(&self.folder).is_ok()
+            && missing(self.folder.join(FILE))
+            && lumo_line::reset::directory(phones).is_ok()
+            && ["certificate.json", "phones.json", "assistants"]
+                .iter()
+                .all(|file| missing(phones.join(file)))
     }
 
     pub fn folder(&self) -> &Path {
@@ -108,6 +145,15 @@ impl Store {
         if text != self.text {
             self.text.clone_from(&text);
             let _ = self.writer.send(Job::Write(text));
+        }
+    }
+
+    /// Say why a restart may come now, or that none does any more. The same again costs nothing.
+    /// `finish` waits for this as well.
+    pub fn expect_restart(&mut self, cause: Option<Cause>) {
+        if cause != self.expected {
+            self.expected = cause;
+            let _ = self.writer.send(Job::Restart(cause));
         }
     }
 
@@ -136,6 +182,11 @@ fn serve(folder: &Path, jobs: &Receiver<Job>) {
         };
         match job {
             Ok(Job::Write(text)) => waiting = Some(text),
+            Ok(Job::Restart(cause)) => {
+                if let Err(error) = restart::expect(folder, cause) {
+                    note!("no word about a restart: {error}");
+                }
+            }
             Ok(Job::Finish(done)) => {
                 write(waiting.take());
                 let _ = done.send(());
@@ -150,7 +201,14 @@ fn serve(folder: &Path, jobs: &Receiver<Job>) {
 fn write(folder: &Path, text: &str) -> Result<()> {
     fs::create_dir_all(folder)?;
     let draft: PathBuf = folder.join(DRAFT);
-    let mut file = File::create(&draft)?;
+    // Nobody else needs it, and it has the sum of a PIN. An old draft may have other rights.
+    let _ = fs::remove_file(&draft);
+    let new = File::options()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&draft);
+    let mut file = new?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     fs::rename(&draft, folder.join(FILE))?;
@@ -188,6 +246,11 @@ mod tests {
         store.finish();
         let store = Store::open(&folder.0).unwrap();
         assert_eq!(store.text(), "volume = 42\n");
+        let mode = fs::metadata(folder.0.join(FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
         assert!(!folder.0.join(DRAFT).exists());
     }
 
@@ -198,6 +261,33 @@ mod tests {
         let store = Store::open(&folder.0).unwrap();
         assert!(store.text().starts_with("input = 3\n"));
         assert!(store.text().ends_with("\nvolume = 7\n"));
+    }
+
+    #[test]
+    fn fresh_setup_only_with_no_settings_or_phone_state() {
+        use std::os::unix::fs::symlink;
+        let root = Folder::new("setup");
+        let store = Store::open(&root.0).unwrap();
+        let phones = root.0.join("phones");
+        assert!(store.unconfigured(&phones));
+        fs::create_dir(&phones).unwrap();
+        for name in ["certificate.json", "phones.json", "assistants"] {
+            let file = phones.join(name);
+            fs::write(&file, []).unwrap();
+            assert!(!store.unconfigured(&phones));
+            fs::remove_file(file).unwrap();
+        }
+        let file = root.0.join(FILE);
+        fs::write(&file, []).unwrap();
+        assert!(
+            !store.unconfigured(&phones),
+            "default values are still configured"
+        );
+        fs::remove_file(file).unwrap();
+        assert!(store.unconfigured(&phones));
+        fs::remove_dir(&phones).unwrap();
+        symlink(root.0.join("missing"), &phones).unwrap();
+        assert!(!store.unconfigured(&phones));
     }
 
     #[test]
@@ -213,10 +303,38 @@ mod tests {
     }
 
     #[test]
+    fn a_restart_leaves_its_cause_with_the_last_settings() {
+        let folder = Folder::new("restart");
+        let mut store = Store::open(&folder.0).unwrap();
+        store.expect_restart(Some(Cause::Silence));
+        store.keep("volume = 5\n".into());
+        store.expect_restart(Some(Cause::Ordered));
+        store.finish();
+        assert_eq!(Store::open(&folder.0).unwrap().text(), "volume = 5\n");
+        assert_eq!(restart::recall(&folder.0), Some(Cause::Ordered));
+    }
+
+    #[test]
     fn a_folder_that_cannot_be_written_stops_nothing() {
         let mut store = Store::open(Path::new("/proc/none")).unwrap();
         store.keep("input = 2\n".into());
+        store.expect_restart(Some(Cause::Ordered));
         store.finish();
         assert_eq!(store.text(), "input = 2\n");
+    }
+
+    #[test]
+    fn a_pending_reset_never_reads_or_replaces_saved_settings() {
+        let folder = Folder::new("pending");
+        fs::create_dir_all(&folder.0).unwrap();
+        fs::write(folder.0.join(FILE), "from the previous person").unwrap();
+        let mut store = Store::during_reset(&folder.0);
+        assert!(store.text().is_empty());
+        store.keep("new settings".into());
+        store.finish();
+        assert_eq!(
+            fs::read_to_string(folder.0.join(FILE)).unwrap(),
+            "from the previous person"
+        );
     }
 }

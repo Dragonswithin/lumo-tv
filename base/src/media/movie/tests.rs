@@ -1,0 +1,815 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Checks of a movie without a chip: when its clock starts, waits and ends, what its sender hears, and
+//! which sound still waits.
+use super::super::unheard::tests::{dolby, plain};
+use super::*;
+use std::os::unix::net::UnixStream;
+
+#[test]
+fn covered_avc_reports_the_hold_and_resumes_at_the_same_position() {
+    let mut movie = Movie::new(7, 0, false);
+    let (a, b) = UnixStream::pair().unwrap();
+    let mut link = Link::new(a).unwrap();
+    let mut replies = Link::new(b).unwrap();
+    let start = Instant::now();
+    movie.code = Code::H264;
+    movie.is_ready = true;
+    movie.stage = Stage::Playing {
+        since: start,
+        from: 0,
+    };
+    let mut look = |ms, visible| {
+        let now = start + Duration::from_millis(ms);
+        movie.on_display = visible;
+        movie
+            .follow(&mut link, &mut Decoder::new(None), None, now, Turn::start())
+            .unwrap();
+        let m = replies.take().unwrap().unwrap();
+        (m.kind, m.pts)
+    };
+    assert_eq!(look(200, true), (Kind::Clock, 200_000));
+    assert_eq!(look(320, false), (Kind::Held, 320_000));
+    assert_eq!(look(440, false), (Kind::Held, 320_000));
+    assert_eq!(look(555, true), (Kind::Clock, 320_000));
+    assert_eq!(look(655, true), (Kind::Clock, 420_000));
+    assert_eq!(movie.waited, Duration::from_millis(235));
+}
+
+#[test]
+fn cover_only_holds_after_a_visible_playing_picture() {
+    let now = Instant::now();
+    let mut cover = Cover::default();
+    assert!(!cover.waits(false, true, now));
+    assert!(!cover.waits(true, false, now));
+    assert!(!cover.waits(true, true, now));
+    assert!(cover.waits(true, false, now));
+    assert!(!cover.waits(true, true, now + Duration::from_millis(210)));
+    assert!(cover.waits(true, false, now + Duration::from_secs(3)));
+    // A pause or input change cancels the wait. Starting covered
+    // again does not arm a second wait.
+    assert!(!cover.waits(false, false, now + Duration::from_secs(3)));
+    assert!(!cover.waits(true, false, now + Duration::from_secs(4)));
+}
+
+#[test]
+fn cover_timeout_needs_a_fresh_picture_before_another_hold() {
+    let now = Instant::now();
+    let at = |t| now + Duration::from_millis(t);
+    let mut cover = Cover::default();
+    assert!(!cover.waits(true, true, at(0)));
+    assert!(cover.waits(true, false, at(90)));
+    assert!(cover.waits(true, false, at(589)));
+    assert!(!cover.waits(true, false, at(590)));
+    assert!(!cover.waits(true, false, at(3000)));
+    assert!(!cover.waits(true, true, at(3010)));
+    assert!(cover.waits(true, false, at(3020)));
+}
+
+#[cfg(feature = "avc-timestamps")]
+#[test]
+fn presentation_samples_separate_the_opening_and_the_end() {
+    let mut frames = Presentations::default();
+    let mut now = Instant::now();
+    for (time, shown, omitted) in [
+        (0, 1, 0),
+        (41, 2, 0),
+        (2958, 72, 0),
+        (3150, 73, 8),
+        (3983, 123, 8),
+        (4000, 124, 8),
+        (5983, 243, 8),
+        (6333, 244, 14),
+        (8958, 307, 15),
+    ] {
+        frames.observe(time + 1032, shown, omitted, now);
+        now += Duration::from_millis(37);
+    }
+    assert_eq!(frames.opening.at, 3983);
+    assert_eq!(frames.last.at, 8958);
+    assert_eq!(frames.samples, 9);
+    assert_eq!(frames.next, Some(Duration::from_millis(37)));
+    assert_eq!(frames.backwards, 0);
+    assert_eq!(frames.later_jump.from, 5983);
+    assert_eq!(frames.later_jump.shown, 1);
+    assert_eq!(frames.early_jump.span, 192);
+}
+
+#[cfg(feature = "avc-timestamps")]
+#[test]
+fn presentation_samples_record_a_reversal_and_explicit_omissions() {
+    let mut frames = Presentations::default();
+    let now = Instant::now();
+    frames.observe(3990, 72, 0, now);
+    frames.observe(4182, 73, 8, now);
+    frames.observe(4165, 74, 8, now);
+    assert_eq!(frames.backwards, 1);
+    assert_eq!(frames.early_jump.span, 192);
+    assert_eq!(frames.early_jump.shown, 1);
+    assert_eq!(frames.early_jump.omitted, 8);
+    assert_eq!(frames.later_jump.span, 0);
+    assert_eq!(Presentations::default().first, None);
+}
+
+#[test]
+fn only_the_first_sound_at_the_held_origin_can_take_a_lead() {
+    use audio::Lead;
+    let mut movie = Movie::new(4, 0, false);
+    assert_eq!(movie.sound_lead(), Some(Lead::Title));
+    movie.stage = Stage::Filling(Instant::now());
+    assert_eq!(movie.sound_lead(), Some(Lead::Title));
+    movie.samples_sent = 1024;
+    assert_eq!(movie.sound_lead(), None);
+    movie.samples_sent = 0;
+    movie.first = 3;
+    assert_eq!(movie.sound_lead(), Some(Lead::Seek));
+    movie.first = 4;
+    movie.stage = Stage::Short(Instant::now());
+    assert_eq!(movie.sound_lead(), None);
+    movie.stage = Stage::Playing {
+        since: Instant::now(),
+        from: 0,
+    };
+    assert_eq!(movie.sound_lead(), None);
+    let mut seek = Movie::new(4, 2_000_000, false);
+    assert_eq!(seek.sound_lead(), Some(Lead::Seek));
+    seek.position += 1;
+    assert_eq!(seek.sound_lead(), None);
+}
+
+#[test]
+fn software_title_draws_while_the_clock_is_held() {
+    let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+    let mut link = Link::new(a).unwrap();
+    let mut replies = Link::new(b).unwrap();
+    let mut decoder = Decoder::new(None);
+    let mut movie = Movie::new(11, 0, false);
+    movie.expect_pictures(Code::H264, None, &mut decoder);
+    movie.refused = true;
+    let mut ready = Message::new(11, Kind::VideoReady, 0);
+    let before = Instant::now();
+    assert!(
+        movie
+            .put(&mut ready, &mut decoder, None, Turn::start())
+            .unwrap()
+    );
+    let Stage::Filling(at) = movie.stage else {
+        panic!()
+    };
+    assert!(at >= before + Duration::from_millis(250));
+    assert!(at <= Instant::now() + Duration::from_millis(250));
+    movie
+        .follow(&mut link, &mut decoder, None, before, Turn::start())
+        .unwrap();
+    assert_eq!(
+        replies.take().unwrap(),
+        Some(Message::new(11, Kind::Held, 0))
+    );
+    assert!(
+        movie
+            .put(&mut ready, &mut decoder, None, Turn::start())
+            .unwrap()
+    );
+    assert!(matches!(movie.stage, Stage::Filling(due) if due == at));
+    movie
+        .follow(
+            &mut link,
+            &mut decoder,
+            None,
+            at - Duration::from_millis(1),
+            Turn::start(),
+        )
+        .unwrap();
+    assert_eq!(replies.take().unwrap(), None);
+    for ms in [0, 40] {
+        movie
+            .follow(
+                &mut link,
+                &mut decoder,
+                None,
+                at + Duration::from_millis(ms),
+                Turn::start(),
+            )
+            .unwrap();
+        assert_eq!(
+            replies.take().unwrap(),
+            Some(Message::new(11, Kind::Clock, (ms * 1000) as i64))
+        );
+    }
+}
+
+#[test]
+fn software_title_preserves_seeks_pauses_and_other_decoders() {
+    for case in 0..10 {
+        let mut movie = Movie::new(7, 0, false);
+        let mut decoder = Decoder::new(None);
+        movie.expect_pictures(Code::H264, None, &mut decoder);
+        movie.refused = true;
+        let at = Instant::now();
+        movie.stage = Stage::Filling(at);
+        let mut ready = Message::new(7, Kind::VideoReady, 0);
+        match case {
+            0 => movie.first = 1,
+            1 => movie.origin = 1_000_000,
+            2 => movie.paused = true,
+            3 => movie.away = true,
+            4 => movie.code = Code::Hevc,
+            5 => movie.refused = false,
+            6 => movie.position = 50_000,
+            7 => ready.pts = 33_333,
+            8 => movie.answer = Some(Kind::VideoRefused),
+            _ => movie.stage = Stage::Playing { since: at, from: 0 },
+        }
+        let previous = movie.answer;
+        let stage = movie.stage;
+        assert!(
+            movie
+                .put(&mut ready, &mut decoder, None, Turn::start())
+                .unwrap()
+        );
+        assert!(movie.stage == stage);
+        assert_eq!(movie.answer, previous);
+        assert_eq!(movie.track, VideoTrack::Present);
+    }
+}
+
+#[test]
+fn a_software_picture_needs_sync_even_after_the_receiver_stops_waiting() {
+    let mut movie = Movie::new(1, 0, false);
+    let mut decoder = Decoder::new(None);
+    assert_eq!(movie.track, VideoTrack::Absent);
+    movie.expect_pictures(Code::H264, None, &mut decoder);
+    assert_eq!(movie.track, VideoTrack::Expected);
+    let mut ready = Message::new(1, Kind::VideoReady, 0);
+    assert!(
+        movie
+            .put(&mut ready, &mut decoder, None, Turn::start())
+            .unwrap()
+    );
+    assert_eq!(movie.track, VideoTrack::Present);
+    assert_eq!(Movie::new(2, 0, false).track, VideoTrack::Absent);
+}
+
+#[test]
+fn ending_waits_for_submission_decode_and_the_display_without_blocking() {
+    let mut end = Ending::default();
+    let now = Instant::now();
+    let delay = Duration::from_millis(166);
+    // Stream with nine inputs still awaiting decode at the end of its clock.
+    assert!(!end.finished(now, false, [588, 588], delay).unwrap());
+    assert!(!end.finished(now, true, [597, 588], delay).unwrap());
+    let next = now + STANDING / 2;
+    assert!(!end.finished(next, true, [597, 590], delay).unwrap());
+    let last = next + STANDING / 2;
+    assert!(!end.finished(last, true, [597, 597], delay).unwrap());
+    let due = last + delay + Duration::from_micros(EARLY as u64);
+    assert!(
+        !end.finished(due - Duration::from_micros(1), true, [597, 597], delay)
+            .unwrap()
+    );
+    assert!(end.finished(due, true, [597, 597], delay).unwrap());
+}
+
+#[test]
+fn ending_does_not_time_out_during_a_pause_or_leak_into_a_seek() {
+    let mut movie = Movie::new(5, 0, false);
+    let now = Instant::now();
+    let delay = Sound::picture_delay(None);
+    movie.end = Some(Ending::default());
+    let waiting = |m: &mut Movie, when| m.end.as_mut().unwrap().finished(when, true, [3, 2], delay);
+    assert!(!waiting(&mut movie, now).unwrap());
+    movie.pause(true, None, Turn::start()).unwrap();
+    movie.pause(false, None, Turn::start()).unwrap();
+    assert!(!waiting(&mut movie, now + 2 * STANDING).unwrap());
+    assert!(waiting(&mut movie, now + 3 * STANDING).unwrap());
+    assert!(Movie::new(6, 200_000, false).end.is_none());
+}
+
+#[test]
+fn ending_accepts_a_stationary_count_after_the_marker_and_last_progress() {
+    let now = Instant::now();
+    let delay = Sound::picture_delay(None);
+    // End counts on the panel for two HEVC streams and two VP8 streams.
+    for counts @ [written, done] in [[480, 479], [482, 481], [240, 239], [240, 238]] {
+        let mut end = Ending::default();
+        assert!(!end.finished(now, false, counts, delay).unwrap());
+        let submitted = now + STANDING;
+        assert!(
+            !end.finished(submitted, true, [written, done - 1], delay)
+                .unwrap()
+        );
+        let progress = submitted + STANDING / 2;
+        assert!(!end.finished(progress, true, counts, delay).unwrap());
+        let due = progress + STANDING;
+        assert!(
+            !end.finished(due - Duration::from_micros(1), true, counts, delay)
+                .unwrap()
+        );
+        assert!(end.finished(due, true, counts, delay).unwrap());
+    }
+}
+
+#[test]
+fn ending_cannot_turn_a_stalled_decoder_into_a_complete_film() {
+    let now = Instant::now();
+    for counts in [
+        [240, 237],
+        [480, 436],
+        [480, 435],
+        [597, 588],
+        [480, 1],
+        [2, 0],
+    ] {
+        let mut end = Ending::default();
+        assert!(!end.finished(now, true, counts, Duration::ZERO).unwrap());
+        assert_eq!(
+            end.finished(now + STANDING, true, counts, Duration::ZERO)
+                .unwrap_err()
+                .kind(),
+            ErrorKind::TimedOut
+        );
+    }
+    let mut end = Ending::default();
+    assert!(!end.finished(now, true, [240, 237], Duration::ZERO).unwrap());
+    // Late progress to within the measured allowance gets a new wait.
+    assert!(
+        !end.finished(now + STANDING, true, [240, 238], Duration::ZERO)
+            .unwrap()
+    );
+    assert!(
+        end.finished(now + 2 * STANDING, true, [240, 238], Duration::ZERO)
+            .unwrap()
+    );
+}
+
+#[test]
+fn ending_still_times_out_before_submission_or_without_a_single_picture() {
+    let now = Instant::now();
+    for (accepted, counts) in [(false, [10, 9]), (true, [10, 0])] {
+        let mut end = Ending::default();
+        let mut check = |t| end.finished(t, accepted, counts, Duration::ZERO);
+        assert!(!check(now).unwrap());
+        assert_eq!(
+            check(now + STANDING).unwrap_err().kind(),
+            ErrorKind::TimedOut
+        );
+    }
+    // A count that did not move while the end marker was waiting must
+    // get its own full second once that marker is accepted.
+    let mut end = Ending::default();
+    assert!(!end.finished(now, false, [8, 7], Duration::ZERO).unwrap());
+    assert!(
+        !end.finished(now + STANDING, true, [8, 7], Duration::ZERO)
+            .unwrap()
+    );
+    assert!(
+        end.finished(now + 2 * STANDING, true, [8, 7], Duration::ZERO)
+            .unwrap()
+    );
+}
+
+#[test]
+fn an_expired_turn_cannot_start_a_clock_or_announce_a_stale_position() {
+    let mut movie = Movie::new(5, 0, false);
+    let (a, b) = UnixStream::pair().unwrap();
+    let mut sender = Link::new(a).unwrap();
+    let mut reader = Link::new(b).unwrap();
+    let now = Instant::now();
+    let expired = Turn::elapsed_for_test(STALLED);
+    movie.stage = Stage::Filling(now);
+    let result = movie.follow(&mut sender, &mut Decoder::new(None), None, now, expired);
+    assert_eq!(result.unwrap_err().kind(), ErrorKind::TimedOut);
+    assert_eq!(movie.stage, Stage::Filling(now));
+    movie.play(None, now, Turn::start()).unwrap();
+    assert!(
+        movie
+            .follow(
+                &mut sender,
+                &mut Decoder::new(None),
+                None,
+                now + REPORT,
+                expired
+            )
+            .is_err()
+    );
+    assert!(reader.take().unwrap().is_none());
+}
+
+#[test]
+fn another_form_of_sound_lets_the_one_before_play_out_but_never_waits_for_pictures() {
+    let mut movie = Movie::new(7, 0, false);
+    let now = Instant::now();
+    movie.unheard.keep(dolby(0));
+    movie.supply.sound(32_000, now);
+    // Nothing of it plays yet.
+    assert!(!movie.plays_out());
+    movie.stage = Stage::Playing {
+        since: now,
+        from: 0,
+    };
+    assert!(movie.plays_out());
+    // The clock runs on, however little of it is left.
+    assert!(!movie.supply.is_short(31_000));
+    movie.position = 32_000;
+    assert!(!movie.plays_out());
+    // The clock waits, and the pictures for which it does come behind the other form.
+    (movie.position, movie.stage) = (0, Stage::Short(now));
+    movie.supply.picture(100_000, 1, 0, now);
+    assert!(!movie.plays_out());
+    movie.supply.picture(700_000, 1, 0, now);
+    assert!(movie.plays_out());
+    movie.paused = true;
+    assert!(!movie.plays_out());
+}
+
+#[test]
+fn a_movie_that_means_nothing_without_dolby_vision_does_not_start_without_it() {
+    let mut movie = Movie::new(1, 0, false);
+    movie.code = Code::Hevc;
+    let slice = [0, 0, 1, 0x26, 1, 0xaf];
+    let described = |sort| [&slice[..], &[0, 0, 1, 0x7c, 1, 0x19, 8, 9, sort]].concat();
+    // Nobody has told the processor about the panel here.
+    let refusal = movie.form(&described(0)).unwrap_err();
+    assert_eq!(refusal.kind(), ErrorKind::Unsupported);
+    let ordinary = Form::from(Code::Hevc);
+    assert_eq!(movie.form(&described(8)).unwrap(), ordinary);
+    assert_eq!(movie.form(&slice).unwrap(), ordinary);
+}
+
+#[test]
+fn vision_rate_refuses_before_ready_and_stops_a_later_switch() {
+    for ready in [false, true] {
+        let mut movie = Movie::new(7, 0, false);
+        movie.is_ready = ready;
+        let turn = Turn::start();
+        for i in 0..90 {
+            assert!(movie.accepts_vision_picture(&[], i * 33_333, turn).unwrap());
+        }
+        let mut result = Ok(true);
+        for i in 0..8 {
+            result = movie.accepts_vision_picture(&[], 3_000_000 + i * 16_667, turn);
+            if result.is_err() || movie.refused {
+                break;
+            }
+        }
+        if ready {
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::Unsupported);
+            assert!(!movie.refused);
+        } else {
+            assert!(!result.unwrap());
+            assert!(movie.refused);
+            assert_eq!(movie.answer, Some(Kind::VideoRefused));
+        }
+        // A new stream after a seek or a new title has no earlier timestamps.
+        let mut next = Movie::new(8, 0, false);
+        assert!(next.accepts_vision_picture(&[], 3_120_000, turn).unwrap());
+        assert!(!next.refused);
+    }
+}
+
+#[test]
+fn a_movie_that_comes_too_slowly_waits_and_goes_on_from_the_same_place() {
+    let mut movie = Movie::new(6, 40_000, false);
+    let (a, b) = UnixStream::pair().unwrap();
+    let mut sender = Link::new(a).unwrap();
+    let mut reader = Link::new(b).unwrap();
+    let mut look = |movie: &mut Movie, now| {
+        let turn = Turn::start();
+        movie.follow(&mut sender, &mut Decoder::new(None), None, now, turn)?;
+        let answers = std::iter::from_fn(|| reader.take().unwrap());
+        Ok::<_, Error>(answers.map(|m| (m.kind, m.pts)).collect::<Vec<_>>())
+    };
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    // The sound is there, but too little of it to begin.
+    movie.supply.sound(240_000, at(0));
+    movie.stage = Stage::Filling(start);
+    assert_eq!(look(&mut movie, at(0)).unwrap(), [(Kind::Held, 40_000)]);
+    movie.supply.sound(440_000, at(100));
+    assert_eq!(look(&mut movie, at(100)).unwrap(), [(Kind::Clock, 40_000)]);
+    assert_eq!(look(&mut movie, at(200)).unwrap(), [(Kind::Clock, 140_000)]);
+    // Nothing has come for a while. It stops before the last of the sound is over.
+    assert_eq!(look(&mut movie, at(400)).unwrap(), [(Kind::Held, 340_000)]);
+    assert_eq!(movie.stage, Stage::Short(at(400)));
+    movie.supply.sound(600_000, at(8900));
+    assert_eq!(look(&mut movie, at(9000)).unwrap(), [(Kind::Held, 340_000)]);
+    // A pause of the sender goes on as long as it wants.
+    movie.pause(true, None, Turn::start()).unwrap();
+    movie.supply.sound(680_000, at(9050));
+    assert_eq!(look(&mut movie, at(9100)).unwrap(), [(Kind::Held, 340_000)]);
+    movie.pause(false, None, Turn::start()).unwrap();
+    assert_eq!(
+        look(&mut movie, at(9200)).unwrap(),
+        [(Kind::Clock, 340_000)]
+    );
+    // The rest plays to its end.
+    movie.supply.end_of_sound();
+    assert_eq!(
+        look(&mut movie, at(9600)).unwrap(),
+        [(Kind::Clock, 740_000)]
+    );
+    assert_eq!(movie.waits, 2);
+}
+
+#[test]
+fn the_sender_hears_how_many_pictures_nobody_saw_once_and_only_if_it_wants_to() {
+    for (losses, news) in [
+        (None, None),
+        (Some(Losses::default()), Some(7)),
+        (Some(Losses::player()), Some(7)),
+    ] {
+        let (a, b) = UnixStream::pair().unwrap();
+        let (mut sender, mut reader) = (Link::new(a).unwrap(), Link::new(b).unwrap());
+        let mut movie = Movie::new(2, 0, false);
+        movie.losses = losses;
+        if let Some(losses) = &mut movie.losses {
+            losses.look(7, true);
+        }
+        let now = Instant::now();
+        movie.play(None, now, Turn::start()).unwrap();
+        for look in [now, now + REPORT] {
+            let decoder = &mut Decoder::new(None);
+            (movie.follow(&mut sender, decoder, None, look, Turn::start())).unwrap();
+        }
+        let answers = std::iter::from_fn(|| reader.take().unwrap());
+        let heard: Vec<_> = answers.filter(|m| m.kind != Kind::Clock).collect();
+        let expected = news.map(|count| Message::new(2, Kind::LeftOut, count));
+        assert_eq!(heard, Vec::from_iter(expected));
+    }
+}
+
+#[test]
+fn repeated_clock_replies_fail_only_with_unplayed_pcm() {
+    let mut movie = Movie::new(1, 0, false);
+    let now = Instant::now();
+    movie.play(None, now, Turn::start()).unwrap();
+    movie.unheard.keep(plain(0, vec![0; 3840]));
+    movie.check_pcm(now).unwrap();
+    movie.check_pcm(now + STALLED - REPORT).unwrap();
+    movie.position = 1_000;
+    movie.check_pcm(now + STALLED).unwrap();
+    movie.check_pcm(now + 2 * STALLED - REPORT).unwrap();
+    let error = movie.check_pcm(now + 2 * STALLED).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    movie.position = 20_000;
+    movie.check_pcm(now + 3 * STALLED).unwrap();
+    movie.check_pcm(now + 5 * STALLED).unwrap();
+    assert!(movie.pcm_progress.is_none());
+}
+
+#[test]
+fn only_a_late_decoder_that_finishes_nothing_for_a_second_stands_still() {
+    let now = Instant::now();
+    let mut progress = None;
+    let mut look = |finished, at| stands_still(&mut progress, finished, now + at);
+    assert!(!look(Some(18), Duration::ZERO));
+    assert!(!look(Some(18), STANDING - REPORT));
+    // One more, however late it is.
+    assert!(!look(Some(19), STANDING));
+    assert!(!look(Some(19), 2 * STANDING - REPORT));
+    // It has caught up, or the movie was held.
+    assert!(!look(None, 2 * STANDING));
+    assert!(!look(Some(19), 4 * STANDING));
+    assert!(look(Some(19), 5 * STANDING));
+}
+
+#[test]
+fn a_seek_in_an_odd_movie_costs_no_second_wait_and_the_next_movie_gets_its_try() {
+    let mut decoder = Decoder::new(None);
+    let mut answer = |number, first| {
+        let mut movie = Movie::new(number, 0, false);
+        movie.expect_pictures(Code::Hevc, first, &mut decoder);
+        let video = movie.open_video(&[], &mut decoder, None, Turn::start());
+        // As if the decoder had been open for two seconds without a picture.
+        decoder.distrust(movie.first, false);
+        video.err().unwrap().to_string()
+    };
+    // This computer has none, and every first try finds that out.
+    assert_eq!(answer(5, Some(5)), "there is no decoder");
+    assert_eq!(answer(6, Some(5)), "it had no picture before");
+    assert_eq!(answer(7, Some(5)), "it had no picture before");
+    assert_eq!(answer(8, Some(8)), "there is no decoder");
+    // An app does not say which of its streams are one movie, so each of them gets its try.
+    assert_eq!(answer(9, None), "there is no decoder");
+    assert_eq!(answer(10, None), "there is no decoder");
+}
+
+#[test]
+fn only_cast_keeps_the_measured_h264_case_on_the_chip() {
+    let mut movie = Movie::new(3, 0, false);
+    let mut set = Sequence {
+        coded: [1440, 1088],
+        visible: [1440, 1080],
+        references: 10,
+        pixel: None,
+        timed: true,
+    };
+    assert!(!movie.accepts_avc(set));
+    movie.from_cast = true;
+    assert!(movie.accepts_avc(set));
+    set.references = 11;
+    assert!(!movie.accepts_avc(set));
+    set.references = 10;
+    set.coded = [1920, 1088];
+    assert!(!movie.accepts_avc(set));
+}
+
+#[test]
+fn a_late_h264_parameter_set_cannot_overrun_the_reference_stores() {
+    // The same generated 1080p header as the shared reader's 16-reference fixture.
+    let mut picture = Message::new(3, Kind::Picture, 0);
+    picture.data = vec![
+        0, 0, 0, 1, 103, 100, 0, 51, 172, 76, 34, 3, 192, 17, 63, 46, 2,
+    ];
+    for ready in [false, true] {
+        let mut movie = Movie::new(3, 0, false);
+        let mut decoder = Decoder::new(None);
+        movie.expect_pictures(Code::H264, None, &mut decoder);
+        // A stale shape should not admit a new sequence.
+        movie.announce_shape([1280, 720]);
+        movie.is_ready = ready;
+        let result = movie.put(&mut picture, &mut decoder, None, Turn::start());
+        if ready {
+            let error = result.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Unsupported);
+            assert!(error.to_string().contains("16 reference pictures"));
+        } else {
+            assert!(result.unwrap() && movie.refused);
+            assert_eq!(movie.answer, Some(Kind::VideoRefused));
+            assert!(
+                movie
+                    .put(&mut picture, &mut decoder, None, Turn::start())
+                    .unwrap()
+            );
+        }
+        assert!(movie.video.is_none());
+    }
+}
+
+#[test]
+fn each_code_has_its_own_limits() {
+    let mut movie = Movie::new(1, 0, false);
+    movie.expect_pictures(Code::Vp9, Some(5), &mut Decoder::new(None));
+    // Nobody knows anything about the pictures yet, and then only their size.
+    assert!(movie.check_limits().is_ok());
+    movie.announce_shape([3840, 2160]);
+    assert!(movie.check_limits().is_ok());
+    (0..8).for_each(|i| movie.pace.note(i * 16_667));
+    let error = movie.check_limits().unwrap_err().to_string();
+    assert_eq!(error, "3840 x 2160, 60 per second, Vp9");
+    movie.announce_shape([2560, 1440]);
+    assert!(movie.check_limits().is_ok());
+    movie.announce_shape([3840, 2160]);
+    movie.code = Code::Hevc;
+    assert!(movie.check_limits().is_ok());
+    // Too large at any rate.
+    movie.announce_shape([4096, 2160]);
+    movie.pace = Pace::default();
+    assert!(movie.check_limits().is_err());
+    movie.code = Code::H264;
+    for size in [[4096, 2160], [1080, 1920]] {
+        movie.announce_shape(size);
+        assert!(movie.check_limits().is_err());
+    }
+    // The decoder may still try more pictures per second.
+    movie.announce_shape([1920, 1080]);
+    (0..8).for_each(|i| movie.pace.note(i * 8_333));
+    for code in [Code::H264, Code::Vp8] {
+        movie.code = code;
+        assert!(movie.check_limits().is_ok());
+    }
+}
+
+#[test]
+fn preroll_pause_and_another_input_do_not_count_toward_a_pcm_stall() {
+    let mut movie = Movie::new(1, 0, false);
+    let now = Instant::now();
+    movie.unheard.keep(plain(0, vec![0; 3840]));
+    movie.stage = Stage::Filling(now + PREROLL);
+    movie.check_pcm(now).unwrap();
+    assert!(movie.pcm_progress.is_none());
+    movie.play(None, now + PREROLL, Turn::start()).unwrap();
+    movie.check_pcm(now + PREROLL).unwrap();
+    movie.pause(true, None, Turn::start()).unwrap();
+    movie.check_pcm(now + 2 * STALLED).unwrap();
+    assert!(movie.pcm_progress.is_none());
+    movie.pause(false, None, Turn::start()).unwrap();
+    movie.check_pcm(now + 3 * STALLED).unwrap();
+    assert_eq!(
+        movie.pcm_progress,
+        Some((movie.position, now + 3 * STALLED))
+    );
+    // A complete pause and resume without a report must also reset.
+    movie.pause(true, None, Turn::start()).unwrap();
+    movie.pause(false, None, Turn::start()).unwrap();
+    assert!(movie.pcm_progress.is_none());
+    movie.check_pcm(now + 4 * STALLED).unwrap();
+    movie
+        .visibility(false, &Decoder::new(None), None, Turn::start())
+        .unwrap();
+    movie.check_pcm(now + 6 * STALLED).unwrap();
+    assert!(movie.pcm_progress.is_none());
+}
+
+#[test]
+fn the_first_decoded_frame_starts_a_clock_without_a_chip() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let (mut sender, mut reader) = (Link::new(a).unwrap(), Link::new(b).unwrap());
+    let mut movie = Movie::new(1, 700_000, false);
+    movie
+        .follow(
+            &mut sender,
+            &mut Decoder::new(None),
+            None,
+            Instant::now(),
+            Turn::start(),
+        )
+        .unwrap();
+    assert!(reader.take().unwrap().is_none());
+    let mut ready = Message::new(1, Kind::VideoReady, 0);
+    assert!(
+        movie
+            .put(&mut ready, &mut Decoder::new(None), None, Turn::start())
+            .unwrap()
+    );
+    let Stage::Filling(at) = movie.stage else {
+        panic!("expected preroll")
+    };
+    movie
+        .follow(
+            &mut sender,
+            &mut Decoder::new(None),
+            None,
+            at - PREROLL,
+            Turn::start(),
+        )
+        .unwrap();
+    assert!(reader.take().unwrap().is_none());
+    movie
+        .follow(
+            &mut sender,
+            &mut Decoder::new(None),
+            None,
+            at,
+            Turn::start(),
+        )
+        .unwrap();
+    assert_eq!(
+        reader.take().unwrap(),
+        Some(Message::new(1, Kind::Clock, 700_000))
+    );
+    movie
+        .follow(
+            &mut sender,
+            &mut Decoder::new(None),
+            None,
+            at + REPORT,
+            Turn::start(),
+        )
+        .unwrap();
+    assert_eq!(
+        reader.take().unwrap(),
+        Some(Message::new(1, Kind::Clock, 730_000))
+    );
+    assert!(movie.audio.is_none());
+}
+
+#[test]
+fn silent_video_skips_the_time_spent_on_another_input_or_paused() {
+    let mut movie = Movie::new(3, 400_000, false);
+    let now = Instant::now();
+    movie.play(None, now, Turn::start()).unwrap();
+    movie
+        .hold(true, None, now + Duration::from_millis(123), Turn::start())
+        .unwrap();
+    assert_eq!(movie.position, 523_000);
+    movie
+        .hold(false, None, now + Duration::from_secs(2), Turn::start())
+        .unwrap();
+    movie
+        .measure(now + Duration::from_millis(2010), Turn::start())
+        .unwrap();
+    assert_eq!(movie.position, 533_000);
+    assert!(movie.audio.is_none());
+}
+
+#[test]
+fn a_paused_seek_or_replay_has_its_own_origin_and_never_wraps() {
+    let mut movie = Movie::new(5, i64::MAX - 10_000, false);
+    let now = Instant::now();
+    movie.play(None, now, Turn::start()).unwrap();
+    movie
+        .measure(now + Duration::from_millis(20), Turn::start())
+        .unwrap();
+    assert_eq!(movie.position, i64::MAX);
+    let mut replay = Movie::new(6, 0, false);
+    replay.pause(true, None, Turn::start()).unwrap();
+    replay
+        .visibility(false, &Decoder::new(None), None, Turn::start())
+        .unwrap();
+    replay
+        .visibility(true, &Decoder::new(None), None, Turn::start())
+        .unwrap();
+    assert!(replay.held());
+    assert_eq!(replay.position, 0);
+    assert_eq!(replay.stage, Stage::Empty);
+}

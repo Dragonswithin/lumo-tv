@@ -5,203 +5,55 @@
 //! expects the C++ classes of Chromium's `chromecast/public`. This file has their shape: exported
 //! names in the encoding of C++, and one table of functions for each class, see `cxx`. The same
 //! file is also `libcast_sys_info_1.0.so`, see `sys_info`, `libcast_auth.so`, see `signature`,
-//! `libcast_graphics_1.0.so`, see `graphics`, and `libdirectfb-1.4.so.0`, see `directfb`.
+//! `libcast_graphics_1.0.so`, see `graphics`, `libdirectfb-1.4.so.0`, see `directfb`, and
+//! `libcast_avsettings_1.0.so`, see `av_settings`. `plane` says where a page has its movie, and
+//! `naming` decides which threads go first. `pieces` lets a fast download reach the pages in large
+//! pieces.
 //!
-//! First version: it takes sound and video and plays nothing, and the volume changes no
-//! speaker. The receiver calls a decoder from one thread only, and the volume from any.
+//! The media thread sends plain samples or compressed frames of sound (AAC, Dolby Digital and Dolby
+//! Digital Plus) and compressed pictures (H.264, HEVC, VP9 and VP8) to an isolated player on a
+//! private connection. Both continue to the base, which has the TV's own decoders. The player only
+//! decodes a movie itself if that refuses it, and only H.264.
+//! The receiver calls a decoder from one thread only, and the volume from any.
+mod av_settings;
 mod cxx;
 mod directfb;
 mod frames;
 mod graphics;
+mod media;
+mod naming;
 mod old_libc;
+mod pieces;
+mod plane;
 mod signature;
+mod straight;
 mod sys_info;
 
-use cxx::{Object, Table, This, end, free, make};
-use std::ffi::c_void;
+use cxx::This;
 use std::sync::Mutex;
 
 fn say(text: &str) {
     eprintln!("lumo-cast: {text}");
 }
 
-const SUCCESS: i32 = 0;
-
-#[repr(C)]
-struct Delay {
-    delay: i64,
-    at: i64,
-}
-
-#[repr(C)]
-struct Audio {
-    set_delegate: unsafe extern "C" fn(This, This),
-    push: unsafe extern "C" fn(This, This) -> i32,
-    end: unsafe extern "C" fn(This) -> This,
-    free: unsafe extern "C" fn(This),
-    set_config: unsafe extern "C" fn(This, This) -> bool,
-    set_volume: unsafe extern "C" fn(This, f32) -> bool,
-    delay: unsafe extern "C" fn(This) -> Delay,
-    statistics: unsafe extern "C" fn(This, *mut u64),
-}
-
-#[repr(C)]
-struct Video {
-    set_delegate: unsafe extern "C" fn(This, This),
-    push: unsafe extern "C" fn(This, This) -> i32,
-    end: unsafe extern "C" fn(This) -> This,
-    free: unsafe extern "C" fn(This),
-    set_config: unsafe extern "C" fn(This, This) -> bool,
-    statistics: unsafe extern "C" fn(This, *mut u64),
-}
-
-#[repr(C)]
-struct Backend {
-    end: unsafe extern "C" fn(This) -> This,
-    free: unsafe extern "C" fn(This),
-    audio: unsafe extern "C" fn(This) -> This,
-    video: unsafe extern "C" fn(This) -> This,
-    initialize: unsafe extern "C" fn(This) -> bool,
-    start: unsafe extern "C" fn(This, i64) -> bool,
-    stop: unsafe extern "C" fn(This),
-    pause: unsafe extern "C" fn(This) -> bool,
-    resume: unsafe extern "C" fn(This) -> bool,
-    now: unsafe extern "C" fn(This) -> i64,
-    set_rate: unsafe extern "C" fn(This, f32) -> bool,
-}
-
-#[repr(C)]
-struct Plane {
-    end: unsafe extern "C" fn(This) -> This,
-    free: unsafe extern "C" fn(This),
-    set_geometry: unsafe extern "C" fn(This, *const [f32; 4], i32),
-}
-
-unsafe extern "C" fn set_delegate(_: This, _: This) {}
-unsafe extern "C" fn push(_: This, _: This) -> i32 {
-    SUCCESS
-}
-unsafe extern "C" fn accept(_: This, _: This) -> bool {
-    true
-}
-unsafe extern "C" fn accept_number(_: This, _: f32) -> bool {
-    true
-}
-unsafe extern "C" fn no_delay(_: This) -> Delay {
-    Delay {
-        delay: 0,
-        at: i64::MIN,
-    }
-}
-unsafe extern "C" fn audio_statistics(_: This, out: *mut u64) {
-    // SAFETY: the receiver gives a place for one number.
-    unsafe { *out = 0 };
-}
-unsafe extern "C" fn video_statistics(_: This, out: *mut u64) {
-    // SAFETY: the receiver gives a place for three numbers.
-    unsafe { out.cast::<[u64; 3]>().write([0; 3]) };
-}
-
-static AUDIO: Table<Audio> = Table {
-    offset: 0,
-    kind: 0,
-    calls: Audio {
-        set_delegate,
-        push,
-        end,
-        free: free::<Audio, ()>,
-        set_config: accept,
-        set_volume: accept_number,
-        delay: no_delay,
-        statistics: audio_statistics,
-    },
-};
-static VIDEO: Table<Video> = Table {
-    offset: 0,
-    kind: 0,
-    calls: Video {
-        set_delegate,
-        push,
-        end,
-        free: free::<Video, ()>,
-        set_config: accept,
-        statistics: video_statistics,
-    },
-};
-
-unsafe extern "C" fn audio(_: This) -> This {
-    say("audio decoder");
-    make(&AUDIO.calls, ())
-}
-unsafe extern "C" fn video(_: This) -> This {
-    say("video decoder");
-    make(&VIDEO.calls, ())
-}
-unsafe extern "C" fn yes(_: This) -> bool {
-    true
-}
-unsafe extern "C" fn start(_: This, _: i64) -> bool {
-    true
-}
-unsafe extern "C" fn stop(_: This) {}
-unsafe extern "C" fn now(_: This) -> i64 {
-    i64::MIN
-}
-
-static BACKEND: Table<Backend> = Table {
-    offset: 0,
-    kind: 0,
-    calls: Backend {
-        end,
-        free: free::<Backend, ()>,
-        audio,
-        video,
-        initialize: yes,
-        start,
-        stop,
-        pause: yes,
-        resume: yes,
-        now,
-        set_rate: accept_number,
-    },
-};
-
+/// For objects that stay until the end of the program.
 unsafe extern "C" fn keep(_: This) {}
-unsafe extern "C" fn set_geometry(_: This, area: *const [f32; 4], turn: i32) {
-    // SAFETY: the receiver gives the four numbers of a RectF.
-    say(&format!("video at {:?}, turn {turn}", unsafe { *area }));
-}
-static PLANE: Table<Plane> = Table {
-    offset: 0,
-    kind: 0,
-    calls: Plane {
-        end,
-        free: keep,
-        set_geometry,
-    },
-};
-static THE_PLANE: Object<Plane, ()> = Object {
-    calls: &PLANE.calls,
-    data: (),
-};
 
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib10InitializeERKNSt3__16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEE")]
 extern "C" fn media_initialize(_: This) {
     signature::keep();
+    media::keep();
     say("ready");
 }
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib8FinalizeEv")]
 extern "C" fn media_finalize() {}
-#[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib13GetVideoPlaneEv")]
-extern "C" fn video_plane() -> *const c_void {
-    (&raw const THE_PLANE).cast()
-}
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib26CreateMediaPipelineBackendERKNS0_25MediaPipelineDeviceParamsE")]
-extern "C" fn create_backend(_: This) -> This {
-    say("player");
-    make(&BACKEND.calls, ())
+unsafe extern "C" fn create_backend(params: This) -> This {
+    // SAFETY: the receiver supplies a MediaPipelineDeviceParams for this call.
+    unsafe { media::create(params) }
 }
-// The TV's clock cannot be tuned from here, so the receiver has to live with the plain rate.
+// The chip's clock has steps of 0.1 percent, too coarse to follow another device, and they do not
+// reach the sound. So the receiver has to live with the plain rate.
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib17GetMediaClockRateEv")]
 extern "C" fn clock_rate() -> f64 {
     0.0
@@ -225,26 +77,42 @@ extern "C" fn clock_can_change() -> bool {
 }
 
 #[unsafe(export_name = "_ZN10chromecast5media22MediaCapabilitiesShlib22IsSupportedVideoConfigENS0_10VideoCodecENS0_12VideoProfileEi")]
-extern "C" fn plays_video(codec: i32, _profile: i32, _level: i32) -> bool {
-    const H264: i32 = 1;
-    codec == H264
+extern "C" fn plays_video(codec: i32, profile: i32, level: i32) -> bool {
+    media::supports_video(codec, profile, level)
+}
+/// An optional function. Without it, the receiver tells a page nothing about size and rate together.
+#[unsafe(export_name = "_ZN10chromecast5media22MediaCapabilitiesShlib20CanPlayVideoSmoothlyENS0_10VideoCodecENS0_12VideoProfileEiid")]
+extern "C" fn plays_smoothly(codec: i32, profile: i32, w: i32, h: i32, rate: f64) -> bool {
+    media::plays_smoothly(codec, profile, [w, h], rate)
 }
 #[unsafe(export_name = "_ZN10chromecast5media22MediaCapabilitiesShlib22IsSupportedAudioConfigERKNS0_11AudioConfigE")]
 unsafe extern "C" fn plays_audio(config: *const [i32; 2]) -> bool {
-    const AAC_TO_PCM: std::ops::RangeInclusive<i32> = 1..=3;
     // SAFETY: an AudioConfig begins with the number of the stream and that of the codec.
-    AAC_TO_PCM.contains(&unsafe { *config }[1])
+    match unsafe { *config }[1] {
+        // AAC, MP3, plain samples in both byte orders and Vorbis. The receiver decodes them itself and
+        // hands over plain samples, except for most AAC, see `Audio::open`. It asks about Opus and
+        // FLAC as if they were plain samples.
+        1..=5 => true,
+        // Dolby Digital Plus and Dolby Digital, always for the TV's decoder.
+        7 | 8 => true,
+        _ => false,
+    }
 }
 
 /// Volume and mute for each of the receiver's four kinds of sound, and who wants to hear of changes.
 struct Volume {
     level: [f32; 4],
     muted: [bool; 4],
+    limit: [f32; 4],
     observers: Vec<usize>,
 }
 static VOLUME: Mutex<Volume> = Mutex::new(Volume {
-    level: [0.5; 4],
+    // Normal media comes first. Pass it at the same level as other TV
+    // sources so the TV or sound bar controls the listening volume. A
+    // sender can still turn it down independently.
+    level: [1.0, 0.5, 0.5, 0.5],
     muted: [false; 4],
+    limit: [1.0; 4],
     observers: Vec::new(),
 });
 
@@ -290,6 +158,9 @@ extern "C" fn volume(of: i32) -> f32 {
 }
 #[unsafe(export_name = "_ZN10chromecast5media13VolumeControl9SetVolumeENS0_18VolumeChangeSourceENS0_16AudioContentTypeEf")]
 extern "C" fn set_volume(source: i32, of: i32, level: f32) {
+    if !level.is_finite() {
+        return;
+    }
     let level = level.clamp(0.0, 1.0);
     // SAFETY: the entry belongs to this observer.
     change(
@@ -310,7 +181,22 @@ extern "C" fn set_muted(source: i32, of: i32, muted: bool) {
     );
 }
 #[unsafe(export_name = "_ZN10chromecast5media13VolumeControl14SetOutputLimitENS0_16AudioContentTypeEf")]
-extern "C" fn set_limit(_: i32, _: f32) {}
+extern "C" fn set_limit(of: i32, level: f32) {
+    if level.is_finite() {
+        VOLUME.lock().unwrap().limit[kind(of)] = level.clamp(0.0, 1.0);
+    }
+}
+
+fn gain(of: i32) -> f32 {
+    let v = VOLUME.lock().unwrap();
+    let i = kind(of);
+    let level = v.level[i].min(v.limit[i]);
+    if v.muted[i] || level <= 0.0 {
+        0.0
+    } else {
+        10.0_f32.powf(to_decibels(level) / 20.0)
+    }
+}
 
 /// The receiver counts from 0 to 1. Even steps in decibels sound even, and 60 dB below full is
 /// silence in a living room.

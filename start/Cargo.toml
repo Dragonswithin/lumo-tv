@@ -9,6 +9,10 @@ description = "Decides at each start of the M60-D1 whether Lumo's base or the wh
 [dependencies]
 libc = "0.2"
 lumo-line = { path = "../line" }
+ring = { version = "0.17", default-features = false }
+
+[dev-dependencies]
+lumo-line = { path = "../line", features = ["dice"] }
 
 [profile.release]
 lto = true

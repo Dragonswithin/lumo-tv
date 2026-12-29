@@ -15,11 +15,13 @@ pub mod values;
 use crate::api::Interface;
 use crate::inputs;
 use crate::network::{self, Network};
-use crate::reply::{Fields, Refusal};
+use crate::reply::{Delivery, Fields, Pending, Refusal, Reply};
 use crate::state::State;
 use check::check;
+use lumo_line::player;
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 use table::{Entry, Kind, ROOT, table};
 use values::{DELETE_MODE, MODE, Now, REMOVE_PHONE, RESET_MODE, Reading};
 
@@ -112,7 +114,7 @@ pub fn list(now: &Now, place: Place, query: &str) -> Result<Fields, Refusal> {
         fields = table().describe(entry);
     }
     if !is_live {
-        // The TV speaks one language, so nothing here ever changes.
+        // These words are English whatever language the screen has, so nothing here ever changes.
         fields.insert("HASHVAL".into(), number(ROOT.into()).into());
         if options.is_short {
             return Ok(fields);
@@ -172,7 +174,17 @@ impl Reading {
             }
             (_, value) => value.clone(),
         };
-        number(json!([entry.path, value, self.choices, self.enabled]))
+        if let Some(movie) = &self.movie {
+            number(json!([
+                entry.path,
+                value,
+                self.choices,
+                self.enabled,
+                movie
+            ]))
+        } else {
+            number(json!([entry.path, value, self.choices, self.enabled]))
+        }
     }
 
     fn describe(&self, entry: &Entry, options: &Options, item: &mut Fields) {
@@ -228,6 +240,13 @@ fn order(tv: &State, entry: &Entry, value: &Value) -> Result<Value, Refusal> {
             }
             json!({"order": "do", "path": place, "value": value})
         }
+        (_, player::CAPTIONS) => {
+            let movie = tv.caption_movie().ok_or(Refusal::URI_NOT_FOUND)?;
+            let mut request = set(place, value);
+            request["movie"] = movie.into();
+            request["from"] = tv.word(place).ok_or(Refusal::FAILURE)?.into();
+            request
+        }
         (_, CURRENT_INPUT) => {
             let input = inputs::find(tv, value.as_str().unwrap_or_default());
             set(place, &input.ok_or(Refusal::INVALID_PARAMETER)?.into())
@@ -238,6 +257,53 @@ fn order(tv: &State, entry: &Entry, value: &Value) -> Result<Value, Refusal> {
         }
         _ => set(place, value),
     })
+}
+
+fn changed(fields: &mut Fields, entry: &Entry, after: &Reading) {
+    let item = json!({"NAME": entry.label, "HASHVAL": after.number(entry)});
+    fields.insert("ITEMS".into(), json!([item]));
+}
+
+pub(crate) struct CaptionChange {
+    place: Place,
+    movie: String,
+    value: Value,
+    pub next: Instant,
+    until: Instant,
+}
+
+impl CaptionChange {
+    /// Loading text may require a server request. Repeat the read only.
+    pub(crate) fn confirm(
+        mut self,
+        interface: &mut Interface,
+        now: Instant,
+        path: &str,
+    ) -> Delivery {
+        let mut fields = Fields::new();
+        let outcome = if now >= self.until {
+            Err(Refusal::BUSY)
+        } else {
+            match interface.now(self.place) {
+                Err(reason) => Err(reason),
+                Ok(current) => match current.read(self.place.entry) {
+                    Some(after) if after.movie.as_ref() != Some(&self.movie) => {
+                        Err(Refusal::HASHVAL_ERROR)
+                    }
+                    Some(after) if after.value == self.value => {
+                        changed(&mut fields, self.place.entry, &after);
+                        Ok(())
+                    }
+                    None if current.tv.foreground() == Ok(Some(player::ID)) => {
+                        self.next = self.until.min(now + Duration::from_millis(75));
+                        return Delivery::Later(Pending::Captions(self));
+                    }
+                    _ => Err(Refusal::FAILURE),
+                },
+            }
+        };
+        Delivery::Now(Reply::new(path, outcome, fields))
+    }
 }
 
 impl Interface {
@@ -255,12 +321,13 @@ impl Interface {
     }
 
     /// Change an entry or start something, if the request is based on what is true now.
-    pub fn change_setting(
+    pub(crate) fn change_setting(
         &mut self,
         place: Place,
         body: &Value,
         fields: &mut Fields,
-    ) -> Result<(), Refusal> {
+        sent: Instant,
+    ) -> Result<Option<CaptionChange>, Refusal> {
         let now = self.now(place)?;
         let entry = place.entry;
         let before = now.read(entry).filter(|_| place.is_live);
@@ -288,7 +355,11 @@ impl Interface {
         }
         check(entry, &value, &before.choices)?;
         match (entry.place(), now) {
-            (REMOVE_PHONE, _) => return self.remove_phone(value.as_str().unwrap_or_default()),
+            (REMOVE_PHONE, _) => {
+                return self
+                    .remove_phone(value.as_str().unwrap_or_default())
+                    .map(|_| None);
+            }
             (
                 place,
                 Now {
@@ -299,17 +370,29 @@ impl Interface {
                 self.change_network(&network, place, &value)?;
             }
             (_, Now { tv, .. }) => {
-                self.base.ask(&order(&tv, entry, &value)?)?;
+                let request = order(&tv, entry, &value)?;
+                self.base.ask(&request)?;
+                if let Some(movie) = before.movie {
+                    return Ok(Some(CaptionChange {
+                        place,
+                        movie,
+                        value,
+                        next: sent,
+                        until: sent + Duration::from_secs(4),
+                    }));
+                }
+                if entry.place() == CURRENT_INPUT && request["value"] == lumo_line::hub::NAME {
+                    inputs::confirm_hub(&mut *self.base)?;
+                }
             }
         }
         if is_action {
             // There is no value that a new reading could show.
-            return Ok(());
+            return Ok(None);
         }
         let after = self.now(place)?.read(entry).ok_or(Refusal::URI_NOT_FOUND)?;
-        let item = json!({"NAME": entry.label, "HASHVAL": after.number(entry)});
-        fields.insert("ITEMS".into(), json!([item]));
-        Ok(())
+        changed(fields, entry, &after);
+        Ok(None)
     }
 
     fn remove_phone(&mut self, id: &str) -> Result<(), Refusal> {
@@ -317,7 +400,10 @@ impl Interface {
             return Err(Refusal::INVALID_PARAMETER);
         }
         match self.phones.remove(id) {
-            Ok(true) => Ok(()),
+            Ok(true) => {
+                self.pairing.reconsider(&mut *self.base, &self.phones);
+                Ok(())
+            }
             Ok(false) => Err(Refusal::OUT_OF_RANGE),
             Err(_) => Err(Refusal::FAILURE),
         }

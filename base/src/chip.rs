@@ -60,6 +60,11 @@ impl Call {
         Self(add(add(number, name), "_2_000"))
     }
 
+    /// Tells the picture processor where the decoder describes its pictures. This one
+    /// function of that processor has a name of another form.
+    pub(crate) const DECODER: Self =
+        Self(add(START, "DisplayMips_CommSetDecoderDispShareBuf_2_000"));
+
     /// A function of the sound and video processor, for example `Thal_Audio_Init`.
     pub const fn sound(name: &str) -> Self {
         Self(add(add(START, name), "_1_000"))
@@ -112,6 +117,20 @@ impl Chip {
     /// A piece of memory for a function that takes an address.
     pub fn shared(&self, words: usize) -> Result<Shared> {
         self.memory.take(words)
+    }
+
+    /// See `Memory::pool`.
+    pub(crate) fn pool(&self) -> [u32; 2] {
+        self.memory.pool()
+    }
+
+    pub(crate) fn audio_descriptor(&self, address: u32) -> Result<Shared> {
+        self.memory.audio_descriptor(address)
+    }
+
+    /// See `Memory::lent`.
+    pub(crate) fn lent(&self, address: u32, words: usize) -> Result<Shared> {
+        self.memory.lent(address, words)
     }
 
     /// Whether a processor has started and accepts calls.
@@ -181,6 +200,7 @@ mod tests {
             (Call::sound("AVCore_SetShareBuf"), 0xe5d5_67aa),
             (Call::sound("Thal_Audio_Init"), 0x5827_89b4),
             (Call::picture("InitLogLevel"), 0x4dd9_4b20),
+            (Call::DECODER, 0xbf0a_7dbb),
         ] {
             assert_eq!(call, Call(number));
         }

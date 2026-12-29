@@ -8,8 +8,9 @@
 //! an address that all these TVs share. So the program sets the right one before it
 //! switches the cable on.
 //!
-//! The TV's private keys are in the same record. This module reads only the six bytes of
-//! the address, and no address goes into the log.
+//! The TV's private keys are in the same record, so only root can read it. This module reads only
+//! the six bytes of the address, before the program gives up its `rights`, and no address goes
+//! into the log.
 use crate::link::Hardware;
 use crate::secret::hmac;
 use std::fs::{File, read_to_string};
@@ -29,8 +30,11 @@ fn is_own(address: &Hardware) -> bool {
     address[0] & 1 == 0 && *address != [0; 6] && *address != SHARED
 }
 
-/// The address from the maker's record, if there is a good one.
-fn recorded(record: &Path) -> Result<Option<Hardware>> {
+/// What is in the maker's record: a good address, or none.
+pub type Recorded = Result<Option<Hardware>>;
+
+/// Read the address from the maker's record.
+pub fn recorded(record: &Path) -> Recorded {
     let mut address = [0; 6];
     File::open(record)?.read_exact_at(&mut address, PLACE)?;
     Ok(Some(address).filter(is_own))
@@ -50,9 +54,9 @@ fn made(chip: &Path) -> Result<Hardware> {
 }
 
 /// Which address the cable gets if it has `now`, and a sentence about that for the log.
-pub fn choose(record: &Path, chip: &Path, now: Hardware) -> (Hardware, String) {
-    let why = match recorded(record) {
-        Ok(Some(address)) => return (address, "the maker's record has its address".into()),
+pub fn choose(recorded: &Recorded, chip: &Path, now: Hardware) -> (Hardware, String) {
+    let why = match recorded {
+        Ok(Some(address)) => return (*address, "the maker's record has its address".into()),
         Ok(None) => "the maker's record has no address".into(),
         Err(e) => format!("the maker's record is not readable ({e})"),
     };
@@ -100,7 +104,7 @@ mod tests {
         }
 
         fn choose(&self, now: Hardware) -> (Hardware, String) {
-            choose(&self.0.join("record"), &self.0.join("chip"), now)
+            choose(&recorded(&self.0.join("record")), &self.0.join("chip"), now)
         }
     }
 

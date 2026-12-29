@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Check receiver compatibility before a Web build and receiver identity after it."""
+import argparse
+from hashlib import file_digest, sha256
+import os
+from pathlib import Path, PurePosixPath
+import re
+import tarfile
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "start"))
+import release
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from install import verified_engine, upgrade_pair
+
+
+LAUNCHER = "tree/bin/lumo-cast"
+PRODUCTS = (LAUNCHER, "tree/bin/libcast_lumo.so", "tree/etc/licenses/FFmpeg-LICENSE")
+SOURCES = (
+    ("cast/Cargo.toml", "cast/Cargo.lock", "cast/build.rs", "cast/codec.c", "cast/src"),
+    ("base/src/media.rs", "base/src/media", "base/src/sound.rs", "base/src/sound",
+     "base/src/wiring.rs", "base/src/worker.rs", "base/src/parts.rs",
+     "line/src/cast.rs", "line/src/cast"),
+)
+
+# Each complete set of Lumo products selects exactly one pair of source
+# fingerprints. Video credits changed the receiver's private protocol and
+# line/src/cast together, even though the existing base binary stayed on TV.
+FFMPEG_NOTICE = "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30"
+CREDIT_LIBRARY = "bae5d9e0fe45fe0903d2d91a0d31ec74f340fcb76bfc206734c0f40dd052c38a"
+CREDIT_WORKER = "54caf323506a3e2d941f5ccefe9a87b6073175dd4c535c0c9d38315a808d2596"
+# The handover releases used two builds for the receiver and picture worker.
+# The only permitted runtime combinations are the complete pairs checked in
+# the guest. A new worker built from source must still match SOURCES below.
+STEADY = ("7969c04f17f1fcccdc8cc9691a67fe43c9aaf3d42c1b29f5ff50e4fb855ecfac",
+          "6689ec898428bf90238d0dd018a6a4e16616992b8e9a5b301708b6f53a5fb767", FFMPEG_NOTICE)
+ONE_TREE = ("53771e262ee1328deca163b6cd79aad23d3dbdc1230920ddf99ac21b8371709f",
+            "01627922322628c10218fa52957e7b8a2aa1cf77215713fa7191d70ffa60bb4a", FFMPEG_NOTICE)
+PICTURE = ("aa35e304d055d8d448f054514cbf88a8208b5827dba238b5898d553ecea80285",
+           "fb52c5cb94f00c60b5c9029752c02a4134292c6f33f026fb6ebbfa9fae446e9f", FFMPEG_NOTICE)
+OVERLAY = ("d19cf227ae6a9ba86de4728c5382034935eb0ad75ead13811c784b3db9db230f", *PICTURE[1:])
+SLOT = ("0990c0688cf961160ff754f1fc69a8480483c7fc3b10ec83d98e032b55681fcf", *PICTURE[1:])
+SCAN = ("8bfe1a673eea25482581345c7771ac9a0614695d97e10b4a46398f9d7855fbe5", *PICTURE[1:])
+BUFFER = ("81fcde4fc6422a5c091856187a211c40173257e3b0740bca702e99352f5e9563", *PICTURE[1:])
+FILM_DELAY = "f8ad5fb74be6755d7c1d8abdcc88dd19bd65e271b960ee75239d46bddb82f17c"
+SETTINGS = ("fe44520e73ac7f09d7ff9f8f7da26a10e51c9504001351e540cbd76a871a74f5", *PICTURE[1:])
+CHILD = ("9321e7f81ca2ca32008c2446ee2c7ba8a187821f4515cfc2019e0daa99bf9b65", *PICTURE[1:])
+PRIVATE_FILES = ("f7005ebb20d5dd18926165697828e6c3cc9268a86b185bd822643cdb5304b058", *PICTURE[1:])
+STRIPS = ("0251777465757488524f793cc2d1fd2fd6834eac1d98c03b2de91829da39d5cd", *PICTURE[1:])
+ROWS = ("60ae0ae4051f43850c3b15eea941bbff1fbd7016f7428a384f5c4f24f2cdb4d1", *PICTURE[1:])
+HOLDER = ("7a401c9deb686548ce505872ddef7511ef5b9dcb49676ad73748135da110d56f", *PICTURE[1:])
+# A launcher update can reuse an installed worker. Each
+# worker names the complete receiver triples exercised with it. Never
+# combine individually allowed executables from different trials.
+# On later releases the launcher, library and notice stayed identical.
+# Pair each Base binary with its own reviewed media worker sources.
+SLOT_WORKERS = {
+    # b131417b79dc, d785ae3bc2e2, e80ea572e979 and 82755e92e9b3.
+    "ee1e86cfb9d731917520615bbf48b979b3169dba4c902d0865ccaa463abdc23a":
+        "d5f514ef2ee8c7cc998230069d4e6511167375cc2df91b9d502bf0a72487c383",
+    "616e3c68be286d0cbafc01cd56b35fdabd41ccd90dcda97409df4a93c09d7322":
+        "82f4868e5a425f4ddc37676ad7b7e530ce99005597ddb13646984108df9c5108",
+    "b8dc5689c10febbbd257f354eb99d863032c7f31cd6a0ffae5c89864009837e0":
+        "21f0e776fa233b0fa10d4fd5be95ee3a4f64e6d1c1758e388c8c6d2cc3c05121",
+    "173bc725428bdc639b2e0b6d31d1be47382070a8283781a29b41ad40fadc8b57":
+        "d7c9e6d6ab01f888cc86982619b1cf2786633e843f2c9bc8618e964f73bafebb",
+    # 01ecbbb7c7fa.
+    "55097905c2860bd04657f70459cfeb0d883a2ec318232a92ccf3b4496d555f17":
+        "720c7c11df2a811db63c0674ca271a3603c0881c88a28e1604e23040d48ee0bd",
+    # a6404f418535.
+    FILM_DELAY:
+        "691d3ba12ab2c8e6e28c6d1c3552d29c67576f3f8490ba46d8524000a42acf3a",
+}
+# Menu builds keep the media worker in HOLDER. Only this receiver
+# was installed with them. Keep the earlier launchers out.
+MENU_BASES = (
+    "4aaf31aa9b2ef316fdcaae58d5d094e5f3cd376f323a66b05d792c5cf41b7539",  # 32d1c719f9fd
+    "70d94e7e1e1c30197e89f24cfd6a706a6952f63eba002956aa01ca4ade025448",  # d5688b4a5a4b
+    "ce9152eb7eda437b1ccf7aec85ad92ee5bdd970a677578ccfa530f86f2e50f74",  # 6bf2b566190d
+    "094bf409e260f607da377c83268c2ceac51a85e76f44df39d1d2d3f0913a3a9b",  # 9671461423d9
+    "e55756780b303e53f185fc9d3f7c065f56835dc49c318234eb2eae279bf8ca76",  # f7fe216d3e6b
+)
+HOLDER_WORKERS = {
+    **dict.fromkeys(MENU_BASES, SLOT_WORKERS[FILM_DELAY]),
+    # 18f13623a27a.
+    "0007adb47b85eef06d5ebc1a9724bc6c6a572a9a6f1518579777fc513fa9f04e":
+        "980cfd9325c914a06b5167a0ddba04e5fa9796a81ffd96907923cbf957606860",
+}
+# Terminal errors between Cast and Base are understood in both
+# directions only by these complete builds.
+REJECTION = ("ff7f24973d307bdfa09887cd519b55a686ef021bc7a486d0fa2dc23a1b11e5b5",
+             "334f75d8d9c969547caa0e28ec07b74bb492ceaea6b505bb2c573d55f08e1792", FFMPEG_NOTICE)
+# The launcher can share a display exchange between controls and video.
+# Only the receiver library and the licence stay the same.
+TOGETHER = ("c893c11abdac0d8a57cdc555f2975d8cdfd742abad9cee1d67e3f0c810007ef5", *REJECTION[1:])
+TOGETHER_BASE = "7ac8818c5a2d1519c779a7aaa5d46169e748f2dbcc3b17bef4932fa8d5fed3e2"
+REJECTION_BASES = (
+    "67f2a5d058d307cee2eb5546bcc723457fbe2f1e04cd972c017359659c1a4591",  # 6443e396ba76
+    "9924e25e74234797d3dcc056f7adb2aa631e09d0c3a018fb8a7f41f25c9f9d3a",  # 47585ba11194
+    "774305c43b3faeb97ed25113038c628c9bdb9e1a5314c29670c1bbf17ff474d2",  # d2c51fd40942
+)
+REJECTION_WORKERS = {
+    TOGETHER_BASE:  # 37d2ab71dd14
+        "e32ee82bfcfa1d07731878025593d74f9129efc6e0060929f62bd36e58a0b8c5",
+    "0280b2581a206d652d246088d17640a4840104e9259e37401594d15053381027":  # 522edc671aba
+        "b9572bd57dac146dad4bf921a40aa98bbb28ffe7cd5e7218d675ffd67fb1e7ee",
+    "80b023317ca823e459b118e1b579f6674d1b9faf4f97b6c6689c60c4083f7c19":  # 5c23f08c6c20
+        "6d6ba1c046feebc97540ea5f7fd0dc633d7b51e9155d569dbcedb08e2531b4c8",
+    "e87ede1b4d93b0b61631c51b0c34d928dc2a687875e3c07d02d0872bc9fe5983":  # 4d4a19428c85
+        "1386853380a98664a7e4efd36e34fcc9632049a067aa8a970784aae93f194a2b",
+    "5b003032ecef2b951c7d7171600318fa6843a1b9bab37430289dfedb75d7a556":  # 83b97f471aa0
+        "9479ab885f58735bc94a3a01aa7a13b55378859c93369a8046fbcf9a3a5d803e",
+    "a5f39f45c72c5c564fc9b0453d3ce5b82c099a26c1146f781c49d94bced1cefe":  # 2745e6b7f7c4
+        "199f863a3cb11f0f845c9ddeffb968bd30a3c588a5a626614c3fe9bc6b8513e2",
+    **dict.fromkeys(REJECTION_BASES, "79873a76f344e479abd10f8ff462add453faab48776aad8db79b843b5799bb73"),
+}
+# These Base releases were qualified with the shared redraw launcher.
+TOGETHER_WORKERS = {
+    # cfc8ad4f0a30.
+    "1ba59b87371fb5175d5e92856a5333c2b6db82e2e5be17948160796808ad690e":
+        "68c6c2177f7c14caf8bfc0a4babe989026a5be73952bc6fed14c0a2138d82e68",
+    # 0fff12f4f319.
+    "a7912580e2623cfd4e3110bd886c5457686a95d1d7108e860afc5a41f40ce7a2":
+        "9a13aa2a0797ee5e1189213e67c6ab297723409a814ba14744f95f7bfb173794",
+    # 9f084d6f34dd.
+    "a45baa4c6126a3a82866445cd3d3b2aba54c7b10cde6dafd1680c240e8104e61":
+        "b267ab3e113f3e0b1a91fabb97c5605d3603cad45eae147402aeebd81029139d",
+    # 4e0deb36c77b.
+    "928444b93178be52a6fe26117ef801899f418eaffe968cc78c552df7b7503fa3":
+        "0f92bc3615aa258a5d7c21904a8bc8873ca30241e11a4c9a830dbf2ae35dc1e5",
+    # 90906a0ca064.
+    "f713ebf3069ef21d29d41202ddcd6049fcf303c3be8cf9183d1aa89c5a6fe005":
+        "40bf63c99a6ea911997099473e6e79522e86559642e4f9eb0ac0d5f18f796ea0",
+    # 7d82fd6c703e.
+    "7da5c25693fb8d8513af422bcfd8370ddf71355d9e4ef8d4f205fea14575d291":
+        "73832e84d636e654f4c83ad246ad7d64ec743abe88fef113ba3d6d060212a572",
+    # c58959836964.
+    "b242ef6d25fca9d47356c90583d5b056d1f15481c0ebbe64e33aed8d1723048c":
+        "95bb91ba8751b7a7ffce234c7f75b97e4c61025166526775c492ab4eb4dd310a",
+}
+MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS}
+WORKERS = {
+    **dict.fromkeys(REJECTION_WORKERS, (REJECTION,)),
+    TOGETHER_BASE: (REJECTION, TOGETHER),
+    **dict.fromkeys(TOGETHER_WORKERS, (TOGETHER,)),
+    **dict.fromkeys(HOLDER_WORKERS, (HOLDER,)),
+    **dict.fromkeys(SLOT_WORKERS, (SLOT,)),
+    FILM_DELAY: (SLOT, SETTINGS, CHILD, PRIVATE_FILES, STRIPS, ROWS, HOLDER),
+    "8643e9b4c2a1050b921ada49cecaa6b658b5033172cd39ce6811b95305e54d7c": (STEADY,),
+    "db0d96deffd1cba4df6f60969b5f25602b37958c940c12067d709e15fadc1cca": (ONE_TREE,),
+    "03a3d4e38b53ecf542b5ed2a7cce98adf647595983d82395769158e8de5e0822": (PICTURE,),
+    "f19745fb84dd126417f033462e75a00542ee16393bef4b1abc6b2d5947038313": (PICTURE,),
+    "c28a9b9c50f98e5fea25974b55c4a55caf36a7dfce97fa19e09bcbc2ec7a81fc": (PICTURE, OVERLAY, BUFFER, SCAN, SLOT),
+}
+RECEIVERS = {
+    # 52b9ec5eabc8.
+    TOGETHER: ("e06fb28be13dbaa47374e5066d25b01a9fb1620913e016f9d97305a6d177593f",
+              MEDIA_SOURCES[TOGETHER_BASE]),
+    REJECTION: ("1f2081475ac87b5951c3a397fcbe7adb365e720a7a155bfc872d8baf13480306",
+                "79873a76f344e479abd10f8ff462add453faab48776aad8db79b843b5799bb73"),
+    # e3db24a5ee8b.
+    SETTINGS: ("42ba02826b0980da02613d641ae51fb63d39b016e817f2127d5c2dd2daa6aa42",
+               SLOT_WORKERS[FILM_DELAY]),
+    # da453b02d206.
+    CHILD: ("d9b45d82dd48fd84a8dd43ab283ccf2f7455bcb6deb5af37f3ab476c6f42a346",
+            SLOT_WORKERS[FILM_DELAY]),
+    # 00d2c3286dea.
+    PRIVATE_FILES: ("e03e72b5d456301604e7d968da4cb1bd067a59889f0c8236984e1418f71b08dc",
+                    SLOT_WORKERS[FILM_DELAY]),
+    # 141ab36ab65a.
+    STRIPS: ("1ea20a9cb95f40690cbc0ea27a866c9ffad9dc5f93aeebed4ca874cc8cb7c66c",
+             SLOT_WORKERS[FILM_DELAY]),
+    # f1c67cfe5df1.
+    ROWS: ("e63bd78f0871860b7a8a3fb85ac3c071e3bf059985060e02122706f2549ab52c",
+           SLOT_WORKERS[FILM_DELAY]),
+    # e426b4ce4e45.
+    HOLDER: ("e63bd78f0871860b7a8a3fb85ac3c071e3bf059985060e02122706f2549ab52c",
+             SLOT_WORKERS[FILM_DELAY]),
+    STEADY: ("1eba51dde6be809b7d529e3ffdfba89c34decd7cb2742c7cfd52c3352b492c69",
+             "520843ddbf95e0edbd881e7aa48561f9156a2f3aee5f7f36fc4654f9a871997b"),
+    ONE_TREE: ("8a4ab33d118895a9c2f26c89cd4fb4113d81af2f69855dd2e58c8b6f8c439074",
+               "7edfdaf8d59c82ffe0473bd11c4cbb9ec84fcc7ac7800b5c7d16605abcba6c8c"),
+    PICTURE: ("1eec7e90dde773aa9746219061b4d0dc9cda07792e60be74b15ca9baec9afaab",
+              "3710cddf4ea0dcf64cf63d64a89dabdf4f152a9c0cd016d1a8acee3bb7e933bd"),
+    # 7b665e1382ce. The launcher includes its renderer. The imported
+    # library still uses the same protocol as the final-picture worker.
+    OVERLAY: ("b53fc1196501d58c85711425df56618edc5a69930238c7302eda95e4f2cf5092",
+              "1b591fe10dbe22733b75841c218092dda48f7e961f27aedbf3d6468a61c04139"),
+    # a28f4c3539f7. The browser can hold adjacent 4K segments.
+    BUFFER: ("bd12b037d55b36368d70b43b059a37dc66ade8fb317c2b1aef7d9a4f1364d587",
+             "1b591fe10dbe22733b75841c218092dda48f7e961f27aedbf3d6468a61c04139"),
+    # d19c101b0936. Single pass over the current and previous overlay.
+    SCAN: ("fcc0abe591411270a2842596a2f9f394877d8511085b682025d713715f4f6f3c",
+             "1b591fe10dbe22733b75841c218092dda48f7e961f27aedbf3d6468a61c04139"),
+    # 912e792d46c0. Read-only shared page slot.
+    SLOT: ("958a9a331d129350565c1bfea06e492e8cd32f64ad21e78050cf6580e179e43a",
+             "1b591fe10dbe22733b75841c218092dda48f7e961f27aedbf3d6468a61c04139"),
+    # 5846a6dcace8, controls worker
+    ("decedcab786679b57325cc56898827528833f4bfa97d7543f06f938f926ca6fa",
+     "1d205b5e007da494f85f42c68231b00f263f5fa7b95a44312f446ea669efef5f",
+     FFMPEG_NOTICE): (
+        "19bbd9b91f1a7feae22689ba33781f9e80f9a6001e158eebaf169260de650c5f",
+        "49e85780b390ea10d346c53184b4ae915853cafa3c00fb87f5bfff1356de03ea"),
+    # fcdfe79587ee, video credits
+    ("dd8a47f2372e05f99d29a3a631a2a88724f9b79423b81de3378a8e4fab5cd2aa",
+     CREDIT_LIBRARY, FFMPEG_NOTICE): (
+        "a36083ac88a0f7d1c1a16025300faaabf747a74e7afa5c1c763df39d4ecf055e",
+        CREDIT_WORKER),
+    # 1c246e3aa8d1 shares picture memory. Only the launcher changed.
+    ("44b0f1149a52769d5dc9db95161cf4818decc22867f6c858e80544d15055f162",
+     CREDIT_LIBRARY, FFMPEG_NOTICE): (
+        "80da122316107af6d87cdad3cb3303b3a0b728352bfdba8af6e4d91d826f7e31",
+        CREDIT_WORKER),
+}
+
+
+def receiver(archive):
+    names = {PurePosixPath(name).name for name in PRODUCTS}
+    found = {}
+    with (release.checked_file(archive, release.MAX_RELEASE) as source,
+          tarfile.open(fileobj=source, mode="r:") as saved):
+        for member in saved:
+            name = member.name
+            if PurePosixPath(name).name not in names:
+                continue
+            if (name not in PRODUCTS or name in found or not member.isfile() or member.size < 1
+                    or member.mode != (0o755 if name == LAUNCHER else 0o644)):
+                raise SystemExit("Invalid or withdrawn Cast player in release archive.")
+            with saved.extractfile(member) as stream:
+                found[name] = file_digest(stream, "sha256").hexdigest()
+    products = tuple(found.get(name) for name in PRODUCTS)
+    if products in RECEIVERS or (found.keys() == {LAUNCHER}
+                                 and all(products[0] != key[0] for key in RECEIVERS)):
+        return products
+    raise SystemExit("Incomplete, mixed or withdrawn Cast player. Use a verified receiver release.")
+
+
+def fingerprint(root, parts):
+    # Include file names and fixed-length content digests. Sort each
+    # module's descendants so an added or missing Rust file also fails.
+    digest = sha256()
+    for part in parts:
+        path = root / part
+        if path.is_dir():
+            inputs = list(path.rglob("*.rs"))
+            if part == "line/src/cast":
+                # Compiled into the AVC sequence reader with include!.
+                # Older releases predate that reader and have no table.
+                limits = path / "h264/limits.json"
+                if limits.exists() or limits.is_symlink():
+                    inputs.append(limits)
+        else:
+            inputs = [path]
+        for source in sorted(inputs):
+            if not source.is_file() or source.resolve(strict=True) != source:
+                raise SystemExit("Use regular files for the receiver sources.")
+            digest.update(str(source.relative_to(root)).encode() + b"\0" + sha256(source.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def check(root, saved, rebuilt=None):
+    files = receiver(saved)
+    if files in RECEIVERS:
+        required = (("base/src/lib.rs", "mod media;"), ("line/src/lib.rs", "pub mod cast;"),
+                    ("base/src/main.rs", "worker::report_media_delay(now);"))
+        expected = RECEIVERS[files]
+        if files in (REJECTION, TOGETHER) or files in WORKERS[FILM_DELAY]:
+            info, _ = release.inventory(saved)
+            base = info["components"]["bin/lumo-base"]
+            if files not in WORKERS.get(base, ()):
+                raise SystemExit("Unverified Base and Cast combination.")
+            expected = expected[0], MEDIA_SOURCES.get(base, expected[1])
+        if (any(text not in map(str.strip, (root / name).read_text().splitlines()) for name, text in required)
+                or tuple(fingerprint(root, parts) for parts in SOURCES) != expected):
+            raise SystemExit("Use the matching software receiver and base media worker sources.")
+    else:
+        # A pre-bridge archive must stay paired with a pre-bridge worker.
+        for name in ("base/src/lib.rs", "base/src/worker.rs"):
+            if re.search(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+media\b|crate::media::|Job::Media\b",
+                         (root / name).read_text(), re.MULTILINE):
+                raise SystemExit("Use a matching Web-only source snapshot without Cast media changes.")
+    if rebuilt is not None and receiver(rebuilt) != files:
+        raise SystemExit("Web build changed the saved Cast receiver.")
+
+
+def runtime(saved, rebuilt=None):
+    """No Base code is compiled. Check the actual programs and their pairing."""
+    info, files = release.inventory(saved)
+    products = info["components"]
+    player = tuple(products.get(k.removeprefix("tree/")) for k in PRODUCTS)
+    if player not in WORKERS.get(products.get("bin/lumo-base"), ()):
+        raise ValueError("unverified Base and Cast combination")
+    header = release.active_engine(files.get("bin/lumo-web", b""))
+    if not header:
+        raise ValueError("no verified current Web Engine in the saved controller")
+    if rebuilt is not None:
+        _, changed = release.inventory(rebuilt)
+        different = {k for k in files.keys() | changed.keys() if files.get(k) != changed.get(k)}
+        if different != {"bin/lumo-web", "etc/version"}:
+            raise ValueError("a runtime update may only replace the Web controller")
+        if not release.active_engine(changed["bin/lumo-web"]):
+            raise ValueError("missing receipt in the replacement controller")
+    return header
+
+
+def previous_engine(saved, header, requested=None, releases=None):
+    """Only a full, verified bundle with the controller's current index qualifies."""
+    if requested is not None:
+        if not requested.is_absolute() or requested.name != "engine.json":
+            raise ValueError("expected an absolute previous engine.json path")
+        candidates = [requested]
+    else:
+        if releases is None:
+            home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
+            releases = home / "lumo-tv/releases"
+        candidates = [saved.with_name("engine.json"), *sorted(releases.glob("*/engine.json"))]
+    for path in candidates:
+        try:
+            if release.read(path, 192 << 10) == header and verified_engine(path.parent)[1] == header:
+                return path
+        except (OSError, ValueError, TypeError):
+            if requested is not None:
+                raise
+    raise ValueError("supply the verified previous Web Engine folder matching the installed controller")
+
+
+def prepare(saved, target, *, runtime_only=True):
+    if runtime_only:
+        active = runtime(saved)
+    else:
+        check(Path(__file__).resolve().parents[1], saved)
+        active = release.active_engine(release.inventory(saved)[1].get("bin/lumo-web", b""))
+    override = os.environ.get("LUMO_WEB_PREVIOUS_RECEIPT")
+    _, raw = verified_engine(target)
+    if active is None:
+        if override is not None:
+            raise ValueError("no previous Web controller in the starting release")
+        return None
+    if raw == active and override is None:
+        return target / "engine.json"
+    previous = previous_engine(saved, active, Path(override) if override is not None else None)
+    if raw != active:
+        upgrade_pair(previous.parent, target)
+    return previous
+
+
+def copy_engine(source, destination):
+    with (release.checked_file(source / "engine.bin", 224 << 20, single=True) as payload,
+          (destination / "engine.bin").open("xb") as out):
+        remaining = os.fstat(payload.fileno()).st_size
+        while remaining:
+            chunk = payload.read(min(remaining, 65536))
+            if not chunk:
+                raise ValueError("short engine payload")
+            out.write(chunk)
+            remaining -= len(chunk)
+    verified_engine(destination)
+
+
+def bundle(saved, output, old, new, *, runtime_only=True):
+    """Copy only verified inputs. The old engine never goes into the new system tar."""
+    rebuilt = output / "release.tar"
+    if runtime_only:
+        active = runtime(saved, rebuilt)
+    else:
+        _, original = release.inventory(saved)
+        _, updated = release.inventory(rebuilt)
+        for product in PRODUCTS:
+            key = product.removeprefix("tree/")
+            if original.get(key) != updated.get(key):
+                raise ValueError("Web release changed the installed receiver")
+        active = release.active_engine(original.get("bin/lumo-web", b""))
+    controller = release.inventory(rebuilt)[1]["bin/lumo-web"]
+    current = release.active_engine(controller)
+    before = output / "rollback"
+    if active is not None and release.read(before / "engine.json", 192 << 10) != active:
+        raise ValueError("wrong rollback engine")
+    if active is not None and active != current:
+        if active not in controller or upgrade_pair(old, new)[2] != active:
+            raise ValueError("wrong previous engine")
+        copy_engine(old, before)
+    if (verified_engine(new)[1] != current
+            or release.read(output / "engine.json", 192 << 10) != current):
+        raise ValueError("wrong current engine")
+    copy_engine(new, output)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("saved", type=Path)
+    parser.add_argument("rebuilt", type=Path, nargs="?")
+    parser.add_argument("--runtime", action="store_true")
+    parser.add_argument("--prepare", type=Path, metavar="NEW_FOLDER")
+    parser.add_argument("--bundle", type=Path, nargs=3, metavar=("OUTPUT", "OLD", "NEW"))
+    args = parser.parse_args()
+    try:
+        if args.prepare:
+            print(prepare(args.saved, args.prepare, runtime_only=args.runtime) or "")
+        elif args.bundle:
+            bundle(args.saved, *args.bundle, runtime_only=args.runtime)
+        elif args.runtime:
+            runtime(args.saved, args.rebuilt)
+        else:
+            check(Path(__file__).resolve().parents[1], args.saved, args.rebuilt)
+    except (OSError, tarfile.TarError, ValueError, TypeError, KeyError, OverflowError) as error:
+        raise SystemExit(f"Cannot verify Web release: {error}") from None

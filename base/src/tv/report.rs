@@ -21,7 +21,7 @@
 //!   The `focus` of the menu is the number of a row, or null for its title, where OK goes
 //!   back. `opening` is there while the next page waits for its program. The `clock` is
 //!   empty if the TV does not know the time.
-//! - `keyboard`: what the TV wants to have typed. A secret text stays here. The `focus` is
+//! - `keyboard`: what the TV wants to have typed. Secrets and text typed into Player stay here. The `focus` is
 //!   `Title`, where OK leaves, `Text`, or what is on the key.
 //! - `pairing`: whether the number for a new phone is there. The number stays here, because
 //!   it proves that somebody sees the screen.
@@ -35,6 +35,7 @@ use crate::menu::index::{Listed, What, list};
 use crate::screen::scene;
 use crate::settings::{Kind, LONGEST_NAME, Scope};
 use crate::view::{self, Row};
+use lumo_line::hub;
 use lumo_line::json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -93,14 +94,56 @@ impl Tv {
     /// What a person can see, for the order `screen`.
     pub(super) fn describe_screen(&self) -> Value {
         let scene = scene(self, false);
-        let signal = self.signal().map(|signal| signal.to_string());
+        let signal = self.about_picture();
         let sound = self.sound().map(|sound| sound.format.title());
-        let input = Value::Object(vec![
+        let socket = Value::Object(vec![
             ("id", id(self.input()).into()),
             ("name", self.name_of(self.input()).into()),
             ("picture", signal.into()),
             ("sound", sound.into()),
         ]);
+        let input = if self.hub_selected() {
+            Value::Object(vec![
+                ("id", hub::ID.into()),
+                ("name", hub::NAME.into()),
+                ("picture", Value::Nothing),
+                ("sound", Value::Nothing),
+                ("retained", socket),
+            ])
+        } else {
+            socket
+        };
+        let private = self.player_visit().is_some();
+        let visit = scene.hub.map(|frame| {
+            // The TV remote has no permission to browse the current
+            // account. Keep navigation and focus, hide library names
+            // and server row IDs even when Player has a local reader.
+            let items: Vec<String> = frame
+                .page
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    if private {
+                        player_row(i, &row.id)
+                    } else {
+                        row.id.clone()
+                    }
+                })
+                .collect();
+            let focus = frame.focus.and_then(|i| items.get(i)).map(String::as_str);
+            let title = if private {
+                lumo_line::player::NAME.into()
+            } else {
+                frame.page.title
+            };
+            Value::Object(vec![
+                ("page", title.into()),
+                ("focus", focus.into()),
+                ("items", words(items)),
+                ("ready", self.hub_ready().into()),
+            ])
+        });
         let volume = scene.volume.map(|volume| {
             Value::Object(vec![
                 ("level", i64::from(volume.level).into()),
@@ -121,6 +164,7 @@ impl Tv {
             ("on", (!self.is_asleep()).into()),
             ("lit", self.is_lit().into()),
             ("input", input),
+            ("hub", visit.unwrap_or(Value::Nothing)),
             ("volume", volume.unwrap_or(Value::Nothing)),
             ("choice", choice.unwrap_or(Value::Nothing)),
             ("notice", scene.notice.into()),
@@ -129,7 +173,12 @@ impl Tv {
                 "menu",
                 menu.map_or(Value::Nothing, |menu| menu_page(menu, self)),
             ),
-            ("keyboard", self.keyboard().map_or(Value::Nothing, keyboard)),
+            (
+                "keyboard",
+                self.keyboard().map_or(Value::Nothing, |k| {
+                    keyboard(k, self.player_keyboard().is_some())
+                }),
+            ),
         ])
     }
 
@@ -139,6 +188,16 @@ impl Tv {
         (self.is_asleep(), self.is_lit(), self.input().number()).hash(&mut hash);
         let focus = self.choice().map(|choice| choice.focus.id());
         focus.hash(&mut hash);
+        (
+            self.has_hub(),
+            self.hub_selected(),
+            self.hub_ready(),
+            self.pin.is_some(),
+        )
+            .hash(&mut hash);
+        if self.hub.is_some() {
+            self.hub_ticket.hash(&mut hash);
+        }
         if let Some(menu) = self.menu() {
             let page = menu.page(self);
             let row = page.row().map(|row| &row.title);
@@ -148,6 +207,32 @@ impl Tv {
         let keyboard = keyboard.map(|keyboard| (keyboard.title(), focused(keyboard)));
         keyboard.hash(&mut hash);
         format!("{:08x}", hash.finish() as u32)
+    }
+
+    /// Selection for a local display measurement. Skip text and row
+    /// numbers behind a dialog, input chooser or keyboard.
+    pub(super) fn focus(&self) -> Value {
+        let lit = self.is_lit();
+        let (page, row, opens) = if !lit {
+            ("dark", None, None)
+        } else if self.pin().is_some() {
+            ("other", None, None)
+        } else if self.keyboard().is_some() {
+            ("keyboard", None, None)
+        } else if self.choice().is_some() {
+            ("chooser", None, None)
+        } else if let Some(menu) = self.menu() {
+            menu.position(self)
+        } else {
+            ("none", None, None)
+        };
+        Value::Object(vec![
+            ("page", page.into()),
+            ("row", row.map(|i| i as i64).into()),
+            ("opens", opens.into()),
+            ("volume", (lit && self.shows_volume()).into()),
+            ("notice", (lit && self.notice().is_some()).into()),
+        ])
     }
 
     fn is_lit(&self) -> bool {
@@ -223,8 +308,18 @@ fn row_fields(row: &Row) -> Fields {
     fields
 }
 
-fn keyboard(keyboard: &Keyboard) -> Value {
-    let text = (!keyboard.is_secret()).then(|| String::from_iter(keyboard.text()));
+fn player_row(index: usize, id: &str) -> String {
+    match id {
+        "address" | "discover" | "code" | "cancel" | "retry" | "refresh" | "search"
+        | "settings" | "account" | "access" | "logout" | "off" | "read" | "control"
+        | "connections" | "confirm" | "back" | "play" | "resume" | "subtitles" | "sound"
+        | "begun" | "next" => id.into(),
+        _ => format!("row.{index}"),
+    }
+}
+
+fn keyboard(keyboard: &Keyboard, private: bool) -> Value {
+    let text = (!private && !keyboard.is_secret()).then(|| String::from_iter(keyboard.text()));
     let length = keyboard.length();
     Value::Object(vec![
         ("title", keyboard.title().into()),

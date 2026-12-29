@@ -1,15 +1,400 @@
 # Lumo TV handoff
 
-**December 24, 2026** · Build Lumo TV [from the ground up](board.md#from-the-ground-up)
+**Reference TV.** Check the current owner instructions and the
+[board procedure](board.md#when-a-change-is-allowed) before any
+hardware access. Keep the guest headless and use silent fixtures
+during quiet tests. Session permissions stay in the private log.
+
+**Installed release** `cfc8ad4f0a30` [prepares VP9 packets once](changes/movie-completion.md#writing-a-large-vp9-picture-once)
+across the 128 KiB writes to the decoder. Both 24 s Cast clips
+finished with all 2,160 counted on the TV. No new camera check. External rollback
+restores `0fff12f4f319`. Web Engine `ccfba74798db` remains enabled.
+
+**Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
+and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
+Only the outside Cast supervisor still runs as root.
+
+The TV kept `a6404f418535` at 08:26 UTC. The tested inverse restores
+`01ecbbb7c7fa`. It keeps the [AAC seek lead](changes/film-sound.md) and
+[short end counts](changes/movie-completion.md). The 25 fps sound test
+passed. The first 24 fps test disclosed a 41 ms step. Keep that case
+open. The signed first installer is still off the TV.
+The TV kept `912e792d46c0` at 06:08 UTC. Its exact rollback is `d19c101b0936`.
+Only Cast changed. Sharing the controls buffer reduced time on the
+socket to 32 microseconds. The TV drew 201 distinct pictures out of
+240 on the upright film with AAC, up from 188 and short of the 230
+target. The silent film has its own control of 204 on `00d2c3286dea`.
+Web Engine `e349537def3c` remains enabled. HDMI-5 returned at 1080p120
+SDR with low latency on and the original sound settings.
+
+The [release issues](issues.md) distinguish guest tests, TV
+counters and what was seen. On the December 28 run at 06:34 UTC the
+owner filmed both VP9 clips through their ends. The [panel comparison](changes/movie-completion.md#panel-check-on-912e792d46c0)
+matched both halves and the last pictures at 1440p60 and 2160p30.
+Eleven early 4K motion comparisons were inconclusive. The recording
+and all analysis copies were deleted. The [streaming comparison](changes/cast-streaming.md)
+and [upright films](changes/cast-portrait.md) are still open. One
+memory guard interrupt came on the empty Cast page before any test
+film played. Older notes below apply to the versions they name.
+
+## Playback work since December 28
+
+The private handover records release sources, test commands and
+outstanding work on the firewall, service permissions, menu updates
+and settings. The December 27 handoffs below are historical records.
+Check the current test slot before reaching the reference TV.
+
+* **The chip's own video decoder is a requirement.**
+  It [took 4K at 60 pictures per second on
+  the TV](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard)
+  at 16:25 UTC. Since 17:09 UTC the installed release plays Cast movies
+  with it, H.264 up to 1080p60. The first real Casts from a PC at 17:18 UTC
+  [showed every picture](changes/graphics-review.md#the-first-real-casts), also
+  at 1080p60. HEVC with 10 bits and HDR10 are clean on the panel, too, with
+  two switches of the decoder that Lumo sets since 20:27 UTC. Without
+  them all counts were right and the picture was scrambled. So look at the
+  picture and do not trust the counts alone.
+* **60 pictures per second** is the owner's goal for the menu and Lumo Hub.
+* **Emulator discrepancies** belong in the emulator checkout. Its decoder
+  now includes the handoff patches. All previous sessions have stopped.
+* **All the hardware.** The owner wants the whole chip put to use. See
+  [the parts and what is still unused](hardware.md). The full list with its
+  evidence is in `lumo-tv-vizio/docs/chip-hardware.md`.
+* **The processor stays at 800 MHz.** The original never ran faster. Its
+  video came from the chip's decoder. Lumo has to work well at this speed
+  first. A higher one is [planned for later](roadmap.md#running-the-processor-faster).
+* **The menu's timing is our own, not a copy.** The driver's waiting call
+  reports a shown picture up to 10 ms late. The original hid that with a
+  third picture buffer, which can show a key one refresh later. Lumo uses
+  the call that returns at once, keeps the panel's time itself and asks
+  the chip whether the picture was taken. Two buffers are enough.
+
+The following observations describe the December 28 handover at 03:00 UTC. **A format counts
+as good only when somebody or the camera has seen it.** On December 28 the owner
+filmed eight films, and two of them that our counters called perfect had no right
+picture:
+
+* **4K Cast decoder counts** cover these streams. The owner's film with
+  4K, 60 pictures per second, HDR10 and 28 Mbit/s: every picture and no wait,
+  since 02:10 UTC also not in its first seconds. A film like a copied 4K disc, HDR10
+  with 67 Mbit/s: 960 of 960 without a wait. HEVC with 24, 30 and 60, also in
+  HLG, and VP9 with 2160p at 24 came without a lost picture.
+* **Seen by the owner's camera and right:** 4K at 60 in HDR10 and HLG, 4K at 30, 4K
+  at 24 in HDR10, and Dolby Vision in 4K at 24, which begins too bright for a
+  second. The first picture of a film stands still for 0.3 to 0.6 seconds.
+* **Dolby Vision above 30 pictures per second shows half a picture.** For a film the
+  internal path has a measured ceiling of 30. The installed version now
+  declines higher rates. Check that the sender offers a supported alternative.
+* VP8 plays in the chip up to 1080p30. With 60 it shows every second picture and
+  stays at most 0.3 seconds behind.
+* DASH and HLS play, with changing sizes and rates, since 00:32 UTC also HLS with
+  HDR10: 192 of 192 pictures.
+* **Web playback counters progressed** for HDR10, HLG and Dolby Vision in HEVC,
+  VP9 in 4K at 24 and VP8 in 1080p at 24, with counters only. Nobody has looked
+  at them yet. See [what plays there](../web/movie/README.md#what-plays).
+* **Films with sound in 5.1 play over Cast**: AAC, Dolby Digital, Dolby Digital
+  Plus, Opus and WAV. The TV was muted, so nobody has listened to them yet.
+* YouTube keeps every picture when an advertisement with 30 per second comes
+  between a video with 60.
+* **Earlier YouTube trials.** In 20 seconds at 1440p60 the TV skipped
+  three groups of 19 to 30 pictures. Disabling the noise store alone
+  produced green and gray even with 1,183 of 1,189 pictures counted.
+  Lumo now pairs that change with the picture chip's low latency path.
+  The local Cast tests above use this pair. Long playback in the
+  actual service remains open.
+* HDR10 and HLG over Cast showed every picture in 4K, with 24 and with 60 per second, as
+  files and in lists.
+* The Chromecast page is visible before the first movie. A cast changes the TV
+  to Chromecast after 0.1 seconds and gives the input back 5 seconds after its
+  end. It wakes the TV in Quick Start. Each has a switch in the menu.
+* **Earlier interaction counters** varied with the page and startup load.
+  Over HDMI 338 of 338 steps took one refresh, the menu over the Hub 216 of
+  216, the Hub 724 of 726. Over a film in 4K with 60 and HDR10 it was 290 of
+  294 for Settings and its pages, 90 of 90 for a single picture level and 60 of
+  60 for the choice of the input. Settings [comes up from
+  below](changes/graphics-review.md#menus-over-a-cast-movie) for that, as the
+  owner chose. **The owner's recording says something else about the opening:** over
+  his 4K film with 60, about 8 seconds after its start, Settings came up in six places
+  instead of 14, with stops of 0.03 to 0.07 seconds. The base was late itself, while it
+  still wrote the page into the screen memory. Nobody had read its counter in that run.
+* Cast movies change their size without black and seek in 35 ms. Cast pages
+  move at 59.5 to 59.9 over a movie, 30 before.
+
+Known faults of that release:
+
+* **Dolby Vision in 4K at 60 is wrong**: the upper half of the panel shows raw colors, and
+  the lower half keeps the last picture of the film before. The chip has no time for more
+  at this rate, and the original accepted Dolby Vision only up to 30 per second.
+* **H.264 with 16 reference pictures at 1080p** gave no picture in a TV
+  probe. The installed Web fix declined it in the guest, where Litefin
+  asked for conversion. The on-set refusal test was inconclusive.
+* **HLS at 67 Mbit/s with six-second parts** stalled at 24 s.
+  With [the same fragmented MP4](changes/cast-streaming.md#two-ways-to-play-exactly-the-same-fragments)
+  the TV decoded 582 pictures via HLS byte ranges and 960/960
+  when asked for the file directly. Seeking into the busiest
+  part of the direct file led to eight clock stops in Base.
+  The Cast page reported PLAYING throughout those stops.
+* **Paid services with copy protection play nothing over Cast yet**, among them
+  Netflix and Disney+. The way through the TV's own protected part comes next.
+  The owner has no account there, so it will be tested with a public film.
+* **No HDR from YouTube on the built-in Chromecast.** YouTube sends it as VP9 with
+  10 bits, and the chip's decoder for VP9 has 8 (tried on the TV). HDR comes with
+  HEVC and Dolby Vision, or from a player on HDMI.
+* **Known limit:** in the first ten seconds of a Cast film in 4K with 60, the
+  menu's focus on the page "Picture" moves at 60 only for half of its steps (38 of
+  75), because the start of the film needs the processors and the memory.
+* A film that changes its rate inside, for example from 24 to 60 with an advertisement,
+  keeps the rate of its beginning and shows 24 of 60 pictures.
+* H.264 films that stand upright (1080 x 1920, from phones) play since 02:47 UTC, with
+  pictures left out: 198 of 240 in the emulator, not counted on the TV. The chip takes
+  1088 rows at most, so the processors decode them. In VP9 and HEVC they play.
+* Dolby Vision in 4K at 24 is too bright for its first second, and again after each
+  jump. The cause is not known.
+* YouTube's Cast page forgets a sign-in by its own rule. The phone hands its
+  account over with each video.
+* A cast needs up to 18 seconds from the change of input to the first picture.
+  2.4 of them are Lumo's. The owner wants the formats finished first.
+
+The [30 fps handoff](changes/30-fps-handoff.md) records the earlier
+menu experiment. Use the [TV measurements](changes/menu-rows.md)
+and the [open issues](issues.md) for the current work.
+
+**December 26, 2026** · Build Lumo TV [from the ground up](board.md#from-the-ground-up)
 in the emulator. Read the [project rules](../AGENTS.md) and [what may change and
-when](board.md) first. Leave the working TV, existing USB storage and
-bootloader alone.
+when](board.md) first. Leave existing USB storage and the bootloader alone.
 
 ## Start here
 
-[The base](../base/README.md) comes first. It runs a TV without any of the original
-programs, and `make test-base` checks it on a PC. The [order of the
-work](roadmap.md#finish-line) names what is missing.
+This section records the December 26–28 work. Use the [current release](#lumo-tv-handoff)
+and [issue register](issues.md) for the active build and outstanding checks.
+
+The owner reports that the M60-D1 runs [Lumo as the only system](alone.md).
+Use [the base](../base/README.md) for all current development.
+`make test-base` checks it on a PC. The [order of the work](roadmap.md#finish-line)
+names what is missing.
+
+**Read the [graphics review](changes/graphics-review.md) before the next Cast or
+menu change.** The [first step timings](changes/cast.md#reading-controls-outside-the-presentation-thread)
+are now available. Do not treat the earlier 260–300 ms estimate as
+a measurement of an individual page.
+
+**The [CPU menu walk](changes/graphics-review.md#cpu-baseline-on-the-m60-d1)
+is recorded.** Two focus moves missed no refreshes over 29 measured
+intervals. Opening and closing the menu missed a refresh on all seven
+intervals. The two page changes missed nine out of 20. Keep small updates
+on the CPU and compare large animations separately. Use the private
+`lumo-base graphics` read to measure changes without a helper on the TV.
+
+**The [installed GPU panel](changes/web-graphics.md#settings-over-hdmi-5)
+cut late opening intervals from 13 of 20 to one of 16** in the later
+ten-key walk. Focus moves still missed none. Picture and Back used the
+CPU and missed 12 of 16. Closing needs a separate check. The PC HDMI
+sink and optical soundbar were muted and the TV speakers were off.
+
+**The TV kept the [shared Cast picture transfer](changes/cast.md#shared-pictures-on-the-tv).**
+The PC sent identical silent clips before and after one launcher update.
+At 720p60 fresh exchanges rose from 285 to 370 of 600, or 19.86 to
+28.17 per second. The last picture still arrived about three seconds
+late. At 720p30 the player exchanged 247 of 300, up from 202.
+The Web and GPU menu updates stayed installed. Both external outputs
+remained muted at handback and the TV speakers stayed off.
+Keep decoder lag and the cost of updating the controls separate.
+The tests did not measure sound in the room or actual panel cadence.
+The [Cast handoff at the owner stop](changes/cast-handoff-2026-12-27.md)
+lists the unfinished control transfer and resolution checks.
+
+The working Cast source also includes [earlier uploads and a second
+set of textures](changes/cast-presentation.md#uploading-while-the-previous-picture-finishes).
+The mixer saw 594 of 600 numbers in one disconnected guest. All 571
+numbers shared with its control matched in the sampled pixels.
+The player also [checks pending timing replies](changes/cast-presentation.md#which-clock-applies-to-a-newly-submitted-picture)
+before deciding whether to ask the decoder to skip a disposable picture.
+A timed-out display request prevents another page from being submitted.
+These later changes stay separate from the transfer trial.
+
+In the [native 720p guest trial](changes/cast-presentation.md#what-happens-after-picture-selection)
+all 300 deadlines were regular at 29.97 fps, yet eight picture
+intervals at the mixer lasted only one refresh. Keep the earlier
+offer experiment out of a release. It could queue one extra picture
+before Pause, seek or stop. The [rejected page check](changes/cast-presentation.md#keeping-a-rejected-picture-off-screen)
+and the native windows were tested in disposable guests only.
+
+HDMI-5 at 1080p, owner login, remote pairing and both Web apps were
+verified afterwards. The PC clip server is closed. The standing rule
+limited to this TV remains in place at the owner's request.
+
+**Offline review, December 27.** Keep the existing Cast capability
+answer. The [Level 3.1 trial](changes/graphics-review.md#level-31-in-the-disconnected-receiver)
+blocked a working 720p30 MediaSource stream. A separate
+[decoder test](changes/graphics-review.md#how-many-late-pictures-can-the-decoder-skip)
+found that up to 199 of the 600 pictures can be skipped. Compare the
+late-picture Pause fix independently of transfer and decoder timings.
+For Web video, host tests cover dismissing overlays and returning from
+Menu when the next picture is already waiting. These tests do not
+establish playback in the installed Web apps.
+
+The [first software trial](changes/cast.md#software-playback-on-the-tv)
+finished with quiet audio and skipped pictures. The owner described
+the sound as “Normal and clear” on the [audio replay](changes/cast.md#sound-level-correction).
+The receiver starts normal media at 1.0. Sender changes last until the
+receiver restarts.
+
+In the guest, a [local stream](changes/cast.md#continuing-through-a-change-of-resolution)
+reached 1080p and the last picture past six seconds. The working tree
+also includes separate changes for [scaling](changes/cast.md#widescreen-scaling-in-the-emulator),
+[smaller pictures](changes/cast.md#smaller-streaming-pictures) and
+[late video fragments](changes/cast.md#waiting-for-video-at-startup).
+Those experiments are separate from the installed
+[graphics launcher](changes/cast-presentation.md#starting-graphics-with-the-receiver).
+The GPU handles presentation. The decoder and sound path are unchanged.
+
+The base also [logs what kind a restart was](changes/graphics-review.md#6-the-unexpected-restart),
+see `base/src/restart.rs`. At each start it switches on
+[protections of the kernel](roadmap.md#protecting-the-old-kernel), see `base/src/shield.rs`.
+Both are on the TV since December 28, 2026. In a private guest a Cast playback with the
+protections drew 298 of 300 pictures with both sounds right, against 297 without them.
+
+`lumo-net` has a [firewall and fewer rights](../base/README.md#who-can-reach-the-tv), on the TV since
+December 28. **A new Lumo program that listens on a port needs a line in `net/src/firewall.rs`,** or
+nobody reaches it. The login, `lumo-cli`, the search for the TV and films cast from the PC work through
+it. Lumo Remote, Home Assistant and a real phone's Cast have not been tried. If something cannot be
+reached, the switch **Firewall** on the page **Network** or `touch /data/lumo-net/firewall-off` over the
+login opens everything.
+
+The [update from the menu](alone.md#an-update-from-the-menu) works in closed guests: refusing a missing
+drive and a foreign signature, installing, discarding, one trial start, going back and keeping.
+The program is `first/src/bin/lumo-update.rs` and the page is `start/src/update.rs`.
+`start/alone.sh ... drive FOLDER RELEASE` signs a prepared release for the drive. Page and program are on the
+TV since December 28, 2026. **No update has been made there from the menu,** and no real USB drive has been tried.
+
+[Locked inputs](../base/README.md#locked-inputs) have a PIN in the menu under **Inputs**. That is in
+`base/src/lock.rs`, `base/src/tv/locks.rs`, `base/src/settings/locks.rs` and `base/src/menu/lock.rs`, and
+the keyboard has a layout for digits. It passed in a closed guest, also after power off. **Whatever
+changes the input has to go through `Tv::show` or `Tv::wake`,** or it leads past the PIN. The apps in
+Hub and Web have no lock yet, and nobody works on that. On the TV since December 28, 2026, where nothing is
+locked until somebody chooses a PIN.
+
+**To bring one of these to the TV by itself,** use `make build-base-update` or
+[`make build-part-update`](alone.md#changing-one-part) with `PART=network`, `phone` or `updater`. All start
+from the release that the TV runs and keep everything else byte for byte. In four closed guests with
+that release, `alone.sh ... update` installed each part, and `lumo-base` on top of the other three.
+
+In development Lumo [chooses the picture mode](../base/README.md#automatic-picture-modes) on inputs
+without a saved choice. It uses Calibrated for films with 24 pictures per second, Game above 60 and Computer
+for computer resolutions. A saved choice, including Standard, still wins.
+The rules are `Signal::purpose` and `Mode::for_purpose`, and `Looks` has the looks for all of them. **A
+comparison of pictures needs a chosen mode,** or `Automatic Mode` turned off. In a guest beside the
+installed release, all changes took as long as before but one: from a computer's picture to a film in 4K
+took 4.2 s instead of 3.4 s, in one run. The TV received the switch on December 28, 2026. The owner's
+new default is pending separate qualification.
+
+`lumo-base` now ends `lumo-net` or `lumo-phone` [when one hangs](../base/README.md#how-the-tv-stays-on), and
+neither can have more than 64 MB. That is in `base/src/parts.rs` and `base/src/parts/hearing.rs`. In closed
+guests both were frozen. They answered again after 84 to 94 seconds. Without this they stayed silent for the
+whole trial.
+**A program with a `Limit` has to answer at its socket within a minute,** whatever else it does.
+The reference TV still has no limit for Hub. The [development
+version](issues.md#pending-reliability-and-installation-checks) has a 64 MiB
+Hub limit and a guest check for an absent socket. Phone and network
+limits reached the TV on December 28, 2026. In the first 17 minutes there neither was ended without a reason,
+and nobody has frozen one on the TV. The 64 MB themselves were never reached: in a guest the limit was lowered
+from outside, and a `lumo-phone` without memory ended and was back at once.
+
+`lumo-base` now takes from each program [only the orders that it needs](../base/README.md#who-can-reach-the-tv).
+That is in `base/src/clients/rights.rs`. **A new order, or a new program that is not root, needs a line there,**
+or the base refuses it. The tests of `lumo-phone` check its orders against that list. In a guest beside the
+installed release a taken-over `lumo-net` could no longer press keys, change settings or open the pages of
+`lumo-phone`. On the TV since December 28, 2026.
+
+The [Cast settings reader](changes/cast.md#settings-and-the-parent-of-the-receiver)
+now opens the file once and bounds the read. The launcher in
+`52b9ec5eabc8` also waits five seconds after an error before retrying.
+Only the guest exercised a failed save. The identity stayed constant
+across the later physical updates.
+
+**Spanish and French** for the menu and messages are on the TV since December 28, 2026, under **System,
+Menu Language**, with English as the default. In a closed guest both worked. Nobody who speaks them has
+read them yet.
+
+`lumo-phone` no longer ends if another program has port 9000. That is in `phone/src/{server,service}.rs`, and on
+the TV since December 28, 2026. In a guest phones came in at port 7345 meanwhile, and `lumo-phone` had port 9000
+back 25 seconds after it was free. On the TV nobody has taken the port yet.
+
+Check the live release against the private record before preparing an update.
+Keep the matching base, player and receiver library together. The
+disconnected guest covers controls, playback and rollback. Phone
+playback and sign-in remain unverified.
+
+The earlier [chip decoder test](changes/cast.md#on-the-tv) restarted the
+TV unexpectedly. The [likely cause](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard)
+is a cached mapping. The [rollback](changes/cast.md#verified-rollback)
+preceded the software update. Never use that chip player build again.
+
+The owner's [standing permission for TV testing](board.md#when-a-change-is-allowed)
+applies only to the designated set during the current testing stage.
+Coordinate a single slot before connecting and
+make one change at a time. Give ten seconds' notice before a planned
+restart and again before interrupting the input. A hold suspends all
+access, including status reads, until the owner releases the TV. Restore
+the original input and hand back the verified state and outstanding issues.
+
+The optional [Lumo Hub](../hub/README.md) input runs on that base.
+Start with the [guest results](changes/hub.md) and `make test-hub`.
+**[Watch](roadmap.md#lumo-hub)** is the chosen layout. Its first action
+returns to the current input. The illustrated row holds editable favorites.
+Home on a phone is independently assignable. Keep media titles and progress
+in the design comparison until a player can actually resume them.
+
+The [Web and GPU handoff for December 27](changes/web-handoff-2026-12-27.md)
+records the last installed viewer, the interrupted repaint comparison,
+the guest playback experiments and the limits of the measurements.
+
+The reference TV now has [Web Engine](../web/README.md), Immich Lite
+and Litefin under **Watch → Apps**. The runtime and each web package
+are removable. Start with [the bench record](changes/web.md),
+`python3 -B web/trials.py --list` and `make test-web`. The TV now uses
+[private server presets](../web/README.md#set-a-server-for-each-visit).
+Litefin fetched the Jellyfin sign-in list. Immich Lite reached its
+server through a dedicated HTTPS path. Neither check used a household
+account. On the set, the [candidate](changes/web.md#release-files-on-the-tv)
+verified both packages in memory. With temporary test servers, Litefin
+completed Quick Connect and showed a twelve-film row and details.
+Immich Lite showed a timeline and a photo. Both reopened with their
+own saved session. Back from a movie or photo returned to its row.
+The updated viewer handles Back inside supported apps. At the top
+level it returns to the Apps tile. Exit restores the previous input.
+
+Start with the [plan](web-engine-plan.md), [TV platform comparison](changes/web-platforms.md),
+[on-set measurements](changes/web.md#real-tv-rendering-and-media-checks)
+and [Web graphics results](changes/web-graphics.md). Viewer 3 uses the
+Mali window on the set. In a disposable M60 guest the Litefin player
+played a generated local movie with GPU presentation and both
+virtual audio outputs. The [Web playback controls](changes/web-streaming.md)
+cover resume and fragmented video. A [shared picture test](changes/web-graphics.md#sharing-the-final-picture-buffer)
+also checked every pixel against the socket path. These experiments
+use separate disposable builds. A [combined guest](changes/web-graphics.md#switching-titles-with-page-animation)
+animated Litefin pages, switched movies and resumed the first title
+in one visit using the same 1080p GPU window.
+The set kept both graphics updates on December 27. The first updated
+Web support, with a separate viewer 3 engine for scrolling and fades.
+Both configured apps were updated and verified separately. The second
+changed only Base and its version for GPU Settings transitions. In a
+[fresh visit](changes/web-graphics.md#silent-checks-on-the-reference-tv)
+Litefin took 5.53 s to first frame. Down then OK opened the TV keyboard.
+No account or personal library was used. The
+[comparison](changes/web-graphics.md#the-effect-of-a-connected-input)
+exercises the menu over an active input, before and after a Web visit.
+Both kits exclude the experimental Web player.
+
+Do not reuse the [withdrawn hardware player](changes/cast.md#on-the-tv).
+The Web release built on it is superseded.
+
+Use the installed software receiver's matching base sources with the
+selected Web changes. Set `HUB_BASE` to the installed archive and
+use `WEB_SCOPE=runtime make build-web-release` to preserve unrelated
+programs, including the current receiver. The earlier Watch-only
+archive predates the Web Engine. A fresh build includes other work in
+progress. Check the current version before preparing another update.
 
 **Everything below describes the work beside the stock programs** up to December 23,
 2026. It stays as a record, and nothing new is built that way.

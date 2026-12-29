@@ -86,15 +86,35 @@ impl Program {
 }
 
 #[test]
+fn only_orders_that_change_nothing_leave_the_screen_alone() {
+    let asks = |order: &str| only_asks(&json!({"order": order}).to_string());
+    for order in [
+        "state", "settings", "screen", "web", "graphics", "focus", "input",
+    ] {
+        assert!(asks(order), "{order}");
+        let mut program = Program::new("");
+        program.ask(json!({"order": order})).unwrap();
+        assert!(program.orders.is_empty());
+    }
+    for order in [
+        "set", "do", "press", "hold", "release", "type", "pin", "say", "time", "", "other",
+    ] {
+        assert!(!asks(order), "{order}");
+    }
+    assert!(!only_asks("{\"order\":") && !only_asks(""));
+}
+
+#[test]
 fn the_state_tells_which_sound_arrives_and_which_leaves() {
     let mut program = Program::new("");
-    for (format, handed_on, leaves) in [
-        (Format::Stereo, false, "Stereo"),
-        (Format::DolbyDigital, false, "Stereo"),
-        (Format::DolbyDigital, true, "Dolby Digital"),
+    for (format, leaves) in [
+        (Format::Stereo, Format::Stereo),
+        (Format::DolbyDigital, Format::Stereo),
+        (Format::DolbyDigital, Format::DolbyDigital),
+        (Format::DolbyDigitalPlus, Format::DolbyDigital),
     ] {
-        program.tv.hears(Some(Heard { format, handed_on }));
-        let expected = json!({"format": format.title(), "leaves": leaves});
+        program.tv.hears(Some(Heard { format, leaves }));
+        let expected = json!({"format": format.title(), "leaves": leaves.title()});
         assert_eq!(program.state()["sound"], expected);
     }
     // What comes from another input is not known yet.
@@ -106,7 +126,9 @@ fn the_state_tells_which_sound_arrives_and_which_leaves() {
 #[test]
 fn the_state_has_every_setting_once() {
     let mut program = Program::new("");
-    program.tv.found(vec![&crate::settings::cast::GOOGLE_TERMS]);
+    program
+        .tv
+        .found(vec![&HUB, &PLAYER, &crate::settings::cast::GOOGLE_TERMS]);
     program
         .tv
         .plugged([true, false, true, false, false], program.now);
@@ -168,6 +190,8 @@ fn every_value_of_the_state_can_be_set() {
 #[test]
 fn the_state_has_the_time_only_if_the_tv_knows_it() {
     let mut program = Program::new("");
+    // The Cast receiver takes this from the same answer, and nobody has set up a processor here.
+    assert_eq!(program.state()["dolby_vision"], false);
     let time = Some(Duration::from_secs(1_798_125_931));
     let zone = "system/local_time_settings/timezone";
     program.set(zone, "Eastern Time");
@@ -175,6 +199,10 @@ fn the_state_has_the_time_only_if_the_tv_knows_it() {
     program.tv.tell_time(time, program.now);
     let there = "Thu, 24 Dec 2026 10:25:31 -0500";
     assert_eq!(program.state()["time"], there);
+    // Nobody has to tell it again before each question.
+    program.now += Duration::from_secs(5);
+    let later = "Thu, 24 Dec 2026 10:25:36 -0500";
+    assert_eq!(program.state()["time"], later);
     program.set(zone, "Not Set");
     assert_eq!(program.state()["time"], Json::Null);
 }
@@ -360,6 +388,51 @@ fn a_setting_without_effect_says_why() {
 }
 
 #[test]
+fn local_focus_never_includes_editable_text_or_a_pairing_number() {
+    let mut tv = Program::new("hdmi1.name_input = Personal\n");
+    let read = |p: &mut Program| {
+        let mut reply = p.ask(json!({"order":"focus"})).unwrap().unwrap();
+        assert_eq!(reply.as_object().unwrap().len(), 1);
+        reply["focus"].take()
+    };
+    let press = |p: &mut Program, key| p.done(json!({"order":"press","key":key}));
+    assert_eq!(
+        read(&mut tv),
+        json!({
+            "page":"none","row":null,"opens":null,"volume":false,"notice":false
+        })
+    );
+    for (n, key) in ["menu", "down", "down"].into_iter().enumerate() {
+        press(&mut tv, key);
+        let report = read(&mut tv);
+        assert_eq!(report["page"], "settings");
+        assert_eq!(report["row"], n);
+        assert_eq!(
+            report["opens"],
+            if n == 2 { json!("picture") } else { Json::Null }
+        );
+    }
+    press(&mut tv, "ok");
+    assert_eq!(read(&mut tv)["page"], "picture");
+    press(&mut tv, "exit");
+    press(&mut tv, "input");
+    assert_eq!(read(&mut tv)["page"], "chooser");
+    press(&mut tv, "exit");
+    tv.done(json!({"order":"say", "text":"Private notice"}));
+    let status = read(&mut tv);
+    assert_eq!(status["notice"], true);
+    assert!(!status.to_string().contains("Private"));
+    tv.done(json!({"order":"pin", "pin": "7531"}));
+    assert_eq!(
+        read(&mut tv),
+        json!({
+            "page":"other","row":null,"opens":null,"volume":false,
+            "notice":tv.tv.notice().is_some()
+        })
+    );
+}
+
+#[test]
 fn keys_do_what_they_do_on_the_remote_control() {
     let mut program = Program::new("");
     for key in ["menu", "down", "ok"] {
@@ -483,25 +556,25 @@ fn a_restart_does_not_switch_the_tv_on() {
 
 #[test]
 fn a_socket_starts_again_only_when_its_card_changes() {
-    let mut program = Program::new("hdmi5.hdmi_color = On\n");
+    let mut program = Program::new("hdmi5.hdmi_color = Off\n");
     assert_eq!(
         program.tv.promise().full_color,
-        [false, false, false, false, true]
+        [true, true, true, true, false]
     );
     // Also for an input that is not on the screen.
     for (path, value) in [
-        ("devices/hdmi1/hdmi_color", "On"),
-        ("devices/hdmi1/hdmi_color", "On"),
-        ("devices/hdmi5/hdmi_color", "Off"),
+        ("devices/hdmi2/hdmi_color", "Off"),
+        ("devices/hdmi2/hdmi_color", "Off"),
+        ("devices/hdmi5/hdmi_color", "On"),
     ] {
         program.set(path, value);
     }
     assert_eq!(program.orders, [Order::Cards, Order::Cards]);
     assert_eq!(
         program.tv.promise().full_color,
-        [true, false, false, false, false]
+        [true, false, true, true, true]
     );
-    let other = json!({"order": "set", "path": "devices/hdmi2/hdmi_color", "value": "On"});
+    let other = json!({"order": "set", "path": "devices/cast/hdmi_color", "value": "On"});
     assert_eq!(program.ask(other), Err("no such setting".into()));
 }
 
@@ -526,6 +599,142 @@ fn a_pin_stays_until_somebody_takes_it_away() {
     program.done(show);
     program.tv.pass(program.now + PIN_STAYS);
     assert_eq!(program.tv.pin(), None);
+}
+
+#[test]
+fn only_the_visible_pairing_request_can_be_consumed() {
+    let mut p = Program::new("");
+    let show = json!({"order":"pin","request":123456,"pin":"2471"});
+    let finish = json!({"order":"pin","request":123456});
+    let open = Some(json!({"pairing":true}));
+    assert_eq!(p.ask(show.clone()), Ok(open.clone()));
+    assert_eq!(
+        p.ask(json!({"order":"pin","request":999999})),
+        Err(OTHER_SCREEN.into())
+    );
+    for bad in [
+        json!(-1),
+        json!(0),
+        json!("123456"),
+        json!(1000000),
+        Json::Null,
+    ] {
+        assert_eq!(
+            p.ask(json!({"order":"pin","request":bad})),
+            Err(NO_VALUE.into())
+        );
+    }
+    assert_eq!(p.ask(json!({"order":"pin","pin":42})), Err(NO_VALUE.into()));
+    assert_eq!(p.tv.pin(), Some("2471"));
+    assert_eq!(p.ask(finish.clone()), Ok(Some(json!({"pairing":false}))));
+    assert_eq!(p.ask(finish.clone()), Err(OTHER_SCREEN.into()));
+    for key in ["back", "exit", "off", "listen"] {
+        assert_eq!(p.ask(show.clone()), Ok(open.clone()));
+        p.done(json!({"order":"press","key":key}));
+        assert_eq!(p.tv.pin(), None);
+        if matches!(key, "off" | "listen") {
+            assert!(p.ask(show.clone()).is_err());
+            assert!(!p.tv.screen_on());
+            p.done(json!({"order":"press","key":"on"}));
+        }
+        assert!(p.tv.screen_on());
+        assert_eq!(p.ask(finish.clone()), Err(OTHER_SCREEN.into()));
+    }
+    assert_eq!(p.ask(show), Ok(open));
+    // Even before the next call to pass(), the deadline counts.
+    p.now += PIN_STAYS;
+    assert_eq!(p.ask(finish), Err(OTHER_SCREEN.into()));
+}
+
+#[test]
+fn foreground_keeps_inputs_distinct_and_says_nothing_while_covered() {
+    let mut p = Program::new("google_terms = On\n");
+    p.tv.found(vec![&cast::GOOGLE_TERMS]);
+    assert_eq!(p.state()["foreground"], "hdmi1");
+    p.set("devices/current_input", "HDMI-5");
+    assert_eq!(p.state()["foreground"], "hdmi5");
+    p.done(json!({"order":"pin","pin":"7331"}));
+    assert_eq!(p.state().get("foreground"), Some(&Json::Null));
+    p.done(json!({"order":"pin"}));
+    p.tv.monitor_receiver(p.now);
+    p.set("devices/current_input", "Chromecast");
+    assert_eq!(p.state()["foreground"], Json::Null);
+    p.done(json!({"order":"casting","on":true}));
+    assert_eq!(p.state()["foreground"], "chromecast");
+    p.tv.receiver_ended(p.now);
+    assert_eq!(p.state()["foreground"], Json::Null);
+    p.set("devices/current_input", "HDMI-3");
+    p.done(json!({"order":"do","path":SCREEN_OFF}));
+    assert_eq!(p.state()["foreground"], Json::Null);
+    p.tv.press(Key::Off, p.now);
+    assert_eq!(p.state()["foreground"], Json::Null);
+}
+
+#[test]
+fn a_phone_can_recognize_googles_receiver_and_what_it_can_show() {
+    let mut program = Program::new("google_terms = On\npower_mode = Quick Start\n");
+    let number = "0123456789abcdef0123456789abcdef";
+    let meet = |number: &str| json!({"order": "receiver", "number": number});
+    program.tv.takes_movies(true);
+    program.done(meet(number));
+    assert_eq!(program.state()["receiver"], Json::Null, "no such program");
+    program.tv.found(vec![&cast::GOOGLE_TERMS]);
+    let receiver = json!({"number": number, "video": "1920x1080@60"});
+    assert_eq!(program.state()["receiver"], receiver);
+    let (zeros, long) = ("0".repeat(32), format!("{number}0"));
+    let strange = number.replace('a', "\u{e4}");
+    for wrong in ["", "12", &zeros, &long, &strange, &number.to_uppercase()] {
+        assert_eq!(program.ask(meet(wrong)), Err(NO_VALUE.into()), "{wrong}");
+    }
+    // It goes on while the TV only looks switched off.
+    program.done(json!({"order": "press", "key": "off"}));
+    assert_eq!(program.state()["receiver"], receiver);
+    program.tv.takes_movies(false);
+    let slow = json!({"number": number, "video": null});
+    assert_eq!(program.state()["receiver"], slow);
+    program.set("cast/google_terms", "Off");
+    assert_eq!(program.state()["receiver"], Json::Null);
+}
+
+#[test]
+fn the_receiver_says_when_somebody_casts() {
+    let mut program = Program::new("google_terms = On\n");
+    program.tv.found(vec![&crate::settings::cast::GOOGLE_TERMS]);
+    let casting = |on: Json| json!({"order": "casting", "on": on});
+    for wrong in [json!(1), json!("On"), Json::Null] {
+        assert_eq!(
+            program.ask(casting(wrong)),
+            Err("not one of its values".into())
+        );
+    }
+    program.ask(casting(json!(true))).unwrap();
+    assert_eq!(program.orders, [Order::Show(Input::CAST)]);
+    let input = json!({"input": "chromecast"});
+    assert_eq!(program.ask(json!({"order": "input"})), Ok(Some(input)));
+    program.ask(casting(json!(false))).unwrap();
+    program.now += Duration::from_secs(5);
+    let back = program.tv.pass(program.now);
+    assert_eq!(back, Some(Order::Show(Input::HDMI_1)));
+}
+
+#[test]
+fn the_receiver_has_to_be_certain_before_the_tv_turns_on() {
+    let mut program = Program::new("google_terms = On\npower_mode = Quick Start\n");
+    program.tv.found(vec![&crate::settings::cast::GOOGLE_TERMS]);
+    program.tv.press(Key::Off, program.now);
+    program.now += Duration::from_secs(60);
+    for by_sender in [json!(false), json!("true"), json!(1), Json::Null] {
+        let order = json!({"order": "casting", "on": true, "by_sender": by_sender});
+        program.ask(order).unwrap();
+        assert!(program.tv.is_asleep() && program.orders.is_empty());
+    }
+    // The program of another release does not say it at all.
+    let order = json!({"order": "casting", "on": true});
+    program.ask(order).unwrap();
+    assert!(program.tv.is_asleep());
+    let order = json!({"order": "casting", "on": true, "by_sender": true});
+    program.ask(order).unwrap();
+    assert_eq!(program.orders, [Order::Wake(Input::CAST)]);
 }
 
 #[test]
@@ -611,4 +820,30 @@ fn wrong_orders_change_nothing() {
     assert_eq!((answer.len(), order), (1, None));
     assert!(program.orders.is_empty());
     assert_eq!(program.state(), before);
+}
+
+#[test]
+fn player_switch_requires_the_extra_and_keeps_its_value_offline() {
+    use crate::settings::general::NETWORK;
+    let mut program = Program::new("");
+    let change = |value| json!({"order":"set", "path":"lumo/player","value":value});
+    assert!(
+        !program.state()["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["path"] == PLAYER.path)
+    );
+    assert!(program.ask(change("On")).is_err());
+    program.tv.found(vec![&HUB, &PLAYER, &NETWORK]);
+    assert!(program.tv.player_enabled());
+    program.tv.change(&NETWORK, 0, program.now);
+    assert!(!program.tv.player_enabled());
+    program.ask(change("Off")).unwrap();
+    program.tv.change(&NETWORK, 1, program.now);
+    assert!(!program.tv.player_enabled());
+    program.ask(change("On")).unwrap();
+    assert!(program.tv.player_enabled());
+    program.tv.change(&HUB, 0, program.now);
+    assert!(!program.tv.player_enabled());
 }

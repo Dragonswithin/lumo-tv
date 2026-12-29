@@ -4,42 +4,90 @@
 //! Each of them is a program of its own, so that a fault in it leaves the picture, the
 //! sound and the keys alone. A person can turn it off, and it can be missing altogether.
 //! It keeps what it has to remember in one folder of its own, so a `reset` knows what to
-//! delete.
+//! delete. That folder also goes when the owner has taken an extra away, and a part of it when
+//! they do not want the program to keep that, see `Program::secrets`.
 //!
 //! A thread for each program starts it, writes what it says into the log, and starts it
 //! again if it ends. One that ends again and again gets fewer and fewer tries. All of them
 //! end together with this program, and the kernel takes them first if the memory runs out.
+//!
+//! Four of them read what others have written: `lumo-net` and `lumo-phone` hear the network and the
+//! phones, and `lumo-hub` opens apps. Player reads films from a server. That must not cost the TV more than the program. So `hearing`
+//! also ends these when they hang, and they have a `Limit` for their memory. `lumo-cast` does longer
+//! work and is not asked.
 use crate::input::Input;
-use crate::note;
-use crate::settings::cast::GOOGLE_TERMS;
-use crate::settings::general::{NETWORK, PHONE_CONTROL};
+use crate::settings::cast::{GOOGLE_TERMS, REMEMBER_APP_DATA};
+use crate::settings::general::{HUB, NETWORK, PHONE_CONTROL, PLAYER};
 use crate::settings::{Setting, Settings};
+use crate::worker::{Job, MovieSource};
+use crate::{note, reset};
+use hearing::{Hearing, Pace};
+use lumo_line::cast::media::Link;
+use lumo_line::cast::memory::Memory;
 use lumo_line::mailbox::{Mailbox, Slot, mailbox};
 use lumo_line::wait;
 use std::io::{Read, Result};
 use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
+
+mod hearing;
+pub use hearing::connect as connect_guest;
+
+/// The phone service creates its own identity here on its first start.
+pub const PHONE_FOLDER: &str = "/data/lumo-phone";
 
 struct Program {
     path: &'static str,
     /// A file without which it is of no use. It is there only if somebody has installed that extra.
     /// For most programs it is the program itself.
     needs_file: &'static str,
-    /// The folder with its socket.
+    /// The folder with its socket. `lumo-cast` has none, and nobody asks it for pages of the menu,
+    /// see `menu::visit`.
     folder: &'static str,
     /// The folder with everything that it remembers.
     settings: &'static str,
     switch: &'static Setting,
     /// One more switch that it cannot do without.
     needs: &'static Setting,
+    /// For a program that reads what strangers have written.
+    limit: Option<Limit>,
+    /// What it may only remember while one more switch and its own are on: that one, and the name in
+    /// `settings`. As soon as somebody turns one of them off, even for a moment, this ends the
+    /// program and deletes it. The program itself may not run then.
+    secrets: Option<(&'static Setting, &'static str)>,
 }
 
-const PROGRAMS: [Program; 3] = [
+/// What the settings want of a program.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Wish {
+    /// It has to run.
+    runs: bool,
+    /// It may keep its `secrets`.
+    keeps: bool,
+}
+
+/// What a program can have before it has to start again.
+#[derive(Clone, Copy)]
+struct Limit {
+    /// In bytes of addresses, which are always more than it uses. With more the kernel refuses, and
+    /// the program ends.
+    memory: libc::rlim_t,
+    pace: Pace,
+}
+
+const LIMIT: Limit = Limit {
+    memory: MEMORY,
+    pace: Pace::USUAL,
+};
+
+const PROGRAMS: [Program; 5] = [
     Program {
         path: "/system/bin/lumo-net",
         needs_file: "/system/bin/lumo-net",
@@ -47,14 +95,28 @@ const PROGRAMS: [Program; 3] = [
         settings: "/data/lumo-net",
         switch: &NETWORK,
         needs: &NETWORK,
+        limit: Some(LIMIT),
+        secrets: None,
     },
     Program {
         path: "/system/bin/lumo-phone",
         needs_file: "/system/bin/lumo-phone",
         folder: "/tmp/lumo-phone",
-        settings: "/data/lumo-phone",
+        settings: PHONE_FOLDER,
         switch: &PHONE_CONTROL,
         needs: &NETWORK,
+        limit: Some(LIMIT),
+        secrets: None,
+    },
+    Program {
+        path: "/system/bin/lumo-hub",
+        needs_file: "/system/bin/lumo-hub",
+        folder: "/tmp/lumo-hub",
+        settings: "/data/lumo-hub",
+        switch: &HUB,
+        needs: &HUB,
+        limit: Some(LIMIT),
+        secrets: None,
     },
     Program {
         path: "/system/bin/lumo-cast",
@@ -64,18 +126,36 @@ const PROGRAMS: [Program; 3] = [
         settings: "/data/lumo-cast",
         switch: &GOOGLE_TERMS,
         needs: &NETWORK,
+        limit: None,
+        // See `cast/src/pages.rs`.
+        secrets: Some((&REMEMBER_APP_DATA, "pages")),
+    },
+    Program {
+        path: "/system/bin/lumo-player",
+        needs_file: "/system/bin/lumo-player",
+        folder: "/tmp/lumo-player",
+        settings: "/data/lumo-player",
+        switch: &PLAYER,
+        needs: &NETWORK,
+        // The same ceiling as Hub. File reads and the movie queue are bounded.
+        limit: Some(LIMIT),
+        secrets: None,
     },
 ];
 
 /// How long a program has for its end once it has to go.
 const PATIENCE: Duration = Duration::from_secs(3);
 /// The pause before another start. It doubles each time, unless the program ran for
-/// `STEADY` in between.
+/// `STEADY` in between or had to end because of its `secrets`.
 const FIRST_PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 const STEADY: Duration = Duration::from_secs(60);
 /// Longer lines are cut, in bytes.
 const LONGEST_LINE: usize = 200;
+/// In the emulator `lumo-net` had 5.2 MB of addresses at most. `lumo-phone` had 5.1 MB with all 24
+/// connections and 64 KB of a request in each. `lumo-hub` had 0.8 MB on the TV, and all its apps
+/// together are at most 200 KB. The rest is room for what comes later.
+const MEMORY: libc::rlim_t = 64 << 20;
 /// From -1000 to 1000: how early the kernel ends a program if there is no more memory.
 const TAKE_FIRST: &str = "500";
 
@@ -87,39 +167,72 @@ pub fn settings() -> [&'static Path; PROGRAMS.len()] {
 
 /// All programs that are there.
 #[derive(Default)]
-pub struct Parts(Vec<Part>);
+pub struct Parts {
+    active: Vec<Part>,
+    /// No settings, menus or apps from a previous household during a failed reset.
+    only_login: bool,
+}
 
 /// One program, in the hands of its thread.
 struct Part {
     program: &'static Program,
-    wanted: bool,
+    wish: Wish,
     reins: Reins,
 }
 
 /// What the thread of a program shares with everybody else.
 struct Reins {
-    /// Takes the wishes for the program: whether it has to run.
-    wishes: Slot<bool>,
-    /// Whether it runs now.
+    /// Takes the wishes for the program.
+    wishes: Slot<Wish>,
+    /// Whether it runs now, or this still has to delete something after its end.
     runs: Arc<AtomicBool>,
 }
 
 impl Parts {
-    /// Start the programs that a person wants.
-    pub fn start(settings: &Settings) -> Self {
+    /// Start the programs that a person wants, and forget the extras that are gone.
+    pub fn start(
+        settings: &Settings,
+        jobs: &Sender<Job>,
+        hub: impl Fn(bool) + Send + 'static,
+        cast_ended: impl Fn() + Send + 'static,
+    ) -> Self {
+        let mut hub = Some(Watch::Hub(Box::new(hub)));
+        let mut cast = Some(Watch::Cast(Box::new(cast_ended)));
+        for program in PROGRAMS.iter().filter(|program| program.is_taken_away()) {
+            if let Err(error) = reset::forget(Path::new(program.settings)) {
+                note!("{}: {error}", program.path);
+            }
+        }
+        // Do not start or advertise a server client with no way to use it.
         let there = PROGRAMS.iter().filter(|program| {
-            [program.path, program.needs_file]
-                .iter()
-                .all(|file| Path::new(file).exists())
+            program.is_there()
+                && (program.switch != &PLAYER
+                    || [&HUB, &NETWORK].into_iter().all(|part| {
+                        PROGRAMS
+                            .iter()
+                            .any(|other| other.switch == part && other.is_there())
+                    }))
         });
         let parts = there.filter_map(|program| {
-            let wanted = program.is_wanted(settings);
+            let wish = program.wish(settings);
             let mut command = Command::new(program.path);
             command.arg(format!("settings={}", program.settings));
-            match Keeper::start(command, wanted) {
+            let watch = if program.switch == &HUB {
+                hub.take()
+            } else if program.switch == &GOOGLE_TERMS {
+                cast.take()
+            } else {
+                None
+            };
+            let media = (program.switch == &GOOGLE_TERMS).then(|| jobs.clone());
+            let limit = program.limit.map(|limit| (limit, program.folder.into()));
+            let secrets = program
+                .secrets
+                .map(|(_, name)| Path::new(program.settings).join(name));
+            match Keeper::start(command, wish, watch, media, limit, secrets) {
                 Ok(reins) => Some(Part {
                     program,
-                    wanted,
+                    wish,
                     reins,
                 }),
                 Err(error) => {
@@ -128,57 +241,143 @@ impl Parts {
                 }
             }
         });
-        Self(parts.collect())
+        Self {
+            active: parts.collect(),
+            only_login: false,
+        }
+    }
+
+    /// The owner's login has its own supervisor. Leave it a route over the
+    /// cable, even if part of the old data could not be removed. The old Wi-Fi
+    /// credentials, fixed addresses and firewall exceptions must stay unused.
+    pub fn for_login() -> Self {
+        let folder = Path::new("/tmp/lumo-net-reset");
+        let network = PROGRAMS.iter().find(|p| p.switch == &NETWORK);
+        let start = |program: &'static Program| -> Result<Part> {
+            let command = fresh_network(program, folder)?;
+            let wish = Wish {
+                runs: true,
+                keeps: true,
+            };
+            let limit = program.limit.map(|limit| (limit, program.folder.into()));
+            let reins = Keeper::start(command, wish, None, None, limit, None)?;
+            Ok(Part {
+                program,
+                wish,
+                reins,
+            })
+        };
+        let part = network
+            .filter(|program| program.is_there())
+            .and_then(|program| {
+                start(program)
+                    .inspect_err(|error| note!("network during reset: {error}"))
+                    .ok()
+            });
+        Self {
+            active: part.into_iter().collect(),
+            only_login: true,
+        }
     }
 
     /// The switches of the programs.
     pub fn switches(&self) -> Vec<&'static Setting> {
-        self.0.iter().map(|part| part.program.switch).collect()
+        if self.only_login {
+            return Vec::new();
+        }
+        self.active.iter().map(|part| part.program.switch).collect()
     }
 
     /// The switches again, each with the folder where its program can be asked for its
     /// pages of the menu.
     pub fn folders(&self) -> Vec<(&'static Setting, PathBuf)> {
+        if self.only_login {
+            return Vec::new();
+        }
         let part = |part: &Part| (part.program.switch, part.program.folder.into());
-        self.0.iter().map(part).collect()
+        self.active.iter().map(part).collect()
     }
 
     /// Start and end programs after a change of the settings.
     pub fn follow(&mut self, settings: &Settings) {
-        for part in &mut self.0 {
-            part.want(part.program.is_wanted(settings));
+        if self.only_login {
+            return;
+        }
+        for part in &mut self.active {
+            part.want(part.program.wish(settings));
         }
     }
 
     /// Ask all of them to end, because the TV goes to standby or starts again.
     pub fn end(&mut self) {
-        self.0.iter_mut().for_each(|part| part.want(false));
+        for part in &mut self.active {
+            part.want(Wish {
+                runs: false,
+                ..part.wish
+            });
+        }
     }
 
     /// Wait for the end of all of them, but not longer than each of them has for it.
     pub fn wait(&self) {
         let late = Instant::now() + PATIENCE;
         let runs = |part: &Part| part.reins.runs.load(Ordering::Relaxed);
-        while self.0.iter().any(runs) && Instant::now() < late {
+        while self.active.iter().any(runs) && Instant::now() < late {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 }
 
+/// Repeated starts after an interrupted cleanup also begin with an empty
+/// temporary directory. A link in its place is removed without its target.
+fn fresh_network(program: &Program, folder: &Path) -> Result<Command> {
+    use std::os::unix::fs::DirBuilderExt;
+    reset::forget(folder)?;
+    std::fs::DirBuilder::new().mode(0o700).create(folder)?;
+    let mut command = Command::new(program.path);
+    command.arg(format!("settings={}", folder.display()));
+    Ok(command)
+}
+
 impl Program {
-    fn is_wanted(&self, settings: &Settings) -> bool {
+    fn is_there(&self) -> bool {
+        [self.path, self.needs_file]
+            .iter()
+            .all(|file| Path::new(file).exists())
+    }
+
+    /// The program of Lumo is there, but not the extra that it is for. If nobody can tell, it counts
+    /// as there, because this decides what gets deleted.
+    fn is_taken_away(&self) -> bool {
+        matches!(Path::new(self.needs_file).try_exists(), Ok(false))
+            && Path::new(self.path).exists()
+    }
+
+    fn wish(&self, settings: &Settings) -> Wish {
         let on = |setting| settings.value(setting, Input::ALL[0]) != 0;
-        on(self.switch) && on(self.needs)
+        Wish {
+            runs: on(self.switch) && on(self.needs) && (self.switch != &PLAYER || on(&HUB)),
+            keeps: self
+                .secrets
+                .is_none_or(|(switch, _)| on(switch) && on(self.switch)),
+        }
     }
 }
 
 impl Part {
-    fn want(&mut self, wanted: bool) {
-        if self.wanted != wanted {
-            self.wanted = wanted;
-            self.reins.wishes.put(wanted);
+    fn want(&mut self, wish: Wish) {
+        if self.wish != wish {
+            self.wish = wish;
+            self.reins.wishes.put(wish);
         }
     }
+}
+
+/// Hub announces its first frame. The receiver identifies itself to
+/// Base directly, but a failed launch can end without such a message.
+enum Watch {
+    Hub(Box<dyn Fn(bool) + Send>),
+    Cast(Box<dyn Fn() + Send>),
 }
 
 /// The thread that takes care of one program. The kernel ends the program together with
@@ -186,21 +385,46 @@ impl Part {
 struct Keeper {
     name: String,
     command: Command,
-    wishes: Mailbox<bool>,
-    wanted: bool,
+    wishes: Mailbox<Wish>,
+    wish: Wish,
+    /// There was a wish since the last deletion that it does not keep its `secrets`.
+    forgets: bool,
     runs: Arc<AtomicBool>,
+    watch: Option<Watch>,
+    media: Option<Sender<Job>>,
+    /// How often to ask the program with the socket in this folder.
+    asks: Option<(Pace, PathBuf)>,
+    secrets: Option<PathBuf>,
 }
 
 impl Keeper {
-    fn start(mut command: Command, wanted: bool) -> Result<Reins> {
+    fn start(
+        mut command: Command,
+        wish: Wish,
+        watch: Option<Watch>,
+        media: Option<Sender<Job>>,
+        limit: Option<(Limit, PathBuf)>,
+        secrets: Option<PathBuf>,
+    ) -> Result<Reins> {
         let name = Path::new(command.get_program()).file_name();
         let name = name.unwrap_or_default().to_string_lossy().into_owned();
         command.stdin(Stdio::null()).stdout(Stdio::null());
         command.stderr(Stdio::piped());
+        let memory = limit.as_ref().map(|(limit, _)| libc::rlimit {
+            rlim_cur: limit.memory,
+            rlim_max: limit.memory,
+        });
         // SAFETY: The new process only asks the kernel for something and uses no memory.
         unsafe {
-            command.pre_exec(|| {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if let Some(memory) = &memory
+                    && libc::setrlimit(libc::RLIMIT_AS, memory) != 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
                 Ok(())
             });
         }
@@ -210,8 +434,13 @@ impl Keeper {
             name,
             command,
             wishes,
-            wanted,
+            wish,
+            forgets: false,
             runs: runs.clone(),
+            watch,
+            media,
+            asks: limit.map(|(limit, folder)| (limit.pace, folder)),
+            secrets,
         };
         let thread = std::thread::Builder::new().name("part".into());
         thread.spawn(move || keeper.keep())?;
@@ -221,16 +450,33 @@ impl Keeper {
     fn keep(&mut self) {
         let mut pause = FIRST_PAUSE;
         loop {
-            while !self.wanted {
+            if self.forgets {
+                // Somebody has changed a switch, so this end is no fault of the program.
+                pause = FIRST_PAUSE;
+            }
+            // The program does not run now, so it cannot write them again. The power may go only
+            // after this.
+            self.delete_secrets();
+            self.runs.store(false, Ordering::Relaxed);
+            if !self.wish.runs {
                 self.listen(Duration::MAX);
                 pause = FIRST_PAUSE;
+                continue;
             }
             let start = Instant::now();
             self.runs.store(true, Ordering::Relaxed);
             let end = self.run().unwrap_or_else(|error| error.to_string());
-            self.runs.store(false, Ordering::Relaxed);
-            if !self.wanted {
+            match &self.watch {
+                Some(Watch::Hub(report)) => report(false),
+                Some(Watch::Cast(ended)) if self.wish.runs && !self.forgets => ended(),
+                _ => {}
+            }
+            if !self.wish.runs {
                 note!("{} is off", self.name);
+                continue;
+            }
+            if self.forgets {
+                note!("{} starts again without what it has stored", self.name);
                 continue;
             }
             if start.elapsed() >= STEADY {
@@ -239,7 +485,7 @@ impl Keeper {
             let seconds = pause.as_secs();
             note!("{} ended with {end}, again in {seconds} s", self.name);
             let again = Instant::now() + pause;
-            while self.wanted && Instant::now() < again {
+            while self.wish.runs && !self.forgets && Instant::now() < again {
                 self.listen(again.saturating_duration_since(Instant::now()));
             }
             pause = (pause * 2).min(LONGEST_PAUSE);
@@ -249,14 +495,41 @@ impl Keeper {
     /// Wait for another wish.
     fn listen(&mut self, time: Duration) {
         let _ = wait(&[self.wishes.as_fd()], time);
-        while let Some(wanted) = self.wishes.take() {
-            self.wanted = wanted;
+        while let Some(wish) = self.wishes.take() {
+            self.wish = wish;
+            self.forgets |= !wish.keeps;
+        }
+    }
+
+    fn delete_secrets(&mut self) {
+        let goes = std::mem::take(&mut self.forgets) || !self.wish.keeps;
+        let secrets = self.secrets.as_ref().filter(|_| goes);
+        if let Some(Err(error)) = secrets.map(|place| reset::forget(place)) {
+            note!("{}: {error}", self.name);
         }
     }
 
     /// Start the program and stay with it until its end. The answer says how it ended.
     fn run(&mut self) -> Result<String> {
-        let mut child = self.command.spawn()?;
+        // Only the receiver gets this connection. Give each run a new one, so the chips
+        // learn of its end even if the program cannot say anything more. The memory for the
+        // pictures goes along as its output, which it does not need for anything else.
+        if let Some(jobs) = &self.media {
+            let (base, receiver) = UnixStream::pair()?;
+            let mut link = Link::new(base)?;
+            match Memory::new() {
+                Ok((memory, file)) => {
+                    link = link.sharing(memory);
+                    self.command.stdout(file);
+                }
+                Err(error) => note!("{}: no memory for the pictures: {error}", self.name),
+            }
+            let _ = jobs.send(Job::Media(MovieSource::Cast, link));
+            self.command.stdin(std::os::fd::OwnedFd::from(receiver));
+        }
+        let child = self.command.spawn();
+        self.command.stdin(Stdio::null()).stdout(Stdio::null());
+        let mut child = child?;
         let _ = std::fs::write(format!("/proc/{}/oom_score_adj", child.id()), TAKE_FIRST);
         if let Some(words) = child.stderr.take() {
             self.follow(&child, words);
@@ -270,18 +543,33 @@ impl Keeper {
         Ok(child.wait()?.to_string())
     }
 
-    /// Write what the program says into the log until it stops to speak. Ask it to end in
+    /// Write what the program says into the log until it stops to speak or hangs. Ask it to end in
     /// between if nobody wants it any more.
     fn follow(&mut self, child: &Child, mut words: ChildStderr) {
         let mut text = Vec::new();
         let mut buffer = [0; 1024];
         let mut late: Option<Instant> = None;
+        let asks = self.asks.clone();
+        let mut hearing = asks.map(|(pace, folder)| Hearing::new(folder, pace, Instant::now()));
         loop {
-            let left = late.map_or(Duration::MAX, |late| {
-                late.saturating_duration_since(Instant::now())
+            let next = late.or(hearing.as_ref().map(Hearing::next));
+            let left = next.map_or(Duration::MAX, |next| {
+                next.saturating_duration_since(Instant::now())
             });
-            let ready = wait(&[words.as_fd(), self.wishes.as_fd()], left);
-            if ready.is_ok_and(|ready| ready[0]) {
+            let mut files = vec![words.as_fd(), self.wishes.as_fd()];
+            files.extend(hearing.as_ref().and_then(Hearing::file));
+            let ready = wait(&files, left).unwrap_or_default();
+            if let Some(hearing) = &mut hearing {
+                let now = Instant::now();
+                if ready.get(2) == Some(&true) {
+                    hearing.answered(now);
+                }
+                if late.is_none() && hearing.hangs(now) {
+                    note!("{} does not answer any more", self.name);
+                    return;
+                }
+            }
+            if ready.first() == Some(&true) {
                 match words.read(&mut buffer) {
                     Ok(length @ 1..) => text.extend(&buffer[..length]),
                     _ => return,
@@ -290,7 +578,7 @@ impl Keeper {
             }
             self.listen(Duration::ZERO);
             match late {
-                None if !self.wanted => {
+                None if !self.wish.runs || self.forgets => {
                     late = Some(Instant::now() + PATIENCE);
                     // SAFETY: Nobody has waited for the program yet, so the number is still
                     // its own.
@@ -307,6 +595,12 @@ impl Keeper {
         while let Some(end) = text.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = text.drain(..=end).collect();
             let line = String::from_utf8_lossy(&line[..end.min(LONGEST_LINE)]);
+            if let Some(Watch::Hub(report)) = &self.watch
+                && line == lumo_line::hub::READY
+            {
+                report(true);
+                continue;
+            }
             note!("{}: {line}", self.name);
         }
         if text.len() > LONGEST_LINE {
@@ -319,31 +613,61 @@ impl Keeper {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use lumo_line::server::Server;
 
-    /// A shell script as the program, which writes into a file of its own.
+    /// A shell script as the program, which writes into a file of its own. That file is also all
+    /// that it may only keep with a yes.
     struct Trial {
         file: PathBuf,
         parts: Parts,
     }
 
     impl Trial {
-        fn new(name: &str, script: &str, wanted: bool) -> Self {
+        fn new(name: &str, script: &str, runs: bool) -> Self {
+            Self::with(name, script, runs, None, None)
+        }
+
+        fn with_limit(name: &str, script: &str, limit: Limit, folder: PathBuf) -> Self {
+            Self::with(name, script, true, None, Some((limit, folder)))
+        }
+
+        fn with_media(name: &str, script: &str, jobs: Sender<Job>) -> Self {
+            Self::with(name, script, true, Some(jobs), None)
+        }
+
+        fn with(
+            name: &str,
+            script: &str,
+            runs: bool,
+            media: Option<Sender<Job>>,
+            limit: Option<(Limit, PathBuf)>,
+        ) -> Self {
             let file = format!("lumo-base-part-{name}-{}", std::process::id());
             let file = std::env::temp_dir().join(file);
             let mut command = Command::new("/bin/sh");
             command.args(["-c", script, "part"]).arg(&file);
+            let wish = Wish { runs, keeps: true };
+            let secrets = Some(file.clone());
             let part = Part {
                 program: &PROGRAMS[0],
-                wanted,
-                reins: Keeper::start(command, wanted).unwrap(),
+                wish,
+                reins: Keeper::start(command, wish, None, media, limit, secrets).unwrap(),
             };
-            let parts = Parts(vec![part]);
+            let parts = Parts {
+                active: vec![part],
+                only_login: false,
+            };
             Self { file, parts }
         }
 
-        fn want(&mut self, wanted: bool) {
-            self.parts.0[0].want(wanted);
+        fn want(&mut self, runs: bool) {
+            let keeps = self.parts.active[0].wish.keeps;
+            self.parts.active[0].want(Wish { runs, keeps });
+        }
+
+        fn keep(&mut self, keeps: bool) {
+            let runs = self.parts.active[0].wish.runs;
+            self.parts.active[0].want(Wish { runs, keeps });
         }
 
         fn text(&self) -> String {
@@ -355,6 +679,19 @@ mod tests {
             let end = Instant::now() + Duration::from_secs(10);
             while self.text() != text {
                 assert!(Instant::now() < end, "{:?}, not {text:?}", self.text());
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        /// Wait until there are whole lines that do not begin with these, and tell them.
+        fn after(&self, last: &str) -> String {
+            let end = Instant::now() + Duration::from_secs(10);
+            loop {
+                let text = self.text();
+                if text.ends_with('\n') && (last.is_empty() || !text.starts_with(last)) {
+                    return text;
+                }
+                assert!(Instant::now() < end, "{text:?}");
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
@@ -398,6 +735,61 @@ mod tests {
     }
 
     #[test]
+    fn a_program_that_hangs_starts_again_and_one_that_answers_stays() {
+        let folder = std::env::temp_dir().join(format!("lumo-part-hangs-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // The test has the socket, so the script answers as long as somebody does it here.
+        let mut server = Server::open(&folder).unwrap();
+        let answers = Arc::new(AtomicBool::new(true));
+        let goes_on = answers.clone();
+        let thread = std::thread::spawn(move || {
+            while goes_on.load(Ordering::Relaxed) {
+                for (client, _) in server.news().lines {
+                    server.say(client, "{\"failed\":\"\"}");
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            server
+        });
+        let limit = Limit {
+            memory: MEMORY,
+            pace: Pace {
+                every: Duration::from_millis(20),
+                silence: Duration::from_secs(1),
+            },
+        };
+        let script = "ulimit -v >> $1; exec sleep 60";
+        let trial = Trial::with_limit("hangs", script, limit, folder.clone());
+        let start = format!("{}\n", MEMORY >> 10);
+        trial.until(&start);
+        std::thread::sleep(Duration::from_millis(900));
+        assert_eq!(trial.text(), start);
+        answers.store(false, Ordering::Relaxed);
+        let _server = thread.join().unwrap();
+        trial.until(&start.repeat(2));
+        trial.end();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_receiver_gets_a_connection_and_a_memory_for_each_run() {
+        let script = "readlink /proc/$$/fd/0 /proc/$$/fd/1 | cut -c-8 >> $1";
+        let (jobs, received) = std::sync::mpsc::channel();
+        let trial = Trial::with_media("media", script, jobs);
+        trial.until("socket:[\n/memfd:l\n");
+        trial.until("socket:[\n/memfd:l\nsocket:[\n/memfd:l\n");
+        let jobs: Vec<_> = received.try_iter().collect();
+        assert!(matches!(
+            jobs[..],
+            [
+                Job::Media(MovieSource::Cast, _),
+                Job::Media(MovieSource::Cast, _)
+            ]
+        ));
+        trial.end();
+    }
+
+    #[test]
     fn a_program_that_does_not_want_to_end_has_to() {
         let script = "trap '' TERM; echo $$ > $1; while :; do sleep 0.02; done";
         let mut trial = Trial::new("stubborn", script, true);
@@ -419,6 +811,79 @@ mod tests {
     }
 
     #[test]
+    fn what_a_program_may_not_keep_goes_whether_it_runs_or_not() {
+        // Each run writes another number, and its last word.
+        let script = "trap 'echo end >> $1; exit' TERM; echo $$ >> $1; \
+                      while :; do sleep 0.02; done";
+        let mut trial = Trial::new("secrets", script, true);
+        let first = trial.after("");
+        // The switch was off for a moment only.
+        trial.keep(false);
+        trial.keep(true);
+        let second = trial.after(&first);
+        assert_eq!(second.lines().count(), 1, "{first:?}, {second:?}");
+        trial.want(false);
+        trial.until(&format!("{second}end\n"));
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(trial.text(), format!("{second}end\n"));
+        trial.keep(false);
+        trial.until("");
+        // Without the switch it starts with nothing each time, but it does run.
+        trial.want(true);
+        let third = trial.after("");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(trial.text(), third);
+        trial.want(false);
+        trial.until("");
+        trial.end();
+    }
+
+    #[test]
+    fn a_deletion_does_not_wait_for_the_next_try() {
+        let mut trial = Trial::new("pause", "echo start >> $1; exit 3", true);
+        trial.until("start\nstart\n");
+        let start = Instant::now();
+        trial.keep(false);
+        trial.keep(true);
+        trial.until("start\n");
+        assert!(start.elapsed() < FIRST_PAUSE * 2);
+        // And the next pause is the first one again, not the third.
+        trial.until("start\nstart\n");
+        assert!(start.elapsed() < FIRST_PAUSE * 3);
+        trial.end();
+    }
+
+    #[test]
+    fn an_extra_that_is_gone_has_nothing_left() {
+        let root = std::env::temp_dir().join(format!("lumo-base-gone-{}", std::process::id()));
+        let place = |name: &str| root.join(name).to_str().unwrap().to_owned().leak() as &str;
+        let program = Program {
+            path: place("program"),
+            needs_file: place("extra"),
+            ..PROGRAMS[3]
+        };
+        std::fs::create_dir_all(&root).unwrap();
+        let state = || (program.is_there(), program.is_taken_away());
+        assert_eq!(state(), (false, false));
+        std::fs::write(program.path, "").unwrap();
+        assert_eq!(state(), (false, true));
+        std::fs::write(program.needs_file, "").unwrap();
+        assert_eq!(state(), (true, false));
+        // Below a file there is no folder to look into, which is an error and no answer.
+        let unclear = format!("{}/x", program.needs_file).leak();
+        let unclear = Program {
+            needs_file: unclear,
+            ..program
+        };
+        let state = (unclear.is_there(), unclear.is_taken_away());
+        assert_eq!(state, (false, false));
+        std::fs::remove_dir_all(root).unwrap();
+        // The programs of Lumo itself are no extras.
+        let own = PROGRAMS.iter().filter(|it| it.path == it.needs_file);
+        assert_eq!(own.count(), 4);
+    }
+
+    #[test]
     fn each_program_has_a_folder_of_its_own_to_forget() {
         let folders = settings();
         for (i, folder) in folders.iter().enumerate() {
@@ -429,16 +894,67 @@ mod tests {
     }
 
     #[test]
+    fn reset_keeps_only_a_fresh_network_for_the_separate_owner_login() {
+        let root = std::env::temp_dir().join(format!("lumo-net-reset-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let folder = root.join("temporary");
+        std::os::unix::fs::symlink(&root, &folder).unwrap();
+        let old = root.join("network.json");
+        std::fs::write(&old, "old address").unwrap();
+        let network = PROGRAMS.iter().find(|p| p.switch == &NETWORK).unwrap();
+        let command = fresh_network(network, &folder).unwrap();
+        assert_eq!(command.get_program(), "/system/bin/lumo-net");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [std::ffi::OsString::from(format!(
+                "settings={}",
+                folder.display()
+            ))]
+        );
+        assert!(old.is_file());
+        assert!(folder.is_dir() && !folder.is_symlink());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        std::fs::remove_dir_all(root).unwrap();
+        let mut trial = Trial::with("reset", "exec sleep 60", true, None, None);
+        trial.parts.only_login = true;
+        trial.parts.follow(&Settings::read("network = Off"));
+        assert!(trial.parts.active[0].wish.runs);
+        assert!(trial.parts.switches().is_empty());
+        assert!(trial.parts.folders().is_empty());
+        trial.end();
+    }
+
+    #[test]
     fn without_the_network_no_phone_can_control_the_tv() {
         let wanted = |lines: &str| {
             let settings = Settings::read(lines);
-            PROGRAMS.map(|program| program.is_wanted(&settings))
+            PROGRAMS.map(|program| program.wish(&settings).runs)
         };
         // Google's software waits until the owner has accepted its terms.
-        assert_eq!(wanted(""), [true, true, false]);
-        assert_eq!(wanted("google_terms = On"), [true; 3]);
-        assert_eq!(wanted("google_terms = On\nnetwork = Off"), [false; 3]);
-        assert_eq!(wanted("phone_control = Off"), [true, false, false]);
-        assert_eq!(wanted("network = Off"), [false; 3]);
+        assert_eq!(wanted(""), [true, true, true, false, true]);
+        assert_eq!(wanted("google_terms = On"), [true; 5]);
+        assert_eq!(
+            wanted("google_terms = On\nnetwork = Off"),
+            [false, false, true, false, false]
+        );
+        assert_eq!(
+            wanted("phone_control = Off"),
+            [true, false, true, false, true]
+        );
+        assert_eq!(wanted("network = Off"), [false, false, true, false, false]);
+        assert_eq!(wanted("hub = Off"), [true, true, false, false, false]);
+        assert_eq!(wanted("player = Off"), [true, true, true, false, false]);
+        // What apps have stored stays without the network, but not without the owner's two choices.
+        let keeps = |lines: &str| {
+            let settings = Settings::read(&format!("google_terms = On\n{lines}"));
+            PROGRAMS.map(|program| program.wish(&settings).keeps)
+        };
+        assert_eq!(keeps(""), [true; 5]);
+        assert_eq!(keeps("network = Off"), [true; 5]);
+        assert_eq!(keeps("google_terms = Off"), [true, true, true, false, true]);
+        assert_eq!(
+            keeps("remember_app_data = Off"),
+            [true, true, true, false, true]
+        );
     }
 }

@@ -198,8 +198,8 @@ impl Ways {
     }
 
     /// The ways from an input. HDMI-1 to HDMI-4 share theirs, because the picture
-    /// processor only passes on the sound of the socket that it shows. For `Path::Inside` it
-    /// shows none, so nothing arrives there.
+    /// processor only passes on the sound of the socket that it shows. For
+    /// `Path::Inside` the player takes over the same outputs with its own samples.
     pub fn from(input: Input) -> Self {
         match input.path() {
             Path::Chip(_) | Path::Inside => Self {
@@ -217,10 +217,9 @@ impl Ways {
         }
     }
 
-    /// The way on which this format reaches the optical socket as it arrived. The main
-    /// processor hands on only Dolby Digital. That has a delay, which the way straight from
-    /// the socket has not.
-    pub fn untouched(self, format: Format) -> Way {
+    /// The way on which the optical socket sends this format. The main processor hands on only
+    /// Dolby Digital, and that has a delay, which the way straight from the socket has not.
+    pub fn sending(self, format: Format) -> Way {
         match (format, self.line) {
             (Format::Stereo, _) => Way::PlayedToOptical,
             (Format::DolbyDigital, _) => Way::HandedOnToOptical,
@@ -477,13 +476,13 @@ mod tests {
     fn compressed_sound_has_a_way_of_its_own_to_the_optical_socket() {
         let [chip, converter] = [Input::HDMI_1, Input::hdmi(5).unwrap()].map(Ways::from);
         for ways in [chip, converter] {
-            assert_eq!(ways.untouched(Format::Stereo), ways.optical);
-            let dolby = ways.untouched(Format::DolbyDigital);
+            assert_eq!(ways.sending(Format::Stereo), ways.optical);
+            let dolby = ways.sending(Format::DolbyDigital);
             assert_eq!(dolby, Way::HandedOnToOptical);
         }
         for format in [Format::DolbyDigitalPlus, Format::Dts] {
-            assert_eq!(chip.untouched(format), Way::ChipToOptical);
-            assert_eq!(converter.untouched(format), Way::ConverterToOptical);
+            assert_eq!(chip.sending(format), Way::ChipToOptical);
+            assert_eq!(converter.sending(format), Way::ConverterToOptical);
         }
     }
 

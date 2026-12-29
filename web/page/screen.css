@@ -1,0 +1,33 @@
+/* One CSS pixel is one pixel on the same 1080p layer used by the TV menu. */
+:root { --ink: #0a1720; --mint: #72edc6; --paper: #f4f5ef; --soft: #b0c5cf; }
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; font: 32px "DejaVu Sans", sans-serif;
+       color: var(--paper); background: var(--ink); }
+main { margin: 64px 96px 60px; height: 956px; display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 23px; font-weight: bold; }
+#brand { height: 56px; display: flex; align-items: center; gap: 6px; }
+#brand i { width: 9px; height: 27px; border-radius: 9px; background: var(--mint); }
+#brand i:nth-child(2) { height: 52px; }
+#brand i:nth-child(3) { height: 39px; }
+#brand i:nth-child(4) { height: 18px; }
+section { margin: auto 0; }
+h1 { margin: 0; font: bold 76px "DejaVu Sans", sans-serif; letter-spacing: -2px; }
+p, footer { margin: 18px 0 0; color: var(--soft); font-size: 31px; }
+nav { display: flex; gap: 32px; margin: 62px 0 36px; }
+button { width: 554px; text-align: left; font: bold 37px "DejaVu Sans", sans-serif;
+         color: var(--paper); background: #172d39; border: 2px solid #3a4f5c;
+         padding: 18px 18px 26px; border-radius: 32px; text-indent: 10px; outline: none; }
+button:focus, button[aria-current="true"] { color: var(--ink); background: var(--mint); border-color: var(--mint); }
+button span { width: 100%; aspect-ratio: 16/8; border-radius: 16px; margin-bottom: 22px; display: block; }
+.fit { position: relative; background: #0c1f2a; border: 3px solid var(--paper); }
+.fit i { position: absolute; inset: 6% 5%; border: 3px dashed var(--mint); }
+.fit::before, .fit::after { position: absolute; content: ""; inset: 50% 0 auto; border-top: 2px solid #577586; }
+.fit::after { inset: 0 50% 0 auto; border: none; border-left: 2px solid #577586; }
+.tones, .color { overflow: hidden; }
+.tones i, .color i { display: inline-block; height: 100%; vertical-align: top; }
+footer { display: flex; align-items: center; gap: 18px; font-size: 27px; }
+footer b { margin-left: 24px; color: var(--mint); }
+footer b:first-child { margin-left: 0; }
+aside, aside div { position: absolute !important; inset: 0; }
+aside span { position: absolute; background: var(--ink); padding: 18px 32px; left: 50%; bottom: 80px;
+             transform: translateX(-50%); white-space: nowrap; font-size: 28px; border-radius: 24px; }

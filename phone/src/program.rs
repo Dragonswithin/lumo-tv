@@ -71,6 +71,7 @@ pub fn understand(lines: &[String]) -> Result<Vec<Value>, Failure> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use lumo_base::clients::rights::{PHONE, may};
     use lumo_base::settings::Settings;
     use lumo_base::tv::Tv;
     use lumo_line::server::Server;
@@ -111,7 +112,9 @@ pub(crate) mod tests {
                 return Err(Failure::Silent);
             }
             self.orders.push(order.clone());
-            understand(&self.tv.answer(&order.to_string(), Instant::now()).0)
+            let line = order.to_string();
+            assert!(may(Some(PHONE), 0, &line), "the base refuses {line}");
+            understand(&self.tv.answer(&line, Instant::now()).0)
         }
 
         fn tell(&mut self, order: &Value) -> Result<(), Failure> {

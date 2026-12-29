@@ -6,19 +6,21 @@
 //!
 //! The elements move for 110 to 240 ms. The eyes can follow that, and nobody has to wait.
 //! Short ways and those that somebody sees often take the least.
+use crate::refresh::PICTURE;
 use std::time::{Duration, Instant};
 
-/// A picture reaches the screen this long after its drawing began. The number for a
-/// picture is the one of that moment, so the first picture of a movement already moves.
-const AHEAD: Duration = Duration::from_micros(16_700);
+/// `Pace` gives each picture the time that is so long before it is seen. The number for a
+/// picture is the one of that later moment, so the first one of a movement already moves.
+const AHEAD: Duration = PICTURE;
 
-/// A number that starts fast and arrives slowly.
+/// A number that starts fast and arrives slowly, or the other way around when it leaves.
 #[derive(Clone, Copy, Debug)]
 pub struct Glide {
     from: f32,
     to: f32,
     start: Option<Instant>,
     length: Duration,
+    leaves: bool,
 }
 
 impl Glide {
@@ -29,6 +31,7 @@ impl Glide {
             to: value,
             start: None,
             length,
+            leaves: false,
         }
     }
 
@@ -39,7 +42,17 @@ impl Glide {
             self.from = self.at(now - AHEAD);
             self.to = target;
             self.start = Some(now);
+            self.leaves = false;
         }
+        self.at(now)
+    }
+
+    /// The same for something large that goes out of the picture. It is fastest at the end.
+    /// Otherwise it would be gone after a few steps, before the eyes can follow.
+    pub fn leave(&mut self, target: f32, now: Instant) -> f32 {
+        let is_new = target != self.to;
+        self.toward(target, now);
+        self.leaves |= is_new;
         self.at(now)
     }
 
@@ -49,7 +62,13 @@ impl Glide {
     }
 
     fn at(&self, now: Instant) -> f32 {
-        self.to + (self.from - self.to) * self.left(now).powi(3)
+        let left = self.left(now);
+        let way = if self.leaves {
+            left * (2.0 - left)
+        } else {
+            left.powi(3)
+        };
+        self.to + (self.from - self.to) * way
     }
 
     /// How much of the time of the movement is left, 1 to 0.
@@ -82,6 +101,23 @@ mod tests {
             let took = now + AHEAD - start;
             assert!(took >= LENGTH && took <= LENGTH + Duration::from_millis(step + 1));
         }
+    }
+
+    #[test]
+    fn what_leaves_becomes_faster_until_it_is_gone() {
+        let start = Instant::now();
+        let mut glide = Glide::new(1.0, LENGTH);
+        let steps = (0..11).map(|step| start + PICTURE * step);
+        let places: Vec<_> = steps.map(|now| glide.leave(0.0, now)).collect();
+        let ways: Vec<_> = places.windows(2).map(|two| two[0] - two[1]).collect();
+        assert!(places[0] < 1.0 && places[9] > 0.0 && places[10] == 0.0);
+        assert!(ways[..9].is_sorted(), "{ways:?}");
+        // It can still come back, as something that arrives.
+        let mut glide = Glide::new(1.0, LENGTH);
+        let there = glide.leave(0.0, start);
+        let back = glide.toward(1.0, start + PICTURE);
+        assert!(there < back && back < 1.0);
+        assert_eq!(glide.toward(1.0, start + LENGTH + PICTURE), 1.0);
     }
 
     #[test]

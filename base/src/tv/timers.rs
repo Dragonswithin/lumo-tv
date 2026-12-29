@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! When the TV turns itself off.
 //!
-//! There are two reasons: the sleep timer, and an input without a picture. A person sets
-//! both in `settings::general`. The sleep timer counts for one evening, so its value is
-//! here and not in the file with the settings.
+//! There are three reasons: the sleep timer, an input without a picture, and the end of a cast
+//! that has turned the TV on, see `casting`. A person sets the first two in `settings::general`.
+//! The sleep timer counts for one evening, so its value is here and not in the file with the
+//! settings.
 //!
 //! One minute before the end there is a warning. Any key in that minute keeps the TV on.
 //! While the screen is off, nobody can see it, and then a key does what it always does.
@@ -26,6 +27,8 @@ pub struct Timers {
     dark: Option<Instant>,
     /// The value of `SLEEP_TIMER`, and the end that it means.
     sleep: Option<(i16, Instant)>,
+    /// From when on nobody needs a TV any more that only a cast has turned on.
+    unneeded: Option<Instant>,
     /// Whether the last minute has begun.
     near: bool,
 }
@@ -36,6 +39,7 @@ impl Timers {
             used: now,
             dark: Some(now),
             sleep: None,
+            unneeded: None,
             near: false,
         }
     }
@@ -63,6 +67,7 @@ impl Timers {
         self.used(now);
         if self.near {
             self.sleep = self.sleep.filter(|(_, end)| *end > now + MINUTE);
+            self.unneeded = None;
         }
         std::mem::take(&mut self.near)
     }
@@ -73,7 +78,7 @@ impl Timers {
         let end = self.end(settings);
         let over = end.is_some_and(|end| end <= now);
         if over {
-            (self.used, self.sleep) = (now, None);
+            (self.used, self.sleep, self.unneeded) = (now, None, None);
         }
         self.near = !over && end.is_some_and(|end| end <= now + MINUTE);
         over
@@ -97,7 +102,15 @@ impl Timers {
             .zip(settings.time(&AUTO_POWER_OFF))
             .map(|(dark, time)| dark.max(self.used) + time);
         let sleep = self.sleep.map(|(_, end)| end);
-        [sleep, without_picture].into_iter().flatten().min()
+        // The warning has its minute here, too.
+        let unneeded = self.unneeded.map(|from| from + MINUTE);
+        let all = [sleep, without_picture, unneeded];
+        all.into_iter().flatten().min()
+    }
+
+    /// What `casting` knows about it. It says so again before each `pass`.
+    pub fn unneeded(&mut self, from: Option<Instant>) {
+        self.unneeded = from;
     }
 
     /// The value of `SLEEP_TIMER`.
@@ -217,6 +230,26 @@ mod tests {
             (timers.sleep(), timers.next(&Settings::default())),
             (0, None)
         );
+    }
+
+    #[test]
+    fn a_tv_turns_off_a_minute_after_the_cast_that_has_turned_it_on() {
+        let (settings, start) = (Settings::default(), Instant::now());
+        let mut timers = Timers::new(start);
+        timers.picture(true, start);
+        timers.unneeded(Some(start + minutes(3)));
+        assert_eq!(timers.next(&settings), Some(start + minutes(3)));
+        let mut another = timers;
+        assert!(!timers.pass(&settings, start + minutes(3)) && timers.warning().is_some());
+        assert!(timers.pass(&settings, start + minutes(4)));
+        assert_eq!(timers.next(&settings), None);
+        // Another cast, and a key.
+        another.pass(&settings, start + minutes(3));
+        let mut kept = another;
+        another.unneeded(None);
+        assert!(!another.pass(&settings, start + minutes(9)) && another.warning().is_none());
+        assert!(kept.key(start + minutes(3)));
+        assert!(!kept.pass(&settings, start + minutes(9)));
     }
 
     #[test]

@@ -25,6 +25,11 @@ does not stop an assistant at the last step. The TV asks each assistant to get a
 what nobody can undo or what would shut it out, such as turning off the network.
 
 The number for a new phone and secret texts such as a Wi-Fi password never leave the screen.
+In [Lumo Player](../player/README.md), the TV reports the app, its
+standard actions and numbered rows. Server addresses, search text, library
+titles, account details, sign-in codes and item identifiers stay out of
+the TV screen and Web reports. The Player tools can report titles and
+progress only while you enable access for that visit.
 
 ## What it can do
 

@@ -3,11 +3,11 @@
 //! through, and a record of what has changed.
 //!
 //! The canvas of the screen comes from `Canvas::new`. A smaller one holds a part of the
-//! picture that moves or fades as a whole, and `Canvas::lay` lays it over another one, a
-//! large one with the help of the `crew`. The pixels are in a `Raster`, so that large flat
-//! areas cost little. Nothing here knows how the picture reaches the screen:
-//! `Layer::update` takes the changed part of each row from `take_changes`. Letters come
-//! from `text`.
+//! picture. `Canvas::lay` lays one that moves or fades over another, and `Canvas::put`
+//! copies one that is opaque, a large one with the help of the `crew`. The pixels are in a
+//! `Raster`, so that large flat areas cost little. Nothing here knows how the picture
+//! reaches the screen: `Layer::update` takes the changed part of each row from
+//! `take_changes`. Letters come from `text`.
 use crate::area::{Area, Rows};
 use crate::color::{Inks, fade, laid, over, part, with_alpha};
 use crate::crew::share;
@@ -149,6 +149,28 @@ impl Canvas {
                 *pixel = color(x - left, y - top);
             }
         }
+        self.has_changed(seen);
+    }
+
+    /// Paint a still illustration directly into the destination, one row at
+    /// a time. Fill the whole slice, starting at the given x and y. Large
+    /// areas share the same workers as the screen layer. A clipped piece,
+    /// such as the edge of a focused card, does not wake them up.
+    pub(crate) fn paint_rows(&mut self, area: Area, paint: impl Fn(i32, i32, &mut [u32]) + Sync) {
+        let (seen, (left, top)) = (self.visible(area), self.origin);
+        if seen.is_empty() {
+            return;
+        }
+        let columns = seen.x as usize..seen.right() as usize;
+        let rows = self
+            .raster
+            .rows()
+            .skip(seen.y as usize)
+            .take(seen.height as usize);
+        let rows = (seen.y..).zip(rows);
+        share((seen.width * seen.height) as usize, rows, |(y, row)| {
+            paint(seen.x - left, y - top, row.renew(columns.clone()));
+        });
         self.has_changed(seen);
     }
 
@@ -318,6 +340,32 @@ impl Canvas {
         self.has_changed(seen);
     }
 
+    /// Copy another canvas that has no clear or dark glass in it, with its upper left corner
+    /// at `x`, `y`. What is flat in it stays flat, so that whatever is drawn over it costs
+    /// little.
+    pub(crate) fn put(&mut self, x: i32, y: i32, other: &Self) {
+        let area = self.placed(other.size.moved(x, y));
+        let seen = self.on_canvas(area);
+        if seen.is_empty() {
+            return;
+        }
+        let first = (seen.x - area.x) as usize;
+        let start = seen.x as usize;
+        let rows = (0..).zip(self.raster.rows());
+        let rows = rows.skip(seen.y as usize).take(seen.height as usize);
+        share((seen.width * seen.height) as usize, rows, |(y, mut row)| {
+            let theirs = first..first + seen.width as usize;
+            for (place, piece) in other.raster.pieces((y - area.y) as usize, theirs) {
+                let place = place.start - first + start..place.end - first + start;
+                match piece {
+                    Piece::Flat(color) => row.fill(place, color),
+                    Piece::Mixed(from) => row.again().renew(place).copy_from_slice(from),
+                }
+            }
+        });
+        self.has_changed(seen);
+    }
+
     /// Remember that something is new in an area, in coordinates of the whole canvas.
     pub(crate) fn has_changed(&mut self, area: Area) {
         for y in area.y..area.bottom() {
@@ -418,6 +466,38 @@ mod tests {
     }
 
     #[test]
+    fn whole_rows_and_individual_pixels_agree_at_a_clip() {
+        let draw = |rows| {
+            let mut canvas = Canvas::new();
+            canvas.rounded(Area::SCREEN, 0, RED);
+            canvas.take_changes();
+            // Both ends split raster blocks. The large clip also exercises
+            // the worker path, with a second, small clip on top.
+            for clip in [Area::new(15, 91, 1476, 530), Area::new(45, 301, 5, 17)] {
+                canvas.within(clip, |canvas| {
+                    canvas.moved(12, 50, |canvas| {
+                        let color = |x: i32, y: i32| 0xff00_0000 | (x as u32) << 12 | y as u32;
+                        if rows {
+                            canvas.paint_rows(Area::SCREEN, |left, y, row| {
+                                for (x, pixel) in (left..).zip(row) {
+                                    *pixel = color(x, y);
+                                }
+                            });
+                        } else {
+                            canvas.paint(Area::SCREEN, color);
+                        }
+                    });
+                });
+            }
+            (
+                canvas.pixels(),
+                canvas.take_changes().each().collect::<Vec<_>>(),
+            )
+        };
+        assert!(draw(true) == draw(false));
+    }
+
+    #[test]
     fn nothing_is_drawn_outside_of_the_clip_or_the_screen() {
         let mut canvas = Canvas::new();
         let big = Area::new(-50, -50, 5000, 5000);
@@ -434,6 +514,42 @@ mod tests {
         let row = &canvas.pixels()[1070 * WIDTH..];
         assert_eq!((row[1912], row[1899]), (2, 0));
         assert_eq!((canvas.origin, canvas.clip), ((0, 0), Area::SCREEN));
+    }
+
+    #[test]
+    fn a_copy_is_as_good_as_the_drawing_and_as_flat() {
+        let area = Area::new(0, 0, 640, 400);
+        let draw = |canvas: &mut Canvas| {
+            canvas.rounded(area, 0, 0xff10_2030);
+            canvas.rounded(Area::new(30, 20, 500, 300), 28, RED);
+            canvas.paint(Area::new(200, 90, 100, 60), |x, y| {
+                0xff00_0000 | (x * y) as u32
+            });
+        };
+        let mut picture = Canvas::sized(area);
+        draw(&mut picture);
+        // The large one goes to the workers.
+        let clips = [Area::SCREEN, Area::new(301, 117, 87, 210)];
+        for (x, y) in [(0, 0), (160, 33), (247, 500), (-37, -8), (1500, 900)] {
+            for clip in clips {
+                let [mut drawn, mut copied] = [(); 2].map(|()| {
+                    let mut canvas = Canvas::new();
+                    canvas.rounded(Area::SCREEN, 0, 0xffff_ffff);
+                    canvas.take_changes();
+                    canvas
+                });
+                drawn.within(clip, |canvas| canvas.moved(x, y, draw));
+                copied.within(clip, |canvas| canvas.put(x, y, &picture));
+                assert!(drawn.pixels() == copied.pixels(), "{x} {y} {clip:?}");
+                let [drawn, copied] = [drawn, copied].map(|mut canvas| canvas.take_changes());
+                assert!(drawn.each().eq(copied.each()));
+            }
+        }
+        let mut canvas = Canvas::new();
+        canvas.put(160, 0, &picture);
+        assert_eq!(canvas.raster.row(200).color(192..352), Some(RED));
+        assert_eq!(canvas.raster.row(110).color(352..608), None);
+        assert_eq!(canvas.raster.row(110).color(464..608), Some(RED));
     }
 
     #[test]

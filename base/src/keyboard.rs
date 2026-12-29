@@ -10,16 +10,19 @@
 //! small ones, and Menu brings them wherever the focus is. The digits of a remote control
 //! are written at once.
 //!
+//! A PIN has digits only, so its keyboard has two rows: the digits, and what ends it.
+//!
 //! The three buttons on the TV are enough, too. Two of them go through all keys in one
 //! line, and from row to row while they are held. The third one chooses. The title is the
 //! way back, as on a page of the menu. It is far from the keys, so that nobody leaves by
 //! accident: above the text, and between the last key and the first one.
 use crate::keys::{Button, Key};
+use crate::lock;
 use std::fmt;
 use std::ops::{Range, RangeInclusive};
 use std::time::{Duration, Instant};
 
-/// The size of the keyboard in keys. The last row has wider ones.
+/// The size of the largest keyboard in keys. The last row has wider ones.
 pub const COLUMNS: usize = 11;
 pub const ROWS: usize = 5;
 
@@ -37,6 +40,18 @@ const FIRST: usize = 2 * COLUMNS + 5;
 const READABLE: Duration = Duration::from_millis(1500);
 /// How long a held button on the TV stays in a row.
 const ROW: Duration = Duration::from_millis(250);
+
+/// What a text is, so which keys it needs and who may read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Text {
+    Name,
+    /// Shows dots, and the last letter for a moment. A key shows all of it.
+    Password,
+    /// Only digits. A person who chooses one can look at it like at a password.
+    NewPin,
+    /// Whoever sits beside the person who types it must not read it.
+    Pin,
+}
 
 /// What is on a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,8 +109,8 @@ pub struct Keyboard {
     title: String,
     /// How many letters the text needs, and how many it can have.
     length: RangeInclusive<usize>,
-    /// It is a password, and nobody can read it at the moment.
-    secret: bool,
+    kind: Text,
+    /// Nobody can read it at the moment.
     hidden: bool,
     text: Vec<char>,
     /// The number of letters before the cursor.
@@ -127,11 +142,24 @@ fn around(place: usize, way: isize, count: usize) -> usize {
 impl Keyboard {
     /// A keyboard for a text with so many letters. A `secret` text shows dots.
     pub fn new(title: &str, secret: bool, length: RangeInclusive<usize>) -> Self {
+        let kind = if secret { Text::Password } else { Text::Name };
+        Self::of(kind, title, length)
+    }
+
+    /// A keyboard for a PIN, or for a `new` one.
+    pub fn pin(title: &str, new: bool) -> Self {
+        let kind = if new { Text::NewPin } else { Text::Pin };
+        let mut keyboard = Self::of(kind, title, lock::LENGTH);
+        keyboard.go_to(FIRST % COLUMNS);
+        keyboard
+    }
+
+    fn of(kind: Text, title: &str, length: RangeInclusive<usize>) -> Self {
         let mut keyboard = Self {
             title: title.into(),
             length,
-            secret,
-            hidden: secret,
+            kind,
+            hidden: kind != Text::Name,
             text: Vec::new(),
             cursor: 0,
             fresh: None,
@@ -161,7 +189,12 @@ impl Keyboard {
     }
 
     pub fn is_secret(&self) -> bool {
-        self.secret
+        self.kind != Text::Name
+    }
+
+    /// Whether it takes digits only.
+    pub fn is_pin(&self) -> bool {
+        matches!(self.kind, Text::Pin | Text::NewPin)
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -193,7 +226,7 @@ impl Keyboard {
 
     /// When the new letter of a hidden text becomes a dot.
     pub fn readable_until(&self) -> Option<Instant> {
-        self.fresh.filter(|_| self.hidden)
+        self.fresh.filter(|_| self.hidden && self.kind != Text::Pin)
     }
 
     /// Whether the text can be done as it is.
@@ -205,6 +238,11 @@ impl Keyboard {
         self.focus
     }
 
+    /// The number of rows that this keyboard has.
+    pub fn rows(&self) -> usize {
+        if self.is_pin() { 2 } else { ROWS }
+    }
+
     /// All keys, in the order in which the buttons on the TV go through them.
     pub fn keys(&self) -> Vec<Spot> {
         let letters = match self.layer {
@@ -213,15 +251,21 @@ impl Keyboard {
             Layer::Signs => SIGNS,
         };
         let digits = DIGITS.chars().map(Cap::Letter).chain([Cap::Delete]);
-        let letters = letters.iter().flat_map(|row| row.chars()).map(Cap::Letter);
-        let space = (Cap::Letter(' '), if self.secret { 2 } else { 4 });
-        let show = (Cap::Show, if self.secret { 2 } else { 0 });
+        let letters = letters.iter().filter(|_| !self.is_pin());
+        let letters = letters.flat_map(|row| row.chars()).map(Cap::Letter);
+        // Shift, the signs, the space, Show and Done. Each row is full.
+        let [shift, signs, space, show, done] = match self.kind {
+            Text::Name => [2, 2, 4, 0, 3],
+            Text::Password => [2, 2, 2, 2, 3],
+            Text::NewPin => [0, 0, 0, 5, 6],
+            Text::Pin => [0, 0, 0, 0, 11],
+        };
         let wide = [
-            (Cap::Shift, 2),
-            (Cap::Signs, 2),
-            space,
-            show,
-            (Cap::Done, 3),
+            (Cap::Shift, shift),
+            (Cap::Signs, signs),
+            (Cap::Letter(' '), space),
+            (Cap::Show, show),
+            (Cap::Done, done),
         ];
         let mut place = 0;
         let keys = digits.chain(letters).map(|cap| (cap, 1)).chain(wide);
@@ -250,6 +294,7 @@ impl Keyboard {
             Key::Back if self.text.is_empty() => return held.is_none().then_some(Typed::Left),
             Key::Back => self.delete(),
             Key::Exit => return Some(Typed::Left),
+            Key::Menu if self.is_pin() => {}
             Key::Menu => {
                 self.layer = match self.layer {
                     Layer::Small => Layer::Large,
@@ -257,7 +302,13 @@ impl Keyboard {
                     Layer::Signs => Layer::Small,
                 }
             }
-            Key::Digit(digit) => self.write((b'0' + digit).into(), now),
+            Key::Digit(digit) => {
+                self.write((b'0' + digit).into(), now);
+                if self.is_pin() {
+                    // Somebody with digits on the remote control needs only OK after them.
+                    self.go_to(self.keys().len() - 1);
+                }
+            }
             _ => {}
         }
         None
@@ -278,7 +329,8 @@ impl Keyboard {
 
     /// Write a letter at the cursor if the text can have one more.
     pub fn write(&mut self, letter: char, now: Instant) {
-        if self.text.len() < *self.length.end() {
+        let fits = !self.is_pin() || letter.is_ascii_digit();
+        if fits && self.text.len() < *self.length.end() {
             self.text.insert(self.cursor, letter);
             self.cursor += 1;
             self.fresh = Some(now + READABLE);
@@ -303,7 +355,7 @@ impl Keyboard {
         let begins = self.cursor == 0 || self.text[self.cursor - 1] == ' ';
         self.layer = match self.layer {
             Layer::Capitals => Layer::Capitals,
-            _ if begins && !self.secret => Layer::Large,
+            _ if begins && self.kind == Text::Name => Layer::Large,
             _ => Layer::Small,
         };
     }
@@ -342,14 +394,14 @@ impl Keyboard {
     fn step(&mut self, way: isize) {
         let (is_up, has_text) = (way < 0, !self.text.is_empty());
         match self.focus {
-            Focus::Title if is_up => self.go_to_row(ROWS - 1),
+            Focus::Title if is_up => self.go_to_row(self.rows() - 1),
             Focus::Title if has_text => self.focus = Focus::Text,
             Focus::Text if is_up => self.focus = Focus::Title,
             Focus::Title | Focus::Text => self.go_to_row(0),
             Focus::Key(key) => match self.keys()[key].row {
                 0 if is_up && has_text => self.focus = Focus::Text,
                 0 if is_up => self.focus = Focus::Title,
-                row => self.go_to_row(around(row, way, ROWS)),
+                row => self.go_to_row(around(row, way, self.rows())),
             },
         }
     }
@@ -405,10 +457,10 @@ impl Keyboard {
                 self.hold.1 = held + ROW;
                 let row = match self.focus {
                     Focus::Key(key) => self.keys()[key].row,
-                    _ => ROWS,
+                    _ => self.rows(),
                 };
-                match around(row, way, ROWS + 1) {
-                    ROWS => self.focus = Focus::Title,
+                match around(row, way, self.rows() + 1) {
+                    row if row == self.rows() => self.focus = Focus::Title,
                     row => self.go_to_row(row),
                 }
             }

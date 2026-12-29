@@ -47,16 +47,22 @@ impl Running {
                 let files: Vec<_> = server.files().collect();
                 wait(&files, Duration::from_millis(5)).unwrap();
                 let now = Instant::now() + *shift.lock().unwrap();
-                server.go_on(now, |request| {
+                server.go_on(now, |request, pending| {
+                    if request.uri == "/delayed" && pending.is_none() {
+                        let _ = sender.send("waiting".into());
+                        return Delivery::Later(Pending::Launch(crate::launch::Launch::waiting(
+                            now + Duration::from_secs(3),
+                        )));
+                    }
                     let _ = sender.send(request.uri.clone());
                     let body = String::from_utf8_lossy(&request.body);
                     let size = request.uri.strip_prefix("/size/");
                     let size = size.map_or(0, |size| size.parse().unwrap());
                     let more = "x".repeat(size);
-                    Reply {
+                    Delivery::Now(Reply {
                         code: 200,
                         body: json!({"URI": request.uri, "BODY": body, "MORE": more}),
-                    }
+                    })
                 });
                 count.fetch_add(1, Relaxed);
             }
@@ -149,6 +155,24 @@ fn a_connection_serves_many_requests() {
     let body = ask(&mut phone, "/size/3000000").unwrap();
     assert_eq!(body["MORE"].as_str().unwrap().len(), 3_000_000);
     assert_eq!(server.asked.try_iter().count(), 51);
+}
+
+#[test]
+fn waiting_for_a_launch_does_not_block_a_second_remote_or_reorder_a_pipeline() {
+    let server = Running::start();
+    let mut phone = server.phone();
+    phone
+        .write_all(b"PUT /delayed HTTP/1.1\r\nContent-Length: 0\r\n\r\nGET /after HTTP/1.1\r\n\r\n")
+        .unwrap();
+    phone.flush().unwrap();
+    assert_eq!(server.asked.recv_timeout(PATIENCE).unwrap(), "waiting");
+    ask(&mut server.phone(), "/key").unwrap();
+    assert_eq!(server.asked.recv_timeout(PATIENCE).unwrap(), "/key");
+    assert!(server.asked.try_recv().is_err());
+    *server.ahead.lock().unwrap() += Duration::from_secs(4);
+    for expected in ["/delayed", "/after"] {
+        assert_eq!(hear(&mut phone).unwrap().1["URI"], expected);
+    }
 }
 
 #[test]
@@ -282,4 +306,30 @@ fn a_phone_that_stops_in_the_middle_loses_its_connection() {
     ask(&mut resting, "/").unwrap();
     server.pass(Duration::from_secs(361));
     assert!(ask(&mut resting, "/").is_err());
+}
+
+#[test]
+fn a_port_of_another_program_takes_nothing_from_the_phones() {
+    let (config, _) = pair();
+    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = other.local_addr().unwrap();
+    let any = SocketAddr::from(([127, 0, 0, 1], 0));
+    let mut server = Server::open(config.clone(), &[any, taken]).unwrap();
+    assert_eq!(server.listeners.len(), 1);
+    assert_eq!(server.taken().collect::<Vec<_>>(), [taken.port()]);
+    // It wakes up for the next attempt, which finds the port as soon as it is free.
+    let again = server.deadline().unwrap();
+    let answer = |_: &crate::http::Request, _: Option<Pending>| -> Delivery {
+        unreachable!("nobody has asked")
+    };
+    server.go_on(again, answer);
+    assert_eq!(server.listeners.len(), 1);
+    drop(other);
+    server.go_on(again, answer);
+    assert_eq!(server.listeners.len(), 1);
+    server.go_on(server.deadline().unwrap(), answer);
+    assert_eq!(server.listeners[1].local_addr().unwrap(), taken);
+    assert_eq!((server.taken().count(), server.deadline()), (0, None));
+    // Without the first one no phone finds the TV, so the program has to start again.
+    assert!(Server::open(config, &[taken, any]).is_err());
 }

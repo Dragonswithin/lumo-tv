@@ -7,13 +7,13 @@
 //! The whole home network can reach the program. So it gives up root before it hears
 //! anything, and works as a user of its own.
 //!
-//! The base reaches it over a socket, for its pages in the menu.
+//! The base reaches it over a socket, for its pages in the menu. Those can let phones and
+//! assistants in, so that socket is for root alone.
 use crate::announce::{self, Announcement};
 use crate::api::Interface;
 use crate::chance::stir;
 use crate::device::{self, Device};
 use crate::identity::prepare;
-use crate::pages;
 use crate::pairing::Pairing;
 use crate::phones::Phones;
 use crate::program::Neighbor;
@@ -56,7 +56,7 @@ pub fn run(options: Options) -> Result<()> {
     let mut folder = Folder::open(&options.settings)?;
     let serial = device::serial(&options.record);
     std::fs::create_dir_all(&options.run)?;
-    let mut control = Control::open(&options.run)?;
+    let mut control = Control::private(&options.run)?;
     if is_root() {
         folder.give_to(USER)?;
         folder = folder.enter()?;
@@ -67,6 +67,11 @@ pub fn run(options: Options) -> Result<()> {
     let address = |port: &u16| SocketAddr::from((options.address, *port));
     let addresses: Vec<_> = options.ports.iter().map(address).collect();
     let mut server = Server::open(identity.config()?, &addresses)?;
+    for port in server.taken() {
+        note(&format!(
+            "another program has port {port}, so phones only find the first one"
+        ));
+    }
     let mut chance = [0; 4];
     let done = SystemRandom::new().fill(&mut chance);
     done.map_err(|_| Error::other("no random numbers"))?;
@@ -109,10 +114,12 @@ pub fn run(options: Options) -> Result<()> {
         let now = Instant::now();
         interface.go_on(now);
         for (client, line) in control.news().lines {
-            let answer = pages::answer(&mut interface.phones, &line);
+            let answer = interface.page(&line);
             answer.iter().for_each(|line| control.say(client, line));
         }
-        server.go_on(now, |request| interface.answer(request, now));
+        server.go_on(now, |request, pending| {
+            interface.deliver(request, now, pending)
+        });
         announcement.go_on(now, || interface.name());
     }
 }

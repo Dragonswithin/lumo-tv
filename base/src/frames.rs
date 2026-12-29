@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The screen memory with the two frames of the layer, and what is in them.
+//! The screen memory with the three frames of the layer, and what is in them.
 //!
 //! The screen memory has no cache, and there are two ways to write into it:
 //!
 //! - Single stores into this program's own mapping. The processor waits for each of them,
 //!   so only the pixels that have changed are written, two at a time.
 //! - Calls of the driver's `write`. In the driver's own mapping, stores can queue up, but
-//!   every call takes a while. So each row is written in one piece, from the first block
-//!   that has changed to the last.
+//!   every call takes a while. So blocks that have not changed are only left out where
+//!   there are several of them side by side.
 //!
 //! Which way is faster depends on the memory, so `Frames::new` tries both and keeps to the
 //! better one. If the driver refuses a call later, the stores take over. For a large part
@@ -15,14 +15,21 @@
 //! Then the `crew` shares the rows.
 //!
 //! The screen memory is never read. A copy of each frame in ordinary memory tells what is
-//! in it, and `prepare` writes only where the canvas is different. The two frames take
+//! in it, and `prepare` writes only where the canvas is different. Two of the frames take
 //! turns, so each one also has to catch up on the picture that only the other one got.
 //! After the last picture of a movement, that waits until nothing is new.
+//!
+//! The frames lie one below the other. When nothing moves, `Layer` shows the middle one, so
+//! there is a hidden one at both sides for a new picture that comes in as a whole, see
+//! `Slide`. A `Writer` fills it row by row while the first part of it is on the screen
+//! already. What such a frame had before stays known, so a page that comes back costs only
+//! what is different.
 use crate::area::Rows;
 use crate::canvas::Canvas;
 use crate::crew::share;
 use crate::note;
-use crate::raster::{BLOCK, Raster};
+use crate::raster::{BLOCK, Raster, Row};
+use crate::slide::Side;
 use crate::{HEIGHT, WIDTH};
 use std::cell::RefCell;
 use std::fs::File;
@@ -31,11 +38,15 @@ use std::ops::Range;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::FileExt;
 use std::ptr::{NonNull, null_mut};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The size of a frame in bytes.
 pub const FRAME: usize = WIDTH * HEIGHT * 4;
+/// How many there are, and the one that has another one at both sides.
+pub const COUNT: usize = 3;
+pub const MIDDLE: usize = 1;
 /// How many rows are written to find out which way is faster.
 const TRIED: usize = 64;
 /// How many pixels a call writes then: about as many as a row of the menu has.
@@ -57,7 +68,7 @@ impl Pair {
     }
 }
 
-/// This program's own mapping of both frames.
+/// This program's own mapping of all frames.
 struct Mapping(NonNull<Pairs>);
 
 // SAFETY: The mapping belongs to this value alone.
@@ -70,7 +81,7 @@ impl Mapping {
         let start = unsafe {
             libc::mmap(
                 null_mut(),
-                2 * FRAME,
+                COUNT * FRAME,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_SHARED,
                 driver.as_raw_fd(),
@@ -84,17 +95,17 @@ impl Mapping {
         Ok(Self(start))
     }
 
-    /// The rows of the first frame, and then those of the second one.
+    /// The rows of the first frame, then those of the second one and so on.
     fn rows(&mut self) -> &mut [Pairs] {
-        // SAFETY: `new` has mapped two frames, and only this value uses them.
-        unsafe { std::slice::from_raw_parts_mut(self.0.as_ptr(), 2 * HEIGHT) }
+        // SAFETY: `new` has mapped all frames, and only this value uses them.
+        unsafe { std::slice::from_raw_parts_mut(self.0.as_ptr(), COUNT * HEIGHT) }
     }
 }
 
 impl Drop for Mapping {
     fn drop(&mut self) {
         // SAFETY: `new` made this mapping, and nothing uses it after this.
-        unsafe { libc::munmap(self.0.as_ptr().cast(), 2 * FRAME) };
+        unsafe { libc::munmap(self.0.as_ptr().cast(), COUNT * FRAME) };
     }
 }
 
@@ -103,15 +114,15 @@ pub struct Frames {
     driver: File,
     mapping: Mapping,
     by_call: bool,
-    copies: [Raster; 2],
+    copies: [Raster; COUNT],
     /// The parts of the canvas that have changed since the last write to a frame.
-    missing: [Rows; 2],
+    missing: [Rows; COUNT],
     /// The number of the frame on the screen. `Layer` changes it when it exchanges them.
     pub shown: usize,
 }
 
 impl Frames {
-    /// Take the first two frames of the driver's memory, and clear them.
+    /// Take the first frames of the driver's memory, and clear the two that take turns.
     pub fn new(driver: File) -> Result<Self> {
         let mut mapping = Mapping::new(&driver)?;
         let (stores, calls) = try_both(&driver, &mut mapping);
@@ -119,10 +130,10 @@ impl Frames {
             driver,
             mapping,
             // While something moves, about half of the pixels of a row stay the same. Only
-            // the stores can leave them out.
+            // the stores can leave all of them out.
             by_call: calls.as_ref().is_ok_and(|calls| 2 * calls < stores),
-            copies: [(); 2].map(|()| Raster::new(WIDTH, HEIGHT)),
-            missing: [Rows::all(), Rows::all()],
+            copies: [(); COUNT].map(|()| Raster::new(WIDTH, HEIGHT)),
+            missing: [(); COUNT].map(|()| Rows::all()),
             shown: 0,
         };
         // Nobody knows what is in the frames. It is replaced before anything moves, because
@@ -130,12 +141,12 @@ impl Frames {
         let mut empty = Canvas::new();
         frames.copies.iter_mut().for_each(Raster::forget);
         let start = Instant::now();
-        for shown in [0, 1] {
+        for shown in [0, MIDDLE] {
             frames.shown = shown;
             frames.prepare(&mut empty);
         }
         // The first picture is a new one, even if it is empty.
-        frames.missing = [Rows::all(), Rows::all()];
+        frames.missing = [(); COUNT].map(|()| Rows::all());
         // How much can move at once depends on this, and only the TV itself can tell it.
         let all = nanoseconds(start.elapsed(), 2 * HEIGHT);
         let calls = calls.map_or_else(|error| error.to_string(), |calls| format!("{calls} ns"));
@@ -149,43 +160,207 @@ impl Frames {
     /// Write what the hidden frame misses, and return its number. `None` means that the
     /// other one, on the screen, already shows the canvas.
     pub fn prepare(&mut self, canvas: &mut Canvas) -> Option<usize> {
-        let changes = canvas.take_changes();
-        for missing in &mut self.missing {
-            missing.join(&changes);
-        }
-        let hidden = 1 - self.shown;
-        while let Err(error) = self.write(hidden, &canvas.raster) {
-            note!("the screen layer takes no more calls: {error}");
-            // Nobody can refuse a store, so there is no third time.
-            self.by_call = false;
-            self.copies[hidden].forget();
-            self.missing[hidden] = Rows::all();
-        }
+        self.take_changes(canvas);
+        let hidden = self.hidden();
+        self.fill(hidden, &canvas.raster);
         let is_new = !self.missing[self.shown].is_empty();
         is_new.then_some(hidden)
     }
 
-    /// Write what a frame misses of a picture.
-    fn write(&mut self, frame: usize, picture: &Raster) -> Result<()> {
-        let missing = std::mem::replace(&mut self.missing[frame], Rows::none());
-        let first = frame * HEIGHT;
-        let rows = self.copies[frame].rows();
-        let rows = rows.zip(&mut self.mapping.rows()[first..]).enumerate();
-        let rows = rows.filter(|(y, _)| !missing.columns(*y).is_empty());
-        let (driver, by_call, failed) = (&self.driver, self.by_call, Mutex::new(None));
-        share(missing.size(), rows, |(y, (mut copy, pairs))| {
-            let columns = missing.columns(y);
-            if !by_call {
-                copy.follow(picture, y, columns, pairs, Pair::set);
-                return;
+    /// The frame for the next picture. From the middle, it is the one that misses less.
+    fn hidden(&self) -> usize {
+        let missing = |frame: usize| self.missing[frame].size();
+        match self.shown {
+            MIDDLE if missing(0) <= missing(COUNT - 1) => 0,
+            MIDDLE => COUNT - 1,
+            _ => MIDDLE,
+        }
+    }
+
+    /// The frame at this side of the one on the screen, if there is one.
+    pub fn beside(&self, side: Side) -> Option<usize> {
+        let below = self.shown + 1;
+        match side {
+            Side::Above => self.shown.checked_sub(1),
+            Side::Below => (below < COUNT).then_some(below),
+        }
+    }
+
+    fn take_changes(&mut self, canvas: &mut Canvas) {
+        let changes = canvas.take_changes();
+        for missing in &mut self.missing {
+            missing.join(&changes);
+        }
+    }
+
+    /// Write what the middle frame misses of the picture on the screen, which is in another
+    /// one. The canvas can be ahead of that picture already.
+    pub fn copy_to_middle(&mut self) {
+        let picture = std::mem::take(&mut self.copies[self.shown]);
+        // What the screen misses of the canvas can be in the middle frame.
+        let ahead = self.missing[self.shown].clone();
+        self.missing[MIDDLE].join(&ahead);
+        self.fill(MIDDLE, &picture);
+        self.copies[self.shown] = picture;
+        self.missing[MIDDLE] = ahead;
+    }
+
+    /// Write a frame while the screen shows it: only what it misses of the canvas.
+    pub fn follow(&mut self, canvas: &mut Canvas) {
+        self.take_changes(canvas);
+        self.fill(self.shown, &canvas.raster);
+    }
+
+    /// Write one band of a possible next page into the unused lower
+    /// frame. Keep that frame fully dirty relative to the real canvas:
+    /// it can be asked for anything next, even halfway through this.
+    pub(crate) fn prepare_below(&mut self, first: usize, band: &Canvas) -> bool {
+        let size = band.visible(crate::area::Area::SCREEN);
+        if self.shown != MIDDLE
+            || first >= HEIGHT
+            || size.width != WIDTH as i32
+            || size.x != 0
+            || size.y != 0
+            || size.is_empty()
+        {
+            return false;
+        }
+        let frame = MIDDLE + 1;
+        let start = frame * HEIGHT + first;
+        self.missing[frame] = Rows::all();
+        let target = Target {
+            driver: &self.driver,
+            by_call: self.by_call,
+            first: start,
+            missing: Rows::all(),
+        };
+        let count = (size.height as usize).min(HEIGHT - first);
+        for i in 0..count {
+            let row = self.copies[frame].row(first + i);
+            let pairs = &mut self.mapping.rows()[start + i];
+            if let Err(error) = target.write(i, row, pairs, &band.raster) {
+                self.refused(frame, &error);
+                return false;
             }
-            let changed = copy.follow(picture, y, columns, &mut [(); WIDTH / 2], |(), _| ());
-            if let Err(error) = call(driver, first + y, picture, y, changed) {
+        }
+        true
+    }
+
+    /// Begin to write a canvas into a hidden frame, from the edge that is seen first. It is
+    /// the frame on the screen from now on.
+    pub fn begin<'a>(&'a mut self, frame: usize, side: Side, canvas: &'a mut Canvas) -> Writer<'a> {
+        self.take_changes(canvas);
+        self.shown = frame;
+        let missing = std::mem::replace(&mut self.missing[frame], Rows::none());
+        let rows = self.copies[frame].rows();
+        let rows = rows.zip(&mut self.mapping.rows()[frame * HEIGHT..]);
+        let mut rows: Vec<_> = rows.enumerate().collect();
+        // The last one is the next one.
+        if side == Side::Below {
+            rows.reverse();
+        }
+        Writer {
+            to: Target {
+                driver: &self.driver,
+                by_call: self.by_call,
+                first: frame * HEIGHT,
+                missing,
+            },
+            picture: &canvas.raster,
+            rows,
+        }
+    }
+
+    /// A `Writer` for this frame has failed or is lost. Write all of it again.
+    pub fn repeat(&mut self, canvas: &Canvas, error: &Error) {
+        let frame = self.shown;
+        self.refused(frame, error);
+        self.fill(frame, &canvas.raster);
+    }
+
+    fn refused(&mut self, frame: usize, error: &Error) {
+        note!("the screen layer takes no more calls: {error}");
+        // Nobody can refuse a store, so there is no third time.
+        self.by_call = false;
+        self.copies[frame].forget();
+        self.missing[frame] = Rows::all();
+    }
+
+    /// Write what a frame misses of a picture, however often that takes.
+    fn fill(&mut self, frame: usize, picture: &Raster) {
+        while let Err(error) = self.write(frame, picture) {
+            self.refused(frame, &error);
+        }
+    }
+
+    fn write(&mut self, frame: usize, picture: &Raster) -> Result<()> {
+        let to = Target {
+            driver: &self.driver,
+            by_call: self.by_call,
+            first: frame * HEIGHT,
+            missing: std::mem::replace(&mut self.missing[frame], Rows::none()),
+        };
+        let rows = self.copies[frame].rows();
+        let rows = rows.zip(&mut self.mapping.rows()[to.first..]).enumerate();
+        let rows = rows.filter(|(y, _)| !to.missing.columns(*y).is_empty());
+        let failed = Mutex::new(None);
+        share(to.missing.size(), rows, |(y, (copy, pairs))| {
+            if let Err(error) = to.write(y, copy, pairs, picture) {
                 *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
             }
         });
         let failed = failed.into_inner().unwrap_or_else(PoisonError::into_inner);
         failed.map_or(Ok(()), Err)
+    }
+}
+
+/// Where the rows of a picture go, and how.
+struct Target<'a> {
+    driver: &'a File,
+    by_call: bool,
+    /// The first row of the frame, counted through all frames.
+    first: usize,
+    missing: Rows,
+}
+
+impl Target<'_> {
+    /// Write what the frame misses of a row. `copy` and `pairs` are what is known of it and
+    /// its place in the mapping.
+    fn write(&self, y: usize, mut copy: Row, pairs: &mut Pairs, picture: &Raster) -> Result<()> {
+        let columns = self.missing.columns(y);
+        if !self.by_call {
+            copy.follow(picture, y, columns, pairs, Pair::set, drop);
+            return Ok(());
+        }
+        let mut done = Ok(());
+        let write = |part| {
+            if done.is_ok() {
+                done = call(self.driver, self.first + y, picture, y, part);
+            }
+        };
+        copy.follow(picture, y, columns, &mut [(); WIDTH / 2], |(), _| (), write);
+        done
+    }
+}
+
+/// Fills a frame row by row. Another thread can do that while the screen comes closer to the
+/// rows that are not there yet.
+pub struct Writer<'a> {
+    to: Target<'a>,
+    picture: &'a Raster,
+    rows: Vec<(usize, (Row<'a>, &'a mut Pairs))>,
+}
+
+impl Writer<'_> {
+    /// Write until this many rows are in the frame. `ready` tells others how many there are.
+    pub fn write(&mut self, until: usize, ready: &AtomicUsize) -> Result<()> {
+        while HEIGHT - self.rows.len() < until
+            && let Some((y, (copy, pairs))) = self.rows.pop()
+        {
+            self.to.write(y, copy, pairs, self.picture)?;
+            ready.store(HEIGHT - self.rows.len(), Ordering::Release);
+        }
+        Ok(())
     }
 }
 
@@ -212,8 +387,8 @@ fn try_both(driver: &File, mapping: &mut Mapping) -> (u128, Result<u128>) {
     (stores, calls)
 }
 
-/// Where a pixel is in the driver's memory. The rows of the second frame come after those
-/// of the first one.
+/// Where a pixel is in the driver's memory. The rows of each frame come after those of the
+/// one before it.
 fn place(x: usize, y: usize) -> u64 {
     ((y * WIDTH + x) * size_of::<u32>()) as u64
 }
@@ -242,7 +417,7 @@ fn bytes(pixels: &[u32]) -> &[u8] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::area::Area;
     use crate::shape::circle;
@@ -250,51 +425,61 @@ mod tests {
 
     /// A file in the place of the screen memory, with old garbage in it.
     fn memory() -> File {
-        static COUNT: AtomicU32 = AtomicU32::new(0);
-        let number = (std::process::id(), COUNT.fetch_add(1, Relaxed));
+        static FILES: AtomicU32 = AtomicU32::new(0);
+        let number = (std::process::id(), FILES.fetch_add(1, Relaxed));
         let path = std::env::temp_dir().join(format!("lumo-frames-{}-{}", number.0, number.1));
         let mut options = File::options();
         let file = options.read(true).write(true).create_new(true).open(&path);
         std::fs::remove_file(path).unwrap();
         let file = file.unwrap();
-        file.write_all_at(&vec![0x9e; 2 * FRAME], 0).unwrap();
+        file.write_all_at(&vec![0x9e; COUNT * FRAME], 0).unwrap();
         file
     }
 
-    /// The memory and the frames in it, for each of the two ways.
-    fn frames() -> [(File, Frames); 2] {
-        [false, true].map(|by_call| {
-            let memory = memory();
-            let mut frames = Frames::new(memory.try_clone().unwrap()).unwrap();
-            frames.by_call = by_call;
-            // So this way has to write one whole frame.
-            frames.copies[0].forget();
-            (memory, frames)
-        })
+    /// The memory and the frames in it, for one of the two ways to write.
+    pub(crate) fn frames(by_call: bool) -> (File, Frames) {
+        let memory = memory();
+        let mut frames = Frames::new(memory.try_clone().unwrap()).unwrap();
+        frames.by_call = by_call;
+        // So this way has to write one whole frame.
+        frames.copies[0].forget();
+        (memory, frames)
     }
 
-    fn pixels(memory: &File, frame: usize) -> Vec<u32> {
+    fn both() -> [(File, Frames); 2] {
+        [false, true].map(frames)
+    }
+
+    /// From now on, the driver refuses every call.
+    pub(crate) fn refuse(frames: &mut Frames) {
+        frames.driver = File::open("/dev/zero").unwrap();
+    }
+
+    pub(crate) fn pixels(memory: &File, frame: usize) -> Vec<u32> {
+        rows_from(memory, frame * HEIGHT)
+    }
+
+    /// A screen full of rows from this one on, counted through all frames.
+    pub(crate) fn rows_from(memory: &File, row: usize) -> Vec<u32> {
         let mut bytes = vec![0; FRAME];
-        memory
-            .read_exact_at(&mut bytes, place(0, frame * HEIGHT))
-            .unwrap();
+        memory.read_exact_at(&mut bytes, place(0, row)).unwrap();
         let pixels = bytes.as_chunks().0.iter();
         pixels.map(|bytes| u32::from_ne_bytes(*bytes)).collect()
     }
 
-    /// How many pixels are not 7 any more in both frames, after they were all 7.
-    fn written(memory: &File, write: impl FnOnce()) -> usize {
-        let marks = [7_u32.to_ne_bytes()].repeat(2 * WIDTH * HEIGHT);
+    /// How many pixels are not 7 any more in all frames, after they were all 7.
+    pub(crate) fn written(memory: &File, write: impl FnOnce()) -> usize {
+        let marks = [7_u32.to_ne_bytes()].repeat(COUNT * WIDTH * HEIGHT);
         memory.write_all_at(marks.as_flattened(), 0).unwrap();
         write();
         let is_new = |pixel: &u32| *pixel != 7;
         let count = |frame| pixels(memory, frame).into_iter().filter(is_new).count();
-        count(0) + count(1)
+        (0..COUNT).map(count).sum()
     }
 
     #[test]
     fn the_shown_frame_always_has_the_whole_picture() {
-        for (memory, mut frames) in frames() {
+        for (memory, mut frames) in both() {
             let shows = |frame, canvas: &Canvas| pixels(&memory, frame) == canvas.pixels();
             let mut canvas = Canvas::new();
             let mut before = Area::default();
@@ -319,7 +504,7 @@ mod tests {
 
     #[test]
     fn a_failed_exchange_is_made_up_for() {
-        for (memory, mut frames) in frames() {
+        for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
             // `shown` stays as it is, as after an error of the driver.
             assert_eq!(frames.prepare(&mut canvas), Some(0));
@@ -332,7 +517,7 @@ mod tests {
 
     #[test]
     fn the_stores_take_over_when_the_driver_refuses_a_call() {
-        let [_, (memory, mut frames)] = frames();
+        let [_, (memory, mut frames)] = both();
         let refuses = || File::open("/dev/zero").unwrap();
         frames.driver = refuses();
         let mut canvas = Canvas::new();
@@ -346,7 +531,7 @@ mod tests {
     #[test]
     fn only_what_has_changed_is_written() {
         // In the columns 101 to 103 are 2 pairs, and 1 block.
-        for ((memory, mut frames), width) in frames().into_iter().zip([4, 16]) {
+        for ((memory, mut frames), width) in both().into_iter().zip([4, 16]) {
             let mut canvas = Canvas::new();
             frames.shown = frames.prepare(&mut canvas).unwrap();
             assert_eq!(frames.prepare(&mut canvas), None);
@@ -362,9 +547,9 @@ mod tests {
     fn a_pixel_that_stays_the_same_is_not_written() {
         let panel = Area::new(96, 50, 640, 400);
         let dot = Area::new(304, 200, 16, 10);
-        for (memory, mut frames) in frames() {
+        for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
-            // Each of the two frames has to get everything once.
+            // Each of the two frames that take turns has to get everything once.
             for (color, expected) in (0xff00_0001..).zip([Area::SCREEN, panel, dot, dot]) {
                 // Everything is drawn anew, but only the dot has another color.
                 canvas.clear(panel);
@@ -376,5 +561,121 @@ mod tests {
                 assert_eq!(count, (expected.width * expected.height) as usize);
             }
         }
+    }
+
+    /// Fill the canvas with a picture that is different in every row.
+    pub(crate) fn paint(canvas: &mut Canvas, picture: u32) {
+        canvas.paint(Area::SCREEN, |x, y| pixel(picture, x as usize, y as u32));
+    }
+
+    /// A pixel of such a picture. The first one of each row tells the picture and the row.
+    pub(crate) fn pixel(picture: u32, x: usize, y: u32) -> u32 {
+        0xff00_0000 | picture << 16 | (x as u32 / 40 + y)
+    }
+
+    #[test]
+    fn a_picture_comes_in_from_the_edge_that_is_seen_first() {
+        for (memory, mut frames) in both() {
+            let mut canvas = Canvas::new();
+            frames.shown = frames.prepare(&mut canvas).unwrap();
+            frames.prepare(&mut canvas);
+            for (from, side, frame) in [(MIDDLE, Side::Below, 2), (MIDDLE, Side::Above, 0)] {
+                frames.shown = from;
+                assert_eq!(frames.beside(side), Some(frame));
+                paint(&mut canvas, frame as u32 + 1);
+                let (ready, all) = (AtomicUsize::new(0), canvas.pixels());
+                let mut writer = frames.begin(frame, side, &mut canvas);
+                writer.write(300, &ready).unwrap();
+                assert_eq!(ready.load(Ordering::Relaxed), 300);
+                let done = |pixels: &[u32]| {
+                    let rows = pixels.chunks(WIDTH).zip(all.chunks(WIDTH));
+                    let mut rows: Vec<_> = rows.map(|(is, should)| is == should).collect();
+                    if side == Side::Above {
+                        rows.reverse();
+                    }
+                    rows.iter().position(|is_done| !is_done).unwrap_or(HEIGHT)
+                };
+                assert_eq!(done(&pixels(&memory, frame)), 300);
+                // The rest can come from another thread.
+                std::thread::scope(|scope| {
+                    let rest = scope.spawn(|| writer.write(HEIGHT, &ready));
+                    rest.join().unwrap().unwrap();
+                });
+                assert_eq!(ready.load(Ordering::Relaxed), HEIGHT);
+                assert_eq!(done(&pixels(&memory, frame)), HEIGHT);
+                assert_eq!(frames.shown, frame);
+                assert_eq!(frames.beside(side), None);
+                // It goes on in the middle.
+                assert_eq!(frames.prepare(&mut canvas), None);
+                assert!(pixels(&memory, MIDDLE) == all);
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_that_comes_back_costs_only_what_is_different() {
+        for (memory, mut frames) in both() {
+            let mut canvas = Canvas::new();
+            frames.shown = frames.prepare(&mut canvas).unwrap();
+            frames.prepare(&mut canvas);
+            frames.shown = MIDDLE;
+            let ready = AtomicUsize::new(0);
+            let mut go = |frame, side, canvas: &mut Canvas| {
+                let count = written(&memory, || {
+                    let mut writer = frames.begin(frame, side, canvas);
+                    writer.write(HEIGHT, &ready).unwrap();
+                });
+                // At rest, the middle frame has it, too.
+                frames.prepare(canvas);
+                frames.shown = MIDDLE;
+                count
+            };
+            paint(&mut canvas, 1);
+            assert_eq!(go(2, Side::Below, &mut canvas), WIDTH * HEIGHT);
+            canvas.clear(Area::SCREEN);
+            assert_eq!(go(0, Side::Above, &mut canvas), 0);
+            paint(&mut canvas, 1);
+            canvas.paint(Area::new(160, 70, 16, 5), |_, _| 0xffff_ffff);
+            assert_eq!(go(2, Side::Below, &mut canvas), 16 * 5);
+        }
+    }
+
+    #[test]
+    fn the_middle_frame_gets_the_picture_on_the_screen_before_a_newer_one() {
+        for (memory, mut frames) in both() {
+            let mut canvas = Canvas::new();
+            frames.shown = frames.prepare(&mut canvas).unwrap();
+            frames.prepare(&mut canvas);
+            frames.shown = MIDDLE;
+            paint(&mut canvas, 1);
+            let ready = AtomicUsize::new(0);
+            let mut writer = frames.begin(2, Side::Below, &mut canvas);
+            writer.write(HEIGHT, &ready).unwrap();
+            let old = canvas.pixels();
+            // Before anything rests, the canvas has the next page already.
+            paint(&mut canvas, 2);
+            frames.copy_to_middle();
+            assert!(pixels(&memory, MIDDLE) == old);
+            frames.shown = MIDDLE;
+            let mut writer = frames.begin(2, Side::Below, &mut canvas);
+            writer.write(HEIGHT, &ready).unwrap();
+            assert!(pixels(&memory, 2) == canvas.pixels());
+            assert_eq!(frames.prepare(&mut canvas), None);
+            assert!(pixels(&memory, MIDDLE) == canvas.pixels());
+        }
+    }
+
+    #[test]
+    fn a_writer_that_is_refused_is_made_up_for() {
+        let [_, (memory, mut frames)] = both();
+        let mut canvas = Canvas::new();
+        frames.shown = MIDDLE;
+        paint(&mut canvas, 1);
+        refuse(&mut frames);
+        let mut writer = frames.begin(2, Side::Below, &mut canvas);
+        let error = writer.write(HEIGHT, &AtomicUsize::new(0)).unwrap_err();
+        frames.repeat(&canvas, &error);
+        assert!(!frames.by_call);
+        assert!(pixels(&memory, 2) == canvas.pixels());
     }
 }

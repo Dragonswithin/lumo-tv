@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""One disposable Jellyfin viewer, the Player executable and a local display-clock peer."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import struct
+import subprocess
+import time
+
+from check_helpers import require
+
+CONTROL = "/work/run/socket"
+DOOR = "/work/pictures"
+LOGIN = Path("/work/settings/session.json")
+HEADER = struct.Struct("<IIqI")
+
+
+def send(stream, **fields):
+    stream.sendall(json.dumps(fields).encode() + b"\n")
+
+
+def connect():
+    stream = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stream.settimeout(10)
+    stream.connect(CONTROL)
+    return stream
+
+
+def response(stream, *, fails=False):
+    page = {}
+    with stream.makefile("rb") as data:
+        for _ in range(106):
+            line = json.loads(data.readline(4096))
+            if "failed" in line or "done" in line:
+                require(("failed" in line) == fails, "Unexpected outcome for Player page")
+                return page
+            if "row" in line:
+                page[line["row"]] = line
+    raise RuntimeError("Player page has no end")
+
+
+def page(name="home", row=None, value=None, *, ticket=7, fails=False):
+    with connect() as stream:
+        send(stream, order="choose" if row else "page", page=f"player/{ticket}/{name}", row=row, value=value)
+        return response(stream, fails=fails)
+
+
+@contextmanager
+def player():
+    with subprocess.Popen(["/player", "settings=/work/settings", "run=/work/run", f"door={DOOR}"],
+                          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as process:
+        try:
+            require(select.select([process.stderr], [], [], 5)[0], "Player did not start")
+            require(process.stderr.readline(256).strip() == b"Lumo Player ready", "Player failed to start")
+            yield
+        finally:
+            stop(process)
+        require(process.returncode == 0 and not Path(CONTROL).exists(), "Player failed to leave")
+
+
+def stop(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def hub(viewer, *, captions=False):
+    """Run the UI and its actual Hub and Player through their private sockets."""
+    with player(), socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as confirm:
+        confirm.bind("/work/confirm")
+        confirm.settimeout(12)
+        confirm.listen(1)
+        with subprocess.Popen(["/hub", "settings=/work/hub-settings", "run=/work/hub-run",
+                               "catalog=/work/catalog"], stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as shelf:
+            try:
+                require(select.select([shelf.stderr], [], [], 5)[0], "Hub did not start")
+                require(shelf.stderr.readline(256).strip() == b"Lumo Hub ready", "Hub failed to start")
+                case = "switch_paused_captions" if captions else "from_home_to_the_same_title"
+                with subprocess.Popen(["/base-test", "--ignored", "--exact",
+                                       f"player_link::tests::library::{case}",
+                                       "--nocapture"], stdin=subprocess.DEVNULL) as test:
+                    try:
+                        with confirm.accept()[0] as client:
+                            client.settimeout(2)
+                            code = client.recv(6, socket.MSG_WAITALL).decode("ascii")
+                        require(len(code) == 6 and code.isdigit(), "No test code")
+                        require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True,
+                                "Could not authorize the synthetic viewer")
+                        require(test.wait(timeout=40) == 0, "The Hub visit failed")
+                        require(not Path(DOOR).exists(), "Film socket survived exit")
+                    finally:
+                        stop(test)
+            finally:
+                stop(shelf)
+            require(shelf.returncode == 0, "Hub failed to leave")
+
+
+@contextmanager
+def visit(ticket=7):
+    with connect() as control, control.makefile("rb") as notices:
+        send(control, order="visit", ticket=ticket)
+        require(json.loads(notices.readline(4096)) == {"film": "none"}, "New visit was not empty")
+        yield control, notices
+
+
+def blocked():
+    with socket.socket() as slow, connect() as request:
+        slow.settimeout(3)
+        slow.bind(("127.0.0.1", 0))
+        slow.listen(1)
+        address = f"127.0.0.1:{slow.getsockname()[1]}"
+        send(request, order="choose", page="player/7/home", row="address", value=address)
+        with slow.accept()[0] as held, connect() as live:
+            require(held.recv(1024).startswith(b"GET /System/Info/Public "), "Missing public query")
+            live.settimeout(.5)
+            send(live, order="alive")
+            response(live, fails=True)
+        response(request, fails=True)
+
+
+def notice(notices, key, value, **expected):
+    for _ in range(32):
+        record = json.loads(notices.readline(4096))
+        if record.get(key) == value and all(record.get(k) == v for k, v in expected.items()):
+            return record
+    raise RuntimeError("Missing Player notice")
+
+
+def detail(ticket=7):
+    found = page("home", "search", "Fog", ticket=ticket)
+    require(len(found) == 1, "Missing generated title")
+    return next(iter(found.values()))["opens"]
+
+
+def feedback(stream, number, kind, pts=0):
+    stream.sendall(HEADER.pack(number, kind, pts, 0))
+
+
+def media(source):
+    header = source.read(HEADER.size)
+    require(len(header) == HEADER.size, "Film ended before the requested picture")
+    number, kind, pts, size = HEADER.unpack(header)
+    require(size <= 6 * 1024 * 1024 and len(source.read(size)) == size, "Missing media payload")
+    return number, kind, pts
+
+
+def play(door, control, notices):
+    name = detail()
+    info = page(name)
+    subs = info["subtitles"]["opens"]
+    tracks = page(subs)
+    row = next(row for row in tracks if row.startswith("pick."))
+    page(subs, row)
+    page(name, "play")
+    notice(notices, "film", "opening")
+    with door.accept()[0] as base, base.makefile("rb") as source:
+        base.settimeout(4)
+        number, kind, start = media(source)
+        require((kind, start) == (1, 0), "Wrong start")
+        feedback(base, number, 14)
+        seen = 0
+        for _ in range(120):
+            stream, kind, pts = media(source)
+            if kind == 3:
+                seen += 1
+                if seen == 1:
+                    feedback(base, number, 10)
+                feedback(base, number, 7, pts)
+                if pts >= 1_500_000:
+                    break
+        require(seen >= 30, "Too few pictures")
+        notice(notices, "film", "plays")
+        notice(notices, "subtitle", "Follow the coast.")
+        send(control, order="pause")
+        notice(notices, "film", "paused", taken=1)
+        send(control, order="seek", to=4500)
+        for _ in range(100):
+            stream, kind, pts = media(source)
+            if stream != number:
+                require((kind, pts) == (1, 4_500_000), "Unexpected seek")
+                break
+        else:
+            raise RuntimeError("No new stream after a jump")
+        paused = False
+        for _ in range(12):
+            active, kind, pts = media(source)
+            require(active == stream, "Previous title crossed a seek")
+            if kind == 4:
+                paused = True
+            if kind == 3:
+                require(pts == 4_000_000 and paused, "Expected the preceding paused keyframe")
+                break
+        else:
+            raise RuntimeError("Seek has no picture")
+        feedback(base, stream, 10)
+        feedback(base, stream, 11, 4_500_000)
+        notice(notices, "film", "paused", taken=2, position=4500)
+        # End just the retained visit, with neither Stop nor another page request.
+        notices.close()
+        control.close()
+        try:
+            require(len(source.read(4 * 1024 * 1024)) < 4 * 1024 * 1024, "Film did not close")
+        except ConnectionResetError:
+            pass
+    return name
+
+
+def run(viewer):
+    require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work"), "Use the lab")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
+        door.bind(DOOR)
+        door.listen(1)
+        door.settimeout(5)
+        with player():
+            page(fails=True)
+            with visit() as (control, notices):
+                page(ticket=8, fails=True)
+                require("address" in page(), "Expected a signed-out visit")
+                blocked()
+                code = page("home", "address", "127.0.0.1:8096")["code"]["fact"]
+                require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
+                require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
+                require("refresh" in page() and "search" in page(), "Missing library")
+                require(LOGIN.stat().st_mode & 0o777 == 0o600, "Login is not private")
+                title = play(door, control, notices)
+            saved = f"/Items/{title.split('.')[1]}?userId={viewer.user}"
+            end = time.monotonic() + 6
+            while viewer.request(saved)["UserData"]["PlaybackPositionTicks"] != 45_000_000:
+                require(time.monotonic() < end, "Display time did not reach Jellyfin")
+                time.sleep(.05)
+        with player(), visit(11):
+            require("begun" in page(ticket=11), "Reopening lost the login or Continue Watching")
+            info = page(title, ticket=11)
+            require(info["resume"]["title"] == "Resume at 0:04", "Reopening lost the stop")
+            page("logout", ticket=11)
+            require("address" in page("logout", "confirm", ticket=11), "Cannot sign out")
+            require(not LOGIN.exists(), "Login remained after sign-out")
+    print("Player process with Jellyfin, separate health probe, subtitle, paused jump and socket close passed.")
+    print("Reopened with the same viewer at 4.5 s, then removed the login.")

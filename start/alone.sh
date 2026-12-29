@@ -16,10 +16,13 @@ umask 077
 usage() {
     cat <<'TEXT'
 usage: PROGRAMS=FOLDER ./alone.sh root@TV COMMAND
+       ./alone.sh root@TV update FOLDER [--remove-player]
 
   prepare        read the radio firmware and the SSH keys from the TV, and make the owner's
                  release, first program and restore package here. Changes nothing on the TV
-  drive FOLDER   copy the restore package onto a USB drive that is mounted here
+  drive FOLDER   copy the restore package onto a USB drive that is mounted here. The TV takes it
+                 in restore mode, and in its menu under System, Software Update
+  drive FOLDER RELEASE   the same with an already prepared private release, which this signs
   release        write the release onto the TV's system partition, beside its own system
   first          let the TV start this release without its own system, and restart it
   back           undo `first`, and restart. Only as long as nothing is cleaned
@@ -27,6 +30,9 @@ usage: PROGRAMS=FOLDER ./alone.sh root@TV COMMAND
   clean now      delete it. Afterwards only restore mode can repair the TV
   update         bring a new release to a TV that has nothing but Lumo. If it does not work, the
                  TV has the old one again after its next start
+  update FOLDER  send an already prepared private release to its matching Lumo TV. The
+                 programs and the saved files on this computer stay as they are
+                 --remove-player confirms removal of Player and its saved sign-in
   cast FILE      bring Google's Cast receiver, a squashfs image that is not part of Lumo. The TV
                  has it as an input after its next start
   cast remove    take it away again, also after the next start
@@ -42,6 +48,7 @@ TEXT
 tv=$1 command=$2 argument=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 owner=${OWNER:-${XDG_DATA_HOME:-$HOME/.local/share}/lumo-tv/owner}
+archive=$owner/release.tar
 brought=/tmp/lumo-start
 own=/system/bin/lumo-start
 # How long the TV may take to start, in rounds of three seconds.
@@ -81,7 +88,7 @@ prepare() {
         [[ -s $owner/parts/authorized_keys ]] || stop "Lumo's own login has no key on this TV."
         touch "$owner/parts/complete"
     fi
-    work=$(mktemp -d)
+    work=$(mktemp -d "${TMPDIR:-/var/tmp}/lumo-prepare.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
     bash "$here/tree.sh" "$PROGRAMS" "$work/tree" "$owner/parts"
     # Restore mode and lumo-start take only names without a prefix, see src/archive.rs.
@@ -92,14 +99,84 @@ prepare() {
         printf "$mark"
         openssl pkey -in "$owner/owner.pem" -pubout -outform DER | tail -c 32
     } > "$work/lumo-first"
-    { printf "$magic"; cat "$work/release.tar"; } > "$work/signed"
-    openssl pkeyutl -sign -rawin -in "$work/signed" -inkey "$owner/owner.pem" -out "$work/signature"
-    { printf "$magic"; cat "$work/signature" "$work/release.tar"; } > "$work/$package"
+    seal "$work/release.tar"
     mv "$work"/{release.tar,lumo-first,$package} "$owner/"
     echo "Release $(name) is ready in $owner."
 }
 
-name() { tar -xOf "$owner/release.tar" tree/etc/version; }
+# Sign a release for its owner, as $package in the working folder.
+seal() {
+    python3 -BI "$here/release.py" "$1" >/dev/null
+    { printf "$magic"; cat "$1"; } > "$work/signed"
+    openssl pkeyutl -sign -rawin -in "$work/signed" -inkey "$owner/owner.pem" -out "$work/signature"
+    { printf "$magic"; cat "$work/signature" "$1"; } > "$work/$package"
+}
+
+name() { tar -xOf "$archive" tree/etc/version; }
+
+# Check both the name the owner selected and the file a link points to.
+# A dangling marker also withdraws a release.
+check_release_files() {
+    local file marker
+    for file in "$@"; do
+        marker=$(dirname -- "$file")/SUPERSEDED
+        [[ -f $file && ! -e $marker && ! -L $marker ]] ||
+            stop 'Use a current, verified release.'
+    done
+}
+
+matches_release() {
+    local status=$1 version=$2
+    [[ $(grep '^only system ' <<< "$status") == 'only system yes' &&
+       $(grep '^version ' <<< "$status") == "version $version" &&
+       $(grep '^another version waits ' <<< "$status") == 'another version waits no' ]]
+}
+
+# A failed trial can return to the previous release. A different trial
+# may also be present. Neither belongs to this updater to settle.
+check_trial() {
+    local status=$1
+    if [[ -n $previous ]] && matches_release "$status" "$previous" && grep -qxF 'kept yes' <<< "$status"; then
+        stop "The TV returned to the previous release $previous."
+    fi
+    matches_release "$status" "$target" ||
+        stop "Expected Lumo release $target with no other update waiting."
+}
+
+# Keep the exact bytes reviewed on this PC. Do not regenerate a release
+# from a newer checkout or overwrite the owner's local restore files.
+take_prepared() {
+    local to expected checked
+    [[ -d $1 && -f $1/release.txt && -f $1/release.tar ]] || usage
+    receipt=$(realpath -e -- "$1/release.txt")
+    saved=$(realpath -e -- "$1/release.tar")
+    check_release_files "$1/release.txt" "$1/release.tar" "$receipt" "$saved"
+    work=$(mktemp -d "${TMPDIR:-/var/tmp}/lumo-update.XXXXXXXX")
+    trap 'rm -rf -- "$work"' EXIT
+    archive=$work/release.tar
+    [[ $(stat -c %s -- "$saved") -le 67108864 ]] || stop 'Oversized release.'
+    # Limit the private copy too, in case the source grows after stat.
+    head -c 67108865 -- "$saved" > "$archive"
+    checked=$(python3 -BI "$here/release.py" "$archive" --plan-update "$receipt")
+    read -r previous to expected change <<< "$checked"
+    [[ $change == keep || $change == remove-player ]] || stop 'No update plan.'
+    [[ -n $previous && -n $to && -n $expected ]] || stop 'Missing receipt.'
+}
+
+prepared() {
+    local status receipt saved
+    take_prepared "$1"
+    if [[ $change == remove-player ]]; then
+        echo 'This update removes Player. Keeping it clears the saved sign-in on supported versions.' >&2
+        [[ $consent == --remove-player ]] || stop 'Sign out to end the server session. Confirm with update FOLDER --remove-player.'
+    elif [[ -n $consent ]]; then
+        stop 'This update does not remove Player.'
+    fi
+    status=$(on_tv "$own status")
+    matches_release "$status" "$previous" && grep -qxF 'kept yes' <<< "$status" ||
+        stop "Expected a settled Lumo release $previous with no other update waiting."
+    check_release_files "$1/release.txt" "$1/release.tar" "$receipt" "$saved"
+}
 
 bring() {
     programs
@@ -117,6 +194,10 @@ restart() {
         # After `first back` the program is in another place.
         now=$(on_tv "$ask; $own status || /system/lumo/lumo-start status" 2> /dev/null) || continue
         [[ $now != "$before"* ]] || continue
+        if [[ $command == update ]]; then
+            check_trial "$now"
+            return 0
+        fi
         grep -qxF "$2" <<< "$now" && return 0
         printf '%s\n' "The TV runs something else than expected ($2):" "$now" >&2
         return 1
@@ -125,15 +206,43 @@ restart() {
         'Hold a Volume button on the back while the TV starts, until its light blinks, with the drive in.'
 }
 
+# Check this after every login, only while the target is on trial.
+settlement() {
+    local now=$1
+    settle=settle
+    case $(grep '^player removal ' <<< "$now" || true) in
+        'player removal yes')
+            [[ $change == remove-player && $consent == --remove-player ]] ||
+                stop 'No confirmation to remove Player. The previous version is still selected.'
+            settle='settle remove-player' ;;
+        'player removal no')
+            [[ $change == keep ]] || stop 'The running update disagrees about Player.' ;;
+        '')
+            # An older software inverse can predate account cleanup.
+            # Preserve its way back. Never claim a deletion on it.
+            if [[ $change == remove-player && $warned == no ]]; then
+                echo 'Older starter. Player data may remain. Clear any stored login before reinstalling Player.' >&2
+                warned=yes
+            fi ;;
+        *) stop 'Could not check the Player removal state.' ;;
+    esac
+}
+
 case $command in
     prepare) prepare ;;
     drive)
-        [[ -d $argument && -f $owner/$package ]] || usage
-        cp "$owner/$package" "$argument/"
-        sync -f "$argument/$package"
-        cmp "$owner/$package" "$argument/$package"
-        echo "The drive has release $(name)." ;;
+        [[ -d $argument && $# -le 4 ]] || usage
+        from=$owner/$package
+        if [[ $# == 4 ]]; then
+            take_prepared "$4"
+            [[ -f $owner/owner.pem ]] || stop "The key that signs is missing in $owner."
+            seal "$archive"
+            from=$work/$package
+        fi
+        [[ -f $from ]] || usage
+        python3 -BI "$here/restore.py" "$owner/lumo-first" "$archive" "$from" "$argument" ;;
     release)
+        python3 -BI "$here/release.py" "$archive" >/dev/null
         bring
         on_tv "$brought release" "$owner/release.tar" ;;
     first)
@@ -163,20 +272,48 @@ case $command in
             *) usage ;;
         esac ;;
     update)
-        prepare
-        on_tv "$own release" "$owner/release.tar"
-        # A new release whose main program is dead has a login, too, until the TV restarts by itself.
-        # Then the old one runs again, which `settle` keeps in the same way.
-        restart "$own" "version $(name)" || true
+        previous=
+        change=keep
+        consent=
+        warned=no
+        case $# in
+            2) status=$(on_tv "$own status")
+                if grep -qxF 'player installed yes' <<< "$status"; then
+                    stop 'Use a prepared update with an exact rollback for an installation with Player.'
+                fi
+                prepare ;;
+            3) prepared "$argument" ;;
+            4) [[ $4 == --remove-player ]] || usage
+                consent=$4
+                prepared "$argument" ;;
+            *) usage ;;
+        esac
+        target=$(name)
+        on_tv "$own release" "$archive"
+        restart "$own" "version $target"
+        # A login can survive a stalled base. Recheck after each wait
+        # because the TV can fall back while the trial runs.
         for _ in {1..40}; do
-            on_tv "$own settle" 2> /dev/null && break
+            if now=$(on_tv "$own status" 2> /dev/null); then
+                check_trial "$now"
+                case $(grep '^kept ' <<< "$now") in
+                    'kept yes') break ;;
+                    'kept no') settlement "$now"
+                        on_tv "$own $settle" 2> /dev/null && break ;;
+                    *) stop 'Cannot verify the trial state.' ;;
+                esac
+            fi
             sleep 3
         done
         now=$(on_tv "$own status")
         echo "$now"
-        grep -qxF "version $(name)" <<< "$now" && grep -qx 'kept yes' <<< "$now" ||
-            stop 'The new release does not work. The TV has the old one again.'
-        echo "Bring the drive up to date, too: $0 $tv drive FOLDER" ;;
+        check_trial "$now"
+        grep -qxF 'kept yes' <<< "$now" || stop "The TV has not kept release $target."
+        if [[ $# == 2 ]]; then
+            echo "Bring the drive up to date, too: $0 $tv drive FOLDER"
+        else
+            echo "Installed the prepared release $target."
+        fi ;;
     cast)
         if [[ $argument == remove ]]; then
             on_tv "$own extra cast remove"

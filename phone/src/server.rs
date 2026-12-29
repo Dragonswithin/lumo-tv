@@ -4,9 +4,15 @@
 //! A new phone always gets in. If all places are taken, the connection that has rested
 //! longest ends, and its phone opens another one for its next request. Whoever is slow
 //! holds up nobody else, because nothing here waits.
+//!
+//! Phones look for the first address, so the server needs that one. Another program can have
+//! one of the others, as Google's Cast receiver does with port 9000 if it starts first. The server
+//! goes on without it and tries again from time to time.
 use crate::connection::Connection;
 use crate::http::Request;
+#[cfg(test)]
 use crate::reply::Reply;
+use crate::reply::{Delivery, Pending};
 use rustls::ServerConfig;
 use std::io::{ErrorKind, Result};
 use std::net::{SocketAddr, TcpListener};
@@ -18,25 +24,55 @@ use std::time::{Duration, Instant};
 const MOST: usize = 24;
 /// When the system has no room for a connection, the next attempt is a little later.
 const PAUSE: Duration = Duration::from_millis(100);
+/// How long until the server asks again for an address that another program has.
+const AGAIN: Duration = Duration::from_secs(30);
 
 pub struct Server {
     config: Arc<ServerConfig>,
     listeners: Vec<TcpListener>,
+    /// The addresses that another program has, and when to ask for them again.
+    taken: Vec<SocketAddr>,
+    again: Instant,
     connections: Vec<Connection>,
+}
+
+fn listen(address: &SocketAddr) -> Result<TcpListener> {
+    let listener = TcpListener::bind(address)?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
 }
 
 impl Server {
     pub fn open(config: Arc<ServerConfig>, addresses: &[SocketAddr]) -> Result<Self> {
-        let listen = |address: &SocketAddr| {
-            let listener = TcpListener::bind(address)?;
-            listener.set_nonblocking(true)?;
-            Ok(listener)
-        };
-        Ok(Self {
+        let mut server = Self {
             config,
-            listeners: addresses.iter().map(listen).collect::<Result<_>>()?,
+            listeners: Vec::new(),
+            taken: addresses.to_vec(),
+            again: Instant::now() + AGAIN,
             connections: Vec::new(),
-        })
+        };
+        if let Some(first) = addresses.first() {
+            server.listeners.push(listen(first)?);
+            server.taken.remove(0);
+        }
+        server.take();
+        Ok(server)
+    }
+
+    /// Listen at the addresses that are free by now.
+    fn take(&mut self) {
+        self.taken.retain(|address| match listen(address) {
+            Ok(listener) => {
+                self.listeners.push(listener);
+                false
+            }
+            Err(_) => true,
+        });
+    }
+
+    /// The ports that phones cannot use at the moment.
+    pub fn taken(&self) -> impl Iterator<Item = u16> {
+        self.taken.iter().map(SocketAddr::port)
     }
 
     /// The files to wait for, and whether each one is for writing.
@@ -47,14 +83,24 @@ impl Server {
 
     /// When a phone has had enough time.
     pub fn deadline(&self) -> Option<Instant> {
-        self.connections.iter().map(Connection::deadline).min()
+        let again = (!self.taken.is_empty()).then_some(self.again);
+        let connections = self.connections.iter().map(Connection::next);
+        connections.chain(again).min()
     }
 
     /// Answer everything that has arrived, and then let new phones in.
-    pub fn go_on(&mut self, now: Instant, mut answer: impl FnMut(&Request) -> Reply) {
+    pub(crate) fn go_on(
+        &mut self,
+        now: Instant,
+        mut answer: impl FnMut(&Request, Option<Pending>) -> Delivery,
+    ) {
         self.connections.retain_mut(|connection| {
             connection.go_on(now, &mut answer).is_ok() && connection.deadline() > now
         });
+        if !self.taken.is_empty() && self.again <= now {
+            self.take();
+            self.again = now + AGAIN;
+        }
         for listener in &self.listeners {
             loop {
                 match listener.accept() {

@@ -1,0 +1,573 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+use super::*;
+use crate::guest::Ask;
+use crate::screen::scene;
+use crate::settings::{
+    Settings,
+    general::{HUB, NETWORK},
+};
+use lumo_line::page::{self, Question};
+
+pub(super) fn apps(now: Instant, locked: bool) -> Tv {
+    let mut tv = Tv::new(Settings::default(), now);
+    tv.found(vec![&HUB, &NETWORK, &PLAYER]);
+    if locked {
+        tv.set_pin(Some("4711")).unwrap();
+        tv.settings.lock_app("player", true);
+    }
+    tv.hub = Some(Box::new(super::super::Visit {
+        page: Page {
+            title: "Apps".into(),
+            ..Page::default()
+        },
+        name: "apps".into(),
+        read_web: true,
+        focus: Some(0),
+        ..Default::default()
+    }));
+    tv.web_offers(None);
+    assert_eq!(tv.hub.as_ref().unwrap().row().unwrap().id, LINK);
+    tv
+}
+
+pub(super) fn press(tv: &mut Tv, key: Key, now: Instant) {
+    tv.presented(&scene(tv, false));
+    tv.press(key, now);
+    tv.release();
+}
+
+pub(super) fn open(now: Instant) -> Tv {
+    let mut tv = apps(now, false);
+    press(&mut tv, Key::Ok, now);
+    let ticket = tv.player_visit().unwrap();
+    assert!(tv.ask_hub().is_none());
+    tv.player_ready(ticket, now);
+    tv
+}
+
+fn send(tv: &mut Tv, ask: Ask, page: &str, rows: Vec<Row>, now: Instant) {
+    assert!(ask.part == &PLAYER);
+    let address = match &ask.order {
+        Request::Page(id) | Request::Choose { page: id, .. } => id,
+    };
+    let (_, name) = player::read_address(address).unwrap();
+    let mut lines = Page {
+        title: page.into(),
+        rows,
+        ..Page::default()
+    }
+    .lines(address);
+    if page != name {
+        lines.push(page::go(page));
+    }
+    let lines = Some(ask.order.answer(Ok(lines)));
+    tv.hear_guest(&Reply { ask, lines }, now);
+}
+
+pub(super) fn answer(tv: &mut Tv, page: &str, rows: Vec<Row>, now: Instant) {
+    let ask = tv.ask_hub().expect("a request for Player");
+    send(tv, ask, page, rows, now);
+}
+
+pub(super) fn links() -> Vec<Row> {
+    (0..18)
+        .map(|i| {
+            Row::new(
+                &format!("item{i}"),
+                "A film",
+                Value::Page {
+                    id: format!("title.{i}"),
+                    summary: String::new(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn leave() -> Row {
+    Row::new("back", "Back", Value::Leave)
+}
+
+#[test]
+fn foreground_player_requires_presentation_and_hides_private_pages() {
+    let now = Instant::now();
+    let mut tv = apps(now, true);
+    assert_eq!(tv.foreground(), None);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(tv.foreground().as_deref(), Some("lumohub"));
+    press(&mut tv, Key::Ok, now);
+    assert_eq!(tv.foreground(), None);
+    let mut tv = open(now);
+    assert_eq!(tv.foreground(), None);
+    answer(&mut tv, ROOT, vec![leave()], now);
+    assert_eq!(tv.foreground(), None);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(tv.foreground().as_deref(), Some("lumoplayer"));
+    press(&mut tv, Key::Menu, now);
+    assert_eq!(tv.foreground(), None);
+    tv.hub_running(false, now);
+    assert_ne!(tv.foreground().as_deref(), Some("lumoplayer"));
+}
+
+#[test]
+fn a_pin_precedes_the_connection_and_standby_ends_it() {
+    let now = Instant::now();
+    let mut tv = apps(now, true);
+    press(&mut tv, Key::Ok, now);
+    assert!(tv.player_visit().is_none() && tv.keyboard().unwrap().is_pin());
+    tv.answer(r#"{"order":"type","text":"4711"}"#, now);
+    press(&mut tv, Key::Ok, now);
+    assert!(tv.player_visit().is_some());
+    press(&mut tv, Key::Power, now);
+    assert!(tv.player_visit().is_none() && tv.is_asleep());
+}
+
+#[test]
+fn shelves_return_to_the_same_row_and_sign_out_clears_the_stack() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    answer(&mut tv, ROOT, links(), now);
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Ok, now);
+    let query = tv.ask_hub().unwrap();
+    assert!(matches!(&query.order,Request::Page(a) if a.ends_with("/title.8")));
+    send(&mut tv, query, "title.8", vec![leave()], now);
+    press(&mut tv, Key::Back, now);
+    answer(&mut tv, ROOT, links(), now);
+    assert_eq!(tv.hub_frame().unwrap().focus, Some(8));
+    press(&mut tv, Key::Ok, now);
+    answer(
+        &mut tv,
+        "title.8",
+        vec![Row::new("confirm", "Sign Out", Value::Action)],
+        now,
+    );
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, ROOT, vec![leave()], now);
+    press(&mut tv, Key::Back, now);
+    let page = tv.hub_frame().unwrap();
+    assert_eq!((page.page.title.as_str(), page.focus), ("Apps", Some(0)));
+    assert!(tv.player_visit().is_none());
+}
+
+#[test]
+fn text_cancel_phone_entry_and_polling_stop_after_a_code() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let question = Question {
+        title: "Search".into(),
+        text: String::new(),
+        secret: false,
+        shortest: 1,
+        longest: 64,
+    };
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("search", "Search", Value::Text(question))],
+        now,
+    );
+    press(&mut tv, Key::Ok, now);
+    assert!(tv.keyboard().is_some());
+    press(&mut tv, Key::Back, now);
+    assert!(tv.keyboard().is_none() && tv.ask_hub().is_none());
+    press(&mut tv, Key::Ok, now);
+    tv.answer(r#"{"order":"type","text":"birds"}"#, now);
+    press(&mut tv, Key::Ok, now);
+    let ask = tv.ask_hub().unwrap();
+    assert!(
+        matches!(&ask.order,Request::Choose{row,choice:Choice::Text(text),..} if row=="search" && text=="birds")
+    );
+    send(
+        &mut tv,
+        ask,
+        ROOT,
+        vec![Row::new("code", "Code", Value::Fact("000000".into()))],
+        now,
+    );
+    tv.pass(now + Duration::from_secs(1));
+    assert!(tv.ask_hub().is_none());
+    let then = now + LOGIN;
+    tv.pass(then);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("refresh", "Opening", Value::Action)],
+        then,
+    );
+    tv.pass(then);
+    answer(&mut tv, ROOT, links(), then);
+    tv.pass(then + LOGIN);
+    assert!(tv.ask_hub().is_none());
+    assert!(
+        !tv.answer(r#"{"order":"screen"}"#, then)
+            .0
+            .concat()
+            .contains("000000")
+    );
+}
+
+#[test]
+fn general_screen_reads_do_not_browse_a_player_visit() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let code = "998811";
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("code", "Code", Value::Fact(code.into()))],
+        now,
+    );
+    assert!(
+        !tv.answer(r#"{"order":"screen"}"#, now)
+            .0
+            .concat()
+            .contains(code)
+    );
+
+    // The TV still has the real text. A screen read keeps the fact
+    // that the keyboard is open and the standard action name.
+    let mut tv = open(now);
+    let ask = Question {
+        title: "Server Address".into(),
+        text: String::new(),
+        secret: false,
+        shortest: 1,
+        longest: 64,
+    };
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("address", "Server Address", Value::Text(ask))],
+        now,
+    );
+    press(&mut tv, Key::Ok, now);
+    tv.answer(r#"{"order":"type","text":"account.invalid"}"#, now);
+    let text: String = tv.keyboard().unwrap().text().iter().collect();
+    assert_eq!(text, "account.invalid");
+    let read = tv.answer(r#"{"order":"screen"}"#, now).0.concat();
+    assert!(!read.contains(&text));
+    assert!(read.contains("address") && read.contains("Server Address"));
+    press(&mut tv, Key::Back, now);
+    assert_eq!(tv.keyboard().unwrap().text().len() + 1, text.len());
+
+    let mut tv = open(now);
+    answer(&mut tv, ROOT, links(), now);
+    let visit = tv.hub.as_mut().unwrap();
+    visit.page.title = "An owner collection".into();
+    visit.page.rows[0].id = "bed75393aa".into();
+    let page = scene(&tv, false).hub.unwrap().page;
+    assert_eq!(page.title, "An owner collection");
+    assert_eq!(page.rows[0].id, "bed75393aa");
+    let read = tv.answer(r#"{"order":"screen"}"#, now).0.concat();
+    assert!(read.contains("Lumo Player") && read.contains(r#""focus":"row.0""#));
+    for line in [read, tv.answer(r#"{"order":"web"}"#, now).0.concat()] {
+        assert!(!line.contains(&page.title) && !line.contains(&page.rows[0].id));
+    }
+    press(&mut tv, Key::Down, now);
+    assert!(
+        tv.answer(r#"{"order":"screen"}"#, now)
+            .0
+            .concat()
+            .contains(r#""focus":"row.1""#)
+    );
+}
+
+#[test]
+fn sharing_a_page_name_cannot_share_a_visit() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let first = tv.player_visit().unwrap();
+    let late = tv.ask_hub().unwrap();
+    press(&mut tv, Key::Back, now);
+    tv.web_offers(None);
+    press(&mut tv, Key::Ok, now);
+    let next = tv.player_visit().unwrap();
+    assert_ne!(first, next);
+    tv.player_ready(next, now);
+    tv.player_failed(first, now);
+    send(&mut tv, late, ROOT, links(), now);
+    assert!(tv.hub_frame().unwrap().pending);
+    answer(&mut tv, ROOT, vec![leave()], now);
+    assert_eq!(tv.hub_frame().unwrap().page.rows, [leave()]);
+    tv.change(&NETWORK, 0, now);
+    assert!(tv.player_visit().is_none() && tv.needs_web_offers());
+    tv.web_offers(None);
+    assert!(tv.hub_frame().unwrap().page.rows.is_empty());
+}
+
+#[test]
+fn a_missing_player_or_page_returns_to_apps() {
+    let now = Instant::now();
+    for connected in [false, true] {
+        let mut tv = apps(now, false);
+        press(&mut tv, Key::Ok, now);
+        if connected {
+            tv.player_ready(tv.player_visit().unwrap(), now);
+        }
+        tv.pass(now + PAGE);
+        assert!(tv.player_visit().is_none());
+        assert_eq!(tv.hub_frame().unwrap().page.title, "Apps");
+        assert_eq!(tv.notice(), Some(UNAVAILABLE));
+    }
+}
+
+#[test]
+fn a_late_connection_cannot_beat_the_clock_or_open_another_visit() {
+    let now = Instant::now();
+    let mut tv = apps(now, false);
+    press(&mut tv, Key::Ok, now);
+    let old = tv.player_visit().unwrap();
+    tv.player_ready(old, now + super::super::PATIENCE);
+    assert!(tv.player_visit().is_none());
+    tv.web_offers(None);
+    press(&mut tv, Key::Ok, now + PAGE);
+    tv.player_ready(old, now + PAGE);
+    assert!(tv.player_visit().is_some() && tv.ask_hub().is_none());
+}
+
+use lumo_line::player::{Film, News, Order as Control, State};
+
+fn report(state: State, seconds: u64, taken: u64) -> News {
+    News::Film(Film {
+        state,
+        title: "Night".into(),
+        about: "".into(),
+        position: Duration::from_secs(seconds),
+        length: Some(Duration::from_secs(100)),
+        taken,
+        captions: None,
+    })
+}
+
+fn playing(now: Instant) -> (Tv, u64) {
+    let mut tv = open(now);
+    let ticket = tv.player_visit().unwrap();
+    answer(&mut tv, ROOT, links(), now);
+    assert!(!tv.player_link(ticket));
+    press(&mut tv, Key::Ok, now);
+    answer(
+        &mut tv,
+        "title.0",
+        vec![Row::new("play", "Play", Value::Action)],
+        now,
+    );
+    assert!(!tv.player_link(ticket));
+    tv.presented(&scene(&tv, false));
+    assert!(!tv.player_link(ticket + 1));
+    assert!(tv.player_link(ticket));
+    assert!(!tv.player_link(ticket));
+    tv.player_news(ticket, report(State::Opening, 0, 0), now);
+    assert!(!tv.player_picture().unwrap().visible);
+    tv.film(true);
+    tv.pass(now);
+    assert!(!tv.player_picture().unwrap().visible);
+    tv.player_news(ticket, report(State::Plays, 20, 0), now);
+    assert!(tv.player_picture().unwrap().visible);
+    (tv, ticket)
+}
+
+#[test]
+fn movie_controls_handle_late_seek_status_captions_and_relock() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    let then = now + Duration::from_secs(5);
+    tv.pass(then);
+    assert!(tv.player_picture().unwrap().bar.is_none());
+    let text = News::Subtitle(vec!["Moon".into()]);
+    tv.player_news(ticket + 1, text.clone(), then);
+    assert!(tv.player_picture().unwrap().words.is_empty());
+    tv.player_news(ticket, text, then);
+    assert_eq!(tv.player_picture().unwrap().words, ["Moon"]);
+    press(&mut tv, Key::Ok, then);
+    assert_eq!(tv.player_order(), Some(Control::Pause));
+    assert_eq!(tv.player_order(), None);
+    tv.player_news(ticket, report(State::Paused, 25, 1), then);
+    press(&mut tv, Key::Left, then);
+    assert_eq!(
+        tv.player_order(),
+        Some(Control::Seek(Duration::from_secs(15)))
+    );
+    tv.player_news(ticket, report(State::Paused, 25, 1), then);
+    let p = tv.player_picture().unwrap();
+    assert!(!p.visible && p.words.is_empty());
+    assert_eq!(p.bar.unwrap().position, Duration::from_secs(15));
+    tv.player_news(ticket, report(State::Paused, 15, 2), then);
+    assert!(tv.player_picture().unwrap().visible);
+    press(&mut tv, Key::PlayPause, then);
+    assert_eq!(tv.player_order(), Some(Control::Play));
+    press(&mut tv, Key::Back, then);
+    assert_eq!(tv.player_order(), Some(Control::Stop));
+    tv.player_news(ticket, News::Nothing(None), then);
+    tv.pass(then);
+    assert!(tv.player_picture().is_none());
+    assert!(!tv.player_link(ticket));
+    assert_eq!(tv.shown(), tv.input());
+    let ask = tv.ask_hub().unwrap();
+    assert!(matches!(&ask.order,Request::Page(id) if id.ends_with("/title.0")));
+    send(
+        &mut tv,
+        ask,
+        "title.0",
+        vec![Row::new("resume", "Resume", Value::Action)],
+        then,
+    );
+    press(&mut tv, Key::Exit, then);
+    assert!(tv.player_visit().is_none() && !tv.player_link(ticket));
+}
+
+#[test]
+fn movie_track_sheet_dismissal_and_end_while_waiting_for_tracks() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    press(&mut tv, Key::Down, now);
+    answer(&mut tv, player::TRACKS, vec![leave()], now);
+    assert!(tv.player_picture().is_none());
+    press(&mut tv, Key::Ok, now);
+    assert!(tv.player_picture().is_some() && tv.ask_hub().is_none());
+    press(&mut tv, Key::Up, now);
+    let ask = tv.ask_hub().unwrap();
+    tv.player_news(ticket, News::Nothing(None), now);
+    assert!(tv.ask_hub().is_none());
+    send(&mut tv, ask, player::TRACKS, vec![leave()], now);
+    answer(&mut tv, "title.0", vec![leave()], now);
+    assert_eq!(tv.hub_frame().unwrap().name, "player.title.0");
+    assert!(tv.player_picture().is_none());
+    press(&mut tv, Key::Back, now);
+    answer(&mut tv, ROOT, links(), now);
+    assert_eq!(tv.hub_frame().unwrap().name, "player.home");
+}
+
+#[test]
+fn movie_timeout_returns_to_apps_but_pause_has_no_deadline() {
+    let now = Instant::now();
+    for paused in [false, true] {
+        let (mut tv, ticket) = playing(now);
+        if paused {
+            tv.player_news(ticket, report(State::Paused, 20, 0), now);
+        }
+        tv.pass(now + Duration::from_secs(41));
+        assert_eq!(tv.player_visit().is_some(), paused);
+        if !paused {
+            assert_eq!(tv.hub_frame().unwrap().page.title, "Apps");
+        }
+    }
+}
+
+#[test]
+fn a_failed_subtitle_is_a_notice_and_expires() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    tv.player_news(
+        ticket,
+        News::Notice("Subtitles are unavailable.".into()),
+        now,
+    );
+    assert_eq!(tv.notice(), Some("Subtitles are unavailable."));
+    tv.pass(now + Duration::from_secs(5));
+    assert!(tv.notice().is_none());
+    assert!(tv.player_picture().unwrap().words.is_empty());
+}
+
+fn caption_report(on: Option<bool>, taken: u64) -> News {
+    let News::Film(mut film) = report(State::Paused, 20, taken) else {
+        unreachable!()
+    };
+    film.captions = on;
+    News::Film(film)
+}
+
+fn caption_row(t: &mut Tv, now: Instant) -> Option<serde_json::Value> {
+    let lines = t.answer(r#"{"order":"state"}"#, now).0;
+    let reading: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+    reading["state"]["settings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["path"] == player::CAPTIONS)
+        .cloned()
+}
+
+#[test]
+fn caption_setting_only_follows_this_movie_and_confirmed_text() {
+    use serde_json::json;
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    assert_eq!(caption_row(&mut tv, now), None);
+    tv.player_news(ticket, caption_report(Some(false), 0), now);
+    let item = caption_row(&mut tv, now).unwrap();
+    let movie = item["movie"].as_str().unwrap();
+    assert_eq!(
+        item,
+        json!({"path":player::CAPTIONS,"movie":movie,"value":"Off"})
+    );
+    let set = |tv: &mut Tv, movie: &str, from: &str, to: &str| {
+        let body =
+            json!({"order":"set","path":player::CAPTIONS,"value":to,"movie":movie,"from":from});
+        let (lines, order) = tv.answer(&body.to_string(), now);
+        assert!(order.is_none());
+        lines.last().unwrap().contains("\"done\"")
+    };
+    assert!(!set(&mut tv, "stale", "Off", "On"));
+    assert!(!set(&mut tv, movie, "On", "Off"));
+    assert!(!set(&mut tv, movie, "Off", "Yes"));
+    assert!(set(&mut tv, movie, "Off", "Off"));
+    assert_eq!(tv.player_order(), None);
+    assert!(set(&mut tv, movie, "Off", "On"));
+    assert_eq!(tv.player_order(), Some(Control::Captions(true)));
+    assert_eq!(caption_row(&mut tv, now), None);
+    tv.player_news(ticket, caption_report(Some(true), 0), now);
+    assert_eq!(caption_row(&mut tv, now), None);
+    tv.player_news(ticket, caption_report(None, 1), now);
+    assert_eq!(caption_row(&mut tv, now), None);
+    tv.player_news(ticket, caption_report(Some(true), 1), now);
+    tv.player_news(ticket, News::Subtitle(vec!["Night".into()]), now);
+    assert_eq!(caption_row(&mut tv, now).unwrap()["value"], "On");
+    assert_eq!(tv.player_picture().unwrap().words, ["Night"]);
+    assert!(set(&mut tv, movie, "On", "Off"));
+    assert!(tv.player_picture().unwrap().words.is_empty());
+    assert_eq!(tv.player_order(), Some(Control::Captions(false)));
+    tv.player_news(ticket, caption_report(Some(false), 2), now);
+    tv.player_news(ticket, News::Subtitle(vec!["Too late".into()]), now);
+    assert!(tv.player_picture().unwrap().words.is_empty());
+    assert_eq!(caption_row(&mut tv, now), Some(item.clone()));
+
+    tv.player_news(ticket, News::Nothing(None), now);
+    assert_eq!(caption_row(&mut tv, now), None);
+    answer(
+        &mut tv,
+        "title.0",
+        vec![Row::new("resume", "Resume", Value::Action)],
+        now,
+    );
+    tv.presented(&scene(&tv, false));
+    assert!(tv.player_link(ticket));
+    tv.player_news(ticket, caption_report(Some(false), 2), now);
+    let second = caption_row(&mut tv, now).unwrap();
+    assert_ne!(item["movie"], second["movie"]);
+    assert!(!set(&mut tv, movie, "Off", "On"));
+    assert!(tv.player_order().is_none());
+    press(&mut tv, Key::Off, now);
+    assert_eq!(caption_row(&mut tv, now), None);
+}
+
+#[test]
+fn caption_chooser_uses_the_same_visible_tracks_page() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    tv.player_news(ticket, caption_report(Some(false), 0), now);
+    let (movie, _) = tv.caption_setting().unwrap();
+    let action = |id: &str| {
+        serde_json::json!({"order":"do","path":player::CHOOSE_CAPTIONS,"value":id}).to_string()
+    };
+    tv.answer(&action("other"), now);
+    assert!(tv.ask_hub().is_none());
+    tv.answer(&action(&movie), now);
+    answer(&mut tv, player::TRACKS, vec![leave()], now);
+    assert_eq!(tv.hub_frame().unwrap().name, "player.tracks");
+    assert_eq!(tv.caption_setting(), None);
+    press(&mut tv, Key::Ok, now);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(tv.caption_setting(), Some((movie, "Off")));
+}

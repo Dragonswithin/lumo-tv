@@ -7,7 +7,10 @@
 //!
 //! Chromecast has no socket. The processor then has no source and hands on the layer that
 //! `lumo-cast` draws on. That picture is always steady, so it goes the same way as any other
-//! one, see `OWN`.
+//! one, see `OWN`. A movie from the TV's own decoder comes below that layer as soon as there is
+//! one, see `expect_movie`. The first one needs the chips in another mode, with another line between
+//! them, and stays behind the cover until that is ready. All others only change what the chips know
+//! about size and rate. Everybody else hears what the movie is, and between movies what the page is.
 //!
 //! After the TV was switched on, `Picture::start` sets the processor up and lets it look for
 //! the first picture at once. The converter needs some seconds for its own start, and
@@ -19,17 +22,22 @@
 //! is over, see `is_busy`, and the sound can begin without a wait.
 //!
 //! This module decides what happens when. The parts have owners of their own: `setup`
-//! the start, `arrival` a signal of which no picture comes, `link` the line between the
-//! chips, `look` the picture settings, `light` how bright the room is, `fit` the size on the
-//! screen, `panel` the cover, the lamps and the power, and `retimer` the help for HDMI-1.
+//! the start, `dolby` what the processor needs for Dolby Vision, `arrival` a signal of which
+//! no picture comes, `link` the line between the chips, `look` the picture settings, `light`
+//! how bright the room is, `fit` the size on the screen, `panel` the cover, the lamps and the
+//! power, `retimer` the help for HDMI-1, `movie` what comes from the TV's own decoder,
+//! `noise_store` how much of the memory is left for that, and `cards` what the sockets tell
+//! their devices.
 //! Every method can block, `follow` for a second and `switch_off` for longer than that.
 //! One thread should own this value and do nothing that the keys or the sign of life
 //! have to wait for.
 use crate::arrival::Arrival;
 use crate::bus::Bus;
+use crate::cable::Cable;
 use crate::chip::Processor;
 use crate::chips::Chips;
 use crate::controller::Controller;
+use crate::dolby;
 use crate::edid::{self, Promise};
 use crate::factory::White;
 use crate::fit::{Fit, Frame};
@@ -37,17 +45,27 @@ use crate::input::{Input, Path};
 use crate::light::Light;
 use crate::link::{Colors, Link};
 use crate::look::{Look, Looks, Mode};
+use crate::media::Work;
 use crate::memory::Shared;
 use crate::note;
 use crate::panel::{self, Panel};
 use crate::retimer::Retimer;
 use crate::setup;
-use crate::signal::{self, Seen, Signal};
+use crate::signal::{self, Hdr, Seen, Signal};
+use crate::socket_colors::SocketColors;
 use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
 use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+mod cards;
+mod movie;
+mod noise_store;
+
+use cards::Cards;
+use movie::Movie;
+use noise_store::{Load, NoiseStore};
 
 /// Functions of the picture processor.
 mod chip {
@@ -102,25 +120,39 @@ mod converter {
     /// whether its colors are RGB. The converter uses this from the next contrast and the next
     /// brightness on.
     pub const LEVELS: u16 = 0x102e;
+    /// In which form the device on HDMI-5 sends its colors, and which ones, see `SocketColors`.
+    pub const COLOR_FORM: u16 = 0x103e;
+    pub const COLOR_SET: u16 = 0x103f;
 }
 
 /// The words of the longest answer, that of `chip::SIGNAL`.
 const ANSWER: usize = 5;
 /// The number of a free place for `chip::PLACE`.
 const FREE: u32 = 7;
-/// The number of no source at all for `chip::SOURCE`.
-const NO_SOURCE: u32 = 9;
+/// The number of the TV's own decoder for `chip::SOURCE`. Without a movie nothing comes from there,
+/// so this is also how to take away a socket.
+const DECODER: u32 = 9;
 /// The picture without a source: what `cast/src/screen.rs` draws and how often the processor
 /// shows it.
-const OWN: Signal = Signal {
+pub(crate) const OWN: Signal = Signal {
     width: 1920,
     height: 1080,
     interlaced: false,
     rate: 60,
     hdr: None,
 };
-/// The first answer of `chip::COLORS` for a form in which neighbors share a color.
+/// The black picture that Lumo gives the decoder by itself, see `media::blank`. The display goes on
+/// with its size, so it is small. The rate is that of the page, and the line runs with that. No
+/// movie is known in this form, so whatever looks like this is Lumo's own.
+pub(crate) const BLANK: Signal = Signal {
+    width: 640,
+    height: 360,
+    ..OWN
+};
+/// The first answer of `chip::COLORS` for a form in which neighbors share a color, and the one
+/// for RGB with 8 bits.
 const SHARED: u32 = 6;
+const RGB: u32 = 0;
 /// The word of the answer of `chip::SHAPE` that has the shape in its second byte, and the
 /// number of an old one there.
 const SHAPE_AT: usize = 8;
@@ -144,6 +176,10 @@ const CALM_LAMPS: u8 = 0x11;
 const STEADY: Duration = Duration::from_millis(200);
 /// So the processor itself only has to compare two measurements, and not eight as usual.
 const EQUAL: u32 = 2;
+/// So many pictures after the start of a signal, it is known whether it is Dolby Vision. The
+/// processor needs three pictures to read the description that is hidden in them, and says it with
+/// the next one or the one after that. The others are a reserve.
+const RECOGNITION: u32 = 8;
 /// How long a device usually needs for a picture after its socket was chosen.
 const ARRIVAL: Duration = Duration::from_secs(5);
 /// How long the picture processor may need for its own start. The converter needs longer, so
@@ -152,15 +188,17 @@ const READY: Duration = Duration::from_secs(5);
 /// How long the converter works on a new picture after the cover is gone. It keeps a question
 /// waiting until then, in the TV for up to 1.4 seconds, and the sound with it.
 const BUSY: Duration = Duration::from_millis(1500);
-/// What the converter says about its own time for a picture, in milliseconds. A TV has said this
-/// for 24, 30, 60 and 120 pictures per second, and with low latency for 60. The rates between them
-/// have the value of a neighbor. It only counts until the first answer for such a picture, but the
-/// sound may play already then, and a pause for another time would be heard.
+/// Start with a measured delay until the converter can answer. Internal
+/// 24 and 25 fps films use 48 and 50 Hz. At these rates the converter
+/// holds 5.1 pictures and adds 10 ms at 50 Hz. Starting both at 85 ms
+/// would force the sound to pause for a correction during the first film.
 fn usual_delay(rate: u16, is_quick: bool) -> u16 {
     match rate {
         _ if is_quick => 10,
         1..=25 => 130,
         26..=30 => 137,
+        48 => 5100 / rate,
+        50 => 5100 / rate + 10,
         100.. => 34,
         _ => 85,
     }
@@ -227,7 +265,11 @@ pub struct Picture {
     signal: Option<Signal>,
     /// Whether it has a timing of computers, as far as the picture processor sees it.
     of_computer: bool,
+    movie: Movie,
+    noise_store: NoiseStore,
     stage: Stage,
+    /// Whether the log has the colors of this picture, see `describe_colors`.
+    has_told_colors: bool,
     /// The converter has time for questions again.
     calm: Instant,
     /// The last answers of the converter about its own time for a picture, in milliseconds. It
@@ -237,7 +279,13 @@ pub struct Picture {
     panel: Panel,
     /// Whether a step of `panel` got lost.
     lost: bool,
+    /// What the settings ask of the sockets, and what those have.
     promise: Promise,
+    cards: Cards,
+    /// Whether the cable of the chosen socket carries that.
+    cable: Cable,
+    /// Whether the processor is ready for Dolby Vision, so that HDMI-1 to HDMI-4 promise it.
+    dolby_vision: bool,
 }
 
 impl Picture {
@@ -254,8 +302,11 @@ impl Picture {
         first: Option<(Input, Looks)>,
     ) -> Result<Self> {
         chips.chip.wait_for(Processor::Picture, READY);
-        let answer = chips.chip.shared(ANSWER)?;
+        let answer = chips.chip.shared(movie::ANSWER)?;
         let words = chips.chip.shared(Frame::WORDS)?;
+        let mut noise_store = NoiseStore::new(&chips)?;
+        // A base before this one can have left it off. Low latency has to come after that.
+        noise_store.give_back(&chips);
         let mut picture = Self {
             chips,
             link: Link::default(),
@@ -275,19 +326,27 @@ impl Picture {
             arrival: Arrival::new(Instant::now()),
             signal: None,
             of_computer: false,
+            movie: Movie::default(),
+            noise_store,
             stage: Stage::Searching(Instant::now()),
+            has_told_colors: false,
             calm: Instant::now(),
             delays: BTreeMap::new(),
             levels: Levels::default(),
             panel: Panel::default(),
             lost: false,
             promise,
+            cards: Cards::new(promise),
+            cable: Cable::default(),
+            dolby_vision: false,
         };
         picture.chips.call(chip::LAYER_APART, &[1]);
         picture.cover();
         setup::set_up_processor(&picture.chips);
+        picture.set_up_dolby_vision();
         picture.link.open(&picture.chips);
-        picture.chips.call(chip::SOURCE, &[NO_SOURCE, 0, 0]);
+        picture.follow_mode();
+        picture.chips.call(chip::SOURCE, &[DECODER, 0, 0]);
         // The place and the modes of most pictures. Later, somebody would have to wait for them.
         picture.place(Fit::USUAL.frame(16.0 / 9.0));
         if let Some((input, looks)) = first {
@@ -299,6 +358,30 @@ impl Picture {
         }
         picture.set_usual_modes();
         Ok(picture)
+    }
+
+    /// Get the processor ready for Dolby Vision, if this TV can show it. That has to happen before
+    /// it gets its first source. The sockets promise the kind already. If this fails, they have to
+    /// take that back, and a device sends HDR10.
+    fn set_up_dolby_vision(&mut self) {
+        if !dolby::is_possible() {
+            return;
+        }
+        match dolby::set_up(&self.chips.chip) {
+            Ok(()) => self.dolby_vision = true,
+            Err(error) => {
+                note!("picture: no Dolby Vision: {error}");
+                self.renew_cards();
+            }
+        }
+    }
+
+    /// Let HDMI-1 to HDMI-4 promise what counts now. All their devices start again with it.
+    fn renew_cards(&self) {
+        let cards = edid::for_controller(self.promise.sound, self.dolby_vision);
+        if let Err(error) = self.controller.renew_cards(cards) {
+            note!("HDMI-1 to HDMI-4: {error}");
+        }
     }
 
     /// The start of the converter is over, so set it up. `panel` is its number for the panel.
@@ -322,8 +405,12 @@ impl Picture {
             return;
         }
         self.cover();
+        self.noise_store.give_back(&self.chips);
         self.input = Some(input);
         self.search();
+        // The new source takes a second. The converter can get ready meanwhile.
+        self.movie.choose(input.path() == Path::Inside);
+        self.follow_mode();
         self.chips.tell(converter::FORMAT, &NO_FORMAT);
         match input.path() {
             Path::Chip(source) => {
@@ -341,8 +428,7 @@ impl Picture {
                 if self.from_socket {
                     self.take_from(false);
                 }
-                self.chips.call(chip::SOURCE, &[NO_SOURCE, 0, 0]);
-                self.chips.run(&self.link.own());
+                self.chips.call(chip::SOURCE, &[DECODER, 0, 0]);
             }
         }
         self.arrival = Arrival::new(Instant::now());
@@ -360,61 +446,10 @@ impl Picture {
         self.cover();
         self.search();
         self.chips.tell(converter::FORMAT, &NO_FORMAT);
-        self.chips.call(chip::SOURCE, &[NO_SOURCE, 0, 0]);
+        self.chips.call(chip::SOURCE, &[DECODER, 0, 0]);
         self.link.start_again();
         self.listen_to(source);
         self.arrival.start_again(Instant::now());
-    }
-
-    /// Let the sockets promise something else: full color or only what every device can do, and
-    /// other sound. A device whose socket changes starts again.
-    pub fn promise(&mut self, promise: Promise) {
-        let before = std::mem::replace(&mut self.promise, promise);
-        let new_sound = promise.sound != before.sound;
-        if new_sound {
-            note!("the sockets promise {}", promise.sound);
-            let cards = edid::for_controller(promise.sound);
-            if let Err(error) = self.controller.renew_cards(cards) {
-                note!("HDMI-1 to HDMI-4: {error}");
-            }
-        }
-        let colors = before.full_color.into_iter().zip(promise.full_color);
-        for (input, (old, new)) in Input::ALL.into_iter().zip(colors) {
-            // The controller has the sound of the others.
-            if old == new && !(new_sound && input.path() == Path::Converter) {
-                continue;
-            }
-            if old != new {
-                note!("{input}: {} color", if new { "full" } else { "simple" });
-            }
-            if self.input == Some(input) {
-                self.cover();
-                self.search();
-            }
-            match input.path() {
-                Path::Chip(_) => {
-                    if let Err(error) = self.controller.full_color(new) {
-                        note!("{input}: {error}");
-                    }
-                    if !new {
-                        self.retimer.forget();
-                    }
-                    self.chips.call(chip::NEW_RECEIVER, &[1]);
-                }
-                Path::Converter => {
-                    setup::give_card(&self.chips, new, promise.sound);
-                    if self.from_socket {
-                        // The new card only wakes the socket for a moment, even if its picture
-                        // is on the screen. It stays on once it is chosen, and choosing what
-                        // is shown already does nothing.
-                        self.take_from(false);
-                        self.take_from(true);
-                    }
-                }
-                // Not one of the sockets.
-                Path::Inside => {}
-            }
-        }
     }
 
     /// Let the converter show the main chip's picture or its own socket. Lumo's layer
@@ -448,8 +483,9 @@ impl Picture {
         if let Path::Chip(_) = path {
             self.follow_levels(signal);
         }
-        let before = (&look, picture);
-        let changes = self.look(signal).changes(signal, before, &self.white);
+        let before = self.noise_store.for_display(look);
+        let next = self.noise_store.for_display(self.look(signal));
+        let changes = next.changes(signal, (&before, picture), &self.white);
         self.chips.run(&changes);
         self.set_modes(path, signal);
     }
@@ -466,8 +502,14 @@ impl Picture {
             hdr: None,
             ..signal
         };
-        if timing(signal) != timing(before) {
+        // A page and all movies cross the line in the same way once it is ready.
+        let is_inside = input.path() == Path::Inside;
+        if timing(signal) != timing(before) && !is_inside {
             return false;
+        }
+        if is_inside {
+            self.link.resize(&self.chips, signal);
+            self.calm = Instant::now() + BUSY;
         }
         self.change(input.path(), signal, (self.look(before), before));
         self.signal = now;
@@ -477,7 +519,7 @@ impl Picture {
     /// Bring the chips into the modes of the look, and the picture to its place.
     fn set_modes(&mut self, path: Path, signal: Signal) {
         let mut look = self.look(signal);
-        self.colors = self.colors_for(path, &look);
+        self.colors = self.colors_for(path, &look, signal);
         look.full_color = self.colors == Colors::Kept;
         // The processor needs half a second for another form of the colors, and they are
         // wrong until the converter has heard about it.
@@ -485,6 +527,14 @@ impl Picture {
         let hide = self.stage == Stage::Shown && !colors.is_empty();
         if hide {
             self.cover();
+        }
+        // Both use one switch in the processor, so the store has to be back before.
+        if self
+            .modes
+            .as_ref()
+            .is_none_or(|old| look.low_latency != old.low_latency)
+        {
+            self.noise_store.give_back(&self.chips);
         }
         self.chips.run(&look.modes(self.modes.as_ref()));
         self.chips.run(&colors);
@@ -511,10 +561,12 @@ impl Picture {
         self.modes = Some(look);
     }
 
-    /// Which form of the colors the present picture gets on this way with this look.
-    fn colors_for(&self, path: Path, look: &Look) -> Colors {
+    /// Which form of the colors this picture gets on this way with this look.
+    fn colors_for(&self, path: Path, look: &Look, signal: Signal) -> Colors {
         let keep = match path {
             Path::Converter => look.full_color,
+            // It only looks as if every pixel had a color, because it is packed.
+            Path::Chip(_) if signal.hdr == Some(Hdr::DolbyVision) => false,
             // Without Game Low Latency, the processor mixes up the colors of a picture that
             // keeps them for every pixel. Those of a film look almost the same.
             Path::Chip(_) => look.full_color && look.low_latency && self.gets_every_color(),
@@ -530,12 +582,137 @@ impl Picture {
     /// Whether the device sends a color for every pixel. Many let neighbors share one to save
     /// data, above all with 4K. Then there is nothing to keep, see `Link::color`.
     fn gets_every_color(&self) -> bool {
+        self.form().is_some_and(|form| form < SHARED)
+    }
+
+    /// The form in which the device sends its colors, the first number of `chip::COLORS`.
+    fn form(&self) -> Option<u32> {
         match self.chips.chip.call(chip::COLORS, &[]) {
-            Ok(answer) => answer.values().first().is_some_and(|form| *form < SHARED),
+            Ok(answer) => answer.values().first().copied(),
             Err(error) => {
                 note!("picture: the colors: {error}");
-                false
+                None
             }
+        }
+    }
+
+    /// Whether the TV's own decoder has a movie or gets one now, and where its picture belongs, see
+    /// `media::Player::frame`. It goes there at once. The settings for the size of a picture are
+    /// for the sockets, and the next one from there gets its own place again.
+    pub fn expect_movie(&mut self, is_there: bool, frame: Option<Frame>) {
+        self.movie.expect(is_there);
+        if let Some(frame) = frame.filter(|_| self.is_inside()) {
+            self.place(frame);
+        }
+    }
+
+    /// Whether the chips would have to change for the first movie after the choice of this input.
+    pub fn is_new_to_movies(&self, input: Input) -> bool {
+        input.path() == Path::Inside && !self.movie.is_known()
+    }
+
+    /// What the processor sees of that movie now.
+    pub fn movie(&self) -> Option<Signal> {
+        self.movie.signal().filter(|_| self.is_inside())
+    }
+
+    /// Whether that movie is on the screen, without any cover.
+    pub fn shows_movie(&self) -> bool {
+        self.stage == Stage::Shown && self.movie().is_some() && self.movie.is_open()
+    }
+
+    /// The decoder knows the load before its first picture is on screen. Keep the
+    /// short path across a seek, but return it when another source gets the screen.
+    pub(crate) fn leave_memory(&mut self, work: Option<Work>) -> bool {
+        let expected = self.is_inside() && self.movie.is_expected();
+        let signal = self.movie().unwrap_or(OWN);
+        let load = work.map(|work| Load::new(&work, signal, self.shows_movie()));
+        let filter = self.look(self.signal.unwrap_or(OWN)).signal_noise;
+        self.noise_store
+            .follow(&self.chips, load, expected, filter, self.is_quick());
+        self.noise_store.is_off()
+    }
+
+    /// Whether the chips have low latency.
+    fn is_quick(&self) -> bool {
+        (self.modes.as_ref()).is_some_and(|look| look.low_latency)
+    }
+
+    fn is_inside(&self) -> bool {
+        self.input.map(Input::path) == Some(Path::Inside)
+    }
+
+    /// The page of Chromecast alone needs another mode and fewer lanes than a movie, see `movie`.
+    /// Nothing can be seen while that changes.
+    fn fit_line(&mut self) {
+        if self.movie.needs_other_mode() {
+            self.cover();
+            self.search();
+            self.chips.tell(converter::FORMAT, &NO_FORMAT);
+            self.follow_mode();
+            self.chips.call(chip::SOURCE, &[DECODER, 0, 0]);
+        }
+    }
+
+    /// Bring both chips into the mode for what is chosen, and the line, if that comes from inside
+    /// the TV. The mode of the processor has to be there before the new source. If it hears about it
+    /// with a movie from the decoder already there, it sends a line that nobody can read. So it has
+    /// no source while that changes, and the owner gives it the new one after this.
+    fn follow_mode(&mut self) {
+        let is_inside = self.is_inside();
+        if self.movie.needs_other_mode() {
+            if is_inside {
+                self.chips.call(chip::SOURCE, &[0, 0, 0]);
+            }
+            self.movie.change_mode(&self.chips);
+        }
+        if is_inside {
+            self.chips.run(&self.link.own(self.movie.needs_all_lanes()));
+        }
+    }
+
+    /// What everybody else hears: the picture on the screen and its input. A movie that is on its way
+    /// does not take away the picture of Chromecast.
+    fn heard(&self) -> Option<(Input, Signal)> {
+        let is_shown = self.stage == Stage::Shown;
+        let signal = if self.is_inside() {
+            (is_shown || self.movie.needs_all_lanes()).then(|| self.movie.name())
+        } else {
+            self.signal.filter(|_| is_shown)
+        };
+        self.input.zip(signal)
+    }
+
+    /// Say once how both chips take a movie. The sound has to wait for that time.
+    fn describe_movie(&mut self) {
+        if !self.movie.is_news(Instant::now()) {
+            return;
+        }
+        let seen = self.chips.converter.ask(converter::SIGNAL, &[0]);
+        let seen = seen.map(|answer| match Signal::from_converter(&answer) {
+            Some(signal) => signal.to_string(),
+            None => format!("{answer:02x?}"),
+        });
+        match (seen, self.delay()) {
+            (Ok(seen), Ok(time)) => note!("the converter sees {seen}, {time:?} to the screen"),
+            (Err(error), _) | (_, Err(error)) => note!("picture: the movie: {error}"),
+        }
+    }
+
+    /// Say once for each picture on HDMI-5 what its device says about the colors.
+    fn describe_colors(&mut self, input: Input) {
+        if std::mem::replace(&mut self.has_told_colors, true) {
+            return;
+        }
+        let ask = |question| self.chips.converter.ask(question, &[]);
+        let answers = ask(converter::COLOR_FORM)
+            .and_then(|form| ask(converter::COLOR_SET).map(|set| (form, set)));
+        match answers {
+            Ok((form, set)) => match SocketColors::from_converter(&form, &set) {
+                Some(colors) => note!("{input}: {colors}"),
+                None => note!("{input}: unknown colors, {form:02x?} and {set:02x?}"),
+            },
+            Err(error) => note!("{input}: the colors: {error}"),
         }
     }
 
@@ -546,7 +723,9 @@ impl Picture {
         for (i, word) in frame.words().into_iter().enumerate() {
             self.words.set(i, word);
         }
+        let begun = Instant::now();
         self.chips.call(chip::PLACE, &[FREE, self.words.address()]);
+        note!("picture: a new place took {:?}", begun.elapsed());
         self.frame = Some(frame);
     }
 
@@ -597,6 +776,7 @@ impl Picture {
     /// Make the screen black and leave the socket.
     pub fn darken(&mut self) {
         self.cover();
+        self.noise_store.give_back(&self.chips);
         self.input = None;
         self.search();
     }
@@ -609,6 +789,7 @@ impl Picture {
     fn search(&mut self) {
         self.signal = None;
         self.stage = Stage::Searching(Instant::now());
+        self.has_told_colors = false;
         self.retimer.rest();
     }
 
@@ -623,10 +804,13 @@ impl Picture {
 
     /// Whether a picture can still come of what the device sends. That takes long if the line
     /// between the chips has to settle first, or if the processor starts again with the signal.
-    /// The one on the screen can still be a wrong one, too.
+    /// The one on the screen can still be a wrong one, too. Chromecast keeps its picture while a
+    /// movie is on its way, see `heard`.
     pub fn is_coming(&self) -> bool {
         match self.stage {
             Stage::Shown => self.link.is_in_doubt(),
+            _ if self.heard().is_some() => false,
+            _ if self.cable.is_trying() => true,
             _ => self.is_in_use() && self.arrival.has_hope(Instant::now()),
         }
     }
@@ -638,6 +822,11 @@ impl Picture {
         self.stage == Stage::Shown && Instant::now() < self.calm
     }
 
+    /// Whether the picture is on the screen and the converter is done with it.
+    pub fn has_settled(&self) -> bool {
+        self.stage == Stage::Shown && !self.is_busy()
+    }
+
     /// Look at the chosen socket. Call this a few times per second. The answer is the
     /// steady picture that is on the screen, with its socket.
     pub fn follow(&mut self) -> Option<(Input, Signal)> {
@@ -647,14 +836,16 @@ impl Picture {
         if self.input != Some(Input::HDMI_1) || self.signal.is_some() {
             self.retimer.finish();
         }
+        if self.is_inside() {
+            self.fit_line();
+        }
         let seen = match self.measure() {
             Ok(seen) => seen,
             Err(error) => {
                 // Nothing speaks against the picture on the screen then. If a chip never answers
                 // again, `pulse` or the main program finds out.
                 note!("picture: no measurement: {error}");
-                let shown = self.input.zip(self.signal);
-                return shown.filter(|_| self.stage == Stage::Shown);
+                return self.heard();
             }
         };
         self.arrival.look(seen, Instant::now());
@@ -667,15 +858,15 @@ impl Picture {
             if let (Some(signal), Some(Path::Chip(source))) = (now, self.input.map(Input::path)) {
                 self.chips.run(&self.link.need(source, signal));
             }
-            return None;
+            return self.heard();
         }
         let input = self.input?;
         let Some(signal) = now else {
             self.help(input);
-            return None;
+            return self.heard();
         };
         match self.stage {
-            Stage::Searching(since) if since.elapsed() < STEADY => {}
+            Stage::Searching(since) if self.is_early(input.path(), signal, since) => {}
             Stage::Searching(_) => {
                 self.prepare(input.path(), signal);
                 self.stage = Stage::Waiting;
@@ -683,12 +874,34 @@ impl Picture {
             Stage::Waiting => {}
             Stage::Shown => self.look_after(input, signal),
         }
+        let is_new_line = self.link.is_changing();
         if self.stage == Stage::Waiting && self.link.settled(&self.chips, input.path()) {
             self.uncover();
             self.stage = Stage::Shown;
             self.calm = Instant::now() + BUSY;
+            // Nothing moves and nobody hears anything before a movie begins, so a question that
+            // waits for the converter's work does no harm. The movie begins after its answer.
+            if is_new_line && self.movie().is_some() {
+                let open = Instant::now();
+                self.link.look(&self.chips, signal, false);
+                note!("the converter needs {:?} for the movie", open.elapsed());
+            }
         }
-        (self.stage == Stage::Shown).then_some((input, signal))
+        self.heard()
+    }
+
+    /// Whether it is too early for this signal to count, which is the same since then. A Dolby
+    /// Vision picture looks like any other one in RGB first, and with few pictures per second that
+    /// lasts longer than `STEADY`. Without the wait, its packed colors would be on the screen.
+    fn is_early(&self, path: Path, signal: Signal, since: Instant) -> bool {
+        // A page or movie from inside the TV does not have to become steady.
+        if path == Path::Inside {
+            return false;
+        }
+        let time = since.elapsed();
+        let may_be_packed =
+            || matches!(path, Path::Chip(_)) && !signal.is_hdr() && self.form() == Some(RGB);
+        time < STEADY || self.dolby_vision && time < recognition(signal.rate) && may_be_packed()
     }
 
     /// Do something about a socket that has no picture yet, if it is time for that.
@@ -701,6 +914,7 @@ impl Picture {
             note!("{input}: an unknown signal, the processor starts again with it");
             self.start_again(source);
         } else if input == Input::HDMI_1
+            && self.cable.hidden().is_none()
             && (self.arrival.needs_others() || self.retimer.is_at_work())
             && self.retimer.help()
         {
@@ -717,7 +931,10 @@ impl Picture {
         self.set_levels(self.levels_now());
         // Nobody sees the lamps now, so they can begin with the light of this moment.
         self.room.follow();
-        let steps = self.look(signal).steps(signal, &self.white);
+        let steps = self
+            .noise_store
+            .for_display(self.look(signal))
+            .steps(signal, &self.white);
         self.chips.run(&steps);
         self.set_modes(path, signal);
     }
@@ -737,13 +954,17 @@ impl Picture {
                 self.place(fit.frame(self.shape(signal)));
             }
             // So can a computer with another form of its colors.
-            if self.colors != self.colors_for(path, &self.look(signal)) {
+            if self.colors != self.colors_for(path, &self.look(signal), signal) {
                 self.set_modes(path, signal);
             }
             // Or with other values for black and white.
             self.follow_levels(signal);
         }
+        if path == Path::Converter && !self.is_busy() {
+            self.describe_colors(input);
+        }
         if path == Path::Inside && !self.is_busy() {
+            self.describe_movie();
             // No device sends this picture, so there is nothing to start again.
             self.link.look_after(&self.chips, signal, false);
         }
@@ -812,12 +1033,15 @@ impl Picture {
     }
 
     /// How long the picture takes from its socket to the panel, because the sound has to
-    /// wait for it. The settings of the picture change this too. While the converter is busy,
-    /// its last answer for such a picture counts.
+    /// wait for it. The settings of the picture change this too. While the converter is busy, or
+    /// the picture is still on its way, its last answer for such a picture counts.
     pub fn delay(&mut self) -> Result<Duration> {
-        let is_busy = self.is_busy();
-        let rate = self.signal.map_or(0, |signal| signal.rate);
-        let is_quick = (self.modes.as_ref()).is_some_and(|look| look.low_latency);
+        let is_busy = !self.has_settled();
+        let rate = match self.signal.map_or(0, |signal| signal.rate) {
+            rate if self.is_inside() => movie::rate_on_the_line(rate),
+            rate => rate,
+        };
+        let is_quick = self.is_quick();
         let usual = usual_delay(rate, is_quick);
         let last = self.delays.entry((rate, is_quick)).or_insert(usual);
         if !is_busy {
@@ -828,13 +1052,23 @@ impl Picture {
             *last = u16::from_le_bytes([low, high]);
         }
         let converter = u64::from(*last);
-        let chip = match self.input.map(Input::path) {
-            Some(Path::Chip(_)) => {
-                let answer = self.chips.chip.call(chip::DELAY, &[0])?;
-                u64::from(*answer.values().first().ok_or(ErrorKind::UnexpectedEof)?)
-            }
-            _ => 0,
+        let passes_chip = match self.input.map(Input::path) {
+            Some(Path::Chip(_)) => true,
+            Some(Path::Inside) => self.movie().is_some(),
+            _ => false,
         };
+        let chip = if passes_chip {
+            let answer = self.chips.chip.call(chip::DELAY, &[0])?;
+            u64::from(*answer.values().first().ok_or(ErrorKind::UnexpectedEof)?)
+        } else {
+            0
+        };
+        if rate == 48 && self.movie().is_some() {
+            let visible = self.shows_movie();
+            note!(
+                "film delay: processor {chip} ms, converter {converter} ms, busy {is_busy}, visible {visible}"
+            );
+        }
         Ok(Duration::from_millis(chip + converter))
     }
 
@@ -859,7 +1093,9 @@ impl Picture {
             }
             Some(Path::Inside) => {
                 self.of_computer = false;
-                Ok(Seen::Picture(OWN))
+                let is_shut = self.stage != Stage::Shown;
+                self.movie
+                    .look(&self.chips, &self.answer, is_shut, Instant::now())
             }
             Some(Path::Converter) if self.is_busy() => {
                 Ok(self.signal.map_or(Seen::Nothing, Seen::Picture))
@@ -880,10 +1116,20 @@ impl Picture {
     }
 }
 
+/// The time of so many pictures, see `RATES`.
+fn time_of(pictures: u32, rate: u16) -> Duration {
+    let (slowest, usual) = RATES;
+    Duration::from_secs(1) * pictures / u32::from(rate.clamp(slowest, usual))
+}
+
 /// How long the picture stays covered after a change of the form of its colors.
 fn wrong_colors(rate: u16) -> Duration {
-    let (slowest, usual) = RATES;
-    Duration::from_secs(1) * WRONG_COLORS / u32::from(rate.clamp(slowest, usual))
+    time_of(WRONG_COLORS, rate)
+}
+
+/// How long the processor may need to recognize Dolby Vision.
+fn recognition(rate: u16) -> Duration {
+    time_of(RECOGNITION, rate)
 }
 
 #[cfg(test)]
@@ -900,6 +1146,18 @@ mod tests {
     }
 
     #[test]
+    fn estimate_the_doubled_film_rates_until_the_converter_answers() {
+        for (film, ms) in [(24, 106), (25, 112), (30, 85)] {
+            let rate = movie::rate_on_the_line(film);
+            assert_eq!(usual_delay(rate, false), ms);
+            assert_eq!(usual_delay(rate, true), 10);
+        }
+        for rate in [0, 31, 47, 49, 51, 59] {
+            assert_eq!(usual_delay(rate, false), 85);
+        }
+    }
+
+    #[test]
     fn the_cover_stays_until_the_last_picture_with_wrong_colors_is_gone() {
         for rate in [24, 25, 30, 50, 60, 100, 120] {
             // The converter needs 10 ms more at 50 Hz.
@@ -912,5 +1170,16 @@ mod tests {
         assert_eq!(wrong_colors(120), wrong_colors(60));
         // A strange answer of the processor does not hold up the picture.
         assert!(wrong_colors(0) < Duration::from_millis(400));
+    }
+
+    #[test]
+    fn only_a_slow_signal_waits_longer_because_it_can_be_dolby_vision() {
+        for rate in [24, 25, 30, 50, 60, 120] {
+            // Five pictures, and as much as `follow` may come too late.
+            let needed = Duration::from_millis(5000 / u64::from(rate));
+            assert!(recognition(rate).max(STEADY) >= needed + Duration::from_millis(33));
+            assert_eq!(recognition(rate) > STEADY, rate <= 30, "{rate}");
+        }
+        assert!(recognition(0) < Duration::from_millis(400));
     }
 }

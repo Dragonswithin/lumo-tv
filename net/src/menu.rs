@@ -46,6 +46,9 @@ const TEST: &str = "test";
 const NETWORK: &str = "net ";
 const FORGET: &str = "forget ";
 
+/// The row of the firewall on the first page.
+const FIREWALL: &str = "firewall";
+
 const GONE: &str = "This is not there any more.";
 
 #[derive(Default)]
@@ -69,6 +72,8 @@ pub struct Menu {
     hidden: Vec<Vec<u8>>,
     orders: Vec<(u64, Order)>,
     count: u64,
+    /// Whether somebody wants the firewall to be on, until the program has asked.
+    firewall: Option<bool>,
 }
 
 fn page_of(word: &str, name: &[u8]) -> String {
@@ -97,6 +102,12 @@ impl Menu {
     /// The orders for the program since the last call, each with its number.
     pub fn orders(&mut self) -> Vec<(u64, Order)> {
         std::mem::take(&mut self.orders)
+    }
+
+    /// Whether somebody has turned the firewall on or off since the last call. It is no `Order`,
+    /// because no other program has to do with it.
+    pub fn firewall(&mut self) -> Option<bool> {
+        self.firewall.take()
     }
 
     /// An order has ended. The answer is whether it was one of the menu.
@@ -193,6 +204,10 @@ impl Menu {
             (None, address::AUTOMATIC, Choice::Action) => {
                 let medium = address::medium_of(page).ok_or(GONE)?;
                 self.order(Order::Automatic(medium));
+                return Ok(Vec::new());
+            }
+            (None, FIREWALL, Choice::Switch(on)) if page.is_empty() => {
+                self.firewall = Some(*on);
                 return Ok(Vec::new());
             }
             (None, "on", Choice::Switch(on)) => {

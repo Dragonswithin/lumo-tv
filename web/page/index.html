@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Screen check · Lumo Web Engine</title>
+<link rel="stylesheet" href="screen.css">
+<main>
+  <header>
+    <span id="brand" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    Lumo Web Engine
+  </header>
+  <section>
+    <h1>Screen check</h1>
+    <p>Choose a pattern to see it full screen. Picture settings stay the same.</p>
+    <nav aria-label="Patterns">
+      <button type="button"><span class="fit"><i></i></span>Screen edges</button>
+      <button type="button"><span class="tones"></span>Light and dark</button>
+      <button type="button"><span class="color"></span>Color bars</button>
+    </nav>
+    <p id="hint" aria-live="polite"></p>
+  </section>
+  <footer><b>← &nbsp; →</b> Choose <b>OK</b> View <b>Back</b> Apps <b>Exit</b> TV</footer>
+</main>
+<aside hidden aria-label="Full screen pattern">
+  <div class="fit"><i></i></div>
+  <div class="tones"></div>
+  <div class="color"></div>
+  <span>← &nbsp; → &nbsp; Change pattern &nbsp; &nbsp; OK &nbsp; Close</span>
+</aside>
+<script src="check.js"></script>
+</html>

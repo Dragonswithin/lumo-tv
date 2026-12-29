@@ -74,7 +74,17 @@ impl Arrival {
 
     /// Whether the processor should know by now what arrives.
     pub fn is_stuck(&self, now: Instant) -> bool {
-        self.seen == Seen::Unknown && now - self.since >= PATIENCE
+        self.is_unknown_for(PATIENCE, now)
+    }
+
+    /// Whether something arrives, and nobody has known for this long what it is.
+    pub fn is_unknown_for(&self, time: Duration, now: Instant) -> bool {
+        self.seen == Seen::Unknown && now - self.since >= time
+    }
+
+    /// Whether anything arrives.
+    pub fn has_signal(&self) -> bool {
+        self.seen != Seen::Nothing
     }
 
     /// Whether this signal has not had its new start yet.
@@ -221,5 +231,18 @@ mod tests {
         arrival.look(Seen::Nothing, begin + at(201));
         arrival.look(picture(), begin + at(301));
         assert!(arrival.is_first());
+    }
+
+    #[test]
+    fn an_unknown_signal_counts_from_its_begin() {
+        let begin = Instant::now();
+        let mut arrival = Arrival::new(begin);
+        assert!(!arrival.has_signal());
+        arrival.look(Seen::Unknown, begin + at(10));
+        assert!(arrival.has_signal());
+        assert!(!arrival.is_unknown_for(at(50), begin + at(59)));
+        assert!(arrival.is_unknown_for(at(50), begin + at(60)));
+        arrival.look(picture(), begin + at(61));
+        assert!(arrival.has_signal() && !arrival.is_unknown_for(at(0), begin + at(100)));
     }
 }

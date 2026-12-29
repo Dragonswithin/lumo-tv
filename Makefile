@@ -10,14 +10,55 @@ home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
               fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm \
               fetch-home-fallback check-home-fallback check-home-starter check-home-service \
               fetch-home-assistant check-home-assistant
-base_tasks := test-base build-base check-base-remote check-base-rights
-.PHONY: $(home_tasks) $(base_tasks)
+base_tasks := fetch-base fetch-cast-media build-cast-media build-cast-release test-cast-player test-base test-web test-player check-player-server check-player-mp4 check-player-uhd check-player-conversion check-player-portrait check-player-service check-player-access check-player-hub check-player-captions check-player-files fetch-player-roots check-player-arm build-player check-player-release build-player-release build-base build-player-inspector build-web-inspector check-base-remote check-first-phone check-base-rights \
+              test-hub check-hub-assistant check-hub-core check-hub-arm check-hub-rights \
+              build-hub build-hub-catalog build-hub-inspector build-hub-release check-hub-release build-base-update build-part-update
+.PHONY: $(home_tasks) $(base_tasks) build-web-release check-release-assets
 help:
 	@echo 'Lumo TV development checks for the existing M60-D1 firmware'
 	@echo 'make test-base        Check format, lints and tests of the base on this computer'
+	@echo 'make check-release-assets   Test source selection and the two signed delivery records'
+	@echo 'make fetch-base       Get the dependencies of the reversible first build'
 	@echo 'make build-base OUT=FOLDER   Build the programs of the base for the TV'
+	@echo 'make build-base-update HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only lumo-base in a saved release'
+	@echo 'make build-part-update PART=network|phone|updater HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only that part'
+	@echo 'make test-cast-player    Test the Cast decoder, playback controls and video output offline'
+	@echo 'make fetch-cast-media    Fetch the Rust target for the optional Cast library'
+	@echo 'make build-cast-media CAST_LIB=FOLDER OUT=FOLDER   Link the receiver library against a private copy of /lib'
+	@echo 'make build-cast-release HUB_BASE=ARCHIVE CAST_LIB=FOLDER OUT=NEW_FOLDER   Prepare a private Chromecast playback update'
+	@echo 'make check-first-phone   Pair and replace a phone on bare Base with virtual rear keys and Bluetooth'
 	@echo 'make check-base-remote   Run the tests of Lumo Remote against the phone control'
 	@echo 'make check-base-rights   Check that the phone control gives up root and keeps its files'
+	@echo 'make test-hub         Test the optional Lumo Hub input, its store and local apps'
+	@echo 'make test-web         Check the Web Engine controller, packaging and stdio MCP'
+	@echo 'make test-player      Test Lumo Player and its stand-in server on loopback'
+	@echo 'make check-player-portrait    Compare rotated and upright phone pictures from Jellyfin'
+	@echo 'make check-player-conversion  Check AVC fallback on a temporary Jellyfin'
+	@echo 'make check-player-hub   Visit Player from Home with a temporary Jellyfin'
+	@echo 'make check-player-captions  Change captions on a paused Jellyfin picture'
+	@echo 'make check-player-access   Check Player MCP permissions with Jellyfin'
+	@echo 'make check-player-service  Check a private Player visit with Jellyfin'
+	@echo 'make check-player-files    Compare the Player reader with ffprobe'
+	@echo 'make check-player-uhd      Check the silent 4K video track from PLAYER_UHD=FILE'
+	@echo 'make check-player-mp4      Check direct MP4 and fallback on a temporary Jellyfin'
+	@echo 'make check-player-server   Check Player with a temporary Jellyfin and silent video'
+	@echo 'make build-web-release OUT=NEW_FOLDER   Prepare Hub and its optional WebKit runtime'
+	@echo 'make fetch-player-roots    Fetch just the trusted public roots used by Player'
+	@echo 'make check-player-arm      Start a private ARMv7 Player and read its sample MCP'
+	@echo 'make check-player-release   Check Player install, replacement and removal offline'
+	@echo 'make build-player-release PLAYER_ACTION=add|update|remove HUB_BASE=ARCHIVE OUT=NEW_FOLDER'
+	@echo 'make build-player OUT=NEW_FOLDER   Build the optional ARMv7 Player twice'
+	@echo 'make build-player-inspector OUT=FOLDER   Build the offline Player MCP for development'
+	@echo 'make build-web-inspector OUT=FOLDER   Build the read-only release MCP on the PC'
+	@echo 'make check-hub-assistant   Pair the Home Assistant library and select Hub on loopback'
+	@echo 'make check-hub-core HASS_PYTHON=PATH   Test with a disposable Home Assistant Core'
+	@echo 'make check-hub-arm    Compare native and ARMv7 Hub screens in private scratch'
+	@echo 'make check-hub-rights   Check private Hub access and an install without its catalog'
+	@echo 'make build-hub OUT=FOLDER   Build the optional ARMv7 Hub separately from the base'
+	@echo 'make build-hub-release OUT=NEW_FOLDER   Prepare a private update from the saved Lumo release, offline'
+	@echo 'make check-hub-release    Test the update package with a simulated owner and TV'
+	@echo 'make build-hub-catalog OUT=FOLDER   Prepare an independent catalog from HUB_CATALOG or hub/catalog'
+	@echo 'make build-hub-inspector OUT=FOLDER   Build the read-only sample catalog MCP for development'
 	@echo 'make test-home        Test Home navigation and idle behavior offscreen'
 	@echo 'make check-home-arm   Compare complete native and ARM frames'
 	@echo 'make check-home-remote   Check Lumo Remote compatibility on the JVM'
@@ -49,6 +90,12 @@ help:
 
 $(home_tasks):
 	@bash tools/home.sh $@
+
+check-release-assets:
+	@python3 -BI tools/test_release_assets.py
+
+build-web-release:
+	@bash web/build.sh
 
 $(base_tasks):
 	@bash tools/base.sh $@

@@ -22,12 +22,15 @@
 //! **A TV can also have nothing but Lumo** (`docs/alone.md`). Then `lumo-first` asks for one of the
 //! `releases` on the system partition, and nothing of the above is there. `clean` has deleted it.
 //!
+//! Such a TV can also take a new release from a USB drive, see `update`.
+//!
 //! A new version of Lumo comes as an `archive` and takes the place of the present one at the
 //! next start. If it does not work, the former one comes back, see `versions`. `restart` is
 //! for a login that wants to see the change now.
 pub mod archive;
 pub mod clean;
 pub mod cover;
+pub mod distribution;
 pub mod extra;
 pub mod hook;
 pub mod install;
@@ -36,6 +39,7 @@ pub mod model;
 pub mod plan;
 pub mod releases;
 pub mod restart;
+pub mod update;
 pub mod versions;
 
 /// The folder for the installed system. A reset by the person deletes other folders.

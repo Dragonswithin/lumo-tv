@@ -2,12 +2,13 @@
 //! Google's Cast receiver, shut in.
 //!
 //! - `lumo-cast settings=FOLDER` is how `lumo-base` starts it, as one of its `parts`. It runs the
-//!   receiver in `INSTALLED` with the owner's choices, see `daily`. The folder has what `identity`
-//!   keeps.
+//!   receiver in `INSTALLED` with the owner's choices, see `daily`, and tells the base when somebody
+//!   casts, see `messages`. The folder has what `identity` and `pages` keep.
 //! - `lumo-cast FOLDER MINUTES [OPTION...]` is a trial at the login. The options go to the receiver,
-//!   and its messages to `/tmp/cast.log`. It ends after the minutes, or when somebody makes the
-//!   file `/tmp/cast.stop`. Nobody has accepted Google's terms there, so phones do not list it.
-//!   Otherwise it is the same device as in daily use.
+//!   and its messages to `/tmp/cast.log`, with `--v=0` also its notices. It ends after the minutes,
+//!   or when somebody makes the file `/tmp/cast.stop`. Nobody has accepted Google's terms there, so
+//!   phones do not list it, and no page finds what it has stored. Otherwise it is the same device as in
+//!   daily use.
 //!
 //! The folder of the receiver has it in `chrome`, the libraries that it needs besides in `oem`, its
 //! font and app lists in `etc`. `INSTALLED` is the same in one file, see `image`.
@@ -16,37 +17,59 @@
 //! namespaces of its own, a user without rights and nothing of Lumo's:
 //!
 //! - `/cast` is FOLDER, or what is in the file `INSTALLED`. `/data` and `/tmp` are new and in memory,
-//!   so nothing stays but what `identity` takes from there. `/system` only leads to `xtask` in FOLDER,
-//!   the programs for the sealed part of the chip, and has a copy of the list of name servers, see
-//!   `names`.
+//!   so nothing stays but what `identity` and `pages` take from there. `/system` only leads to `xtask`
+//!   in FOLDER, the programs for the sealed part of the chip, and has a copy of the list of name
+//!   servers, see `names`.
 //! - `/dev` has the few devices that `DEVICES` names, no storage, not the screen and nothing for the
 //!   registers of the chip. Two other processes have those, see `helper`: one makes the signature
 //!   that a phone wants to see, and one shows the finished pictures.
 //! - `/protected` is the TV's own data for Cast, see `certificate`. Only this program sees it.
 //!
 //! The first process in there is this program again, see `first`. When it ends, the kernel ends
-//! every process of the receiver and takes all of these mounts away.
+//! every process of the receiver and takes all of these mounts away. Before that the receiver has a
+//! moment to end by itself, because it writes some of what its pages have stored only then.
 mod choices;
 mod frames;
+#[cfg(feature = "gpu-video")]
+mod gpu;
 mod helper;
 mod identity;
 mod image;
+mod messages;
 mod names;
+mod pages;
+#[cfg(feature = "software-video")]
+mod paint;
+#[cfg(feature = "software-video")]
+mod pictures;
+#[cfg(feature = "software-video")]
+mod player;
 mod screen;
+#[cfg(feature = "software-video")]
+mod timing;
 
 use choices::Choices;
 use identity::Identity;
+use lumo_line::cast::memory::MEMORY;
+#[cfg(feature = "software-video")]
+use lumo_line::cast::memory::Memory;
+use lumo_line::cast::{DOLBY_VISION, priority};
 use lumo_line::client::Client;
+use messages::{Cast, Messages};
 use names::Names;
+use pages::Pages;
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, Result, Write};
-use std::os::fd::AsRawFd;
+#[cfg(feature = "software-video")]
+use std::os::fd::AsFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown, symlink};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::ptr::null;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -59,6 +82,10 @@ const USER: u32 = 1000;
 const DEVICES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "mali"];
 /// The number of the receiver's connection to the signer. Its library has the same, see `signature`.
 const SIGNER: i32 = 3;
+/// Only between this program and `first`. The player socket, the
+/// memory for pictures and the read end of the supervisor pipe.
+/// The receiver gets only the first two, at fixed numbers.
+const MEDIA: &str = "LUMO_CAST_MEDIA";
 /// The receiver keeps its settings and the pages' files there. It used less than 20 MB in the
 /// emulator.
 const ROOM: &str = "size=100m,mode=755";
@@ -75,21 +102,36 @@ const HOME: &str = "/data/chrome";
 /// This program. It is the same one for all its processes, whatever is in FOLDER, and there is no
 /// other way to it once `/system` is covered.
 const MYSELF: &str = "/proc/self/exe";
-/// Draw with the graphics chip, in the size of the frames in `frames`. Without the last two the
-/// pages would have 720 lines.
-const PICTURE: [&str; 6] = [
+/// Draw with the graphics chip, in the size of the frames in `frames`. Without the two for the
+/// screen the pages would have 720 lines. Triple buffering lets the receiver use
+/// all three frames at 60 pages per second. The picture stays at 1080 lines.
+const PICTURE: [&str; 8] = [
     "--in-process-gpu",
     "--ozone-platform=cast",
     "--cast-graphics-width=1920",
     "--cast-graphics-height=1080",
     "--cast-initial-screen-width=1920",
     "--cast-initial-screen-height=1080",
+    "--enable-features=enable_triple_buffer_720",
+    // After a stall the receiver needs ten seconds before it resumes. With
+    // six-second HLS segments that takes two complete appends. The largest
+    // adjacent pair in the 67 Mbps test was 119 MiB. At the default quota
+    // even the opening pair stalled. The receiver allocates memory on demand.
+    "--mse-video-buffer-size-limit-mb=128",
 ];
 /// How long the base has for each line of its answer.
 const PATIENCE: Duration = Duration::from_secs(3);
-/// How often this asks for the choices. Taking the terms back does not wait for it, because the
-/// base ends this program then.
+/// How often this asks for the choices. Taking the terms back and deleting what apps have stored do
+/// not wait for it, because the base ends this program then.
 const LOOK: Duration = Duration::from_secs(5);
+/// How long the receiver has for its own end. The base gives this program 3 seconds for all of it,
+/// and what the pages have stored still has to get to the flash memory.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+
+/// Somebody has asked this program to end.
+static ENDS: AtomicBool = AtomicBool::new(false);
+/// The number of the receiver's process, for `pass_on`.
+static RECEIVER: AtomicI32 = AtomicI32::new(0);
 
 fn main() -> ExitCode {
     let args = std::env::args().skip(1);
@@ -97,6 +139,16 @@ fn main() -> ExitCode {
         return first(&args.collect::<Vec<_>>());
     }
     let args: Vec<_> = args.collect();
+    #[cfg(feature = "software-video")]
+    if args == [player::ARGUMENT] {
+        return match player::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("lumo-cast: player stopped: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args == [screen::ARGUMENT] {
         return match screen::run() {
             Ok(()) => ExitCode::SUCCESS,
@@ -121,14 +173,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Nothing goes to the standard output, which is the memory for the pictures if the base starts this.
     match end {
-        Ok(end) => println!("lumo-cast: {end}"),
+        Ok(end) => {
+            eprintln!("lumo-cast: {end}");
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("lumo-cast: {error}");
-            return ExitCode::FAILURE;
+            ExitCode::FAILURE
         }
     }
-    ExitCode::SUCCESS
 }
 
 /// Run until the owner chooses something else, or until the receiver needs a new start, see
@@ -152,8 +207,27 @@ fn daily(settings: &Path) -> Result<String> {
         }
         sleep(LOOK);
     };
+    let pages = match choices.remember {
+        true => Pages::open(settings).unwrap_or_else(|error| {
+            eprintln!("lumo-cast: what apps store now ends with the receiver: {error}");
+            Pages::default()
+        }),
+        false => Pages::default(),
+    };
+    // Phones recognize the receiver by this number. Only the very first start has none yet, and that
+    // one ends after some seconds, see above.
+    if let Some(number) = identity.number() {
+        choices::introduce(&mut base, &number)?;
+    }
+    let (mut receiver, its_end) = Messages::open()?;
     let mut next = Instant::now() + LOOK;
     let look = || {
+        let casts = receiver.read();
+        let is_new_app = casts.iter().any(|cast| matches!(cast, Cast::Begins { .. }));
+        let mut casts = casts.into_iter();
+        if casts.any(|cast| choices::report(&mut base, cast).is_err()) {
+            return Next::End("the base does not answer");
+        }
         if Instant::now() >= next {
             next = Instant::now() + LOOK;
             match choices::ask(&mut base) {
@@ -163,19 +237,27 @@ fn daily(settings: &Path) -> Result<String> {
             }
         }
         match choices::is_on_screen(&mut base) {
-            Ok(on) => Next::GoOn { on_screen: on },
+            Ok(on_screen) => Next::GoOn {
+                on_screen,
+                is_new_app,
+            },
             Err(_) => Next::End("the base does not answer"),
         }
     };
     let options = PICTURE.map(String::from);
-    run(
+    let options = [&options[..], &[messages::NOTICES.into()]].concat();
+    let end = run(
         Path::new(INSTALLED),
         &choices,
         identity,
+        pages,
         &options,
-        Stdio::inherit(),
+        its_end.into(),
         look,
-    )
+    );
+    // Its last words can say why it has ended.
+    receiver.read();
+    end
 }
 
 fn trial(folder: &Path, time: Duration, options: &[String]) -> Result<String> {
@@ -191,7 +273,10 @@ fn trial(folder: &Path, time: Duration, options: &[String]) -> Result<String> {
         let removed = unsafe { libc::unlinkat(outside.as_raw_fd(), c"cast.stop".as_ptr(), 0) };
         match removed {
             0 => Next::End("somebody stopped it"),
-            _ => Next::GoOn { on_screen: true },
+            _ => Next::GoOn {
+                on_screen: true,
+                is_new_app: false,
+            },
         }
     };
     let name = |mut base| choices::ask(&mut base).map(|(choices, _)| choices.name);
@@ -202,7 +287,8 @@ fn trial(folder: &Path, time: Duration, options: &[String]) -> Result<String> {
         ..Choices::default()
     };
     let identity = Identity::load(Path::new(SETTINGS));
-    run(folder, &choices, identity, options, log.into(), look)
+    let pages = Pages::default();
+    run(folder, &choices, identity, pages, options, log.into(), look)
 }
 
 /// What `run` has to do next.
@@ -210,8 +296,57 @@ enum Next {
     GoOn {
         /// Whether the receiver's pictures belong on the screen now.
         on_screen: bool,
+        /// Whether somebody has started an app since the last look.
+        is_new_app: bool,
     },
     End(&'static str),
+}
+
+struct Outputs {
+    screen: Child,
+    player: Option<Child>,
+    to_screen: OwnedFd,
+    /// The player's socket and the memory for the pictures.
+    media: [OwnedFd; 2],
+}
+
+/// With a matching media library, only the player can reach the base. The memory in which the library
+/// leaves the pictures for the base comes from there as the standard output. All other runs, and a
+/// base without such a memory, leave these descriptors pointing to an empty file.
+fn outputs(screen: helper::Ready, words: OwnedFd, _playback: bool) -> Result<Outputs> {
+    #[cfg(feature = "software-video")]
+    if _playback {
+        let (image, decoder) = pictures::Channel::pair()?;
+        let (from_receiver, to_screen) = helper::connection()?;
+        let (player, media) = std::os::unix::net::UnixStream::pair()?;
+        let base = std::io::stdin().as_fd().try_clone_to_owned()?;
+        let memory = std::io::stdout();
+        let memory = match Memory::open(memory.as_fd()) {
+            Ok(_) => memory.as_fd().try_clone_to_owned()?,
+            Err(_) => nothing()?,
+        };
+        let screen = screen.spawn(from_receiver, Some(words), Some(image))?;
+        let player = helper::PLAYER
+            .find()
+            .spawn(player.into(), Some(base), Some(decoder))?;
+        return Ok(Outputs {
+            screen,
+            player: Some(player),
+            to_screen,
+            media: [media.into(), memory],
+        });
+    }
+    let (screen, to_screen) = screen.start(Some(words))?;
+    Ok(Outputs {
+        screen,
+        player: None,
+        to_screen,
+        media: [nothing()?, nothing()?],
+    })
+}
+
+fn nothing() -> Result<OwnedFd> {
+    Ok(File::open("/dev/null")?.into())
 }
 
 /// Run the receiver until there is a reason to end it.
@@ -219,6 +354,7 @@ fn run(
     folder: &Path,
     choices: &Choices,
     mut identity: Identity,
+    mut pages: Pages,
     options: &[String],
     messages: Stdio,
     mut look: impl FnMut() -> Next,
@@ -227,19 +363,48 @@ fn run(
     // says about new ones.
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
+    helper::private_files()?;
     let signer = helper::SIGNER.find();
+    #[cfg(feature = "gpu-video")]
+    let mut graphics = None;
     let screen = helper::SCREEN.find();
+    #[cfg(feature = "gpu-video")]
+    let mut screen = screen;
     let mut names = Names::find();
     // SAFETY: this program has one thread. The call only changes what it and its children see.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     // Without this, the mounts would show up for all programs.
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    shut_in(folder, &choices.text(identity.fields()))?;
+    let playback = shut_in(
+        folder,
+        &choices.text(identity.fields()),
+        #[cfg(feature = "gpu-video")]
+        &mut graphics,
+    )?;
+    let home = Path::new(HOME);
+    if let Err(error) = pages.put_back(home) {
+        eprintln!("lumo-cast: apps find nothing of what they had stored: {error}");
+    }
+    if playback && let Err(error) = priority::allow() {
+        eprintln!("lumo-cast: movies wait for a processor like everything else: {error}");
+    }
+    // Keep the supervisor alive through the last layer exchange. Only
+    // the screen helper inherits the two connections.
+    #[cfg(feature = "gpu-video")]
+    let _renderer = graphics.map(|(service, pipes)| {
+        screen.renderer = Some(pipes);
+        service
+    });
     names.follow()?;
 
     let (mut signer, to_signer) = signer.start(None)?;
     let (words, for_screen) = helper::connection()?;
-    let (mut screen, to_screen) = screen.start(Some(for_screen))?;
+    let Outputs {
+        mut screen,
+        mut player,
+        to_screen,
+        media,
+    } = outputs(screen, for_screen, playback)?;
     let mut words = File::from(words);
     let mut was_on = false;
     // From here on, the next process is the first one in a namespace of its own.
@@ -254,20 +419,51 @@ fn run(
     // It ends together with this program, however this one ends. A step like this also makes Rust
     // use `fork`. Its faster way shares the memory for a moment, and Linux 3.10 refuses that to a
     // program that has just asked for a new process namespace.
-    // SAFETY: the step is one system call.
-    unsafe { first.pre_exec(end_with_parent) };
+    // The signer and screen already use stdin and stdout in the next process.
+    // Keep the receiver's own end of the player socket and the memory open as well.
+    let [player_socket, memory] = media.each_ref().map(AsRawFd::as_raw_fd);
+    // No writer survives exec in the child. The supervisor holds
+    // the only one until it has finished with this namespace.
+    let (watch, _writer) = std::io::pipe()?;
+    let parent = watch.as_raw_fd();
+    first.env(MEDIA, format!("{player_socket} {memory} {parent}"));
+    if choices.dolby_vision {
+        first.env(DOLBY_VISION, "1");
+    }
+    // SAFETY: only system calls on this process and its own copy of the open descriptor.
+    unsafe {
+        first
+            .pre_exec(end_with_parent)
+            .pre_exec(move || check(libc::fcntl(player_socket, libc::F_SETFD, 0)))
+            .pre_exec(move || check(libc::fcntl(memory, libc::F_SETFD, 0)))
+            .pre_exec(move || check(libc::fcntl(parent, libc::F_SETFD, 0)));
+    }
     let running = first.spawn();
+    drop(watch);
     // It still has this end of the connections, and the helpers wait for all of them to close.
     drop(first);
+    drop(media);
     let mut first = running?;
 
+    on_end(end)?;
     let said = loop {
+        if ENDS.load(Ordering::Relaxed) {
+            break "somebody has ended it".into();
+        }
         if let Some(status) = first.try_wait()? {
             break format!("the receiver ended by itself: {status}");
         }
+        if let Some(child) = &mut player
+            && let Some(status) = child.try_wait()?
+        {
+            break format!("the player ended by itself: {status}");
+        }
         match look() {
             Next::End(why) => break why.into(),
-            Next::GoOn { on_screen } if on_screen != was_on => {
+            Next::GoOn {
+                on_screen,
+                is_new_app,
+            } if on_screen != was_on || is_new_app => {
                 was_on = on_screen;
                 // Without its helper the receiver has no picture, and it ends by itself.
                 let _ = words.write_all(&[on_screen.into()]);
@@ -275,7 +471,10 @@ fn run(
             Next::GoOn { .. } => {}
         }
         names.follow()?;
-        match identity.follow(Path::new(HOME)) {
+        if let Err(error) = pages.follow(home, Instant::now()) {
+            eprintln!("lumo-cast: apps may miss what they have stored last: {error}");
+        }
+        match identity.follow(home) {
             Ok(false) => {}
             Ok(true) => break "the receiver starts again, now with Google's page".into(),
             Err(error) => {
@@ -284,13 +483,41 @@ fn run(
         }
         sleep(Duration::from_millis(200));
     };
-    for process in [&mut first, &mut signer] {
-        let _ = process.kill();
-        process.wait()?;
+    dismiss(&mut first, &said)?;
+    // Nobody writes there any more.
+    if let Err(error) = pages.finish(home) {
+        eprintln!("lumo-cast: apps may miss what they have stored last: {error}");
     }
-    // This one is still to hide its layer, and it does that now that the receiver is gone.
+    let _ = signer.kill();
+    signer.wait()?;
+    // Closing the receiver end stops the player. The screen hides its layer
+    // on the independent page socket, even if decoding ended unexpectedly.
+    if let Some(mut player) = player {
+        player.wait()?;
+    }
     screen.wait()?;
     Ok(said)
+}
+
+/// End the receiver. It has a moment for that, to write what its pages have stored.
+fn dismiss(first: &mut Child, why: &str) -> Result<()> {
+    let late = Instant::now() + LAST_WORDS;
+    if first.try_wait()?.is_none() {
+        eprintln!("lumo-cast: the receiver has to end: {why}");
+        // SAFETY: nobody has waited for the end of this process yet, so the number is still its own.
+        unsafe { libc::kill(first.id() as libc::pid_t, libc::SIGTERM) };
+    }
+    while first.try_wait()?.is_none() {
+        if Instant::now() >= late {
+            eprintln!(
+                "lumo-cast: the receiver did not end in time, so a page may have lost something"
+            );
+            first.kill()?;
+            return first.wait().map(drop);
+        }
+        sleep(Duration::from_millis(10));
+    }
+    Ok(())
 }
 
 /// The first process in the receiver's namespace: it starts the receiver and waits for its end.
@@ -298,14 +525,17 @@ fn run(
 /// The kernel hands it every process that has lost its parent. It must have one thread only. When
 /// the receiver itself was the first process, with its many threads, the TV's Linux 3.10 did not
 /// get to the end of it once: it waited in `zap_pid_ns_processes` until the next start of the TV.
+///
+/// The kernel also keeps signals from the first process unless it has asked for them, so this one asks
+/// for the order to end and passes it on.
 fn first(options: &[String]) -> ExitCode {
-    // `run` can only hand the connections over as standard input and output. The receiver gets them
-    // under numbers of their own, which its library keeps from the programs of its pages.
-    // SAFETY: the calls copy an open file to a free number.
-    unsafe {
-        libc::dup2(0, SIGNER);
-        libc::dup2(1, frames::SCREEN);
-    }
+    let watch = match connections() {
+        Ok(watch) => watch,
+        Err(error) => {
+            eprintln!("lumo-cast: no connection: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let receiver = match start(options) {
         Ok(child) => child.id(),
         Err(error) => {
@@ -313,6 +543,20 @@ fn first(options: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // All mounts are private now. Reaping and passing SIGTERM to
+    // the receiver work under its own user. Never wait here as root.
+    if let Err(error) = drop_rights()
+        .and_then(|()| end_with_parent())
+        .and_then(|()| supervisor_present(&watch))
+    {
+        eprintln!("lumo-cast: cannot supervise the receiver: {error}");
+        return ExitCode::FAILURE;
+    }
+    drop(watch);
+    RECEIVER.store(receiver as i32, Ordering::Relaxed);
+    if let Err(error) = on_end(pass_on) {
+        eprintln!("lumo-cast: the receiver will not end by itself: {error}");
+    }
     loop {
         let mut status = 0;
         // SAFETY: the kernel writes one number to `status`.
@@ -324,6 +568,96 @@ fn first(options: &[String]) -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
+    }
+}
+
+/// Call this instead of ending at once when somebody asks for the end of this process. A call that
+/// waits, like the one in `first`, goes on afterwards.
+fn on_end(call: extern "C" fn(libc::c_int)) -> Result<()> {
+    // SAFETY: both functions that come here only do what is allowed between any two steps.
+    match unsafe { libc::signal(libc::SIGTERM, call as libc::sighandler_t) } {
+        libc::SIG_ERR => Err(Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+extern "C" fn end(_: libc::c_int) {
+    ENDS.store(true, Ordering::Relaxed);
+}
+
+extern "C" fn pass_on(signal: libc::c_int) {
+    // SAFETY: the call takes two numbers. The receiver is a child of this process, which ends as soon
+    // as it has waited for it.
+    unsafe { libc::kill(RECEIVER.load(Ordering::Relaxed), signal) };
+}
+
+/// Changing users clears the parent-death signal until end_with_parent
+/// restores it. Inside this PID namespace getppid() is zero on either
+/// side of a parent death. The pipe closes even in that short interval.
+fn supervisor_present(watch: &OwnedFd) -> Result<()> {
+    let mut pipe = libc::pollfd {
+        fd: watch.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        // SAFETY: poll borrows this one open descriptor for the call.
+        let result = unsafe { libc::poll(&raw mut pipe, 1, 0) };
+        if result == 0 {
+            return Ok(());
+        }
+        if result > 0 {
+            return Err(Error::other("the Cast supervisor has ended"));
+        }
+        let error = Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+fn connections() -> Result<OwnedFd> {
+    let numbers = std::env::var(MEDIA).unwrap_or_default();
+    let numbers: Vec<i32> = numbers
+        .split(' ')
+        .map(|n| n.parse().unwrap_or(-1))
+        .collect();
+    let &[media, memory, parent] = &numbers[..] else {
+        return Err(Error::other("no media descriptors"));
+    };
+    if media < 3
+        || memory < 3
+        || parent < 3
+        || media == memory
+        || parent == media
+        || parent == memory
+    {
+        return Err(Error::other("wrong media descriptors"));
+    }
+    // SAFETY: this is the single-threaded child of `run`, and nothing else in it uses these numbers.
+    // The old numbers can overlap the receiver's, so move all three
+    // first. Only the supervisor pipe keeps close-on-exec.
+    unsafe {
+        let [media, memory, parent] = [media, memory, parent].map(|fd| {
+            let other = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, MEMORY + 1);
+            libc::close(fd);
+            other
+        });
+        for (fd, number) in [
+            (0, SIGNER),
+            (1, frames::SCREEN),
+            (media, lumo_line::cast::media::SOCKET),
+            (memory, MEMORY),
+        ] {
+            check(libc::dup2(fd, number))?;
+        }
+        libc::close(media);
+        check(libc::close(memory))?;
+        check(parent)?;
+        // The successful duplication gave us a new descriptor.
+        let watch = OwnedFd::from_raw_fd(parent);
+        supervisor_present(&watch)?;
+        Ok(watch)
     }
 }
 
@@ -350,9 +684,16 @@ fn start(options: &[String]) -> Result<Child> {
         // on. By itself it waits for word that the clock is right, and nothing here sends that. So
         // start it only after `lumo-net` has set the clock.
         .args(["--initialize-tls-cert-immediately"])
-        .args(["--enable-logging=stderr"])
+        // Warnings and errors only. Its notices, up to ten per second, pushed everything else out of
+        // the kernel's 64 KB within two minutes. `--log-level` does nothing in this program.
+        .args(["--enable-logging=stderr", "--v=-1"])
+        // Some seconds after a page has come, the receiver would compress its scripts to save a few
+        // megabytes of memory. That is just when the first movie of a page starts and needs all
+        // four processors. On the TV it took 1.75 s of one of them.
+        .args(["--disable-features=CompressParkableStrings"])
         .args(options)
         .env_clear()
+        .envs(std::env::var_os(DOLBY_VISION).map(|yes| (DOLBY_VISION, yes)))
         .env("PATH", "/sbin")
         .env("HOME", HOME)
         .env("LD_LIBRARY_PATH", "/cast/oem:/lib")
@@ -371,8 +712,49 @@ fn start(options: &[String]) -> Result<Child> {
     command.spawn()
 }
 
+/// Keep the bridge and the player in the same version of Lumo. Only this
+/// receiver sees the new library. The installed image stays read-only and
+/// an older launcher still sees the original files after a rollback.
+fn media_library() -> Result<bool> {
+    const FROM: &str = "/system/bin/libcast_lumo.so";
+    const TO: &str = "/cast/oem/libcast_lumo.so";
+    let source = match fs::symlink_metadata(FROM) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    };
+    if !source.is_file()
+        || source.uid() != 0
+        || source.mode() & 0o022 != 0
+        || !fs::symlink_metadata("/cast/oem")?.is_dir()
+    {
+        return Err(Error::from_raw_os_error(libc::EINVAL));
+    }
+    cover(TO, FROM)?;
+    // The receiver looks into its own folder first. With Google's empty file there it
+    // still starts, but pages hear of a screen of 0x0, see `av_settings`.
+    if let Err(error) = cover("/cast/chrome/lib/libcast_avsettings_1.0.so", FROM) {
+        eprintln!("lumo-cast: the receiver does not know the screen: {error}");
+    }
+    Ok(true)
+}
+
+/// Show another file in the place of this one, only to read.
+fn cover(place: &str, with: &str) -> Result<()> {
+    if !fs::symlink_metadata(place)?.is_file() {
+        return Err(Error::from_raw_os_error(libc::EINVAL));
+    }
+    mount(with, place, "", libc::MS_BIND, "")?;
+    let flags =
+        libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
+    mount("", place, "", flags, "")
+}
+
 /// Build what the receiver sees of the TV.
-fn shut_in(folder: &Path, settings: &str) -> Result<()> {
+fn shut_in(
+    folder: &Path,
+    settings: &str,
+    #[cfg(feature = "gpu-video")] graphics: &mut Option<(gpu::Service, gpu::Pipes)>,
+) -> Result<bool> {
     if let Err(error) = certificate() {
         eprintln!("lumo-cast: no certificate, so phones will refuse the receiver: {error}");
     }
@@ -382,6 +764,14 @@ fn shut_in(folder: &Path, settings: &str) -> Result<()> {
     match Path::new(folder).is_file() {
         true => image::open(Path::new(folder), "/cast")?,
         false => mount(folder, "/cast", "", libc::MS_BIND, "")?,
+    }
+    let playback = cfg!(feature = "software-video") && folder == INSTALLED && media_library()?;
+
+    // Start the compositor alongside the receiver, before the first
+    // page or media request. No graphics prerequisite for the base.
+    #[cfg(feature = "gpu-video")]
+    if playback {
+        *graphics = gpu::start();
     }
 
     // The numbers of the devices have to be read before the new /dev covers them.
@@ -420,7 +810,8 @@ fn shut_in(folder: &Path, settings: &str) -> Result<()> {
     mount("tmpfs", "/system", "tmpfs", own, "size=64k,mode=755")?;
     fs::create_dir("/system/misc")?;
     symlink("/cast/xtask", "/system/misc/xtask")?;
-    fs::create_dir("/system/etc")
+    fs::create_dir("/system/etc")?;
+    Ok(playback)
 }
 
 /// Show the TV's data for Cast. The partition belongs to this one TV and must never change.
@@ -455,6 +846,12 @@ fn end_with_parent() -> Result<()> {
 /// The last steps in the new process, before it becomes the receiver.
 fn give_up_rights() -> Result<()> {
     fs::write("/proc/self/oom_score_adj", GO_FIRST)?;
+    drop_rights()
+}
+
+/// The namespace parent needs the same account and restrictions as
+/// its child, but the kernel should choose the receiver first on OOM.
+fn drop_rights() -> Result<()> {
     // SAFETY: these calls only take rights away from this process.
     unsafe {
         check(libc::setgroups(0, null()))?;
@@ -484,6 +881,21 @@ fn check(result: libc::c_int) -> Result<()> {
     if result < 0 {
         Err(Error::last_os_error())
     } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod supervisor_tests {
+    use super::*;
+
+    #[test]
+    fn a_parent_outside_the_pid_namespace_can_disappear_during_the_user_change() -> Result<()> {
+        let (watch, parent) = std::io::pipe()?;
+        let watch = OwnedFd::from(watch);
+        supervisor_present(&watch)?;
+        drop(parent);
+        assert!(supervisor_present(&watch).is_err());
         Ok(())
     }
 }

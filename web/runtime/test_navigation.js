@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Only a boolean may leave this isolated observer. A stable screen
+// gets one chance to use Back, even as thumbnails continue to arrive.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const observer = new vm.Script(fs.readFileSync(__dirname + '/navigation.js', 'utf8'));
+
+function watch(host) {
+    const location = {host, hash:''};
+    const messages = [], events = {};
+    const nodes = new Map();
+    function node(id, flags = []) {
+        const n = {
+            classList: new Set(flags), hasChildNodes: () => Boolean(n.title),
+            get textContent() { throw Error('No labels leave the app'); }
+        };
+        n.classList.contains = flag => n.classList.has(flag);
+        nodes.set(id, n);
+        return n;
+    }
+    const rail = node('rail');
+    const browse = node('browse');
+    const viewer = node('viewer', ['hidden']);
+    const title = node('title');
+    const crumb = node('crumb');
+    const search = node('search', ['hidden']);
+    const world = {
+        location, document:{ getElementById: id => nodes.get(id), querySelector: name => nodes.get(name) ?? null },
+        addEventListener(name, fn) { events[name] = fn; },
+        MutationObserver: class {
+            constructor(report) { events.change = report; }
+            observe() {}
+        },
+        window:{webkit:{messageHandlers:{lumoBack:{postMessage(value) {
+            assert.equal(typeof value, 'boolean');
+            messages.push(value);
+        }}}}}
+    };
+    observer.runInNewContext(world);
+    function expect(...expected) {
+        events.change();
+        events.change();
+        assert.deepEqual(messages.splice(0), expected);
+    }
+    expect(false);
+    const controls = on => {
+        const selector = '.player-page.osd-active';
+        if (on) node(selector);
+        else nodes.delete(selector);
+    };
+    return {location, controls, rail, browse, viewer, title, crumb, search, events, expect};
+}
+
+{
+    const {rail, browse, viewer, title, crumb, search, expect} = watch('bundle');
+    rail.classList.add('open');
+    expect();
+    title.title = true;
+    rail.classList.delete('open');
+    expect(true);
+    crumb.firstElementChild = {};
+    expect(true);
+    viewer.classList.delete('hidden');
+    expect(true);
+    // Next photo and thumbnail arrival stay in this viewer.
+    expect();
+    viewer.classList.add('hidden');
+    expect(true);
+    crumb.firstElementChild = null;
+    expect(true);
+    rail.classList.add('open');
+    expect(false);
+    title.title = false;
+    rail.classList.delete('open');
+    expect();
+    search.classList.delete('hidden');
+    expect(true);
+    browse.classList.add('hidden');
+    expect(false);
+}
+
+{
+    const {location, controls, events, expect} = watch('app-litefin');
+    for (const hash of ['#/library/current', '#/details/item', '#/player/current', '#/details/item']) {
+        location.hash = hash;
+        events.hashchange();
+        expect(true);
+        if (hash.startsWith('#/player/')) {
+            controls(true);
+            expect(true);
+            // Advancing the clock or changing focus grants nothing.
+            expect();
+            controls(false);
+            expect(true);
+            expect();
+        }
+    }
+    location.hash = '#/home';
+    events.popstate();
+    expect(false);
+}
+
+console.log('Back follows movie controls, photos, collections and sections. A stalled screen gets no new grant.');

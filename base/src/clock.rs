@@ -117,7 +117,8 @@ impl Local {
         )
     }
 
-    fn names(&self) -> (&'static str, &'static str) {
+    /// The English names of the day of the week and of the month.
+    pub fn names(&self) -> (&'static str, &'static str) {
         let weekday = weekday(days(self.year, self.month, self.day));
         (WEEKDAYS[weekday as usize], MONTHS[self.month as usize - 1])
     }

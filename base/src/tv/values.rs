@@ -6,17 +6,24 @@
 //! and Mute count for one evening only, so they have no line in `Settings`. While a sound
 //! bar plays, the volume and Mute belong to it.
 use super::{Order, Tv};
-use crate::input::Input;
-use crate::settings::cast::GOOGLE_TERMS;
+use crate::input::{Input, Path};
+use crate::language::{self, Language};
+use crate::settings::cast::{GOOGLE_TERMS, WAKE_FOR_CASTS};
 use crate::settings::general::{
-    CURRENT_INPUT, FULL_COLOR, MUTE, NETWORK, PHONE_CONTROL, SLEEP_TIMER, VOLUME,
+    CURRENT_INPUT, FULL_COLOR, HUB, LANGUAGE, MUTE, NETWORK, PHONE_CONTROL, PLAYER, POWER_MODE,
+    SLEEP_TIMER, VOLUME,
 };
-use crate::settings::modes::Refused;
+use crate::settings::modes::{Refused, USUAL};
+use crate::settings::picture::SIGNAL_NOISE;
 use crate::settings::time::{DAYLIGHT_SAVINGS, TIME_ZONE};
 use crate::settings::{Setting, TV_NAME, picture, sound};
 use crate::sound_bar::Wish;
 use crate::text::NAME;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long the TV says why it has changed a setting by itself. The picture has just come after
+/// many seconds, and nobody reads anything else first.
+const REASON_STAYS: Duration = Duration::from_secs(10);
 
 impl Tv {
     /// The value of a setting for the present input.
@@ -49,17 +56,45 @@ impl Tv {
         now: Instant,
     ) -> Option<Order> {
         if *setting == FULL_COLOR {
-            // The device starts again with this, so an old value must not do anything.
-            let changed = self.settings.value(setting, input) != value;
+            // Even the same value can be news: from now on it is somebody's choice.
+            let before = self.promise();
             self.settings.set(setting, input, value);
-            return changed.then_some(Order::Cards);
+            return (self.promise() != before).then_some(Order::Cards);
         }
         if input == self.input {
             return self.change(setting, value, now);
         }
         // Nothing of this is on the screen.
         self.settings.set(setting, input, value);
+        if *setting == crate::settings::general::HIDE_INPUT {
+            self.refresh_hub(now);
+        }
         None
+    }
+
+    /// The chips have a picture of this input, but only without full color, see `cable`. The
+    /// setting says so from now on. Somebody with a better cable can turn it on again.
+    pub fn give_up_full_color(&mut self, input: Input, now: Instant) -> Option<Order> {
+        // Somebody can have turned it on in the same moment. The chips hear about that next.
+        if self.settings.has_full_color_by_hand(input) {
+            return None;
+        }
+        let order = self.change_of(&FULL_COLOR, input, 0, now)?;
+        let title = FULL_COLOR.title;
+        let text =
+            format!("The cable or the device at {input} cannot do {title}, so it is off now.");
+        self.say_for(REASON_STAYS, &text, now);
+        Some(order)
+    }
+
+    /// The device at this input sends, and no picture comes. Full color can be the reason, but
+    /// somebody has turned it on, so it stays on and the TV only says what can help.
+    pub fn doubt_full_color(&mut self, input: Input, now: Instant) {
+        let title = FULL_COLOR.title;
+        let text = format!(
+            "No picture from {input}. If the cable cannot do {title}, turn it off in the menu."
+        );
+        self.say_for(REASON_STAYS, &text, now);
     }
 
     /// Change a setting for the present input. A value outside of its limits becomes the
@@ -86,9 +121,22 @@ impl Tv {
             self.muted = value != 0;
             return Some(Order::Volume);
         }
+        if *setting == sound::DIGITAL_AUDIO_OUT && value != self.value(setting) {
+            // Somebody may have connected another device.
+            self.settings.forget_heard();
+        }
         self.settings.set(setting, self.input, value);
-        if *setting == GOOGLE_TERMS && value == 0 && self.input == Input::CAST {
-            return self.leave_cast(now);
+        if *setting == HUB || *setting == crate::settings::general::HIDE_INPUT {
+            self.check_hub();
+        }
+        if *setting == PLAYER || *setting == NETWORK {
+            self.check_player();
+        }
+        if (*setting == GOOGLE_TERMS || *setting == NETWORK) && value == 0 {
+            self.forget_receiver();
+            if self.input == Input::CAST {
+                return self.cast_switched_off(*setting == NETWORK, now);
+            }
         }
         if *setting == VOLUME {
             Some(Order::Volume)
@@ -99,6 +147,11 @@ impl Tv {
         }
     }
 
+    /// This is `worker::News::FilterRests`.
+    pub fn noise_filter_rests(&mut self, rests: bool) {
+        self.filter_rests = rests;
+    }
+
     /// Why a setting has no effect at the moment.
     pub fn obstacle(&self, setting: &Setting) -> Option<&'static str> {
         if *setting == PHONE_CONTROL && self.value(&NETWORK) == 0 {
@@ -107,11 +160,19 @@ impl Tv {
         if *setting == GOOGLE_TERMS && self.value(&NETWORK) == 0 {
             return Some("Chromecast needs the network, which is off.");
         }
+        if *setting == WAKE_FOR_CASTS && self.value(&POWER_MODE) == 0 {
+            return Some(
+                "Only with Quick Start, see Power Mode. In Eco Mode no cast reaches a TV that is off.",
+            );
+        }
         if *setting == DAYLIGHT_SAVINGS && self.value(&TIME_ZONE) == 0 {
             return Some("The time zone has to be set first.");
         }
         if *setting == VOLUME && self.level().volume.is_none() {
             return Some("The sound bar does not say how loud it is. The keys still work.");
+        }
+        if *setting == SIGNAL_NOISE && self.filter_rests {
+            return Some("This movie is so large that it needs the memory for itself.");
         }
         picture::obstacle(setting, &self.settings, self.input, self.signal)
             .or_else(|| sound::obstacle(setting, &self.settings, self.sound_bar_plays()))
@@ -131,10 +192,25 @@ impl Tv {
         NAME.name(self.name_of(input)?)
     }
 
+    /// What the screen speaks.
+    pub fn language(&self) -> Language {
+        let chosen = usize::try_from(self.value(&LANGUAGE)).ok();
+        let known = chosen.and_then(|place| Language::ALL.get(place));
+        known.copied().unwrap_or_default()
+    }
+
     /// The name of the TV, or its first one if the TV does not have the letters.
     pub(crate) fn own_name(&self) -> String {
         let name = NAME.name(self.settings.tv_name());
         name.unwrap_or_else(|| TV_NAME.into())
+    }
+
+    /// The size, the rate and the kind of light of the picture, in the words that people know.
+    pub(crate) fn about_picture(&self) -> Option<String> {
+        self.signal.map(|signal| match self.input.path() {
+            Path::Inside => signal.movie_name(),
+            _ => signal.to_string(),
+        })
     }
 
     /// The input and either its picture mode or the picture that it sends. An HDR picture has
@@ -142,19 +218,24 @@ impl Tv {
     pub(crate) fn about_input(&self, mode: bool) -> String {
         let input = self.shown_name(self.input);
         let input = input.unwrap_or_else(|| self.input.to_string());
-        let more = match self.signal {
-            _ if mode => {
-                let mode = self.settings.mode_title(self.input);
-                let hdr = self.settings.are_for_hdr();
-                Some(if hdr { format!("{mode} for HDR") } else { mode })
-            }
-            signal => signal.map(|signal| signal.to_string()),
+        let more = if mode {
+            let mode = mode_word(&self.settings.mode_title(self.input));
+            let hdr = self.settings.are_for_hdr();
+            Some(if hdr {
+                language::tell(&format!("{mode} for HDR"))
+            } else {
+                mode
+            })
+        } else {
+            self.about_picture()
         };
         more.map_or(input.clone(), |more| format!("{input} \u{b7} {more}"))
     }
 
     /// Turn the screen off or on again.
     pub(crate) fn listen(&mut self) -> Option<Order> {
+        // A phone cannot finish pairing against a prompt the owner put away.
+        self.pin = None;
         self.listening = !self.listening;
         Some(Order::Screen(!self.listening))
     }
@@ -192,6 +273,16 @@ impl Tv {
     pub(crate) fn delete_mode(&mut self) -> Option<Order> {
         self.settings.delete_mode(self.input);
         Some(Order::Look)
+    }
+}
+
+/// A picture mode in the language of the screen. One that a person has saved keeps its name,
+/// which is never that of a usual one.
+pub(crate) fn mode_word(title: &str) -> String {
+    let name = title.trim_end_matches('*');
+    match USUAL.iter().find(|usual| **usual == name) {
+        Some(usual) => format!("{}{}", language::say(usual), &title[name.len()..]),
+        None => title.into(),
     }
 }
 

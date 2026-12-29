@@ -1,0 +1,438 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The optional browser never owns the display or a key device. A single
+//! reader waits for its complete frames away from the TV loop. There can
+//! be at most one unacknowledged frame and sixteen commands waiting here.
+//! The films of an app come through a `door` of their own.
+mod door;
+
+pub(crate) use door::Door;
+use lumo_base::clients::FOLDER;
+use lumo_base::dolby;
+use lumo_base::note;
+use lumo_base::tv::Tv;
+use lumo_line::web::{self, EXTRAS, Input, Message, PROGRAM};
+use std::io;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, sync_channel};
+use std::sync::{Arc, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
+
+pub enum Event {
+    FromView(u64, Message, SyncSender<()>),
+    /// An app brings films, see `door`.
+    Film(u64, UnixStream),
+    Closed(u64),
+    Forgot(u64, bool),
+}
+impl Event {
+    /// The answer is the connection of an app that may play.
+    pub fn apply(self, tv: &mut Tv, now: Instant) -> Option<UnixStream> {
+        match self {
+            Self::Film(ticket, film) => return tv.web_may_play(ticket).then_some(film),
+            Self::FromView(ticket, message, ack) => {
+                match message {
+                    Message::Picture(frame) => tv.web_picture(ticket, frame),
+                    Message::Keyboard { secret } => tv.web_begin_entry(ticket, secret),
+                    Message::BackInside(available) => tv.web_back_inside(ticket, available),
+                }
+                let _ = ack.try_send(());
+            }
+            Self::Closed(ticket) => tv.web_stopped(ticket, now),
+            Self::Forgot(ticket, ok) => tv.forget_result(ticket, ok, now),
+        }
+        None
+    }
+}
+
+/// Down into the measured twelve-title shelf, then eleven moves
+/// across it. Even when the worker is busy, OK must land on that
+/// title. Keep four more places for OK, Back, text and Cancel.
+const ARROWS: usize = 12;
+const CAPACITY: usize = ARROWS + 4;
+
+struct Keys {
+    ticket: u64,
+    // Invalidate the backlog before disconnecting the sender.
+    queued: Arc<AtomicUsize>,
+    send: SyncSender<Input>,
+    waiting: Option<Receiver<Input>>,
+}
+
+impl Keys {
+    fn new(ticket: u64) -> Self {
+        let (send, receive) = sync_channel(CAPACITY);
+        Self {
+            ticket,
+            queued: Arc::default(),
+            send,
+            waiting: Some(receive),
+        }
+    }
+
+    fn push(&self, key: Input) -> bool {
+        if matches!(key, Input::Key(b'U' | b'D' | b'L' | b'R'))
+            && self.queued.load(Ordering::Relaxed) >= ARROWS
+        {
+            return true;
+        }
+        // One producer. Count before sending, since the worker can take
+        // the key immediately. The channel itself synchronizes the data.
+        self.queued.fetch_add(1, Ordering::Relaxed);
+        self.send.try_send(key).is_ok()
+    }
+}
+
+struct Visit {
+    receive: Receiver<Input>,
+    queued: Weak<AtomicUsize>,
+    /// Keep the next visit waiting until this one's child is reaped.
+    _running: Arc<()>,
+}
+
+impl Visit {
+    fn next(&self, timeout: Duration) -> Result<Input, RecvTimeoutError> {
+        let key = self.receive.recv_timeout(timeout)?;
+        // Dropping a sender normally leaves its backlog readable. Do
+        // not drain the previous keyboard's text after changing tickets.
+        let queued = self
+            .queued
+            .upgrade()
+            .ok_or(RecvTimeoutError::Disconnected)?;
+        queued.fetch_sub(1, Ordering::Relaxed);
+        Ok(key)
+    }
+}
+
+pub struct Player {
+    events: Sender<super::Event>,
+    current: Option<Keys>,
+    running: Weak<()>,
+}
+impl Player {
+    pub fn new(events: Sender<super::Event>) -> Self {
+        Self {
+            events,
+            current: None,
+            running: Weak::new(),
+        }
+    }
+
+    fn queue(&mut self, ticket: u64, key: Option<Input>) -> Result<Option<Visit>, ()> {
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|keys| keys.ticket != ticket)
+        {
+            self.current = None;
+        }
+        let keys = self.current.get_or_insert_with(|| Keys::new(ticket));
+        if key.is_some_and(|key| !keys.push(key)) {
+            // The receiver is gone or even the reserved places are full.
+            // Close visibly instead of silently losing a keyboard action.
+            self.current = None;
+            return Err(());
+        }
+        // The old worker sends Closed after dropping Visit. That event
+        // calls follow again even if the owner presses no further keys.
+        if self.running.strong_count() != 0 {
+            return Ok(None);
+        }
+        let Some(receive) = keys.waiting.take() else {
+            return Ok(None);
+        };
+        let running = Arc::new(());
+        self.running = Arc::downgrade(&running);
+        Ok(Some(Visit {
+            receive,
+            queued: Arc::downgrade(&keys.queued),
+            _running: running,
+        }))
+    }
+
+    pub fn follow(&mut self, tv: &mut Tv) {
+        if let Some((ticket, id)) = tv.forget_command() {
+            // Verification and the durable unlink must stay off the TV loop.
+            let events = self.events.clone();
+            if thread::Builder::new()
+                .name("forget sign-in".into())
+                .spawn(move || {
+                    let ok = Command::new(PROGRAM)
+                        .args(["forget", &id])
+                        .env_clear()
+                        .current_dir("/")
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status()
+                        .is_ok_and(|status| status.success());
+                    let _ = events.send(super::Event::Web(Event::Forgot(ticket, ok)));
+                })
+                .is_err()
+            {
+                tv.forget_result(ticket, false, Instant::now());
+            }
+        }
+        if tv.needs_web_offers() {
+            let root = Path::new(EXTRAS);
+            let available = Path::new(PROGRAM).is_file() && web::ready(root);
+            let list = available.then(|| web::apps(root).unwrap_or_default());
+            tv.web_offers(list.as_deref());
+        }
+        let Some((ticket, id, key)) = tv.web_command() else {
+            self.current = None;
+            return;
+        };
+        let keys = match self.queue(ticket, key) {
+            Ok(Some(keys)) => keys,
+            Ok(None) => return,
+            Err(()) => return tv.web_stopped(ticket, Instant::now()),
+        };
+        let name = id.to_owned();
+        let events = self.events.clone();
+        let task = thread::Builder::new()
+            .name("web visit".into())
+            .spawn(move || {
+                let _ = visit(&events, ticket, &name, keys);
+                let _ = events.send(super::Event::Web(Event::Closed(ticket)));
+            });
+        if task.is_err() {
+            self.current = None;
+            tv.web_stopped(ticket, Instant::now())
+        }
+    }
+}
+
+/// What our player can do that it could not when apps got their first films, in words for the engine.
+/// An engine from before that does not look, and a later one offers a page only what is here.
+fn learned() -> &'static str {
+    match dolby::is_ready() {
+        true => "vp8 dolby-vision video-counts",
+        false => "vp8 video-counts",
+    }
+}
+
+fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> io::Result<()> {
+    if keys.queued.strong_count() == 0 {
+        return Ok(());
+    }
+    let films = events.clone();
+    let take = move |film| {
+        let film = super::Event::Web(Event::Film(ticket, film));
+        films.send(film).is_ok()
+    };
+    // Without it, the app only plays no films.
+    let door = Door::open(&Path::new(FOLDER).join("film"), door::PAGE, take)
+        .inspect_err(|error| note!("no films in this app: {error}"));
+    let mut command = Command::new(PROGRAM);
+    command
+        .args(["open", id])
+        .env_clear()
+        .envs(door.iter().map(|door| ("LUMO_WEB_MOVIE", door.path())))
+        .env("LUMO_WEB_MOVIE_ALSO", learned())
+        .env("LUMO_WEB_REGIONS", "1")
+        .env("LUMO_WEB_MOTION", "1")
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let parent = std::process::id();
+    // SAFETY: these two syscalls use only integer arguments after fork.
+    // An orphan may never continue to run behind a restarted TV.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if libc::getppid() as u32 != parent {
+                return Err(io::Error::from_raw_os_error(libc::EPIPE));
+            }
+            Ok(())
+        });
+    }
+    let mut child = command.spawn()?;
+    let mut input = child.stdin.take().unwrap();
+    let mut output = child.stdout.take().unwrap();
+    let frames = events.clone();
+    let reader = thread::Builder::new()
+        .name("web frames".into())
+        .spawn(move || {
+            let (ack, done) = sync_channel(1);
+            let mut last = None;
+            while let Ok(message) = Message::following(&mut output, last.as_ref()) {
+                if let Message::Picture(frame) = &message {
+                    last = Some(frame.clone());
+                }
+                if frames
+                    .send(super::Event::Web(Event::FromView(
+                        ticket,
+                        message,
+                        ack.clone(),
+                    )))
+                    .is_err()
+                    || done.recv_timeout(Duration::from_secs(5)).is_err()
+                {
+                    break;
+                }
+            }
+        });
+    // SAFETY: the pipe belongs to this task and is still open. Dropping
+    // input must remain possible even when the renderer has stalled.
+    let writable = unsafe { libc::fcntl(input.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } >= 0;
+    if let Ok(reader) = reader
+        && writable
+    {
+        while !reader.is_finished() {
+            match keys.next(Duration::from_millis(90)) {
+                Ok(key) => {
+                    if key.send(&mut input).is_err() {
+                        break;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {
+                    if !matches!(child.try_wait(), Ok(None)) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    drop(keys.receive);
+    drop(input);
+    // Ask the supervisor to reap its entire process tree. This runs off
+    // the TV loop, so a stalled page cannot hold Back or Exit.
+    if child.try_wait()?.is_none() {
+        // SAFETY: this is our own unreaped child. The PID cannot be reused.
+        unsafe {
+            libc::kill(child.id() as i32, libc::SIGTERM);
+        }
+        for _ in 0..60 {
+            if child.try_wait()?.is_some() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+    }
+    child.wait()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_web_sink_can_recognize_the_count_offer() {
+        assert!(
+            learned()
+                .split_ascii_whitespace()
+                .any(|word| word == "video-counts")
+        );
+    }
+
+    fn player() -> Player {
+        Player::new(std::sync::mpsc::channel().0)
+    }
+
+    fn waiting(player: &mut Player, ticket: u64, key: Input) {
+        assert!(matches!(player.queue(ticket, Some(key)), Ok(None)));
+    }
+
+    #[test]
+    fn reach_last_movie_before_accepting_it() {
+        let mut player = player();
+        let visit = player.queue(1, None).unwrap().unwrap();
+        // A busy worker must still open the last title on the row.
+        let row = b"DRRRRRRRRRRRO";
+        for &key in row {
+            waiting(&mut player, 1, Input::Key(key));
+        }
+        for &key in row {
+            assert_eq!(visit.next(Duration::ZERO), Ok(Input::Key(key)), "{key}");
+        }
+        assert_eq!(visit.next(Duration::ZERO), Err(RecvTimeoutError::Timeout));
+    }
+
+    #[test]
+    fn arrow_bursts_leave_room_for_keyboard_back_and_ok_in_order() {
+        let mut player = player();
+        let visit = player.queue(1, None).unwrap().unwrap();
+        for _ in 0..3 {
+            let arrows = (*b"UDLR").map(Input::Key);
+            for key in arrows.iter().cycle().take(100) {
+                waiting(&mut player, 1, key.clone());
+            }
+            let actions = [
+                Input::Text("sample".into()),
+                Input::Key(b'O'),
+                Input::Cancel,
+                Input::Key(b'B'),
+            ];
+            for key in &actions {
+                waiting(&mut player, 1, key.clone());
+                waiting(&mut player, 1, Input::Key(b'R'));
+            }
+            for key in arrows.into_iter().cycle().take(ARROWS).chain(actions) {
+                assert_eq!(visit.next(Duration::ZERO), Ok(key));
+            }
+            assert_eq!(visit.next(Duration::ZERO), Err(RecvTimeoutError::Timeout));
+        }
+    }
+
+    #[test]
+    fn an_undeliverable_action_ends_only_its_visit() {
+        let mut player = player();
+        let visit = player.queue(1, None).unwrap().unwrap();
+        for _ in 0..CAPACITY {
+            waiting(&mut player, 1, Input::Key(b'O'));
+        }
+        assert!(player.queue(1, Some(Input::Cancel)).is_err());
+        assert!(player.current.is_none());
+        assert_eq!(
+            visit.next(Duration::ZERO),
+            Err(RecvTimeoutError::Disconnected)
+        );
+        drop(visit);
+
+        let next = player.queue(2, None).unwrap().unwrap();
+        drop(next);
+        assert!(player.queue(2, Some(Input::Key(b'B'))).is_err());
+        assert!(player.current.is_none());
+    }
+
+    #[test]
+    fn a_rapid_reopen_waits_for_reaping_and_discards_obsolete_entries() {
+        let mut player = player();
+        let old = player
+            .queue(1, Some(Input::Text("first".into())))
+            .unwrap()
+            .unwrap();
+        // Leaving an app closes its channel. An unread entry must be
+        // discarded even though the channel was still holding it.
+        player.current = None;
+        assert_eq!(
+            old.next(Duration::ZERO),
+            Err(RecvTimeoutError::Disconnected)
+        );
+        waiting(&mut player, 2, Input::Text("second".into()));
+        drop(old.receive);
+        // The child still holds its browser lease. No new worker yet.
+        waiting(&mut player, 3, Input::Key(b'O'));
+        waiting(&mut player, 3, Input::Text("third".into()));
+        drop(old._running);
+        // The old Closed event wakes follow. Only one worker starts,
+        // even if another event arrives before the first picture.
+        let new = player.queue(3, None).unwrap().unwrap();
+        assert!(matches!(player.queue(3, None), Ok(None)));
+        assert_eq!(new.next(Duration::ZERO), Ok(Input::Key(b'O')));
+        assert_eq!(new.next(Duration::ZERO), Ok(Input::Text("third".into())));
+        assert_eq!(new.next(Duration::ZERO), Err(RecvTimeoutError::Timeout));
+    }
+}

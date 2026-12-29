@@ -15,7 +15,7 @@
 //! port that somebody has closed.
 //!
 //! `serve` keeps the server running and answers for its page in the `menu` of the TV. That page
-//! is the only thing that needs `lumo-base`.
+//! is the only thing that needs `lumo-base`. The same service answers for the page of `update`.
 //!
 //! `shell` is what a login runs. It shows the TV as if Lumo were not there, like the owner's
 //! own login. If Lumo is the only system, or the original has no shell any more, it takes the one of
@@ -26,6 +26,7 @@ mod menu;
 use crate::cover::{self, ORIGINAL};
 use crate::install::{replace, writable};
 use crate::releases;
+use crate::update::{self, Update};
 use lumo_line::page::{Order, go};
 use lumo_line::server::Server;
 use lumo_line::wait;
@@ -198,9 +199,9 @@ fn make_key(maker: &Path, draft: &Path) -> Result<[Vec<u8>; 2]> {
     done
 }
 
-/// Keep the server running as long as Lumo runs, and answer the menu in the folder `menu`.
-/// `note` writes a line into the kernel's log.
-pub fn serve(system: &Path, menu: &Path, note: impl Fn(&str)) -> Result<()> {
+/// Keep the server running as long as Lumo runs, and answer the menu in these two folders: about
+/// the login, and about updates. `note` writes a line into the kernel's log.
+pub fn serve(system: &Path, [menu, news]: [&Path; 2], note: impl Fn(&str)) -> Result<()> {
     if !cover::is_laid(system) {
         return Err(Error::other("Lumo does not run"));
     }
@@ -220,23 +221,37 @@ pub fn serve(system: &Path, menu: &Path, note: impl Fn(&str)) -> Result<()> {
         server: None,
         is_known: false,
         last_end: String::new(),
-        note,
+        note: &note,
     };
     let mut pages = None;
+    let mut update = update::is_there(system).then(|| Update::new(system, &note));
+    let mut update_pages = None;
     loop {
         login.follow();
         // The login has to work without its page, so a fault here is only tried again.
         pages = pages.or_else(|| open_pages(menu).ok());
-        let files: Vec<_> = pages.iter().flat_map(Server::files).collect();
+        if let Some(update) = &mut update {
+            update.follow();
+            update_pages = update_pages.or_else(|| open_pages(news).ok());
+        }
+        let both = pages.iter().chain(&update_pages);
+        let files: Vec<_> = both.flat_map(Server::files).collect();
         if wait(&files, PAUSE).is_err() {
             sleep(PAUSE);
         }
         if let Some(pages) = &mut pages {
-            for (client, line) in pages.news().lines {
-                let lines = login.answer(&line);
-                lines.iter().for_each(|line| pages.say(client, line));
-            }
+            reply(pages, |line| login.answer(line));
         }
+        if let (Some(pages), Some(update)) = (&mut update_pages, &mut update) {
+            reply(pages, |line| update.answer(line));
+        }
+    }
+}
+
+fn reply(pages: &mut Server, mut answer: impl FnMut(&str) -> Vec<String>) {
+    for (client, line) in pages.news().lines {
+        let lines = answer(&line);
+        lines.iter().for_each(|line| pages.say(client, line));
     }
 }
 

@@ -13,6 +13,22 @@ if [[ ${3:-} == tv || ${3:-} == hd || ${3:-} == transcode || ${3:-} == uhd || ${
         --ro-bind "$PWD/lab/night_flight.py" /night_flight.py --ro-bind "$PWD/lab/blue_hour.py" /blue_hour.py
         --ro-bind "$PWD/m60/ui/first-light.srt" /first-light.srt --ro-bind "$PWD/lab/blue-hour.srt" /blue-hour.srt)
     command=("--$3")
+elif [[ ${3:-} == player ]]; then
+    app=$work/target/debug/examples/delivery
+    if [[ ${4:-} =~ ^(service|access|hub|captions)$ ]]; then app=$work/target/debug/lumo-player; fi
+    options=(--ro-bind "$app" /player --ro-bind "$PWD/lab/player_service.py" /player_service.py
+        --ro-bind "$PWD/lab/player_access.py" /player_access.py
+        --ro-bind "$PWD/lab/player.py" /player_client.py --setenv LUMO_TEST_LIBRARY isolated
+        --setenv LUMO_PLAYER_CHECK "${4:-server}")
+    if [[ ${4:-} == uhd ]]; then
+        sample=$(realpath -e -- "${PLAYER_UHD:?Name the 40 second clear HEVC lab MP4}")
+        [[ -f $sample && -r $sample ]] || exit 2
+        options+=(--ro-bind "$sample" /sample.mp4)
+    fi
+    if [[ ${4:-} == hub || ${4:-} == captions ]]; then
+        options+=(--ro-bind "$work/target/debug/lumo-hub" /hub --ro-bind "$work/base-test" /base-test)
+    fi
+    command=(--player)
 fi
 while read -r hash length url; do
     name=${url##*/}

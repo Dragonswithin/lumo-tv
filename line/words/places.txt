@@ -1,0 +1,729 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The names in `base/src/clock/zones.rs`: the parts of the world, their time zones, and the places in each zone. English,
+# Spanish and French, as in `menu.txt`.
+
+North America
+América del Norte
+Amérique du Nord
+
+South America
+América del Sur
+Amérique du Sud
+
+Europe
+Europa
+=
+
+Africa
+África
+Afrique
+
+Middle East
+Oriente Medio
+Moyen-Orient
+
+Asia
+=
+Asie
+
+Australia and Pacific
+Australia y Pacífico
+Australie et Pacifique
+
+Canada, the United States, Mexico and Greenland.
+Canadá, Estados Unidos, México y Groenlandia.
+Le Canada, les États-Unis, le Mexique et le Groenland.
+
+Also Central America and the islands of the Caribbean.
+También América Central y las islas del Caribe.
+Aussi l’Amérique centrale et les îles des Caraïbes.
+
+Also Iceland, Turkey, Cyprus and the west of Russia.
+También Islandia, Turquía, Chipre y el oeste de Rusia.
+Aussi l’Islande, la Turquie, Chypre et l’ouest de la Russie.
+
+Also its islands.
+También sus islas.
+Aussi ses îles.
+
+From Lebanon to Iran and Oman.
+Del Líbano a Irán y Omán.
+Du Liban à l’Iran et à Oman.
+
+From the Caucasus to Japan. Also the east of Russia.
+Del Cáucaso a Japón. También el este de Rusia.
+Du Caucase au Japon. Aussi l’est de la Russie.
+
+Also New Zealand and the islands.
+También Nueva Zelanda y las islas.
+Aussi la Nouvelle-Zélande et les îles.
+
+# North America
+
+Hawaii
+Hawái
+Hawaï
+
+Honolulu, Hilo
+=
+=
+
+Aleutian Islands
+Islas Aleutianas
+Îles Aléoutiennes
+
+Adak
+=
+=
+
+Alaska
+=
+=
+
+Anchorage, Juneau, Fairbanks, Nome
+=
+=
+
+Pacific Time
+Hora del Pacífico
+Heure du Pacifique
+
+Los Angeles, San Francisco, Seattle, Las Vegas, Tijuana
+Los Ángeles, San Francisco, Seattle, Las Vegas, Tijuana
+=
+
+Arizona
+=
+=
+
+Phoenix, Tucson
+=
+=
+
+British Columbia
+Columbia Británica
+Colombie-Britannique
+
+Vancouver, Victoria, Whitehorse
+=
+=
+
+Sonora, Sinaloa
+=
+=
+
+Hermosillo, Culiacán, Mazatlán, La Paz
+=
+=
+
+Mountain Time
+Hora de la Montaña
+Heure des Rocheuses
+
+Denver, Salt Lake City, Boise, El Paso, Ciudad Juárez
+=
+=
+
+Alberta
+=
+=
+
+Calgary, Edmonton, Yellowknife
+=
+=
+
+Saskatchewan
+=
+=
+
+Regina, Saskatoon
+=
+=
+
+Mexico City
+Ciudad de México
+Mexico
+
+Guadalajara, Monterrey, Mérida, Chihuahua
+=
+=
+
+Central Time
+Hora del Centro
+Heure du Centre
+
+Chicago, Dallas, Houston, New Orleans, Minneapolis
+Chicago, Dallas, Houston, Nueva Orleans, Mineápolis
+Chicago, Dallas, Houston, La Nouvelle-Orléans, Minneapolis
+
+Manitoba
+=
+=
+
+Winnipeg
+=
+=
+
+Cancún
+=
+=
+
+Playa del Carmen, Cozumel, Chetumal
+=
+=
+
+Eastern Time
+Hora del Este
+Heure de l’Est
+
+New York, Miami, Atlanta, Detroit, Toronto, Montréal
+Nueva York, Miami, Atlanta, Detroit, Toronto, Montreal
+=
+
+Puerto Rico
+=
+Porto Rico
+
+San Juan, Ponce, U.S. Virgin Islands, Blanc-Sablon
+San Juan, Ponce, Islas Vírgenes de EE. UU., Blanc-Sablon
+San Juan, Ponce, Îles Vierges américaines, Blanc-Sablon
+
+Atlantic Time
+Hora del Atlántico
+Heure de l’Atlantique
+
+Halifax, Moncton, Charlottetown, Bermuda
+Halifax, Moncton, Charlottetown, Bermudas
+Halifax, Moncton, Charlottetown, Bermudes
+
+Newfoundland
+Terranova
+Terre-Neuve
+
+St. John’s
+=
+=
+
+Saint-Pierre
+San Pedro
+=
+
+Miquelon
+Miquelón
+=
+
+Greenland
+Groenlandia
+Groenland
+
+Nuuk
+=
+=
+
+# South America
+
+Guatemala, Managua
+=
+=
+
+San José, San Salvador, Tegucigalpa, Belize, Galápagos
+San José, San Salvador, Tegucigalpa, Belice, Galápagos
+=
+
+Easter Island
+Isla de Pascua
+Île de Pâques
+
+Hanga Roa
+=
+=
+
+Bogotá, Lima
+=
+=
+
+Panama City, Quito, Guayaquil, Kingston, Cayman Islands
+Panamá, Quito, Guayaquil, Kingston, Islas Caimán
+Panama, Quito, Guayaquil, Kingston, îles Caïmans
+
+Cuba
+=
+=
+
+Havana
+La Habana
+La Havane
+
+Haiti, Bahamas
+Haití, Bahamas
+Haïti, Bahamas
+
+Port-au-Prince, Nassau, Turks and Caicos Islands
+Puerto Príncipe, Nasáu, Islas Turcas y Caicos
+Port-au-Prince, Nassau, îles Turques-et-Caïques
+
+Santo Domingo
+=
+Saint-Domingue
+
+Barbados, Martinique, Guadeloupe, Port of Spain, Curaçao, Aruba
+Barbados, Martinica, Guadalupe, Puerto España, Curazao, Aruba
+Barbade, Martinique, Guadeloupe, Port-d’Espagne, Curaçao, Aruba
+
+Caracas, La Paz
+=
+=
+
+Georgetown, Manaus, Porto Velho, Boa Vista, Cuiabá
+Georgetown, Manaos, Porto Velho, Boa Vista, Cuiabá
+=
+
+Chile
+=
+Chili
+
+Santiago, Valparaíso, Concepción
+=
+=
+
+Buenos Aires
+=
+=
+
+Córdoba, Montevideo, Asunción, Punta Arenas
+=
+=
+
+São Paulo
+=
+=
+
+Rio de Janeiro, Brasília, Recife, Fortaleza
+Río de Janeiro, Brasilia, Recife, Fortaleza
+=
+
+Fernando de Noronha
+=
+=
+
+South Georgia
+Georgia del Sur
+Géorgie du Sud
+
+# Europe
+
+Azores
+=
+Açores
+
+Ponta Delgada
+=
+=
+
+Iceland
+Islandia
+Islande
+
+Reykjavík
+Reikiavik
+Reykjavik
+
+London, Dublin
+Londres, Dublín
+Londres, Dublin
+
+Edinburgh, Lisbon, Porto, Faroe Islands, Canary Islands
+Edimburgo, Lisboa, Oporto, Islas Feroe, Islas Canarias
+Édimbourg, Lisbonne, Porto, îles Féroé, îles Canaries
+
+Paris, Berlin, Madrid
+París, Berlín, Madrid
+=
+
+Rome, Vienna, Zürich, Amsterdam, Brussels, Stockholm, Prague, Warsaw, Budapest
+Roma, Viena, Zúrich, Ámsterdam, Bruselas, Estocolmo, Praga, Varsovia, Budapest
+Rome, Vienne, Zurich, Amsterdam, Bruxelles, Stockholm, Prague, Varsovie, Budapest
+
+Athens, Helsinki, Kyiv
+Atenas, Helsinki, Kiev
+Athènes, Helsinki, Kyiv
+
+Bucharest, Sofia, Riga, Vilnius, Tallinn, Chisinau, Nicosia
+Bucarest, Sofía, Riga, Vilna, Tallin, Chisináu, Nicosia
+Bucarest, Sofia, Riga, Vilnius, Tallinn, Chisinau, Nicosie
+
+Kaliningrad
+Kaliningrado
+=
+
+Istanbul, Moscow
+Estambul, Moscú
+Istanbul, Moscou
+
+Ankara, Minsk, Saint Petersburg, Volgograd
+Ankara, Minsk, San Petersburgo, Volgogrado
+Ankara, Minsk, Saint-Pétersbourg, Volgograd
+
+Samara
+=
+=
+
+Saratov, Ulyanovsk, Astrakhan
+Sarátov, Uliánovsk, Astracán
+Saratov, Oulianovsk, Astrakhan
+
+# Africa
+
+Cape Verde
+Cabo Verde
+Cap-Vert
+
+Praia
+=
+=
+
+Casablanca, Accra
+Casablanca, Acra
+=
+
+Dakar, Abidjan, Bamako, Nouakchott, Conakry, Monrovia
+Dakar, Abiyán, Bamako, Nuakchot, Conakri, Monrovia
+=
+
+Lagos, Algiers
+Lagos, Argel
+Lagos, Alger
+
+Kinshasa, Tunis, Luanda, Douala, Libreville, Niamey
+Kinsasa, Túnez, Luanda, Duala, Libreville, Niamey
+=
+
+Cairo
+El Cairo
+Le Caire
+
+Alexandria
+Alejandría
+Alexandrie
+
+Johannesburg
+Johannesburgo
+=
+
+Cape Town, Harare, Lusaka, Maputo, Windhoek, Khartoum, Tripoli
+Ciudad del Cabo, Harare, Lusaka, Maputo, Windhoek, Jartum, Trípoli
+Le Cap, Harare, Lusaka, Maputo, Windhoek, Khartoum, Tripoli
+
+Nairobi, Addis Ababa
+Nairobi, Adís Abeba
+Nairobi, Addis-Abeba
+
+Kampala, Dar es Salaam, Mogadishu, Antananarivo
+Kampala, Dar es-Salam, Mogadiscio, Antananarivo
+Kampala, Dar es Salam, Mogadiscio, Antananarivo
+
+Mauritius, Seychelles
+Mauricio, Seychelles
+Maurice, Seychelles
+
+Réunion
+Reunión
+La Réunion
+
+# Middle East
+
+Jerusalem, Tel Aviv
+Jerusalén, Tel Aviv
+Jérusalem, Tel-Aviv
+
+Haifa
+=
+Haïfa
+
+Gaza, Hebron
+Gaza, Hebrón
+Gaza, Hébron
+
+Ramallah
+Ramala
+=
+
+Lebanon
+Líbano
+Liban
+
+Beirut
+=
+Beyrouth
+
+Riyadh, Baghdad
+Riad, Bagdad
+=
+
+Amman, Kuwait, Doha, Bahrain, Damascus, Aden
+Amán, Kuwait, Doha, Baréin, Damasco, Adén
+Amman, Koweït, Doha, Bahreïn, Damas, Aden
+
+Tehran
+Teherán
+Téhéran
+
+Isfahan, Mashhad
+Isfahán, Mashhad
+Ispahan, Machhad
+
+Dubai, Muscat
+Dubái, Mascate
+Dubaï, Mascate
+
+Abu Dhabi
+Abu Dabi
+Abou Dabi
+
+# Asia
+
+Baku, Tbilisi, Yerevan
+Bakú, Tiflis, Ereván
+Bakou, Tbilissi, Erevan
+
+Kabul
+=
+Kaboul
+
+Herat, Kandahar
+=
+=
+
+Karachi, Tashkent
+Karachi, Taskent
+Karachi, Tachkent
+
+Lahore, Islamabad, Almaty, Dushanbe, Yekaterinburg, Maldives
+Lahore, Islamabad, Almaty, Dusambé, Ekaterimburgo, Maldivas
+Lahore, Islamabad, Almaty, Douchanbé, Iekaterinbourg, Maldives
+
+Delhi, Mumbai
+Delhi, Bombay
+=
+
+Bengaluru, Chennai, Kolkata, Hyderabad, Colombo
+Bangalore, Chennai, Calcuta, Hyderabad, Colombo
+Bangalore, Chennai, Calcutta, Hyderabad, Colombo
+
+Nepal
+=
+Népal
+
+Kathmandu
+Katmandú
+Katmandou
+
+Dhaka, Omsk
+Daca, Omsk
+Dacca, Omsk
+
+Chittagong, Bishkek, Thimphu, Urumqi
+Chittagong, Biskek, Timbu, Urumchi
+Chittagong, Bichkek, Thimphou, Ouroumtsi
+
+Myanmar
+Birmania
+Birmanie
+
+Yangon, Mandalay, Cocos Islands
+Rangún, Mandalay, Islas Cocos
+Rangoun, Mandalay, îles Cocos
+
+Bangkok, Jakarta
+Bangkok, Yakarta
+=
+
+Hanoi, Ho Chi Minh City, Phnom Penh, Vientiane, Novosibirsk, Krasnoyarsk
+Hanói, Ciudad Ho Chi Minh, Nom Pen, Vientián, Novosibirsk, Krasnoyarsk
+Hanoï, Hô Chi Minh-Ville, Phnom Penh, Vientiane, Novossibirsk, Krasnoïarsk
+
+Beijing, Singapore
+Pekín, Singapur
+Pékin, Singapour
+
+Shanghai, Hong Kong, Taipei, Manila, Kuala Lumpur, Irkutsk, Ulaanbaatar
+Shanghái, Hong Kong, Taipéi, Manila, Kuala Lumpur, Irkutsk, Ulán Bator
+Shanghai, Hong Kong, Taipei, Manille, Kuala Lumpur, Irkoutsk, Oulan-Bator
+
+Tokyo, Seoul
+Tokio, Seúl
+Tokyo, Séoul
+
+Osaka, Busan, Pyongyang, Yakutsk, Chita, Dili
+Osaka, Busan, Pionyang, Yakutsk, Chitá, Dili
+Osaka, Busan, Pyongyang, Iakoutsk, Tchita, Dili
+
+Vladivostok
+=
+=
+
+Khabarovsk
+Jabárovsk
+=
+
+Magadan, Sakhalin
+Magadán, Sajalín
+Magadan, Sakhaline
+
+Kamchatka
+=
+Kamtchatka
+
+Petropavlovsk, Anadyr
+Petropávlovsk, Anádyr
+=
+
+# Pacific
+
+Perth
+=
+=
+
+Bunbury, Kalgoorlie, Broome
+=
+=
+
+Eucla
+=
+=
+
+Palau
+Palaos
+Palaos
+
+Koror
+=
+=
+
+Darwin
+=
+=
+
+Alice Springs
+=
+=
+
+Adelaide
+Adelaida
+Adélaïde
+
+Broken Hill
+=
+=
+
+Brisbane
+=
+=
+
+Gold Coast, Townsville, Cairns
+=
+=
+
+Sydney, Melbourne
+Sídney, Melbourne
+=
+
+Canberra, Hobart, Newcastle
+=
+=
+
+Guam
+=
+=
+
+Saipan, Chuuk, Port Moresby
+Saipán, Chuuk, Port Moresby
+=
+
+Lord Howe Island
+Isla Lord Howe
+Île Lord Howe
+
+New Caledonia
+Nueva Caledonia
+Nouvelle-Calédonie
+
+Nouméa, Vanuatu, Solomon Islands, Pohnpei, Bougainville
+Numea, Vanuatu, Islas Salomón, Pohnpei, Bougainville
+Nouméa, Vanuatu, îles Salomon, Pohnpei, Bougainville
+
+Norfolk Island
+Isla Norfolk
+Île Norfolk
+
+Fiji, Marshall Islands
+Fiyi, Islas Marshall
+Fidji, îles Marshall
+
+Suva, Majuro, Tarawa, Nauru, Tuvalu
+=
+=
+
+New Zealand
+Nueva Zelanda
+Nouvelle-Zélande
+
+Auckland, Wellington, Christchurch
+=
+=
+
+Chatham Islands
+Islas Chatham
+Îles Chatham
+
+Samoa, Tonga
+=
+=
+
+Apia, Tokelau
+=
+=
+
+Kiritimati
+=
+=
+
+Line Islands
+Islas de la Línea
+Îles de la Ligne
+
+American Samoa
+Samoa Americana
+Samoa américaines
+
+Pago Pago, Niue, Midway
+=
+=
+
+Tahiti, Cook Islands
+Tahití, Islas Cook
+Tahiti, îles Cook
+
+Papeete, Rarotonga
+=
+=
+
+Marquesas Islands
+Islas Marquesas
+Îles Marquises
+
+Nuku Hiva
+=
+=
+
+Gambier Islands
+Islas Gambier
+Îles Gambier
+
+Mangareva
+=
+=
+
+Pitcairn Islands
+Islas Pitcairn
+Îles Pitcairn

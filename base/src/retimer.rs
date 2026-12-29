@@ -106,6 +106,10 @@ impl Watch {
         self.attempts += 1;
         Some(remedy)
     }
+
+    fn has_failed(&self, now: Instant) -> bool {
+        self.attempts > 0 && self.since.is_some_and(|since| now - since >= PATIENCE)
+    }
 }
 
 /// What the attempts need from the TV. The tests have their own.
@@ -222,6 +226,16 @@ impl Retimer {
         self.attempts.away.is_some()
     }
 
+    /// Whether the chip has a steady clock while nothing is away. Only `help` looks at it.
+    pub fn has_clock(&self) -> bool {
+        self.attempts.watch.since.is_some()
+    }
+
+    /// Whether it has had one for as long as a picture needs, and has started again before.
+    pub fn has_failed(&self, now: Instant) -> bool {
+        self.attempts.watch.has_failed(now)
+    }
+
     /// The socket has another card that promises less than before.
     pub fn forget(&self) {
         note_error(
@@ -273,6 +287,23 @@ mod tests {
     fn the_device_is_only_disturbed_if_a_restart_of_the_chip_was_not_enough() {
         let done = attempts(12, |_| true);
         assert_eq!(done, [(3, Remedy::Restart), (10, Remedy::Replug)]);
+    }
+
+    #[test]
+    fn others_may_help_when_a_restart_of_the_chip_was_not_enough() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        let failed = (0..30).filter(|second| {
+            let now = start + Duration::from_secs(*second);
+            // The clock is away for 2 seconds after each attempt.
+            watch.look(!matches!(second, 4 | 5 | 13 | 14), now);
+            watch.has_failed(now)
+        });
+        // The restart comes after 3 seconds, and the second attempt after 12.
+        assert_eq!(
+            failed.collect::<Vec<_>>(),
+            [9, 10, 11, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+        );
     }
 
     #[test]

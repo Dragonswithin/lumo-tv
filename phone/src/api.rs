@@ -10,13 +10,15 @@
 use crate::about;
 use crate::device::Device;
 use crate::http::Request;
+use crate::inputs;
 use crate::keys;
+use crate::launch;
 use crate::mcp;
 use crate::network::Choice;
 use crate::pairing::{self, Pairing};
 use crate::phones::{Phones, Rights};
 use crate::program::Program;
-use crate::reply::{Fields, Refusal, Reply};
+use crate::reply::{Delivery, Fields, Pending, Refusal, Reply};
 use crate::settings::{self, Place};
 use crate::state::State;
 use serde_json::Value;
@@ -39,10 +41,23 @@ pub struct Interface {
 }
 
 impl Interface {
-    pub fn answer(&mut self, request: &Request, now: Instant) -> Reply {
+    #[cfg(test)]
+    pub(crate) fn answer(&mut self, request: &Request, now: Instant) -> Reply {
+        let Delivery::Now(reply) = self.deliver(request, now, None) else {
+            panic!("this request needs confirmation")
+        };
+        reply
+    }
+
+    pub(crate) fn deliver(
+        &mut self,
+        request: &Request,
+        now: Instant,
+        pending: Option<Pending>,
+    ) -> Delivery {
         let (path, query) = request.uri.split_once('?').unwrap_or((&request.uri, ""));
         if path == mcp::PATH {
-            return mcp::answer(self, request, now);
+            return Delivery::Now(mcp::answer(self, request, now));
         }
         let method = request.method.as_str();
         let is_open = match path {
@@ -52,18 +67,32 @@ impl Interface {
         };
         let phone = request.key.as_ref().and_then(|key| self.phones.find(key));
         if !is_open && phone.is_none_or(|phone| phone.rights != Rights::Control) {
-            return Reply::bare(403, Refusal::REQUIRES_PAIRING);
+            return Delivery::Now(Reply::bare(403, Refusal::REQUIRES_PAIRING));
+        }
+        // Recheck control rights on every visit, including the one
+        // that could choose an app after another client removed a phone.
+        if let Some(pending) = pending {
+            return match pending {
+                Pending::Launch(launch) => launch::reply(&mut *self.base, now, &[], Some(launch)),
+                Pending::Captions(change) => change.confirm(self, now, path),
+            };
+        }
+        if path == launch::PATH && method == "PUT" {
+            return launch::reply(&mut *self.base, now, &request.body, None);
         }
         let mut fields = Fields::new();
         let outcome = match method {
             "GET" => self.show(path, query).map(|found| fields = found),
             "PUT" => match serde_json::from_slice(&request.body) {
-                Ok(body) => self.change(path, &body, now, &mut fields),
-                Err(_) => return Reply::unreadable(path),
+                Ok(body) => match self.change(path, &body, now, &mut fields) {
+                    Ok(Some(change)) => return Delivery::Later(Pending::Captions(change)),
+                    other => other.map(|_| ()),
+                },
+                Err(_) => return Delivery::Now(Reply::unreadable(path)),
             },
             _ => Err(Refusal::NOT_SUPPORTED),
         };
-        Reply::new(path, outcome, fields)
+        Delivery::Now(Reply::new(path, outcome, fields))
     }
 
     fn show(&mut self, path: &str, query: &str) -> Result<Fields, Refusal> {
@@ -73,7 +102,8 @@ impl Interface {
         match path {
             about::DEVICE => Ok(about::device(&self.device)),
             about::POWER => about::power(&mut *self.base),
-            keys::PATH | pairing::START | pairing::PAIR | pairing::CANCEL => {
+            inputs::APP => inputs::current_app(&State::ask(&mut *self.base)?),
+            launch::PATH | keys::PATH | pairing::START | pairing::PAIR | pairing::CANCEL => {
                 Err(Refusal::NOT_SUPPORTED)
             }
             _ => Err(Refusal::URI_NOT_FOUND),
@@ -86,13 +116,14 @@ impl Interface {
         body: &Value,
         now: Instant,
         fields: &mut Fields,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<settings::CaptionChange>, Refusal> {
         if let Some(place) = Place::find(path) {
-            return self.change_setting(place, body, fields);
+            return self.change_setting(place, body, fields, now);
         }
         let base = &mut *self.base;
         match path {
             keys::PATH => keys::press(base, body),
+            inputs::APP => Err(Refusal::READ_ONLY_ERROR),
             pairing::START | pairing::PAIR | pairing::CANCEL => {
                 let pairing = &mut self.pairing;
                 let item = pairing.answer(base, &mut self.phones, now, (path, body))?;
@@ -102,6 +133,15 @@ impl Interface {
             about::DEVICE | about::POWER => Err(Refusal::NOT_SUPPORTED),
             _ => Err(Refusal::URI_NOT_FOUND),
         }
+        .map(|_| None)
+    }
+
+    /// A private page of Phone Control in the TV menu. Apply a local
+    /// revocation before serving another network request.
+    pub(crate) fn page(&mut self, line: &str) -> Vec<String> {
+        let answer = crate::pages::answer(&mut self.phones, line);
+        self.pairing.reconsider(&mut *self.base, &self.phones);
+        answer
     }
 
     /// The name of the TV, if the base answers.

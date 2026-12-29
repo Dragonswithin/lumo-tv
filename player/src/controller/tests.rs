@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+use super::*;
+use crate::{library::Library, sample::Sample};
+
+fn sec(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+fn film(now: Instant, direct: bool) -> Controller {
+    let mut s = Sample::default();
+    let id = s.search("Blue").unwrap().remove(0).id;
+    let mut title = s.title(&id).unwrap();
+    title.item.length = sec(24);
+    title.item.position = sec(6);
+    let mut c = Controller::new(
+        Start {
+            title,
+            from: Duration::ZERO,
+            selected: Selection::default(),
+        },
+        7,
+        4,
+        now,
+    );
+    assert!(matches!(
+        c.next_event(),
+        Some(Event::Tell(News::Film(Film {
+            state: State::Opening,
+            ..
+        })))
+    ));
+    assert!(matches!(
+        c.next_event(),
+        Some(Event::Open {
+            number: 7,
+            convert: false,
+            ..
+        })
+    ));
+    c.opened(7, direct, false);
+    c.packet(Message::new(7, Kind::Start, 0));
+    c.hear(&Message::new(7, Kind::VideoTaken, 0), now);
+    c
+}
+fn ready(c: &mut Controller, now: Instant, to: i64) {
+    c.hear(&Message::new(c.number(), Kind::VideoReady, 0), now);
+    c.hear(&Message::new(c.number(), Kind::Clock, to * 1_000_000), now);
+}
+fn saves(c: &mut Controller) -> Vec<(Moment, Duration)> {
+    c.events
+        .drain(..)
+        .filter_map(|e| match e {
+            Event::Save(m, t) => Some((m, t)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_display_decides_the_first_picture_and_what_to_save() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    c.hear(&Message::new(7, Kind::Clock, 500_000), now);
+    assert_eq!(c.film().state, State::Opening);
+    c.hear(&Message::new(7, Kind::VideoReady, 0), now);
+    c.hear(&Message::new(7, Kind::Clock, 49_999), now);
+    assert_eq!(c.film().state, State::Opening);
+    c.hear(&Message::new(7, Kind::Clock, 50_000), now);
+    assert_eq!(c.film().state, State::Plays);
+    assert!(!c.accepts(&Message::new(7, Kind::Picture, 1_050_001)));
+    c.hear(&Message::new(7, Kind::Clock, 10_050_000), now + REPORT);
+    c.hear(&Message::new(7, Kind::Held, 10_100_000), now + REPORT);
+    assert_eq!(c.film().state, State::Waits);
+    c.order(Order::Pause, now + REPORT);
+    c.tick(now + sec(600));
+    assert_eq!(c.film().state, State::Paused);
+    c.order(Order::Play, now + sec(601));
+    c.order(Order::Stop, now + sec(602));
+    assert_eq!(c.taken(), 7);
+    let ms = Duration::from_millis;
+    assert_eq!(
+        saves(&mut c),
+        [
+            (Moment::Begins, ms(50)),
+            (Moment::Plays, ms(10050)),
+            (Moment::Paused, ms(10100)),
+            (Moment::Plays, ms(10100)),
+            (Moment::Ends, ms(10100))
+        ]
+    );
+}
+
+#[test]
+fn a_paused_jump_waits_for_its_own_picture_and_disregards_the_previous_end() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 8);
+    c.order(Order::Pause, now);
+    c.order(Order::Seek(sec(3)), now);
+    assert_eq!(c.film().taken, 5);
+    assert!(matches!(c.events.back(),Some(Event::Seek{number:8,to}) if *to==sec(3)));
+    c.packet(Message::new(8, Kind::Start, 3_000_000));
+    assert!(matches!(c.events.back(),Some(Event::Wire(m)) if m.kind==Kind::Pause && m.number==8));
+    c.hear(&Message::new(7, Kind::VideoDrained, 0), now);
+    c.hear(&Message::new(8, Kind::Held, 3_000_000), now);
+    assert_eq!(c.film().state, State::Opening);
+    c.hear(&Message::new(8, Kind::VideoReady, 0), now);
+    c.hear(&Message::new(8, Kind::Held, 3_000_000), now);
+    assert_eq!(c.film().taken, 6);
+    assert_eq!(c.film().state, State::Paused);
+    assert_eq!(
+        saves(&mut c),
+        [
+            (Moment::Begins, sec(8)),
+            (Moment::Paused, sec(8)),
+            (Moment::Paused, sec(3))
+        ]
+    );
+}
+
+#[test]
+fn cancelled_seeks_never_overwrite_the_last_picture_or_revive_the_old_stream() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 9);
+    c.order(Order::Seek(sec(20)), now);
+    c.order(Order::Stop, now);
+    c.hear(&Message::new(8, Kind::VideoReady, 0), now);
+    c.packet(Message::new(8, Kind::Start, 20_000_000));
+    assert!(
+        matches!(c.events.back(),Some(Event::Over{finished:false,position,..}) if *position==sec(9))
+    );
+    assert!(
+        c.events
+            .iter()
+            .any(|e| matches!(e,Event::Wire(m) if m.kind==Kind::Stop && m.number==7))
+    );
+    assert_eq!(saves(&mut c).last().unwrap(), &(Moment::Ends, sec(9)));
+    let mut c = film(now, true);
+    c.order(Order::Stop, now);
+    assert!(matches!(c.events.back(),Some(Event::Over{position,..}) if *position==sec(6)));
+    assert!(saves(&mut c).is_empty());
+}
+
+#[test]
+fn the_initial_stream_can_already_have_used_its_video_conversion() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    c.opened(7, false, true);
+    c.hear(&Message::new(7, Kind::VideoRefused, 0), now);
+    assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+    assert!(matches!(
+        c.events.back(),
+        Some(Event::Over {
+            finished: false,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_seek_on_a_running_stream_and_a_refusal_each_reopen_once() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    ready(&mut c, now, 3);
+    c.order(Order::Seek(sec(16)), now);
+    assert!(
+        matches!(c.events.back(),Some(Event::Open{number:8,wish,convert:false}) if wish.from==sec(16))
+    );
+    assert_eq!(
+        saves(&mut c),
+        [(Moment::Begins, sec(3)), (Moment::Ends, sec(3))]
+    );
+    c.packet(Message::new(8, Kind::Start, 16_000_000));
+    c.hear(&Message::new(8, Kind::VideoRefused, 0), now);
+    assert!(matches!(
+        c.events.back(),
+        Some(Event::Open {
+            number: 9,
+            convert: true,
+            ..
+        })
+    ));
+    c.packet(Message::new(9, Kind::Start, 16_000_000));
+    c.hear(&Message::new(9, Kind::VideoRefused, 0), now);
+    assert!(matches!(
+        c.events.back(),
+        Some(Event::Over {
+            finished: false,
+            ..
+        })
+    ));
+    assert_eq!(
+        c.events
+            .iter()
+            .filter(|e| matches!(e, Event::Open { .. }))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn captions_follow_the_display_and_clear_on_seek() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    c.select(
+        Selection {
+            sound: None,
+            subtitles: Some(3),
+        },
+        now,
+    );
+    let text = "00:00:01,000 --> 00:00:02,000\nGuide";
+    let id = c.id().to_owned();
+    c.captions(&id, 4, Subtitles::read(text));
+    ready(&mut c, now, 1);
+    assert!(c.lines.is_empty());
+    c.captions(&id, 3, Subtitles::read(text));
+    assert_eq!(c.lines, ["Guide"]);
+    c.hear(&Message::new(7, Kind::Held, 1_100_000), now + sec(4));
+    assert_eq!(c.lines, ["Guide"]);
+    c.order(Order::Seek(sec(8)), now + sec(4));
+    assert!(c.lines.is_empty());
+    c.packet(Message::new(8, Kind::Start, 8_000_000));
+    ready(&mut c, now + sec(5), 9);
+    assert!(c.lines.is_empty());
+}
+
+#[test]
+fn losses_follow_measured_sections_and_exclude_retries_and_old_packets() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    for n in [-1, i64::MAX] {
+        c.hear(&Message::new(7, Kind::LeftOut, n), now);
+        assert_eq!(c.dropped(), None);
+    }
+    // An opening with no visible pictures contributes nothing.
+    c.order(Order::Seek(sec(2)), now);
+    c.packet(Message::new(8, Kind::Start, 2_000_000));
+    ready(&mut c, now, 3);
+    assert_eq!(c.dropped(), None);
+    for (n, total) in [(0, 0), (4, 4), (3, 4), (4, 4)] {
+        c.hear(&Message::new(8, Kind::LeftOut, n), now);
+        assert_eq!(c.dropped(), Some(total));
+    }
+    c.order(Order::Seek(sec(5)), now);
+    c.packet(Message::new(9, Kind::Start, 5_000_000));
+    ready(&mut c, now, 6);
+    c.hear(&Message::new(8, Kind::LeftOut, 60), now);
+    assert_eq!(c.dropped(), None);
+    c.hear(&Message::new(9, Kind::LeftOut, 2), now);
+    assert_eq!(c.dropped(), Some(6));
+
+    // An older Base cannot supply totals for a section already played.
+    let mut c = film(now, true);
+    ready(&mut c, now, 1);
+    c.order(Order::Seek(sec(5)), now);
+    c.packet(Message::new(8, Kind::Start, 5_000_000));
+    ready(&mut c, now, 6);
+    c.hear(&Message::new(8, Kind::LeftOut, 2), now);
+    assert_eq!(c.dropped(), None);
+}
+
+#[test]
+fn a_drain_needs_a_complete_movie_and_a_stalled_server_has_an_end() {
+    let now = Instant::now();
+    for (seconds, finished) in [(20, false), (24, true)] {
+        let mut c = film(now, true);
+        ready(&mut c, now, 1);
+        c.hear(&Message::new(7, Kind::LeftOut, 3), now);
+        c.packet(Message::new(7, Kind::VideoEnd, seconds * 1_000_000));
+        c.hear(&Message::new(7, Kind::Clock, seconds * 1_000_000), now);
+        assert!(!c.done);
+        c.hear(&Message::new(7, Kind::VideoDrained, 0), now);
+        assert_eq!(c.dropped(), Some(3));
+        assert!(matches!(c.events.back(),Some(Event::Over{finished:done,..}) if *done==finished));
+    }
+    let mut c = film(now, false);
+    c.tick(now + STUCK);
+    assert!(matches!(
+        c.events.back(),
+        Some(Event::Over {
+            finished: false,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn the_new_picture_precedes_its_first_subtitle_after_a_jump() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    c.select(
+        Selection {
+            sound: None,
+            subtitles: Some(7),
+        },
+        now,
+    );
+    let id = c.id().to_string();
+    c.captions(
+        &id,
+        7,
+        Subtitles::read("00:00:08,000 --> 00:00:10,000\nMoon"),
+    );
+    ready(&mut c, now, 1);
+    c.order(Order::Seek(sec(8)), now);
+    c.packet(Message::new(8, Kind::Start, 8_000_000));
+    c.events.clear();
+    ready(&mut c, now, 9);
+    let messages: Vec<_> = c
+        .events
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Tell(news) => Some(news),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(messages.as_slice(),[News::Film(f),News::Subtitle(lines)] if f.taken==5 && lines==&["Moon"])
+    );
+}
+
+#[test]
+fn a_caption_failure_only_matters_for_the_selected_track_and_title() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    c.select(
+        Selection {
+            sound: None,
+            subtitles: Some(3),
+        },
+        now,
+    );
+    let id = c.id().to_string();
+    c.events.clear();
+    c.missing_captions("another", 3);
+    c.missing_captions(&id, 4);
+    assert!(c.events.is_empty());
+    c.missing_captions(&id, 3);
+    assert!(matches!(c.next_event(), Some(Event::Tell(News::Notice(_)))));
+    assert!(matches!(c.next_event(),Some(Event::Tell(News::Film(f))) if f.captions==Some(false)));
+    c.captions(
+        &id,
+        3,
+        Subtitles::read("00:00:01,000 --> 00:00:03,000\nMoon"),
+    );
+    assert!(matches!(c.next_event(),Some(Event::Tell(News::Film(f))) if f.captions==Some(true)));
+    c.missing_captions(&id, 3);
+    assert!(c.events.is_empty());
+}
+
+#[test]
+fn caption_control_restores_the_track_and_does_not_restart_the_picture() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    let id = c.id().to_owned();
+    ready(&mut c, now, 1);
+    assert_eq!(c.film.captions, Some(false));
+    c.order(Order::Pause, now);
+    c.events.clear();
+    c.order(Order::Captions(true), now);
+    assert_eq!(c.film.captions, None);
+    assert_eq!(c.selection().subtitles, Some(3));
+    let words = || Subtitles::read("00:00:01,000 --> 00:00:03,000\nHello");
+    c.captions(&id, 3, words());
+    assert_eq!(c.film.captions, Some(true));
+    assert_eq!(c.lines, ["Hello"]);
+    let count = c.events.len();
+    c.order(Order::Captions(true), now);
+    assert_eq!(c.events.len(), count + 1);
+    assert!(matches!(c.events.back(),Some(Event::Tell(News::Film(f))) if f.taken==7));
+    c.select(
+        Selection {
+            sound: None,
+            subtitles: Some(4),
+        },
+        now,
+    );
+    assert_eq!(c.film.captions, None);
+    c.captions(&id, 4, words());
+    c.order(Order::Captions(false), now);
+    assert!(c.lines.is_empty());
+    c.captions(&id, 4, words());
+    assert!(c.lines.is_empty());
+    assert_eq!(c.film.captions, Some(false));
+    c.order(Order::Captions(true), now);
+    assert_eq!(c.selection().subtitles, Some(4));
+    c.captions(&id, 4, Subtitles::read("only a title"));
+    assert_eq!(c.film.captions, Some(false));
+    c.order(Order::Captions(true), now);
+    c.captions(&id, 4, words());
+    assert_eq!(c.lines, ["Hello"]);
+    assert_eq!(c.film.captions, Some(true));
+    assert_eq!(c.film.state, State::Paused);
+    assert!(
+        c.events
+            .iter()
+            .all(|e| matches!(e, Event::Tell(_) | Event::Captions { .. }))
+    );
+}
+
+#[test]
+fn caption_control_is_absent_without_a_readable_track() {
+    let now = Instant::now();
+    let mut start = film(now, true).title;
+    start
+        .title
+        .tracks
+        .retain(|track| track.medium == Medium::Subtitles);
+    for track in &mut start.title.tracks {
+        track.language = Some("ell".into());
+    }
+    for _ in 0..2 {
+        let mut c = Controller::new(start.clone(), 2, 0, now);
+        assert_eq!(c.film.captions, None);
+        c.order(Order::Captions(true), now);
+        assert_eq!(c.selection().subtitles, None);
+        assert!(!c.events.iter().any(|e| matches!(e, Event::Captions { .. })));
+        start.title.tracks.clear();
+    }
+}

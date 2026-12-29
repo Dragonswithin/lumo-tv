@@ -5,6 +5,7 @@ use lumo_base::keys::{Button, Key};
 use std::time::Instant;
 
 const PASSWORD: &str = "blue7River_Fox%20 to the mountains and back again, 3 times";
+const DIGITS: &str = "80714365";
 const NAME: &str = "Living Room PlayStation";
 
 /// Go to a key and press it.
@@ -24,7 +25,7 @@ fn choose(keyboard: &mut Keyboard, cap: Cap) {
     keyboard.press(Key::Ok, None, now);
 }
 
-/// A keyboard for a `password` or a `name` with this many letters, and with something that
+/// A keyboard for a `password`, a `name`, a `pin` or a `newpin` with this many letters, and with something that
 /// was done after that.
 pub fn find(kind: &str, count: usize, after: Option<&str>) -> Option<Keyboard> {
     let (mut keyboard, text) = match kind {
@@ -33,6 +34,8 @@ pub fn find(kind: &str, count: usize, after: Option<&str>) -> Option<Keyboard> {
             PASSWORD,
         ),
         "name" => (Keyboard::new("Name for HDMI-1", false, 1..=24), NAME),
+        "pin" => (Keyboard::pin("PIN for HDMI-3", false), DIGITS),
+        "newpin" => (Keyboard::pin("New PIN", true), DIGITS),
         _ => return None,
     };
     for letter in text.chars().take(count) {

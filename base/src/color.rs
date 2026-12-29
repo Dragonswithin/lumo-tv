@@ -37,6 +37,41 @@ pub fn laid(pixel: u32, color: u32, cover: u32) -> u32 {
     }
 }
 
+/// 65536 times the way back from a color that is multiplied by this alpha.
+const WHOLE: [u32; 256] = {
+    let mut whole = [0; 256];
+    let mut alpha = 1;
+    while alpha < 256 {
+        whole[alpha as usize] = (255 * 65536 + alpha / 2) / alpha;
+        alpha += 1;
+    }
+    whole
+};
+
+/// Copy pixels whose colors are multiplied by their alpha, as WebKit paints them. The screen layer
+/// does that itself, so it needs the whole colors.
+#[inline(never)]
+pub fn straighten(to: &mut [u32], from: &[u32]) {
+    // Neighbors are often alike.
+    let (mut last, mut new) = (0, 0);
+    for (to, from) in to.iter_mut().zip(from) {
+        if *from != last {
+            last = *from;
+            let alpha = last >> 24;
+            let part = |shift: u32| {
+                let part = (last >> shift & 255) * WHOLE[alpha as usize];
+                ((part + (1 << 15)) >> 16).min(255) << shift
+            };
+            new = match alpha {
+                0 => 0,
+                255 => last,
+                _ => alpha << 24 | part(16) | part(8) | part(0),
+            };
+        }
+        *to = new;
+    }
+}
+
 /// Copy pixels of which only a part is there, 0 to 255.
 #[inline(never)]
 pub fn fade(to: &mut [u32], from: &[u32], presence: u32) {
@@ -141,6 +176,24 @@ mod tests {
     use super::*;
 
     const MINT: u32 = 0xff72_edc6;
+
+    #[test]
+    fn the_layer_gets_back_what_webkit_has_multiplied() {
+        for alpha in 0..=255_u32 {
+            // As the layer multiplies.
+            let part = |color: u32| (color * alpha + 127) / 255;
+            for color in 0..=255 {
+                let painted = alpha << 24 | part(color) << 16 | part(255 - color) << 8;
+                let mut whole = [1; 2];
+                straighten(&mut whole, &[painted; 2]);
+                let [red, green] = [16, 8].map(|shift| whole[0] >> shift & 255);
+                assert_eq!(whole[0], whole[1]);
+                let shown = alpha << 24 | part(red) << 16 | part(green) << 8;
+                assert_eq!(shown, painted, "{alpha} {color}");
+                assert_eq!(whole[0] >> 24, alpha);
+            }
+        }
+    }
 
     #[test]
     fn a_part_of_a_picture_is_the_picture_over_nothing() {

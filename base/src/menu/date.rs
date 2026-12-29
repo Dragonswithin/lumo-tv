@@ -10,6 +10,7 @@
 use super::pace;
 use super::pages::Entry;
 use crate::clock::{self, Local, MONTHS, YEARS};
+use crate::language;
 use crate::settings::time::{AUTOMATIC_TIME, DAYLIGHT_SAVINGS, TIME_FORMAT};
 use crate::tv::Tv;
 use crate::view::Value;
@@ -129,7 +130,7 @@ impl Draft {
 pub(super) fn name(unit: Unit, value: i64, tv: &Tv) -> String {
     match unit {
         Unit::Year | Unit::Day => value.to_string(),
-        Unit::Month => MONTHS[value as usize - 1].into(),
+        Unit::Month => language::say(MONTHS[value as usize - 1]).into(),
         Unit::Hour => clock::hour(value, tv.value(&TIME_FORMAT) != 0),
         Unit::Minute => format!("{value:02}"),
     }

@@ -2,7 +2,10 @@
 
 **A virtual phone, keyboard, mouse and Xbox-style gamepad work together
 in the lab. The physical M60-D1 has no verified Lumo Bluetooth path.**
-The Android app still uses its existing network API.
+The Android app still uses its existing network API. The owner asked for
+Bluetooth on December 27, 2026, so this page also says
+[what the TV has](#what-the-m60-d1-evidence-shows), what each use needs and
+[the smallest first step](#the-first-step-on-a-tv).
 
 [Run the Bluetooth labs](../home/README.md#bluetooth-labs) · [Home comparison](changes/home.md) · [Packaged voice remote](apps/bluetooth-remote.md)
 
@@ -42,6 +45,41 @@ The display returned to the original instructions after **90.08 and
 button, a connection, a code deadline or a pending app deadline. This
 observation concerns the virtual TV service. Phone battery life has
 not been measured.
+
+### First use and replacement on bare Base
+
+The [first-start page](phone-api.md#pairing-a-phone) uses Base's
+own menu and the running Phone Control and Network programs. On
+hardware the Bluetooth row explains its limit. **No physical
+Bluetooth connection is offered.** The separate virtual link still
+uses the two choices and display receipt in Home.
+
+Run `make check-first-phone` after fetching the Base and virtual
+phone dependencies. This [isolated test](../phone/tests/first_phone.py)
+uses the Base state machine with a private display, network and
+rear keys. It runs the actual Phone Control service with its own
+disposable identity. No physical Wi-Fi or Bluetooth device participates.
+
+1. Begin on HDMI-1 at volume 20. Use the rear buttons, reject
+   Bluetooth on the ordinary setup page, choose Pair a Phone,
+   dismiss a code and confirm that it fails. Pair over the test
+   network with a new code. Use the phone to leave.
+2. Using only the rear buttons, open Lost Phone and cancel a removal.
+   The phone can still read the current app. Repeat, confirm Remove
+   and check that the phone now receives a pairing requirement.
+3. Hand setup to the virtual display. The TV advertises the Lumo
+   service and the replacement phone connects. The virtual adapter
+   refuses a request before Bluetooth is selected. Changing the
+   selected link withdraws the code. A new code pairs successfully.
+   Reconnect over an encrypted channel, open Menu and exit with the
+   new key. Check the former key again and close both ends of the link.
+
+On December 28 the replacement used 12 encrypted virtual LE channels.
+Both handsets saw the same TV certificate. The old key still failed.
+The selected input and volume did not change. The adapter bridges TLS
+records in a private network namespace. It supplies no Bluetooth
+driver or pairing permission to a physical TV. Physical rear-button
+timing and a real Wi-Fi association remain to be checked.
 
 ## What the virtual radio proved
 
@@ -201,42 +239,105 @@ product.
 
 ## What the M60-D1 evidence shows
 
-**Saved hardware observations.** The internal Broadcom USB device has
-two Bluetooth interfaces and a Wi-Fi interface. During ordinary use
-only Wi-Fi had a driver attached. An earlier observation with Bluetooth
-startup enabled showed a driver on both Bluetooth interfaces. Binding
-alone does not demonstrate working discovery, pairing or app input.
+**Read on December 27, 2026 from saved files, public documents and earlier
+observations. Nothing was tried on a TV for it.** "Certain" stands in a file or
+a data sheet. "Seen" happened on a real M60-D1. "A guess" is our reading.
 
-**Saved software.** A read-only comparison of two existing eMMC captures
-and a later file mirror confirmed both disabled startup paths. The boot
-configuration declares the Broadcom and BLE services but comments out
-their Wi-Fi-triggered starts. A separate proximity service entry is
-disabled and nonresident. Nineteen system files and thirteen members of
-a separate voice remote package matched the archived copies.
+### The radio
 
-| Layer | Finding | Consequence for Lumo |
+| What | Answer | How sure |
 | --- | --- | --- |
-| Installed driver | The Broadcom module matches both Bluetooth interfaces and exposes a vendor character-device path. The generic module references standard Linux HCI registration but its advertised USB aliases did not match this device. | A usable standard Bluetooth controller interface still needs to be demonstrated. Preserve Wi-Fi on the shared device. |
-| Installed software | The UI imports 14 Bluetooth functions through a client library. Three service variants implement the same ten discovery, pairing and device-management calls. The installed system includes `hcitest` and `hcidump`. | The UI has a control path on disk. The symbols alone cannot establish the active service, device limit or supported profiles. |
-| Packaged voice remote | A separate package contains BlueZ, `bluetoothctl`, `btmon`, `btapi_test` and input tools. Its SX7 startup branch selects a Realtek module. Its test tool uses a different library from the installed UI. | The package's module has no advertised match for the observed Broadcom interfaces. Finding this image does not supply a working driver or phone service. |
+| Radio | One [Broadcom BCM43569](https://media.digikey.com/pdf/Data%20Sheets/Cypress%20PDFs/BCM43569_RevI_Jul1%2C2016.pdf) on USB serves Wi-Fi and Bluetooth. | Seen |
+| Bluetooth | Version 4.1 with both kinds. Classic is for most headphones and older devices. Low Energy is for newer keyboards, remote controls and phones. | Certain |
+| Devices at once | Up to seven with classic links. The number for Low Energy is open. | Certain |
+| LE Audio, the newer way for sound | Not possible, it needs version 5.2. | Certain |
+| Firmware | Two. Lumo sends Wi-Fi's to the radio at every start. Bluetooth's is stored in the radio, and Lumo never changes it. | Certain |
+| Together with Wi-Fi | The radio is made for both. All Bluetooth data passes through Wi-Fi's firmware, so a fault there hits both. What Bluetooth costs Wi-Fi was never measured. | Certain |
+| Linux's own Bluetooth | It is on the TV, in the locked part. It is from 2013 and lacks later security repairs and functions, so Lumo should leave it off. | Certain |
+| Keys and gamepads for apps | Linux takes them from a program of ours, without its own Bluetooth. | Certain |
 
-No vendor software was executed for the inventory. The observed alias
-matches describe module metadata only. They cannot establish that any
-profile works or that a different binding is safe.
+### How the original used it
+
+The original used Low Energy for the first setup. The phone sent a sign, and
+the TV connected when the phone was close. VIZIO's tablet could also send
+keys this way. Sound for headphones was built in but hidden. Later versions
+no longer start any of it, and on this TV's version it is switched off in two
+places. VIZIO's reason is unknown. A separate package for a voice remote is
+also on the TV, but [its driver](apps/bluetooth-remote.md) does not know this
+radio. (Certain)
+
+On December 17 and 18, 2026 the original's programs ran on the real TV for a
+few sessions, next to Wi-Fi's driver and without an error. No phone ever
+connected. **A small program of our own received the test signal of a phone
+once.** The owner ended that work on December 19. (Seen)
+
+### What each use needs
+
+The sizes are guesses in lines of our own code. For comparison, `lumo-net` does
+the network cable and Wi-Fi with 12,600.
+
+| Use | What Lumo has to build | Size |
+| --- | --- | --- |
+| Ground for every use | The way to the radio, Low Energy links, pairing, stored keys, and a page in the menu to add and remove devices | 3,000 to 5,000 |
+| Keyboard, mouse, remote control, newer Xbox gamepad | Reading what the device can send, and giving it to the app in front. The [lab's receiver](../home/src/accessories.rs) is a start. | 1,000 more |
+| Lumo Remote on a phone | The TV has to show itself, and the phone's requests travel through one encrypted channel. The app needs the same. | 1,500 more, and the app |
+| Older keyboards, PlayStation and Nintendo gamepads | Classic links with their own pairing | 3,000 more |
+| Headphones and speakers | The sound protocols, an encoder, the sound of HDMI, and a picture that waits | 4,000 more after the classic links, and work on Cast and the base |
+
+**Getting the sound.** What Cast and the apps play is already plain sound in
+Lumo's own programs before it goes to the speakers. The sound of HDMI has to be
+taken back from the sound processor. The original did that with a function of
+the chip (certain). The chip can also encode SBC, the usual sound for
+headphones. No program ever used that, so the processor would do it.
+
+**In step with the picture.** Headphones play later than speakers, usually by 100
+to 300 ms (a guess). [PipeWire](https://gitlab.freedesktop.org/pipewire/pipewire/-/blob/master/spa/plugins/bluez5/bluez5-dbus.c)
+counts with 125 ms when headphones do not tell it. People notice sound that is
+about [125 ms late](https://www.itu.int/rec/R-REC-BT.1359). Lumo can show its own
+movies later by the same time. For HDMI no way was found to hold the picture
+back, so voices and lips would not fit there.
+
+### Which software
+
+| Choice | License | Fits? |
+| --- | --- | --- |
+| [BlueZ](https://github.com/bluez/bluez), the usual one for Linux | GPL and LGPL | **No.** It works through Linux's own Bluetooth, and current versions need a newer Linux for keyboards and gamepads. |
+| [BTstack](https://github.com/bluekitchen/btstack) | Only for personal use | **No.** That does not go together with the GPL. |
+| [TrouBLE](https://github.com/embassy-rs/trouble), in Rust | MIT or Apache 2.0 | **Possible** for Low Energy. The owner decides about a new dependency. |
+| Our own | GPL | **Yes** for the way to the radio, the same that `lumo-net` uses to send Wi-Fi's firmware, and for classic links, where nothing free fits. |
+
+## The first step on a TV
+
+[Only the virtual radio](../AGENTS.md#protect-the-tv) is allowed so far, so the
+owner decides about both parts.
+
+1. **Look only.** Linux's own list shows whether the radio runs, and whether its
+   Bluetooth part is there and free. No command goes to the radio.
+2. **Ask seven questions, once.** A small program of ours asks the Bluetooth part
+   for its version, the commands it knows, what it can do and how much data it
+   takes, the last two also for Low Energy, and which roles it can have at the
+   same time. Then it lets go. Nothing is sent or received on the air, nothing
+   pairs, no driver is loaded, nothing is stored and no address is read. The
+   program runs in the emulator first. On the TV the network cable is plugged
+   in, and Wi-Fi is checked before and after.
 
 ## What remains
 
-1. Model the observed controller interface in the emulator. Confirm
-   event delivery, concurrent links and uninterrupted Wi-Fi before
-   treating four simulated peers as a hardware target.
-2. Keep remote enrollment exclusive to Lumo. Owner removal now survives
+1. Choose what comes first. Keyboards, remote controls and newer gamepads are
+   the smallest part, and no sound has to stay in step. The owner decides.
+2. Give the emulator's radio several Low Energy links, and classic ones before
+   anything is built for them. Today it has one Low Energy link. Confirm event
+   delivery and uninterrupted Wi-Fi before treating four simulated peers as a
+   hardware target.
+3. Keep remote enrollment exclusive to Lumo. Owner removal now survives
    a [complete virtual TV restart](#complete-tv-restarts) with separate
    lab storage. Choose protected key storage for the TV. Confirm
    that accessories lose focus on app exit, standby and input changes.
-3. Add Android Bluetooth support in [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
+4. Add Android Bluetooth support in [Lumo Remote](https://github.com/Dragonswithin/lumo-remote)
    when the TV transport is ready. Retain the current API and avoid
    background polling. Measure phone power use on the actual client
    before claiming a battery improvement.
+5. Measure what a connected device costs Wi-Fi and Cast.
 
 The physical radio, boot settings and installed services were left
 unchanged. The public lab requires no TV, Bluetooth hardware or vendor

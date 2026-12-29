@@ -49,6 +49,14 @@ pub fn arriving() -> Result<Register<u32>> {
     unsafe { Register::map(0xf100_2010) }
 }
 
+/// The output for the Dolby Digital that the main processor hands on. The upper bit says that it
+/// runs, see `Sound::hands_on_dolby`. It is on the page of `arriving`.
+pub fn dolby_output() -> Result<Register<u32>> {
+    // SAFETY: Only the firmware writes it, to start and stop this output. It is a plain word
+    // that reading does not change.
+    unsafe { Register::map(0xf100_2030) }
+}
+
 /// Where in memory the audio processor puts the next sound for the main processor, in units of
 /// 16 bytes. Only the lab tool reads it, to see how fast the sound arrives.
 pub fn next_sound() -> Result<Register<u32>> {

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+export LC_ALL=C PYTHONDONTWRITEBYTECODE=1 SOURCE_DATE_EPOCH=0
+export WPE_WORK=$PWD WPE_SYSROOT=$PWD/sysroot
+export HOME=$PWD/home XDG_CACHE_HOME=$PWD/home/cache
+export PKG_CONFIG_SYSROOT_DIR=$WPE_SYSROOT PKG_CONFIG_PATH=
+export PKG_CONFIG_LIBDIR=$WPE_SYSROOT/usr/lib/arm-linux-gnueabihf/pkgconfig:$WPE_SYSROOT/usr/share/pkgconfig
+export PATH=$PWD/native:$PWD/host/sysroot/usr/bin:/usr/bin
+unset RUBYOPT RUBYLIB PYTHONPATH CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH
+unset CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS

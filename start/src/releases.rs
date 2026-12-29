@@ -21,7 +21,7 @@
 use crate::{archive, cover, install};
 use std::fs::{self, File, Permissions};
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 
 /// On the system partition.
@@ -88,7 +88,15 @@ pub fn is_alone(seen: &Path) -> bool {
 
 /// The name of the version in a folder, as far as it has one.
 pub fn version(tree: &Path) -> Option<String> {
-    let text = fs::read_to_string(tree.join(NAME)).ok()?;
+    good_name(&fs::read_to_string(tree.join(NAME)).ok()?)
+}
+
+/// The name of the version in an archive.
+pub fn version_in(archive: &[u8]) -> Result<String> {
+    Ok(archive::Release::parse(archive, archive::Layout::Owner)?.version)
+}
+
+fn good_name(text: &str) -> Option<String> {
     let name = text.trim();
     let is_good = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric());
     is_good.then(|| name.into())
@@ -109,9 +117,14 @@ pub fn running(system: &Path, tree: &Path) -> Result<PathBuf> {
         .ok_or_else(|| Error::new(ErrorKind::NotFound, "no release from here runs"))
 }
 
+/// The release that only the next start has, if there is one.
+pub fn next(system: &Path) -> Option<PathBuf> {
+    named(&system.join(FOLDER), NEXT).ok()
+}
+
 /// Whether the next start has another release than the ones after it.
 pub fn has_next(system: &Path) -> bool {
-    named(&system.join(FOLDER), NEXT).is_ok()
+    next(system).is_some()
 }
 
 /// Whether `release` is the one that starts each time.
@@ -145,32 +158,38 @@ pub fn replace(system: &Path, archive: &[u8]) -> Result<PathBuf> {
 }
 
 fn bring(system: &Path, archive: &[u8], link: &str, running: Option<&Path>) -> Result<PathBuf> {
+    let archive = archive::Release::parse(archive, archive::Layout::Owner)?;
+    if let Some(current) = running {
+        archive.same_owner(current)?;
+    }
     let folder = system.join(FOLDER);
     let mut release = PathBuf::new();
     install::writable(system, || {
-        release = write(&folder, archive, running)?;
+        release = write(&folder, &archive, running)?;
         point(&folder, link, &release)
     })?;
     Ok(release)
 }
 
-fn write(folder: &Path, archive: &[u8], running: Option<&Path>) -> Result<PathBuf> {
+fn write(folder: &Path, archive: &archive::Release<'_>, running: Option<&Path>) -> Result<PathBuf> {
     match fs::create_dir(folder) {
         // The login that this runs in can have any `umask`.
         Ok(()) => fs::set_permissions(folder, Permissions::from_mode(0o755))?,
         Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
         Err(_) => {}
     }
+    archive::check_folder(folder)?;
     let draft = folder.join(DRAFT);
     remove(&draft)?;
-    let whole = archive::unpack(&mut &archive[..], &draft)
+    let whole = archive
+        .unpack(&draft)
         .and_then(|()| cover::check(&draft))
         .and_then(|()| {
             // SAFETY: The call takes nothing and gives nothing.
             unsafe { libc::sync() };
             // Without this the comparison is still one with the kernel's memory.
             install::forget();
-            archive::compare(&mut &archive[..], &draft)
+            archive.compare(&draft)
         })
         .and_then(|()| version(&draft).ok_or_else(|| bad("the release has no name")));
     let version = match whole {
@@ -204,10 +223,95 @@ fn point(folder: &Path, link: &str, release: &Path) -> Result<()> {
     keep(folder)
 }
 
+/// Only compare complete releases. A missing mount or unreadable bin
+/// directory must never count as a request to remove a sign-in.
+pub fn has_player(release: &Path) -> Result<bool> {
+    let bin = release.join("bin");
+    if !bin.symlink_metadata()?.is_dir() || !bin.join("lumo-base").symlink_metadata()?.is_file() {
+        return Err(bad("Cannot check the installed apps."));
+    }
+    match bin.join("lumo-player").symlink_metadata() {
+        Ok(file) if file.is_file() => Ok(true),
+        Ok(_) => Err(bad("Cannot check Lumo Player.")),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Opening an update page or trying a release never changes the login.
+pub fn removes_player(system: &Path, release: &Path) -> Result<bool> {
+    let current = named(&system.join(FOLDER), CURRENT)?;
+    Ok(current != release && has_player(&current)? && !has_player(release)?)
+}
+
+/// The previous Player has stopped. Remove just its two known files
+/// and the empty folder. Reject unexpected contents before deleting
+/// anything. Parental controls belong to the TV and survive removal.
+fn forget_player(data: &Path, user: u32) -> Result<()> {
+    let folder = data.join("lumo-player");
+    let dir = match File::options()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(&folder)
+    {
+        Ok(dir) => dir,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let meta = dir.metadata()?;
+    if meta.uid() != user || meta.mode() & 0o7777 != 0o700 {
+        return Err(bad("Check the private Lumo Player folder."));
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(&folder)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if !matches!(
+            entry.file_name().to_str(),
+            Some("session.json" | "session.new")
+        ) || !meta.is_file()
+            || meta.uid() != user
+            || meta.nlink() != 1
+        {
+            return Err(bad("Unexpected data in the Lumo Player folder."));
+        }
+        names.push(entry.path());
+    }
+    for path in names {
+        fs::remove_file(path)?;
+    }
+    dir.sync_all()?;
+    fs::remove_dir(folder)?;
+    keep(data)
+}
+
+fn approval(system: &Path, release: &Path, remove_player: bool) -> Result<()> {
+    if removes_player(system, release)? != remove_player {
+        return Err(bad(
+            "Confirm removal only for a version that removes Lumo Player.",
+        ));
+    }
+    Ok(())
+}
+
 /// Start this release from now on, and delete everything of all others.
+/// Restore uses this after it has already installed a current release.
+/// There is no implicit permission to erase an account.
 pub fn settle(system: &Path, release: &Path) -> Result<()> {
+    settle_update(system, release, None)
+}
+
+/// A folder is supplied only for a separately confirmed removal. The
+/// caller has already verified the running release, uptime and Base.
+/// Finish erasing before making the new selection durable. A power
+/// cut after consent can leave the former app signed out.
+pub fn settle_update(system: &Path, release: &Path, erase: Option<&Path>) -> Result<()> {
     let folder = system.join(FOLDER);
     install::writable(system, || {
+        approval(system, release, erase.is_some())?;
+        if let Some(data) = erase {
+            forget_player(data, lumo_line::player::USER)?;
+        }
         if !is_kept(system, release) {
             point(&folder, CURRENT, release)?;
         }
@@ -235,4 +339,79 @@ fn remove(folder: &Path) -> Result<()> {
 /// The new names are on the card when this returns.
 fn keep(folder: &Path) -> Result<()> {
     File::open(folder)?.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn player_removal_needs_a_real_change_and_the_right_decision() {
+        let root = std::env::temp_dir().join(format!("lumo-player-removal-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let old = root.join("lumo/r-first");
+        let new = root.join("lumo/r-trial");
+        for release in [&old, &new] {
+            fs::create_dir_all(release.join("bin")).unwrap();
+            fs::write(release.join("bin/lumo-base"), "test").unwrap();
+        }
+        symlink("r-first", root.join("lumo/current")).unwrap();
+        let check = |target: &Path, wanted: bool| {
+            assert!(approval(&root, target, wanted).is_ok());
+            assert!(approval(&root, target, !wanted).is_err());
+        };
+        check(&new, false);
+        fs::write(old.join("bin/lumo-player"), "installed").unwrap();
+        check(&new, true);
+        check(&old, false);
+        let file = new.join("bin/lumo-player");
+        fs::write(&file, "updated").unwrap();
+        check(&new, false);
+        fs::remove_file(&file).unwrap();
+        symlink("missing", &file).unwrap();
+        for consent in [true, false] {
+            assert!(approval(&root, &new, consent).is_err());
+            assert!(approval(&root, &root.join("lumo/r-absent"), consent).is_err());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn player_removal_clears_only_the_two_private_leaf_files() {
+        let data = std::env::temp_dir().join(format!("lumo-player-data-{}", std::process::id()));
+        fs::create_dir(&data).unwrap();
+        let user = data.metadata().unwrap().uid();
+        let app = data.join("lumo-player");
+        let own = data.join("lumo-player-owner");
+        fs::create_dir(&own).unwrap();
+        fs::write(own.join("session.json"), "protected").unwrap();
+        symlink(&own, &app).unwrap();
+        assert!(forget_player(&data, user).is_err());
+        fs::remove_file(&app).unwrap();
+        fs::create_dir(&app).unwrap();
+        let file = app.join("session.json");
+        let pending = app.join("session.new");
+        fs::write(&file, "sample").unwrap();
+        fs::set_permissions(&app, Permissions::from_mode(0o750)).unwrap();
+        assert!(forget_player(&data, user).is_err());
+        fs::set_permissions(&app, Permissions::from_mode(0o700)).unwrap();
+        assert!(forget_player(&data, user.wrapping_add(1)).is_err());
+        let other = app.join("unknown");
+        fs::write(&other, "keep").unwrap();
+        assert!(forget_player(&data, user).is_err());
+        fs::remove_file(&other).unwrap();
+        symlink(own.join("session.json"), &pending).unwrap();
+        assert!(forget_player(&data, user).is_err());
+        fs::remove_file(&pending).unwrap();
+        fs::hard_link(&file, &pending).unwrap();
+        assert!(forget_player(&data, user).is_err());
+        fs::remove_file(&pending).unwrap();
+        fs::write(&pending, "interrupted").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"sample");
+        forget_player(&data, user).unwrap();
+        forget_player(&data, user).unwrap();
+        assert!(!app.exists());
+        assert_eq!(fs::read(own.join("session.json")).unwrap(), b"protected");
+        fs::remove_dir_all(data).unwrap();
+    }
 }

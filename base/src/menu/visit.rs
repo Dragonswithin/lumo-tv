@@ -6,7 +6,9 @@
 use super::pages::{Entry, Place};
 use super::{Menu, Typing};
 use crate::keyboard::Keyboard;
+use crate::language;
 use crate::settings::Setting;
+use crate::settings::cast::GOOGLE_TERMS;
 use crate::tv::Tv;
 use crate::view::Value;
 use lumo_line::page::{self, Choice, Value as GuestValue};
@@ -14,7 +16,15 @@ use std::time::Instant;
 
 /// Whether the program with this switch has to run.
 pub(super) fn runs(part: &'static Setting, tv: &Tv) -> bool {
-    tv.value(part) != 0 && tv.obstacle(part).is_none()
+    tv.value(part) != 0
+        && tv.obstacle(part).is_none()
+        && (*part != crate::settings::general::PLAYER || tv.player_enabled())
+}
+
+/// Whether the program with this switch brings pages along. The Cast receiver cannot, so the rows
+/// about it are settings of the TV, `settings::cast`.
+pub(super) fn has_pages(part: &'static Setting) -> bool {
+    *part != GOOGLE_TERMS
 }
 
 impl Place {
@@ -44,7 +54,7 @@ impl Place {
     /// Whether the page can come on the screen as it will stay there.
     pub(super) fn is_ready(self, tv: &Tv) -> bool {
         match self {
-            Self::Part(setting) if !runs(setting, tv) => true,
+            Self::Part(setting) if !runs(setting, tv) || !has_pages(setting) => true,
             Self::Part(_) | Self::Guest(_) => {
                 let number = self.guest(tv);
                 number.is_some_and(|number| !tv.guests().is_unknown(number))
@@ -168,7 +178,7 @@ impl Menu {
                 return self.keep(typing, now);
             }
             Some(GuestValue::Switch(on)) => Choice::Switch(!on),
-            Some(GuestValue::Action) => Choice::Action,
+            Some(GuestValue::Pick { .. } | GuestValue::Action) => Choice::Action,
         };
         entry.tell(choice, tv);
     }
@@ -177,9 +187,13 @@ impl Menu {
 /// The same for a row of another program.
 pub(super) fn guest_value(value: &page::Value) -> Value {
     match value {
-        page::Value::Fact(text) => Value::Fact(text.clone()),
-        page::Value::Page { summary, .. } => Value::Page(summary.clone()),
+        page::Value::Fact(text) => Value::Fact(language::tell(text)),
+        page::Value::Page { summary, .. } => Value::Page(language::tell(summary)),
         page::Value::Switch(on) => Value::Switch(*on),
+        page::Value::Pick { chosen, note } => Value::Pick {
+            chosen: *chosen,
+            note: language::tell(note),
+        },
         page::Value::Text(question) if question.secret => Value::Page(String::new()),
         page::Value::Text(question) => Value::Page(question.text.clone()),
         page::Value::Action | page::Value::Leave => Value::Action,

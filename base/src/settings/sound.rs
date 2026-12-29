@@ -46,6 +46,8 @@ const DECIBELS: Kind = Kind::Level(-12, 12);
 const CUSTOM: &str = "Custom";
 /// The line with what the last sound bar could play.
 const LAST_SOUND_BAR: &str = "sound_bar_plays";
+/// The line with what somebody has heard from a device that cannot say what it plays.
+const HEARD: &str = "digital_audio_out_heard";
 
 pub static SPEAKERS: Setting = Setting {
     path: "audio/tv_speakers",
@@ -210,11 +212,16 @@ pub static BANDS: [&Setting; 5] = [
 
 /// Why a sound setting has no effect at the moment. `sound_bar` says whether one plays.
 pub fn obstacle(setting: &Setting, settings: &Settings, sound_bar: bool) -> Option<&'static str> {
+    let is_effect = [&SURROUND_SOUND, &VOLUME_LEVELING, &AUDIO_MODE].contains(&setting)
+        || BANDS.contains(&setting);
+    let is_level = [&VOLUME, &MUTE].contains(&setting);
+    if !is_effect && !is_level && *setting != BALANCE {
+        // Everybody asks for all settings, and the tone takes longer than the rest of an answer.
+        return None;
+    }
     let tone = settings.tone();
     let off = tone.speakers == Speakers::Off;
     let silent = off || sound_bar;
-    let is_effect = [&SURROUND_SOUND, &VOLUME_LEVELING, &AUDIO_MODE].contains(&setting)
-        || BANDS.contains(&setting);
     if silent && is_effect {
         Some(match off {
             true => "The speakers of the TV are off, and the sockets get the sound unchanged.",
@@ -225,11 +232,7 @@ pub fn obstacle(setting: &Setting, settings: &Settings, sound_bar: bool) -> Opti
             true => "The speakers of the TV are off, and the analog socket is fixed.",
             false => "The sound bar plays the sound, and the analog socket is fixed.",
         })
-    } else if off
-        && !sound_bar
-        && [&VOLUME, &MUTE].contains(&setting)
-        && tone.analog == Analog::Fixed
-    {
+    } else if off && !sound_bar && is_level && tone.analog == Analog::Fixed {
         Some("The speakers of the TV are off, and the sockets are always equally loud.")
     } else {
         None
@@ -254,10 +257,38 @@ impl Settings {
 
     /// The compressed sound that the HDMI sockets promise, see `edid`.
     pub fn promised_sound(&self) -> Formats {
-        let last = self.lines.get(LAST_SOUND_BAR).map_or("", String::as_str);
-        let named = |format: &Format| last.split(", ").any(|name| name == format.to_string());
-        let last = Format::COMPRESSED.into_iter().filter(named).collect();
-        self.tone().digital.promised(last)
+        self.tone().digital.promised(self.formats(LAST_SOUND_BAR))
+    }
+
+    /// Remember that somebody has heard this format from a device that cannot say what it plays.
+    pub fn remember_heard(&mut self, format: Format) {
+        let heard = self.formats(HEARD);
+        let all = Format::COMPRESSED.into_iter();
+        let all: Formats = all
+            .filter(|known| heard.has(*known) || *known == format)
+            .collect();
+        self.lines.insert(HEARD.into(), all.to_string());
+    }
+
+    pub fn was_heard(&self, format: Format) -> bool {
+        !format.is_compressed() || self.formats(HEARD).has(format)
+    }
+
+    /// The device can be another one now.
+    pub(crate) fn forget_heard(&mut self) {
+        self.lines.remove(HEARD);
+    }
+
+    /// The value of `DIGITAL_AUDIO_OUT` that leaves this format out.
+    pub(crate) fn digital_without(&self, format: Format) -> i16 {
+        self.tone().digital.without(format).number()
+    }
+
+    /// The compressed formats in this line.
+    fn formats(&self, line: &str) -> Formats {
+        let names = self.lines.get(line).map_or("", String::as_str);
+        let named = |format: &Format| names.split(", ").any(|name| name == format.to_string());
+        Format::COMPRESSED.into_iter().filter(named).collect()
     }
 
     /// How the sound has to be.

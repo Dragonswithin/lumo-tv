@@ -12,11 +12,17 @@
 //! library before the C library. Every other call goes on to the kernel.
 //!
 //! The thread of the graphics chip makes all calls. There is one window at a time.
+//!
+//! Over a movie that needs most of the TV, the page gets 30 pictures per second instead of 60, see
+//! `Pace`.
 use crate::cxx::This;
 use crate::frames::{COUNT, FRAME, HEIGHT, MEMORY, OFFSET, ROW, SCREEN, SHOWN, WIDTH};
 use crate::say;
 use std::ffi::{CStr, c_char, c_int, c_ulong};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 const OK: i32 = 0;
 const FAILURE: i32 = 1;
@@ -187,8 +193,42 @@ unsafe extern "C" fn flip(_: This) -> i32 {
     }
 }
 
+/// Whether such a movie loads or plays. The media side says so.
+pub static HEAVY: AtomicBool = AtomicBool::new(false);
+static PACE: Mutex<Pace> = Mutex::new(Pace(None));
+
+/// When the last frame came on the screen.
+///
+/// To draw a page 60 times per second takes more than one of the four processors and much of the
+/// memory's time. A movie in 1440p or 4K at 60 pictures per second needs both, and in 4K with VP9 every
+/// movie does. That is so above all in its first seconds, while the receiver fills its memory and the
+/// title and the controls move on the screen. So a page over such a movie leaves out every second
+/// picture of the screen. The receiver follows by itself, because it does not draw more than two
+/// frames ahead.
+struct Pace(Option<Instant>);
+
+impl Pace {
+    /// More than one picture of the screen at 48 per second or faster and less than two at 60. The
+    /// screen helper waits for the beginning of the next one.
+    const REST: Duration = Duration::from_millis(24);
+
+    /// How long the next frame has to wait.
+    fn rest(&self, now: Instant, is_heavy: bool) -> Duration {
+        let end = self.0.filter(|_| is_heavy).map(|last| last + Self::REST);
+        end.map_or(Duration::ZERO, |end| end.saturating_duration_since(now))
+    }
+}
+
 /// Have a frame shown, and wait until it is on the screen.
 fn show(frame: u8) -> bool {
+    let mut pace = PACE.lock().unwrap();
+    sleep(pace.rest(Instant::now(), HEAVY.load(Relaxed)));
+    let shown = exchange(frame);
+    pace.0 = Some(Instant::now());
+    shown
+}
+
+fn exchange(frame: u8) -> bool {
     let mut answer = !SHOWN;
     // SAFETY: the kernel reads and writes one byte. If `screen` is gone, both calls end at once.
     let got = unsafe {
@@ -230,4 +270,25 @@ unsafe extern "C" fn ioctl(file: c_int, request: c_ulong, argument: *mut u32) ->
     }
     // SAFETY: the caller answers for its own question to the kernel.
     unsafe { libc::syscall(libc::SYS_ioctl, file, request, argument) as c_int }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_page_over_a_heavy_movie_leaves_out_every_second_picture() {
+        let begin = Instant::now();
+        let mut pace = Pace(None);
+        assert_eq!(pace.rest(begin, true), Duration::ZERO, "the first frame");
+        pace.0 = Some(begin);
+        for rate in [48.0, 50.0, 60.0] {
+            let picture = Duration::from_secs_f64(1.0 / rate);
+            let next = begin + picture / 4;
+            assert_eq!(pace.rest(next, false), Duration::ZERO);
+            let end = next + pace.rest(next, true) - begin;
+            assert!(end > picture && end < picture * 2, "{rate}: {end:?}");
+        }
+        assert_eq!(pace.rest(begin + Pace::REST * 2, true), Duration::ZERO);
+    }
 }

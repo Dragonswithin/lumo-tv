@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en"><meta charset="utf-8"><title>Lumo seek check</title>
+<style>
+body { background:#0d1720; color:#e4edf0; margin:140px; font:36px sans-serif }
+h1 { color:#65edcc; font-size:54px }
+video { display:block; background:black; width:320px; height:180px }
+</style>
+<h1>Lumo seek check</h1>
+<video playsinline preload="metadata"></video>
+<p id="status">Opening the four-minute clip…</p>
+<p>OK to play · Right to 3 min 3 s · Left to 24 s · Right to the last 4 s</p>
+<script>
+'use strict';
+const player = document.querySelector('video');
+const label = document.querySelector('#status');
+const report = code => window.webkit.messageHandlers.testEvent.postMessage(code);
+const targets = [183, 24, 236];
+let available = false;
+let next = 0;
+let moving = false;
+
+player.addEventListener('loadedmetadata', () => {
+    available = Math.abs(player.duration - 240) < .1;
+    label.textContent = available ? 'Ready' : 'Unexpected clip length';
+    report(available ? 1 : 44);
+});
+player.addEventListener('playing', () => report(5));
+player.addEventListener('seeking', () => report(7));
+player.addEventListener('seeked', () => {
+    if (!moving) return;
+    if (Math.abs(player.currentTime - targets[next]) > .25) {
+        report(44);
+        return;
+    }
+    moving = false;
+    report(41 + next++);
+});
+player.addEventListener('ended', () => {
+    label.textContent = 'Finished';
+    report(9);
+});
+player.addEventListener('error', () => {
+    label.textContent = 'Could not play the clip';
+    report(12);
+});
+addEventListener('keydown', event => {
+    if (!event.isTrusted || !available || moving) return;
+    event.preventDefault();
+    if (event.key === 'Enter' && player.paused && !player.ended) {
+        report(30);
+        player.play().catch(() => report(31));
+    } else if (!player.paused && next < targets.length &&
+               event.key === (next === 1 ? 'ArrowLeft' : 'ArrowRight')) {
+        moving = true;
+        player.currentTime = targets[next];
+    }
+});
+player.src = new URL('clip.mp4', document.baseURI).href;
+</script></html>

@@ -1,0 +1,121 @@
+# M60-D1 release issues
+
+Updated December 28, 2026 for firmware 11.0.120.1-1. **Public release is
+pending.** The [handoff](handoff.md) identifies the installed build and
+owner restrictions. The [roadmap](roadmap.md) lists the work and the
+[hardware inventory](hardware.md) distinguishes decoder throughput from
+panel results. Earlier measurements apply to the versions they name.
+
+## How to close an issue
+
+Record the build, input, previous result, single change, measurement,
+side effects and tested way back in the [change log](changes/README.md).
+Keep guest results, TV counters and observations of the panel or speakers
+separate. For a picture, check both halves, the first four seconds,
+sustained motion, changes in format, the final frame and the next title.
+For sound, listen on each named output. A decoder count alone has missed
+a completely wrong picture. Use two independent, unmodified phone senders
+for Cast acceptance.
+
+## Confirmed failures and repairs
+
+| Area | Evidence and state of the repair | What still needs to pass |
+| --- | --- | --- |
+| VP9 above 1080p | With the noise store off alone the panel was green or gray. With the store on, 1440p60 skipped groups of 19–30. After the paired low latency and processing change, a [24 s camera comparison at each rate](changes/movie-completion.md#panel-check-on-912e792d46c0) matched both halves through the end. 1,440/1,440 at 1440p60, 720/720 at 2160p30. The original processing and low latency setting returned. [Preparing each packet once](changes/movie-completion.md#writing-a-large-vp9-picture-once) on `cfc8ad4f0a30` kept both counts with no monitor during play. The 2 MiB crossing passed in anonymous memory. | A picture over 2 MiB crossing the queue is unverified on hardware. The 24 s samples used a test sender. YouTube itself is unverified since the change. Keep the installed Cast offers for profile 0. Eleven early 4K motion comparisons remain inconclusive. Count single repeats and drops with a numbered source, check longer YouTube playback and Web separately. |
+| Internal Dolby Vision | Earlier panel evidence showed one wrong half and one stale half above 30 fps. The first second was bright at 4K24, including after a seek. [On c58959836964](changes/movie-completion.md#silent-tv-check-on-c58959836964) Base refused a 60 fps HEVC header even with 30 fps timestamps. It stopped a later 30→60 increase at a measured 33. Cast counted 482/482 at 30 and the next 194/194 at 24 with no polling. | Verify visible output at 24 and 30, brightness after seeks and unsupported streams with missing timing. Qualify Web declarations, fallback and app selection. Preserve HDMI Dolby Vision. |
+| Timing and frame order | The first picture stood still for 0.3–0.6 s in earlier filmed Cast starts. [Measured AVC rate changes](changes/movie-completion.md#hold-the-clock-during-a-display-change) improved after Base held the clock during the cover. Both 24→60→24 cases showed 320/324, both 25 starts reached 328 or 329/330, timed 60→30→24 reached 340/342. Sustained 1080p60 counted all 720. All seven reached the last timestamp, with no observed reversal. Some handoffs were unsampled. [Disabling the sampler](changes/movie-completion.md#playback-with-internal-sampling-disabled) left four of seven counts unchanged. Even without explicit drops one to three pictures remain unaccounted for on mixed films. Untimed slow sections following a faster one can remain at 60 Hz. [Eight comparisons](changes/movie-completion.md#does-monitoring-change-playback) found the same first gap without polling or live logging. [Sixteen Web plays](changes/web-streaming.md#does-the-page-timer-cost-pictures) counted 3,840/3,840 with browser queries every 250 ms and 3,839/3,840 without. Median open to ready was 657 and 608 ms respectively. Treat timing as sensitive to the test setup. | Check the timestamp of each displayed frame through startup, rate and size changes, separately with and without timing in the stream. Distinguish omitted frames from a missing tail. |
+| Reference memory and portrait films | The TV showed nothing at 1080p with 16 H.264 references and stopped after 63 pictures at 1040 rows. The emulator played both. The [TV measurements](changes/movie-completion.md#h264-reference-pictures-at-narrower-widths) put 1440×1088 at nine references. With ten it lost four frames twice. [Testing the Cast fallback](changes/movie-completion.md#reference-checks-before-the-decoder) gave only 223 in software. On `7d82fd6c703e` Cast kept this case on the chip and reached 238. The following title at nine showed 240. At 1920×1088 with 16 the fallback drew 180 in `deb66499e290`. At 1920×1040 with 16 on `7d82fd6c703e`, software reached the end with 202. The next supported title reached 240. At 1536×960 with 16 it showed all 240 and at 1552×960 it showed 233. The installed Base and Web sink compare both sides to [measured limits](../line/src/cast/h264/limits.json). The [Web upgrade](changes/web-streaming.md#h264-reference-limits-in-web-engine) on the TV recovered two files. With nine references at 1440×1088 and ten at 1920×960 the counts reached 120/120 and 144/144. Both played after an over-limit refusal. At 960 rows a guest rejected 11 in 142 ms, then showed 72/72 with 10. Litefin requested conversion in an earlier guest. The [native client](../player/README.md#sending-a-film-to-base) requested conversion for 13 references on a real lab Jellyfin. Host decoding took 48/48 with four, then 240/240 from the next direct file. Portrait H.264 at 720×1280 rose from 139 to 187 distinct pictures of 240 with partial page uploads on `7b665e1382ce`. Counting all 205 exchanges would include 18 repeats. A faster comparison in `d19c101b0936` took 52 ms instead of 78 ms but only reached 188 distinct frames. The [shared buffer](changes/cast-portrait.md) in `912e792d46c0` reached 201, against a target of at least 230. On the [silent version](changes/cast-portrait.md#the-same-video-with-no-audio-track), `00d2c3286dea` showed 204, `141ab36ab65a` transferred 38% fewer page bytes and showed 204, and `f1c67cfe5df1` showed 213 with 37 long gaps. In [eight runs](changes/cast-portrait.md#does-the-test-interfere-with-playback) on `522edc671aba` the first plays reached 200 and 204, later plays 214–225. Omissions persisted with no live log reader or status requests. [Drawing while held](changes/cast-portrait.md#drawing-frame-zero-while-the-clock-waits) on `37d2ab71dd14` reached 214 and 219 on the first plays and 221–228 on repeats. A gap reached 202 ms. Removing [GPU timing messages](changes/cast-portrait.md#timing-messages-from-the-renderer) gave 1323 of 1440 pictures versus 1333 in six matched runs. The previous build was restored. [Sharing redraws](changes/cast-portrait.md#sharing-a-redraw-with-the-next-picture) on `52b9ec5eabc8` raised that to 1367. Four of six runs reached 230 frames. The longest gap was 200 ms. [Adding six pictures of lead](changes/cast-portrait.md#keeping-six-more-compressed-pictures-available) reduced the count to 1350 and lengthened the worst gap to 267 ms. [Limiting early discards](changes/cast-portrait.md#predicting-which-packets-arrive-too-late) gained 14 pictures across six runs. The longest gap grew to 250 ms. [Preparing frames earlier](changes/cast-portrait.md#preparing-the-next-picture-earlier) reduced long gaps from 228 to 143. It still lost five more upright pictures and 20 on a wider film. These are TV counters. The [Web sink](changes/web.md#rotated-phone-films) rejected three rotated files in host checks before sending a sideways frame. [Player with Jellyfin](../player/README.md#phone-films-through-jellyfin) converted both a rotated file and upright 720×1280 AVC. All 96 pictures matched the scaled references within two levels per plane on average. Portrait HEVC 1440×3120 reached 240/240 by count. 2160×3840 failed twice. | Exercise direct play, conversion where available, prompt refusal, the next title, repeated and paused seeks, and replay after end. |
+| End of stream | Both 24 s VP9 trials returned FINISHED but the owner suspected one ending. In a loaded 4K guest, completion overtook 12 of 597 submissions. Waiting for decoder handoff and display latency left none outstanding. The TV on [`734c5f7a78cf`](changes/movie-completion.md) reached 24.000 s twice for each title before ending. On the next panel check, the closest match to the final exposures was the last source picture for both clips. The [short count correction](changes/movie-completion.md#short-counts-after-a-submitted-end) in `82755e92e9b3` returned FINISHED at 479/480, 481/482 and 239/240 on the TV. An unlimited allowance could also accept 1/480. [Limiting the exception to two](changes/movie-completion.md#how-short-can-a-successful-end-be) on `0fff12f4f319` preserved FINISHED for 479/480 and 238/240 at 8 s. A stall with three outstanding timed out in the guest. H.264 sometimes failed to report the end in Web. A distinct start-code error in the emulator stopped 5 of 72 generated streams. The corrected model stopped none. | Check Web for a single end notification, stale completion after a seek and the last visible picture. A model fix cannot establish the cause on the TV. |
+| First Cast session | The guard counted one interrupt between HDMI and the return from Cast on `734c5f7a78cf`. The same increase occurred before any film on `e6587645fdd2`. The next two films on that boot left it unchanged. With `7b665e1382ce` the count rose on the empty Cast page before the sender connected. It stayed unchanged through playback and handback. On `a28f4c3539f7` Base sent a single 640×360 black picture in that interval. On `d19c101b0936` the interrupt came about 170 ms after that frame started and 130 ms before the processor announced its size. On `82755e92e9b3` the guard rose once on the blank page, again by the first 4K HDR10 play and once more before the third clip ended. On `0fff12f4f319` the count advanced on the empty page and once more by the end of two Cast clips. The driver logged no cause. | Determine which first-use operation triggers it from read-only measurements. No guard adjustments. |
+| Streaming | [Test on the TV](changes/cast-streaming.md) with `a28f4c3539f7`. The 67 Mbps six-second HLS film started after 23 s but stopped twice. Its last reported position was 23.962 s. The same packets in one-second parts finished with 960/960 shown and a 17.15 s pause. The receiver answered in the guest while the media page on the TV took up to 14.5 s to answer. DASH, direct MP4 and an HLS retry after HTTP 503 each showed 192/192 in separate guest tests. On a [separate test page](changes/cast-streaming.md#how-many-bytes-did-the-page-copy), prefetching a 71.7 MB part led to 13.1 GB of measured array writes in desktop Chromium 84. On `52b9ec5eabc8` the [silent HLS and DASH versions](changes/cast-streaming.md#silent-playback-without-a-live-monitor) stopped near 24 s even with no live monitoring. All 40 one-second HLS parts finished, with about 16 s of buffering both without polling and with 14 requests. [Increasing the limit](changes/cast-streaming.md#keeping-three-segments-at-once) to 176 MiB failed at the same 582 decoded pictures. The receiver [retried the entire 71.6 MB part](changes/cast-streaming.md#following-each-six-second-request). Splitting just that part let it finish at 132.23 s with 941/960. [The same direct MP4](changes/cast-streaming.md#the-same-packets-in-one-mp4) finished at 42.96 s with 960/960 after startup buffering. [Shortening the pause after slow transfers](changes/cast-streaming.md#waiting-less-after-a-slow-network-read) left it stuck at 24.118 s with three requests for part 5. The slowest status reply took 18.79 s. Serving [the same file two ways](changes/cast-streaming.md#two-ways-to-play-exactly-the-same-fragments) stalled at 582 decoded for HLS byte ranges and finished 960/960 for direct MP4. A [jump to 29 seconds](changes/cast-streaming.md#jumping-to-the-largest-fragment) answered in 171 ms but Base waited eight more times for 2.25 s in total. The reason for the HLS retry remains open. The native [Jellyfin direct MP4 check](lumo-player.md#the-high-bitrate-title-through-jellyfin) matched 960/960 decoded images and timestamps on a computer. | Require continuous playback, prompt player controls, normal completion and recovery through network changes, ad breaks, repeated titles and long films. |
+| Interaction | Hub reached 724 of 726 single-refresh steps. The picture menu reached 38 of 75 during initial 4K playback. A filmed menu slide paused up to 67 ms. [Reusing rows](changes/menu-rows.md#scrolling-on-the-tv) reached 242/242 single steps over HDMI-5 and 194/219 over silent 4K60 on the TV. The six scrolls reached 61/71 against 55/68 on the same clip. All four longer pauses came before scrolling. [Preparing Settings](changes/menu-rows.md#opening-with-a-prepared-page) reduced the initial row wait from 162 to 3 ms on the 40 s trial. The shorter 4K60 trial still had a double step. [Resuming one refresh](changes/menu-rows.md#returning-to-one-refresh) gave 40/64 singles on six 4K60 scrolls against 28/56. A delivery pause shifted the keys. Back waited 183 ms for rows. No panel observation yet. | Measure key to visible response and refresh intervals with overlapping controls on HDMI, Cast, Web, Hub and no signal. The [two Web queues](changes/web.md#navigation-while-a-worker-is-busy) passed a twelve-move test separately. Target 60 fps without lost keys or movie regressions. |
+| Sound | The owner missed the first word on an [optical AAC trial](changes/film-sound.md). With a silent prefix in `e80ea572e979`, the mic picked up the first word on both immediate starts. The first count had a 60 ms timing change. The prefix added 768 ms before playback. After a backward seek on [`01ecbbb7c7fa`](changes/film-sound.md#the-first-word-after-seeking), the owner heard the repeated word in full on optical. The mic overloaded and timing is unverified. | Reduce startup time. Check song transitions, pauses and sync. Listen on speakers, ARC and analog. Keep Dolby Digital Plus conversion disabled until it passes with format transitions. |
+
+## Pending reliability and installation checks
+
+| Change | Available evidence | Outstanding |
+| --- | --- | --- |
+| Cast identity | The [bounded reader](changes/cast.md#settings-and-the-parent-of-the-receiver) runs on the TV. The ARM guest retried a failed write and kept a changed identity through rollback. The launcher on the TV waits five seconds after a failed save. The same receiver advertised itself across the later TV updates. | No comparison across the first restart. Keep failed writes and deliberate identity changes in the isolated guest. |
+| Reset | The development tree also removes Web apps and sessions. An interrupted cleanup stays pending, keeps previous sessions closed and preserves administrative access in guest tests. | Check a packaged trial with a fresh login. Never reset the owner's TV as a test. |
+| Service supervision | A missing socket on a running Hub recovered in 93.66 s in a guest. Login and phone control stayed up. The matching Hub and Base preserved network isolation and the 64 MiB cap before and after replacement. | Check failure, recovery and responsiveness under memory pressure. Keep the login and network independent. |
+| Cast selection | [Automatic return](changes/cast.md#returning-to-the-previous-input) on `18f13623a27a` took 9.9 s after Base refused a 2160 × 3840 HEVC film. The next title in the same page brought Cast back and finished with 450/450 by count. A missing receiver in a guest returned with a notice in 6.31 s. The [local 8K rejection](changes/cast.md#when-the-receiver-turns-down-a-picture) on `d2c51fd40942` returned to HDMI-5 in 9.95 s, then the next film played 450/450. | Check the visible notice, locks, disabled network, mid-film failures and wake-to-sleep behavior. |
+| Process protection | The [Cast graphics supervisor](changes/cast.md#graphics-supervision-after-startup) dropped root on `e426b4ce4e45`. One of ten Cast processes still runs as root. Kernel protections and the firewall run on the reference TV. [Home Assistant Core](changes/hub.md#core-across-the-m60-firewall) discovered and paired with the M60 guest through that filter, selected HDMI and Hub, opened the store and restored the original source. | Review per-service rights, memory limits and restart diagnostics. Check discovery, pairing, power, sound, sources and Hub with the phone and Home Assistant on the physical network. |
+| Updates | Paired release validation and runtime-only Web replacement are in development. The reference TV uses the owner-only layout. | Check exact inverse, incompatible or withdrawn packages, incomplete transfers, low space, interruption and failed trials from outside each changed app. |
+| New owners | A [signed first build](install.md#evidence-and-remaining-checks) reproduced in two folders on the same host. SSH and an emulated FAT32 drive each started the same ARM trial. Fresh primary and fallback logins passed. The SSH trial verified nine files, approved the same boot and restored the original startup script with metadata. With Base unreachable in a second signed guest trial, approval failed despite both logins. The next boot selected the original without another startup choice. Host tests rejected stale approval, damaged downloads and extraneous entries. USB delivery still uses an existing SSH login for control. | Check independent builders, notices, trusted distribution and key rollover. Physical first start, drive handling, logins and return with the original installed remain unverified. Keep local firmware, drivers, receivers, keys and settings private. |
+
+## Features awaiting evidence
+
+See the [responsibility audit](apps/responsibilities.md) for the
+current owner of each earlier service function. The [current
+phone interface](phone-api.md#phone-control-on-the-bare-system)
+and the earlier manager comparison have different scope.
+
+* Check all five HDMI inputs, Full UHD Color fallback and reconnect,
+  HDR10, HLG, 1080p120, CEC, low latency and the HDMI-5 HDR picture.
+  Preserve manual picture choices across automatic changes.
+* Check Quick Start, Eco Mode, timers, wake sources, screen off and return
+  to the intended input. Test real Wi-Fi, Ethernet transitions, clock
+  sync and address changes. Keep Bluetooth pairing in the virtual setup.
+* [First pairing and lost-phone replacement](bluetooth.md#first-use-and-replacement-on-bare-base)
+  passed in an isolated network with Base, Phone Control, simulated
+  rear buttons and a replacement over virtual Bluetooth. Check physical
+  rear-button navigation and Wi-Fi pairing after an eligible first start.
+  Keep existing phones on the reference TV paired.
+  The isolated Android client read HDMI-5, Hub and HDMI-1 from the
+  new [app report](phone-api.md#phone-control-on-the-bare-system).
+  Verify presented identities with the physical remote, input
+  capabilities and caption settings. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
+  one picture stayed paused at 1.5 s while Base received the cue,
+  cleared it and restored it. Confirm its actual placement on the panel.
+  Check analog video, USB media and full-size photos separately.
+* [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
+  returned to the second movie after playback. A longer film resumed at
+  40.96 s in a fresh browser session. Verify sign-in, navigation, subtitles,
+  tracks, seeking, resume and row restoration with the remote and on the panel.
+  The [Web movie sink](changes/web.md#picture-counts-from-base) now
+  accepts measured picture counts. [Three seeks on the TV](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e)
+  counted two more pictures shown than decoded, including both
+  paused-end seeks. The [shorter clock interval](changes/web-streaming.md#checking-the-clock-during-a-paused-seek)
+  moved the first observation from the third picture to the second
+  in a paused 24 fps file. 60 fps and HEVC reported the second
+  picture too. [Accounting for the surplus](changes/web-streaming.md#counting-pictures-after-a-jump)
+  kept the hardware readings. The four-second replays
+  counted 96 for 96 decoded at 24 fps and 240 for 240 at
+  60 fps. The first visible picture remains unverified.
+  One automatic return to the list succeeded.
+  Check the page during playback, after seeking, at the end
+  and again on starting another film.
+  [Immich Lite](changes/web.md#back-from-a-photo) restored the same thumbnail and
+  album in an isolated browser. Offline sign-out also survived a
+  [fresh session](changes/web.md#reopening-a-photo-library).
+  Verify those actions and online server revocation on the TV. Measure Web
+  response against 150 ms median and 300 ms at the 95th percentile.
+* Check optional apps through install, permissions, PIN, launch, suspension,
+  resume, close, disable and removal. Release audio and video immediately.
+  Require reliable, opted-in resume before showing titles in Hub.
+  In the [ARM guest](lumo-player.md#arm-package-in-the-closed-guest),
+  Player signed in, paused at 2.095 s, resumed after a process
+  restart, finished and signed out. Removal left Apps usable.
+  A second guest confirmed removal without prior sign-out. It cleared
+  the local login, retained Hub and returned through all three inverses.
+  Physical playback, removal and home network discovery still need proof.
+
+## Release blockers and hardware limits
+
+| Path | Evidence so far | Required evidence |
+| --- | --- | --- |
+| Protected test film | Authorized playback still unverified | A public licensed test on the TV's existing facilities |
+| Netflix Cast | Initialization incomplete. Provisioning is a possible cause. | Authorized subscriber playback, controls, sustained picture and sound, clean exit |
+| Disney+ Cast | Introduction reached | The same full subscriber test |
+| Netflix TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
+| Disney+ TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
+
+No subscription accounts are available for these checks. Keep release
+pending while any of the four service paths is unverified. Use only
+authorized local components and legitimate publisher releases. Keep
+protected storage and credentials private.
+
+VP9 10-bit HDR failed on the hardware decoder. Request a supported
+representation. Keep known unsafe VP9 frames and withdrawn player
+packages out of service. Keep the processor at 800 MHz. Follow the
+[board limits](board.md) for every change.

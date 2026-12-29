@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A single private visit. Page navigation is separate from playback.
+//! Back and focus belong to Base. Actions apply to the last page sent.
+mod account;
+mod details;
+mod shelves;
+#[cfg(test)]
+mod tests;
+use crate::library::{Account, Home, Library, Medium, Result, Server, Title};
+use crate::words;
+pub use account::Access;
+pub use details::{Selection, Start};
+use lumo_line::{
+    page::{self, Choice, Order, Page, Question, Row, Value},
+    player,
+};
+
+const STALE: &str = "Open this page again.";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Effect {
+    #[default]
+    None,
+    Play(Box<Start>),
+    Select(Selection),
+}
+
+pub struct Reply {
+    pub lines: Vec<String>,
+    pub effect: Effect,
+}
+
+fn link(row: &str, title: &str, id: &str, summary: &str) -> Row {
+    Row::new(
+        row,
+        &words::cut(title, 64),
+        Value::Page {
+            id: id.into(),
+            summary: words::cut(summary, 64),
+        },
+    )
+}
+
+fn ask(id: &str, title: &str, text: &str) -> Row {
+    Row::new(
+        id,
+        title,
+        Value::Text(Question {
+            title: title.into(),
+            text: text.into(),
+            shortest: 1,
+            longest: 128,
+            secret: false,
+        }),
+    )
+}
+
+#[derive(Default)]
+pub struct Visit {
+    ticket: u64,
+    pub(crate) clients: usize,
+    access: Access,
+    servers: Vec<Server>,
+    home: Option<Home>,
+    shelf: Option<shelves::Shelf>,
+    details: Option<details::Details>,
+    languages: details::Languages,
+    search: String,
+    visible: Option<(String, Page)>,
+}
+
+fn medium(name: &str) -> Result<Medium> {
+    match name.split_once('.') {
+        Some(("sound", _)) => Ok(Medium::Sound),
+        Some(("subtitles", _)) => Ok(Medium::Subtitles),
+        _ => Err(STALE),
+    }
+}
+
+fn valid(row: &Row, choice: &Choice) -> bool {
+    if !row.obstacle.is_empty() {
+        return false;
+    }
+    match (&row.value, choice) {
+        (Value::Action | Value::Pick { .. }, Choice::Action) => true,
+        (Value::Text(q), Choice::Text(text)) => {
+            (q.shortest..=q.longest).contains(&text.trim().chars().count())
+                && !text.contains(char::is_control)
+        }
+        _ => false,
+    }
+}
+
+impl Visit {
+    pub fn new(ticket: u64) -> Self {
+        Self {
+            ticket,
+            ..Self::default()
+        }
+    }
+
+    /// An assistant may start only a title already open on the TV.
+    pub(crate) fn offer(&self) -> Option<Box<Start>> {
+        let (name, _) = self.visible.as_ref()?;
+        let d = self.details.as_ref()?;
+        if name.strip_prefix("title.") != Some(&d.title.item.id) {
+            return None;
+        }
+        let Effect::Play(start) = d.start(true) else {
+            return None;
+        };
+        Some(start)
+    }
+
+    pub(crate) fn selected(&mut self, id: &str, medium: Medium, row: &str) {
+        if let Some(d) = &mut self.details
+            && d.title.item.id == id
+        {
+            let _ = d.pick(medium, row, &mut self.languages);
+        }
+    }
+
+    pub fn access(&self) -> Access {
+        self.access
+    }
+
+    pub fn request(
+        &mut self,
+        library: &mut dyn Library,
+        order: &Order,
+        watching: bool,
+    ) -> Result<Reply> {
+        let address = match order {
+            Order::Page(name) | Order::Choose { page: name, .. } => name,
+        };
+        let (ticket, name) = player::read_address(address).ok_or(STALE)?;
+        if ticket != self.ticket {
+            return Err(STALE);
+        }
+        if watching && name != player::TRACKS && medium(name).is_err() {
+            return Err("Stop the film first.");
+        }
+        let signed_in = matches!(library.identity(), Account::SignedIn { .. });
+        let target = match order {
+            Order::Page(_) => Ok((name.into(), Effect::None)),
+            Order::Choose { row, choice, .. } => {
+                let (current, page) = self.visible.as_ref().ok_or(STALE)?;
+                if current != name || !page.rows.iter().any(|r| r.id == *row && valid(r, choice)) {
+                    return Err(STALE);
+                }
+                self.choose(library, name, row, choice, watching)
+            }
+        };
+        let poll = matches!(order, Order::Page(_));
+        let result = target.and_then(|(next, effect)| {
+            let page = self.load(library, &next, poll, watching)?;
+            Ok((next, effect, page))
+        });
+        let (next, effect, page) = match result {
+            Ok(reply) => reply,
+            Err(why) if signed_in && matches!(library.identity(), Account::Nobody) => {
+                let mut page = self.root(library, false);
+                page.rows.insert(
+                    0,
+                    Row::new("retry", "Try Again", Value::Action).with_help(why),
+                );
+                (player::ROOT.into(), Effect::None, page)
+            }
+            Err(why) => return Err(why),
+        };
+        let mut lines = page.lines(address);
+        if name != next {
+            lines.push(page::go(&next));
+        }
+        self.visible = Some((next, page));
+        Ok(Reply { lines, effect })
+    }
+
+    fn load(
+        &mut self,
+        library: &mut dyn Library,
+        name: &str,
+        poll: bool,
+        watching: bool,
+    ) -> Result<Page> {
+        if name == player::ROOT {
+            return Ok(self.root(library, poll));
+        }
+        let Account::SignedIn { server, user } = library.identity() else {
+            if name == "servers" {
+                return Ok(self.servers());
+            }
+            return Err(STALE);
+        };
+        match name {
+            "settings" => Ok(self.settings(&user, &server)),
+            "access" => Ok(self.access_page()),
+            "logout" => Ok(self.logout()),
+            player::TRACKS if watching => Ok(self.details.as_ref().ok_or(STALE)?.page(true)),
+            _ if name.starts_with("title.") => {
+                let id = name.strip_prefix("title.").ok_or(STALE)?;
+                if self.details.as_ref().is_none_or(|d| d.title.item.id != id) {
+                    let title = library.title(id)?;
+                    if title.item.id != id || !title.item.kind.plays() {
+                        return Err(STALE);
+                    }
+                    self.details = Some(details::Details::new(title, &self.languages));
+                }
+                Ok(self.details.as_ref().ok_or(STALE)?.page(false))
+            }
+            _ if medium(name).is_ok() => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                if name.split_once('.').ok_or(STALE)?.1 != details.title.item.id {
+                    return Err(STALE);
+                }
+                Ok(details.picks(medium(name)?))
+            }
+            _ => self.shelf(library, name),
+        }
+    }
+
+    fn choose(
+        &mut self,
+        library: &mut dyn Library,
+        name: &str,
+        row: &str,
+        choice: &Choice,
+        watching: bool,
+    ) -> Result<(String, Effect)> {
+        let mut effect = Effect::None;
+        let mut next = String::from(player::ROOT);
+        match (name, row, choice) {
+            (player::ROOT, "retry" | "refresh", _) => {
+                self.home = None;
+                self.shelf = None;
+            }
+            (player::ROOT | "servers", "discover", _) => {
+                self.servers = library.servers()?;
+                next = "servers".into();
+            }
+            (player::ROOT | "servers", "address", Choice::Text(address)) => {
+                library.sign_in(address.trim())?;
+            }
+            ("servers", _, _) => {
+                let i: usize = row
+                    .strip_prefix("server.")
+                    .and_then(|n| n.parse().ok())
+                    .ok_or(STALE)?;
+                library.sign_in(&self.servers.get(i).ok_or(STALE)?.address)?;
+            }
+            (player::ROOT, "cancel", _)
+                if !matches!(library.identity(), Account::SignedIn { .. }) =>
+            {
+                library.sign_out()?;
+                self.forget();
+            }
+            _ if !matches!(library.identity(), Account::SignedIn { .. }) => return Err(STALE),
+            (player::ROOT, "search", Choice::Text(words)) => {
+                self.shelf = None;
+                self.search = words.trim().into();
+                next = "found".into();
+            }
+            ("logout", "confirm", _) => {
+                self.forget();
+                library.sign_out()?;
+            }
+            ("access", id, _) => {
+                self.access = match id {
+                    "off" => Access::Off,
+                    "read" => Access::Read,
+                    "control" => Access::Control,
+                    _ => return Err(STALE),
+                };
+                next = "settings".into();
+            }
+            (_, "resume" | "play", _) if name.starts_with("title.") => {
+                effect = self.details.as_ref().ok_or(STALE)?.start(row == "resume");
+                next = name.into();
+            }
+            _ => {
+                let details = self.details.as_mut().ok_or(STALE)?;
+                details.pick(medium(name)?, row, &mut self.languages)?;
+                if watching {
+                    effect = Effect::Select(details.selected);
+                    next = player::TRACKS.into();
+                } else {
+                    next = format!("title.{}", details.title.item.id);
+                }
+            }
+        }
+        Ok((next, effect))
+    }
+}

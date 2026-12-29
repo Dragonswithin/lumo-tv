@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Validate an M60-D1 release without extracting files or contacting a TV.
+
+The owner archive is a canonical, uncompressed ustar tree. A receipt binds its
+bytes and direction. The inventory below is also used by the Web builder.
+"""
+import argparse
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import tarfile
+
+
+# Some earlier test kits predate the withdrawal marker. Check the content
+# version too, including when someone has moved or renamed the archive.
+WITHDRAWN = frozenset(Path(__file__).with_name("withdrawn.txt").read_text("ascii").split())
+MAX_RELEASE = 64 << 20
+PROGRAMS = {"base", "net", "phone", "cast", "start", "fallback", "hostkey"}
+OPTIONAL = {"hub", "web", "update"}
+LIBRARY = "bin/libcast_lumo.so"
+LICENSE = "etc/licenses/FFmpeg-LICENSE"
+ADDITIONS = "etc/additions.sha256"
+PLAYER = "bin/lumo-player"
+PLAYER_NOTICE = "etc/licenses/Player-CA-COPYRIGHT"
+DIRECTORIES = {"", "bin", "etc", "etc/licenses", "bin/wifi", "original", "owner"}
+HUB = {"share", "share/lumo-hub"}
+LINKS = {"bin/run_plfapp.sh": "lumo-base", "bin/lumo-shell": "lumo-start",
+         "etc/resolv.conf": "/tmp/lumo-net/resolv.conf"}
+DATA = {"bin/wifi/bcm43569a2-firmware.bin", "bin/wifi/bcm43569a2.nvm",
+        "etc/licenses/Dropbear-LICENSE", "etc/licenses/musl-COPYRIGHT",
+        "etc/version", "owner/authorized_keys"}
+LOGIN = b"#!/sbin/ash\nexec /system/bin/lumo-start login\n"
+# The running TV supplies its radio firmware and original login in a
+# reversible installation. Never sign the owner's alternative layout.
+ORIGINAL_LOGIN = (b"#!/sbin/ash\n/system/bin/lumo-start login &\n"
+                  b"exec /system/bin/lumo-start inside /system/bin/clean_debug_log.sh\n")
+PRIVATE = {"bin/wifi/bcm43569a2-firmware.bin", "bin/wifi/bcm43569a2.nvm", "owner/authorized_keys"}
+LIMIT = 512
+RECORD = 20 * 512  # tar's normal output record
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+@contextmanager
+def checked_file(path, maximum, *, single=False, reference=False):
+    """Validate the descriptor used for the read. A FIFO must never block a build."""
+    path = Path(path)
+    # A previous release is read strictly as evidence of what is
+    # installed. It still has to match every byte of its receipt.
+    if not reference:
+        for name in (path.absolute(), path.resolve(strict=True)):
+            require(not os.path.lexists(name.parent / "SUPERSEDED"), "withdrawn release")
+    require(not path.is_symlink(), "linked release file")
+    with open(path, "rb", opener=lambda p, f: os.open(p, f | os.O_NONBLOCK | os.O_NOFOLLOW)) as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= maximum
+                and (not single or info.st_nlink == 1), "invalid release file")
+        yield stream
+        after = os.fstat(stream.fileno())
+        require(info.st_size == after.st_size and info.st_mtime_ns == after.st_mtime_ns
+                and info.st_ctime_ns == after.st_ctime_ns, "release file changed")
+
+
+def read(path, maximum, *, single=False, reference=False):
+    """Read at most one byte beyond the size observed on opening."""
+    with checked_file(path, maximum, single=single, reference=reference) as stream:
+        size = os.fstat(stream.fileno()).st_size
+        data = stream.read(size + 1)
+        require(len(data) == size, "short or growing release file")
+        return data
+
+
+# Earlier controllers can include a previous receipt as well. Identify the
+# active receipt by the reviewed binary and the complete header digest.
+LEGACY = {
+    "4ad01ced6b399c94bac029a3c15c001a0a1d3f29d475968c3f676121a766fd44":
+        "03bd0116e22ae5c4724d6fad3248b470a6b207b0ebc2e501980b57097253c923",
+    "86bf4028245f9b3b606fb115aee22b1a77f504760b1dc803277a1edab7ee1e09":
+        "eb9affb48c1f70b7595a609c14f4d8a89a24be74576ba0ac19b50cd106a548da",
+    "8c189ec35258bb6f421642eacbbf9ad10700cdd51ac33efad383dec3f815c5af":
+        "6a05f08914f2979eae37aa5dd59a4aab41717429ed931d83284588ecb6451438",
+    "a86787a4b09f00cd31027c838f28259f51f4d510c65d7f0d80c7739c160d5565":
+        "953d4529cc333574e06e38eea5e499ae2a6ed92c16c93e21773bd98bad96cacb",
+    "12be3febf9a345b63606b5f8fc1d234808c6576e4115431a2bdd5e465bcb0f4b":
+        "011567d1e185e27678475a184cddddef2b6a20ae1588a0afa8efefb1fa8aa511",
+    "4195bbc538f8142ea1bd1353b8acd0bd9d2919b22dc9d55f4e8949e60846ce54":
+        "d4cad45781f27224282df547108df4f49c0ece0038f1aaf540fdc1811fa2205c",
+}
+MARK = b"Lumo Web current 1\0"
+
+
+def active_engine(controller):
+    """Return the current receipt, never a rollback receipt found nearby."""
+    if MARK in controller:
+        require(controller.count(MARK) == 1, "ambiguous Web controller")
+        data = controller.partition(MARK)[2]
+        size = int.from_bytes(data[:4], "little")
+        require(0 < size <= 192 << 10 and size <= len(data) - 4, "bad Web receipt size")
+        return data[4:4 + size]
+    expected = LEGACY.get(sha256(controller).hexdigest())
+    if expected:
+        for match in re.finditer(rb'\{"format":1,"engine":"[^\n]{1,196608}\n', controller):
+            if sha256(match[0]).hexdigest() == expected:
+                return match[0]
+        raise ValueError("missing Web receipt")
+    return None
+
+
+def addition(path):
+    """Extensions understood by the persistent restore reader in archive.rs."""
+    if path.startswith("bin/lumo-"):
+        name = path[9:]
+        if (name not in PROGRAMS | OPTIONAL | {"first", "shell"} and 1 <= len(name) <= 40
+                and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name)):
+            return 0o755
+    elif (path not in DATA | {LICENSE} and ".." not in path
+          and re.fullmatch(r"etc/licenses/[A-Za-z0-9][A-Za-z0-9._+-]{0,47}-(LICENSE|COPYRIGHT)", path)):
+        return 0o644
+    return None
+
+
+def additions(data):
+    return "".join(f"{sha256(data[name]).hexdigest()}  {name}\n"
+                   for name in sorted(data) if addition(name)).encode("ascii")
+
+
+def extend(source, tree):
+    """The optional additions directory is flat. Reject leftovers, links and collisions."""
+    require(source.is_dir() and not source.is_symlink(), "expected the additions directory")
+    entries = {}
+    remaining = MAX_RELEASE
+    for path in source.iterdir():
+        dest = ("bin/" if path.name.startswith("lumo-") and not
+                path.name.endswith(("-LICENSE", "-COPYRIGHT")) else "etc/licenses/") + path.name
+        require(addition(dest) and len(entries) < LIMIT, "unexpected addition")
+        body = read(path, remaining, single=True)
+        remaining -= len(body)
+        entries[dest] = body
+    require(entries, "empty additions directory")
+    entries[ADDITIONS] = additions(entries)
+    for name, body in entries.items():
+        with (tree / name).open("xb") as output:
+            os.fchmod(output.fileno(), addition(name) or 0o644)
+            output.write(body)
+
+
+def player_protocol(program):
+    # A permanent reader can check that both ends agree even after a
+    # future protocol change. The version is part of the socket path.
+    versions = {m[1] for m in re.finditer(rb"/tmp/lumo-base/player-([0-9]{4})\.sock", program)}
+    require(len(versions) == 1 and b"0000" not in versions, "missing or ambiguous Player protocol")
+    return versions.pop()
+
+
+def inventory(archive):
+    return contents(read(archive, MAX_RELEASE))
+
+
+def contents(raw, *, reversible=False, reference=False):
+    """Index one snapshot. The caller explicitly selects the public layout."""
+    require(0 < len(raw) <= MAX_RELEASE and len(raw) % RECORD == 0, "incomplete archive record")
+    folders = DIRECTORIES - {"bin/wifi", "owner"} if reversible else DIRECTORIES
+    data = DATA - PRIVATE if reversible else DATA
+    allowed = dict(LINKS)
+    if reversible:
+        allowed["bin/wifi"] = "/system/original/bin/wifi"
+    programs = PROGRAMS | (OPTIONAL - {"update"} if reversible else OPTIONAL)
+    login_body = ORIGINAL_LOGIN if reversible else LOGIN
+    files, dirs, links = {}, set(), {}
+    offset = 0
+    # Read headers ourselves. In particular, never follow a PAX extension,
+    # sparse file, GNU long name or hard link on behalf of the input.
+    while raw[offset:offset + 512] != bytes(512):
+        header = raw[offset:offset + 512]
+        require(len(header) == 512 and offset < len(raw), "missing archive end")
+        require(len(files) + len(dirs) + len(links) < LIMIT, "too many archive members")
+        require(header[156:157] in (b"0", b"2", b"5"), "unexpected archive entry")
+        member = tarfile.TarInfo.frombuf(header, "ascii", "strict")
+        require(header == member.tobuf(tarfile.USTAR_FORMAT, "ascii", "strict")
+                and member.uid == member.gid == member.mtime == 0 and not member.uname
+                and not member.gname and member.size >= 0, "unexpected archive metadata")
+        path = member.name.removeprefix("tree/") if member.name != "tree" else ""
+        require((member.name == "tree" or member.name.startswith("tree/"))
+                and path not in files and path not in dirs and path not in links
+                and (not path or path.rpartition("/")[0] in dirs), "duplicate or misplaced entry")
+        offset += 512
+        end = offset + member.size
+        require(end <= len(raw), "short archive member")
+        if member.isdir():
+            require(member.mode == 0o755 and not member.size and not member.linkname
+                    and path in folders | HUB, "unexpected directory")
+            dirs.add(path)
+        elif member.issym():
+            require(member.mode == 0o777 and not member.size
+                    and allowed.get(path) == member.linkname, "unexpected link")
+            links[path] = member.linkname
+        else:
+            program = path.removeprefix("bin/lumo-") in programs and path.startswith("bin/lumo-")
+            login = path == "bin/clean_debug_log.sh"
+            app = re.fullmatch(r"share/lumo-hub/[a-z0-9]{1,22}\.lumo", path)
+            extra_mode = addition(path)
+            require(program or login or app or path in data | {LICENSE, LIBRARY, ADDITIONS}
+                    or extra_mode, "unexpected file")
+            require(member.mode == (extra_mode or (0o755 if program or login else 0o644))
+                    and not member.linkname and member.size, "invalid file mode or size")
+            if login:
+                require(raw[offset:end] == login_body, "unexpected login starter")
+            files[path] = raw[offset:end]
+        offset = (end + 511) // 512 * 512
+        require(not any(raw[end:offset]), "nonzero file padding")
+    require(len(raw) == ((offset + 1024 + RECORD - 1) // RECORD) * RECORD
+            and not any(raw[offset:]), "incomplete or trailing archive data")
+    require(allowed == links and data <= files.keys() and "bin/clean_debug_log.sh" in files
+            and all("bin/lumo-" + p in files for p in PROGRAMS), "missing release component")
+    hub = "bin/lumo-hub" in files
+    require(dirs == (folders | HUB if hub else folders)
+            and hub == any(k.startswith("share/") for k in files)
+            and (hub or "bin/lumo-web" not in files), "incomplete Hub or Web installation")
+    require((LIBRARY in files) == (LICENSE in files), "withdrawn or incomplete Cast player")
+    require(files.get(ADDITIONS, b"") == additions(files), "wrong or missing additions inventory")
+    require((PLAYER in files) == (PLAYER_NOTICE in files), "incomplete Player and CA notice")
+    if PLAYER in files:
+        protocol = player_protocol(files[PLAYER])
+        require(hub and player_protocol(files["bin/lumo-base"]) == protocol,
+                "Player needs Hub and a compatible Base")
+    # The version is computed exactly as in tree.sh, without the version file.
+    h = sha256()
+    digests = {k: sha256(v).hexdigest() for k, v in files.items()}
+    if not reference:
+        require(not WITHDRAWN.intersection(digests.values()), "withdrawn release component")
+    for name in sorted(files.keys() - {"etc/version"}):
+        h.update(f"{digests[name]}  ./{name}\n".encode("ascii"))
+    for name, target in sorted(links.items()):
+        h.update(f"./{name} {target}\n".encode("ascii"))
+    version = h.hexdigest()[:12]
+    require(files["etc/version"] == (version + "\n").encode(), "wrong content version")
+    if not reference:
+        require(version not in WITHDRAWN, "withdrawn release")
+    # Do not put the owner's keys or the radio files into the manifest.
+    components = {k: v for k, v in digests.items()
+                  if k.startswith(("bin/lumo-", "etc/licenses/", "share/")) or k in (LIBRARY, ADDITIONS)}
+    info = {"version": version, "sha256": sha256(raw).hexdigest(), "components": components}
+    if PLAYER in files:
+        info["player"] = {"protocol": int(protocol)}
+    current = active_engine(files.get("bin/lumo-web", b""))
+    require(current is not None or "bin/lumo-web" not in files, "unrecognized Web controller")
+    if current is not None:
+        engine = json.loads(current)
+        require(isinstance(engine, dict) and isinstance(engine.get("sha256"), str)
+                and re.fullmatch("[a-f0-9]{64}", engine["sha256"]), "bad Web receipt")
+        info["web"] = {"receipt": sha256(current).hexdigest(), "payload": engine["sha256"],
+                       "viewer": engine.get("viewer", 0)}
+    return info, files
+
+
+def receipt(path, archive, previous=None, *, reference=False):
+    line = read(path, 128, reference=reference)
+    match = re.fullmatch(rb"([0-9a-f]{12}) ([0-9a-f]{12}) ([0-9a-f]{64})\n", line)
+    require(match, "invalid release receipt")
+    source, target, digest = (s.decode("ascii") for s in match.groups())
+    raw = read(archive, MAX_RELEASE, reference=reference)
+    data, _ = contents(raw, reference=reference)
+    require(source != target and (previous is None or source == previous)
+            and (target, digest) == (data["version"], data["sha256"]), "release receipt mismatch")
+    return source, data
+
+
+def describe(before, after):
+    old, _ = inventory(before)
+    new, _ = inventory(after)
+    require(old["version"] != new["version"], "unchanged release")
+    return {"format": 1, "from": old, "to": new}
+
+
+def payload(path, expected, *, reference=False):
+    """Hash a potentially large engine without reading it all into RAM."""
+    with checked_file(path, 224 << 20, single=True, reference=reference) as stream:
+        digest = sha256()
+        remaining = os.fstat(stream.fileno()).st_size
+        while remaining:
+            chunk = stream.read(min(remaining, 65536))
+            require(chunk, "short engine payload")
+            remaining -= len(chunk)
+            digest.update(chunk)
+        require(not stream.read(1) and digest.hexdigest() == expected, "wrong engine payload")
+
+
+def paired(path, archive):
+    """Bind both directions, and any accompanying files, to the bytes to send."""
+    source, target = receipt(path, archive)
+    path = path.resolve(strict=True)
+    folder = path.parent
+    inverse = folder.parent if folder.name == "rollback" else folder / "rollback"
+    require(not inverse.is_symlink(), "linked inverse release")
+    _, prior = receipt(inverse / "release.txt", inverse / "release.tar", target["version"],
+                       reference=True)
+    require(prior["version"] == source, "wrong inverse release")
+    # The last installed packages predate component manifests. They still
+    # require a complete, mutually checked inverse. Never accept half a pair.
+    left, right = folder / "components.json", inverse / "components.json"
+    current = (target["components"].get("bin/lumo-web"), prior["components"].get("bin/lumo-web"))
+    tagged = any(key is not None and key not in LEGACY and "web" in info
+                 for key, info in zip(current, (target, prior)))
+    if tagged or "player" in target or "player" in prior or os.path.lexists(left) or os.path.lexists(right):
+        for manifest, old, new in ((left, prior, target), (right, target, prior)):
+            expected = {"format": 1, "from": old, "to": new}
+            raw = (json.dumps(expected, indent=2, sort_keys=True) + "\n").encode("ascii")
+            reference = manifest == right
+            require(read(manifest, 192 << 10, reference=reference) == raw,
+                    "incompatible component manifest")
+            header = manifest.with_name("engine.json")
+            body = manifest.with_name("engine.bin")
+            if "web" in new:
+                require(sha256(read(header, 192 << 10, reference=reference)).hexdigest() == new["web"]["receipt"],
+                        "incorrect Web Engine receipt")
+                if old.get("web", {}).get("payload") != new["web"]["payload"] or os.path.lexists(body):
+                    payload(body, new["web"]["payload"], reference=reference)
+            else:
+                require(not os.path.lexists(header) and not os.path.lexists(body),
+                        "unexpected Web Engine files")
+    return prior, target
+
+
+def prepared(path, archive):
+    prior, target = paired(path, archive)
+    return prior["version"], target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--receipt", type=Path)
+    action.add_argument("--prepared", type=Path)
+    action.add_argument("--plan-update", type=Path)
+    action.add_argument("--before", type=Path)
+    action.add_argument("--save-engine", type=Path)
+    action.add_argument("--save-additions", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.plan_update:
+            before, after = paired(args.plan_update, args.archive)
+            remove = "player" in before and "player" not in after
+            action = "remove-player" if remove else "keep"
+            print(before["version"], after["version"], after["sha256"], action)
+        elif args.prepared or args.receipt:
+            source, target = (prepared if args.prepared else receipt)(args.prepared or args.receipt, args.archive)
+            print(source, target["version"], target["sha256"])
+        elif args.before:
+            print(json.dumps(describe(args.before, args.archive), indent=2, sort_keys=True))
+        else:
+            data, files = inventory(args.archive)
+            if args.save_additions and ADDITIONS in files:
+                # Rebuild this *exact* validated inventory before changing
+                # the named part. Never extract paths from tar onto disk.
+                args.save_additions.mkdir(mode=0o700)
+                for name, body in files.items():
+                    if addition(name):
+                        with (args.save_additions / Path(name).name).open("xb") as out:
+                            out.write(body)
+            if args.save_engine:
+                header = active_engine(files.get("bin/lumo-web", b""))
+                if header:
+                    with args.save_engine.open("xb") as out:
+                        out.write(header)
+            print(data["version"])
+    except (OSError, ValueError, OverflowError, tarfile.TarError) as error:
+        raise SystemExit(f"Invalid release: {error}") from None
+
+
+if __name__ == "__main__":
+    main()

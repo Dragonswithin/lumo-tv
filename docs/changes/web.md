@@ -1,0 +1,727 @@
+# Lumo Web Engine on the M60-D1
+
+**December 26, 2026 · Reference TV, ARM guest and build checks**
+
+Start at **Inputs → Lumo Hub → Apps**. The first entry is the local
+App Store. The next opens a screen check, followed by the installed web
+apps. The two online packages here are owner-installed trials. An owner
+can [set the server](../../web/README.md#set-a-server-for-each-visit)
+in a private package. Sign-in stays separate.
+
+The measurements on this page describe earlier builds. For the
+installed viewer 3, see [the silent GPU checks](web-graphics.md#silent-checks-on-the-reference-tv).
+The speaker and optical measurements there use a private virtual TV.
+The [decoder and sound checks](playback-prerequisites.md) describe the
+remaining work before ordinary apps can play media.
+
+![Apps page in the isolated ARM guest with the local store, Web Engine, Immich Lite and Litefin](../lumo-web.png)
+
+## Reference TV
+
+The installed version opens Watch from Inputs. The phone's Home command
+also reached Watch. After one OK in Apps, the first frame readback took
+about 9.6 seconds in Immich Lite and 11.9 seconds in Litefin. These are
+single observations including command and polling time. That frame may
+be a splash screen. In Screen check, Right and OK took about four seconds
+each to produce the next frame.
+
+Back returned to Apps. Exit restored the previous HDMI selection.
+No web workers remained after each controlled visit. These were software
+readbacks. The initial check ended before choosing a server. It used
+no camera, listening test or household account.
+
+### Real TV rendering and media checks
+
+**December 26, 2026.** The starting Web Engine uses WPE WebKit 2.54.6
+and Mesa software rendering. The reference system was running
+`717a603cd186`, with HDMI-5 selected. The tests below used that TV.
+Temporary components ran in memory and were removed after each check.
+No renderer, app, driver or account change was installed by these tests.
+The [plan](../web-engine-plan.md) separates the next comparisons.
+
+| Check | Observed on the set | Still unknown |
+| --- | --- | --- |
+| Installed Litefin, 2.12.0 | First frame in about 11.3 seconds. No new frame within 7 seconds after Right. Changes after Left, Down and Up took 1.76, 4.65 and 2.44 seconds. Returned to HDMI-5. | A splash frame can precede usable focus. A key with no frame change need not have moved focus. |
+| Direct WebKit software drawing | A separate viewer run delivered a changed full-size frame in about 0.1 seconds after a direction key. It avoided the software GL compositor and consumed shared buffers directly. | This measured the viewer and its frame pipe. It excluded normal install verification and screen presentation. Repeat with the installed control on an identical scene. |
+| Tailored sign-in page | Quick Connect took first focus. Direction and OK reached the TV keyboard. Completing a dummy name moved focus to the password field and the next OK requested masked input. | No account was authenticated. The server offers Quick Connect but returned no public profiles. |
+| Session channel | In separate Litefin and Immich Lite visits a test page read the expected synthetic session, changed its token and sent an explicit clear. | The test substituted the page. It proves the isolated handoff only. Check app storage, close and reopen, sign-out and expiry with an authorized account. |
+| GPU capability | Offscreen EGL 1.4, Mali-400 MP, OpenGL ES 2.0, maximum texture dimension 4096. The expected pixel came back. All four pixel processor interrupt counts increased. | No WebKit page used this context. The texture limit alone cannot establish usable 4K performance. |
+| Web media | A temporary set of GStreamer modules let a local AAC clip reach metadata, loaded data and can-play. An automatic play attempt returned `NotAllowedError`. The pipeline reported no usable audio sink. | No sound, decoded film, hardware clock or media controls were established. Test a remote-initiated play separately. |
+
+The ARM graphics library already present with the optional receiver
+failed to load under the newer WebKit runtime. The reason is a missing
+marker in its header. On a PC with the same runtime the same error came
+back, and a private copy with the marker loaded. The TV's existing loader
+succeeded in a separate process. The check used the GPU through EGL and
+OpenGL ES, with no display window. The TV had a legacy Mali device and
+no DRM render node. The driver advertised neither the Mesa surfaceless
+platform nor the tested DMA buffer import and export extensions.
+
+The following is one offscreen microbenchmark after warming up the
+texture and shaders. Each pass uploaded the same 1920 × 1080 RGBA texture,
+drew a textured rectangle, then read the full image back into memory.
+Each column includes completion of that operation. These timings
+exclude layout, script, display scanout, key delivery and video decoding.
+
+| Milliseconds | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Upload | 17.0 | 16.8 | 16.8 | 17.3 | 16.9 | 16.8 |
+| Draw | 19.3 | 15.1 | 15.0 | 14.7 | 15.3 | 15.0 |
+| Read RGBA | 104.0 | 102.4 | 104.9 | 101.7 | 102.5 | 101.7 |
+
+The RGBA check passed. A BGRA read did not produce a usable result.
+The expensive part of this path was returning a full picture to the CPU.
+Measure a directly presented layer before drawing a conclusion about
+GPU scrolling speed.
+
+### Where Litefin spent time
+
+On the same TV and local Screen check page, Right, Right, Left, Left
+repeated five times produced 20 responses per viewer. The starting
+picture and 20 changed pictures had matching sampled pixel fingerprints.
+The installed viewer took 1,431.5 ms at the median and 3,099 ms at the
+95th percentile. Direct drawing took 89.5 and 101 ms respectively. Times
+run from sending the command over the local control connection to a
+changed full frame at the test reader. This excludes scanout.
+
+Two separate full verifications of the engine and both packages took
+4.67 seconds each over the owner's connection. An empty command on that
+connection took about 0.18 seconds. A normal visit verifies the engine
+and selected package. Inside the temporary viewer, in a separate
+instrumented run, the page's first script ran at 986 ms, the first
+picture finished at 3,155 ms and Quick Connect gained focus at 4,932 ms.
+The first two fetches returned successfully in 616 and 24 ms. These
+are overlapping stages and distinct runs.
+
+With the direct renderer, 30 alternating Down and Up presses had a
+median of 3 ms from arrival at the viewer to the app's key handler,
+36.5 ms from that event to the paint request, and 39 ms in the frame
+pipe. One key waited 788 ms before the handler ran. Compare these
+50-press runs with the server, form, renderer and remote sequence held
+fixed. The only change between rows was which speculative script loads
+were allowed at sign-in. The last row still loads each module on demand.
+
+| Sign-in page | Median | 95th percentile | Longest | Keys received |
+| --- | ---: | ---: | ---: | ---: |
+| All speculative loads | 87.5 ms | 200 ms | 769 ms | 50 |
+| Defer player | 84 ms | 103 ms | 348 ms | 50 |
+| Also defer library and details | 85 ms | 97 ms | 108 ms | 50 |
+
+The first run requested the details and library scripts after about
+8.45 seconds and the player after 16.74 seconds. Stalls coincided with
+these loads. In the last run none of the three scripts loaded while the
+form was open. Measure first use of those screens separately.
+
+### Faster sign-in and a complete return visit
+
+The candidate verifies every byte and overlaps the largest files on
+three of the TV's four cores. Full owner checks with both packages
+took 2.34, 2.36 and 2.30 seconds. The same viewer can send a changed
+rectangle after the first complete picture. Over another 50 moves,
+the median fell from 87.5 to 58 ms, the 95th percentile was 87 ms and
+the median pipe time fell from 31 to 4 ms. The median transfer covered
+134,848 pixels out of 2,073,600. A separate instrumented run compared
+the reconstructed pictures with the complete WebKit buffers and found
+no differences. The base must repaint the entire app if it skipped
+an intermediate frame.
+
+Subsequent offscreen checks used the same set on `1e3f1dbb61da`.
+The Web Engine and installed apps were unchanged. HDMI-5 stayed
+selected. The highlighted Quick Connect button initially sent OK to
+the username field. The corrected version sent OK to the focused button
+6.58 seconds after the instrumented viewer began. The owner's Jellyfin
+server answered the request, the six-digit code appeared 405 ms after
+OK and the following poll succeeded. No household account was approved
+and the code was never read back.
+
+For an independent end-to-end check, a fresh Jellyfin 12.4 instance on
+the computer contained two generated H.264 clips and generated posters.
+The TV ran the published Litefin interface with the candidate adjustments,
+viewer and session broker. Only this process saw the temporary server
+certificate. The server approved the disposable profile through Quick
+Connect. Litefin fetched the library, movie list and three thumbnails.
+After closing the entire viewer, a fresh launch reused the private
+session without a sign-in prompt. The saved record was mode 0600 and
+the clear operation removed it. No household media, session or watch
+history was needed. All TV test files were held in memory and removed.
+
+The library had its own delay. Even with no artwork and with idle
+preloads suppressed, repeated paints took close to four seconds
+each. With three thumbnails and the rotating feature disabled, a
+horizontal key selected the adjacent card in 8–11 ms, well before
+its changed picture arrived. Switching the scroll preference alone
+did not resolve that delay. Sign-in timings do not predict library
+performance.
+
+### Browsing twelve movies on the TV
+
+All titles and pictures here are generated test material. In the
+published home view, moving focus changed a poster's style and
+recentering could move every poster. On this TV, the page often
+selected the correct card in 8–11 ms and then spent over a second
+producing the next picture. Temporarily hiding the entire page, while
+keeping navigation active, reduced four changes to 67–74 ms. Removing
+idle loads alone did not fix the library.
+
+The TV layout keeps Litefin's own rows, selects the title below the
+picture and scrolls at the visible edge. The cover is sized once into
+a canvas at its display dimensions. The original image takes over on
+replacement, removal or failure. The cache stops at 32 covers or
+3,145,728 pixels. That limits the extra 32-bit pixels to 12 MiB. It
+does not cap all browser memory.
+
+These are successive tests of one row on the same set. A round is
+11 Right followed by 11 Left. Times start when the test sends a key
+and stop when it receives the next viewer update, including transport.
+The separate focus trace checks that the selected item changed. TV
+scanout and phone input latency are outside the measurement.
+
+| Row treatment | Moves | Median | 95th percentile | Longest |
+| --- | ---: | ---: | ---: | ---: |
+| Title highlight and page at the edge | 22 | 88.5 ms | 1,044 ms | 1,168 ms |
+| Also size covers once, first round | 22 | 90 ms | 216 ms | 384 ms |
+| Same, second round | 22 | 85.5 ms | 142 ms | 206 ms |
+
+All 44 moves in the last two rows changed focus. The combined median
+was 86 ms and the nearest-rank 95th percentile was 206 ms. The trace
+showed up to 13 prepared covers and no stale covers. The longest delay
+occurred as more cards were loaded. Test larger libraries with more
+varied artwork and include the actual Hub display path before treating
+these times as remote-to-screen results.
+
+The blank movie page reproduced when the published client queried
+`canPlayType` on a video element with no media API. Returning an empty
+answer only for a missing probe let the real details view show a
+poster, title, year, container and tracks. This advertises no new
+codec. In a separate run, Back returned from details to the same
+focused movie in 114 ms. The before and after test images matched.
+Exit stays with the TV.
+
+After adapting the shared cache for Immich Lite, another 44 horizontal
+moves selected the expected cards, including the first and last
+movies. The median was 87 ms, the 95th percentile 175 ms and the
+longest 201 ms. OK produced a change after 339 ms. Back reached the
+previous movie again, but the next picture took 1,142 ms in this run.
+Page transitions and first use are separate from steady navigation.
+
+### Immich Lite on the TV
+
+Immich Lite 0.3.2 ran against a disposable Immich 4.0.1 server with
+two generated photos. A temporary HTTPS proxy allowed the browser's
+origin for this trial. No household database or credentials were used.
+The TV requested ordinary entry for email and masked entry for the
+password. Both thumbnails appeared. After the viewer closed, the next
+visit opened the timeline with the same session. Clearing the private
+record and reopening brought back the sign-in form.
+
+The first setup screen took about 3.85 seconds in the original layout
+and 1.98 seconds with the TV styles, measured within the viewer. The
+timeline used a blurred month badge in the opposite corner of the
+screen. Moving between photos redrew the badge even when the month
+did not change. These are 20 alternating Right and Left moves per row
+without saving screenshots during the measurement.
+
+| Timeline with sized thumbnails | Median | Longest | Pixels per update |
+| --- | ---: | ---: | ---: |
+| Original date badge and TV selection | 186 ms | 217 ms | 714,560 |
+| Opaque date badge without the blur | 86 ms | 90 ms | 672,016 |
+| Same badge and one fixed-size focus border | 80 ms | 91 ms | 660,860 |
+
+The last run also opened a photo and returned with Back. Those first
+updates took 580 and 112 ms. This checks the interaction with generated
+photos. Large albums, original-resolution images and movies need
+separate tests.
+
+Both applications were also given an invalid test session on their own
+temporary server. Jellyfin returned HTTP 401. Litefin went to sign-in
+and cleared the record. Immich Lite initially showed sign-in but kept
+the rejected token. Its updated package observes the client's account
+check and forgets a rejected token only if it still belongs to the same
+server and account session. A second 401 cleared the record. When the
+test connection was dropped during a valid session, the record survived
+and the next visit loaded both pictures again. The offline forget
+command then removed it. Server-side logout and revocation in a real
+household account remain outside these tests.
+
+### Release files on the TV
+
+The package comparison used the actual ARM controller, launcher, viewer
+and two private TV packages. A private mount namespace held a copy of
+the existing engine in RAM. The new controller rejected the old receipt.
+The normal refresh operation replaced the launcher and viewer there,
+570,764 bytes together. Both packages passed a fresh readback in
+2.46 seconds including engine verification. The test left the system
+installation and HDMI-5 alone.
+
+Times start at the controller on the set, including its normal checks
+of the engine and selected app. An offscreen reader took the place of
+the TV's menu renderer. In each app the reader waited for the sign-in
+form to settle and sent ten Down and Up pairs. Every key produced a
+changed picture. These results cover one launch per app from memory,
+with the configured household server and no household sign-in.
+
+| App | First picture | Median key | 95th percentile | Longest key |
+| --- | ---: | ---: | ---: | ---: |
+| Litefin | 5.777 s | 56 ms | 61 ms | 64 ms |
+| Immich Lite | 4.091 s | 33.5 ms | 37 ms | 37 ms |
+
+The first picture can be a splash screen. Litefin continued to send
+initial updates until 7.80 seconds. These times exclude the phone, the
+Hub process, final composition and panel. The initial installed result
+used a different input path and storage. Only the controlled Screen
+check comparison above isolates the renderer. Both viewers exited and
+no session was saved. The installed inventory verified again after
+temporary files were removed.
+
+### How long Hub takes to draw
+
+The last run used the release controller, Web Engine and both packages
+with the final login changes. A temporary ARM reader used the release
+source for `Message::following`, `View::draw` and the Hub canvas on the
+TV. It copied just the changed rows to ordinary memory and compared
+each changed pixel with the received picture. It never acquired the
+panel or a video layer. All 68 Litefin and 42 Immich Lite pictures
+matched, including the initial pictures and later idle updates.
+
+After startup, send 20 pairs of Down and Up in each app. Leave 120 ms
+after each reply before sending the next key. Both runs returned a
+picture for all 40 keys. Times are milliseconds. The first three
+columns are median costs inside the reader. The last three measure
+from key dispatch to receipt of the completed draw notification.
+Independent medians need not add up.
+
+| Sign-in | Read and assemble | Hub draw | Copy to RAM | Key median | Key 95th percentile | Longest key |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Litefin | 10.37 | 1.48 | 1.36 | 51 | 60 | 70 |
+| Immich Lite | 7.39 | 0.97 | 0.80 | 27 | 30 | 33 |
+
+The first complete pictures arrived about 5.96 and 4.37 seconds after
+starting the offscreen runs. Reading the first full Litefin picture
+took 78.5 ms, drawing it 24.6 ms and copying it 29.5 ms. Later
+selection updates involved a median 134,848 pixels. The steady-state
+cost of drawing those updates in Hub accounts for little of the delay.
+These measurements still exclude phone delivery, the live TV event
+queue, synchronization with the display and panel scanout.
+
+### Isolated HTML media test
+
+This test kept the [hardware player](cast.md#on-the-tv) disconnected.
+In an offscreen WebKit process, a remote OK started a six-second
+generated MP4 with 320 × 180 H.264 at 24 fps and AAC. A temporary
+GStreamer output counted decoded 48 kHz stereo samples without opening
+a sound device. Both the audio-only and combined clips ran to the end
+and supplied 1,150,224 bytes of stereo PCM, including nonzero samples.
+No sound reached a speaker.
+
+When the picture was scaled to 480 × 270, sending only the damaged
+area took a median 7 ms but the reader saw only 47 picture updates
+including startup, with 42 distinct samples. At source size the median
+pipe time was 4 ms and the reader saw 86 updates, 77 distinct. The
+input had 144 video frames. WebKit's own quality counters read zero
+and cannot establish the exact drop count. Pause responded in one
+run, but two seek requests produced only one late completed seek.
+Keep media disabled in the ordinary viewer. The measurement plugin,
+decoders and clips are absent from the release.
+
+### Checking private server settings
+
+An isolated ARM guest opened each configured package twice. The
+server address returned after closing the browser. With the network
+disconnected, Immich Lite reported the failed check and kept the
+sign-in form available. Back and Exit released the workers and
+restored the original HDMI test image. Reinstalling the original
+packages in the guest restored the initial inventory and file checks.
+
+On the TV, each private package replaced its corresponding trial in
+a separate step. Litefin fetched Jellyfin's public server information
+and sign-in list over HTTPS. Immich Lite used an owner-managed HTTPS
+route on the existing photo server. Its browser preflight returned
+204 and the server ping returned 200. Both apps returned to Apps with
+Back and the original HDMI input with Exit. The Web Engine, system
+programs and network permissions were unchanged. These checks ended
+before sign-in. They establish connectivity only.
+
+## Control and change
+
+The control was a copy of the current Lumo-only release without Hub,
+a new virtual phone, and a 3840 × 2160, 60 Hz, YCbCr 4:2:2 HDR10 test
+signal on HDMI-1. The guest used private test access. It had no route
+to the real TV or a viewer's servers. The release builder kept the
+existing login, network service, radio files, Cast program and first
+program. Only the base, phone service, extra inventory, Hub and Web
+Engine controller plus the local catalog were in scope. The package
+reader checked the archive. A second build from the source revision
+and its saved patch reproduced the archive and the engine byte for byte.
+
+| Step | Observation in the guest |
+| --- | --- |
+| Apply the prepared support update | The paired phone still worked after restart. A new login read the settled release. Lumo Hub appeared as an input. The runtime was absent. Before and after images of the HDMI test pattern matched exactly. |
+| Install just the engine | The controller checked 162 files, 179,152,733 bytes, including WPE WebKit 2.54.6. The screen check opened from Apps. Right and OK each changed the visible image. The TV menu opened over the page. A concurrent disable request failed while the page was open. |
+| Leave the page | Back restored Apps. Exit restored the same HDMI pixels. No browser worker remained. |
+| Install Immich Lite and then Litefin | Each separate transfer passed the TV's complete file verification. Each app was enabled with network permission and had its own row. |
+| Open Immich Lite | The server form drew. OK opened the TV keyboard. Remote text and Done replaced the address with `http://demo.test`. Back returned to Apps. |
+| Open Litefin | The server form followed its initial screen. Focus the address, then press OK to type. The field showed `demo.test` after Done. Exit restored the HDMI pattern byte for byte. Both visits released all their workers. |
+| Remove the extras | Disabled, re-enabled and removed each app separately, then disabled, re-enabled and removed the engine. Its installed, disabled, app and draft directories were absent. |
+
+The initial cleanup probe used an unavailable shell utility. A repeat
+checked for matches with shell expansion, first with the directories
+present and then after removal. The test used separate owner commands
+outside the viewer. The external updater reinstalled the exact starting
+archive. The original version, paired HDMI selection and saved test
+pattern returned. Hub left the input list and both new executables were
+absent. The reference image still matched its original digest. All
+removal and reversal checks ran in disposable guests.
+
+## Packages
+
+Only static assets under the app root were repackaged with
+[pack.py](../../web/pack.py) and `--online`. The
+[trial importer](../../web/trials.py) reproduced the packages from
+local archives and fresh downloads. The shell of another TV
+platform and its package scripts do not run. Recheck the published files
+before making a new package. The third-party packages stay outside this
+repository.
+
+| Publisher release | Asset | SHA-256 of the downloaded IPK |
+| --- | --- | --- |
+| [Immich Lite v0.3.2](https://github.com/cgbeaulieu/immich-lite/releases/tag/v0.3.2) | `com.cgbeaulieu.immichlite.ipk` | `24ae6c6864be94c95dcf75442422bcb4ebd05d8352ad8617ad2863f7f65e5b5e` |
+| [Litefin v2.12.0](https://github.com/MoazSalem/litefin/releases/tag/v2.12.0) | `Litefin-2.12.0-webOS-Modern.ipk` | `8a2adcc4a39e09964f47709e52cd500c57987370548c9eb7d4982d1f4de1662e` |
+
+The following fingerprints are for packages without a server preset.
+
+| Web package | Files | Transfer bytes | SHA-256 with network permission |
+| --- | ---: | ---: | --- |
+| `immich-lite` | 22 | 163,138 | `6f5226ccf42a3b104e8926d2344201b657e7d9391932462c804f669e8765b439` |
+| `litefin` | 155 | 11,463,700 | `cd2e2d4352d388fc99fd0f7eca1fe3b948d49b43dc1655d1f8512b8bf28d8b35` |
+
+## Runtime and network
+
+The unchanged kernel could not start WebKit's normal nested sandbox.
+The warning is still possible. Lumo creates three separate environments
+before running the view and the actual rendering and network workers.
+They have different unprivileged identities, mount and PID namespaces,
+filtered system calls and no inherited TV devices. The renderer and
+view stay offline. The online network worker can initiate connections,
+including to the LAN. There is no per-host allowlist yet. The
+[launcher](../../web/runtime/launch.c) requires the isolation steps to
+succeed. A page cannot fall back to an unrestricted browser.
+
+An isolated test service answered HTTP and HTTPS with a test trust
+root. An untrusted certificate failed. Test credentials and test roots
+are absent from the release. These checks establish a working transport
+in the guest. App permissions, cross-origin policy, service versions,
+server time and certificate trust still matter on a real connection.
+
+### Server setup with the published apps
+
+In a second isolated guest, two HTTP fixtures ran inside the simulated
+LAN. Neither could reach the internet. Both allowed the app origin
+`lumo-app://bundle` and handled preflight requests. No certificate
+exceptions or test services went into the TV package.
+
+- Litefin read `/System/Info/Public` and `/Users/Public` from the
+  simulated server and displayed Sign In. The user list was empty.
+- Immich Lite accepted a fictional email and masked test password
+  through the remote. It sent an OPTIONS preflight and a POST to
+  `/api/auth/login`. The fixture deliberately returned HTTP 401.
+  Immich Lite displayed an error and kept the form available.
+
+This test covers the initial connection and a rejected login. The
+following comparison uses independent server implementations.
+
+### Browsing on isolated servers
+
+The guest ran the installed TV build and the same two packages. The
+network had no default route to the outside. A disposable copy of
+each server started with new storage. A five-second test pattern
+supplied the clip and a still image. The tests used the virtual phone
+and checked the displayed page after each action. No household
+databases, sessions, addresses, photos or video were used.
+
+**Litefin and [Jellyfin 12.4](https://github.com/jellyfin/jellyfin/releases/tag/v12.4).**
+The server accepted the app origin with its default settings. Litefin
+displayed a single public test profile. Selecting it established a
+session for that non-administrator account, which had no password on
+this disconnected network. The library appeared more than 12 seconds
+after selection. Opening it displayed the generated title and thumbnail.
+Selecting the clip led to an empty details page that still showed a
+placeholder after a minute. Back closed the visit and restored Apps.
+This did not exercise a password, Quick Connect, streaming or decoding.
+
+**Immich Lite and [Immich 4.0.1](https://github.com/immich-app/immich/releases/tag/v4.0.1).**
+On the server's default port, the app reported a connection error.
+The browser asked for permission to make the cross-origin login
+request. The server returned 404 for the OPTIONS preflight. The
+browser never sent the POST. This differs from the 401 test above,
+where the fixture accepted the preflight and rejected the credentials.
+The [server maintainers](https://github.com/immich-app/immich/discussions/19175)
+delegate these permissions to a trusted reverse proxy.
+
+For a second attempt, a temporary reverse proxy on the same isolated
+server allowed the test browser origin `lumo-app://bundle`. The only
+change in the remote form was the port. The preflight succeeded and
+the login POST returned 201. The app read the test profile and timeline,
+then displayed the generated thumbnail. OK opened the photo across the
+screen. Down displayed its filename and dimensions. The server supplied
+a 46,304-byte preview. The test did not establish original-resolution
+viewing, HDR, slideshows or video.
+
+This disposable HTTP comparison used only the guest network. Browser
+origin checks stayed enabled. No household account took part.
+The origin is shared by installed web packages.
+Allowing that origin cannot identify Immich Lite alone.
+
+Back from the photo details closed the visit and returned to Apps.
+Reopening Immich Lite showed a fresh sign-in form. Reopening Litefin
+showed Connect to Server. Neither resumed its library. This tests local
+state only. It does not demonstrate revocation of server-side sessions.
+Exit restored the guest's original 4K60 HDR10 HDMI image. No browser
+worker remained and the guest reference was unchanged.
+
+## What the pixel counts mean
+
+A single 1920 × 1080 BGRA frame uses 8,294,400 bytes. A 3840 × 2160
+frame uses 33,177,600. An offscreen 4K trial exceeded the original
+12 MiB file limit and then the 64 MiB shared-memory allowance. With
+40 MiB per file and 192 MiB shared memory it produced three frames.
+This proves offscreen rendering only. The release uses the TV's
+1920 × 1080 menu path. The guest still reported the 4K HDR10 input
+during the test. Its saved comparison images are scaled captures.
+
+Test decoder output, audio, protected media and HDR transitions
+independently before calling either app a player. Browser frames
+delivered by the TV software cannot establish the final panel image
+or sound at the speakers.
+
+## Remote response in the next build
+
+On the ARM guest the software compositor could report completion
+several seconds after a key had already changed page content. The
+new [view code](../../web/runtime/view.c) schedules a coalesced image
+request after dispatching a real key and still observes compositor
+callbacks for later changes. A static page needs no polling timer.
+
+In a single guest with the same simulated HDMI-1 signal, select
+**Screen check** and use Right, Left, Right, OK, OK. Compare the
+initial screen and every resulting image. Measure wall time from
+sending each key through the virtual phone to a fresh displayed
+frame. The helper includes a 0.52 s pause before the first status
+read, so it cannot resolve very short delays. These are single
+observations under emulation.
+
+| Guest | Right | Left | Right | OK | OK | Median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial release | 5.73 s | 5.57 s | 2.62 s | 2.26 s | 4.52 s | 4.52 s |
+| Scheduled after input | 0.78 s | 0.79 s | 0.78 s | 0.78 s | 0.78 s | 0.78 s |
+| Updated network service, original viewer | 7.64 s | 4.28 s | 1.82 s | 2.04 s | 4.77 s | 4.28 s |
+| Same network service, scheduled after input | 0.81 s | 0.80 s | 0.80 s | 0.77 s | 0.79 s | 0.80 s |
+
+Both pairs matched on all six images. The guests restored identical
+HDMI pixels and left no web workers. The change improves the local
+screen check after startup. It does not eliminate startup verification,
+establish hardware timing or enable media playback.
+
+The support archive changed the controller and release identifier.
+The matching update sent one 16,672-byte viewer executable. The
+controller rejected the mismatched engine until the new file was in
+place. A full readback checked the new engine and both online apps.
+Neither their permissions nor any other runtime files changed.
+
+The real apps still need separate measurements. A run with fixed
+delays advanced before the Immich Lite form was ready and never reached
+the login request. The repeat waited for the focus outline and the
+contents of each field. Some focus changes took another 7–8 seconds
+after the key helper returned. Litefin requested its user list and
+Immich Lite displayed the deliberate rejection. The timing improvement
+in Screen check cannot predict how quickly a particular app will respond.
+
+With an independent copy of the same Jellyfin library, measure from
+the remote action to the visible test pattern. The first check missed
+the library because it expected a brighter thumbnail. A screenshot
+showed the selected tile was dimmed. The repeat used that tile's
+color range and checked both resulting pictures. Litefin took 20.79 s
+to show the library after choosing the profile and 19.55 s to show
+the clip tile after opening the library. Both times include sampling
+at half-second intervals. These are guest measurements.
+
+On the clip's details page, captures at 5, 15, 30, 45 and 65 seconds
+showed the same empty placeholder. Only the clock changed. The faster
+viewer did not resolve that problem. This comparison cannot identify
+the reason or predict a result for other server versions or libraries.
+
+In the guest, independent owner commands removed the two apps and
+runtime. The updater then put back the prior release. After reinstalling
+the original engine and both packages, their verified files, enabled
+state, permissions and HDMI test pattern matched the starting state.
+The guest reference was unchanged. The faster viewer remains a
+separate candidate on the development computer.
+
+
+### Back from a photo
+
+Immich Lite 0.3.2 used to receive Back while it showed a photo.
+A second Back in its album would have gone to Lumo. The observer now
+recognizes the transitions from a photo to a collection and then to
+the section. Each transition sends the TV another true value. Changes
+to images or text on the same page do not renew it. The side menu
+and top level send false. Exit stays with the TV throughout.
+
+In a network-isolated headless Chromium test the published app opened
+the second album, moved right to photo 23 and displayed
+it. Three Back key events restored focus to thumbnail 23, restored
+the second album, then opened the side menu. The observer sent
+true, true, false. Sign out there made the logout request, cleared
+the browser token and returned to setup. The test used generated
+images and a simulated API. Check actual server revocation, remote
+delivery and focus on the TV separately.
+
+
+### Reopening a photo library
+
+With the same pinned app and temporary profiles, the development
+login observer restored a synthetic account to a fresh tab. The
+fixture supplied a server URL but did not create its own login.
+A simulated connection failure and HTTP 503 both left the token
+and showed an error. A later successful visit loaded the timeline.
+HTTP 403 on the account check alone also kept the sign-in. HTTP
+401 on that check cleared it. With all requests rejected by 401 the
+app showed setup.
+
+Sign out with the server still unreachable sent a logout request
+and cleared the login in storage and in the isolated observer.
+After connectivity returned, a new profile showed setup and loaded
+no photos. This cannot revoke the token on an unreachable server.
+
+The host check used a Chromium pipe without network access. It
+served the offline fixture under a synthetic HTTP origin, adapted
+only the observer's protocol check to that scheme and delivered
+messages to a test collector. It did not exercise WebKit, the native
+message channel or stored files on the TV.
+
+
+### Reopening Litefin without a server cache
+
+Litefin 2.12.0 received the active user, device, access token and
+server address in a new browser context. No cached server information
+or second profile was available. An unreachable server showed Try
+Again and retained the session. HTTP 503 also retained the session.
+HTTP 401 on the user read returned to sign-in and emitted one clear.
+
+There is a race between public server information and populating
+the home screen. The first mock run had no movies. Until the client
+knows the server version it can request both Resume and Latest
+under the user's path. The disposable fixture needed those two
+routes in addition to the newer paths. The pinned motion package
+seeds a server version and is unchanged.
+
+With a fresh Jellyfin 12.4.0, the user-specific Resume and the
+ordinary Latest succeeded. Both generated titles appeared. Down
+selected the first title. These are host checks in a closed network
+namespace with a temporary account. Chromium used a loopback HTTP
+origin for both sites and an isolated login observer with the matching
+test origin. This leaves WebKit permissions, cross-origin requests
+and the TV's network path for separate checks.
+
+
+### Back after seeking in Litefin
+
+On the [isolated Jellyfin server](#reopening-litefin-without-a-server-cache)
+the second title opened from the home row. OK started a video-only
+H.264 file. Back stopped playback with an HTTP 204 acknowledgment
+and returned to details. Another Back restored the second title.
+
+With controls visible, Back only hid them. The old observer saw no
+change of route. This spent the one Back available to the movie
+and the next press would have closed the visit. The development
+observer also checks whether the player page shows its controls.
+One Back goes to each level. Focus and progress changes do not
+rearm the escape press on an unchanged screen.
+
+In a seven-minute generated film, four Right presses sought to 40 s.
+Back hid the controls at 40.93 s with a fresh Back available.
+The next two presses reached details and home. A fresh browser
+context with only the same test login showed Continue Watching.
+OK on that title and Resume restarted the player. Its first sampled
+time was 40.957 s and rose to 41.43 s. Jellyfin stored 41.44 s
+after the second stop. This checks signs of playback and persistence
+in the host browser. Check the actual remote, panel, subtitles,
+sound and timing on the M60-D1 separately.
+
+
+### Navigation while a worker is busy
+
+The Base channel and viewer queue each stopped accepting arrows
+after four waiting commands. With both tested separately, Down,
+eleven Rights and OK could reach OK after just four moves. These
+are the moves needed to select the last film on a twelve-title
+row from the row above.
+
+Each queue now accepts that row's twelve moves and reserves four
+further places for actions. In independent Rust and C checks the
+same sequence arrived in full and in order. A longer flood still
+loses movement beyond the bound. Base kept OK, Back and keyboard
+replies. The viewer kept OK and Back. The wire and keyboard checks
+are unchanged. This proves the queue contents under a simulated
+delay. Test visible navigation and key latency under load separately.
+
+
+### Rotated phone films
+
+A WebKit guest reported portrait dimensions for a tagged landscape
+phone video but the film on the hardware path stayed sideways.
+In a host test with GStreamer the orientation tag reached the movie
+sink ahead of the first H.264 picture. The old sink still delivered
+all 25 pictures unchanged at each of 90, 180 and 270 degrees.
+
+The development sink rejects pictures needing a transform as a
+decode error. An ordinary seek retains the tag, and a new stream
+clears it. The same sink rejected all three generated files before
+sending a picture and then sent all 25 from the original file. The
+ARM plugin cross-compiled. This prevents the known wrong presentation
+when the tag arrives. A phone video with upright pixels and no tag
+still has to fit the normal codec limits. Test server conversion
+and the actual picture separately.
+
+
+In a separate host test with Litefin 2.12.0, the first media request
+went to the original file. The test supplied an unreadable reply to
+that one request. Litefin asked Jellyfin 12.4.0 to convert the picture
+and the browser reported 203×360 after rotation. Unlike the first
+request, the retry had no AVC codec limits.
+
+For a TV package the development builder now applies the width, height
+and frame rate conditions to an explicit AVC conversion request. It
+does not authorize a conversion or change the direct-play profile.
+The retry playlist URL carried 1920×1080 limits, video copy disabled
+and the original 24 fps. The browser advanced at 360×640 on the
+rotated movie and reported 608×1080 for the upright 720×1280 file.
+These are display dimensions. The [native check](../../player/README.md#phone-films-through-jellyfin)
+also compared the actual decoded pixels.
+
+The temporary browser and server shared an isolated loopback origin.
+A rejected HTTP body is not the TV's GStreamer error. Confirm the
+retry with the real viewer, an authorized server, the remote and the
+panel. Keep apps without conversion support separate.
+
+### Picture counts from Base
+
+The previous sink said all 50 packets in a silent two-second control
+were rendered with zero drops, even when the base supplied no counts.
+With a new Base, a new sink now asks for [both counters](../../web/movie/README.md#picture-counts).
+The request is per stream. The old Web Engine rejects unsolicited
+messages outside its reply set, so Base sends none until asked.
+
+The host GStreamer check used controlled replies to the actual sink.
+The first report of one picture with zero drops replaced an unknown
+value. Fourteen shown and three omitted gave a total of 17. A seek,
+a late response from the previous stream and a new pair of two shown
+and one omitted gave 20 in all, four dropped. Duplicated and older
+pairs never advanced the totals. The next film started fresh.
+An older Base received no request. The clock estimate stayed 50
+and the drop field was absent. An ARM build read both 32-bit fields
+through the socket, including a high bit set in the upper word.
+
+This checks the sink up to the stats property. WPE caches values at
+the end. Compare the page's last reading before and after the end
+with Base on the TV. Start a second title with no drops and check for
+a stale value. Keep separate evidence of the picture on the panel.

@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A single clear ISO base media file. Preserve file order for range
+//! reads and decode order within each track, reporting composition
+//! times on the movie clock. Fragmented streams stay with the server.
+mod boxes;
+mod description;
+mod table;
+#[cfg(test)]
+mod tests;
+use crate::library::File;
+use crate::matroska::{Format, Packet, Tracks};
+use boxes::{Boxes, Input};
+use description::{Description, SECOND, movie_scale};
+use std::io::{Error, ErrorKind, Result};
+use std::time::Duration;
+use table::Index;
+
+fn bad() -> Error {
+    ErrorKind::InvalidData.into()
+}
+fn unsupported() -> Error {
+    ErrorKind::Unsupported.into()
+}
+fn protected() -> Error {
+    // Reserve PermissionDenied for an expired server credential.
+    ErrorKind::InvalidInput.into()
+}
+
+pub struct Movie {
+    pub tracks: Tracks,
+    input: Input,
+    video: Index,
+    sound: Option<Index>,
+}
+
+// Choose the next physical packet, including after seeking either
+// track. No repeated HTTP jumps between interleaved sample tables.
+fn next<'a>(video: &'a mut Index, sound: Option<&'a mut Index>) -> Option<(usize, &'a mut Index)> {
+    let picture = video.position();
+    if let Some(track) = sound
+        && let Some(at) = track.position()
+        && picture.is_none_or(|p| at < p)
+    {
+        return Some((1, track));
+    }
+    picture.map(|_| (0, video))
+}
+
+impl Movie {
+    /// The caller has a fresh range starting at byte zero and its
+    /// total file length. Select sound by internal stream ordinal.
+    pub fn open(file: Box<dyn File>, length: u64, selected: Option<usize>) -> Result<Self> {
+        Self::direct(file, length, selected)?.ok_or_else(unsupported)
+    }
+
+    /// None means a checked track requires the server to turn its
+    /// pixels. It has no direct playback or packet-copy path.
+    pub(crate) fn direct(
+        file: Box<dyn File>,
+        length: u64,
+        selected: Option<usize>,
+    ) -> Result<Option<Self>> {
+        let mut turn = false;
+        match Self::index(file, length, selected, &mut turn) {
+            Ok(_) if turn => Ok(None),
+            // A second, unsupported feature cannot make packet copy
+            // safe once a turn is known. Incomplete validation also
+            // rules out a conversion request for this track.
+            Err(e) if turn && e.kind() == ErrorKind::Unsupported => Err(bad()),
+            other => other.map(Some),
+        }
+    }
+
+    fn index(
+        file: Box<dyn File>,
+        length: u64,
+        selected: Option<usize>,
+        turn: &mut bool,
+    ) -> Result<Self> {
+        let mut input = Input::new(file);
+        let (data, media) = input.index(length)?;
+        let info = Boxes::read(&data)?;
+        info.exclude(&[*b"mvex", *b"cmov"])?;
+        let scale = movie_scale(&info)?;
+        let mut video = None;
+        let mut sound = None;
+        for (i, track) in info.all(b"trak").enumerate() {
+            let Some(description) = Description::read(track, selected == Some(i), scale, turn)?
+            else {
+                continue;
+            };
+            let target = match description.track.format {
+                Format::Video(..) => &mut video,
+                Format::Sound(_) => &mut sound,
+            };
+            if target.is_some() {
+                return Err(unsupported());
+            }
+            *target = Some(Index::new(description)?);
+        }
+        drop(data);
+        let (picture, mut video) = video.ok_or_else(unsupported)?;
+        let (audio, mut sound) = match sound {
+            Some((a, s)) if picture.number != a.number => (Some(a), Some(s)),
+            None if selected.is_none() => (None, None),
+            _ => return Err(unsupported()),
+        };
+
+        // Check every range and the interleave before issuing the
+        // first decoder command. A track far ahead of the other
+        // would fill the bounded queue before playback could start.
+        let mut end = media.start;
+        let mut through = [0i64; 2];
+        let paired = sound.is_some();
+        while let Some((which, index)) = next(&mut video, sound.as_mut()) {
+            if index.position().is_none_or(|p| p < end) {
+                return Err(bad());
+            }
+            let (at, time) = index.check()?;
+            if at > media.end {
+                return Err(bad());
+            }
+            end = at;
+            through[which] = through[which].max(time);
+            if paired && through[0].abs_diff(through[1]) > 2 * SECOND as u64 {
+                return Err(unsupported());
+            }
+        }
+        video.reset()?;
+        if let Some(s) = &mut sound {
+            s.reset()?;
+        }
+        Ok(Self {
+            tracks: Tracks {
+                video: picture,
+                sound: audio,
+            },
+            input,
+            video,
+            sound,
+        })
+    }
+
+    /// The decoder receives the preceding sync sample and the
+    /// pictures between it and the target. Base suppresses preroll.
+    pub fn seek(&mut self, to: Duration) -> Result<()> {
+        let to = i64::try_from(to.as_nanos()).map_err(|_| bad())?;
+        self.video.seek(to)?;
+        if let Some(sound) = &mut self.sound {
+            sound.seek(to)?;
+        }
+        Ok(())
+    }
+
+    pub fn packet(&mut self) -> Result<Option<Packet>> {
+        let Some((_, index)) = next(&mut self.video, self.sound.as_mut()) else {
+            return Ok(None);
+        };
+        let sample = index.next()?;
+        let data = self.input.take(sample.at, sample.len)?;
+        Ok(Some(Packet::whole(
+            index.format,
+            sample.pts,
+            sample.key,
+            data,
+        )))
+    }
+}

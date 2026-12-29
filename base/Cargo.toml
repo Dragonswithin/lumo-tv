@@ -6,6 +6,14 @@ publish = false
 license = "GPL-2.0-or-later"
 description = "The ground of Lumo TV: keeps the M60-D1 on and gives it a picture, keys and inputs without any stock program"
 
+[features]
+# Isolated measurement of the HDMI Settings panel. The Web presenter
+# still works without this feature or any native menu changes.
+menu-gpu = []
+# Private timing runs only. Ordinary playback keeps its existing
+# start and end counters without polling every AVC handoff.
+avc-timestamps = []
+
 [dependencies]
 libc = "0.2"
 lumo-line = { path = "../line" }

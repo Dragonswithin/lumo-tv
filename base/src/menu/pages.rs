@@ -3,27 +3,31 @@
 //!
 //! A `Place` is a page and an `Entry` is a row. Both only name things. Titles, values and
 //! words of help come from the present state of `Tv` for each picture, so a page cannot be
-//! out of date. What the keys do there is the work of `Menu`.
+//! out of date. They are in the language of the screen, see `language`. What the keys do there is the work of `Menu`.
 //!
 //! Each of Lumo's other programs has a page that begins with its switch. All that follows
-//! comes from the program itself, see `visit`. The one of `ROOT_ACCESS` brings the switch, too. The time zones are in `time`, and `date` has
-//! what sets the clock by hand.
+//! comes from the program itself, see `visit`. The pages in `WITHOUT_SWITCH` come from it as a
+//! whole. The time zones are in `time`, and `date` has what sets the clock by hand.
 use super::date::{self, Draft, Unit};
+use super::setup::SetupRow;
 use super::time;
 use super::visit::{guest_value, runs};
-use crate::clock::zones::PARTS;
+use crate::clock::zones::{self, PARTS};
+use crate::format::Format;
 use crate::input::Input;
+use crate::language;
 use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
 use crate::settings::cast;
 use crate::settings::general::{
-    AUTO_POWER_OFF, FULL_COLOR, HIDE_INPUT, POWER_INDICATOR, POWER_MODE, ROOT_ACCESS, SLEEP_TIMER,
-    VOLUME_CONTROL_DISPLAY,
+    AUTO_POWER_OFF, FULL_COLOR, HIDE_INPUT, LANGUAGE, PHONE_CONTROL, POWER_INDICATOR, POWER_MODE,
+    ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE, VOLUME_CONTROL_DISPLAY,
 };
 use crate::settings::picture::{
-    AUTO_BRIGHTNESS, BACKLIGHT, BLACK_DETAIL, BLOCK_NOISE, BRIGHTNESS, CLEAR_ACTION, COLOR,
-    COLOR_SPACE, COLOR_TEMPERATURE, CONTRAST, FILM_MODE, GAME_LOW_LATENCY, GAMMA, LOCAL_DIMMING,
-    PICTURE_MODE, REDUCE_JUDDER, REDUCE_MOTION_BLUR, SHARPNESS, SIGNAL_NOISE, SIZE, TINT,
+    AUTO_BRIGHTNESS, AUTOMATIC_MODE, BACKLIGHT, BLACK_DETAIL, BLOCK_NOISE, BRIGHTNESS,
+    CLEAR_ACTION, COLOR, COLOR_SPACE, COLOR_TEMPERATURE, CONTRAST, FILM_MODE, GAME_LOW_LATENCY,
+    GAMMA, LOCAL_DIMMING, PICTURE_MODE, REDUCE_JUDDER, REDUCE_MOTION_BLUR, SHARPNESS, SIGNAL_NOISE,
+    SIZE, TINT,
 };
 use crate::settings::sound::{
     ANALOG_AUDIO_OUT, AUDIO_MODE, BALANCE, BANDS, CEC, DIGITAL_AUDIO_OUT, LIP_SYNC, SPEAKERS,
@@ -31,9 +35,15 @@ use crate::settings::sound::{
 };
 use crate::settings::time::{AUTOMATIC_TIME, DAYLIGHT_SAVINGS, TIME_FORMAT, TIME_ZONE};
 use crate::settings::{Kind, Scope, Setting};
+use crate::signal::Purpose;
 use crate::tv::Tv;
+use crate::tv::locks::Goal;
+use crate::tv::mode_word;
 use crate::view::{Row, Value};
 use std::borrow::Cow;
+
+/// The programs behind these pages are always on or have a switch of their own.
+const WITHOUT_SWITCH: [&crate::settings::Setting; 2] = [&ROOT_ACCESS, &SOFTWARE_UPDATE];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Place {
@@ -57,6 +67,7 @@ pub(super) enum Place {
     Inputs,
     Input(Input),
     System,
+    Setup,
     Time,
     /// The parts of the world, and the time zones in one of `PARTS`.
     Parts,
@@ -70,6 +81,12 @@ pub(super) enum Place {
     Guest(usize),
     /// Google's terms, which come before the first use of Chromecast.
     Terms,
+    /// The PIN and the inputs that need it. The PIN comes before this page, too.
+    Locks,
+    /// Asks for the PIN.
+    Pin(Goal),
+    /// The question of `tv::audible`.
+    Audible(Format),
     /// The system that the TV came with, where it still is.
     Original,
     Reset,
@@ -81,6 +98,7 @@ pub(super) enum Place {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Entry {
     Open(Place),
+    Setup(SetupRow),
     /// A setting, and the input that it is for.
     Setting(&'static Setting, Input),
     /// One value of a choice, on the page with all of them.
@@ -100,9 +118,18 @@ pub(super) enum Entry {
     OriginalOnce,
     OriginalForGood,
     ResetEverything,
+    /// Asks for the PIN, for a new one, and takes it away. An input that can need it.
+    EnterPin(Goal),
+    NewPin,
+    RemovePin,
+    Lock(Input),
+    LockHub,
     /// The answers to `Place::Terms`.
     Refuse,
     Accept,
+    /// The answers to `Place::Audible`.
+    NotHeard(Format),
+    Heard(Format),
     /// Go back to the page before.
     Leave,
     /// A row of a page in `guests`, by the numbers of both.
@@ -135,43 +162,53 @@ impl Place {
             Self::Inputs => "Inputs",
             Self::Input(input) => return input.to_string(),
             Self::System => "System",
+            Self::Setup => "Set Up a Phone",
             Self::Time => "Time",
             Self::Parts => TIME_ZONE.title,
-            Self::Zones(part) => PARTS[part].name,
+            Self::Zones(part) => return language::place(PARTS[part].name).into(),
             Self::Date(_) => "Set the Clock",
             Self::DateValues(_, unit) => unit.title(),
             Self::Part(setting) => setting.title,
             Self::Guest(number) => match tv.guests().page(number) {
-                Some(page) => return page.title.clone(),
+                Some(page) => return language::tell(&page.title),
                 None => tv.guests().part(number).title,
             },
             Self::Terms => "Use Chromecast?",
+            Self::Locks => "Locked Inputs",
+            Self::Pin(Goal::Show(input)) => return language::tell(&format!("{input} Is Locked")),
+            Self::Pin(Goal::Hub) => "Lumo Hub Is Locked",
+            Self::Pin(_) => "Locked",
+            Self::Audible(_) => "Do You Hear It?",
             Self::Original => "Original System",
             Self::Reset => "Reset This TV?",
             Self::About => "System Information",
             Self::Values(setting, _) => setting.title,
         };
-        title.into()
+        language::tell(title)
     }
 
     /// What the page is about, below its title: an input, or the TV with its name.
     pub(super) fn about(self, tv: &Tv) -> String {
         match self {
             Self::Main => tv.about_input(false),
+            Self::Setup => language::say("Volume moves. Input selects.").into(),
             Self::Part(_) | Self::Guest(_) => {
                 let page = self.guest(tv).and_then(|number| tv.guests().page(number));
-                let about = page.map(|page| page.about.clone());
+                let about = page.map(|page| page.about.as_str());
                 let about = about.filter(|about| !about.is_empty());
-                about.unwrap_or_else(|| tv.own_name())
+                about.map_or_else(|| tv.own_name(), language::tell)
             }
             Self::Time => tv.date(),
-            Self::Date(draft) | Self::DateValues(draft, _) => draft.shown().date(),
+            Self::Date(draft) | Self::DateValues(draft, _) => language::date(&draft.shown()),
             Self::Sound
             | Self::Equalizer
             | Self::System
             | Self::Parts
             | Self::Zones(_)
             | Self::Terms
+            | Self::Locks
+            | Self::Pin(_)
+            | Self::Audible(_)
             | Self::Original
             | Self::Reset
             | Self::About => tv.own_name(),
@@ -200,27 +237,32 @@ impl Place {
                 Open(Self::Inputs),
                 Open(Self::System),
             ],
-            Self::Picture => vec![
-                Setting(&PICTURE_MODE),
-                Setting(&BACKLIGHT),
-                Setting(&BRIGHTNESS),
-                Setting(&CONTRAST),
-                Setting(&COLOR),
-                Setting(&TINT),
-                Setting(&SHARPNESS),
-                Setting(&GAME_LOW_LATENCY),
-                Open(Self::Light),
-                Open(Self::Colors),
-                Open(Self::Motion),
-                Open(Self::Noise),
-                Open(Self::Size),
-                Entry::SaveMode,
-                if tv.settings().is_saved_mode(tv.input()) {
-                    Open(Self::DeleteMode)
-                } else {
-                    Entry::ResetMode
-                },
-            ],
+            Self::Picture => {
+                let automatic = AUTOMATIC_MODE.is_for(tv.input());
+                let mut entries = vec![Setting(&PICTURE_MODE)];
+                entries.extend(automatic.then_some(Setting(&AUTOMATIC_MODE)));
+                entries.extend([
+                    Setting(&BACKLIGHT),
+                    Setting(&BRIGHTNESS),
+                    Setting(&CONTRAST),
+                    Setting(&COLOR),
+                    Setting(&TINT),
+                    Setting(&SHARPNESS),
+                    Setting(&GAME_LOW_LATENCY),
+                    Open(Self::Light),
+                    Open(Self::Colors),
+                    Open(Self::Motion),
+                    Open(Self::Noise),
+                    Open(Self::Size),
+                    Entry::SaveMode,
+                    if tv.settings().is_saved_mode(tv.input()) {
+                        Open(Self::DeleteMode)
+                    } else {
+                        Entry::ResetMode
+                    },
+                ]);
+                entries
+            }
             Self::Light => vec![
                 Setting(&AUTO_BRIGHTNESS),
                 Setting(&LOCAL_DIMMING),
@@ -265,7 +307,8 @@ impl Place {
             Self::Equalizer => BANDS.map(Setting).to_vec(),
             Self::Inputs => {
                 let inputs = Input::ALL.map(|input| Open(Self::Input(input)));
-                inputs.into_iter().chain([Setting(&CEC)]).collect()
+                let more = [Setting(&CEC), Open(Self::Locks)];
+                inputs.into_iter().chain(more).collect()
             }
             Self::Input(input) => {
                 let settings = [&FULL_COLOR, &HIDE_INPUT].into_iter();
@@ -275,11 +318,16 @@ impl Place {
                     .chain(rows)
                     .collect()
             }
+            Self::Setup => SetupRow::entries(),
             Self::System => {
                 let parts = tv.parts().iter().map(|part| Open(Self::Part(part)));
                 let mut entries: Vec<_> = parts.collect();
+                if tv.parts().contains(&&PHONE_CONTROL) {
+                    entries.push(Open(Self::Setup));
+                }
                 entries.extend([
                     Entry::TvName,
+                    Setting(&LANGUAGE),
                     Open(Self::Time),
                     Setting(&POWER_MODE),
                     Setting(&AUTO_POWER_OFF),
@@ -302,14 +350,27 @@ impl Place {
             Self::Date(draft) => date::rows(draft),
             Self::DateValues(draft, unit) => date::values(draft, unit),
             Self::Part(setting) => {
-                let switch = (*setting != ROOT_ACCESS).then_some(Setting(setting));
+                let switch = (!WITHOUT_SWITCH.contains(&setting)).then_some(Setting(setting));
                 let is_cast = *setting == cast::GOOGLE_TERMS;
-                let reports = is_cast.then_some(Setting(&cast::GOOGLE_REPORTS));
+                let own = cast::ALL
+                    .into_iter()
+                    .filter(|own| is_cast && *own != setting);
+                let own = own.map(Setting);
                 let rows = self.guest_rows(tv).unwrap_or_default();
-                switch.into_iter().chain(reports).chain(rows).collect()
+                switch.into_iter().chain(own).chain(rows).collect()
             }
             Self::Guest(_) => self.guest_rows(tv).unwrap_or(vec![Entry::Silent]),
             Self::Terms => vec![Entry::Refuse, Entry::Accept],
+            Self::Locks if !tv.has_pin() => vec![Entry::NewPin],
+            Self::Locks => {
+                let inputs = tv.lockable().into_iter().map(Entry::Lock);
+                inputs
+                    .chain(tv.has_hub().then_some(Entry::LockHub))
+                    .chain([Entry::NewPin, Entry::RemovePin])
+                    .collect()
+            }
+            Self::Pin(goal) => vec![Entry::EnterPin(goal), Entry::Leave],
+            Self::Audible(format) => vec![Entry::NotHeard(format), Entry::Heard(format)],
             Self::Original => {
                 vec![Entry::Leave, Entry::OriginalOnce, Entry::OriginalForGood]
             }
@@ -346,21 +407,24 @@ impl Place {
 
 impl Entry {
     pub(super) fn row(self, tv: &Tv) -> Row {
-        let action = |title: &str| (title.into(), Value::Action);
+        let action = |title| (language::say(title).into(), Value::Action);
         let (title, value) = match self {
+            Self::Setup(row) => row.row(tv),
             Self::Open(Place::Reset) => {
-                let title = "Reset to Factory Settings".into();
+                let title = language::say("Reset to Factory Settings").into();
                 (title, Value::Page(String::new()))
             }
             Self::Open(place) => (place.title(tv), Value::Page(place.summary(tv))),
-            Self::Setting(setting, input) => (setting.title.into(), shown(setting, input, tv)),
+            Self::Setting(setting, input) => {
+                (language::tell(setting.title), shown(setting, input, tv))
+            }
             Self::Value(setting, input, value) => {
                 let chosen = tv.value_of(setting, input) == value;
-                let word = tv.settings().word(setting, input, value);
+                let word = word(setting, input, value, tv);
                 let note = time::note(setting, value, tv);
                 (word, Value::Pick { chosen, note })
             }
-            Self::Date(draft, unit) => (unit.title().into(), draft.row(unit, tv)),
+            Self::Date(draft, unit) => (language::say(unit.title()).into(), draft.row(unit, tv)),
             Self::DateValue(draft, unit, value) => {
                 let chosen = draft.value(unit) == value;
                 let note = String::new();
@@ -375,37 +439,49 @@ impl Entry {
             Self::InputName(input) => {
                 let name = tv.settings().input_name(input).map(Into::into);
                 let name = name.unwrap_or_else(|| input.to_string());
-                ("Name".into(), Value::Page(name))
+                (language::say("Name").into(), Value::Page(name))
             }
             Self::TvName => {
                 let name = tv.settings().tv_name().into();
-                ("Name of the TV".into(), Value::Page(name))
+                (language::say("Name of the TV").into(), Value::Page(name))
             }
             Self::Restart => action("Restart"),
             Self::OriginalOnce => action("Start Once"),
             Self::OriginalForGood => action("Start From Now On"),
             Self::ResetEverything => action("Reset"),
+            Self::EnterPin(_) => action("Enter PIN"),
+            Self::NewPin if tv.has_pin() => action("Change PIN"),
+            Self::NewPin => action("Choose a PIN"),
+            Self::RemovePin => action("Remove PIN and Locks"),
+            Self::LockHub => ("Lumo Hub".into(), Value::Switch(tv.hub_locked())),
+            Self::Lock(input) => (input.to_string(), Value::Switch(tv.is_locked(input))),
             Self::Refuse => action("Not Now"),
             Self::Accept => action("Accept"),
+            Self::NotHeard(_) => action("No"),
+            Self::Heard(_) => action("Yes"),
             Self::Leave => action("Cancel"),
-            Self::Silent => ("No answer".into(), Value::Fact(String::new())),
+            Self::Silent => {
+                let title = language::say("No answer").into();
+                (title, Value::Fact(String::new()))
+            }
             Self::Guest(..) => {
-                let title = self.guest_row(tv).map(|row| row.title.clone());
+                let title = self.guest_row(tv).map(|row| language::tell(&row.title));
                 let value = self.guest_value(tv).map(guest_value);
                 (title.unwrap_or_default(), value.unwrap_or(Value::Action))
             }
             Self::Version => {
                 let version = concat!("Lumo TV ", env!("CARGO_PKG_VERSION"));
-                ("Version".into(), Value::Fact(version.into()))
+                (language::say("Version").into(), Value::Fact(version.into()))
             }
             Self::Resolution => {
-                let none = || "No picture".into();
-                let signal = tv.signal().map_or_else(none, |signal| signal.to_string());
-                ("Resolution".into(), Value::Fact(signal))
+                let none = || language::say("No picture").into();
+                let signal = tv.about_picture().unwrap_or_else(none);
+                (language::say("Resolution").into(), Value::Fact(signal))
             }
             Self::SoundFormat => {
                 let format = tv.sound().map_or("No sound", |sound| sound.format.title());
-                ("Sound Format".into(), Value::Fact(format.into()))
+                let format = language::say(format).into();
+                (language::say("Sound Format").into(), Value::Fact(format))
             }
         };
         Row {
@@ -422,6 +498,7 @@ impl Entry {
                 let obstacle = self.guest_row(tv).map(|row| row.obstacle.clone());
                 return obstacle.filter(|why| !why.is_empty()).map(Into::into);
             }
+            Self::Setup(row) => row.obstacle(tv),
             Self::Open(Place::Part(setting)) => tv.obstacle(setting),
             Self::Setting(setting, _) => tv.obstacle(setting),
             Self::Open(Place::Date(_)) | Self::SetClock(_) => date::obstacle(tv),
@@ -433,6 +510,12 @@ impl Entry {
             Self::ResetMode if !tv.settings().is_changed_mode(tv.input()) => {
                 Some("This picture mode has its usual values.")
             }
+            Self::EnterPin(_) if tv.takes_no_pin() => {
+                Some("The PIN was wrong too often. Wait a while, then try again.")
+            }
+            Self::Lock(input) if !tv.is_locked(input) && tv.is_last_open(input) => {
+                Some("One of the sockets stays open, so that the TV has something to show.")
+            }
             Self::ResetTuner if !tv.settings().is_tuned(tv.input()) => {
                 Some("Nobody has tuned this picture mode.")
             }
@@ -441,9 +524,16 @@ impl Entry {
         own.map(Into::into)
     }
 
-    /// What a person has to know about it at the moment.
+    /// What a person has to know about it at the moment, in the language of the screen.
     pub(super) fn help(self, tv: &Tv) -> Cow<'static, str> {
-        self.obstacle(tv).unwrap_or_else(|| self.purpose(tv))
+        match (self.obstacle(tv), self) {
+            (Some(why), _) => language::explain(why),
+            (None, Self::Value(setting, _, value)) if *setting == TIME_ZONE => {
+                time::about_zone(value)
+            }
+            (None, Self::Open(Place::Zones(part))) => language::place(PARTS[part].about).into(),
+            (None, _) => language::explain(self.purpose(tv)),
+        }
     }
 
     /// What it is for.
@@ -456,6 +546,10 @@ impl Entry {
             Self::Silent => "This part of Lumo does not answer at the moment.",
             Self::Value(setting, _, value) if *setting == TIME_ZONE => {
                 return time::about_zone(value);
+            }
+            Self::Setup(row) => row.help(tv),
+            Self::Open(Place::Setup) => {
+                "Connect a phone or remove a lost one using the buttons on the TV."
             }
             Self::Open(Place::Part(setting)) => setting.help,
             Self::Open(Place::Time) => "What time it is, and how the TV shows it.",
@@ -472,6 +566,20 @@ impl Entry {
             Self::Setting(setting, _) if *setting == BACKLIGHT && tv.settings().are_for_hdr() => {
                 "How bright this HDR picture is. At 50 it has the light that it was made with, \
                  as far as the screen can."
+            }
+            Self::Setting(setting, input) if *setting == AUTOMATIC_MODE => {
+                match tv.settings().chosen_for(input) {
+                    Some(Purpose::Film) => {
+                        "This is a film, so it has natural colors and no added motion."
+                    }
+                    Some(Purpose::Game) => {
+                        "Such a picture comes from a game, so it gets to the screen without delay."
+                    }
+                    Some(Purpose::Computer) => {
+                        "Such a picture comes from a computer, so every pixel stays sharp."
+                    }
+                    Some(Purpose::Any) | None => setting.help,
+                }
             }
             Self::Setting(setting, _) | Self::Value(setting, ..) => setting.help,
             Self::ScreenOff => "Only the sound stays. Any key brings the picture back.",
@@ -529,10 +637,37 @@ impl Entry {
                 "This accepts Google's Terms of Service and Privacy Policy: \
                  policies.google.com/terms and /privacy."
             }
+            Self::Open(Place::Locks) => {
+                "Which inputs open only with a PIN, for example for children."
+            }
+            Self::EnterPin(Goal::Show(_) | Goal::Hub) => {
+                "This input opens with the PIN. It stays open until you choose another one or \
+                 switch the TV off."
+            }
+            Self::EnterPin(_) => "This needs the PIN of the locked inputs.",
+            Self::NewPin => {
+                "4 to 8 digits. If you forget them, only a login over the network can remove \
+                 them."
+            }
+            Self::RemovePin => "All inputs are open again.",
+            Self::Lock(_) | Self::LockHub => {
+                "A locked input opens with the PIN, and closes with the next input or when the TV \
+                 goes off."
+            }
+            Self::NotHeard(format) => {
+                return format!(
+                    "The TV stops sending {format}. A device that cannot play it is silent or \
+                     makes a noise."
+                )
+                .into();
+            }
+            Self::Heard(format) => {
+                return format!("Keeps {format}. The TV does not ask again.").into();
+            }
             Self::Leave => "Everything stays as it is.",
             Self::ResetEverything | Self::Open(Place::Reset) => {
-                "Deletes all settings, names, Wi-Fi networks, and paired phones and assistants. \
-                 The TV then starts again. This cannot be undone."
+                "Deletes all settings, Web apps, sign-ins, Wi-Fi networks and paired devices. \
+                 The TV restarts. This cannot be undone."
             }
             _ => "",
         };
@@ -545,28 +680,42 @@ impl Place {
     fn summary(self, tv: &Tv) -> String {
         match self {
             Self::Input(input) => tv.shown_name(input).unwrap_or_default(),
+            Self::Locks => {
+                let inputs = tv.lockable().into_iter();
+                match inputs.filter(|input| tv.is_locked(*input)).count()
+                    + usize::from(tv.has_hub() && tv.hub_locked())
+                {
+                    0 => language::say("None").into(),
+                    count => count.to_string(),
+                }
+            }
             // Without a zone there is no time, so that is what the page is for first.
             Self::Time if tv.value(&TIME_ZONE) != 0 => tv.clock(),
             Self::Time | Self::Parts => {
                 let zone = tv.value(&TIME_ZONE);
-                tv.settings().word(&TIME_ZONE, tv.input(), zone)
+                word(&TIME_ZONE, tv.input(), zone, tv)
             }
             Self::Zones(part) => time::part_summary(part, tv).into(),
             Self::Part(setting) => {
                 let page = self.guest(tv).and_then(|number| tv.guests().page(number));
-                match page.map(|page| page.summary.as_str()) {
+                let summary = match page.map(|page| page.summary.as_str()) {
                     _ if !runs(setting, tv) => "Off",
-                    // Only its program knows whether it is on.
-                    None if *setting == ROOT_ACCESS => "",
+                    // Only its program knows whether it is on, or there is nothing to say.
+                    None | Some("") if WITHOUT_SWITCH.contains(&setting) => "",
                     None | Some("") => "On",
                     Some(summary) => summary,
-                }
-                .into()
+                };
+                language::tell(summary)
             }
             _ => {
                 let changed = |setting| tv.settings().is_changed(setting, tv.input());
                 let changed = self.tuned().iter().any(changed);
-                if changed { "Changed" } else { "" }.into()
+                if changed {
+                    language::say("Changed")
+                } else {
+                    ""
+                }
+                .into()
             }
         }
     }
@@ -584,6 +733,24 @@ impl Place {
     }
 }
 
+/// The word for a value, in the language of the screen.
+fn word(setting: &'static Setting, input: Input, value: i16, tv: &Tv) -> String {
+    let word = || tv.settings().word(setting, input, value);
+    match setting.kind {
+        Kind::Mode => mode_word(&word()),
+        // Each of these is in its own language.
+        _ if *setting == LANGUAGE => word(),
+        _ if *setting == TIME_ZONE => match usize::try_from(value).ok() {
+            Some(place) if place > 0 => zones::NAMES
+                .get(place)
+                .map_or("", |zone| language::place(zone))
+                .into(),
+            _ => language::tell(&word()),
+        },
+        _ => language::tell(&word()),
+    }
+}
+
 /// A value as the page shows it.
 fn shown(setting: &'static Setting, input: Input, tv: &Tv) -> Value {
     let value = tv.value_of(setting, input);
@@ -596,7 +763,7 @@ fn shown(setting: &'static Setting, input: Input, tv: &Tv) -> Value {
             highest,
         },
         Kind::Choice(_) | Kind::Mode => Value::Choice {
-            name: tv.settings().word(setting, input, value),
+            name: word(setting, input, value, tv),
             place: value as usize,
             count: highest as usize + 1,
         },

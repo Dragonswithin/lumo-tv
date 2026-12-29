@@ -15,9 +15,10 @@ use lumo_base::clients::{Question, listen};
 use lumo_base::clock::kernel;
 use lumo_base::guest::{Guests, Reply};
 use lumo_base::settings::Settings;
-use lumo_base::settings::general::PHONE_CONTROL;
+use lumo_base::settings::general::{HUB, NETWORK, PHONE_CONTROL};
 use lumo_base::signal::Signal;
 use lumo_base::tv::{Order, Tv};
+use lumo_base::{canvas::Canvas, screen::scene, view::View};
 use lumo_line::server::Server;
 use lumo_line::{json as line, wait};
 use lumo_net::link::Address;
@@ -29,11 +30,15 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
+#[path = "neighbors/panel.rs"]
+mod panel;
+
 /// How often the TV looks whether something is due.
 const TICK: Duration = Duration::from_millis(50);
 
 enum Event {
     Question(Question),
+    Local(String),
     /// `lumo-phone` has answered for the menu.
     Reply(Reply),
 }
@@ -41,7 +46,7 @@ enum Event {
 fn main() -> Result<()> {
     let mut arguments = std::env::args().skip(1);
     let (Some(folder), Some(address)) = (arguments.next(), arguments.next()) else {
-        eprintln!("usage: neighbors FOLDER ADDRESS/SIZE");
+        eprintln!("usage: neighbors FOLDER ADDRESS/SIZE [hub|setup]");
         std::process::exit(2);
     };
     let folder = PathBuf::from(folder);
@@ -52,14 +57,23 @@ fn main() -> Result<()> {
     std::thread::spawn(move || network(server, address));
     let (sender, events) = channel();
     let replies = sender.clone();
-    let programs = vec![(&PHONE_CONTROL, folder.join("phone"))];
+    let mode = arguments.next();
+    let hub = mode.as_deref() == Some("hub");
+    let setup = mode.as_deref() == Some("setup");
+    if setup {
+        panel::buttons(sender.clone());
+    }
+    let mut programs = vec![(&PHONE_CONTROL, folder.join("phone"))];
+    if hub {
+        programs.push((&HUB, folder.join("hub")));
+    }
     let guests = Guests::start(programs, move |reply| {
         replies.send(Event::Reply(reply)).is_ok()
     })?;
     listen(&base, move |question| {
         sender.send(Event::Question(question)).is_ok()
     })?;
-    television(&events, &guests, &folder.join("pin"))
+    television(&events, &guests, &folder.join("pin"), hub, setup)
 }
 
 fn read(address: &str) -> Option<Address> {
@@ -71,12 +85,26 @@ fn read(address: &str) -> Option<Address> {
 }
 
 /// Do what the main thread of the base does, up to the chips.
-fn television(events: &Receiver<Event>, guests: &Guests, file: &Path) -> Result<()> {
+fn television(
+    events: &Receiver<Event>,
+    guests: &Guests,
+    file: &Path,
+    hub: bool,
+    setup: bool,
+) -> Result<()> {
     // Somebody has said where the TV is, so it has a clock.
     let settings = Settings::read("timezone = Eastern Time\n");
     let mut tv = Tv::new(settings, Instant::now());
     tv.plugged([true; 5], Instant::now());
-    tv.found(vec![&PHONE_CONTROL]);
+    let mut panel = panel::Panel::default();
+    let mut display = (hub || setup).then(|| (View::new(), Canvas::new()));
+    tv.found(if hub {
+        vec![&NETWORK, &PHONE_CONTROL, &HUB]
+    } else if setup {
+        vec![&NETWORK, &PHONE_CONTROL]
+    } else {
+        vec![&PHONE_CONTROL]
+    });
     let signal = Signal {
         width: 3840,
         height: 2160,
@@ -85,12 +113,26 @@ fn television(events: &Receiver<Event>, guests: &Guests, file: &Path) -> Result<
         hdr: None,
     };
     tv.picture(Some(signal), Instant::now());
+    if setup {
+        tv.offer_phone_setup(Instant::now());
+    }
     let mut shown = None;
     loop {
         let event = events.recv_timeout(TICK);
         let now = Instant::now();
         tv.tell_time(kernel::now(), now);
+        let local = matches!(&event, Ok(Event::Local(_)));
         let question = match event {
+            Ok(Event::Local(command)) => {
+                panel.local(&command, &mut tv, now);
+                None
+            }
+            Ok(Event::Question(question)) if panel.blocked(&question.line) => {
+                question.answer(vec![
+                    r#"{"failed":"pin","why":"choose Bluetooth first"}"#.into(),
+                ]);
+                None
+            }
             Ok(Event::Question(question)) => Some(question),
             Ok(Event::Reply(reply)) => {
                 tv.hear_guest(&reply, now);
@@ -121,6 +163,20 @@ fn television(events: &Receiver<Event>, guests: &Guests, file: &Path) -> Result<
                 Order::Show(_) | Order::Wake(_) => tv.picture(Some(signal), now),
                 _ => {}
             }
+        }
+        if tv.needs_web_offers() {
+            tv.web_offers(None);
+        }
+        if let Some((view, canvas)) = &mut display {
+            let frame = scene(&tv, false);
+            view.draw_with(canvas, &frame, tv.keyboard(), now);
+            canvas.take_changes();
+            if view.hub_uncovered() {
+                tv.presented(&frame);
+            }
+        }
+        if local {
+            panel.report(&tv);
         }
     }
 }

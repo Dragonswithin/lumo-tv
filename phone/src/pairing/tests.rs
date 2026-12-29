@@ -87,7 +87,7 @@ fn a_phone_is_paired_with_the_pin_on_the_screen() {
     assert_eq!((room.pin(), room.pairing.deadline()), (None, None));
     let text = "Phone of one can control this TV now.";
     let orders = [
-        json!({"order": "pin"}),
+        json!({"order":"pin","request":number}),
         json!({"order": "say", "text": text}),
     ];
     assert_eq!(room.base.done(), orders);
@@ -310,6 +310,98 @@ fn a_phone_that_cannot_be_saved_is_not_paired() {
     std::fs::remove_dir_all(room.scratch.path()).unwrap();
     assert_eq!(room.pair("one", None), Err(Refusal::FAILURE));
     assert_eq!((room.phones.list().len(), room.pin()), (0, None));
+}
+
+#[test]
+fn dismissed_prompts_cannot_replace_a_phone_or_block_another() {
+    let mut room = Room::new("dismissed");
+    let first = key(room.pair("one", None));
+    for key in ["back", "exit", "off", "listen"] {
+        let item = room.start("one").unwrap().unwrap();
+        let pin = room.pin().unwrap();
+        room.base.ask(&json!({"order":"press","key":key})).unwrap();
+        if matches!(key, "off" | "listen") {
+            assert_eq!(room.start("one"), Err(Refusal::BLOCKED));
+            room.base.ask(&json!({"order":"press","key":"on"})).unwrap();
+        }
+        assert_eq!(room.enter("one", &item, &pin), Err(Refusal::BLOCKED));
+        assert_eq!(room.pin(), None);
+        assert!(room.phones.find(&first).is_some());
+    }
+    let stale = room.start("one").unwrap().unwrap();
+    let pin = room.pin().unwrap();
+    room.base
+        .ask(&json!({"order":"press","key":"back"}))
+        .unwrap();
+    let second = room.start("two").unwrap().unwrap();
+    let new_pin = room.pin().unwrap();
+    assert_eq!(
+        room.enter("one", &stale, &pin),
+        Err(Refusal::PAIRING_DENIED)
+    );
+    key(room.enter("two", &second, &new_pin));
+    assert!(room.phones.find(&first).is_some());
+}
+
+#[test]
+fn an_unanswered_confirmation_or_closed_permission_leaves_no_new_key() {
+    let mut room = Room::new("lost-confirmation");
+    let item = room.start("one").unwrap().unwrap();
+    let pin = room.pin().unwrap();
+    room.base.runs = false;
+    assert_eq!(room.enter("one", &item, &pin), Err(Refusal::BUSY));
+    room.base.runs = true;
+    assert_eq!(
+        room.enter("one", &item, &pin),
+        Err(Refusal::INVALID_PARAMETER)
+    );
+    let request = json!({"DEVICE_ID":"ai","DEVICE_NAME":"AI","DEVICE_KIND":"assistant"});
+    let item = room.ask(START, &request).unwrap().unwrap();
+    let pin = room.pin().unwrap();
+    room.phones.switch_assistants(false).unwrap();
+    assert_eq!(room.enter("ai", &item, &pin), Err(Refusal::BLOCKED));
+    assert_eq!(room.pin(), None);
+    assert!(room.phones.list().is_empty());
+}
+
+/// An older Base ignores the new field. It still checks the screen mark on removal.
+struct Earlier(Base);
+impl Program for Earlier {
+    fn ask(&mut self, order: &Value) -> Result<Vec<Value>, Failure> {
+        let mut line = order.clone();
+        line.as_object_mut().unwrap().remove("request");
+        self.0.ask(&line)
+    }
+    fn tell(&mut self, _: &Value) -> Result<(), Failure> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn earlier_base_requires_a_visible_prompt_and_the_same_screen() {
+    let mut room = Room::new("earlier-prompt");
+    let mut base = Earlier(Base::new(""));
+    let mut pair = |base: &mut Earlier, cancel: bool| {
+        let body = json!({"DEVICE_ID":"a","DEVICE_NAME":"One"});
+        let mut item = room
+            .pairing
+            .start(base, &room.phones, room.now, &body)
+            .unwrap();
+        item["DEVICE_ID"] = "a".into();
+        item["RESPONSE_VALUE"] = base.0.tv.pin().unwrap().into();
+        if cancel {
+            base.ask(&json!({"order":"press","key":"back"})).unwrap();
+        }
+        room.pairing.pair(base, &mut room.phones, room.now, &item)
+    };
+    assert_eq!(pair(&mut base, true), Err(Refusal::BLOCKED));
+    assert!(pair(&mut base, false).is_ok());
+    assert!(
+        base.0
+            .done()
+            .iter()
+            .any(|o| o["order"] == "pin" && o["seen"].is_string())
+    );
 }
 
 #[test]

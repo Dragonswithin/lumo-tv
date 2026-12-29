@@ -19,7 +19,10 @@ from PIL import ImageFont
 ENGLISH = "".join(map(chr, range(0x20, 0x7F))) + "–—‘’“”…•·×−"
 # The names of devices and what people call them: Latin-1 and Latin Extended-A have the letters of nearly every
 # language that is written with Latin ones.
-NAMES = ENGLISH + "".join(chr(code) for code in range(0xA1, 0x180) if chr(code) not in "\xad·×")
+# The first letter is a space that no line breaks at. French has one before some signs.
+NAMES = ENGLISH + "\xa0" + "".join(chr(code) for code in range(0xA1, 0x180) if chr(code) not in "\xad·×")
+# What the other languages of the screen need beside English.
+SCREEN = ENGLISH + "\xa0¡¿ÀÁÂÇÈÉÊËÍÎÏÑÓÔÙÚÛÜàáâçèéêëíîïñóôùúûüŒœ"
 # The size of a font in the unit of its file. src/text.rs counts on it.
 EM = 2048
 REGULAR, BOLD, MONO = "DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSansMono-Bold.ttf"
@@ -31,7 +34,7 @@ FACES = (
     ("BODY", 36, REGULAR, NAMES, 0),
     ("LABEL", 40, BOLD, NAMES, 10),
     ("NAME", 52, BOLD, NAMES, 15),
-    ("TITLE", 76, BOLD, ENGLISH, 20),
+    ("TITLE", 76, BOLD, SCREEN, 20),
     ("NUMBER", 132, BOLD, "0123456789", 0),
     ("LOGO", 150, BOLD, "Lumo", 30),
     ("CODE", 44, MONO, ENGLISH, 0),

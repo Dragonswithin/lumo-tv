@@ -69,7 +69,7 @@ fn a_sentence_at_the_start_waits_for_the_light() {
 /// Sound that nobody plays.
 const LOST: Option<Heard> = Some(Heard {
     format: Format::Dts,
-    handed_on: false,
+    leaves: Format::Stereo,
 });
 
 /// What the TV says about DTS that nobody plays.
@@ -93,6 +93,59 @@ fn the_tv_says_once_why_it_is_silent() {
         tv.hears(None);
         assert_eq!(silence(&mut tv, now), None);
     }
+}
+
+#[test]
+fn a_cable_that_is_too_bad_turns_full_color_off_until_somebody_wants_it_again() {
+    let (mut tv, now) = tv();
+    let is_on = |tv: &Tv| tv.promise().full_color;
+    assert_eq!(is_on(&tv), [true; 5]);
+    assert_eq!(tv.give_up_full_color(hdmi(2), now), Some(Order::Cards));
+    assert_eq!(is_on(&tv), [true, false, true, true, true]);
+    assert!(
+        tv.notice()
+            .unwrap()
+            .contains("HDMI-2 cannot do Full UHD Color")
+    );
+    // The TV remembers it.
+    let text = tv.settings().text();
+    assert!(text.contains("hdmi2.hdmi_color = Off\n"), "{text}");
+    wait(&mut tv, now + ms(9_900));
+    assert!(tv.notice().is_some());
+    wait(&mut tv, now + ms(10_000));
+    assert_eq!(tv.notice(), None);
+    // Somebody has turned it off in the same moment.
+    assert_eq!(tv.give_up_full_color(hdmi(2), now), None);
+    assert_eq!(tv.notice(), None);
+    let order = tv.change_of(&FULL_COLOR, hdmi(2), 1, now);
+    assert_eq!((order, is_on(&tv)), (Some(Order::Cards), [true; 5]));
+}
+
+#[test]
+fn full_color_stays_on_for_somebody_who_has_turned_it_on() {
+    let (mut tv, now) = tv();
+    assert_eq!(tv.promise().by_hand, [false; 5]);
+    // On an input that has it already, this is news as well, and the TV remembers it.
+    let on = |tv: &mut Tv| tv.change_of(&FULL_COLOR, hdmi(2), 1, now);
+    assert_eq!((on(&mut tv), on(&mut tv)), (Some(Order::Cards), None));
+    assert_eq!(tv.promise().by_hand, [false, true, false, false, false]);
+    let text = tv.settings().text();
+    assert!(text.contains("hdmi2.hdmi_color = On\n"), "{text}");
+    assert!(Settings::read(&text).has_full_color_by_hand(hdmi(2)));
+    // The verdict about the time before comes too late.
+    assert_eq!(tv.give_up_full_color(hdmi(2), now), None);
+    assert_eq!((tv.promise().full_color, tv.notice()), ([true; 5], None));
+    tv.doubt_full_color(hdmi(2), now);
+    let words =
+        "No picture from HDMI-2. If the cable cannot do Full UHD Color, turn it off in the menu.";
+    assert_eq!(tv.notice(), Some(words));
+    assert_eq!(tv.promise().full_color, [true; 5]);
+    // Off is a choice, too, and has nothing to do with this.
+    let order = tv.change_of(&FULL_COLOR, hdmi(2), 0, now);
+    assert_eq!(
+        (order, tv.promise().by_hand),
+        (Some(Order::Cards), [false; 5])
+    );
 }
 
 #[test]
@@ -138,6 +191,7 @@ fn input_again_and_again_goes_on_and_waiting_chooses() {
     let focus = |tv: &Tv| match tv.choice().unwrap().focus {
         Card::Socket(input) => Some(input.number()),
         Card::Menu => None,
+        Card::Hub => panic!("Hub is absent"),
     };
     let presses = |tv: &mut Tv| {
         let press = |_| (tap(tv, now, &[Key::Input]), focus(tv)).1;
@@ -297,6 +351,68 @@ fn a_held_channel_key_goes_on_only_in_a_list() {
     hold(&mut tv, start + ms(3000));
     let page = tv.menu().unwrap().page(&tv);
     assert_eq!(page.focus, Some(0));
+}
+
+#[test]
+fn first_pairing_offers_both_links_and_keeps_the_input_underneath() {
+    use crate::settings::general::NETWORK;
+    let (mut set, now) = tv();
+    for parts in [vec![], vec![&NETWORK], vec![&PHONE_CONTROL]] {
+        set.found(parts);
+        set.offer_phone_setup(now);
+        assert!(set.menu().is_none());
+    }
+    set.found(vec![&NETWORK, &PHONE_CONTROL]);
+    tap(&mut set, now, &[Key::Socket(hdmi(5))]);
+    let before = set.settings().text();
+    set.offer_phone_setup(now);
+    let page = set.menu().unwrap().page(&set);
+    assert_eq!(page.depth, 0);
+    assert_eq!(page.focus, Some(0));
+    assert_eq!(page.rows[0].title, "Wi-Fi");
+    assert_eq!(page.rows[1].title, "Bluetooth");
+    assert!(!page.rows[1].works);
+    tap(&mut set, now, &[REAR_UP, REAR_INPUT]);
+    assert!(set.menu().is_none());
+    assert_eq!(set.settings().text(), before);
+    assert_eq!(set.input(), hdmi(5));
+    set.offer_phone_setup(now);
+    assert!(tap(&mut set, now, &[Key::Back]).is_empty());
+    assert!(set.menu().is_none());
+    set.offer_phone_setup(now);
+    let now = now + Duration::from_secs(301);
+    wait(&mut set, now);
+    assert!(set.menu().is_none());
+    assert_eq!(set.input(), hdmi(5));
+    for key in [Key::Listen, Key::Off] {
+        let mut dark = set.clone();
+        tap(&mut dark, now, &[key]);
+        dark.offer_phone_setup(now);
+        assert!(!dark.screen_on() && dark.menu().is_none());
+    }
+}
+
+#[test]
+fn rear_input_dismisses_a_pairing_prompt_without_selecting_under_it() {
+    let (mut tv, now) = tv();
+    let prompt = r#"{"order":"pin","pin":"1234","request":134567}"#;
+    tv.answer(prompt, now);
+    assert_eq!(tv.pin(), Some("1234"));
+    assert!(tap(&mut tv, now, &[REAR_INPUT]).is_empty());
+    assert!(tv.pin().is_none() && tv.choice().is_none());
+    tap(&mut tv, now, &[REAR_INPUT, REAR_UP]);
+    let before = tv.choice().unwrap();
+    tv.answer(prompt, now);
+    tap(&mut tv, now, &[REAR_INPUT]);
+    assert_eq!(tv.choice(), Some(before));
+    tap(&mut tv, now, &[REAR_INPUT]);
+    let before = tv.menu().unwrap().page(&tv);
+    tv.answer(prompt, now);
+    tap(&mut tv, now, &[REAR_INPUT]);
+    assert!(tv.pin().is_none());
+    assert_eq!(tv.menu().unwrap().page(&tv), before);
+    assert_eq!(tv.input(), hdmi(1));
+    assert_eq!(tv.volume(), 20);
 }
 
 #[test]
@@ -462,6 +578,39 @@ fn the_label_stays_until_the_picture_or_a_word_about_it_comes() {
     assert!(!tv.shows_label());
     tv.pass(now + ms(1000));
     assert!(tv.shows_label() && !tv.trouble());
+}
+
+#[test]
+fn a_movie_from_the_net_has_its_own_name_and_a_label_only_for_another_light() {
+    let (mut tv, now) = tv();
+    let terms = &crate::settings::cast::GOOGLE_TERMS;
+    tv.found(vec![terms]);
+    tv.change(terms, 1, now);
+    tap(&mut tv, now, &[Key::Socket(Input::CAST)]);
+    tv.picture(picture(), now);
+    tv.pass(now + LABEL_STAYS);
+    assert_eq!(tv.about_input(false), "Chromecast \u{b7} 1080p 60");
+    let now = now + LABEL_STAYS;
+    let mut shows = |width, height, hdr| {
+        let rate = 24;
+        let movie = picture().map(|page| Signal {
+            width,
+            height,
+            rate,
+            hdr,
+            ..page
+        });
+        tv.picture(movie, now);
+        (tv.about_picture().unwrap(), tv.shows_label())
+    };
+    // The network gets faster, and then a film in Dolby Vision begins.
+    assert_eq!(shows(1280, 536, None), ("720p 24".into(), false));
+    assert_eq!(shows(3840, 1606, None), ("4K 24".into(), false));
+    let light = Some(Hdr::DolbyVision);
+    assert_eq!(
+        shows(3840, 1606, light),
+        ("4K 24 Dolby Vision".into(), true)
+    );
 }
 
 /// The chips need about 6 seconds for the change from a device with 1080p to one with 4K, and

@@ -1,0 +1,144 @@
+# Private ARM WebKit builds
+
+Cross-build WPE WebKit 2.54.6 for the local [media test](../gst/README.md)
+or for an explicit [viewer 3 comparison](#ordinary-viewer-3). The ordinary
+Web Engine uses Debian's package by default. These cross-build scripts
+have no installer, device or guest entry point.
+
+The default build includes the source hook in [external.py](../gst/external.py).
+Each process must opt in. With `LUMO_WPE_EXTERNAL=1` and the private
+`lumoframes` plugin, WebKit receives a sample with the negotiated caps
+and segment for its own timing, orientation and dimensions. The plugin
+presents the frame separately, so WebKit can skip waiting for a CPU repaint. The headless
+view can keep accelerated compositing disabled. The hook alone grants
+no fullscreen permission or device access.
+
+## Build and consume in one step
+
+Run from the checkout on an amd64 Linux build host. This command builds
+and verifies the four files, then discards them. Put any private fixture
+consumer inside the same step.
+
+Define [`lumo_web_check`](../../../README.md#private-scratch-for-host-checks) in this shell first.
+
+```sh
+lumo_web_check bash -eu -c '
+    bash web/gpu/tests/wpe-build/build.sh --fetch
+    cd "$TMPDIR/wpe-external"
+    sha256sum --check --strict SHA256SUMS
+'
+```
+
+To compare upstream GStreamer handling with the same compiler settings,
+run `bash web/gpu/tests/wpe-build/build.sh --platform --fetch` inside the
+step and use `$TMPDIR/wpe-platform`. This build skips `external.py` entirely.
+Staging requires WebKit's `WEBKIT_GST_HOLE_PUNCH_QUIRK` environment marker
+and rejects the local hook, plugin and signal strings. The build leaves
+sink selection to the test launcher. The two directories are independent.
+
+`--fetch` permits downloads from the Debian HTTPS mirror. For offline
+builds omit it and set `LUMO_WPE_ARCHIVES` to a directory containing the
+original pinned archives. The helper never executes an ARM binary, runs
+a package manager or installs anything into the host.
+
+* [sources.lock](sources.lock) identifies the Debian WebKit source,
+  packaging and signed indexes. Both builds apply the Debian GStreamer
+  dependency detection fix before compiling.
+* [arm.lock](arm.lock) adds build inputs to the checked ARM packages
+  and Linux headers in [the Web SDK](../../../dependencies.lock). This
+  source build omits the prebuilt WebKit and its development package.
+* [native.lock](native.lock) supplies private Ruby, gperf and unifdef
+  tools. The host supplies Clang and lld, LLVM tools, CMake, Ninja,
+  pkg-config, glib-compile-resources, GNU Make, Bison, Flex, Perl,
+  Python, bsdtar, patch, curl and standard Linux utilities. The initial
+  build used Clang 23.1.7 and CMake 4.5.2. Input hashes do not guarantee
+  identical output across host toolchain versions.
+
+The build uses Cortex-A9 Thumb-2, NEON and the armhf ABI. Ninja runs
+at nice 12 with a 4 GiB address-space limit per process. The default
+build uses up to ten jobs with a load limit of 27. The platform
+comparison uses up to eight jobs. CMake selects the 2.0 API, WPEPlatform
+headless display, GStreamer and the existing bubblewrap paths. The test
+viewer retains its runtime limits on JIT and graphics. The build omits
+Wayland and DRM display backends, WebGL, speech synthesis, the sample browser,
+WebDriver, documentation and introspection.
+
+The first host build retained all 70 WPE, WebKit and JavaScriptCore
+functions called directly by the viewer. It omitted 23 Wayland and DRM
+exports from Debian's library. Its direct library dependencies were a
+subset of the packaged version's. Only the headless experiment has been
+checked at this level.
+
+The initial clip test used the compiler's default 32-bit time and
+file offsets. The current build explicitly sets both to 64 bits to
+match Debian armhf, including all precompiled headers. Staging checks
+the resulting glibc imports. A short clip cannot establish large-file
+or post-2038 behavior.
+
+## Handoff
+
+Use the four files together from `$TMPDIR/wpe-external` or
+`$TMPDIR/wpe-platform` after checking `SHA256SUMS` inside that folder.
+The build verifies ARM hard-float headers, the WebKit SONAME and child
+linkage, the selected media markers and the existing 96 MiB per-file
+ceiling. The consumer still needs to check the combined test image
+against its actual runtime libraries.
+
+| File | Role |
+| --- | --- |
+| `libWPEWebKit-2.0.so.1` | Shared WebKit implementation |
+| `libWPEInjectedBundle.so` | Matching process extension entry point |
+| `WPEWebProcess` | Sandboxed web child |
+| `WPENetworkProcess` | Sandboxed network child |
+
+No GPU process, extra graphics driver, registry or browser tool enters
+the handoff. A successful cross-build establishes neither playback nor
+display performance.
+
+## Ordinary viewer 3
+
+Only the four files in [platform.sha256](platform.sha256) qualify for
+the [owner-only graphics kit](../../BUILD.md). A different compiler,
+source change or instruction set can produce different hashes. Stop on
+a mismatch and review the inputs before considering new pins.
+
+With the private graphics environment from that guide already set, run
+the following from the checkout inside one foreground scratch step.
+Set `HUB_BASE` to the verified current archive and `OUT` to a new private
+host folder outside the checkout. For a controller that can upgrade and
+undo one approved CPU engine, also set
+`LUMO_WEB_PREVIOUS_RECEIPT="$PREVIOUS_ENGINE_FOLDER/engine.json"` and
+export it before the build. Keep the complete old package in that absolute
+host folder. Omit the variable for a comparison or a fresh installation.
+
+```sh
+bash web/gpu/tests/wpe-build/build.sh --platform --fetch
+export LUMO_WPE_PLATFORM="$TMPDIR/wpe-platform"
+export LUMO_WEB_GPU=window WEB_SCOPE=runtime
+python3 -BI web/wpe.py
+bash web/build.sh
+```
+
+Keep the WPE directory directly under the private scratch root. To check
+the two browser trees without producing a kit, set the same variables
+and run `python3 -BI "$repo/web/gpu/tests/wpe-build/check.py"` from the
+ordinary compiled Web SDK directory. Use the absolute checkout path for
+`repo`. The comparison reads the existing browser inputs, builds both
+dependency trees in scratch and checks that the viewer, launcher,
+relays and retained libraries match. It never reads the owner's driver.
+
+The selected library and child programs determine the linked libraries
+in the payload. The foreground helper names still point to Lumo relays.
+The browser keeps the ordinary sandbox, fonts, sign-in interface and
+disabled media settings. The package includes no media plugins. An
+ordinary refresh cannot discard obsolete files. The optional
+[restricted engine upgrade](../../BUILD.md#restricted-engine-upgrade)
+can retire the 18 libraries absent from this build and restore them
+from the previous package. The support controller embeds both file
+lists after verifying the packages. It stores no backup payload on the TV.
+
+The host kit records the source archives, SDK and build package pins,
+recipe and four output hashes alongside the notices. The notices use
+Debian's common license texts or the equivalent SPDX texts installed on
+the build host. No build inputs, notices or development tools enter the
+TV payload.

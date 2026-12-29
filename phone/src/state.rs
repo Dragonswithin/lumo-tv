@@ -46,6 +46,34 @@ impl State {
         &self.0["sound"]
     }
 
+    /// Older Base versions do not confirm individual app presentations.
+    /// A present null is a supported read with nothing to identify.
+    pub fn foreground(&self) -> Result<Option<&str>, Refusal> {
+        match self.0.get("foreground") {
+            None => Err(Refusal::URI_NOT_FOUND),
+            Some(Value::Null) => Ok(None),
+            Some(Value::String(id)) if self.0["on"] == true && self.0["screen"] == true => {
+                Ok(Some(id))
+            }
+            _ => Err(Refusal::FAILURE),
+        }
+    }
+
+    pub(crate) fn shortcut_ready(&self, ticket: &str) -> Result<bool, Refusal> {
+        let status = &self.0["shortcut"];
+        if self.0["on"] != true || self.0["screen"] != true || status["ticket"] != ticket {
+            return Err(Refusal::FAILURE);
+        }
+        status["ready"].as_bool().ok_or(Refusal::FAILURE)
+    }
+
+    pub(crate) fn caption_movie(&self) -> Option<&str> {
+        let movie = self.setting(lumo_line::player::CAPTIONS)?["movie"].as_str()?;
+        let (visit, instance) = movie.split_once('.')?;
+        (movie.len() <= 41 && [visit, instance].iter().all(|s| s.parse::<u64>().is_ok()))
+            .then_some(movie)
+    }
+
     pub fn inputs(&self) -> impl Iterator<Item = &Value> {
         self.0["inputs"].as_array().into_iter().flatten()
     }
@@ -54,6 +82,12 @@ impl State {
     /// on the wire between them.
     pub fn devices(&self) -> impl Iterator<Item = &Value> {
         self.0["devices"].as_array().into_iter().flatten()
+    }
+
+    /// Google's Cast receiver: the `number` with which it announces itself, and the largest `video`
+    /// that the TV can play for it, or null. All of it is null without a receiver.
+    pub fn receiver(&self) -> &Value {
+        &self.0["receiver"]
     }
 
     /// Everything about each setting: its `path`, its `value` and more.
@@ -69,5 +103,61 @@ impl State {
     /// The value of a setting that has a word.
     pub fn word(&self, place: &str) -> Option<&str> {
         self.setting(place)?["value"].as_str()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inputs::current_app;
+
+    #[test]
+    fn foreground_namespaces_need_one_live_consistent_source() {
+        let mut state = json!({
+            "on":true, "screen":true,
+            "inputs":[{"id":"lumohub"}, {"id":"hdmi1"}, {"id":"chromecast"}],
+            "settings":[{"path":"devices/current_input","value":"Lumo Hub"}]
+        });
+        assert_eq!(
+            current_app(&State(state.clone())),
+            Err(Refusal::URI_NOT_FOUND)
+        );
+        for (id, namespace) in [
+            ("lumohub", 3),
+            ("lumoplayer", 3),
+            ("web.photos-2", 4),
+            ("app.hdmi1", 3),
+        ] {
+            state["foreground"] = id.into();
+            let reply = current_app(&State(state.clone())).unwrap();
+            assert_eq!(
+                reply["ITEM"]["VALUE"],
+                json!({"NAME_SPACE":namespace, "APP_ID":id, "MESSAGE":null})
+            );
+        }
+        for bad in [
+            json!("hdmi1"),
+            json!("chromecast"),
+            json!("web.https://a"),
+            json!("app.x.0.1"),
+            json!(5),
+            json!({"APP_ID":"secret"}),
+        ] {
+            state["foreground"] = bad;
+            assert_eq!(current_app(&State(state.clone())), Err(Refusal::FAILURE));
+        }
+        state["settings"][0]["value"] = "Chromecast".into();
+        state["foreground"] = "chromecast".into();
+        assert_eq!(
+            current_app(&State(state.clone())).unwrap()["ITEM"]["VALUE"]["NAME_SPACE"],
+            8
+        );
+        state["inputs"] = json!([{"id":"chromecast"},{"id":"chromecast"}]);
+        assert_eq!(current_app(&State(state.clone())), Err(Refusal::FAILURE));
+        state["inputs"] = json!([]);
+        assert_eq!(current_app(&State(state.clone())), Err(Refusal::FAILURE));
+        state["inputs"] = json!([{"id":"chromecast"}]);
+        state["screen"] = false.into();
+        assert_eq!(current_app(&State(state)), Err(Refusal::FAILURE));
     }
 }

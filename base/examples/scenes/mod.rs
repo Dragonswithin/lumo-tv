@@ -13,7 +13,8 @@
 //!   of `page` only that row stays.
 //! - `password-5`: the keyboard after five letters, and `name-5` one for a name. After
 //!   `password-5-` can come what somebody did then: `large`, `capitals`, `signs`, `show`,
-//!   or `text` and `title` for the ways there.
+//!   or `text` and `title` for the ways there. `pin-4` asks for a PIN and `newpin-4` for a
+//!   new one.
 mod keyboards;
 mod pages;
 
@@ -52,6 +53,7 @@ fn socket(input: Input, named: bool, state: State) -> Socket {
         input,
         name: (named && !name.is_empty()).then(|| name.into()),
         state,
+        purpose: None,
     }
 }
 
@@ -60,7 +62,12 @@ pub fn scene(name: &str) -> Option<(Scene, Option<Keyboard>)> {
     let (mut scene, mut keyboard) = (Scene::default(), None);
     for part in name.split('+') {
         let words: Vec<_> = part.split('-').collect();
-        if let [kind @ ("password" | "name"), count, after @ ..] = &words[..] {
+        if let [
+            kind @ ("password" | "name" | "pin" | "newpin"),
+            count,
+            after @ ..,
+        ] = &words[..]
+        {
             let after = after.first().copied();
             keyboard = Some(keyboards::find(kind, count.parse().ok()?, after)?);
             continue;
@@ -110,6 +117,7 @@ pub fn scene(name: &str) -> Option<(Scene, Option<Keyboard>)> {
                     chosen: Input::hdmi(chosen.parse().ok()?)?,
                     focus: input
                         .map_or(lumo_base::input::Card::Menu, lumo_base::input::Card::Socket),
+                    hub: None,
                     has_cast: false,
                 });
             }

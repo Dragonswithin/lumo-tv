@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "id": "lanternbay",
+  "title": "Lantern Bay",
+  "version": 1,
+  "summary": "Find a way through the fog in a short, branching lighthouse mystery with three endings.",
+  "screens": [
+    {
+      "heading": "One light missing",
+      "body": "Every window in the bay glows except the lighthouse. A small boat sounds its horn. In your coat you find a brass key and a match.",
+      "choices": [
+        {"label": "Climb the tower", "to": 1},
+        {"label": "Walk the pier", "to": 2}
+      ]
+    },
+    {
+      "heading": "A locked lamp",
+      "body": "The brass key turns. A mirror has slipped behind the lamp. Three round windows face the town, the reef and the sea.",
+      "choices": [
+        {"label": "Set the mirror", "to": 3},
+        {"label": "Light the wick", "to": 4}
+      ]
+    },
+    {
+      "heading": "The bell keeper",
+      "body": "A child in yellow waits with a bell rope in hand. Two short rings mean the channel is clear. A steady peal calls out the harbor crew.",
+      "choices": [
+        {"label": "Call the crew", "to": 5},
+        {"label": "Ask about the fog", "to": 6}
+      ]
+    },
+    {
+      "heading": "A silver glint",
+      "body": "In the mirror you see a second boat at the reef. Its lantern is signaling the tower. Which way do you turn the light?",
+      "choices": [
+        {"label": "Toward the reef", "to": 7},
+        {"label": "Toward town", "to": 5}
+      ]
+    },
+    {
+      "heading": "A room full of stars",
+      "body": "The lamp glows, but light scatters across the ceiling. Behind the mirror a folded chart shows a hidden landing on the reef.",
+      "choices": [
+        {"label": "Align the mirror", "to": 3},
+        {"label": "Take the chart", "to": 6}
+      ]
+    },
+    {
+      "heading": "The night watch",
+      "body": "Oars dip in unison. The crew tows both boats ashore. At breakfast someone quietly hands you the keeper's old badge. Ending 1 of 3.",
+      "choices": [{"label": "Play again", "to": 0}]
+    },
+    {
+      "heading": "The old channel",
+      "body": "The child knows a secret path across the rocks. A faint song comes from a cave beyond the last marker. The horn sounds again.",
+      "choices": [
+        {"label": "Follow the song", "to": 8},
+        {"label": "Ring the bell", "to": 5}
+      ]
+    },
+    {
+      "heading": "The floating stage",
+      "body": "Light finds a bright red boat full of musicians, waiting to surprise the town. The other boat joins in with its horn. Ending 2 of 3.",
+      "choices": [{"label": "Play again", "to": 0}]
+    },
+    {
+      "heading": "The keeper returns",
+      "body": "In the cave the old keeper is singing two boats home by echo. She teaches you the tune. The bay has two keepers now. Ending 3 of 3.",
+      "choices": [{"label": "Play again", "to": 0}]
+    }
+  ]
+}

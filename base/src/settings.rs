@@ -12,16 +12,22 @@
 //! `Settings` holds everything that Lumo remembers, as lines of the form `name = value`.
 //! `store` keeps them in a file. A setting has a line only while its value is not the
 //! usual one. So a value that nobody has touched follows the next version of Lumo, and a
-//! reset only removes lines. Lines that this version does not know stay as they are.
+//! reset only removes lines. Lines that this version does not know stay as they are. Only
+//! `general::FULL_COLOR` also has a line with its usual value, because the TV changes it by itself,
+//! too: that line says that somebody wants it so.
+//!
+//! `locks` has the lines about locked inputs, which no phone gets to see.
 //!
 //! What belongs to a picture mode, and the modes that people save, is in `modes`. The
 //! settings for tuning single colors are in `calibration`.
 //!
 //! An HDR picture has its own values for all settings of a picture mode, because they mean
 //! something else there. `for_hdr` says which ones count at the moment. Everybody who reads
-//! or changes a setting gets those, so nobody else has to know.
+//! or changes a setting gets those, so nobody else has to know. The same is true for the purpose
+//! of the picture, as long as Lumo chooses the picture mode.
 use crate::input::{Input, Path};
 use crate::look::{Look, Looks};
+use crate::signal::{Purpose, Signal};
 use crate::tone::Tone;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -30,6 +36,7 @@ use std::time::Duration;
 pub mod calibration;
 pub mod cast;
 pub mod general;
+mod locks;
 pub mod modes;
 pub mod picture;
 pub mod sound;
@@ -113,7 +120,7 @@ impl Setting {
     /// Whether this input has the setting.
     pub fn is_for(&self, input: Input) -> bool {
         if *self == general::FULL_COLOR {
-            return input.has_full_color();
+            return input.is_socket();
         }
         // Chromecast has a name of its own and always fills the screen. Who does not want it can
         // turn it off.
@@ -155,6 +162,8 @@ pub struct Settings {
     lines: BTreeMap<String, String>,
     /// Whether the values for an HDR picture count now. This is not in the file.
     hdr: bool,
+    /// What the picture is for, which is not in the file either.
+    purpose: Purpose,
 }
 
 impl Settings {
@@ -166,8 +175,23 @@ impl Settings {
         };
         Self {
             lines: text.lines().filter_map(pair).collect(),
-            hdr: false,
+            ..Self::default()
         }
+    }
+
+    /// Let the values for this picture of the present input count from now on, or those for a usual
+    /// one if there is none.
+    pub fn for_picture(&mut self, signal: Option<Signal>) {
+        self.for_hdr(signal.is_some_and(|signal| signal.is_hdr()));
+        self.purpose = signal.map_or(Purpose::default(), |signal| signal.purpose());
+    }
+
+    /// The same for a movie from the net. Its size and its rate are what the sender has chosen and
+    /// what the network lets through: a video in 1440p is no computer, and one in 240p no game. So
+    /// Lumo chooses no mode by them, see `Looks::for_movies`.
+    pub fn for_movie(&mut self, signal: Signal) {
+        self.for_hdr(signal.is_hdr());
+        self.purpose = Purpose::Any;
     }
 
     /// Let the values for an HDR picture count from now on, or those for all others.
@@ -187,18 +211,22 @@ impl Settings {
 
     /// The words for the values of a setting, in their order. A level has none.
     pub fn choices(&self, setting: &Setting, input: Input) -> Vec<String> {
-        let words = match setting.kind {
-            Kind::Level(..) => return Vec::new(),
-            Kind::Mode => return self.modes(input),
-            Kind::Switch => SWITCH,
-            Kind::Choice(words) => words,
-        };
-        words.iter().map(|word| (*word).into()).collect()
+        if setting.kind.is_mode() {
+            return self.modes(input);
+        }
+        let words = setting.kind.words().iter();
+        words.map(|word| (*word).into()).collect()
     }
 
     /// The word for a value within the limits. A level is its own number.
     pub fn word(&self, setting: &Setting, input: Input, value: i16) -> String {
-        let word = self.choices(setting, input).into_iter().nth(value as usize);
+        let place = value as usize;
+        let word = if setting.kind.is_mode() {
+            self.modes(input).into_iter().nth(place)
+        } else {
+            let word = setting.kind.words().get(place);
+            word.map(|word| (*word).into())
+        };
         word.unwrap_or_else(|| value.to_string())
     }
 
@@ -218,6 +246,9 @@ impl Settings {
         if setting.kind.is_mode() {
             return self.mode_place(input);
         }
+        if *setting == picture::AUTOMATIC_MODE {
+            return self.chooses_mode(input).into();
+        }
         let own = self.lines.get(&self.line(setting, input));
         own.and_then(|word| read(setting.kind, word))
             .unwrap_or_else(|| self.usual(setting, input))
@@ -230,11 +261,14 @@ impl Settings {
         if setting.kind.is_mode() {
             return self.choose_mode(input, value as usize);
         }
+        if *setting == picture::AUTOMATIC_MODE {
+            return self.let_choose_mode(input, value != 0);
+        }
         if setting.scope == Scope::AudioMode && value != self.value(setting, input) {
             self.leave_usual_audio_mode();
         }
         let line = self.line(setting, input);
-        if value == self.usual(setting, input) {
+        if value == self.usual(setting, input) && *setting != general::FULL_COLOR {
             self.lines.remove(&line);
         } else {
             let word = self.word(setting, input, value);
@@ -242,9 +276,18 @@ impl Settings {
         }
     }
 
-    /// Whether a setting has another value than usual.
+    /// Whether a setting has a line. Except for full color, it has another value than usual then.
     pub fn is_changed(&self, setting: &Setting, input: Input) -> bool {
+        if *setting == picture::AUTOMATIC_MODE {
+            return self.value(setting, input) != self.usual(setting, input);
+        }
         self.lines.contains_key(&self.line(setting, input))
+    }
+
+    /// Whether somebody has turned full color on for this input. It is on without that, too.
+    pub fn has_full_color_by_hand(&self, input: Input) -> bool {
+        let setting = &general::FULL_COLOR;
+        self.is_changed(setting, input) && self.value(setting, input) != 0
     }
 
     /// The time that a timer is set to, or `None` for never.
@@ -256,15 +299,22 @@ impl Settings {
         Some(Duration::from_secs(60 * minutes))
     }
 
-    /// How the picture of an input has to look, for both kinds of a picture.
+    /// How the picture of an input has to look, for every kind of a picture.
     pub fn looks(&self, input: Input) -> Looks {
-        let look = |hdr| {
-            let lines = self.lines.clone();
-            Self { lines, hdr }.look(input)
+        let mut own = self.clone();
+        let mut both = |purpose| {
+            own.purpose = purpose;
+            [false, true].map(|hdr| {
+                own.hdr = hdr;
+                own.look(input)
+            })
         };
+        let [usual, hdr] = both(Purpose::Any);
+        let by_purpose = self.chooses_mode(input);
         Looks {
-            usual: look(false),
-            hdr: look(true),
+            usual,
+            hdr,
+            by_purpose: by_purpose.then(|| Box::new(Purpose::ALL.map(both))),
         }
     }
 
@@ -332,20 +382,25 @@ impl Kind {
     fn is_mode(self) -> bool {
         matches!(self, Self::Mode)
     }
+
+    /// The words that are the same on each TV. A level has none, and those of `Mode` depend on
+    /// what a person has saved.
+    fn words(self) -> &'static [&'static str] {
+        match self {
+            Self::Switch => SWITCH,
+            Self::Choice(words) => words,
+            Self::Level(..) | Self::Mode => &[],
+        }
+    }
 }
 
 /// The value with this word.
 fn read(kind: Kind, word: &str) -> Option<i16> {
-    let words = match kind {
-        Kind::Level(lowest, highest) => {
-            let level = word.parse().ok();
-            return level.filter(|level| (lowest..=highest).contains(level));
-        }
-        Kind::Switch => SWITCH,
-        Kind::Choice(words) => words,
-        Kind::Mode => return None,
-    };
-    let place = words.iter().position(|known| *known == word)?;
+    if let Kind::Level(lowest, highest) = kind {
+        let level = word.parse().ok();
+        return level.filter(|level| (lowest..=highest).contains(level));
+    }
+    let place = kind.words().iter().position(|known| *known == word)?;
     Some(place as i16)
 }
 

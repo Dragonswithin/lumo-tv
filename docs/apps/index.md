@@ -1,5 +1,9 @@
 # Stock user-space application survey
 
+For the running Lumo system see [who does each job](responsibilities.md).
+This survey is the earlier reference. A program named here need not be
+installed or running on Lumo.
+
 Use this inventory to identify the functions each Lumo app must
 preserve. The goal is to replace every program here that our own code can
 replace. [What may change and when](../board.md) sets the limits and the

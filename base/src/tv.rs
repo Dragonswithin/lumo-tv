@@ -9,12 +9,14 @@
 //! How everybody reads and changes the settings is in `values`, what the keys do in the
 //! menu is in `menu`, what the screen says without a picture is in `missing`, when the TV
 //! turns itself off is in `timers`, what the other programs of Lumo can ask for is in `talk`,
-//! what a sound bar changes is in `bar`, which keys go to the devices at the sockets is in
-//! `wire`, and the clock on the screen is in `clock`.
+//! what needs a PIN is in `locks`, what a sound bar changes is in `bar`, the question whether
+//! another device can play the sound is in `audible`, which keys go to the devices at the sockets
+//! is in `wire`, a film in an app is in `film`, what it does by itself when somebody casts is in
+//! `casting`, and the clock on the screen is in `clock`.
 use crate::edid::{self, Promise};
 use crate::format::{Format, Formats, Heard};
 use crate::guest::{Ask, Reply};
-use crate::input::{Card, Input};
+use crate::input::{Card, Input, Path};
 use crate::keyboard::Keyboard;
 use crate::keys::{Button, Key};
 use crate::look::Looks;
@@ -30,13 +32,23 @@ use crate::settings::{Setting, Settings};
 use crate::signal::Signal;
 use crate::sound_bar::{self, Direction, SoundBar, Wish};
 use crate::tone::Tone;
+use locks::Goal;
 use missing::{CHANGE_TAKES, EMPTY_TAKES, Missing};
 use std::time::{Duration, Instant};
+pub use talk::{only_asks, order_of};
 use timers::Timers;
+pub(crate) use values::mode_word;
 
+mod audible;
 mod bar;
+mod casting;
 mod clock;
+mod film;
+mod hub;
+pub use hub::PlayerPicture;
+pub(crate) mod locks;
 mod missing;
+mod receiver;
 mod report;
 mod talk;
 mod timers;
@@ -116,9 +128,25 @@ pub struct Choice {
     by_waiting: bool,
 }
 
+/// The proof a person reads from the screen. A request number identifies
+/// the prompt on the local socket. Neither value goes into screen reports.
+#[derive(Clone)]
+struct PairingPrompt {
+    code: String,
+    request: Option<i64>,
+    until: Instant,
+}
+
+impl std::fmt::Debug for PairingPrompt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PairingPrompt")
+    }
+}
+
 /// The state of the TV.
 #[derive(Clone, Debug)]
 pub struct Tv {
+    pub(crate) timing: crate::screen::Timing,
     /// Whether it looks switched off, see `Order::Sleep`. The same before standby.
     asleep: bool,
     settings: Settings,
@@ -126,6 +154,8 @@ pub struct Tv {
     /// The input before the current one. `Key::Last` goes back to it.
     previous: Option<Input>,
     signal: Option<Signal>,
+    /// Whether the noise filter has to rest for the movie on the screen.
+    filter_rests: bool,
     missing: Missing,
     /// What arrives with the picture, through pauses too.
     sound: Option<Heard>,
@@ -135,6 +165,12 @@ pub struct Tv {
     /// Whether the screen is off while the sound goes on.
     listening: bool,
     choice: Option<Choice>,
+    hub: Option<Box<hub::Visit>>,
+    /// Distinguish replies even across an exit, switch or quick standby.
+    hub_ticket: u64,
+    /// The supervisor can withdraw this source independently of its switch.
+    hub_down: bool,
+    film: film::Film,
     menu: Option<Menu>,
     /// The pages of other programs that the menu has open.
     guests: Guests,
@@ -142,8 +178,10 @@ pub struct Tv {
     notice: Option<(String, Instant)>,
     /// The sound that nobody plays, until the TV has said so.
     unplayed: Option<Format>,
+    /// The sound of which nobody knows whether it can be heard.
+    doubt: Option<audible::Doubt>,
     /// What a person has to type into a phone that wants to control the TV.
-    pin: Option<(String, Instant)>,
+    pin: Option<PairingPrompt>,
     volume_until: Option<Instant>,
     label_until: Option<Instant>,
     held: Option<Held>,
@@ -156,30 +194,42 @@ pub struct Tv {
     players: Players,
     /// The switches of Lumo's other programs, as far as these are there.
     parts: Vec<&'static Setting>,
+    receiver: receiver::Receiver,
+    casting: casting::Casting,
     /// Whether the TV's original system is still there, see `lumo_start::cover`.
     has_original: bool,
+    /// It takes no PIN for a locked input before this.
+    pin_pause: Option<Instant>,
 }
 
 impl Tv {
     pub fn new(mut settings: Settings, now: Instant) -> Self {
-        settings.for_hdr(false);
-        let place = settings.value(&CURRENT_INPUT, Input::ALL[0]);
+        settings.for_picture(None);
+        let input = locks::first_input(&mut settings);
+        let pin_pause = locks::first_pause(&settings, now);
         Self {
+            timing: Default::default(),
             asleep: false,
-            input: Input::at(place).unwrap_or(Input::HDMI_1),
+            input,
             settings,
             previous: None,
             signal: None,
+            filter_rests: false,
             missing: Missing::new(now),
             sound: None,
             connected: None,
             muted: false,
             listening: false,
             choice: None,
+            hub: None,
+            hub_ticket: 0,
+            hub_down: false,
+            film: film::Film::default(),
             menu: None,
             guests: Guests::default(),
             notice: None,
             unplayed: None,
+            doubt: None,
             pin: None,
             volume_until: None,
             label_until: None,
@@ -190,7 +240,10 @@ impl Tv {
             work: Vec::new(),
             players: Players::default(),
             parts: Vec::new(),
+            receiver: Default::default(),
+            casting: Default::default(),
             has_original: false,
+            pin_pause,
         }
     }
 
@@ -199,8 +252,23 @@ impl Tv {
     pub fn found(&mut self, parts: Vec<&'static Setting>) {
         self.parts = parts;
         if self.input == Input::CAST && !self.may_cast() {
-            self.input = Input::HDMI_1;
+            self.input = locks::open_input(&self.settings);
             self.remember_input();
+        }
+        self.check_hub();
+    }
+
+    /// Offer setup on a new TV with both optional programs present.
+    /// The input underneath stays selected and a person can just leave.
+    pub fn offer_phone_setup(&mut self, now: Instant) {
+        if self.screen_on()
+            && !self.is_open()
+            && self.pin.is_none()
+            && [&crate::settings::general::NETWORK, &PHONE_CONTROL]
+                .iter()
+                .all(|part| self.parts.contains(part))
+        {
+            self.menu = Some(Menu::first_phone(now));
         }
     }
 
@@ -221,7 +289,7 @@ impl Tv {
 
     /// Whether that program may run, too.
     fn may_cast(&self) -> bool {
-        self.has_cast() && self.value(&cast::GOOGLE_TERMS) != 0
+        self.has_cast() && self.value(&cast::GOOGLE_TERMS) != 0 && self.cast_network()
     }
 
     /// The TV can start its original system, too.
@@ -243,11 +311,16 @@ impl Tv {
 
     /// What the programs in `parts` have to hear.
     pub fn asks(&mut self) -> Vec<Ask> {
-        self.guests.take_asks()
+        let mut asks = self.guests.take_asks();
+        asks.extend(self.ask_hub());
+        asks
     }
 
     /// One of them has answered.
     pub fn hear_guest(&mut self, reply: &Reply, now: Instant) {
+        if self.hear_hub(reply, now) {
+            return;
+        }
         let mut menu = self.menu.take();
         let ids = menu.as_ref().map(|menu| menu.focused_ids(self));
         let answer = self.guests.hear(reply, now);
@@ -278,6 +351,11 @@ impl Tv {
         self.asleep
     }
 
+    /// Whether an input can have a visible picture.
+    pub(crate) fn screen_on(&self) -> bool {
+        !self.asleep && !self.listening
+    }
+
     /// Whether the light on the front is on. While the TV looks switched off, that is up to
     /// the power controller.
     pub fn light(&self) -> Option<bool> {
@@ -286,8 +364,10 @@ impl Tv {
 
     /// What the HDMI sockets tell their devices.
     pub fn promise(&self) -> Promise {
-        let full = |input: Input| input.has_full_color() && self.value_of(&FULL_COLOR, input) != 0;
+        let full = |input| self.value_of(&FULL_COLOR, input) != 0;
+        let by_hand = |input| self.settings.has_full_color_by_hand(input);
         Promise {
+            by_hand: Input::ALL.map(by_hand),
             full_color: Input::ALL.map(full),
             sound: match edid::SURROUND {
                 true => self.settings.promised_sound(),
@@ -298,15 +378,24 @@ impl Tv {
 
     /// The same state as after a start, so that both ways to be off forget the same.
     fn start_again(&mut self, asleep: bool, now: Instant) {
+        self.timing.follow(now, None, None);
         *self = Self {
+            timing: self.timing,
             asleep,
             connected: self.connected,
+            filter_rests: self.filter_rests,
             time: self.time,
             bar: std::mem::take(&mut self.bar),
             work: std::mem::take(&mut self.work),
             players: std::mem::take(&mut self.players),
             parts: std::mem::take(&mut self.parts),
+            receiver: std::mem::take(&mut self.receiver),
+            casting: std::mem::take(&mut self.casting),
+            hub_ticket: self.hub_ticket,
+            hub_down: self.hub_down,
             has_original: self.has_original,
+            // Switching it off and on neither ends nor renews a pause.
+            pin_pause: self.pin_pause,
             ..Self::new(std::mem::take(&mut self.settings), now)
         };
     }
@@ -316,6 +405,7 @@ impl Tv {
         self.leave_sound_bar();
         self.players.leave();
         self.note_time();
+        self.forget_visit(now);
         self.start_again(true, now);
         match self.value(&POWER_MODE) {
             0 => Order::Off,
@@ -324,11 +414,21 @@ impl Tv {
     }
 
     fn wake(&mut self, input: Option<Input>, now: Instant) -> Order {
-        if let Some(input) = input {
+        let (locked, open) = match input {
+            Some(input) if self.is_locked(input) => (Some(input), None),
+            input => (None, input),
+        };
+        if let Some(input) = open {
             self.input = input;
             self.remember_input();
         }
         self.start_again(false, now);
+        if self.input == Input::CAST {
+            self.expect_receiver(now);
+        }
+        if let Some(input) = locked {
+            self.ask_for_pin(Goal::Show(input), now);
+        }
         Order::Wake(self.input)
     }
 
@@ -342,7 +442,11 @@ impl Tv {
 
     /// How the picture has to look, for both kinds of one.
     pub fn looks(&self) -> Looks {
-        self.settings.looks(self.input)
+        let looks = self.settings.looks(self.input);
+        match self.shown().path() {
+            Path::Inside => looks.for_movies(),
+            _ => looks,
+        }
     }
 
     /// How the sound has to be.
@@ -365,10 +469,10 @@ impl Tv {
         self.missing.needs_words()
     }
 
-    /// Whether a socket has a device, as far as that is known. Chromecast is always there.
+    /// Whether a socket has a device, as far as that is known. Cast also needs the network.
     pub fn connected(&self, input: Input) -> Option<bool> {
         if input == Input::CAST {
-            return Some(true);
+            return Some(self.has_cast() && self.cast_network());
         }
         let connected = self.connected?;
         Some(connected[usize::from(input.number()) - 1])
@@ -431,12 +535,21 @@ impl Tv {
 
     /// The number for a new phone, while there is one.
     pub fn pin(&self) -> Option<&str> {
-        self.pin.as_ref().map(|(pin, _)| pin.as_str())
+        self.pin.as_ref().map(|prompt| prompt.code.as_str())
+    }
+
+    /// Whether the label has to name this picture. The size and the rate of what comes from the net
+    /// change with every movie and with the speed of the network, so only a new kind of light counts.
+    fn is_news(&self, signal: Signal) -> bool {
+        match self.signal {
+            Some(before) if self.input.path() == Path::Inside => signal.hdr != before.hdr,
+            before => before != Some(signal),
+        }
     }
 
     /// The picture arrived, changed or went away.
     pub fn picture(&mut self, signal: Option<Signal>, now: Instant) {
-        if signal != self.signal && signal.is_some() {
+        if signal.is_some_and(|signal| self.is_news(signal)) {
             self.label_until = Some(now + LABEL_STAYS);
         }
         if signal.is_some() {
@@ -447,7 +560,10 @@ impl Tv {
         }
         // While it is away, a person still changes the values that they have seen it with.
         if let Some(signal) = signal {
-            self.settings.for_hdr(signal.is_hdr());
+            match self.shown().path() {
+                Path::Inside => self.settings.for_movie(signal),
+                _ => self.settings.for_picture(Some(signal)),
+            }
         }
         self.signal = signal;
         self.timers.picture(signal.is_some(), now);
@@ -508,14 +624,25 @@ impl Tv {
 
     /// A key went down.
     pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
+        // The viewer takes over the page they can see. A delayed phone
+        // confirmation can no longer act after even a single key press.
+        if let Some(visit) = &mut self.hub {
+            visit.forget_shortcut();
+        }
         self.release();
         if self.asleep {
             return match key {
                 Key::Power | Key::On => Some(self.wake(None, now)),
+                Key::Socket(Input::CAST) if !self.may_cast() => {
+                    let order = self.wake(None, now);
+                    self.show(Input::CAST, now);
+                    Some(order)
+                }
                 Key::Socket(input) => Some(self.wake(Some(input), now)),
                 _ => None,
             };
         }
+        self.casting.used(now);
         if self.listening {
             // Nobody can see a warning, so the key does what it always does.
             self.timers.used(now);
@@ -562,12 +689,18 @@ impl Tv {
     /// Let the time pass: repeat a held key once and close what is over.
     pub fn pass(&mut self, now: Instant) -> Option<Order> {
         self.time.pass(now);
+        self.pin_pause.take_if(|until| *until <= now);
+        self.check_hub_time(now);
+        self.check_movie(now);
+        self.cover_hub();
         // Everything after this has to know the input.
-        let order = self.end_choice(now);
+        let order = self.end_choice(now).or_else(|| self.leave_visit(now));
         self.follow_sound_bar(now);
         self.follow_players(now);
         if self.asleep {
-            return None;
+            // A failed visit can have just switched us off. The worker
+            // still needs its Sleep or Off order to darken the panel.
+            return order;
         }
         let over = |until: Option<Instant>| until.filter(|until| *until > now);
         self.volume_until = over(self.volume_until);
@@ -583,13 +716,17 @@ impl Tv {
             None => self.guests.close(),
         }
         self.explain_silence(now);
+        self.ask_whether_heard(now);
         self.notice = self.notice.take().filter(|(_, until)| *until > now);
-        self.pin = self.pin.take().filter(|(_, until)| *until > now);
+        self.pin = self.pin.take().filter(|prompt| prompt.until > now);
         self.missing.pass(now);
+        self.timers.unneeded(self.casting.unneeded());
         if self.timers.pass(&self.settings, now) {
             return Some(self.switch_off(now));
         }
-        order.or_else(|| self.repeat(now))
+        order
+            .or_else(|| self.follow_film(now))
+            .or_else(|| self.repeat(now))
     }
 
     fn end_choice(&mut self, now: Instant) -> Option<Order> {
@@ -625,16 +762,22 @@ impl Tv {
             self.players.next(),
             self.volume_until,
             self.label_until,
+            self.asks_at(),
             self.missing.next(),
             self.choice.map(|choice| choice.until),
+            self.hub_deadline(),
+            self.movie_deadline(),
             self.menu.as_ref().map(Menu::next),
             self.menu
                 .as_ref()
                 .and_then(|menu| self.guests.next(&menu.guests(self))),
             self.notice.as_ref().map(|(_, until)| *until),
-            self.pin.as_ref().map(|(_, until)| *until),
+            self.pin.as_ref().map(|prompt| prompt.until),
+            self.pin_pause,
             self.held.map(|held| held.next),
             self.timers.next(&self.settings),
+            self.film_waits().then(Instant::now),
+            self.visit_ends(),
             self.next_minute(),
         ]
         .into_iter()
@@ -644,7 +787,7 @@ impl Tv {
 
     /// Whether something is open that the keys move in.
     fn is_open(&self) -> bool {
-        self.choice.is_some() || self.menu.is_some()
+        self.choice.is_some() || self.menu.is_some() || self.hub.is_some()
     }
 
     fn is_typing(&self) -> bool {
@@ -653,7 +796,11 @@ impl Tv {
 
     /// The keyboard, while somebody types on the TV.
     pub fn keyboard(&self) -> Option<&Keyboard> {
-        self.menu.as_ref()?.keyboard()
+        self.menu
+            .as_ref()
+            .and_then(|m| m.keyboard())
+            .or_else(|| self.web_keyboard())
+            .or_else(|| self.player_keyboard())
     }
 
     /// What a key means at the moment. The remote control that comes with the TV has neither
@@ -665,6 +812,9 @@ impl Tv {
     fn meaning(&self, key: Key) -> Key {
         let open = self.is_open();
         let is_up = match key {
+            // A first-time owner has no Back key yet. The same Input
+            // release must never choose something under the code.
+            Key::Button(Button::Input) if self.pin.is_some() => return Key::Back,
             Key::Button(Button::Input) if open => return Key::Ok,
             Key::Button(Button::Input) => return Key::Input,
             Key::PlayPause if open => return Key::Ok,
@@ -706,6 +856,7 @@ impl Tv {
             Key::Power | Key::Off => return Some(self.switch_off(now)),
             Key::On => return None,
             Key::Back | Key::Exit if self.pin.is_some() => {
+                self.held = None;
                 self.pin = None;
                 return None;
             }
@@ -736,12 +887,24 @@ impl Tv {
             }
             // A menu has no use for these.
             Key::Play | Key::Pause | Key::Stop | Key::Rewind | Key::Forward => {
-                self.pass_on(key, now);
+                if self.hub.is_none() {
+                    self.pass_on(key, now);
+                } else {
+                    self.movie_key(key, now);
+                }
                 return None;
             }
             _ => {}
         }
         if key == Key::Home {
+            if self.has_hub() {
+                self.choice = None;
+                self.menu = None;
+                if self.hub.take().is_none() {
+                    self.open_hub(now);
+                }
+                return None;
+            }
             // Every way begins at the cards of the inputs, also the one into the menu. The
             // second press goes back to the picture. A remote control with this key has OK
             // too, so nothing is chosen by waiting.
@@ -754,13 +917,30 @@ impl Tv {
         }
         if key == Key::Input {
             self.menu = None;
-            return self.open(Card::Socket(self.input), false, now);
+            let card = if self.hub.is_some() {
+                Card::Hub
+            } else {
+                Card::Socket(self.input)
+            };
+            return self.open(card, false, now);
         }
         let menu = self.menu.take();
         if let Some(mut menu) = menu.filter(|menu| !menu.makes_room(key)) {
             let done = menu.press(key, held, on_tv, self, now);
-            self.menu = done.open.then_some(menu);
+            // What the key did can have opened another one.
+            if done.open {
+                self.menu = Some(menu);
+            }
+            if key == Key::Exit {
+                self.hub = None;
+            }
             return done.order;
+        }
+        if self.web_typing_key(key, held, now) || self.player_typing_key(key, held, now) {
+            return None;
+        }
+        if self.hub.is_some() && !matches!(key, Key::Menu | Key::PictureMode | Key::Size) {
+            return self.act_in_hub(key, on_tv || is_channel, now);
         }
         match key {
             Key::Menu => {
@@ -804,8 +984,9 @@ impl Tv {
     fn next_input(&mut self, step: isize, now: Instant) -> Option<Order> {
         let mut inputs = self.inputs();
         inputs.retain(|input| *input == self.input || self.connected(*input) != Some(false));
-        // Nobody wants to come by a question about terms.
+        // Nobody wants to come by a question about terms or a PIN.
         inputs.retain(|input| *input != Input::CAST || self.may_cast());
+        inputs.retain(|input| *input == self.input || !self.is_locked(*input));
         let place = inputs.iter().position(|input| *input == self.input);
         let next = place.unwrap_or(0) as isize + step;
         let next = inputs[next.rem_euclid(inputs.len() as isize) as usize];
@@ -866,8 +1047,9 @@ impl Tv {
 
     /// The inputs that are programs. Their cards are in a row above the sockets.
     fn cards_above(&self) -> Vec<Card> {
+        let hub = self.has_hub().then_some(Card::Hub);
         let cast = self.has_cast().then_some(Card::Socket(Input::CAST));
-        cast.into_iter().collect()
+        hub.into_iter().chain(cast).collect()
     }
 
     /// The card this far from another one.
@@ -898,26 +1080,49 @@ impl Tv {
         self.choice = None;
         match focus {
             Card::Socket(input) => return self.show(input, now),
+            Card::Hub => self.open_hub(now),
             Card::Menu => self.menu = Some(Menu::open(now)),
         }
         None
     }
 
     fn show(&mut self, input: Input, now: Instant) -> Option<Order> {
+        if input == Input::CAST && !self.cast_network() {
+            self.say(casting::OFFLINE, now);
+            return None;
+        }
         if input == Input::CAST && !self.may_cast() {
             return self.ask_for_terms(now);
         }
+        if input != self.input && self.is_locked(input) {
+            return self.ask_for_pin(Goal::Show(input), now);
+        }
+        self.show_open(input, now)
+    }
+
+    /// The same for an input that needs no PIN, or whose PIN was right.
+    pub(crate) fn show_open(&mut self, input: Input, now: Instant) -> Option<Order> {
+        if input == Input::CAST && !self.may_cast() {
+            if !self.cast_network() {
+                self.say(casting::OFFLINE, now);
+            }
+            return None;
+        }
+        self.casting.choose(now);
+        self.hub = None;
         (self.choice, self.menu) = (None, None);
         self.label_until = Some(now + LABEL_STAYS);
+        if input == Input::CAST {
+            self.expect_receiver(now);
+        }
         if input == self.input {
             return None;
         }
         self.previous = Some(self.input);
         self.input = input;
         self.remember_input();
-        (self.signal, self.sound) = (None, None);
-        self.settings.for_hdr(false);
-        self.expect_picture(now);
+        self.film.is_shown = false;
+        self.leave_picture(now);
         self.timers.another_input(now);
         // Whoever chooses another input wants to see it, also from a phone or a player.
         if std::mem::take(&mut self.listening) {
@@ -926,12 +1131,20 @@ impl Tv {
         Some(Order::Show(input))
     }
 
+    /// The chips leave the picture that they show, and look for another one.
+    fn leave_picture(&mut self, now: Instant) {
+        (self.signal, self.sound) = (None, None);
+        self.settings.for_picture(None);
+        self.expect_picture(now);
+    }
+
     /// Somebody wants Chromecast, but the owner has not accepted Google's terms. The page with
     /// them comes over the present picture, which stays if nobody accepts.
     fn ask_for_terms(&mut self, now: Instant) -> Option<Order> {
         if !self.has_cast() || self.asleep {
             return None;
         }
+        self.hub = None;
         (self.choice, self.menu) = (None, Some(Menu::terms(now)));
         // Somebody has to see the page.
         std::mem::take(&mut self.listening).then_some(Order::Screen(true))
@@ -945,8 +1158,9 @@ impl Tv {
 
     /// The input after Chromecast has gone.
     fn leave_cast(&mut self, now: Instant) -> Option<Order> {
-        let before = self.previous.filter(|input| *input != Input::CAST);
-        self.show(before.unwrap_or(Input::HDMI_1), now)
+        let before = self.previous;
+        let before = before.filter(|input| *input != Input::CAST && !self.is_locked(*input));
+        self.show(before.unwrap_or(locks::open_input(&self.settings)), now)
     }
 
     /// Make it louder or quieter. Louder ends the silence of Mute. Quieter keeps it,
@@ -974,12 +1188,16 @@ impl Tv {
 
     /// Show a sentence for a few seconds.
     pub fn say(&mut self, text: &str, now: Instant) {
-        self.notice = Some((text.into(), now + NOTICE_STAYS));
+        self.say_for(NOTICE_STAYS, text, now);
     }
 
     /// The same for somebody who has just switched the TV on.
     pub fn say_first(&mut self, text: &str, now: Instant) {
-        self.notice = Some((text.into(), now + FIRST_NOTICE_STAYS));
+        self.say_for(FIRST_NOTICE_STAYS, text, now);
+    }
+
+    fn say_for(&mut self, time: Duration, text: &str, now: Instant) {
+        self.notice = Some((text.into(), now + time));
     }
 }
 

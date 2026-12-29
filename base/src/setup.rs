@@ -99,7 +99,7 @@ fn remind(chips: &Chips, panel: Option<u8>) {
 /// the converter switches it off, except if somebody has chosen it in the meantime.
 pub fn give_card(chips: &Chips, full_color: bool, sound: Formats) {
     let mut card = (edid::LENGTH as u32).to_le_bytes().to_vec();
-    card.extend(edid::card(5, full_color, sound));
+    card.extend(edid::card(5, full_color, sound, false));
     let kept = chips.converter.ask(converter::READ_CARD, &[]);
     if kept.ok().as_ref() != Some(&card) {
         chips.tell(converter::CARD, &card);

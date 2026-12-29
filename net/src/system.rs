@@ -2,8 +2,8 @@
 //! The few calls to the kernel that Rust's own library does not have.
 //!
 //! All of the program's `unsafe` is here: sockets with the address types of netlink and
-//! of whole packets, signals, requests to a driver and kernel modules. Nothing here knows
-//! what the bytes mean.
+//! of whole packets, tables of the packet filter, rights, signals, requests to a driver and kernel
+//! modules. Nothing here knows what the bytes mean.
 use std::ffi::CStr;
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result};
@@ -75,6 +75,82 @@ pub fn set_option<T: Plain>(socket: impl AsFd, level: i32, name: i32, value: &T)
     let value = std::ptr::from_ref(value).cast();
     // SAFETY: The kernel reads `size` bytes of `value`, which lives long enough.
     check(unsafe { libc::setsockopt(fd, level, name, value, size) }).map(drop)
+}
+
+/// The kernel's public number for reading about a table of its packet filter (`ip_tables.h`), and
+/// for replacing one. It is the same for both families of addresses.
+const TABLE: i32 = 64;
+/// How long its answer about a table is, and where the number of rules is in there.
+const ABOUT_TABLE: usize = 84;
+const RULES: usize = 76;
+/// Where a new table has the number of the old rules, and the address for their counters.
+const OLD_RULES: usize = 84;
+const COUNTERS: usize = 88;
+/// The two counters of a rule.
+const COUNTER: usize = 16;
+
+/// A socket for the packet filter, and the level of its options.
+fn filter_socket(six: bool) -> Result<(OwnedFd, i32)> {
+    let (domain, level) = match six {
+        true => (libc::AF_INET6, libc::IPPROTO_IPV6),
+        false => (libc::AF_INET, libc::IPPROTO_IP),
+    };
+    Ok((socket(domain, libc::SOCK_RAW, libc::IPPROTO_RAW)?, level))
+}
+
+/// How many rules the table with this name has now, for IPv6 or for IPv4.
+pub fn table_size(six: bool, name: &[u8; 32]) -> Result<u32> {
+    let (socket, level) = filter_socket(six)?;
+    let mut about = [0; ABOUT_TABLE];
+    about[..name.len()].copy_from_slice(name);
+    let mut size = ABOUT_TABLE as u32;
+    let to = about.as_mut_ptr().cast();
+    // SAFETY: The kernel reads the name and writes at most `size` bytes into `about`.
+    check(unsafe { libc::getsockopt(socket.as_raw_fd(), level, TABLE, to, &raw mut size) })?;
+    let rules = about[RULES..RULES + 4].try_into();
+    Ok(u32::from_ne_bytes(
+        rules.map_err(|_| ErrorKind::InvalidData)?,
+    ))
+}
+
+/// Give the kernel a whole table in the form of `ipt_replace`. `old` is the number of rules that
+/// the present one has. If that is not true any more, the kernel refuses.
+pub fn replace_table(six: bool, mut table: Vec<u8>, old: u32) -> Result<()> {
+    let (socket, level) = filter_socket(six)?;
+    let mut counters = vec![0u8; old as usize * COUNTER];
+    let place = (counters.as_mut_ptr() as usize).to_ne_bytes();
+    let numbers = table.get_mut(OLD_RULES..COUNTERS + place.len());
+    let numbers = numbers.ok_or(ErrorKind::InvalidInput)?;
+    numbers[..4].copy_from_slice(&old.to_ne_bytes());
+    numbers[4..].copy_from_slice(&place);
+    let (from, size) = (table.as_ptr().cast(), table.len() as u32);
+    // SAFETY: The kernel reads `size` bytes of `table`. It writes the counters of the `old` rules
+    // into `counters`, which has room for exactly those and lives until the call is over.
+    check(unsafe { libc::setsockopt(socket.as_raw_fd(), level, TABLE, from, size) }).map(drop)
+}
+
+/// The third version of the kernel's structures for rights, with room for 64 of them.
+const RIGHTS_VERSION: u32 = 0x2008_0522;
+
+/// Do something that changes the user, and have only these rights of root afterwards. No program
+/// that this one starts can have more. Rights belong to a thread, so there must be only one.
+pub fn keep_rights(rights: &[u32], change: impl FnOnce() -> Result<()>) -> Result<()> {
+    // SAFETY: These calls take only numbers.
+    unsafe {
+        check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))?;
+        // Without this the change of the user takes all of them.
+        check(libc::prctl(libc::PR_SET_KEEPCAPS, 1, 0, 0, 0))?;
+    }
+    change()?;
+    let kept = rights.iter().fold(0u64, |all, right| all | 1 << right);
+    // The version, and 0 for this thread. Then the rights in use, the possible ones, and those for
+    // other programs, once for the lower 32 numbers and once for the upper ones.
+    let head = [RIGHTS_VERSION, 0];
+    let [low, high] = [kept as u32, (kept >> 32) as u32];
+    let content = [low, low, 0, high, high, 0];
+    // SAFETY: The kernel reads two and six numbers of 32 bits, as this version has them.
+    let done = unsafe { libc::syscall(libc::SYS_capset, head.as_ptr(), content.as_ptr()) };
+    check(done as i32).map(drop)
 }
 
 /// One step of a packet filter: the kernel's `sock_filter`.

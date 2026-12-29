@@ -19,6 +19,7 @@ const FILM: &str = "picture/more_picture/film_mode";
 const BACKLIGHT: &str = "picture/backlight";
 const FULL_COLOR: &str = "devices/hdmi1/hdmi_color";
 const ZONE: &str = "system/local_time_settings/timezone";
+const LANGUAGE: &str = "system/menu_language";
 
 #[test]
 fn a_new_tv_has_the_entries_of_the_original() {
@@ -27,6 +28,33 @@ fn a_new_tv_has_the_entries_of_the_original() {
     for rate in [24, 60, 120] {
         lab.show((1920, 1080), false, rate);
         assert_eq!(differences(&mut lab), [""; 0], "{rate}");
+    }
+}
+
+/// The original also gives its own names and words in the language of its menu. An app that
+/// knows the English ones would lose them, so here they stay.
+#[test]
+fn another_language_changes_only_its_own_entry() {
+    let mut lab = Lab::new("settings-language");
+    let everything = |lab: &mut Lab| {
+        let folders = ["picture", "audio", "timers", "system"];
+        folders.map(|folder| lab.get(&format!("{LIVE}/{folder}"))["ITEMS"].take())
+    };
+    let before = everything(&mut lab);
+    let uri = format!("{LIVE}/{LANGUAGE}");
+    for language in ["Español", "Français", "English"] {
+        let item = lab.get(&uri)["ITEMS"][0].take();
+        assert_eq!(item["NAME"], "Menu Language");
+        let body = json!({"REQUEST": "MODIFY", "HASHVAL": item["HASHVAL"], "VALUE": language});
+        let answer = lab.ask("PUT", &uri, &body.to_string()).body;
+        assert_eq!(answer["STATUS"]["RESULT"], "SUCCESS", "{answer}");
+        assert_eq!(lab.get(&uri)["ITEMS"][0]["VALUE"], language);
+        let mut now = everything(&mut lab);
+        let system = now[3].as_array_mut().unwrap();
+        let place = |item: &Value| item["CNAME"] == "menu_language";
+        let own = system.iter().position(place).unwrap();
+        system[own] = before[3][own].clone();
+        assert_eq!(now, before, "{language}");
     }
 }
 
@@ -263,7 +291,7 @@ fn each_change_does_the_same_as_with_the_original() {
     let mut refused = BTreeSet::new();
     for entry in everything(&mut Lab::new("settings-all")) {
         // These have tests of their own, and no menu leads to an unlisted folder.
-        if [REMOVE_PHONE, ZONE].contains(&entry.place()) || entry.unlisted {
+        if [REMOVE_PHONE, ZONE, LANGUAGE].contains(&entry.place()) || entry.unlisted {
             continue;
         }
         let mut lab = Lab::new("settings-changes");
@@ -501,9 +529,9 @@ fn the_sound_is_described_as_it_comes_in_and_goes_out() {
         })
     };
     assert_eq!(told(&mut lab), [Value::Null, Value::Null]);
-    lab.play(Format::DolbyDigital, false);
+    lab.play(Format::DolbyDigital, Format::Stereo);
     assert_eq!(told(&mut lab), ["Dolby Digital", "Stereo"]);
-    lab.play(Format::Dts, true);
+    lab.play(Format::Dts, Format::Dts);
     assert_eq!(told(&mut lab), ["DTS", "DTS"]);
 }
 
@@ -686,8 +714,8 @@ fn a_phone_has_googles_choices_only_with_googles_program() {
     let mut lab = Lab::new("settings-google");
     let about = format!("{LIVE}/system/system_information/tv_information/software");
     assert_eq!(lab.get(&about)["ITEMS"][0]["VALUE"], "Lumo TV");
-    let names = ["terms", "reports"];
-    let paths = names.map(|name| format!("cast/google_{name}"));
+    let names = ["google_terms", "google_reports", "remember_app_data"];
+    let paths = names.map(|name| format!("cast/{name}"));
     for path in &paths {
         let answer = lab.get(&format!("{LIVE}/{path}"));
         assert_eq!(
@@ -698,17 +726,62 @@ fn a_phone_has_googles_choices_only_with_googles_program() {
     lab.base.borrow_mut().tv.found(vec![&GOOGLE_TERMS]);
     let value =
         |lab: &mut Lab, path: &str| lab.get(&format!("{LIVE}/{path}"))["ITEMS"][0]["VALUE"].take();
-    for path in &paths {
-        assert_eq!(value(&mut lab, path), "Off", "{path}");
+    for (path, usual) in paths.iter().zip(["Off", "Off", "On"]) {
+        assert_eq!(value(&mut lab, path), usual, "{path}");
         lab.set(path, "On");
         assert_eq!(value(&mut lab, path), "On", "{path}");
     }
     // The owner takes it back.
-    lab.set(&paths[0], "Off");
-    assert_eq!(value(&mut lab, &paths[0]), "Off");
+    for path in &paths {
+        lab.set(path, "Off");
+        assert_eq!(value(&mut lab, path), "Off", "{path}");
+    }
     // SmartCast's own entry would make Lumo Remote refuse to open apps.
     let terms = lab.get(&format!("{LIVE}/cast/tos_accepted"));
     assert_eq!(terms["STATUS"]["RESULT"], "URI_NOT_FOUND");
+}
+
+#[test]
+fn a_phone_finds_googles_receiver_by_its_number_and_what_it_can_show() {
+    // Lumo Remote sends a page only to the receiver with this number.
+    let mut lab = Lab::new("settings-receiver");
+    let number = "0123456789abcdef0123456789abcdef";
+    let row = |lab: &mut Lab, name: &str| {
+        let answer = lab.get(&format!("{LIVE}/cast/{name}"));
+        let found = answer["STATUS"]["RESULT"] == "SUCCESS";
+        found.then(|| answer["ITEMS"][0].clone())
+    };
+    let rows = |lab: &mut Lab| ["google_cast_id", "google_video"].map(|name| row(lab, name));
+    assert_eq!(rows(&mut lab), [None, None]);
+    lab.base.borrow_mut().tv.found(vec![&GOOGLE_TERMS]);
+    lab.set("cast/google_terms", "On");
+    assert_eq!(rows(&mut lab), [None, None]);
+    // This comes from `lumo-cast`. The base takes no such order from a phone.
+    let order = json!({"order": "receiver", "number": number}).to_string();
+    lab.base.borrow_mut().tv.answer(&order, Instant::now());
+    // The main processor alone is too slow for more than every receiver can show.
+    let [id, video] = rows(&mut lab);
+    let id = id.unwrap();
+    assert_eq!(
+        (&id["VALUE"], &id["TYPE"]),
+        (&number.into(), &"T_STRING_V1".into())
+    );
+    assert_eq!(video, None);
+    lab.base.borrow_mut().tv.takes_movies(true);
+    // The app reads the whole folder for it.
+    let folder = lab.get(&format!("{LIVE}/cast"))["ITEMS"].take();
+    let mut items = folder.as_array().unwrap().iter();
+    let video = items.find(|item| item["CNAME"] == "google_video").unwrap();
+    assert_eq!(video["VALUE"], "1920x1080@60");
+    for item in [&id, video] {
+        assert_eq!(item["READONLY"], "TRUE");
+        let place = format!("{LIVE}/cast/{}", item["CNAME"].as_str().unwrap());
+        let change = json!({"REQUEST": "MODIFY", "HASHVAL": item["HASHVAL"], "VALUE": "x"});
+        let answer = lab.ask("PUT", &place, &change.to_string()).body;
+        assert_ne!(answer["STATUS"]["RESULT"], "SUCCESS", "{answer}");
+    }
+    lab.set("cast/google_terms", "Off");
+    assert_eq!(rows(&mut lab), [None, None]);
 }
 
 #[test]
@@ -721,4 +794,145 @@ fn an_app_learns_that_there_is_no_setup_network() {
     let folders = lab.get(LIVE)["ITEMS"].take();
     let mut folders = folders.as_array().unwrap().iter();
     assert!(folders.all(|folder| folder["CNAME"] != "cast"));
+}
+
+#[test]
+fn caption_changes_follow_a_movie_without_leaking_its_receipt() {
+    use crate::api::tests::request;
+    use crate::program::{Failure, Program};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct Movie {
+        instance: String,
+        captions: Option<&'static str>,
+        orders: Vec<Value>,
+    }
+    impl Program for Movie {
+        fn ask(&mut self, order: &Value) -> Result<Vec<Value>, Failure> {
+            if order["order"] == "state" {
+                let mut settings = vec![json!({"path":"devices/current_input","value":"Lumo Hub"})];
+                if let Some(word) = self.captions {
+                    settings
+                        .push(json!({"path":player::CAPTIONS,"value":word,"movie":self.instance}));
+                }
+                return Ok(vec![json!({"state":{"on":true,"screen":true,
+                    "foreground":player::ID,"inputs":[{"id":"lumohub"}],"settings":settings}})]);
+            }
+            self.orders.push(order.clone());
+            if order["order"] == "set" {
+                self.captions = None;
+            }
+            Ok(vec![])
+        }
+        fn tell(&mut self, _: &Value) -> Result<(), Failure> {
+            panic!()
+        }
+    }
+
+    let mut lab = Lab::new("movie-captions");
+    let path = format!("{LIVE}/{}", player::CAPTIONS);
+    let get = |lab: &mut Lab| lab.get(&path)["ITEMS"][0].clone();
+    assert!(get(&mut lab).is_null());
+    let movie = Rc::new(RefCell::new(Movie {
+        instance: "418.7".into(),
+        captions: Some("Off"),
+        orders: vec![],
+    }));
+    lab.interface.base = Box::new(movie.clone());
+    let before = get(&mut lab);
+    assert_eq!(before["VALUE"], "Off");
+    assert!(!before.to_string().contains("418.7"));
+    let modify = |hash: &Value, word: &str| {
+        json!({"REQUEST":"MODIFY","HASHVAL":hash,"VALUE":word}).to_string()
+    };
+    let serialized = modify(&before["HASHVAL"], "On");
+    let original = request(Some(lab.key()), "PUT", &path, &serialized);
+    assert_eq!(lab.ask_with(None, "PUT", &path, &serialized).code, 403);
+    movie.borrow_mut().instance = "418.8".into();
+    let next = get(&mut lab);
+    assert_ne!(before["HASHVAL"], next["HASHVAL"]);
+    assert_eq!(
+        lab.ask("PUT", &path, &serialized).body["STATUS"]["RESULT"],
+        "HASHVAL_ERROR"
+    );
+    assert!(movie.borrow().orders.is_empty());
+    let now = Instant::now();
+    let ask = request(
+        Some(lab.key()),
+        "PUT",
+        &path,
+        &modify(&next["HASHVAL"], "On"),
+    );
+    let Delivery::Later(wait) = lab.interface.deliver(&ask, now, None) else {
+        panic!()
+    };
+    assert_eq!(
+        movie.borrow().orders,
+        [json!({"order":"set","path":player::CAPTIONS,
+        "from":"Off","value":"On","movie":"418.8"})]
+    );
+    let Delivery::Later(wait) = lab.interface.deliver(&ask, wait.next(), Some(wait)) else {
+        panic!()
+    };
+    movie.borrow_mut().captions = Some("On");
+    let Delivery::Now(reply) = lab.interface.deliver(&ask, wait.next(), Some(wait)) else {
+        panic!()
+    };
+    assert_eq!(reply.body["STATUS"]["RESULT"], "SUCCESS");
+    let item = get(&mut lab);
+    assert_eq!(item["VALUE"], "On");
+    assert_eq!(reply.body["ITEMS"][0]["HASHVAL"], item["HASHVAL"]);
+    assert_eq!(movie.borrow().orders.len(), 1);
+
+    let key = |action: &str| json!({"CODESET":4,"CODE":4,"ACTION":action});
+    let body = json!({"KEYLIST":[key("KEYDOWN"),key("KEYUP")]}).to_string();
+    assert_eq!(
+        lab.ask("PUT", crate::keys::PATH, &body).body["STATUS"]["RESULT"],
+        "SUCCESS"
+    );
+    assert_eq!(
+        movie.borrow().orders[1..],
+        [json!({"order":"do","path":player::CHOOSE_CAPTIONS,"value":"418.8"})]
+    );
+
+    let off = request(
+        Some(lab.key()),
+        "PUT",
+        &path,
+        &modify(&item["HASHVAL"], "Off"),
+    );
+    let Delivery::Later(wait) = lab.interface.deliver(&off, now, None) else {
+        panic!()
+    };
+    movie.borrow_mut().instance = "418.9".into();
+    movie.borrow_mut().captions = Some("Off");
+    let Delivery::Now(reply) = lab.interface.deliver(&off, wait.next(), Some(wait)) else {
+        panic!()
+    };
+    assert_eq!(reply.body["STATUS"]["RESULT"], "HASHVAL_ERROR");
+    assert_eq!(movie.borrow().orders.len(), 3);
+    let Delivery::Now(stale) = lab.interface.deliver(&original, now, None) else {
+        panic!()
+    };
+    assert_eq!(stale.body["STATUS"]["RESULT"], "HASHVAL_ERROR");
+
+    // A failed or slow download must not become a successful switch.
+    let hash = get(&mut lab)["HASHVAL"].clone();
+    let retry = request(Some(lab.key()), "PUT", &path, &modify(&hash, "On"));
+    for (after, elapsed, result) in [(Some("Off"), 1, "FAILURE"), (None, 5, "BUSY")] {
+        let Delivery::Later(wait) = lab.interface.deliver(&retry, now, None) else {
+            panic!()
+        };
+        movie.borrow_mut().captions = after;
+        let Delivery::Now(reply) =
+            lab.interface
+                .deliver(&retry, now + Duration::from_secs(elapsed), Some(wait))
+        else {
+            panic!()
+        };
+        assert_eq!(reply.body["STATUS"]["RESULT"], result);
+        assert!(reply.body.get("ITEMS").is_none());
+    }
+    assert_eq!(movie.borrow().orders.len(), 5);
 }

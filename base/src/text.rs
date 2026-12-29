@@ -3,9 +3,9 @@
 //!
 //! `fonts.py` turns the letters of DejaVu Sans into masks in a few sizes. Each size is a
 //! `Font` here, so the TV needs no font and no library for it. `LOGO` only has the letters
-//! of Lumo's name and `NUMBER` only digits. All others have what English needs. `SMALL`,
-//! `BODY`, `LABEL` and `NAME` also have the Latin letters of the names that people and
-//! makers give to devices. A letter that a font does not have becomes a question mark.
+//! of Lumo's name and `NUMBER` only digits. All others have what English needs, and `TITLE`
+//! what Spanish and French need, too. `SMALL`, `BODY`, `LABEL` and `NAME` also have the Latin
+//! letters of the names that people and makers give to devices. A letter that a font does not have becomes a question mark.
 //! `CODE` is for passwords: all its letters have the same width, and none looks like
 //! another.
 //!

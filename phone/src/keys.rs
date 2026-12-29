@@ -6,7 +6,7 @@
 //! of a list, or it does nothing at all, so a text never arrives with a gap.
 //!
 //! The keys are those that known remotes send: Lumo Remote, Lumo CLI and Home Assistant.
-//! Some of them mean nothing on this TV, such as the one for a program guide. They succeed
+//! CC opens the active Player's track list. Keys without a current use succeed
 //! and do nothing, because the remote has the button and would show a fault otherwise. Those
 //! for channels go through the inputs, like the ones on the TV's own remote control.
 //!
@@ -25,6 +25,7 @@ enum Key {
     Letter(char),
     /// Off or on, no matter what it was before.
     Mute(bool),
+    Captions,
     Useless,
 }
 
@@ -59,9 +60,9 @@ fn find(set: u64, code: u64) -> Option<Key> {
         // The first one is what Lumo Remote sends to end Screen Off.
         (9, 0) | (11, 1) => "on",
         (11, 2) => "power",
-        // The 9 that Home Assistant has for a tuner, and the guide, which Lumo CLI uses for
-        // captions.
-        (0, 9) | (4, 4) => return Some(Key::Useless),
+        // The tuner key has no function on this model.
+        (0, 9) => return Some(Key::Useless),
+        (4, 4) => return Some(Key::Captions),
         _ => return None,
     };
     Some(Key::Named(name))
@@ -101,6 +102,15 @@ pub fn press(base: &mut dyn Program, body: &Value) -> Result<(), Refusal> {
         write(base, &std::mem::take(&mut text))?;
         match key {
             Key::Named(name) => base.ask(&json!({"order": order, "key": name}))?,
+            Key::Captions if order != "release" => {
+                let state = crate::state::State::ask(base)?;
+                let Some(movie) = state.caption_movie() else {
+                    continue;
+                };
+                base.ask(
+                    &json!({"order":"do","path":lumo_line::player::CHOOSE_CAPTIONS,"value":movie}),
+                )?
+            }
             Key::Mute(on) if order != "release" => {
                 let word = if on { "On" } else { "Off" };
                 base.ask(&json!({"order": "set", "path": "audio/mute", "value": word}))?

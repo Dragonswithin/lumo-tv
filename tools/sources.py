@@ -14,6 +14,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
 MANIFEST = TOOLS.parent / "m60/Cargo.toml"
+BASE = tuple(TOOLS.parent / name / "Cargo.toml" for name in ("start", "first", "base", "net", "phone", "cast"))
 
 
 def check(path, length, expected):
@@ -35,7 +36,7 @@ def archives(dest, fetch, scratch, manifest="sources.lock"):
             stage = scratch / name
             urls = [url]
             if name.endswith(".pkg.tar.zst"):
-                pkg = name.split("-")[0]
+                pkg = name.rsplit("-", 3)[0]
                 urls.append(f"https://archive.archlinux.org/packages/{pkg[0]}/{pkg}/{name}")
             for source in urls:
                 reply = subprocess.run([
@@ -54,11 +55,25 @@ def archives(dest, fetch, scratch, manifest="sources.lock"):
         check(cached, int(size), sha)
 
 
-def rust(dest, fetch, scratch):
+def locked_packages(manifests):
+    locked = {}
+    for manifest in manifests:
+        with manifest.with_name("Cargo.lock").open("rb") as stream:
+            packages = tomllib.load(stream)["package"]
+        for p in packages:
+            if "source" not in p:
+                continue
+            name = f"{p['name']}-{p['version']}"
+            if p["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+                raise ValueError(f"Unexpected Rust source for {name}")
+            if locked.setdefault(name, p["checksum"]) != p["checksum"]:
+                raise ValueError(f"Conflicting Cargo locks for {name}")
+    return locked
+
+
+def rust(dest, fetch, scratch, manifests=(MANIFEST,)):
     vendor = dest / "vendor"
-    with MANIFEST.with_name("Cargo.lock").open("rb") as stream:
-        packages = tomllib.load(stream)["package"]
-    locked = {f"{p['name']}-{p['version']}": p["checksum"] for p in packages if "source" in p}
+    locked = locked_packages(manifests)
     if vendor.is_symlink():
         raise ValueError("Use a regular vendor directory")
     missing = [name for name in locked if not (vendor / name).exists()]
@@ -68,15 +83,66 @@ def rust(dest, fetch, scratch):
         source = scratch / "vendor"
         subprocess.run([
             "cargo", "vendor", "--locked", "--versioned-dirs", "--quiet",
-            "--manifest-path", MANIFEST, source,
+            "--manifest-path", manifests[0],
+            *(arg for manifest in manifests[1:] for arg in ("--sync", manifest)), source,
         ], check=True, stdout=subprocess.DEVNULL, env={**os.environ, "CARGO_HOME": str(scratch / "cargo")})
         vendor.mkdir(mode=0o700, exist_ok=True)
         for name in missing:
             shutil.move(source / name, vendor / name)
     for name, digest in locked.items():
-        checksum = json.loads((vendor / name / ".cargo-checksum.json").read_text())
+        info = vendor / name / ".cargo-checksum.json"
+        if info.parent.is_symlink() or not stat.S_ISREG(info.lstat().st_mode):
+            raise ValueError(f"Invalid Rust package {name}")
+        checksum = json.loads(info.read_text())
         if checksum["package"] != digest:
             raise ValueError(f"Cargo.lock changed for {name}")
+
+
+def base_vendor(vendor):
+    """Check the files Cargo will see, including build scripts and notice texts.
+
+    The checksum of a downloaded crate in Cargo.lock does not cover
+    subsequent changes to both a local file and its unpacked inventory.
+    Pin that inventory once, from a clean cargo vendor using these locks.
+    """
+    packages = locked_packages(BASE)
+    index = {}
+    for name, digest in packages.items():
+        root = vendor / name
+        check_file = root / ".cargo-checksum.json"
+        if root.is_symlink() or not stat.S_ISREG(check_file.lstat().st_mode):
+            raise ValueError(f"Unexpected package path for {name}")
+        info = json.loads(check_file.read_bytes())
+        if info["package"] != digest:
+            raise ValueError(f"Unexpected crate checksum for {name}")
+        index[name] = info
+    data = json.dumps(index, sort_keys=True, separators=(",", ":")).encode()
+    fingerprint = hashlib.sha256(data).hexdigest()
+    if (TOOLS / "base-vendor.sha256").read_text().strip() != fingerprint:
+        raise ValueError(f"Unrecognized crate inventory {fingerprint}")
+    for name, info in index.items():
+        root = vendor / name
+        expected = info["files"].copy()
+        for folder, dirs, files in os.walk(root, onerror=fail):
+            parent = Path(folder)
+            if any((parent / item).is_symlink() for item in dirs):
+                raise ValueError(f"Linked folder in {name}")
+            for item in files:
+                path = parent / item
+                key = path.relative_to(root).as_posix()
+                if key == ".cargo-checksum.json":
+                    continue
+                if not stat.S_ISREG(path.lstat().st_mode) or key not in expected:
+                    raise ValueError(f"Unexpected file in {name}")
+                with path.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() != expected.pop(key):
+                        raise ValueError(f"Modified file in {name}")
+        if expected:
+            raise ValueError(f"Incomplete package {name}")
+
+
+def fail(error):
+    raise error
 
 
 def wheels(dest, scratch, fetch, name, task):
@@ -111,6 +177,8 @@ def main():
     parser.add_argument("--radio", action="store_true")
     parser.add_argument("--assistant", action="store_true")
     parser.add_argument("--fallback", action="store_true")
+    parser.add_argument("--base", action="store_true")
+    parser.add_argument("--cast-media", action="store_true")
     parser.add_argument("--jellyfin", action="store_true")
     parser.add_argument("--sender", action="store_true")
     args = parser.parse_args()
@@ -128,6 +196,17 @@ def main():
         if args.assistant:
             wheels(dest, scratch, args.fetch, "assistant", "assistant")
             print("Verified the Home Assistant library requirements marker.")
+            return
+        if args.cast_media:
+            archives(dest, args.fetch, scratch, "cast-media.lock")
+            print("Verified the GNU ARMv7 Rust library for the Cast receiver.")
+            return
+        if args.base:
+            archives(dest, args.fetch, scratch, "fallback.lock")
+            archives(dest, args.fetch, scratch, "base-fonts.lock")
+            rust(dest, args.fetch, scratch, BASE)
+            base_vendor(dest / "vendor")
+            print("Verified the base archives and locked Cargo source versions.")
             return
         if args.fallback:
             archives(dest, args.fetch, scratch, "fallback.lock")

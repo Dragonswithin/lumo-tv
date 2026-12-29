@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Jellyfin's HTTP client. The same origin supplies lists, remuxed
+//! streams, subtitle text and seekable files. No cookies or redirects.
+mod endpoint;
+mod http;
+#[cfg(test)]
+mod tests;
+use crate::library::PATIENCE;
+use endpoint::Origin;
+use http::{Body, response};
+use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
+use serde_json::Value;
+use std::io::{self, BufReader, Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const MAX_JSON: u64 = 2 * 1024 * 1024;
+
+fn bad() -> Error {
+    ErrorKind::InvalidData.into()
+}
+fn remaining(until: Instant) -> Result<Duration> {
+    until
+        .checked_duration_since(Instant::now())
+        .filter(|d| !d.is_zero())
+        .ok_or_else(|| ErrorKind::TimedOut.into())
+}
+
+// Apply deadlines below TLS. A slow trickle must not extend the
+// allowance to fill one screen or complete the handshake indefinitely.
+struct Socket {
+    net: TcpStream,
+    until: Instant,
+}
+impl Read for Socket {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.net.set_read_timeout(Some(remaining(self.until)?))?;
+        self.net.read(buf)
+    }
+}
+impl Write for Socket {
+    fn write(&mut self, buf: &[u8]) -> Result<usize> {
+        self.net.set_write_timeout(Some(remaining(self.until)?))?;
+        self.net.write(buf)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.net.flush()
+    }
+}
+
+enum Channel {
+    Home(Socket),
+    Tls(Box<StreamOwned<ClientConnection, Socket>>),
+}
+impl Channel {
+    fn socket(&mut self) -> &mut Socket {
+        match self {
+            Self::Home(s) => s,
+            Self::Tls(s) => s.get_mut(),
+        }
+    }
+    fn request(&mut self, head: &[u8], body: &[u8]) -> Result<()> {
+        let write: &mut dyn Write = match self {
+            Self::Home(s) => s,
+            Self::Tls(s) => s,
+        };
+        write.write_all(head)?;
+        write.write_all(body)?;
+        write.flush()
+    }
+}
+impl Read for Channel {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        match self {
+            Self::Home(s) => s.read(buf),
+            Self::Tls(s) => s.read(buf),
+        }
+    }
+}
+
+/// Each film read gets a fresh deadline. Reading through buffered
+/// bytes needs no timeout on the socket.
+pub struct Stream(Body<BufReader<Channel>>);
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.0.reader.get_mut().socket().until = Instant::now() + PATIENCE;
+        self.0.read(buf)
+    }
+}
+
+#[derive(Clone)]
+pub struct Client {
+    origin: Origin,
+    tls: Option<Arc<ClientConfig>>,
+    auth: String,
+}
+
+// Same ARMv7 provider as the existing phone service.
+fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    #[expect(deprecated, reason = "ring is the provider available on this TV")]
+    let selected = rustls::crypto::ring::default_provider();
+    Arc::new(selected)
+}
+
+fn safe(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
+impl Client {
+    /// Create a session for one owner-selected server. The caller
+    /// provides the public trust store and a local application ID.
+    pub fn new(address: &str, device: &str, roots: Arc<RootCertStore>) -> Result<Self> {
+        let origin = Origin::read(address)?;
+        if !safe(device) {
+            return Err(bad());
+        }
+        let tls = if origin.tls {
+            if roots.is_empty() {
+                return Err(ErrorKind::PermissionDenied.into());
+            }
+            let config = ClientConfig::builder_with_provider(provider())
+                .with_safe_default_protocol_versions()
+                .map_err(|_| bad())?
+                .with_root_certificates(roots)
+                .with_no_client_auth();
+            Some(Arc::new(config))
+        } else {
+            None
+        };
+        let auth = format!(
+            "MediaBrowser Client=\"Lumo Player\", Device=\"Lumo TV\", DeviceId=\"{device}\", Version=\"{}\"",
+            env!("CARGO_PKG_VERSION")
+        );
+        Ok(Self { origin, tls, auth })
+    }
+
+    pub fn address(&self) -> String {
+        self.origin.address()
+    }
+
+    pub fn signed(mut self, token: &str) -> Result<Self> {
+        if !safe(token) || self.auth.contains("Token=") {
+            return Err(bad());
+        }
+        self.auth += &format!(", Token=\"{token}\"");
+        Ok(self)
+    }
+
+    fn request(
+        &self,
+        path: &str,
+        post: Option<&Value>,
+        at: Option<u64>,
+        until: Instant,
+    ) -> Result<Body<BufReader<Channel>>> {
+        let target = self.origin.path(path)?;
+        let method = if post.is_some() { "POST" } else { "GET" };
+        let mut head = format!(
+            "{method} {target} HTTP/1.1\r\nHost: {}\r\nAuthorization: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
+            self.origin.authority, self.auth
+        );
+        let body = if let Some(value) = post {
+            let body = serde_json::to_vec(value).map_err(|_| bad())?;
+            head += &format!(
+                "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                body.len()
+            );
+            body
+        } else {
+            Vec::new()
+        };
+        if let Some(at) = at {
+            head += &format!("Range: bytes={at}-\r\n");
+        }
+        head += "\r\n";
+        remaining(until)?;
+        let net = self.origin.connect(until)?;
+        let socket = Socket { net, until };
+        let mut channel = if let Some(config) = &self.tls {
+            let name = ServerName::try_from(self.origin.host.clone()).map_err(|_| bad())?;
+            let tls = ClientConnection::new(config.clone(), name).map_err(|_| bad())?;
+            Channel::Tls(Box::new(StreamOwned::new(tls, socket)))
+        } else {
+            Channel::Home(socket)
+        };
+        channel.request(head.as_bytes(), &body)?;
+        response(BufReader::with_capacity(32 * 1024, channel), at)
+    }
+
+    fn bytes(&self, path: &str, post: Option<&Value>, until: Instant) -> Result<Vec<u8>> {
+        let response = self.request(path, post, None, until)?;
+        let mut data = Vec::new();
+        response.take(MAX_JSON + 1).read_to_end(&mut data)?;
+        if data.len() as u64 > MAX_JSON {
+            return Err(bad());
+        }
+        remaining(until)?;
+        Ok(data)
+    }
+
+    pub fn json(&self, path: &str, post: Option<&Value>, until: Instant) -> Result<Value> {
+        let data = self.bytes(path, post, until)?;
+        if data.is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&data).map_err(|_| bad())
+    }
+
+    pub fn text(&self, path: &str, until: Instant) -> Result<String> {
+        String::from_utf8(self.bytes(path, None, until)?).map_err(|_| bad())
+    }
+
+    pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {
+        self.request(path, None, None, until).map(Stream)
+    }
+
+    pub fn file(&self, path: &str, until: Instant) -> Result<File> {
+        let first = self.request(path, None, Some(0), until)?;
+        let length = first.total.ok_or_else(bad)?;
+        let tag = first.tag.clone();
+        Ok(File {
+            client: self.clone(),
+            path: path.into(),
+            length,
+            at: 0,
+            tag,
+            stream: Some(Stream(first)),
+            reading_index: std::sync::Weak::new(),
+        })
+    }
+}
+
+/// Follow a long response for sequential reads. An actual seek
+/// reopens the range, checking that it still belongs to the same file.
+pub struct File {
+    client: Client,
+    path: String,
+    length: u64,
+    at: u64,
+    tag: Option<Vec<u8>>,
+    stream: Option<Stream>,
+    reading_index: std::sync::Weak<Instant>,
+}
+
+impl File {
+    /// Several ranges can be necessary just to open one index.
+    /// Only this call owns the deadline. The retained file goes
+    /// back to ordinary per-read film deadlines on return.
+    pub(crate) fn index<T>(
+        mut self,
+        until: Instant,
+        read: impl FnOnce(Self, u64) -> Result<T>,
+    ) -> Result<T> {
+        let limit = Arc::new(until);
+        self.reading_index = Arc::downgrade(&limit);
+        let length = self.length;
+        let result = read(self, length);
+        remaining(*limit)?;
+        result
+    }
+}
+
+impl Read for File {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        if self.at >= self.length || buf.is_empty() {
+            return Ok(0);
+        }
+        let until = self
+            .reading_index
+            .upgrade()
+            .map_or_else(|| Instant::now() + PATIENCE, |time| *time);
+        remaining(until)?;
+        if self.stream.is_none() {
+            let next = self
+                .client
+                .request(&self.path, None, Some(self.at), until)?;
+            if next.total != Some(self.length) || next.tag != self.tag {
+                return Err(bad());
+            }
+            self.stream = Some(Stream(next));
+        }
+        let stream = self.stream.as_mut().ok_or_else(bad)?;
+        stream.0.reader.get_mut().socket().until = until;
+        let count = stream.0.read(buf)?;
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for File {
+    fn seek(&mut self, how: SeekFrom) -> io::Result<u64> {
+        let next = match how {
+            SeekFrom::Start(n) => Some(n),
+            SeekFrom::End(n) => self.length.checked_add_signed(n),
+            SeekFrom::Current(n) => self.at.checked_add_signed(n),
+        }
+        .ok_or(ErrorKind::InvalidInput)?;
+        if self.at != next {
+            self.stream = None;
+            self.at = next;
+        }
+        Ok(next)
+    }
+}

@@ -415,6 +415,36 @@ fn only_the_new_letter_of_a_password_can_be_read() {
 }
 
 #[test]
+fn a_pin_has_only_digits_and_nobody_reads_it() {
+    let now = Instant::now();
+    for new in [false, true] {
+        let mut keyboard = Keyboard::pin("PIN", new);
+        let caps: Vec<Cap> = keyboard.keys().iter().map(|key| key.cap).collect();
+        assert_eq!(caps.contains(&Cap::Show), new);
+        assert!(!caps.contains(&Cap::Letter('a')) && !caps.contains(&Cap::Shift));
+        for row in 0..keyboard.rows() {
+            let keys = keyboard.keys().into_iter().filter(|key| key.row == row);
+            assert_eq!(keys.map(|key| key.columns.len()).sum::<usize>(), COLUMNS);
+        }
+        // From a phone, and with the digits of a remote control.
+        keyboard.take("4a 7", now);
+        keyboard.tap(Key::Menu).tap(Key::Digit(1));
+        assert_eq!(keyboard.readable(now), if new { 2..3 } else { 0..0 });
+        assert_eq!(keyboard.press(Key::Ok, None, now), None, "it is too short");
+        keyboard.tap(Key::Digit(1));
+        assert!(keyboard.is_secret());
+        let typed = keyboard.press(Key::Ok, None, now);
+        assert_eq!(typed, Some(Typed::Done("4711".into())));
+    }
+    // The arrows and the three buttons on the TV are enough as well.
+    for way in [&ARROWS[..], &BUTTONS[..]] {
+        let mut person = Person::new(Keyboard::pin("PIN", false), way);
+        person.write("0592");
+        assert_eq!(person.choose(Cap::Done), Some(Typed::Done("0592".into())));
+    }
+}
+
+#[test]
 fn a_mistake_in_the_middle_can_be_corrected() {
     let mut keyboard = name();
     // Without a text there is no way into it.

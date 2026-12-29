@@ -54,21 +54,64 @@ pub fn name(folder: &Path) -> Option<String> {
 /// Read a new version from an archive, and have the next start of Lumo take it. The first one
 /// comes the same way.
 pub fn offer(folder: &Path, archive: &mut impl Read) -> Result<()> {
+    let snapshot = archive::read(archive)?;
+    let release = archive::Release::parse(&snapshot, archive::Layout::Reversible)?;
+    stage(folder, &release, false)
+}
+
+/// A signed first installation cannot update an existing system or
+/// replace an owner's pending work. An interrupted attempt can retry
+/// the same complete signed tree before adding the startup line.
+pub fn first(folder: &Path, release: &archive::Release<'_>) -> Result<()> {
+    stage(folder, release, true)
+}
+
+fn stage(folder: &Path, release: &archive::Release<'_>, first: bool) -> Result<()> {
     let (draft, new) = (folder.join(DRAFT), folder.join(NEW));
     match fs::create_dir(folder) {
         // The login that this runs in can have any `umask`.
         Ok(()) => fs::set_permissions(folder, Permissions::from_mode(0o755))?,
         Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
-        Err(_) => remove(&draft)?,
+        Err(_) => archive::check_folder(folder)?,
     }
-    let whole = archive::unpack(archive, &draft).and_then(|()| cover::check(&draft));
+    // Concurrent transfers must not remove a draft that is being
+    // checked by the other connection.
+    let dir = File::open(folder)?;
+    dir.try_lock().map_err(std::io::Error::from)?;
+    if first {
+        let mut pending = fs::read_dir(folder)?;
+        if let Some(entry) = pending.next() {
+            let name = entry?.file_name();
+            if pending.next().is_some() {
+                return Err(std::io::Error::other("Lumo data already present"));
+            }
+            if name == NEW {
+                release.compare(&new)?;
+                cover::check(&new)?;
+                return dir.sync_all();
+            }
+            if name != DRAFT {
+                return Err(std::io::Error::other("Lumo data already present"));
+            }
+            release.check_draft(&draft)?;
+            remove(&draft)?;
+        }
+    } else {
+        remove(&draft)?;
+    }
+    let whole = release
+        .unpack(&draft)
+        .and_then(|()| cover::check(&draft))
+        .and_then(|()| release.compare(&draft));
     if whole.is_err() {
         remove(&draft)?;
         return whole;
     }
     // SAFETY: The call takes nothing and gives nothing.
     unsafe { libc::sync() };
-    remove(&new)?;
+    if !first {
+        remove(&new)?;
+    }
     fs::rename(&draft, &new)?;
     keep(folder)
 }

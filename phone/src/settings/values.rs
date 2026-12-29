@@ -65,6 +65,8 @@ const SOFTWARE: &str = "Lumo TV";
 
 /// An entry as a phone sees it now.
 pub struct Reading {
+    /// Binds the hash of a temporary caption switch to the current film.
+    pub(super) movie: Option<String>,
     pub value: Value,
     /// The words of a list.
     pub choices: Vec<String>,
@@ -99,7 +101,13 @@ impl Now<'_> {
                 .iter()
                 .any(|place| Path::new(entry.place()).starts_with(place));
         let works = is_free && self.has_use(entry.place());
+        let movie = if entry.place() == lumo_line::player::CAPTIONS {
+            Some(self.tv.caption_movie()?.to_owned())
+        } else {
+            None
+        };
         Some(Reading {
+            movie,
             value,
             choices,
             enabled: works && !entry.disabled,
@@ -134,6 +142,9 @@ impl Now<'_> {
             }
             // Lumo TV never has a radio network of its own.
             _ if place == "cast/soft_ap_status" => Some("Off".into()),
+            // Before Lumo Remote sends a page to a receiver, it compares its number with this one.
+            _ if place == "cast/google_cast_id" => text(&self.tv.receiver()["number"]),
+            _ if place == "cast/google_video" => text(&self.tv.receiver()["video"]),
             _ if place == "devices/current_inputs" => Some(inputs::list(&self.tv)),
             _ if place == "system/mobile_devices/paired_devices" => Some(self.paired()),
             _ if place == "system/cec/device_discovery" => Some(inputs::devices(&self.tv)),
@@ -214,6 +225,10 @@ impl Now<'_> {
             _ => return None,
         })
     }
+}
+
+fn text(value: &Value) -> Option<Value> {
+    value.is_string().then(|| value.clone())
 }
 
 /// The usual sizes of video are known by their lines, and all others by both numbers.

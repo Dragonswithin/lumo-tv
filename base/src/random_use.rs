@@ -24,10 +24,11 @@ use crate::format::{Format, Heard};
 use crate::guest::{Ask, Reply};
 use crate::input::Input;
 use crate::keys::Key;
+use crate::language::{Language, check, speak};
 use crate::look::Looks;
 use crate::menu::Menu;
 use crate::screen::scene;
-use crate::settings::cast::GOOGLE_TERMS;
+use crate::settings::cast::{GOOGLE_TERMS, WAKE_FOR_CASTS};
 use crate::settings::general::{NETWORK, PHONE_CONTROL, POWER_MODE};
 use crate::settings::{Kind, Settings, all};
 use crate::signal::{Hdr, Signal};
@@ -94,6 +95,9 @@ impl Chips {
         }
     }
 }
+
+/// What a program says that does not do what somebody has chosen.
+const REFUSAL: &str = "Not now.";
 
 struct Household {
     dice: Dice,
@@ -164,7 +168,10 @@ impl Household {
         if self.dice.once_in(2) {
             parts.push(&GOOGLE_TERMS);
         }
+        let accepted = i16::from(self.dice.once_in(2));
         self.tv.found(parts);
+        // Without Google's program there is nothing to accept.
+        self.tv.change(&GOOGLE_TERMS, accepted, self.now);
         if self.dice.once_in(2) {
             self.tv.found_original();
         }
@@ -344,7 +351,14 @@ impl Household {
             (4096, 2160),
         ];
         let (width, height) = *self.dice.pick(&sizes);
-        let hdr = [None, None, None, Some(Hdr::Hdr10), Some(Hdr::Hlg)];
+        let hdr = [
+            None,
+            None,
+            None,
+            Some(Hdr::Hdr10),
+            Some(Hdr::Hlg),
+            Some(Hdr::DolbyVision),
+        ];
         let signal = Signal {
             width,
             height,
@@ -364,13 +378,18 @@ impl Household {
         let sockets = [(); Input::ALL.len()].map(|()| self.dice.once_in(2));
         let found = self.dice.below(1 << 16) as u16;
         let open = self.dice.once_in(2);
-        let what = self.dice.below(4);
-        self.note(format!("devices {what}: {sockets:?} {found:04x} {open}"));
+        let what = self.dice.below(6);
+        let input = *self.dice.pick(&Input::ALL);
+        self.note(format!(
+            "devices {what}: {sockets:?} {found:04x} {open} {input}"
+        ));
         self.act(|tv, now| {
             match what {
                 0 => tv.plugged(sockets, now),
                 1 => tv.found_devices(found, now),
                 2 => tv.return_channel(open, now),
+                3 => return tv.give_up_full_color(input, now),
+                4 => tv.doubt_full_color(input, now),
                 _ => tv.coming(open, now),
             }
             None
@@ -386,7 +405,7 @@ impl Household {
         ];
         let sound = (!self.dice.once_in(3)).then(|| Heard {
             format: *self.dice.pick(&formats),
-            handed_on: self.dice.once_in(2),
+            leaves: *self.dice.pick(&formats),
         });
         self.note(format!("{sound:?}"));
         self.act(|tv, _| {
@@ -517,6 +536,23 @@ impl Household {
         self.is_readable(&answers);
     }
 
+    /// Something begins on the Cast receiver, or ends there. Only a sender may turn the TV on, and
+    /// only if the owner has said yes to all of it.
+    fn cast(&mut self) {
+        let (on, by_sender) = (!self.dice.once_in(3), !self.dice.once_in(3));
+        let line = json!({"order": "casting", "on": on, "by_sender": by_sender}).to_string();
+        self.note(line.clone());
+        let switches = [&GOOGLE_TERMS, &WAKE_FOR_CASTS, &POWER_MODE];
+        let is_wanted = switches.iter().all(|switch| self.tv.value(switch) == 1);
+        let was_asleep = self.tv.is_asleep();
+        self.act(|tv, now| tv.answer(&line, now).1);
+        let may_wake = on && by_sender && is_wanted && self.tv.has_cast();
+        assert!(
+            !was_asleep || self.tv.is_asleep() || may_wake,
+            "it turns on"
+        );
+    }
+
     /// Another program answers a question about its pages, or it does not.
     fn guest(&mut self) {
         if self.asks.is_empty() {
@@ -525,7 +561,7 @@ impl Household {
         let ask = self.asks.remove(self.dice.below(self.asks.len()));
         let lines = match (self.dice.below(6), &ask.order) {
             (0, _) => None,
-            (1, order) => Some(order.answer(Err("Not now."))),
+            (1, order) => Some(order.answer(Err(REFUSAL))),
             (_, page::Order::Page(id)) => {
                 let lines = self.page().lines(id);
                 Some(ask.order.answer(Ok(lines)))
@@ -590,7 +626,7 @@ impl Household {
     }
 
     fn step(&mut self) {
-        match self.dice.below(25) {
+        match self.dice.below(27) {
             0..=7 => self.key(),
             8..=10 => self.browse(),
             11..=13 => self.wait(),
@@ -601,6 +637,7 @@ impl Household {
             18 => self.wire(),
             19 => self.player(),
             20 => self.guest(),
+            21 | 22 => self.cast(),
             _ => self.order(),
         }
     }
@@ -639,10 +676,22 @@ impl Household {
     }
 
     fn draw(&mut self) {
-        let scene = scene(&self.tv, self.dice.once_in(50));
-        let keyboard = self.tv.keyboard();
-        self.view
-            .draw_with(&mut self.canvas, &scene, keyboard, self.now);
+        let (tv, welcome) = (&self.tv, self.dice.once_in(50));
+        // More often another one than the household would choose it.
+        speak(*self.dice.pick(&Language::ALL), || {
+            let scene = scene(tv, welcome);
+            self.view
+                .draw_with(&mut self.canvas, &scene, tv.keyboard(), self.now);
+        });
+        // What the others say here is no text of the TV.
+        let missing = check::missing().into_iter();
+        let is_theirs = |text: &str| {
+            let mut texts = TEXTS.iter().chain([&REFUSAL]);
+            // The TV has no sign for the end of a line, and cuts a text that is too long.
+            texts.any(|known| known.replace('\n', "").starts_with(text))
+        };
+        let own = missing.filter(|text| !is_theirs(text));
+        assert_eq!(own.collect::<Vec<_>>(), [""; 0], "no translation");
     }
 
     /// A person who is lost presses Exit until nothing is left, and then Power.

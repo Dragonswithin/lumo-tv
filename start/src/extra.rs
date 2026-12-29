@@ -6,7 +6,7 @@
 //! that program does not start, and the menu does not show anything of it. `lumo-base` looks for the
 //! files once at its start.
 use crate::install;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 
@@ -32,8 +32,11 @@ pub fn put(folder: &Path, name: &str, image: &[u8]) -> Result<()> {
     install::replace(&place, image, RIGHTS, None)
 }
 
+/// Take an extra away. `lumo-base` deletes what the extra has stored at its next start.
 pub fn remove(folder: &Path, name: &str) -> Result<()> {
-    fs::remove_file(place(folder, name)?)
+    fs::remove_file(place(folder, name)?)?;
+    // Without this it comes back if the power goes within the next seconds.
+    File::open(folder)?.sync_all()
 }
 
 fn place(folder: &Path, name: &str) -> Result<PathBuf> {

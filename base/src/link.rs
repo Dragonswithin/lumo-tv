@@ -26,7 +26,7 @@
 //!
 //! While the processor shows only a layer of its own, no signal tells the number of lanes. The TV
 //! showed that it sends 1080p at 60 Hz then: the converter saw nothing over eight lanes and the
-//! picture over two.
+//! picture over two. Movies from the TV's own decoder bring all lanes, see `picture::movie`.
 //!
 //! Both remedies can take a good picture from the screen. So they need an answer that is known
 //! to mean a wrong one, for some seconds. What the converter in the TV says about most
@@ -85,6 +85,8 @@ const SOCKETS: usize = 4;
 /// fails, help comes after about ten seconds, `PATIENCE` included.
 const CHECK: Duration = Duration::from_secs(5);
 const DOUBT_CHECK: Duration = Duration::from_secs(1);
+/// The same while nothing but a page or movie from inside the TV is on its way. No sound waits then.
+const ARRIVAL_CHECK: Duration = Duration::from_millis(100);
 /// How long the converter has to miss the picture before that counts. The one in the TV had
 /// recognized a new one when it was asked for the first time, after 2.9 seconds.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -229,9 +231,10 @@ impl Link {
         self.use_lanes(lanes)
     }
 
-    /// The same for a picture that the processor draws itself.
-    pub fn own(&mut self) -> Vec<Step> {
-        self.use_lanes(FEW)
+    /// The same for a picture from inside the TV: a page alone, or movies from the TV's own
+    /// decoder, for which the processor uses `all` lanes whatever their size is.
+    pub fn own(&mut self, all: bool) -> Vec<Step> {
+        self.use_lanes(if all { ALL } else { FEW })
     }
 
     fn use_lanes(&mut self, lanes: u8) -> Vec<Step> {
@@ -244,7 +247,7 @@ impl Link {
 
     /// Prepare the line for a new picture. The converter has heard the lanes that it `need`s.
     pub fn set_up(&mut self, chips: &Chips, path: Path, signal: Signal) {
-        let large = signal.height == 2160;
+        let large = signal.height == 2160 || path == Path::Inside && self.lanes == ALL;
         if path != Path::Converter {
             chips.tell(converter::SIZE, &size(signal));
         }
@@ -259,6 +262,11 @@ impl Link {
         }
         (self.checked, self.doubt, self.was_right) = (Instant::now(), None, false);
         (self.tried, self.unexpected) = (0, 0);
+    }
+
+    /// Another picture comes over the same lanes, without a break.
+    pub fn resize(&self, chips: &Chips, signal: Signal) {
+        chips.tell(converter::SIZE, &size(signal));
     }
 
     /// The processor starts again with the signal. The lanes are measured again with it. That
@@ -302,7 +310,7 @@ impl Link {
             return true;
         }
         if let Some(since) = self.changed {
-            if since.elapsed() < SETTLE {
+            if since.elapsed() < SETTLE && !(path == Path::Inside && self.arrives(chips)) {
                 return false;
             }
             let again = if self.again { AGAIN } else { 0 };
@@ -310,11 +318,26 @@ impl Link {
                 converter::MEASURE_LANES,
                 &[PROCESSOR, self.lanes | again, 0],
             );
+            if path == Path::Inside {
+                let (lanes, time) = (self.lanes, since.elapsed());
+                note!("{lanes} lanes for Chromecast after {time:?}");
+            }
             (self.changed, self.again) = (None, false);
         }
         self.checked = Instant::now();
         self.doubt = (!self.is_useless()).then_some(self.checked);
         true
+    }
+
+    /// Whether the converter already sees the right picture over the new lanes. Nobody has to wait
+    /// longer then.
+    fn arrives(&mut self, chips: &Chips) -> bool {
+        if self.checked.elapsed() < ARRIVAL_CHECK {
+            return false;
+        }
+        self.checked = Instant::now();
+        let answer = chips.converter.ask(converter::SIGNAL, &[0]);
+        answer.is_ok_and(|answer| sight(&answer, self.lanes) == Sight::Right)
     }
 
     fn is_useless(&self) -> bool {
@@ -330,6 +353,11 @@ impl Link {
             .is_some_and(|since| is_new || since < self.checked)
     }
 
+    /// Whether the converter still has to get used to another number of lanes.
+    pub fn is_changing(&self) -> bool {
+        self.changed.is_some()
+    }
+
     /// Repair the line if the converter does not see the `signal` that the processor has. Call
     /// this while its picture is on the screen. The answer is whether the processor has to
     /// start again with the signal. That is only possible if it `is_first`, as `Arrival` says.
@@ -338,9 +366,11 @@ impl Link {
             Some(_) => DOUBT_CHECK,
             None => CHECK,
         };
-        if self.checked.elapsed() < pause {
-            return false;
-        }
+        self.checked.elapsed() >= pause && self.look(chips, signal, is_first)
+    }
+
+    /// The same without a pause. The converter only answers when it is done with a new picture.
+    pub fn look(&mut self, chips: &Chips, signal: Signal, is_first: bool) -> bool {
         let now = Instant::now();
         let answer = match chips.converter.ask(converter::SIGNAL, &[0]) {
             Ok(answer) => answer,

@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The menu: a panel at the left that shows one page at a time.
 //!
-//! The panel comes from the left edge of the screen and goes back there. A page below
-//! comes from the right like a card, over the page above it, and goes back to the right.
-//! If the page wants its row `alone`, the bar of the focus leaves the list and becomes a
-//! dark strip low in the picture, while the panel goes. All movements turn around
-//! wherever they are.
+//! If the page wants its row `alone`, there is no panel, but the bar of the focus is a dark
+//! strip low in the picture.
+//!
+//! Over the picture of an input, each page and each such strip is a floor of its own and
+//! moves with the whole screen, see `View::next_floor`. Over a page of the Hub, which stays
+//! where it is, the panel comes from the left edge of the screen and goes back there. A page
+//! below then comes from the right like a card, over the page above it, and goes back to the
+//! right. The bar leaves the list and becomes the strip, while the panel goes. All movements
+//! turn around wherever they are.
+//!
+//! The panel is dark glass. The picture of an input shines through it a little. A page of
+//! the Hub does not, see `over`.
 use super::page::Page;
 use super::part::{Element, Step};
 use super::sheet::{PANEL, Sheet};
-use super::style::{RIM, SAFE, THICK_GLASS, faded};
+use super::style::{INK, RIM, SAFE, THICK_GLASS, faded};
 use crate::HEIGHT;
 use crate::area::Area;
 use crate::canvas::Canvas;
@@ -23,6 +30,35 @@ const INSIDE: Area = Area::new(PANEL.x + 2, PANEL.y + 2, PANEL.width - 4, PANEL.
 const STRIP: Area = Area::new(340, SAFE.bottom() - 120, 1240, 120);
 const TURN: Duration = Duration::from_millis(240);
 const LEAVE: Duration = Duration::from_millis(220);
+
+/// The Hub has pages of its own that look like this one: the same panel, letters, bar and
+/// help as Settings. The page has the color of the glass already. `bar` is how much of the
+/// bar is there, 0 to 1.
+pub(super) fn still(canvas: &mut Canvas, sheet: &Sheet, bar: f32) {
+    canvas.rim(PANEL, RADIUS, 2, RIM);
+    canvas.within(INSIDE, |canvas| sheet.draw(canvas, 1.0, Some(bar)));
+}
+
+/// Draw a `page` that fills the screen, and then the ground for the menu, whose panel is at
+/// `panel` now. Letters and pictures that shine through the glass only disturb those of the
+/// menu, and the TV would need longer for them than one picture of a movement may take. So
+/// below the panel there is only the color of the glass.
+pub(super) fn over(canvas: &mut Canvas, panel: Area, page: impl Fn(&mut Canvas)) {
+    if panel.is_empty() {
+        return page(canvas);
+    }
+    // Outside of the round corners the page is there.
+    let sides = [panel.x, panel.right() - RADIUS];
+    let ends = [panel.y, panel.bottom() - RADIUS];
+    let corners = sides.map(|x| ends.map(|y| Area::new(x, y, RADIUS, RADIUS)));
+    let beside = Area::SCREEN.without(panel);
+    for area in beside.chain(corners.into_iter().flatten()) {
+        if !canvas.visible(area).is_empty() {
+            canvas.within(area, &page);
+        }
+    }
+    canvas.rounded(panel, RADIUS, INK);
+}
 
 pub struct Menu {
     sheet: Sheet,
@@ -38,11 +74,14 @@ pub struct Menu {
 }
 
 impl Menu {
-    /// Where the panel is while the bar leaves it. It is gone before the bar has arrived,
-    /// and comes back when the bar is close.
-    fn panel(&self) -> Area {
-        let gone = (1.6 * self.alone).min(1.0);
-        PANEL.moved((-gone * PANEL.right() as f32) as i32, 0)
+    /// See `Page::floor`.
+    pub fn floor(&self) -> usize {
+        self.sheet.floor()
+    }
+
+    /// Whether this is the page of the menu now, though its rows may have changed.
+    pub fn shows(&self, page: &Page) -> bool {
+        self.sheet.is(page)
     }
 
     fn has_panel(&self) -> bool {
@@ -144,6 +183,13 @@ impl Element for Menu {
         }
     }
 
+    /// Where the panel is while the bar leaves it. It is gone before the bar has arrived,
+    /// and comes back when the bar is close.
+    fn panel(&self) -> Area {
+        let gone = (1.6 * self.alone).min(1.0);
+        PANEL.moved((-gone * PANEL.right() as f32) as i32, 0)
+    }
+
     fn way(&self) -> (i32, i32) {
         // A little farther, so that the slow end of the way is behind the edge.
         if self.has_panel() {
@@ -171,7 +217,7 @@ impl Menu {
     fn draw_pages(&self, canvas: &mut Canvas) {
         let draw = |sheet: &Sheet, canvas: &mut Canvas, shown: f32| {
             let alone = self.alone > 0.0 && std::ptr::eq(sheet, &self.sheet);
-            sheet.draw(canvas, shown, alone);
+            sheet.draw(canvas, shown, (!alone).then_some(1.0));
         };
         let Some(other) = &self.other else {
             return draw(&self.sheet, canvas, 1.0);

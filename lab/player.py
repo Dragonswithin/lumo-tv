@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Two generated silent clips, a fresh Jellyfin and the normal Player library client."""
+import json
+import os
+import re
+from pathlib import Path
+import secrets
+import select
+import subprocess
+from check_helpers import require
+
+
+def clip(name, codec, suffix):
+    folder = Path("media", name)
+    folder.mkdir(parents=True)
+    path = (folder / name).with_suffix(suffix)
+    settings = ["-x265-params", "log-level=error:pools=2:frame-threads=2"] if codec == "libx265" else []
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24:duration=10",
+        "-an", "-c:v", codec, "-threads", "2", "-preset", "veryfast", "-g", "48", "-sc_threshold", "0",
+        *settings, str(path),
+    ], check=True)
+    return path
+
+
+def packets(path):
+    record = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_packets",
+        "-show_entries", "packet=pts_time,data_hash", "-show_data_hash", "sha256",
+        "-of", "json", str(path),
+    ])
+    return [(p["data_hash"], float(p["pts_time"])) for p in json.loads(record)["packets"]]
+
+
+def check_references(path):
+    trace = subprocess.run([
+        "ffmpeg", "-v", "info", "-i", str(path), "-an", "-c:v", "copy",
+        "-bsf:v", "trace_headers", "-f", "null", "-",
+    ], check=True, stderr=subprocess.PIPE)
+    counts = set(re.findall(rb"max_num_ref_frames[^=\n]*= (\d+)", trace.stderr))
+    require(counts == {b"13"}, "Expected exactly 13 AVC references")
+
+
+def uhd_sample():
+    # The caller points at the known clear lab fixture. Keep only
+    # the video packets inside the temporary server directory.
+    original = Path("media/Coast/Coast.mp4")
+    original.parent.mkdir()
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+        "-f", "mov", "-i", "/sample.mp4", "-map", "0:v:0", "-c:v", "copy",
+        "-an", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1",
+        "-tag:v", "hvc1", "-movflags", "+faststart", str(original),
+    ], check=True)
+    return original
+
+
+def compare_uhd(original):
+    print(Path("measure").read_text(), flush=True)
+    expected = packets(original)
+    seen = [int(t) for t in Path("present").read_text().splitlines()]
+    require(len(expected) == len(seen) == 960, "Incomplete 4K test film")
+    require(all(abs(got - round(pts * 1e6)) <= 1 for (_, pts), got in zip(expected, seen)),
+            "4K composition time changed")
+
+    def images(path):
+        hashes = subprocess.check_output([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "3",
+            "-i", str(path), "-an", "-map", "0:v:0", "-fps_mode", "passthrough",
+            "-threads", "1", "-f", "framehash", "-hash", "sha256", "pipe:1",
+        ], timeout=300)
+        return [line.split(b",")[-1].strip() for line in hashes.splitlines()
+                if line and not line.startswith(b"#")]
+
+    frames = images(original)
+    require(len(frames) == 960 and images("received.hevc") == frames,
+            "Decoded 4K frame hashes differ")
+    print("960 timestamps within 1 us. All 960 decoded pictures matched, including the first 96.")
+
+
+def phone_movies():
+    for name, size in (("Turned", "640x360"), ("Upright", "720x1280")):
+        folder = Path("media", name)
+        folder.mkdir(parents=True)
+        source = folder / (name + ".mp4")
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            f"testsrc2=size={size}:rate=24:duration=2", "-an",
+            "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-g", "24",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "plain.mp4" if name == "Turned" else str(source),
+        ], check=True)
+        if name == "Turned":
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-display_rotation", "90", "-i", "plain.mp4",
+                "-an", "-c", "copy", str(source),
+            ], check=True)
+
+
+def compare_phone():
+    def pictures(path):
+        # The source decoder applies the track matrix. The delivered
+        # elementary stream has only the actual pixels to compare.
+        return subprocess.check_output([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "3",
+            # Compare sample planes directly. Converting to gray through
+            # an assumed color matrix confounds range with orientation.
+            "-i", str(path), "-an", "-map", "0:v:0", "-vf", "scale=90:160:flags=area,format=yuv420p",
+            "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1",
+        ], timeout=30)
+
+    for name in ("Turned", "Upright"):
+        delivered = name.lower() + ".h264"
+        shape = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-of", "json", delivered,
+        ], timeout=15))["streams"][0]
+        width, height = shape["width"], shape["height"]
+        require(0 < height <= 1080 and abs(16 * width - 9 * height) <= 32,
+                f"Unexpected phone picture size {width} by {height}")
+        expected = pictures(Path("media", name, name + ".mp4"))
+        actual = pictures(delivered)
+        require(all(shape.get(field) == "bt709" for field in
+                    ("color_space", "color_transfer", "color_primaries")), "Unexpected color tags")
+        expected_size = 90 * 160
+        size = expected_size * 3 // 2
+        require(len(actual) == len(expected) == 48 * size, "Missing phone pictures")
+        # Check each plane on every picture. Allow two levels out of
+        # 255 for the second encode and rounding of scaled coordinates.
+        worst = []
+        for start, length in ((0, expected_size), (expected_size, expected_size // 4),
+                              (expected_size * 5 // 4, expected_size // 4)):
+            worst.append(max(sum(abs(x - y) for x, y in zip(expected[i:i + length], actual[i:i + length]))
+                             / length for i in range(start, len(actual), size)))
+        print(f"{name} {width}x{height}, 48 frames, largest plane errors",
+              " ".join(f"{error:.2f}" for error in worst), flush=True)
+        require(max(worst) <= 2, "Server output does not match the upright reference")
+
+
+def run(server, library):
+    mode = os.environ["LUMO_PLAYER_CHECK"]
+    if mode not in ("mp4", "portrait"):
+        direct = clip("Fog", "libx264", ".mkv")
+        direct.with_suffix(".en.srt").write_text("1\n00:00:01,000 --> 00:00:03,000\nFollow the coast.\n")
+    convert = mode == "conversion"
+    if mode == "portrait":
+        phone_movies()
+    elif convert:
+        folder = Path("media/Dense")
+        folder.mkdir()
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=size=1920x1080:rate=24:duration=2",
+            "-an", "-c:v", "libx264", "-threads", "3", "-preset", "veryfast",
+            "-refs", "13", "-bf", "0", "-g", "24", "-sc_threshold", "0",
+            str(folder / "Dense.mkv"),
+        ], check=True)
+        check_references(folder / "Dense.mkv")
+    elif mode == "uhd":
+        original = uhd_sample()
+    else:
+        # A second movie outside the Hub search also checks result filtering.
+        original = clip("Rain", "libx265", ".mp4")
+        if mode in ("server", "mp4"):
+            # A second, unused media region requires the old preparation
+            # path, while retaining exactly the same pictures and clock.
+            remux = original
+            if mode == "mp4":
+                remux = Path("media/Clouds/Clouds.mp4")
+                remux.parent.mkdir()
+                remux.write_bytes(original.read_bytes())
+            with remux.open("ab") as f:
+                f.write(b"\0\0\0\x09mdat\0")
+    with server():
+        viewer = library()
+        config = viewer.request("/System/Configuration")
+        config["MinResumeDurationSeconds"] = 1
+        viewer.request("/System/Configuration", config)
+        viewer.guest_password = secrets.token_hex(20)
+        viewer.request("/Users/New", {"Name": "Guest", "Password": viewer.guest_password})
+        viewer.open_phone()
+        if os.environ["LUMO_PLAYER_CHECK"] == "access":
+            import player_access
+            return player_access.run(viewer)
+        if mode in ("hub", "captions"):
+            import player_service
+            return player_service.hub(viewer, captions=mode == "captions")
+        if os.environ["LUMO_PLAYER_CHECK"] == "service":
+            import player_service
+            return player_service.run(viewer)
+        command = ["prlimit", "--as=67108864", "--", "/player"] if mode == "uhd" else ["/player"]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
+            try:
+                require(select.select([process.stdout], [], [], 15)[0], "Missing test code")
+                code = process.stdout.readline(10).strip()
+                require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
+                approved = viewer.request(f"/QuickConnect/Authorize?code={code}", {})
+                require(approved is True, "Could not authorize the synthetic viewer")
+                process.communicate("ok\n", timeout=60)
+                require(process.returncode == 0, "Player did not finish")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
+        if mode == "portrait":
+            return compare_phone()
+        if mode == "uhd":
+            return compare_uhd(original)
+        if convert:
+            for name, count in [("converted", 48), ("next", 240)]:
+                frames = subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-threads", "3", "-i", name + ".h264",
+                    "-an", "-map", "0:v:0", "-fps_mode", "passthrough", "-threads", "1",
+                    "-f", "framehash", "pipe:1",
+                ])
+                require(len([s for s in frames.splitlines() if s and not s.startswith(b"#")]) == count,
+                        "Missing frames after conversion")
+            print("Decoded 48 converted frames, then 240 from the next direct file.")
+            return
+        source = packets(original)
+        if mode == "mp4":
+            for ms, key in [(4500, 4), (8300, 8), (0, 0)]:
+                rows = [line.split() for line in Path(f"seek-{ms}").read_text().splitlines()]
+                first = next(i for i, (_, pts) in enumerate(source) if pts == key)
+                expected = source[first:]
+                require(len(rows) == len(expected), "Missing direct MP4 packet")
+                for (got, code), (wanted, pts) in zip(rows, expected):
+                    require(wanted == f"SHA256:{code}" and abs(int(got) / 1e9 - pts) <= .000000501,
+                            "Direct packet or timestamp changed")
+                print(f"Direct MP4 from {key} s, {len(rows)} HEVC packets matched.")
+            print("Pause and resume position of 4.5 s saved.")
+        else:
+            require(direct.read_bytes()[-64:] == Path("tail").read_bytes(), "Direct seek mismatch")
+        stream = packets("remux.mkv")
+        require(stream and len(stream) <= len(source), "Missing remuxed stream")
+        tail = source[-len(stream):]
+        require(all(a == b and abs(pts - time) < .001
+                    for (a, pts), (b, time) in zip(stream, tail)), "Packet or timestamp changed")
+        require(stream[0][1] == 4, "Expected the keyframe before the requested position")
+        if mode == "server":
+            print("Player signed in, browsed, read subtitles, sought and saved 4.5 s, then signed out.")
+        print(f"MP4 in Matroska from 4 s, {len(stream)} HEVC packets matched within 1 ms.")

@@ -3,9 +3,14 @@
 //!
 //! The TV has no clock that goes on without power, so the system starts in the year 1970.
 //! An impossible time therefore means that nobody has set the clock yet.
+//!
+//! For `Pace`, this module also tells when the system ticks, how the clock of `Instant` runs
+//! beside the one that nobody can set, and how often this program has slept.
 use super::is_possible;
 use std::io::{Error, ErrorKind, Result};
-use std::time::{Duration, SystemTime};
+use std::mem::MaybeUninit;
+use std::ops::RangeInclusive;
+use std::time::{Duration, Instant, SystemTime};
 
 /// Nobody sees a smaller difference. The system can even it out without a jump.
 const SMALL: Duration = Duration::from_millis(500);
@@ -59,6 +64,69 @@ fn adjust(microseconds: i32) -> Result<()> {
     check(unsafe { libc::adjtimex(&raw mut change) })
 }
 
+/// Whoever is held up for longer than this between two looks at a clock has to look again.
+const CLOSE: Duration = Duration::from_micros(100);
+
+/// The time on one of the kernel's clocks.
+fn look(clock: libc::clockid_t) -> Option<Duration> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: The kernel writes `time` during the call.
+    check(unsafe { libc::clock_gettime(clock, &raw mut time) }).ok()?;
+    Some(Duration::new(time.tv_sec as _, time.tv_nsec as _))
+}
+
+/// The time from the start of the kernel to this moment.
+pub fn since_start(moment: Instant) -> Option<Duration> {
+    let (now, clock) = (Instant::now(), look(libc::CLOCK_MONOTONIC)?);
+    Some(clock + moment.saturating_duration_since(now) - now.saturating_duration_since(moment))
+}
+
+/// By how many nanoseconds the clock that nobody can set is ahead of the one of `Instant`: it
+/// is somewhere in this range. This changes only while the system evens out a small
+/// difference in the time of day. `None` if something came in between.
+pub fn ahead() -> Option<RangeInclusive<i64>> {
+    let clocks = [
+        libc::CLOCK_MONOTONIC,
+        libc::CLOCK_MONOTONIC_RAW,
+        libc::CLOCK_MONOTONIC,
+    ];
+    let [before, steady, after] = clocks.map(look);
+    let [before, steady, after] = [before?, steady?, after?];
+    let ahead = |time: Duration| steady.as_nanos() as i64 - time.as_nanos() as i64;
+    (after - before <= CLOSE).then(|| ahead(after)..=ahead(before))
+}
+
+/// Wait for the next tick of the system and return its time. The kernel's count of the ticks
+/// tells, 100 in a second. This keeps one processor busy for up to 10 ms.
+pub fn tick() -> Instant {
+    // SAFETY: Without a place for the times of this program, the call only returns a number.
+    let count = || unsafe { libc::times(std::ptr::null_mut()) };
+    let (mut last, mut before) = (count(), Instant::now());
+    loop {
+        let (number, now) = (count(), Instant::now());
+        // Another program may have run in between. Then the next tick is as good.
+        if number != last && now - before < CLOSE {
+            return now;
+        }
+        (last, before) = (number, now);
+    }
+}
+
+/// How often this thread has gone to sleep since its start, or always 0 if the kernel does not
+/// tell. The number begins anew after the highest one.
+pub fn sleeps() -> u32 {
+    let mut usage = MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: The kernel writes `usage` during the call. All its fields are numbers.
+    let usage = unsafe {
+        let _ = libc::getrusage(libc::RUSAGE_THREAD, usage.as_mut_ptr());
+        usage.assume_init()
+    };
+    usage.ru_nvcsw as u32
+}
+
 fn check(result: libc::c_int) -> Result<()> {
     if result < 0 {
         return Err(Error::last_os_error());
@@ -69,6 +137,32 @@ fn check(result: libc::c_int) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_tick_is_another_one() {
+        // A busy computer can be some milliseconds late with one, so no more than this is sure.
+        let ticks = [tick(), tick(), tick()];
+        for two in ticks.windows(2) {
+            assert!(two[1] - two[0] > Duration::from_millis(2), "{ticks:?}");
+        }
+        assert!(ticks[2] <= Instant::now());
+    }
+
+    #[test]
+    fn the_steady_clock_stays_as_far_ahead() {
+        let (one, two) = (0..100).find_map(|_| Some((ahead()?, ahead()?))).unwrap();
+        assert!(one.start() <= one.end());
+        assert!((one.start() - two.end()).abs() < 300_000, "{one:?} {two:?}");
+    }
+
+    #[test]
+    fn each_sleep_counts() {
+        let before = sleeps();
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(sleeps() - before, 3);
+    }
 
     #[test]
     fn only_a_small_difference_goes_away_slowly() {

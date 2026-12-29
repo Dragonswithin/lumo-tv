@@ -7,7 +7,8 @@
 //! HDMI-5, whose picture does not pass through it.
 //!
 //! The picture processor sees by itself that a picture is HDR and fits its light to the
-//! panel. The converter only gets the result, so it has to hear about it for the lamps.
+//! panel. The converter only gets the result, so it has to hear about it for the lamps. A
+//! picture in Dolby Vision arrives there just like one in HDR10, see `dolby`.
 //!
 //! `Look::steps` turns the settings into calls and messages without sending anything.
 //! They come in groups with a fixed order, one group for each thing that can change.
@@ -17,9 +18,10 @@
 //! screen depends on the picture that arrives too, so `picture` also takes care of `fit`.
 //!
 //! White comes from the TV itself, see `factory`, and `tuner` puts it into its messages.
-use super::{Level, Look};
+use super::{Level, Look, Range};
 use crate::chip::Call;
 use crate::chips::Step;
+use crate::dolby;
 use crate::factory::White;
 use crate::signal::{Hdr, Signal};
 
@@ -50,6 +52,8 @@ mod converter {
     /// The number of the kind of an HDR picture, or 0. The zones then follow the picture at
     /// once, and small bright places get more light than all lamps could have.
     pub const HDR: u16 = 0x031f;
+    /// The strength of Lumo's layer, see `LAYER_ABOVE_HDR`, in four bytes with the lowest first.
+    pub const LAYER: u16 = 0x0622;
     /// Whether the converter keeps the colors of every pixel.
     pub const FULL_COLOR: u16 = 0x0504;
     /// The same as `chip::RANGE`, for HDMI-5.
@@ -98,6 +102,13 @@ mod lamps {
 /// The light of all lamps.
 const ALL_LAMPS: u8 = 100;
 
+/// How strong Lumo's layer is above an HDR picture, in 2048 parts of its values. All lamps are on
+/// then, so its white would have the 330 candela per square meter of the whole panel. The converter
+/// halves the values by itself, which leaves 72. This gives white the 203 that ITU-R BT.2408 names
+/// for titles and menus: (203 / 330) ^ (1 / 2.2), with the curve of the panel. White titles in an
+/// HDR10 film have 170 to 225 here, depending on the backlight.
+const LAYER_ABOVE_HDR: u32 = 1642;
+
 /// Values with which the picture processor changes nothing, from the curves in its firmware.
 mod neutral {
     use super::Hdr;
@@ -127,7 +138,11 @@ impl Look {
     /// use it from the next contrast and the next brightness on, so it comes first.
     pub fn black_and_white(&self, hdr: Option<Hdr>) -> Vec<Step> {
         let [contrast, brightness] = neutral::light(hdr);
-        let range = self.range as u8;
+        // The values of a packed picture are no colors, so nobody can choose what they mean.
+        let range = match hdr {
+            Some(Hdr::DolbyVision) => Range::Auto,
+            _ => self.range,
+        } as u8;
         let range = vec![
             Step::Call(chip::RANGE, vec![range.into()]),
             Step::Tell(converter::RANGE, vec![range]),
@@ -156,8 +171,7 @@ impl Look {
     pub fn modes(&self, before: Option<&Self>) -> Vec<Step> {
         let mut steps = Vec::new();
         if before.is_none_or(|before| before.low_latency != self.low_latency) {
-            let on = self.low_latency.into();
-            steps.push(Step::Call(chip::LOW_LATENCY, vec![on]));
+            steps.push(Self::processor_latency(self.low_latency));
         }
         if before.is_none_or(|before| before.full_color != self.full_color) {
             let keep = if self.full_color { 1 } else { 9 };
@@ -171,6 +185,27 @@ impl Look {
     pub fn lamps(&self, before: &Self) -> Option<Step> {
         let other = self.backlight != before.backlight;
         other.then(|| Step::Tell(converter::BACKLIGHT, vec![self.backlight]))
+    }
+
+    /// The processor alone can use the short path while the decoder needs its memory.
+    /// Leave the converter and the person's choice of Game Low Latency alone.
+    pub(crate) fn processor_latency(on: bool) -> Step {
+        Step::Call(chip::LOW_LATENCY, vec![on.into()])
+    }
+
+    /// How strong the noise filter of the picture processor is. It takes a part of every picture from
+    /// the ones before: in a still place 61 percent with `Low`.
+    pub fn noise_filter(strength: Level) -> Vec<Step> {
+        feature(feature::NOISE, strength as u8)
+    }
+
+    /// How bright the picture processor makes an HDR picture.
+    fn hdr_light(&self, hdr: Option<Hdr>) -> Step {
+        let (call, values) = match hdr {
+            Some(Hdr::DolbyVision) => dolby::brightness(self.backlight),
+            _ => (chip::HDR_LIGHT, vec![self.backlight.into()]),
+        };
+        Step::Call(call, values)
     }
 
     fn groups(&self, signal: Signal, white: &White) -> [Vec<Step>; 17] {
@@ -194,13 +229,10 @@ impl Look {
                 chip::TINT,
                 neutral::TINT,
             ),
-            vec![Step::Tell(
-                converter::HDR,
-                vec![signal.hdr.map_or(0, |hdr| hdr as u8)],
-            )],
+            above(signal.hdr),
             vec![
                 Step::Tell(converter::LAMPS, vec![lamps::HOLD]),
-                Step::Call(chip::HDR_LIGHT, vec![self.backlight.into()]),
+                self.hdr_light(signal.hdr),
                 Step::Tell(
                     converter::BACKLIGHT,
                     vec![if hdr { ALL_LAMPS } else { self.backlight }],
@@ -224,7 +256,7 @@ impl Look {
                 .into_iter()
                 .chain([converter_feature(feature::BLOCKS, level(self.block_noise))])
                 .collect(),
-            feature(feature::NOISE, level(self.signal_noise)),
+            Self::noise_filter(self.signal_noise),
             {
                 // No film hides in more than 60 pictures per second.
                 let on = self.film_mode && rate <= 60;
@@ -278,6 +310,15 @@ fn share(level: Level) -> u8 {
     }
 }
 
+/// The kind of the picture, and how strong Lumo's layer is above it. The converter goes back to a
+/// strength of its own whenever it hears the kind, so the two belong together. That is half for an
+/// HDR picture and all for any other.
+fn above(hdr: Option<Hdr>) -> Vec<Step> {
+    let kind = Step::Tell(converter::HDR, vec![hdr.map_or(0, |hdr| hdr as u8)]);
+    let layer = || Step::Tell(converter::LAYER, LAYER_ABOVE_HDR.to_le_bytes().to_vec());
+    [kind].into_iter().chain(hdr.map(|_| layer())).collect()
+}
+
 /// A value for the converter, and the neutral one for both channels of the processor.
 fn both(message: u16, value: u8, call: Call, neutral: u32) -> Vec<Step> {
     vec![
@@ -300,7 +341,7 @@ fn converter_feature(number: u8, value: u8) -> Step {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::{ColorTemperature, Gamma, Mode, Range};
+    use crate::look::{ColorTemperature, Gamma, Mode};
 
     fn picture(rate: u16) -> Signal {
         Signal {
@@ -345,27 +386,68 @@ mod tests {
     }
 
     #[test]
+    fn nobody_chooses_the_range_of_a_packed_picture() {
+        let look = Look {
+            range: Range::Limited,
+            ..Look::STANDARD
+        };
+        for (hdr, range) in [
+            (None, 1),
+            (Some(Hdr::Hdr10), 1),
+            (Some(Hdr::DolbyVision), 0),
+        ] {
+            let steps = look.black_and_white(hdr);
+            let expected = [
+                Step::Call(chip::RANGE, vec![range.into()]),
+                Step::Tell(converter::RANGE, vec![range]),
+            ];
+            assert_eq!(steps[..2], expected);
+        }
+    }
+
+    #[test]
     fn a_picture_that_becomes_hdr_changes_only_the_light_and_the_colors() {
         let (usual, hdr) = (Mode::Standard.look(), Mode::Standard.hdr_look());
         let bright = Signal {
             hdr: Some(Hdr::Hdr10),
             ..picture(60)
         };
-        let light = [
-            0x031f, 0x060f, 0x0600, 0x060d, 0x0610, 0x060f, 0x060f, 0x060f,
-        ];
-        for (to, from) in [
-            ((&hdr, bright), (&usual, picture(60))),
-            ((&usual, picture(60)), (&hdr, bright)),
+        let light = [0x060f, 0x0600, 0x060d, 0x0610, 0x060f, 0x060f, 0x060f];
+        for (to, from, kind) in [
+            ((&hdr, bright), (&usual, picture(60)), &[0x031f, 0x0622][..]),
+            ((&usual, picture(60)), (&hdr, bright), &[0x031f]),
         ] {
             let steps = to.0.changes(to.1, from, &White::NEUTRAL);
             let told = steps.iter().filter_map(|step| match step {
                 Step::Tell(message, _) => Some(*message),
                 _ => None,
             });
-            let expected = [&light[..], &[converter::COLORS]].concat();
+            let expected = [kind, &light, &[converter::COLORS]].concat();
             assert_eq!(told.collect::<Vec<_>>(), expected);
         }
+    }
+
+    #[test]
+    fn white_in_the_menu_has_203_candela_above_every_kind_of_hdr() {
+        let strength = (203.0_f64 / 330.0).powf(1.0 / 2.2) * 2048.0;
+        assert_eq!(LAYER_ABOVE_HDR, strength.round() as u32);
+        let look = Mode::Standard.hdr_look();
+        let kinds = [Hdr::DolbyVision, Hdr::Hdr10, Hdr::Hlg];
+        let signal = |hdr| Signal { hdr, ..picture(24) };
+        for (kind, before) in kinds
+            .into_iter()
+            .zip([Some(Hdr::Hdr10), None, Some(Hdr::Hdr10)])
+        {
+            let before = (&look, signal(before));
+            // Also when one kind follows another, because the converter forgets it then.
+            let steps = look.changes(signal(Some(kind)), before, &White::NEUTRAL);
+            let expected = [
+                Step::Tell(0x031f, vec![kind as u8]),
+                Step::Tell(0x0622, vec![0x6a, 0x06, 0, 0]),
+            ];
+            assert_eq!(steps.windows(2).filter(|two| *two == expected).count(), 1);
+        }
+        assert_eq!(told(&look, 0x0622), Vec::<Vec<u8>>::new());
     }
 
     #[test]
@@ -376,10 +458,13 @@ mod tests {
             clear_action: true,
             ..Mode::Standard.hdr_look()
         };
-        for (hdr, number, lamps, pauses) in [
-            (None, 0, 60, 1),
-            (Some(Hdr::Hdr10), 2, 100, 0),
-            (Some(Hdr::Hlg), 3, 100, 0),
+        let usual = || Step::Call(chip::HDR_LIGHT, vec![60]);
+        let dolby = Step::Call(Call::picture("DolbyVisionParam"), vec![0xffff_ffff, 60, 0]);
+        for (hdr, number, lamps, pauses, processor) in [
+            (None, 0, 60, 1, usual()),
+            (Some(Hdr::Hdr10), 2, 100, 0, usual()),
+            (Some(Hdr::Hlg), 3, 100, 0, usual()),
+            (Some(Hdr::DolbyVision), 1, 100, 0, dolby),
         ] {
             let signal = Signal { hdr, ..picture(24) };
             let told = |message| told_for(&look, signal, message);
@@ -389,8 +474,32 @@ mod tests {
                 (told(0x060d), told(0x0610)),
                 (vec![vec![0]], vec![vec![pauses]])
             );
-            let processor = Step::Call(chip::HDR_LIGHT, vec![60]);
             assert!(look.steps(signal, &White::NEUTRAL).contains(&processor));
+        }
+    }
+
+    #[test]
+    fn dolby_vision_and_hdr10_only_differ_at_the_processor() {
+        let look = Look {
+            backlight: 0,
+            ..Mode::Standard.hdr_look()
+        };
+        let [dolby, hdr10] = [Hdr::DolbyVision, Hdr::Hdr10].map(|hdr| Signal {
+            hdr: Some(hdr),
+            ..picture(24)
+        });
+        let changes = |to, from| look.changes(to, (&look, from), &White::NEUTRAL);
+        for (to, from, (call, values)) in [
+            (dolby, hdr10, ("DolbyVisionParam", vec![u32::MAX, 0, 0])),
+            (hdr10, dolby, ("BLCSetAttrHDR", vec![0])),
+        ] {
+            let light = Step::Call(Call::picture(call), values);
+            let steps = changes(to, from);
+            assert_eq!(steps.iter().filter(|step| **step == light).count(), 1);
+            let told = |signal, number| told_for(&look, signal, number);
+            for number in [converter::COLORS, converter::CURVE, converter::BACKLIGHT] {
+                assert_eq!(told(to, number), told(from, number));
+            }
         }
     }
 

@@ -18,6 +18,7 @@
 //! - `settings`, `inputs`: everything that can be set, and what the TV tells about itself.
 //! - `network`: how the TV is connected, and the radio networks.
 //! - `keys`: the keys of a remote control.
+//! - `launch`: shortcuts to installed Hub programs.
 //! - `mcp`: the door for AI assistants, and what they can do.
 //! - `reply`: the form of all answers.
 //! - `state`: what the base says about the TV.
@@ -37,6 +38,7 @@ pub mod http;
 pub mod identity;
 pub mod inputs;
 pub mod keys;
+mod launch;
 pub mod mcp;
 pub mod network;
 pub mod pages;

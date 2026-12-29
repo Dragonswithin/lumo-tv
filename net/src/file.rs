@@ -2,10 +2,10 @@
 //! Writes the files that the program remembers things in.
 //!
 //! A new file replaces the old one as a whole, so losing power leaves one of the two. Only
-//! the owner of the program can read them.
+//! the owner of the program can read them. That is whoever has the folder, even if root writes.
 use std::fs::{File, OpenOptions, Permissions, create_dir_all, rename};
 use std::io::{Result, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::Path;
 
 pub const OWNER_ONLY: u32 = 0o600;
@@ -17,9 +17,16 @@ pub fn replace(path: &Path, text: &str) -> Result<()> {
     let new = path.with_extension("new");
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
+    // Root writes here during an installation. A link that the program was made to put here must
+    // not lead root to a file of somebody else.
+    options.custom_flags(libc::O_NOFOLLOW);
     let mut file = options.mode(OWNER_ONLY).open(&new)?;
     // A file from an earlier, interrupted attempt could have other rights.
     file.set_permissions(Permissions::from_mode(OWNER_ONLY))?;
+    let owner = std::fs::metadata(folder)?.uid();
+    if file.metadata()?.uid() != owner {
+        fchown(&file, Some(owner), None)?;
+    }
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     rename(&new, path)?;
@@ -59,5 +66,16 @@ pub mod tests {
         let rights = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(rights & 0o777, OWNER_ONLY);
         assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_link_leads_to_no_other_file() {
+        let folder = Folder::new("link");
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let other = folder.0.join("other");
+        std::fs::write(&other, "stays").unwrap();
+        std::os::unix::fs::symlink(&other, folder.0.join("a.new")).unwrap();
+        assert!(replace(&folder.0.join("a.json"), "text").is_err());
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "stays");
     }
 }

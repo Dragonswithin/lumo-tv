@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The words between the base and Lumo Player, which plays films from the owner's own server.
+//!
+//! The player is an optional program like the `hub`. The base draws everything and knows the keys,
+//! and the player knows the server. It brings pages along, see `page`, for two places:
+//!
+//! - its settings under System. The first of them has an empty name.
+//! - the whole screen, while somebody visits the player. There, a page has an `address` with the
+//!   number of the visit, so a late answer never belongs to the next one. `ROOT` comes first.
+//!
+//! A film needs more than pages. So the base opens one more connection for each visit and keeps it.
+//! It gives its orders there, see `Order`:
+//!
+//! - `{"order":"visit","ticket":7}` comes first and names the visit.
+//! - `{"order":"play"}`, `{"order":"pause"}` and `{"order":"stop"}` are for the film.
+//! - `{"order":"seek","to":83000}` names a place in the film, in milliseconds from its beginning.
+//!
+//! None of them has an answer of its own. The player says how the film goes, see `News`:
+//!
+//! - `{"film":"plays","title":"Blue Hour","about":"2026","position":83000,"length":5520000,"taken":3}`,
+//!   with one of the words of `State`. It comes after every change, and at least every ten seconds
+//!   while the film plays. In between, the base counts on by itself. `taken` is how many orders the
+//!   player has carried out until then, without the visit. A line from before the last order says
+//!   nothing any more, so the base can already show what will come of that.
+//! - `{"film":"none"}` means that there is no film, or not any more. It is also the first answer to a
+//!   visit. If the film did not end as it should, `"why"` is a sentence for the person.
+//! - An optional boolean `captions` on a film offers the track switch.
+//!   True reports readable loaded text, including gaps between cues.
+//!   Without it the base never sends `{"order":"captions","on":true}`.
+//! - `{"subtitle":"One line\nand another"}` has the words over the film from now on, or none.
+//!
+//! A notice is a short message with the TV's ordinary timeout. Unlike
+//! a subtitle, it does not wait for another cue in order to disappear.
+//!
+//! A row of a page opens the film, so there is no order for that. Sound and subtitles are the page
+//! `TRACKS`. The pictures and the sound go through the socket `DOOR`, in the form of `cast::media`,
+//! and their time is the place in the film. The base takes them only during a visit. It leaves the
+//! page on the screen until the pictures really move, so nobody ever looks at a film that stands.
+//!
+//! The connection is the visit. When it ends on either side, the film ends, too, and the player
+//! tells the server where that was.
+use crate::cast::media::{Kind, Message};
+use crate::hub::valid;
+use crate::json::Value as Json;
+use crate::page::{Fields, LONGEST_TITLE, LONGEST_WHY, clean};
+use std::time::Duration;
+
+/// Stable identity for a foreground visit, independent of its library.
+pub const ID: &str = "lumoplayer";
+pub const NAME: &str = "Lumo Player";
+pub const READY: &str = "Lumo Player ready";
+/// Separate from the phone, Hub and browser processes.
+pub const USER: u32 = 7348;
+/// The first page of a visit.
+pub const ROOT: &str = "home";
+/// The page with the sound and the subtitles of the film. It can come over the film.
+pub const TRACKS: &str = "tracks";
+/// A temporary phone menu entry backed by this movie's text tracks.
+pub const CAPTIONS: &str = "closed_captions/closed_captions_enabled";
+pub const CHOOSE_CAPTIONS: &str = "closed_captions/choose";
+/// The socket of the base for the film. It is there only during a visit.
+/// The four digits version the private media and visit protocols.
+/// The release readers match the two binaries by this actual socket name.
+pub const DOOR: &str = "/tmp/lumo-base/player-0002.sock";
+
+/// A direct AVC file can declare a default duration. It is a hint,
+/// never a decoder limit. 23.976 and 24 use the same display line.
+/// At most two parts per thousand allow the fractional rate and
+/// integer rounding without accepting a rate between 24 and 25.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum FilmRate {
+    Cinema = 24,
+    Pal = 25,
+}
+
+impl FilmRate {
+    pub fn from_ns(ns: u64) -> Option<Self> {
+        [Self::Cinema, Self::Pal]
+            .into_iter()
+            .find(|rate| ns.saturating_mul(*rate as u64).abs_diff(1_000_000_000) <= 2_000_000)
+    }
+
+    /// Version two of the private Player link uses the otherwise
+    /// empty high word of the first dimensions message. The code
+    /// message has no dimensions and still carries the seek identity.
+    pub fn shape(self, number: u32, size: [u16; 2]) -> Message {
+        let mut message = Message::of_shape(number, size);
+        message.pts |= (self as i64) << 32;
+        message
+    }
+
+    pub fn read(message: &Message) -> Option<(Self, [u16; 2])> {
+        if message.kind != Kind::VideoShape {
+            return None;
+        }
+        let rate = match message.pts >> 32 {
+            24 => Self::Cinema,
+            25 => Self::Pal,
+            _ => return None,
+        };
+        let low = Message::new(message.number, message.kind, i64::from(message.pts as u32));
+        Some((rate, low.shape()?))
+    }
+}
+
+const PREFIX: &str = "player/";
+/// Subtitles have two lines nearly always. The base has room for these, each of so many letters.
+pub const LINES: usize = 3;
+pub const LETTERS: usize = 80;
+
+/// How a page is asked for in the visit with this number.
+pub fn address(ticket: u64, page: &str) -> String {
+    format!("{PREFIX}{ticket}/{page}")
+}
+
+/// The visit and the page. `None` for a page of the settings, and for anything that is no name.
+pub fn read_address(address: &str) -> Option<(u64, &str)> {
+    let (ticket, page) = address.strip_prefix(PREFIX)?.split_once('/')?;
+    valid(page).then_some((ticket.parse().ok()?, page))
+}
+
+/// What the base says during a visit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// The first one, with the number of the visit.
+    Visit(u64),
+    /// Go on after a pause. It changes nothing in a film that plays.
+    Play,
+    Pause,
+    /// End the film. The visit goes on.
+    Stop,
+    /// Go to this place. A paused film stays paused and shows the picture there.
+    Seek(Duration),
+    /// Sent only for a film that has advertised the caption control.
+    Captions(bool),
+}
+
+impl Order {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Visit(_) => "visit",
+            Self::Play => "play",
+            Self::Pause => "pause",
+            Self::Stop => "stop",
+            Self::Seek(_) => "seek",
+            Self::Captions(_) => "captions",
+        }
+    }
+
+    pub fn line(self) -> String {
+        let mut fields = vec![("order", self.word().into())];
+        match self {
+            Self::Visit(ticket) => fields.push(("ticket", Json::Number(ticket as i64))),
+            Self::Seek(to) => fields.push(("to", milliseconds(to))),
+            Self::Captions(on) => fields.push(("on", on.into())),
+            _ => {}
+        }
+        Json::Object(fields).to_string()
+    }
+
+    /// `None` if the line is something else, such as an order about a page.
+    pub fn read(line: &str) -> Option<Self> {
+        let fields = Fields::read(line)?;
+        match fields.text("order")? {
+            "visit" => number(&fields, "ticket").map(Self::Visit),
+            "play" => Some(Self::Play),
+            "pause" => Some(Self::Pause),
+            "stop" => Some(Self::Stop),
+            "seek" => time(&fields, "to").map(Self::Seek),
+            "captions" => match fields.get("on")? {
+                Json::Flag(on) => Some(Self::Captions(*on)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// How a film goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Somebody has chosen it, and its first pictures are on their way.
+    Opening,
+    Plays,
+    /// Until the order to play.
+    Paused,
+    /// The server is slower than the film at the moment. It goes on by itself.
+    Waits,
+}
+
+impl State {
+    const ALL: [(Self, &'static str); 4] = [
+        (Self::Opening, "opening"),
+        (Self::Plays, "plays"),
+        (Self::Paused, "paused"),
+        (Self::Waits, "waits"),
+    ];
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Film {
+    pub state: State,
+    pub title: String,
+    /// The year, or the season and the episode. May be empty.
+    pub about: String,
+    /// Where it was when the player said this.
+    pub position: Duration,
+    /// `None` if nobody knows.
+    pub length: Option<Duration>,
+    /// How many orders of the visit the player had carried out by then.
+    pub taken: u64,
+    /// No usable track, still loading or an earlier Player.
+    /// A gap between words does not switch off the chosen track.
+    pub captions: Option<bool>,
+}
+
+impl Film {
+    /// Where it is so long after the player has said this.
+    pub fn position_after(&self, time: Duration) -> Duration {
+        let position = match self.state {
+            State::Plays => self.position + time,
+            _ => self.position,
+        };
+        self.length.map_or(position, |length| position.min(length))
+    }
+}
+
+/// What the player says during a visit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum News {
+    /// No film. The sentence says why it ended if that is not clear by itself.
+    Nothing(Option<String>),
+    Film(Film),
+    /// The lines over the film from now on.
+    Subtitle(Vec<String>),
+    Notice(String),
+}
+
+impl News {
+    pub fn line(&self) -> String {
+        let fields = match self {
+            Self::Nothing(why) => {
+                let mut fields = vec![("film", "none".into())];
+                fields.extend(why.as_deref().map(|why| ("why", why.into())));
+                fields
+            }
+            Self::Film(film) => {
+                let words = State::ALL.into_iter();
+                let word = words.filter(|(state, _)| *state == film.state);
+                let mut fields: Vec<_> = word.map(|(_, word)| ("film", word.into())).collect();
+                fields.extend([
+                    ("title", film.title.as_str().into()),
+                    ("about", film.about.as_str().into()),
+                    ("position", milliseconds(film.position)),
+                    ("length", film.length.map_or(Json::Nothing, milliseconds)),
+                    ("taken", Json::Number(film.taken as i64)),
+                ]);
+                if let Some(on) = film.captions {
+                    fields.push(("captions", on.into()));
+                }
+                fields
+            }
+            Self::Notice(text) => vec![("notice", text.as_str().into())],
+            Self::Subtitle(lines) => vec![("subtitle", lines.join("\n").into())],
+        };
+        Json::Object(fields).to_string()
+    }
+
+    /// The base trusts nothing: texts are cut to what there is room for.
+    pub fn read(line: &str) -> Option<Self> {
+        let fields = Fields::read(line)?;
+        if let Some(text) = fields.text("notice") {
+            let text = clean(text, LONGEST_WHY);
+            return (!text.is_empty()).then_some(Self::Notice(text));
+        }
+        if let Some(words) = fields.text("subtitle") {
+            let lines = words.lines().map(|line| clean(line.trim(), LETTERS));
+            let lines = lines.filter(|line| !line.is_empty()).take(LINES);
+            return Some(Self::Subtitle(lines.collect()));
+        }
+        let word = fields.text("film")?;
+        if word == "none" {
+            let why = fields.text("why").map(|why| clean(why, LONGEST_WHY));
+            return Some(Self::Nothing(why));
+        }
+        let (state, _) = State::ALL.into_iter().find(|(_, known)| *known == word)?;
+        Some(Self::Film(Film {
+            state,
+            title: fields.clean("title", LONGEST_TITLE),
+            about: fields.clean("about", LONGEST_TITLE),
+            position: time(&fields, "position")?,
+            length: time(&fields, "length"),
+            taken: number(&fields, "taken").unwrap_or(0),
+            captions: match fields.get("captions") {
+                Some(Json::Flag(on)) => Some(*on),
+                _ => None,
+            },
+        }))
+    }
+}
+
+fn milliseconds(time: Duration) -> Json {
+    Json::Number(time.as_millis() as i64)
+}
+
+fn number(fields: &Fields, name: &str) -> Option<u64> {
+    match fields.get(name)? {
+        Json::Number(number) => u64::try_from(*number).ok(),
+        _ => None,
+    }
+}
+
+fn time(fields: &Fields, name: &str) -> Option<Duration> {
+    number(fields, name).map(Duration::from_millis)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINUTE: Duration = Duration::from_secs(60);
+
+    fn film(state: State) -> Film {
+        Film {
+            state,
+            title: "Blue \"Hour\"".into(),
+            about: "2026".into(),
+            position: 43 * MINUTE,
+            length: Some(92 * MINUTE),
+            taken: 3,
+            captions: None,
+        }
+    }
+
+    #[test]
+    fn film_shape_is_private_and_never_a_movie_identity() {
+        use crate::cast::video::Code;
+        let size = [1920, 1080];
+        for (ns, rate) in [
+            (41_708_333, FilmRate::Cinema),
+            (41_666_667, FilmRate::Cinema),
+            (40_000_000, FilmRate::Pal),
+        ] {
+            assert_eq!(FilmRate::from_ns(ns), Some(rate));
+            let mut record = rate.shape(6, size);
+            assert!(record.shape().is_none() && record.code().is_none());
+            assert_eq!(FilmRate::read(&record), Some((rate, size)));
+            record.kind = Kind::Clock;
+            assert!(FilmRate::read(&record).is_none());
+            let seek = Message::of_code_since(7, rate as u32, Code::H264);
+            assert!(FilmRate::read(&seek).is_none());
+            assert_eq!(seek.first(), Some(rate as u32));
+            assert!(FilmRate::read(&rate.shape(6, [15, 1080])).is_none());
+        }
+        for ns in [0, 16_666_667, 33_333_333, 40_810_000, 42_200_000, u64::MAX] {
+            assert_eq!(FilmRate::from_ns(ns), None);
+        }
+        let mut plain = Message::of_shape(3, size);
+        for upper in [0i64, 1, 23, 26, 60, 280, -1] {
+            plain.pts = (upper << 32) | i64::from(plain.pts as u32);
+            assert!(FilmRate::read(&plain).is_none());
+        }
+    }
+
+    #[test]
+    fn a_page_belongs_to_one_visit() {
+        assert_eq!(address(7, ROOT), "player/7/home");
+        let id = "title.0123456789abcdef0123456789abcdef";
+        assert_eq!(read_address(&address(7, id)), Some((7, id)));
+        for wrong in [
+            "",
+            "home",
+            "hub/7/5/31/watch",
+            "player/home",
+            "player//home",
+            "player/x/home",
+            "player/-1/home",
+            "player/7/",
+            "player/7/a/b",
+            "player/7/Home",
+        ] {
+            assert_eq!(read_address(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn only_an_explicit_caption_offer_enables_the_control() {
+        let mut now = film(State::Paused);
+        let old = News::Film(now.clone()).line();
+        assert!(!old.contains("captions"));
+        for on in [true, false] {
+            let command = Order::Captions(on);
+            assert_eq!(Order::read(&command.line()), Some(command));
+            now.captions = Some(on);
+            let report = News::Film(now.clone());
+            assert_eq!(News::read(&report.line()), Some(report));
+        }
+        for wrong in [
+            r#"{"order":"captions"}"#,
+            r#"{"order":"captions","on":1}"#,
+            r#"{"order":"captions","on":"off"}"#,
+        ] {
+            assert_eq!(Order::read(wrong), None);
+        }
+        let invalid = old.replacen('{', r#"{"captions":"off","#, 1);
+        assert_eq!(News::read(&invalid), News::read(&old));
+    }
+
+    #[test]
+    fn orders_arrive_as_they_were() {
+        let place = Duration::from_millis(83_004);
+        for order in [
+            Order::Visit(7),
+            Order::Play,
+            Order::Pause,
+            Order::Stop,
+            Order::Seek(Duration::ZERO),
+            Order::Seek(place),
+        ] {
+            assert_eq!(Order::read(&order.line()), Some(order));
+        }
+        let line = "{\"order\":\"seek\",\"to\":83004}";
+        assert_eq!(Order::Seek(place).line(), line);
+        for wrong in [
+            "",
+            "seek",
+            "{\"order\":\"page\",\"page\":\"\"}",
+            "{\"order\":\"visit\"}",
+            "{\"order\":\"visit\",\"ticket\":-1}",
+            "{\"order\":\"seek\"}",
+            "{\"order\":\"seek\",\"to\":-1}",
+            "{\"order\":\"seek\",\"to\":\"1\"}",
+        ] {
+            assert_eq!(Order::read(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn news_arrive_as_they_were() {
+        let endless = Film {
+            length: None,
+            about: String::new(),
+            ..film(State::Waits)
+        };
+        let states = [State::Opening, State::Plays, State::Paused].map(film);
+        let mut news: Vec<_> = states
+            .into_iter()
+            .chain([endless])
+            .map(News::Film)
+            .collect();
+        news.extend([
+            News::Nothing(None),
+            News::Nothing(Some("The server does not answer.".into())),
+            News::Subtitle(vec!["Where were you?".into(), "At the harbor.".into()]),
+            News::Subtitle(Vec::new()),
+            News::Notice("Subtitles are unavailable.".into()),
+        ]);
+        for news in news {
+            assert_eq!(News::read(&news.line()), Some(news));
+        }
+        for wrong in [
+            "",
+            "{}",
+            "{\"film\":\"plays\"}",
+            "{\"film\":\"flies\",\"position\":0}",
+        ] {
+            assert_eq!(News::read(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn words_without_room_are_cut() {
+        let Some(News::Notice(text)) = News::read(&News::Notice("a".repeat(1000)).line()) else {
+            panic!()
+        };
+        assert_eq!(text.len(), LONGEST_WHY);
+        let line = "x".repeat(300);
+        let lines = format!("  a \\n\\n{line}\\nb\\u0007\\nmore");
+        let Some(News::Subtitle(lines)) = News::read(&format!("{{\"subtitle\":\"{lines}\"}}"))
+        else {
+            panic!()
+        };
+        assert_eq!(lines, ["a", &line[..LETTERS], "b"]);
+        let long = Film {
+            title: line.clone(),
+            ..film(State::Plays)
+        };
+        let Some(News::Film(read)) = News::read(&News::Film(long).line()) else {
+            panic!()
+        };
+        assert_eq!(read.title.len(), LONGEST_TITLE);
+    }
+
+    #[test]
+    fn only_a_film_that_plays_moves_on() {
+        for (state, position) in [
+            (State::Opening, 43),
+            (State::Plays, 45),
+            (State::Paused, 43),
+            (State::Waits, 43),
+        ] {
+            assert_eq!(film(state).position_after(2 * MINUTE), position * MINUTE);
+        }
+        assert_eq!(film(State::Plays).position_after(60 * MINUTE), 92 * MINUTE);
+    }
+}

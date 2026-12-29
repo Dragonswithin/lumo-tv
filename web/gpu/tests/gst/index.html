@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en"><meta charset="utf-8"><title>Lumo video check</title>
+<style>
+body { background:#0d1720; color:#e4edf0; margin:140px; font:36px sans-serif }
+h1 { color:#65edcc; font-size:54px }
+video { display:block; background:black; width:320px; height:180px }
+</style>
+<h1>Lumo video check</h1>
+<video playsinline preload="metadata"></video>
+<p id="state">Opening clip…</p>
+<p>OK to play or pause · Left and Right to seek · Down to close</p>
+<script>
+'use strict';
+const player = document.querySelector('video');
+const state = document.querySelector('#state');
+const report = code => window.webkit.messageHandlers.testEvent.postMessage(code);
+let available = false;
+['loadedmetadata','loadeddata','canplay','play','playing','pause','seeking','seeked',
+ 'ended','waiting','timeupdate','error','abort'].forEach((name,i) => {
+    player.addEventListener(name, () => {
+        if (name === 'pause' && player.ended) return;
+        if (name === 'timeupdate') {
+            report(1000 + Math.min(8999, Math.round(player.currentTime * 1000)));
+            return;
+        }
+        report(i + 1);
+        if (name === 'error') {
+            report(20 + (player.error?.code || 0));
+            state.textContent = 'Cannot open this clip';
+        } else if (name === 'ended') {
+            state.textContent = 'Finished';
+            // Keep dimensions separate from time updates and resume markers.
+            report(10000 + Math.min(1999, player.videoWidth));
+            report(12000 + Math.min(1999, player.videoHeight));
+        }
+    });
+});
+addEventListener('keydown', event => {
+    if (!event.isTrusted || !available) return;
+    event.preventDefault();
+    if (event.key === 'Enter') {
+        report(30);
+        if (!player.paused && !player.ended) player.pause();
+        else player.play().catch(() => report(31));
+    } else if (event.key === 'ArrowDown') {
+        player.pause();
+        state.textContent = 'Stopped';
+        report(32);
+    } else if (Number.isFinite(player.duration)) {
+        if (event.key === 'ArrowRight') player.currentTime = Math.min(player.duration - .15, player.currentTime + .75);
+        if (event.key === 'ArrowLeft') player.currentTime = Math.max(0, player.currentTime - .75);
+    }
+});
+(async () => {
+    const response = await fetch('clip.mp4');
+    if (!response.ok) throw Error();
+    player.src = URL.createObjectURL(new Blob([await response.arrayBuffer()], {type:'video/mp4'}));
+    available = true;
+    state.textContent = 'Ready';
+    report(0);
+})().catch(() => { state.textContent = 'Cannot read the test clip'; report(33); });
+</script></html>

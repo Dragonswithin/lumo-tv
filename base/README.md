@@ -1,28 +1,31 @@
 # The base of Lumo TV
 
-The base turns an M60-D1 into a working TV without any of VIZIO's programs. It starts
-on the [locked part of the TV](../docs/board.md#never-change), which stays as it is:
-the loader, Linux 3.10, `init`, the drivers and the firmware of the chips. Everything
-after that is written here from the ground up, in Rust.
+Lumo TV runs the M60-D1 from its [locked startup components](../docs/board.md#never-change).
+The loader, Linux 3.10, `init`, drivers and chip firmware stay in place.
+Lumo's own Rust programs provide the TV functions after startup.
 
-**In development.** It runs in the emulator with an empty system partition, and
-[beside the original](#beside-the-original) there. On December 24, 2026 it ran on the
-reference TV twice, for three and for 25 minutes. The owner had approved each run. Both
-started from memory and left nothing there. It has not been installed on a TV.
+**The reference TV runs [Lumo as its only system](../docs/alone.md).**
+The owner confirmed the clean installation. The [earlier trial](#beside-the-original)
+and its switch back apply only while a second system exists. Optional
+[Lumo Hub](../hub/README.md) and Web Engine run on the TV. The native
+[Lumo Player](../docs/lumo-player.md) is in development.
 
 ## The programs
 
 | Program | What it does | If it fails or is turned off |
 | --- | --- | --- |
 | `lumo-base` | Keeps the TV on. Picture, sound, inputs, the remote and the buttons, settings, the menu, standby | It starts again within a second. After five failures in a minute the TV restarts. |
-| [`lumo-net`](../net) | Cable, Wi-Fi, addresses, name servers and the time | Picture, sound and menu go on. It starts again by itself. |
+| [`lumo-net`](../net) | Cable, Wi-Fi, addresses, name servers, the time and the [firewall](#who-can-reach-the-tv) | Picture, sound and menu go on. It starts again by itself. |
 | [`lumo-phone`](../phone) | Answers [phones](../docs/phone-api.md), Home Assistant and, if the owner wants that, [AI assistants](../docs/assistants.md) | The same |
-| [`lumo-cast`](../cast/src/main.rs) | Runs Google's Cast receiver as the input Chromecast, if the owner has [brought that receiver](../docs/alone.md#chromecast) and somebody has accepted Google's terms. Pages only, without sound and video so far | The input stays black. It starts again by itself. |
+| [`lumo-hub`](../hub/README.md) | Optional full-screen input, favorites, TV tools and local App Store | Its input goes away. HDMI and the System switch still work. The [Hub update](../docs/alone.md#preparing-an-update-with-lumo-hub) includes it. The regular base omits it. |
+| [`lumo-player`](../player/README.md) | Optional Jellyfin client inside Hub. Base draws the pages, routes the remote and plays the film. | Turning it off hides it from Apps and stops the client. The rest of Hub works independently. |
+| [`lumo-cast`](../cast/src/main.rs) | Runs Google's Cast receiver as the input Chromecast, if the owner has [brought that receiver](../docs/alone.md#chromecast) and somebody has accepted Google's terms. The owner confirmed clear sound after the [audio update](../docs/changes/cast.md#sound-level-correction). See [Cast graphics](../docs/changes/cast.md#cast-graphics-on-the-tv) for earlier measurements. | The receiver restarts. In the development build a failed start also returns to an available input and shows a retry message. |
+| [`lumo-update`](../first/src/bin/lumo-update.rs) | Runs only while somebody brings a [new version from a USB drive](../docs/alone.md#an-update-from-the-menu) | The TV keeps its version. |
 | [`lumo-start`](../start/src/lib.rs) | Decides at each start whether [Lumo or the original](#beside-the-original) runs | The original runs. |
 | [`lumo-first`](../first/src/main.rs) | Starts Lumo on a TV that has [nothing else](../docs/alone.md), and restores it from a USB drive | The TV does not start. It is small and never replaced for that reason. |
 | [`lumo-fallback`](../home/fallback) | Lets the owner [log in as root](#two-logins) with a key | It starts again after five seconds. The owner's own login goes on. |
 
-Only `lumo-base` is required. Network and phones can be turned off in the menu under
+Only `lumo-base` is required. Network, phones and Hub can be turned off in the menu under
 **System**, or be missing. They ask for what they need over a small language of their
 own, see [`line`](../line/src/lib.rs).
 
@@ -38,10 +41,10 @@ the TV and are not a part of Lumo.
 | Sound | The TV's speakers, the optical and the analog socket, and a sound bar on HDMI-1. Dolby Digital plays or passes through to a sound bar, DTS only passes through. |
 | Control | The infrared remote, the buttons on the TV, phones, and the remotes of connected devices |
 | Speed | HDMI-5 begins with Game Low Latency. With 1080p at 120 Hz, a change was seen on a TV 6 ms after it had left the computer, and 39 ms without it. |
-| Menu | Picture modes, light, colors, motion, noise and size. Sound, inputs, network, phones, clock and power |
+| Menu | Picture modes, light, colors, motion, noise and size. Sound, inputs and [their PIN](#locked-inputs), network, phones, clock and power |
 | Power | Standby, Quick Start, restart, timers, and a device that turns the TV on |
 | Network | Cable and Wi-Fi with a WPA2 passphrase, fixed addresses, a test of the connection |
-| Phones | Everything that Lumo Remote and Home Assistant ask of the TV |
+| Phones | [Phone API](../docs/phone-api.md) for Lumo Remote and Home Assistant, including input selection, pairing and keys |
 
 **The emulator doesn't settle everything.** It runs the genuine firmware of the picture,
 sound and power controllers, but the chip in front of the panel is only a model. The
@@ -50,19 +53,78 @@ picture on HDMI-5, and silence. In the second one HDMI-1 and HDMI-5 were right i
 60 Hz, with sound at the optical socket. The small remote that comes with the TV and Lumo
 Remote worked too, and at the end the original system came back as it was.
 
+**Only the camera or a person can say that a movie looks right.** The log counts the pictures that the
+decoder has handed over as "shown". What the display makes of them comes after that, and neither the log
+nor the emulator knows it. On December 28, 2026 the log had 1,094 of 1,124 pictures of a VP9 movie as
+shown, and the film of a phone had a green and a grey half for all 19 seconds. So a format counts as good
+on a TV when somebody has seen it there.
+
+With the [combined low latency and processing change](../docs/changes/movie-completion.md#panel-check-on-912e792d46c0),
+both halves of two 24-second VP9 clips matched the source through
+the end. In 4K, eleven early motion checks remain inconclusive.
+The player keeps [one prepared copy](../docs/changes/movie-completion.md#writing-a-large-vp9-picture-once)
+across the 128 KiB writes of a large picture. It updates the decoder's
+cursor only at the last step. A seek drops partial data. The same films
+reached 1,440 and 720 handoffs after this change. The real queue is
+uncached and write-only. All byte comparisons use ordinary test memory.
+VP9 commands to repeat an earlier frame stay out of the decoder because
+they can exhaust its reference memory and restart the TV.
+
 Since then, HDR10 in 4K from a Chromecast has arrived at HDMI-1, and the TV's speakers and a sound
 bar have played. On December 25, 2026 one TV got Lumo to stay, as an update of a Lumo that ran there
 already. HDMI-5 came back in 1080p at 120 Hz with all settings as before.
 
-**Not tried on a TV yet:** a start of the TV by Lumo itself after the plug was out, HLG, compressed
-sound, Wi-Fi, lamps that follow the light in the room, and Game Low Latency on HDMI-1 to 4.
+**Not tried on a TV yet:** a start of the TV by Lumo itself after the plug was out, HLG from a device,
+real Dolby or DTS sound, Wi-Fi, lamps that follow the light in the room, Game Low Latency on HDMI-1 to 4,
+and full color on HDMI-2 to 4.
 
-**Still missing:** Lumo Home and its apps, the analog input, captions, a PIN, other
-languages, networks that only take WPA3, and updates from the
-menu. Dolby Vision isn't offered, so a device sends HDR10 instead. For now the sockets
-promise only stereo sound. Compressed data on the wrong way is a loud noise, so Lumo has
-to mute it at once. The TV's chip notices it with the first piece, but Lumo looked in the
-wrong place there. The correction has not been on a TV yet.
+**Dolby Vision** is offered on HDMI-1 to 4 if the board and the chip allow it. The picture chip
+unpacks such a picture and fits its light to the panel. Lumo tells it what the panel can do, and
+works that out from published standards. The chip takes only the standard form, not the one with low
+latency. If it does not take Lumo's numbers, a device sends HDR10 instead. On December 27, 2026 a film
+from a Chromecast at HDMI-1 had the right colors on a TV, as far as the film of a phone can show that. Its
+brightness has not been measured. The emulator has no source for this kind yet.
+
+**Full color from the start.** `Full UHD Color` is on for each HDMI socket, so a device can send 4K at
+60 Hz in HDR without a visit to the menu. Not every cable can carry that. If a device sends and no picture
+comes, the TV lets it start again, and then once more with a simpler offer. When a picture comes of the
+simpler one, the cable was the reason: the TV turns the setting off for this socket and says so on the
+screen. That takes about 20 seconds. Anything else that keeps the picture away leaves the setting on. Once a
+person has turned it on, the TV never turns it off again and only says what can help. The TV
+does not notice a cable that only makes single mistakes, such as dots or a short black screen. HDMI-1 takes
+up to 600 MHz, the others 375 MHz. With the setting off, each of them takes up to 300 MHz, still enough for
+1080p at 60 Hz with 10 bits and all colors.
+
+**The menu comes up from below.** The display can move between two
+pictures by changing which row comes first. Filling the next picture
+can still take too long. One filmed opening over a 4K movie paused up
+to 67 ms. [Preparing Settings and reusing rows](../docs/changes/menu-rows.md)
+still need a panel check.
+
+**In development.** Hub can open [Lumo Player](../docs/lumo-player.md)
+for Jellyfin, including text subtitles. The menu has English, Spanish
+and French strings. Check remaining translations, inputs and caption
+paths separately. Analog video and WPA3-only networks remain open.
+
+### Surround sound
+
+The current build advertises **stereo PCM** on HDMI. The planned surround
+choices in Digital Audio Out are gated by [SURROUND](src/edid.rs).
+Optical devices cannot report their supported formats. Lumo keeps the
+stereo fallback when the device can decode Dolby Digital but the film
+carries Dolby Digital Plus. Conversion is disabled by
+[CONVERTS_PLUS](src/format.rs).
+
+An emulator experiment converted selected streams with the required
+metadata. Missing metadata and changes during a film can leave the output
+silent. Enabling the feature requires reliable format transitions and
+listening checks on the actual outputs. No listening result is available.
+
+Compressed data that is played as plain sound is a noise at full level. Lumo shuts all outputs as
+soon as the chip notices such data, and holds plain sound back for 60 ms until then, or for 71 ms
+while DTS is promised. In a silent test on the TV with harmless data at HDMI-5, the outputs were
+shut 11 to 17 ms after each of 12 changes. Dolby and DTS themselves have only been played in the
+emulator.
 
 ## How the TV stays on
 
@@ -72,15 +134,41 @@ threads that do the work answer too. A program that hangs is a restart, not a de
 screen. [`guard.rs`](src/guard.rs) replaces a program that crashes before the
 controller notices.
 
+After a restart the controller cannot say whether Lumo wanted it. So the base leaves
+[a word on the card](src/restart.rs) first, and the next start writes a line into the
+kernel's log: as ordered, because the chips did not answer, or unexpected. An unexpected
+one means that Lumo had no time for a word.
+
+Before it starts the other programs, the base switches on
+[protections of the kernel](src/shield.rs) that are off by default. Programs without rights
+then see no addresses of the kernel and cannot read its log. If one fails, the log names it
+and the TV starts all the same.
+
+The other programs start again when they end. `lumo-net` and `lumo-phone`, which strangers can reach,
+also do so when they hang: the base [asks them](src/parts/hearing.rs) every 30 seconds whether they still
+hear anybody, and ends one that is silent for a minute. In the emulator both were back about 90 seconds
+after they had been frozen. Without that they stayed away for the whole trial. Neither can have
+more than 64 MB of memory. In the emulator neither needed more than about 5 MB, also with as many
+connections as `lumo-phone` takes, and on the TV neither more than 7 MB. Hub and Chromecast do longer
+work, so they are not asked.
+
 `init` starts `/system/bin/run_plfapp.sh` once. In Lumo's system that is the place of
 `lumo-base`.
 
+The other programs start again when they end. `lumo-net` and `lumo-phone`, which strangers can reach,
+also do so when they hang: the base [asks them](src/parts/hearing.rs) every 30 seconds whether they still
+hear anybody, and ends one that is silent for a minute. In the emulator both were back about 90 seconds
+after they had been frozen. Without that they stayed away for the whole trial. Neither can have
+more than 64 MB of memory. In the emulator neither needed more than about 5 MB, also with as many
+connections as `lumo-phone` takes. Hub and Chromecast do longer work, so they are not asked.
+
 ## Beside the original
 
-**Installing Lumo deletes nothing.** An owner who wants no other system on the TV can go on to
-[Lumo as the only system](../docs/alone.md) afterwards. The original stays on the system partition as it
-is. Lumo's programs are in a folder of the data partition, about 4 MB. At a start of the
-TV this folder is laid over `/system`, and then `init` finds only Lumo there. No program
+**This section describes the trial installation.** For a clean installation,
+see [Lumo as the only system](../docs/alone.md). During a trial the original
+stays on the system partition. Lumo's programs are in a folder of the data
+partition, about 4 MB. At startup Lumo mounts this folder over `/system`,
+and then `init` finds only Lumo there. No program
 of the original starts, apart from the owner's own SSH login. Lumo adds [a second
 one](#two-logins) that needs nothing of the original.
 
@@ -98,11 +186,26 @@ owner's decision.
 | `./install.sh root@TV keep` | Starts Lumo from now on. It only works while Lumo runs and after a new login through Lumo's own server. So whoever keeps it has seen it and has two ways in. |
 | `./install.sh root@TV update` | Brings another version to a TV that keeps Lumo, and starts it. It ends with an error if the version before it came back, or if Lumo's login is on and does not work. |
 | `./install.sh root@TV original` | Goes back to the TV's own system. `lumo` goes back to Lumo. |
-| `./install.sh root@TV remove` | Takes Lumo and its settings away. The system partition is the same as before, byte for byte. |
+| `./install.sh root@TV remove` | Takes Lumo and its settings away. The system partition is the same as before, byte for byte. Chromecast, the library of Lumo Hub and the apps [stay](#what-it-keeps-on-the-tv). It names their folders and sizes before it asks. |
+| `./install.sh root@TV remove --with-data` | Takes those away as well, with all sign-ins. Nothing brings them back. It also works after a `remove` without the word. |
 | `./install.sh root@TV status` | What runs, the name of Lumo's version, and what comes next. The name follows from the files, so the same version has the same one everywhere. |
 
 `TV` is the address that the menu of either system shows for the network. Many routers also list
 a TV with Lumo by its name there, `lumo-tv`.
+
+**First phone.** A fresh interactive start with Network and Phone Control
+offers [Set Up a Phone](../docs/phone-api.md#pairing-a-phone). Rear Volume
+moves the highlight and Input selects. Pick the title or Not Now to leave
+the input alone. The page also closes after five idle minutes. To come
+back, go to **Menu → System → Set Up a Phone**. Lost Phone leads to
+Paired Devices and asks before removal. No Bluetooth connection to a
+real TV is offered.
+
+Startup checks only whether settings or phone state already exist, before
+Phone Control creates its certificate. Standby, an HDMI device asking to
+wake the TV, a restart of Base, and an incomplete reset skip this page.
+Use the menu in those cases. A completed reset on an interactive start
+can offer setup again.
 
 **The Wi-Fi comes along.** A TV without a cable would be lost without its network. So `try`
 takes over what the original knows about it ([`former.rs`](../net/src/former.rs)). This
@@ -170,12 +273,138 @@ was left. It also came back after standby and after the cable had been out, and 
 counted. On the TV both logins have worked beside each other since December 25, 2026.
 None of these failures was tried there, and the version on that TV does not have the page yet.
 
+## Automatic picture modes
+
+As long as nobody has chosen a picture mode for an input, Lumo does. It looks at the size and the rate of
+the picture when it arrives:
+
+| Picture | Mode | Why |
+| --- | --- | --- |
+| A size of television with 24 pictures per second | Calibrated | Films keep their colors, without added motion |
+| More than 60 pictures per second, or 240 or 288 lines as whole pictures | Game | Only games and computers send that, so the time counts |
+| Any other size, such as 1024 x 768 | Computer | Every pixel stays sharp |
+| Everything else | Standard | The TV cannot know more |
+
+The label at the start of a picture and **Picture, Automatic Mode** say what Lumo took it for. The mode only
+changes together with the signal, never in the middle of a scene. Except for Computer, a mode that Lumo has
+chosen also follows the light in the room. Choosing a mode in the menu or on a phone turns this off for that
+input, and the switch turns it on again. Changed values belong to the input and the mode, so they come back
+with the next film.
+
+This is on from the start, because most people never look for a picture mode. The owner decided that on
+December 28, 2026. A mode that somebody chose with an older version stays, also if it is Standard.
+`AUTOMATIC_MODE` in [`picture.rs`](src/settings/picture.rs) has this usual value.
+
+HDR changes nothing about the choice. A film with 24 pictures per second in HDR10, HLG or Dolby Vision gets
+Calibrated with its values for HDR, which are a little less light and less color than in Standard.
+
+Many devices send films, games and computer pictures as 1080p or 4K with 60 pictures per second. Those stay
+in Standard. So do movies from the net, on Chromecast and in web apps. Their size follows the speed of the
+network, so one of them can go from 1080p to 1440p while somebody watches. The rules are in
+[`signal.rs`](src/signal.rs) and [`look.rs`](src/look.rs).
+
+## Locked inputs
+
+**Inputs, Locked Inputs** in the menu has a PIN of 4 to 8 digits and a switch for each socket,
+Chromecast and Lumo Hub when present. Nothing is locked until somebody chooses a PIN. A locked input opens with the PIN and
+stays open until the TV shows another one or goes off. The PIN can come from the remote control, the
+buttons on the TV or a phone's keyboard.
+
+- **Every way asks:** the keys and cards, phones and Home Assistant, Hub, and a device that wants to
+  be shown or turns the TV on. The TV itself never starts with a locked input. So one socket always
+  stays open.
+- **A cast opens nothing.** While Chromecast is locked, the TV only says so, and it stays off if it is
+  off. After a cast it stays on Chromecast if the input before is a locked one.
+- **Changing the locks and a factory reset** need the PIN too.
+- **Wrong PINs cost time.** After the third one the TV takes none for 30 seconds, and each further one
+  doubles that, up to an hour. After a restart the pause begins again.
+- **A forgotten PIN** goes over the root login: `echo > /data/lumo/forget-pin`, then restart the TV. That
+  opens all inputs and keeps the other settings.
+
+After choosing a PIN, open **Lumo Hub → Apps → App Locks**. Choose an
+app and enter the PIN to turn its lock on or off. Press Back to return to
+Apps. A locked app asks when opened from Apps, Favorites or the store.
+The same lock protects its saved Web sign-in. Buttons inside an open app
+keep working until it closes. Removing any Hub app requires the PIN when
+one is set. A reinstall under the same app ID keeps its lock. Removing
+the PIN clears all input and app locks.
+
+The lock keeps children out of an input or app. It cannot stop somebody who moves a cable,
+starts the original system where that still exists, or has the root login.
+[`lock.rs`](src/lock.rs) says what is kept of the PIN.
+
+## Who can reach the TV
+
+If Lumo is the only system, [`lumo-net`](../net/src/firewall.rs) gives the kernel rules for what may
+come in. They stay in force while the program starts again, and a fault in them does not keep the TV
+from starting.
+
+| From | What may come in |
+| --- | --- |
+| The home network | The login (22), phones and Home Assistant (7345, 9000), Cast (8008, 8009, 8012, 8443, 10101), the search for devices, and ping. Other connections are refused at once. |
+| Anywhere | Answers to what the TV has asked for, and what an address needs |
+| Everywhere else | Nothing, and no answer |
+
+Home means every private network, also one behind another router of the home, and the TV's own
+network. So on a TV that is plugged straight into a modem, neighbors in the same public network
+count as home. **A login that the router forwards from the internet does not come through.**
+
+**Firewall** on the page **Network** turns it off and on. Over the login an empty file does the same,
+`touch /data/lumo-net/firewall-off`. That and deleting it take up to a minute. **Reset to Factory
+Settings** turns it on again.
+
+`lumo-net` reads what strangers send, so it [gives up the rights of root](../net/src/rights.rs) before
+it hears anybody. It keeps those for networks alone. A second process of it starts the radio's driver,
+which needs all rights. That one opens no socket and [takes nothing but a sign](../net/src/helper.rs)
+that it is time.
+
+If `lumo-net` cannot have its own folders, for example on storage that cannot be written any more, it
+goes on as root and says so in the log, because the login needs the network. The firewall works then, too.
+
+`lumo-base` stays root, because the driver for the chip's registers also opens all memory, so another
+user with that driver would be no weaker. Therefore it matters who can give it orders. Each program
+gets [only those that it needs](src/clients/rights.rs), and the kernel says who is asking:
+
+| Program | Its orders to the base |
+| --- | --- |
+| `lumo-net` | The time, and a sentence for the screen |
+| `lumo-phone` | What a person can do in front of the TV, and what shows on it |
+| Programs of root, such as `lumo-cast` and the owner's tools | Everything |
+| Everybody else | Nothing |
+
+The pages of `lumo-phone` in the menu can let phones in, so only root reaches them. The same goes for
+those of the login, of the update and of Hub.
+
+If another program has port 9000 already, `lumo-phone` goes on with 7345 and tries again every 30
+seconds. Before, phones and Home Assistant could not get in at all then.
+
+The firewall, the user of `lumo-net` and the list of orders are on the TV since December 28, 2026. A
+stranger's network, the start of the radio and the switch in the menu were tried in the emulator only, on
+closed networks with a real driver and a virtual access point.
+
 ## What it keeps on the TV
 
 Settings are in `/data/lumo`, `/data/lumo-net` and `/data/lumo-phone`. Changes are
-written once they have been calm for two seconds, so a held key costs one write. **Reset
-to Factory Settings** deletes all three folders. It leaves the owner's root login alone,
-and `/data/lumo-system`, where Lumo itself is.
+written once they have been calm for two seconds, so a held key costs one write.
+`/data/lumo-hub` has the library of Lumo Hub, and `/data/lumo-cast` what Chromecast and the
+apps that somebody casts [have stored](../docs/alone.md#chromecast). In `/data/lumo-extras` are
+the programs and apps that the owner has brought, each app with its saved sign-in.
+The optional Player has its own private `/data/lumo-player` folder.
+Sign out in Player to remove its Jellyfin login. Turning it off keeps
+the login. The software package contains no user login.
+
+**Reset to Factory Settings** in this source tree removes settings, networks,
+paired phones, Hub, Player and Cast data, and all installed Web apps. This includes
+disabled apps, unfinished installations, server addresses packaged in an app
+and saved sign-ins. It keeps the Web Engine, receiver software, owner's root
+login and `/data/lumo-system`. If cleanup is interrupted, startup retries it.
+If cleanup fails, saved sessions stay closed. The owner can still log in to
+fix the cause and restart. The installed December 28 build clears sign-ins
+but keeps the Web apps. Remove any private apps separately on that build.
+
+Beside the original, it does not touch what
+the original itself has stored, such as its radio networks. Only the original's own factory reset
+deletes that, and Lumo with it.
 
 Lumo reads what belongs to this one TV, such as the white that the factory measured and
 its network address, and never changes it. No such value is in the source.

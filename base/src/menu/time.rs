@@ -9,6 +9,7 @@
 //! `date`, and all others are in `pages`.
 use super::pages::{Entry, Place};
 use crate::clock::zones::{self, PARTS};
+use crate::language;
 use crate::settings::Setting;
 use crate::settings::time::TIME_ZONE;
 use crate::tv::Tv;
@@ -32,7 +33,11 @@ pub(super) fn zones(part: usize, tv: &Tv) -> Vec<Entry> {
 /// long.
 pub(super) fn part_summary(part: usize, tv: &Tv) -> &'static str {
     let is_there = PARTS[part].values().contains(&tv.value(&TIME_ZONE));
-    if is_there { "Chosen" } else { "" }
+    if is_there {
+        language::say("Chosen")
+    } else {
+        ""
+    }
 }
 
 /// What a value says beside its name: a time zone the time there. All others say nothing.
@@ -45,6 +50,6 @@ pub(super) fn note(setting: &Setting, value: i16, tv: &Tv) -> String {
 pub(super) fn about_zone(value: i16) -> Cow<'static, str> {
     match zones::find(value) {
         Some(zone) => zone.about().into(),
-        None => "Without a time zone, the TV shows no clock.".into(),
+        None => language::say("Without a time zone, the TV shows no clock.").into(),
     }
 }

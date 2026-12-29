@@ -115,7 +115,7 @@ fn main() -> Result<()> {
     let controller = Arc::new(Controller::open()?);
     controller.report_in()?;
     let promise = Promise::default();
-    controller.give_cards(&edid::for_controller(promise.sound))?;
+    controller.give_cards(&edid::for_controller(promise.sound, false))?;
     let bus = Arc::new(Bus::open()?);
     let converter = Arc::new(Converter::new(bus.clone()));
     follow_layer(converter.clone())?;

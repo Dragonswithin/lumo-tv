@@ -13,6 +13,20 @@ use std::time::Instant;
 const BARS: [i32; 4] = [84, 148, 116, 64];
 const WIDTH: i32 = 32;
 const PITCH: i32 = 45;
+
+/// The same mark beside a title or on an input card.
+pub(super) fn mark(canvas: &mut Canvas, x: i32, bottom: i32, height: i32, color: u32) {
+    let scale = |size| (size * height + BARS[1] / 2) / BARS[1];
+    let width = scale(WIDTH);
+    for (i, bar) in BARS.into_iter().enumerate() {
+        let h = scale(bar);
+        canvas.rounded(
+            Area::new(x + scale(PITCH * i as i32), bottom - h, width, h),
+            width / 2,
+            color,
+        );
+    }
+}
 /// Between the bars and the name.
 const SPACE: i32 = 50;
 /// The last row of the bars.

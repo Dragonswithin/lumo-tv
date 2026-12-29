@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The rules of the keyboard on the screen: everything on it has its place, a person sees
 //! every press in the next picture, and most of the picture stays the same meanwhile.
+use super::pages::{page, scene};
 use super::*;
 use crate::keyboard::{Focus, Typed};
 use crate::keys::{Button, Key};
+use crate::language::{Language, speak};
+use crate::slide::Side;
 use crate::view::board::Board;
 use crate::view::style::{INK, MINT, THICK_GLASS};
 
@@ -53,6 +56,35 @@ fn crowded() -> Vec<Keyboard> {
 }
 
 #[test]
+fn the_keyboard_comes_and_goes_like_a_page_below_the_menu() {
+    let still = |keyboard: Option<&Keyboard>, scene: &Scene| {
+        let mut tv = Tv::new();
+        tv.keyboard = keyboard.cloned();
+        tv.rest(scene);
+        tv.canvas.pixels()
+    };
+    let menu = scene(page(12, 1));
+    let mut tv = Tv::new();
+    tv.rest(&menu);
+    // Nobody has to wait until the menu has come or gone.
+    for (keyboard, below, side) in [
+        (Some(password(5)), &menu, Side::Below),
+        (None, &menu, Side::Above),
+        (Some(password(5)), &menu, Side::Below),
+        (None, &nothing(), Side::Above),
+    ] {
+        tv.keyboard = keyboard;
+        tv.draw(below);
+        assert_eq!(tv.view.turn(), Some(side));
+        assert!(tv.canvas.pixels() == still(tv.keyboard.as_ref(), below));
+        tv.now += PICTURE;
+        tv.draw(below);
+        assert_eq!(tv.view.turn(), None, "only once");
+        assert!(tv.rest(below) < PICTURE);
+    }
+}
+
+#[test]
 fn the_keyboard_leaves_the_volume_and_a_notice_free() {
     let others = [volume(100, false), notice(LONG)].map(|scene| {
         let mut tv = Tv::new();
@@ -78,12 +110,16 @@ fn the_keyboard_leaves_the_volume_and_a_notice_free() {
 
 #[test]
 fn nothing_is_wider_than_its_key() {
-    for keyboard in crowded() {
+    let all = Language::ALL.map(|language| crowded().into_iter().map(move |one| (language, one)));
+    for (language, keyboard) in all.into_iter().flatten() {
         let keys = keyboard.keys();
-        let board = Board::new(&keyboard, Instant::now());
         let mut tv = Tv::new();
-        board.draw(&mut tv.canvas);
-        assert_eq!(board.area().around(tv.changed()), board.area());
+        let board = speak(language, || {
+            let board = Board::new(&keyboard, Instant::now());
+            board.draw(&mut tv.canvas);
+            board
+        });
+        assert_eq!(board.area().around(tv.visible()), board.area());
         let pixels = tv.canvas.pixels();
         for key in keys.iter().filter(|key| key.columns.start > 0) {
             // The space between a key and the one on its left.
@@ -171,10 +207,11 @@ fn most_pixels_stay_the_same_while_the_keyboard_comes_and_goes() {
     let mut tv = Tv::new();
     for keyboard in [Some(password(5)), None] {
         tv.keyboard = keyboard;
-        // With a fade, all of the panel would change in each of eleven pictures.
+        // With a fade, all of the panel would change in each of eleven pictures. In nine of
+        // them, a part of it is still there when it goes.
         let written = tv.written(&nothing());
         let panels = written as f32 / (PANEL.width * PANEL.height) as f32;
-        assert!(panels < 3.2, "{panels}");
+        assert!(panels < 3.4, "{panels}");
     }
 }
 
@@ -233,13 +270,37 @@ fn the_page_that_asks_waits_behind_the_keyboard() {
 #[test]
 fn another_keyboard_can_take_the_place_at_once() {
     let name = || Keyboard::new("Name", false, 1..=24);
-    let all = [password(3), password(9), name(), name().with("Xbox")];
+    let pin = |new| Keyboard::pin("PIN", new).with("471");
+    let all = [
+        password(3),
+        password(9),
+        name(),
+        name().with("Xbox"),
+        pin(false),
+        pin(true),
+    ];
     for before in &all {
         for after in &all {
             let mut tv = Tv::typing(before.clone());
             tv.keyboard = Some(after.clone());
             tv.draw(&nothing());
             assert!(tv.is_complete());
+        }
+    }
+}
+
+#[test]
+fn a_pin_leaves_more_of_the_picture_free() {
+    for new in [false, true] {
+        let mut tv = Tv::typing(Keyboard::pin(LONG, new));
+        let panel = tv.visible();
+        assert_eq!((panel.x, panel.width), (PANEL.x, PANEL.width));
+        assert_eq!((panel.y, panel.bottom()), (PANEL.y + 252, PANEL.bottom()));
+        for key in [Key::Digit(4), Key::Digit(7), Key::Up, Key::Up, Key::Up] {
+            tv.press(key);
+            tv.draw(&nothing());
+            assert!(tv.is_complete(), "{key:?}");
+            assert_eq!(tv.visible(), panel);
         }
     }
 }
@@ -292,9 +353,9 @@ fn every_press_shows_in_the_next_picture() {
             tv.now += PICTURE;
         }
     }
-    let mut new = Tv::typing(tv.keyboard.clone().unwrap());
     tv.now += Duration::from_secs(2);
-    new.now = tv.now;
+    let mut new = Tv::new();
+    (new.keyboard, new.now) = (tv.keyboard.clone(), tv.now);
     for tv in [&mut tv, &mut new] {
         tv.rest(&nothing());
     }

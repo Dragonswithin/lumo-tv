@@ -9,6 +9,8 @@ Lumo replaced single apps between the stock programs. What it says about
 Your TV must already have root access and a working stock installation.
 Lumo TV provides no rooting tools, instructions or support. The reference
 firmware is SmartCast 11.0.120.1-1, group 215. Other builds are unverified.
+See the [release issue register](issues.md) for the checks still required
+before an owner can rely on either installation method.
 
 Lumo replaces applications in userspace. The TV keeps its firmware,
 kernel, drivers and locked bootloader. The planned package includes
@@ -31,6 +33,171 @@ bootloader untouched. Startup changes are limited to two kinds of added lines.
 One starts the [backup login](#keeping-root-access) in the background. The
 other lets the [starter](#staying-after-a-restart) run a Lumo program.
 
+## Signed first trial
+
+This lab path starts with a running original system and an existing,
+authenticated root login. There is no published release or trusted
+production key. A reversible trial leaves the owner's startup line,
+SSH configuration and radio files in place. An already converted
+Lumo-only set cannot run this installer.
+
+The two [installer](../start/install.sh) commands use one file. For
+`try-signed FILE` the computer sends the package through SSH. For
+`try-usb FILE PATH`, FILE stays on the computer for verification.
+PATH names the copy ending in `/lumo-install.bin` on an already mounted
+drive on the TV. This method uses the existing SSH login to send a
+verified starter and issue commands. A USB drive alone cannot start
+an installation. A local launcher without SSH remains unverified.
+
+Use an independently authenticated installer and verifier on the
+computer. The operator supplies the known host key, `KEYS` pointing
+to the owner's public SSH keys, `LUMO_RELEASE_PUBLIC_KEY` and
+`LUMO_RELEASE_NUMBER`. Keep private keys off the drive. The computer
+verifies the signature before sending the starter, then reads back the
+temporary copy. The starter checks the board, panel and kernel build
+marker. Those checks do not identify every possible firmware variant.
+It verifies the whole file in memory before writing any release member.
+
+An interrupted transfer changes no startup choice. A retry checks
+every name and byte of an existing draft before discarding it. A
+complete staged copy can be reused only if it matches. Unrelated
+files, an armed plan or an active installation stop this path. For
+USB, unplug the drive after staging and confirm removal before
+continuing. Stopping here leaves the original selected.
+
+The installer carries the local Wi-Fi choice, installs the startup
+question and adds a key-only fallback login on port 2222. The trial
+is for one start. The starter records a return to the original before
+running Lumo. If either login fails, leave the trial unapproved. The
+next start selects the original. This does not promise recovery from
+a hardware failure or an unavailable restart.
+
+After checking picture, sound and controls the owner can explicitly
+run `keep FILE` using the same signed file. The computer verifies
+the package again. It opens fresh connections for the primary and
+fallback logins. Both must report the expected version and the same
+trial identifier. The identifier is public and depends on the version
+and boot. The starter also requires a reply from Base within ten
+seconds. It waits without locking the startup choice. It then locks
+and rechecks the trial, the saved automatic return, the fallback keys
+and the absence of a pending update before writing the decision.
+A failed check leaves the existing startup choice alone. This probe
+cannot tell whether the panel, sound and remote work.
+An ordinary startup command cannot select a signed release permanently.
+A menu visit to the original during an unapproved trial leaves the
+original selected.
+
+`original` selects the preserved system even if the TV interface fails.
+`lumo` from there tries the signed installation once. Use `keep FILE`
+again to make it permanent. For removal, `remove-signed FILE` checks
+the installer and installed version, asks for confirmation, returns to
+the original and uses the verified starter to restore the startup
+script. Its contents, permissions, owner, group and modification time
+must match. Returning to the original leaves Lumo's data intact.
+Removing Lumo deletes its TV settings. It keeps the Cast, Hub,
+Player and Web app folders and their sign-ins by default. Check
+the list before confirming. Add `--with-data` to the removal
+command to delete these folders too. This includes Player's saved
+Jellyfin login. Sign out first to end the session on the server.
+Local deletion cannot revoke a session on an offline server.
+
+### Inputs for a reversible build
+
+Use `make fetch-base` to fill a local cache for this build alone.
+Set `LUMO_SOURCES` to reuse a cache. This command needs no TV,
+radio files, emulator, firmware or owner's SSH keys. A build with
+a release key or number checks the three DejaVu faces from the
+[locked package](../tools/base-fonts.lock) and uses them even
+when fontconfig selects another font. The font notice travels
+beside the programs. Keep it with the release.
+
+Six Rust lockfiles cover the base binaries, including dependencies
+for other platforms and tests. The [inventory digest](../tools/base-vendor.sha256)
+covers all the unpacked crates. The checker verifies each file
+even if another build has already used this cache. After a deliberate
+dependency change, compare clean `cargo vendor --versioned-dirs --locked`
+outputs from the reviewed crate archives before revising the digest.
+[The source checker](../tools/sources.py) records the ordering and
+encoding. A digest printed on a failed check is diagnostic only.
+
+### Release identity and withdrawal
+
+The [offline tool](../start/distribute.py) accepts the reversible
+`lumo-system.tar` produced by `make build-base` with the release public
+key and sequence number set at build time. It rejects the private
+owner layout. The `request` command emits the exact bytes for an
+offline Ed25519 signer. `finish` checks a detached signature before
+creating the delivery. `verify` checks a delivery and can extract the
+starter into a new file. Signing secrets are never inputs to this tool.
+
+* Authenticate the verifier, 32-byte public key in hex, supported
+  build and positive sequence number independently of the download.
+  A key printed beside a package cannot establish trust by itself.
+* Use one increasing number per public release. The signed input binds
+  product, firmware family, layout, format, number and every archive
+  byte. The independently checked starter pins exactly that key and
+  number. It must also match the copy in the package. A lower or higher
+  number needs its own trusted installer. An old, separately trusted
+  installer cannot know about a later withdrawal while offline.
+* Withdraw an unsafe build in the public inventory and the reader's
+  refusal list. An owner can still use a verified inverse when an
+  installed release is withdrawn. Never approve that release as a new
+  target. Rebuild a correction with a new number.
+* For a planned key replacement, distribute the new fingerprint and
+  first permitted number through the existing authenticated channel
+  and check both independently. For a lost or suspect key, stop
+  distribution and authenticate the new verifier, key and minimum
+  release independently of the old key. Keep the owner's local restore
+  key separate. No production key has been created.
+
+### Evidence and remaining checks
+
+The [disposable delivery test](../start/tests/distribution.sh) and its
+[transport check](../start/tests/delivery.sh) use generated keys and
+synthetic releases. The FAT32 copy and OpenSSH sessions over local pipes
+are real. The transport check models restart and the responding login.
+A separate mount namespace runs the actual staging, startup and undo
+code. It checks a short transfer, a full data partition, foreign entries,
+a partial write, a repeat attempt, a stale boot, a different version,
+a pending update, an attempted bypass and the original files after undo.
+
+On December 28 two fresh [source builds](release.md) in different
+directories on one computer produced identical requests, PC installers,
+source archives, dependency notices and release records. Each compared
+two builds of all nine ARM programs. The 506 selected files excluded
+the private updater archive and the device's files. The signing test
+used a temporary key. The PC verifier and ARM starter both accepted
+the same 6,226,027-byte package, version `6b8d0c019409`. The separate
+signed list covers the source, notices, installer, TV file and record.
+See `make check-release-assets` for the checks on substitutions.
+
+In a closed M60-D1 guest the original system mounted a read-only
+virtual FAT32 drive. Its file matched the signed package. After staging,
+the drive was removed before restart. Both this path and a separate
+SSH transfer started Lumo with automatic return and preserved two fresh
+logins. On the SSH trial, all nine installed programs and notices
+matched. Base had a socket. The two logins verified the same boot
+before approval. Removing the installation restored the original login
+and startup script, including bytes, size, mode, owner, group and
+modification time. The reference card was unchanged.
+
+A second signed SSH trial, `84cf99caab2f` (6,307,947 bytes), tested
+a failure. Both fresh logins worked and the files matched. Hiding
+the address of the running Base service in the disposable guest
+made approval fail. Status stayed the same. After restoring the
+address we requested only a restart. The next boot ran the original
+system and still had it selected. A fresh owner login removed the
+installation and verified the saved script and metadata above. The
+reference card remained unchanged. This exercises a missing service
+address while both logins still work. It leaves a complete loss of
+connectivity untested.
+
+The reference TV already runs Lumo alone. It cannot demonstrate first
+installation on the preserved original system.
+Physical drive handling, the owner's existing login and network across
+a real first start, and a trial that cannot phone home remain unproved.
+For the private owner updater see [Lumo alone](alone.md).
+
 ## Keeping root access
 
 **Installing Lumo TV must never lock the owner out of root.** Lumo
@@ -38,7 +205,8 @@ does not obtain root or explain how to. It keeps the owner's existing
 access working and adds one independent way back in. These are
 requirements for any installer. The one of [Lumo's base](../base/README.md#beside-the-original)
 brings [a login of its own](../base/README.md#two-logins) and only stays after a new login through
-it. The other rules have no installer yet. The
+it. The signed trial above checks both logins. Full access inventory
+and timed rollback while the TV stays on remain open. The
 [running guest](#usb-delivery-in-the-running-guest) has tested undo and
 approval from a fresh root login, and expiry when that login is blocked.
 
@@ -271,11 +439,11 @@ there still require independent verification.
 
 ## Before release
 
-The test key is discarded after each run. A release still needs a
-trusted distribution path for its public key, version policy and a
-plan for replacing that key. The same source also has to give the same
-program for everyone. Today the path of the builder's folder is still in
-the Rust programs. Other open items include a verified
+The [release build and verification procedure](release.md) uses
+throwaway keys in tests. It needs a trusted production channel, an
+authenticated key and a tested rollover. Check independent builds
+with different builders and review notices and corresponding sources
+before distributing anything. Other open items include a verified
 USB launch method, a supported SSH transfer method on the target,
 rollback of an installed application with its filesystem metadata
 and confirmation of the complete

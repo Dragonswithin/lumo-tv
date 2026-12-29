@@ -9,9 +9,10 @@
 //! A message is `fe`, a number, a command, a length, data and a checksum. Some commands only
 //! do something (`tell`), others have an answer (`ask`). A question must be announced, and
 //! the converter shows in a register when it listens and when its answer is ready. Each look at
-//! that register clears it. The answer has the number of its question. The next question passes
-//! over an answer that nobody has read: that of a question which was given up, or of an order
-//! that answers although nobody needs it.
+//! that register clears it, and now and then also what the program writes there at that moment.
+//! So an answer that seems to take long is looked for, see `hear`. The answer has the number of its
+//! question. The next question passes over an answer that nobody has read: that of a question which
+//! was given up, or of an order that answers although nobody needs it.
 //!
 //! Everything here waits, but a message gives up after `PATIENCE`. Several threads can share a
 //! `Converter`: a lock keeps each message and its answer together, so they wait for each
@@ -53,12 +54,18 @@ const GREETINGS: u32 = (INPUT / ANNOUNCE.len()) as u32;
 /// After its start, the program takes the bytes every 2.3 ms, and at once when there are 24.
 /// So this long after a message there is room for the next one, whatever its length is.
 const TAKEN: Duration = Duration::from_millis(3);
+/// So it shows what it has done with a message a little later than that. A look just then could clear
+/// the sign unseen, so the first one after a message comes when it is long there.
+const FIRST_LOOK: Duration = Duration::from_millis(5);
 /// The program throws an old answer away before it writes a new one, but not what is already on
 /// its way out. That can be so many bytes.
 const OUTPUT: usize = 32;
 /// How long a question may take in all, or the greeting for an order. Some orders in front of a
 /// question kept the converter in the TV busy for up to 2.4 seconds.
 const PATIENCE: Duration = Duration::from_secs(4);
+/// An answer was there 10 ms after its question in a TV, at the second look. After this time the
+/// program is busy with something else, or its sign got lost.
+const USUAL: Duration = Duration::from_millis(100);
 /// For so long after the program has reacted, nobody doubts that it reads its messages. In a TV,
 /// orders of the same job came up to 73 ms after an answer, and those of another one 120 ms or
 /// more. So hardly any job needs more than one greeting for this, which takes 12 ms there.
@@ -158,9 +165,36 @@ impl<W: Wire> Talk<W> {
         self.program = Program::Lost;
         self.put(command, data)?;
         self.program = Program::Silent;
-        self.wait(READY, end)?;
-        self.program = Program::Reacted(self.wire.time());
-        self.answer(end)
+        self.hear(end)
+    }
+
+    /// Wait for the answer to the last message and read it. If the program does not show that it is
+    /// ready, look for the answer itself from time to time. To ask again would be wrong: the
+    /// converter counts some questions, see `pulse`.
+    fn hear(&mut self, end: Duration) -> Result<Vec<u8>> {
+        let begin = self.wire.time();
+        loop {
+            let look = end.min(self.wire.time() + USUAL);
+            match self.wait(READY, look) {
+                Ok(()) => {
+                    self.program = Program::Reacted(self.wire.time());
+                    return self.answer(end);
+                }
+                // An error of the line, or the end of all patience.
+                Err(error) if self.wire.time() < look || look == end => return Err(error),
+                Err(_) => {}
+            }
+            // `look` is over, so this goes once through what is there.
+            if let Ok(answer) = self.answer(look) {
+                let now = self.wire.time();
+                note!(
+                    "the converter had answered without a sign, found after {:?}",
+                    now - begin
+                );
+                self.program = Program::Reacted(now);
+                return Ok(answer);
+            }
+        }
     }
 
     /// Greet the program and wait until it has done everything before that and listens.
@@ -199,6 +233,10 @@ impl<W: Wire> Talk<W> {
     }
 
     fn wait(&mut self, wanted: u8, end: Duration) -> Result<()> {
+        let since = self.wire.time().saturating_sub(self.sent);
+        if since < FIRST_LOOK {
+            self.wire.rest(FIRST_LOOK - since);
+        }
         loop {
             let state = self.state()?;
             if state == wanted {
@@ -211,7 +249,8 @@ impl<W: Wire> Talk<W> {
         }
     }
 
-    /// Read the answer to the last message, behind everything that is still in front of it.
+    /// Read the answer to the last message, behind everything that is still in front of it. After
+    /// `end` it goes through all of that only once.
     fn answer(&mut self, end: Duration) -> Result<Vec<u8>> {
         let mut head = [0; 4];
         self.wire.read(ANSWER, &mut head)?;
@@ -451,6 +490,10 @@ mod tests {
         commands: Vec<u16>,
         /// What it has done last. Each look clears that.
         state: u8,
+        /// So many answers from now on get lost in that way before anybody has seen the state.
+        unseen: u32,
+        /// The shortest time from a message to a look at the state.
+        soonest: Option<Duration>,
         /// What the next bytes of `ANSWER` are: those on their way out, and the rest.
         output: VecDeque<u8>,
         rest: VecDeque<u8>,
@@ -503,7 +546,13 @@ mod tests {
                         self.rest.extend((data.len() as u16).to_le_bytes());
                         self.rest.extend(data);
                         self.send_on();
-                        self.state = READY;
+                        self.state = match self.unseen.checked_sub(1) {
+                            Some(left) => {
+                                self.unseen = left;
+                                0
+                            }
+                            None => READY,
+                        };
                     }
                     ORDER => self.state = READY,
                     _ => self.state = message[6],
@@ -526,6 +575,10 @@ mod tests {
 
     impl Wire for Working {
         fn read(&mut self, register: u8, data: &mut [u8]) -> Result<()> {
+            if register == STATE {
+                let since = self.time - self.full;
+                self.soonest = Some(self.soonest.map_or(since, |time| time.min(since)));
+            }
             self.transfer(data.len());
             self.is_there()?;
             for byte in data {
@@ -565,6 +618,7 @@ mod tests {
         let mut talk = Talk::new(Working::default());
         talk.greet(LIMIT).unwrap();
         talk.wire.commands.clear();
+        talk.wire.soonest = None;
         talk
     }
 
@@ -717,6 +771,57 @@ mod tests {
             assert_eq!(quick, order == ORDER, "{:?}", talk.wire.time);
             assert_eq!(talk.ask(QUESTION, &[3]).unwrap(), [3, 3]);
         }
+    }
+
+    #[test]
+    fn nobody_looks_while_the_program_may_just_show_what_it_has_done() {
+        let mut talk = working();
+        let begin = talk.wire.time;
+        talk.tell(ORDER, &[]).unwrap();
+        assert_eq!(talk.ask(QUESTION, &[1]).unwrap(), [1, 1]);
+        assert!(
+            talk.wire.soonest >= Some(FIRST_LOOK),
+            "{:?}",
+            talk.wire.soonest
+        );
+        let time = talk.wire.time - begin;
+        assert!(
+            time < milliseconds(20),
+            "one look is enough each time: {time:?}"
+        );
+    }
+
+    #[test]
+    fn an_answer_whose_sign_got_lost_is_found_and_nobody_asks_twice() {
+        let mut talk = working();
+        talk.wire.unseen = 1;
+        // Behind an old answer, too.
+        talk.tell(ORDER_WITH_ANSWER, &[5]).unwrap();
+        talk.wire.unseen = 1;
+        let begin = talk.wire.time;
+        assert_eq!(talk.ask(QUESTION, &[7; 6]).unwrap(), [7; 12]);
+        let time = talk.wire.time - begin;
+        assert!(time > USUAL && time < USUAL + milliseconds(50), "{time:?}");
+        // The program reads its messages, so the next order needs no greeting.
+        talk.tell(ORDER, &[]).unwrap();
+        let commands = [ORDER_WITH_ANSWER, GREETING, QUESTION, ORDER];
+        assert_eq!(talk.wire.commands, commands);
+        assert_eq!(talk.ask(QUESTION, &[8]).unwrap(), [8, 8]);
+    }
+
+    #[test]
+    fn a_program_that_is_busy_after_the_greeting_answers_when_it_is_done() {
+        let mut talk = working();
+        talk.announce(PATIENCE).unwrap();
+        let begin = talk.wire.time;
+        talk.wire.busy = begin + milliseconds(2400);
+        talk.put(QUESTION, &[4]).unwrap();
+        assert_eq!(talk.hear(begin + PATIENCE).unwrap(), [4, 4]);
+        let time = talk.wire.time - begin;
+        assert!(
+            time >= milliseconds(2400) && time < milliseconds(2440),
+            "{time:?}"
+        );
     }
 
     #[test]

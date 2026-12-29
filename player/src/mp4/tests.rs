@@ -1,0 +1,380 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+use super::*;
+use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
+struct Sparse {
+    file: Cursor<Vec<u8>>,
+    seeks: Arc<AtomicUsize>,
+}
+impl Read for Sparse {
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        self.file.read(out)
+    }
+}
+impl Seek for Sparse {
+    fn seek(&mut self, how: SeekFrom) -> Result<u64> {
+        self.seeks.fetch_add(1, Ordering::Relaxed);
+        self.file.seek(how)
+    }
+}
+
+fn atom(name: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    [&((data.len() + 8) as u32).to_be_bytes()[..], name, data].concat()
+}
+fn field(name: &[u8; 4], nums: &[u32]) -> Vec<u8> {
+    atom(
+        name,
+        &nums
+            .iter()
+            .flat_map(|n| n.to_be_bytes())
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn size_arithmetic_and_duplicate_metadata_are_checked() {
+    let len = u64::MAX.to_be_bytes();
+    assert!(Boxes::read(&[&1u32.to_be_bytes()[..], b"free", &len].concat()).is_err());
+    assert!(Boxes::read(&[&4u32.to_be_bytes()[..], b"free"].concat()).is_err());
+    assert!(Boxes::read(&atom(b"free", &[])[..7]).is_err());
+    let repeated = atom(b"stts", &[]).repeat(2);
+    assert!(Boxes::read(&repeated).unwrap().get(b"stts").is_err());
+    let valid = [&1u32.to_be_bytes()[..], b"free", &17u64.to_be_bytes(), &[7]].concat();
+    assert_eq!(
+        Boxes::read(&valid).unwrap().only().unwrap(),
+        (*b"free", &[7][..])
+    );
+}
+
+fn header(n: usize, at: usize) -> Vec<u8> {
+    let mut data = vec![0; n];
+    for (i, val) in [(at, 1u32 << 16), (at + 16, 1 << 16), (at + 32, 1 << 30)] {
+        data[i..i + 4].copy_from_slice(&val.to_be_bytes());
+    }
+    data
+}
+
+// A file with two multi-sample chunks separated by padding. The
+// table covers a signed composition offset and a 64-bit chunk index.
+fn example() -> Vec<u8> {
+    let mut mvhd = header(100, 36);
+    mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+    mvhd[20..24].copy_from_slice(&(1u32 << 16).to_be_bytes());
+    let mut tkhd = header(84, 40);
+    tkhd[3] = 3;
+    tkhd[15] = 1;
+    let mut entry = vec![0; 78];
+    entry[7] = 1;
+    entry[24..28].copy_from_slice(&[1, 64, 0, 180]);
+    entry.extend(atom(b"avcC", &[1, 100, 0, 31]));
+    let count = 1u64.to_be_bytes();
+    let stsd = atom(b"stsd", &[&count[..], &atom(b"avc1", &entry)].concat());
+    let ftyp = atom(b"ftyp", b"isom\0\0\0\0isom");
+    let start = ftyp.len() as u32 + 8;
+    let stbl = atom(
+        b"stbl",
+        &[
+            stsd,
+            field(b"stsz", &[0, 2, 4]),
+            field(b"stsc", &[0, 1, 1, 2, 1]),
+            field(b"co64", &[0, 2, 0, start, 0, start + 6]),
+            field(b"stts", &[0, 1, 4, 40]),
+            field(
+                b"ctts",
+                &[1 << 24, 4, 1, 0, 1, 40, 1, (-40i32) as u32, 1, 0],
+            ),
+            field(b"stss", &[0, 2, 1, 4]),
+        ]
+        .concat(),
+    );
+    let dref = atom(b"dref", &[&count[..], &field(b"url ", &[1])].concat());
+    let minf = atom(b"minf", &[atom(b"dinf", &dref), stbl].concat());
+    let mdia = atom(
+        b"mdia",
+        &[
+            field(b"mdhd", &[0, 0, 0, 1000, 160, 0]),
+            atom(b"hdlr", b"\0\0\0\0\0\0\0\0vide"),
+            minf,
+        ]
+        .concat(),
+    );
+    let trak = atom(b"trak", &[atom(b"tkhd", &tkhd), mdia].concat());
+    let moov = atom(b"moov", &[atom(b"mvhd", &mvhd), trak].concat());
+    [ftyp, atom(b"mdat", b"abcd--efgh"), moov].concat()
+}
+
+fn set(file: &mut [u8], name: &[u8; 4], index: usize, value: u32) {
+    let at = file.windows(4).position(|w| w == name).unwrap() + 4 + index * 4;
+    file[at..at + 4].copy_from_slice(&value.to_be_bytes());
+}
+
+fn open(file: Vec<u8>) -> Result<Movie> {
+    let size = file.len() as u64;
+    Movie::open(Box::new(Cursor::new(file)), size, None)
+}
+
+#[test]
+fn signed_presentation_times_file_order_gaps_and_sync_samples() -> Result<()> {
+    let file = example();
+    let size = file.len() as u64;
+    let seeks = Arc::new(AtomicUsize::new(0));
+    let mut movie = Movie::open(
+        Box::new(Sparse {
+            file: Cursor::new(file),
+            seeks: seeks.clone(),
+        }),
+        size,
+        None,
+    )?;
+    assert_eq!(movie.tracks.video.duration, Some(40_000_000));
+    for (i, time) in [0, 80, 40, 120].into_iter().enumerate() {
+        let packet = movie.packet()?.unwrap();
+        assert_eq!(packet.pts, time * 1_000_000);
+        assert_eq!(packet.key, i == 0 || i == 3);
+        assert_eq!(packet.bytes(), &b"abcdefgh"[i * 2..i * 2 + 2]);
+    }
+    assert!(movie.packet()?.is_none());
+    assert_eq!(seeks.load(Ordering::Relaxed), 1);
+    movie.seek(Duration::from_millis(120))?;
+    assert_eq!(movie.packet()?.unwrap().bytes(), b"gh");
+    movie.seek(Duration::from_millis(119))?;
+    assert_eq!(movie.packet()?.unwrap().bytes(), b"ab");
+    Ok(())
+}
+
+#[test]
+fn offset_runs_keep_their_sign_and_cover_the_whole_film() {
+    use super::table::steady;
+    // A shared origin need not coincide with a decode step. Offsets
+    // can cross the sign bit in version zero without going backwards.
+    let d = 1001;
+    let start = i32::MAX as u32 - 1;
+    let runs = [[2, start + 2 * d], [2, start - 2 * d], [16, start]];
+    assert!(steady(20, d, &runs, false));
+    assert!(!steady(20, d, &runs, true));
+    let tail = [[1_499_996, 0], [2, 2 * d], [2, (-2002i32) as u32]];
+    assert!(steady(1_500_000, d, &tail, true));
+    let mut late = tail;
+    late[2][1] += 1;
+    assert!(!steady(1_500_000, d, &late, true));
+    let repeated = [[10, 0], [3, 0], [4, (-1001i32) as u32], [1, 0]];
+    assert!(!steady(18, d, &repeated, true));
+}
+
+#[test]
+fn only_a_steady_presentation_can_request_film_cadence() -> Result<()> {
+    // Each file declares four 40 ms decode steps. Only the first two
+    // have one picture at each 40 ms presentation time.
+    for (version, offsets, steady) in [
+        (1, [0, 40, -40, 0], true),
+        (0, [57, 97, 17, 57], true),
+        (1, [0, 20, -40, 0], false),  // 0, 40, 60, 120
+        (1, [0, 40, 0, 0], false),    // 0, 80, 80, 120
+        (1, [0, 40, -40, 40], false), // 0, 40, 80, 160
+    ] {
+        let mut bytes = example();
+        set(&mut bytes, b"ctts", 0, version << 24);
+        for (i, offset) in offsets.iter().enumerate() {
+            set(&mut bytes, b"ctts", 3 + 2 * i, *offset as u32);
+        }
+        let mut movie = open(bytes)?;
+        assert_eq!(movie.tracks.video.duration, steady.then_some(40_000_000));
+        for (i, offset) in offsets.into_iter().enumerate() {
+            let pts = i as i64 * 40 + i64::from(offset);
+            assert_eq!(movie.packet()?.unwrap().pts, pts * 1_000_000);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_outside_media_overlap_rotation_incorrect_counts_and_external_references() {
+    for (tag, index, value) in [
+        (b"co64", 2, 1),
+        (b"co64", 3, 0),
+        (b"co64", 5, 31),
+        (b"stsz", 1, u32::MAX),
+        (b"stsz", 2, u32::MAX),
+        (b"stts", 2, 0),
+        (b"ctts", 2, 2),
+        (b"stsc", 2, 2),
+        (b"stsc", 3, 3),
+        (b"stsc", 4, 2),
+        (b"stss", 3, 5),
+        (b"stss", 3, 1),
+        (b"tkhd", 10, 0),
+        (b"url ", 0, 0),
+        (b"mdhd", 3, 0),
+        (b"stts", 3, 1),
+    ] {
+        let mut file = example();
+        set(&mut file, tag, index, value);
+        assert!(open(file).is_err(), "{tag:?} {index} {value}");
+    }
+    for len in 0..example().len() {
+        assert!(open(example()[..len].to_vec()).is_err());
+    }
+}
+
+#[test]
+fn only_a_checked_moving_picture_can_request_a_turn() {
+    let direct = |file: Vec<u8>| {
+        let size = file.len() as u64;
+        Movie::direct(Box::new(Cursor::new(file)), size, None)
+    };
+    assert!(direct(example()).unwrap().is_some());
+    let plus = 1 << 16;
+    let minus = (-65536i32) as u32;
+    for values in [
+        [0, minus, plus, 0],
+        [0, plus, minus, 0],
+        [minus, 0, 0, minus],
+    ] {
+        let mut file = example();
+        for (i, n) in [10, 11, 13, 14].into_iter().zip(values) {
+            set(&mut file, b"tkhd", i, n);
+        }
+        set(&mut file, b"tkhd", 16, 320 << 16);
+        assert!(direct(file.clone()).unwrap().is_none());
+        assert!(open(file.clone()).is_err());
+        let mut unusual = file.clone();
+        set(&mut unusual, b"stsd", 1, 2);
+        assert_eq!(
+            direct(unusual).err().unwrap().kind(),
+            ErrorKind::InvalidData
+        );
+        let mut invalid = file.clone();
+        set(&mut invalid, b"co64", 3, 0);
+        assert_eq!(
+            direct(invalid).err().unwrap().kind(),
+            ErrorKind::InvalidData
+        );
+        let at = file.windows(4).position(|w| w == b"avc1").unwrap();
+        file[at..at + 4].copy_from_slice(b"encv");
+        assert_eq!(direct(file).err().unwrap().kind(), ErrorKind::InvalidInput);
+    }
+    let mut perspective = example();
+    set(&mut perspective, b"tkhd", 12, 1);
+    assert_eq!(
+        direct(perspective).err().unwrap().kind(),
+        ErrorKind::InvalidData
+    );
+    let mut unrelated = example();
+    unrelated.extend(atom(b"moof", &[]));
+    assert_eq!(
+        direct(unrelated).err().unwrap().kind(),
+        ErrorKind::Unsupported
+    );
+}
+
+#[test]
+fn protected_inputs_are_distinct_from_an_unsupported_container() {
+    let mut data = example();
+    data.extend(atom(b"pssh", &[]));
+    assert_eq!(open(data).err().unwrap().kind(), ErrorKind::InvalidInput);
+    let mut data = example();
+    data.extend(atom(b"moof", &[]));
+    assert_eq!(open(data).err().unwrap().kind(), ErrorKind::Unsupported);
+}
+
+#[test]
+fn allow_explicit_progressive_scan_only() {
+    let mut data = example();
+    for tag in [
+        b"avc1", b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov",
+    ] {
+        let start = data.windows(4).position(|w| w == tag).unwrap() - 4;
+        let n = boxes::word(&data, start).unwrap();
+        data[start..start + 4].copy_from_slice(&(n + 10).to_be_bytes());
+    }
+    let place = data.windows(4).position(|w| w == b"avcC").unwrap() - 4;
+    data.splice(place..place, atom(b"fiel", &[1, 0]));
+    assert!(open(data.clone()).is_ok());
+    data[place + 8] = 2;
+    assert_eq!(open(data).err().unwrap().kind(), ErrorKind::Unsupported);
+}
+
+// Synthetic two-hour sample table after a virtual 4 GiB free box.
+// Store just the bytes near the movie. No large file is created.
+struct Large {
+    prefix: Vec<u8>,
+    film: Vec<u8>,
+    at: u64,
+}
+const GAP: u64 = 1u64 << 32;
+
+impl Read for Large {
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        let data = if self.at >= GAP {
+            self.film.get((self.at - GAP) as usize..)
+        } else {
+            self.prefix.get(self.at as usize..)
+        };
+        let mut data = data.ok_or_else(bad)?;
+        let n = data.read(out)?;
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+impl Seek for Large {
+    fn seek(&mut self, how: SeekFrom) -> Result<u64> {
+        let SeekFrom::Start(at) = how else {
+            return Err(bad());
+        };
+        self.at = at;
+        Ok(at)
+    }
+}
+#[test]
+fn long_film_seeks_across_32_bit_offsets_and_sparse_cursors() -> Result<()> {
+    let mut prefix = atom(b"ftyp", b"isom\0\0\0\0isom");
+    let size = GAP - prefix.len() as u64;
+    prefix.extend(1u32.to_be_bytes());
+    prefix.extend(b"free");
+    prefix.extend(size.to_be_bytes());
+    let mut meta = example()[38..].to_vec();
+    assert_eq!(&meta[4..8], b"moov");
+    for tag in [b"ctts", b"stss"] {
+        let i = meta.windows(4).position(|w| w == tag).unwrap();
+        meta[i..i + 4].copy_from_slice(b"free");
+    }
+    const COUNT: u32 = 180_000;
+    for (tag, i, val) in [
+        (b"mdhd", 4, COUNT * 40),
+        (b"stts", 2, COUNT),
+        (b"stsz", 2, COUNT),
+        (b"stsc", 3, COUNT / 2),
+        (b"co64", 2, 1),
+        (b"co64", 3, 8),
+        (b"co64", 4, 1),
+        (b"co64", 5, 8 + COUNT),
+    ] {
+        set(&mut meta, tag, i, val);
+    }
+    let media: Vec<_> = (0..COUNT).flat_map(|n| (n as u16).to_be_bytes()).collect();
+    let film = [atom(b"mdat", &media), meta].concat();
+    let length = GAP + film.len() as u64;
+    let mut movie = Movie::open(
+        Box::new(Large {
+            prefix,
+            film,
+            at: 0,
+        }),
+        length,
+        None,
+    )?;
+    for n in [179_999, 89_999, 90_000, 513, 511, 0] {
+        movie.seek(Duration::from_millis(n * 40 + 39))?;
+        let packet = movie.packet()?.unwrap();
+        assert_eq!(packet.pts, n as i64 * 40_000_000);
+        assert_eq!(packet.bytes(), (n as u16).to_be_bytes());
+        if n == 179_999 {
+            assert!(movie.packet()?.is_none());
+        }
+    }
+    Ok(())
+}

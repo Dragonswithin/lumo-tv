@@ -5,6 +5,7 @@ mod check;
 mod person;
 
 use super::*;
+use crate::firewall::Guard;
 use lumo_line::page::Value;
 use person::{Person, RADIO, WPA2, join, network, went_to};
 use std::net::Ipv4Addr;
@@ -47,6 +48,35 @@ fn the_first_page_says_what_connects_the_tv() {
         assert_eq!(person.rows("")[1], format!("Wi-Fi: {summary} >"));
     }
     assert!(person.menu.orders().is_empty(), "nobody looks at the list");
+}
+
+#[test]
+fn the_firewall_has_a_switch_where_there_is_one() {
+    let mut person = Person::new();
+    for (guard, row) in [
+        (Guard::On, "Firewall: true"),
+        (Guard::Off, "Firewall: false"),
+        // It is still what the person wants.
+        (Guard::Broken, "Firewall: true"),
+    ] {
+        person.firewall = Some(guard);
+        assert_eq!(person.rows("").last().unwrap(), row);
+    }
+    let choose = |page: &str, on| PageOrder::Choose {
+        page: page.into(),
+        row: FIREWALL.into(),
+        choice: Choice::Switch(on),
+    };
+    assert_eq!(person.menu.firewall(), None);
+    for on in [false, true] {
+        person.tell(choose("", on));
+        assert_eq!(person.menu.firewall(), Some(on));
+        assert_eq!(person.menu.firewall(), None, "it counts once");
+    }
+    // The name of a network can be anything, also the one of this row.
+    person.tell(choose("net x", false));
+    assert_eq!(person.menu.firewall(), None);
+    assert!(person.menu.orders().is_empty());
 }
 
 #[test]

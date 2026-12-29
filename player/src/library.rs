@@ -1,0 +1,234 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What the player wants from a server with films.
+//!
+//! The pages, the film and the assistants know only the `Library`. It has one owner at a time and
+//! takes one call after the other. Each can last as long as the network does, but not longer than
+//! `PATIENCE`, so the owner is a thread that nobody else has to wait for.
+//!
+//! A library tells facts, such as a language and a number of channels. The words for the screen
+//! come from the pages. Only a failure is a sentence, and always one of our own: what a server
+//! writes about it never comes on the screen.
+//!
+//! Everything from a server is a guess of a stranger. A library cuts texts, leaves out what has no
+//! name or no form, and never takes an `Item::id` that `lumo_line::hub::valid` refuses, because it
+//! becomes a part of the name of a page.
+use std::io::{Read, Seek};
+use std::time::Duration;
+
+/// How long a call may take. After that it fails.
+pub const PATIENCE: Duration = Duration::from_secs(8);
+/// More entries of a folder are left out.
+pub const MOST_ITEMS: usize = 5000;
+
+/// A failure is a sentence for the person, of at most 80 letters.
+pub type Result<T> = std::result::Result<T, &'static str>;
+
+/// Whom the player speaks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Account {
+    /// Nobody has chosen a server.
+    Nobody,
+    /// Somebody has to confirm this code on the server, in an app that is signed in there.
+    Code {
+        server: String,
+        code: String,
+    },
+    SignedIn {
+        server: String,
+        user: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Server {
+    pub name: String,
+    /// With its scheme and port, such as `https://films.example:8920`.
+    pub address: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Folder,
+    Show,
+    Season,
+    Film,
+    Episode,
+}
+
+impl Kind {
+    /// Whether it is something to look at. Everything else has a list.
+    pub fn plays(self) -> bool {
+        matches!(self, Self::Film | Self::Episode)
+    }
+}
+
+/// One entry of a list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    pub id: String,
+    pub kind: Kind,
+    pub name: String,
+    /// The name of the show, for a season and an episode.
+    pub show: Option<String>,
+    /// The number of a season, also for its episodes.
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub year: Option<u32>,
+    /// Zero for everything that does not play, and if the server does not know it.
+    pub length: Duration,
+    /// Where somebody has stopped. Zero before the first time and after the end.
+    pub position: Duration,
+    /// Somebody has seen all of it.
+    pub is_seen: bool,
+}
+
+/// What the first page shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Home {
+    /// What somebody has begun, the last one first.
+    pub begun: Vec<Item>,
+    /// The next episodes of the shows that somebody follows.
+    pub next: Vec<Item>,
+    pub folders: Vec<Item>,
+}
+
+/// What a picture is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Range {
+    Sdr,
+    Hdr10,
+    Hlg,
+    DolbyVision,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub range: Range,
+    /// The TV gets the pictures of the file. If not, the server makes others from them.
+    pub is_original: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Medium {
+    Sound,
+    Subtitles,
+}
+
+/// Sound or subtitles in a film. Only what the player can use is in a list of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    /// How the server counts it, for `Wish`.
+    pub number: u32,
+    pub medium: Medium,
+    /// Three letters of ISO 639-2, such as `eng`.
+    pub language: Option<String>,
+    /// What the maker of the file calls it, such as "Commentary".
+    pub name: Option<String>,
+    /// Zero for subtitles.
+    pub channels: u32,
+    /// The TV gets the sound of the file. If not, the server makes another form of it.
+    pub is_original: bool,
+    /// It is on if nobody chooses anything else.
+    pub is_usual: bool,
+}
+
+/// Everything about one film or episode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Title {
+    pub item: Item,
+    /// What it is about. May be empty.
+    pub about: String,
+    pub picture: Picture,
+    pub tracks: Vec<Track>,
+}
+
+/// What somebody wants to see.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wish {
+    pub id: String,
+    pub from: Duration,
+    /// The number of a track. `None` leaves it to the library.
+    pub sound: Option<u32>,
+}
+
+/// All of a file, at any place.
+pub trait File: Read + Seek + Send {}
+impl<T: Read + Seek + Send> File for T {}
+
+/// A direct file or a prepared stream. Another sound needs another open.
+pub enum Data {
+    /// A self-contained file whose sample index has already been
+    /// checked while the server can still offer another container.
+    Mp4(Box<crate::mp4::Movie>),
+    /// The original Matroska file with all its tracks, at any place.
+    File {
+        file: Box<dyn File>,
+        /// Which of its tracks is the wanted sound, counted from zero over all of them. `None` if
+        /// the film has no sound.
+        sound: Option<usize>,
+    },
+    /// The server makes this while it runs, with the pictures and the wanted sound alone. Another
+    /// place needs another `open`.
+    Stream {
+        stream: Box<dyn Read + Send>,
+        /// True if this request already asked for new video pixels.
+        /// A container or sound change alone leaves one video retry.
+        video_converted: bool,
+        /// The place in the film where the time of the stream is zero.
+        zero: Duration,
+    },
+}
+
+impl Data {
+    pub(crate) fn video_converted(&self) -> bool {
+        matches!(
+            self,
+            Self::Stream {
+                video_converted: true,
+                ..
+            }
+        )
+    }
+}
+
+/// What the server hears about the film that was opened last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    Begins,
+    /// It still plays.
+    Plays,
+    Paused,
+    /// Over, at this place. The next film needs another `open`.
+    Ends,
+}
+
+pub trait Library: Send {
+    /// Local status. Never sends a request, including when a code is visible.
+    fn identity(&self) -> Account;
+    /// While a code waits for somebody, this also asks the server whether it was confirmed. So
+    /// that happens only as long as somebody looks at it.
+    fn account(&mut self) -> Result<Account>;
+    /// The servers that answer in the home network.
+    fn servers(&mut self) -> Result<Vec<Server>>;
+    /// Ask the server at this address for a code. Somebody can have typed it, without the scheme.
+    fn sign_in(&mut self, address: &str) -> Result<()>;
+    /// Forget the server and the key. The key ends there, too, if the server answers.
+    fn sign_out(&mut self) -> Result<()>;
+
+    fn home(&mut self) -> Result<Home>;
+    /// What is in a folder, a show or a season, in the order of the server.
+    fn list(&mut self, id: &str) -> Result<Vec<Item>>;
+    fn search(&mut self, words: &str) -> Result<Vec<Item>>;
+    fn title(&mut self, id: &str) -> Result<Title>;
+
+    fn open(&mut self, wish: &Wish) -> Result<Data>;
+    /// One retry after the real codec headers ruled out direct playback.
+    fn convert(&mut self, _wish: &Wish) -> Result<Data> {
+        Err("This server cannot convert the picture.")
+    }
+    /// The whole text of a track with subtitles, as SubRip. The film goes on meanwhile.
+    fn subtitles(&mut self, id: &str, number: u32) -> Result<String>;
+    fn report(&mut self, moment: Moment, position: Duration) -> Result<()>;
+}

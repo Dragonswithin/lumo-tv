@@ -19,8 +19,26 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// An error if the program with this folder does not answer. It refuses this order, which is an answer.
 pub fn is_alive(base: &Path) -> Result<()> {
-    let answer = Client::open(base, PATIENCE)?.ask("{\"order\":\"nothing\"}");
-    answer.map(drop)
+    probe(base, PATIENCE)
+}
+
+/// The client timeouts cover individual reads and writes. A full
+/// accept queue can even block connect. In these one-shot approval
+/// commands a worker may wait only until the command itself exits.
+/// It has no authority to change the plan, even with a late answer.
+fn probe(base: &Path, limit: Duration) -> Result<()> {
+    use std::sync::mpsc::{RecvTimeoutError, sync_channel};
+    let (send, receive) = sync_channel(1);
+    let folder = base.to_owned();
+    std::thread::Builder::new().spawn(move || {
+        let ask = || Client::open(&folder, limit)?.ask("{\"order\":\"nothing\"}");
+        let _ = send.send(ask().map(drop));
+    })?;
+    match receive.recv_timeout(limit) {
+        Ok(answer) => answer,
+        Err(RecvTimeoutError::Timeout) => Err(std::io::ErrorKind::TimedOut.into()),
+        Err(RecvTimeoutError::Disconnected) => Err(std::io::ErrorKind::BrokenPipe.into()),
+    }
 }
 
 pub const TOOL: &str = "/sbin/MCUCommand";
@@ -82,6 +100,31 @@ mod tests {
         program.join().unwrap();
         fs::remove_dir_all(&base).unwrap();
         done
+    }
+
+    #[test]
+    fn a_trial_cannot_wait_forever_for_news_to_end() {
+        let base = env::temp_dir().join(format!("lumo-probe-{}", process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let listener = UnixListener::bind(lumo_line::server::socket(&base)).unwrap();
+        let talk = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut order = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut order)
+                .unwrap();
+            assert_eq!(order.trim_end(), "{\"order\":\"nothing\"}");
+            for _ in 0..20 {
+                if stream.write_all(b"{\"news\":1}\n").is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let result = probe(&base, Duration::from_millis(150));
+        talk.join().unwrap();
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
     }
 
     #[test]

@@ -1,0 +1,2733 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Every text that the TV shows, in English, Spanish and French. `line/src/language.rs` says how the lines go together.
+# The TV is `la TV` in both languages, and the person is `usted` and `vous`. A row of the menu has room for about 28
+# letters with its value, and the help below it for about 130. Tests in `base`, `net`, `phone` and `start` look whether
+# a text is missing or too long.
+
+# Titles of pages and rows
+
+Menu
+Menú
+=
+
+Picture
+Imagen
+Image
+
+Light and Dark
+Luz y oscuridad
+Clair et sombre
+
+Colors
+Colores
+Couleurs
+
+White Balance
+Balance de blancos
+Balance des blancs
+
+White in 11 Steps
+Blancos en 11 pasos
+Blancs en 11 niveaux
+
+Color Tuner
+Ajuste de colores
+Réglage des couleurs
+
+Red
+Rojo
+Rouge
+
+Green
+Verde
+Vert
+
+Blue
+Azul
+Bleu
+
+Cyan
+Cian
+=
+
+Magenta
+=
+=
+
+Yellow
+Amarillo
+Jaune
+
+Motion
+Movimiento
+Mouvement
+
+Noise
+Ruido
+Bruit
+
+Size and Position
+Tamaño y posición
+Taille et position
+
+Delete Picture Mode
+Borrar modo de imagen
+Supprimer le mode
+
+Sound
+Sonido
+Son
+
+Equalizer
+Ecualizador
+Égaliseur
+
+Inputs
+Entradas
+Entrées
+
+System
+Sistema
+Système
+
+Time
+Hora
+Heure
+
+Time Zone
+Zona
+Fuseau
+
+Set the Clock
+Ajustar el reloj
+Régler l’horloge
+
+Year
+Año
+Année
+
+Month
+Mes
+Mois
+
+Day
+Día
+Jour
+
+Hour
+Hora
+Heure
+
+Minute
+Minuto
+=
+
+Use Chromecast?
+¿Usar Chromecast?
+Utiliser Chromecast ?
+
+Do You Hear It?
+¿Se oye?
+Entendez-vous le son ?
+
+Locked Inputs
+Entradas bloqueadas
+Entrées verrouillées
+
+{} Is Locked
+{} está bloqueada
+{} est verrouillée
+
+Locked
+Bloqueado
+Verrouillé
+
+Original System
+Sistema original
+Système d’origine
+
+Reset This TV?
+¿Restablecer la TV?
+Réinitialiser la TV ?
+
+System Information
+Datos del sistema
+Infos système
+
+Reset to Factory Settings
+Restablecer la TV
+Réinitialiser la TV
+
+Set This Time
+Usar esta hora
+Utiliser cette heure
+
+Screen Off
+Apagar la pantalla
+Éteindre l’écran
+
+Save Picture Mode
+Guardar modo de imagen
+Enregistrer le mode
+
+Reset Picture Mode
+Restablecer el modo
+Réinitialiser le mode
+
+Reset White and Colors
+Restablecer colores
+Réinit. les couleurs
+
+Delete
+Borrar
+Supprimer
+
+Name
+Nombre
+Nom
+
+Name of the TV
+Nombre de la TV
+Nom de la TV
+
+Restart
+Reiniciar
+Redémarrer
+
+Start Once
+Iniciar una vez
+Démarrer une fois
+
+Start From Now On
+Iniciar siempre
+Démarrer toujours
+
+Reset
+Restablecer
+Réinitialiser
+
+Enter PIN
+Escribir el PIN
+Saisir le code PIN
+
+Change PIN
+Cambiar el PIN
+Changer le code PIN
+
+Choose a PIN
+Elegir un PIN
+Choisir un code PIN
+
+Remove PIN and Locks
+Quitar PIN y bloqueos
+Retirer code et verrous
+
+Not Now
+Ahora no
+Pas maintenant
+
+Accept
+Aceptar
+Accepter
+
+Cancel
+Cancelar
+Annuler
+
+No
+=
+Non
+
+Yes
+Sí
+Oui
+
+No answer
+Sin respuesta
+Pas de réponse
+
+Version
+Versión
+=
+
+Resolution
+Resolución
+Résolution
+
+No picture
+Sin imagen
+Pas d’image
+
+Sound Format
+Formato de sonido
+Format du son
+
+No sound
+Sin sonido
+Pas de son
+
+Stereo
+Estéreo
+Stéréo
+
+Name of the Picture Mode
+Nombre del modo de imagen
+Nom du mode d’image
+
+Name of {}
+Nombre de {}
+Nom de {}
+
+PIN for {}
+PIN de {}
+Code PIN de {}
+
+PIN
+=
+Code PIN
+
+New PIN
+Nuevo PIN
+Nouveau code PIN
+
+# Values
+
+Off
+No
+Non
+
+On
+Sí
+Oui
+
+Auto
+Automático
+=
+
+Low
+Bajo
+Faible
+
+Medium
+Medio
+Moyen
+
+High
+Alto
+Élevé
+
+None
+No hay
+Néant
+
+Changed
+Cambiado
+Modifié
+
+Chosen
+Elegida
+Choisi
+
+Not Set
+Sin elegir
+Non défini
+
+Enabled
+Activado
+Activé
+
+Disabled
+Desactivado
+Désactivé
+
+12 hour
+12 horas
+12 heures
+
+24 hour
+24 horas
+24 heures
+
+10 minutes
+10 minutos
+=
+
+30 minutes
+30 minutos
+=
+
+60 minutes
+60 minutos
+=
+
+90 minutes
+90 minutos
+=
+
+120 minutes
+120 minutos
+=
+
+180 minutes
+180 minutos
+=
+
+Eco Mode
+Ecológico
+Mode éco
+
+Quick Start
+Inicio rápido
+Démarrage rapide
+
+Visible
+=
+=
+
+Hidden
+Oculta
+Masquée
+
+Normal
+=
+=
+
+Cool
+Frío
+Froid
+
+Computer
+Computadora
+Ordinateur
+
+Stretch
+Estirar
+Étirer
+
+Wide
+Ancho
+Large
+
+Zoom
+=
+=
+
+YCbCr
+=
+=
+
+RGB
+=
+=
+
+1.8
+1,8
+1,8
+
+2.0
+2,0
+2,0
+
+2.1
+2,1
+2,1
+
+2.2
+2,2
+2,2
+
+2.4
+2,4
+2,4
+
+Standard
+Estándar
+=
+
+Calibrated
+Calibrado
+Calibré
+
+Calibrated Dark
+Calibr. oscuro
+Calibré sombre
+
+Vivid
+Vívido
+Vif
+
+Game
+Juego
+Jeu
+
+Film
+Película
+=
+
+{} for HDR
+{} para HDR
+{} pour HDR
+
+PCM
+=
+=
+
+Dolby D
+=
+=
+
+Bitstream
+=
+=
+
+Fixed
+Fijo
+Fixe
+
+Variable
+=
+=
+
+ARC Only
+Solo ARC
+ARC seul
+
+Flat
+Plano
+Neutre
+
+Dynamic
+Dinámico
+Dynamique
+
+Center
+Centro
+Centre
+
+Bass Boost
+Más graves
+Graves renforcés
+
+Bright
+Brillante
+Brillant
+
+Custom
+Personal
+Personnalisé
+
+Dolby Digital
+=
+=
+
+Dolby Digital Plus
+=
+=
+
+DTS
+=
+=
+
+# Help in the menu
+
+Back to the page before.
+Vuelve a la página anterior.
+Retour à la page précédente.
+
+Closes the menu.
+Cierra el menú.
+Ferme le menu.
+
+This part of Lumo does not answer at the moment.
+Esta parte de Lumo no responde en este momento.
+Cette partie de Lumo ne répond pas pour le moment.
+
+What time it is, and how the TV shows it.
+Qué hora es y cómo la muestra la TV.
+L’heure, et comment la TV l’affiche.
+
+The date and the time, by hand.
+La fecha y la hora, a mano.
+La date et l’heure, à la main.
+
+Nothing changes before you choose Set This Time.
+Nada cambia hasta que elija Usar esta hora.
+Rien ne change avant de choisir Utiliser cette heure.
+
+Choose this when another clock changes to {}.
+Elija esto cuando otro reloj marque las {}.
+Choisissez ceci quand une autre horloge passe à {}.
+
+How bright this HDR picture is. At 50 it has the light that it was made with, as far as the screen can.
+Brillo de esta imagen HDR. En 50 tiene la luz con la que se creó, hasta donde puede la pantalla.
+Luminosité de cette image HDR. À 50, elle a la lumière prévue à sa création, si l’écran le peut.
+
+This is a film, so it has natural colors and no added motion.
+Es una película: tiene colores naturales y ningún movimiento añadido.
+C’est un film : couleurs naturelles, sans mouvement ajouté.
+
+Such a picture comes from a game, so it gets to the screen without delay.
+Una imagen así viene de un juego y llega a la pantalla sin demora.
+Une telle image vient d’un jeu et arrive à l’écran sans délai.
+
+Such a picture comes from a computer, so every pixel stays sharp.
+Una imagen así viene de una computadora: cada píxel queda nítido.
+Une telle image vient d’un ordinateur : chaque pixel reste net.
+
+Only the sound stays. Any key brings the picture back.
+Solo queda el sonido. Cualquier tecla devuelve la imagen.
+Seul le son reste. N’importe quelle touche ramène l’image.
+
+Makes a mode of your own with the present values, for all inputs. The old one stays.
+Crea un modo propio con los valores actuales, para todas las entradas. El anterior se conserva.
+Crée votre propre mode avec les valeurs actuelles, pour toutes les entrées. L’ancien reste.
+
+Gives this picture mode its usual values again.
+Devuelve a este modo de imagen sus valores normales.
+Rend à ce mode d’image ses valeurs habituelles.
+
+Takes back all changes on the last three pages, for this picture mode.
+Deshace todos los cambios de las últimas tres páginas, para este modo de imagen.
+Annule tous les changements des trois dernières pages, pour ce mode d’image.
+
+How strong red, green and blue are, so that white is white and gray is gray.
+La fuerza del rojo, el verde y el azul, para que el blanco sea blanco y el gris, gris.
+La force du rouge, du vert et du bleu, pour que le blanc soit blanc et le gris, gris.
+
+The same for every brightness by itself. You need an instrument for this.
+Lo mismo para cada nivel de brillo por separado. Hace falta un instrumento.
+La même chose pour chaque niveau de luminosité. Il faut un instrument de mesure.
+
+Hue, saturation and brightness of six colors, each by itself.
+Tono, saturación y brillo de seis colores, cada uno por separado.
+Teinte, saturation et luminosité de six couleurs, chacune à part.
+
+Red, green and blue where the picture has this brightness.
+Rojo, verde y azul donde la imagen tiene este brillo.
+Rouge, vert et bleu là où l’image a cette luminosité.
+
+Hue, saturation and brightness of this color.
+Tono, saturación y brillo de este color.
+Teinte, saturation et luminosité de cette couleur.
+
+Inputs with this mode get the one that it was made from.
+Las entradas con este modo reciben el modo del que se creó.
+Les entrées avec ce mode reprennent celui dont il est issu.
+
+The list of the inputs and phones show this name.
+La lista de entradas y los teléfonos muestran este nombre.
+La liste des entrées et les téléphones affichent ce nom.
+
+Phones and other devices find the TV by this name.
+Los teléfonos y otros dispositivos encuentran la TV con este nombre.
+Les téléphones et autres appareils trouvent la TV sous ce nom.
+
+They count for this input, with every picture mode.
+Valen para esta entrada, con todos los modos de imagen.
+Ils valent pour cette entrée, avec tous les modes d’image.
+
+How loud five parts of the sound are, from the deepest to the highest.
+El volumen de cinco partes del sonido, de la más grave a la más aguda.
+Le volume de cinq parties du son, de la plus grave à la plus aiguë.
+
+Switches the TV off and on again, which helps if something hangs. All settings stay.
+Apaga y enciende la TV, lo que ayuda si algo se bloquea. Todos los ajustes se conservan.
+Éteint et rallume la TV, utile si quelque chose se bloque. Tous les réglages restent.
+
+The system that came with this TV, with its apps and the built-in Chromecast. Nothing of it is lost.
+El sistema con el que vino esta TV, con sus apps y su Chromecast integrado. No se pierde nada.
+Le système livré avec cette TV, avec ses applis et le Chromecast intégré. Rien n’en est perdu.
+
+Restarts the TV with it. Lumo is back after standby in Eco Mode, or after unplugging the TV.
+Reinicia la TV con él. Lumo vuelve tras apagarla en modo ecológico o desenchufarla.
+Redémarre la TV avec lui. Lumo revient après une veille en mode éco, ou en débranchant la TV.
+
+Restarts the TV with it, and it stays. Only a login over the network can bring Lumo back.
+Reinicia la TV con él, y se queda. Solo un acceso por la red puede traer de vuelta a Lumo.
+Redémarre la TV avec lui, et il reste. Seule une connexion par le réseau peut ramener Lumo.
+
+Chromecast is Google's software and needs your yes to Google's terms. Until then nothing goes to Google.
+Chromecast es software de Google y necesita que acepte sus condiciones. Hasta entonces nada va a Google.
+Chromecast est un logiciel de Google et exige votre accord à ses conditions. Avant, rien ne va à Google.
+
+This accepts Google's Terms of Service and Privacy Policy: policies.google.com/terms and /privacy.
+Acepta las Condiciones del Servicio y la Política de Privacidad de Google: policies.google.com/terms y /privacy.
+Accepte les Conditions d’utilisation et les Règles de confidentialité de Google : policies.google.com/terms et /privacy.
+
+The TV stops sending {}. A device that cannot play it is silent or makes a noise.
+La TV deja de enviar {}. Un equipo que no lo admite calla o hace ruido.
+La TV n’envoie plus {}. Un appareil qui ne sait pas le lire se tait ou fait du bruit.
+
+Keeps {}. The TV does not ask again.
+Mantiene {}. La TV no vuelve a preguntar.
+Garde {}. La TV ne le demande plus.
+
+Which inputs open only with a PIN, for example for children.
+Qué entradas se abren solo con un PIN, por ejemplo por los niños.
+Les entrées qui exigent un code PIN, par exemple pour les enfants.
+
+This input opens with the PIN. It stays open until you choose another one or switch the TV off.
+Esta entrada se abre con el PIN. Queda abierta hasta que elija otra o apague la TV.
+Cette entrée s’ouvre avec le code PIN. Elle reste ouverte jusqu’au choix d’une autre ou à l’arrêt de la TV.
+
+This needs the PIN of the locked inputs.
+Esto necesita el PIN de las entradas bloqueadas.
+Il faut le code PIN des entrées verrouillées.
+
+4 to 8 digits. If you forget them, only a login over the network can remove them.
+De 4 a 8 cifras. Si las olvida, solo un acceso por la red puede quitarlas.
+De 4 à 8 chiffres. En cas d’oubli, seule une connexion par le réseau peut les retirer.
+
+All inputs are open again.
+Todas las entradas quedan abiertas de nuevo.
+Toutes les entrées sont de nouveau ouvertes.
+
+A locked input opens with the PIN, and closes with the next input or when the TV goes off.
+Una entrada bloqueada se abre con el PIN y se cierra al cambiar de entrada o al apagar la TV.
+Une entrée verrouillée s’ouvre avec le code PIN et se referme en changeant d’entrée ou à l’arrêt de la TV.
+
+Everything stays as it is.
+Todo queda como está.
+Tout reste comme avant.
+
+Deletes all settings, Web apps, sign-ins, Wi-Fi networks and paired devices. The TV restarts. This cannot be undone.
+Borra ajustes, apps web, sesiones, redes Wi-Fi y dispositivos vinculados. La TV se reinicia. No se puede deshacer.
+Efface réglages, applis web, connexions, réseaux Wi-Fi et appareils associés. La TV redémarre. C’est irréversible.
+
+# Why something has no effect
+
+There is no room for one more. Delete another one first.
+No hay lugar para uno más. Borre otro primero.
+Il n’y a plus de place. Supprimez-en d’abord un autre.
+
+This picture mode has its usual values.
+Este modo de imagen tiene sus valores normales.
+Ce mode d’image a ses valeurs habituelles.
+
+The PIN was wrong too often. Wait a while, then try again.
+El PIN fue incorrecto demasiadas veces. Espere un rato e inténtelo de nuevo.
+Le code PIN a été faux trop souvent. Attendez un peu, puis réessayez.
+
+One of the sockets stays open, so that the TV has something to show.
+Una de las entradas queda abierta para que la TV tenga algo que mostrar.
+Une des entrées reste ouverte, pour que la TV ait quelque chose à montrer.
+
+Nobody has tuned this picture mode.
+Nadie ha ajustado los colores de este modo.
+Personne n’a réglé les couleurs de ce mode.
+
+Phones reach the TV over the network, which is off.
+Los teléfonos llegan a la TV por la red, que está desactivada.
+Les téléphones passent par le réseau, qui est désactivé.
+
+Chromecast needs the network, which is off.
+Chromecast necesita la red, que está desactivada.
+Chromecast a besoin du réseau, qui est désactivé.
+
+The time zone has to be set first.
+Primero hay que elegir la zona horaria.
+Il faut d’abord choisir le fuseau horaire.
+
+The sound bar does not say how loud it is. The keys still work.
+La barra de sonido no dice su volumen. Las teclas sí funcionan.
+La barre de son n’indique pas son volume. Les touches fonctionnent quand même.
+
+The network sets the clock as long as Automatic Time is enabled.
+La red ajusta el reloj mientras la hora automática esté activada.
+Le réseau règle l’horloge tant que l’heure automatique est activée.
+
+An HDR picture needs all the light.
+Una imagen HDR necesita toda la luz.
+Une image HDR a besoin de toute la lumière.
+
+Game Low Latency leaves no time for this.
+La baja latencia para juegos no deja tiempo para esto.
+La faible latence pour les jeux n’en laisse pas le temps.
+
+No film hides in more than 60 pictures per second.
+Con más de 60 imágenes por segundo no hay ninguna película.
+Au-delà de 60 images par seconde, il n’y a pas de film.
+
+The picture of HDMI-5 always fills the screen.
+La imagen de HDMI-5 siempre llena la pantalla.
+L’image de HDMI-5 remplit toujours l’écran.
+
+Chromecast always fills the screen.
+Chromecast siempre llena la pantalla.
+Chromecast remplit toujours l’écran.
+
+The speakers of the TV are off, and the sockets get the sound unchanged.
+Los altavoces de la TV están apagados, y las salidas reciben el sonido sin cambios.
+Les haut-parleurs de la TV sont coupés, et les sorties reçoivent le son tel quel.
+
+The sound bar plays the sound. It gets it unchanged.
+El sonido sale por la barra de sonido, que lo recibe sin cambios.
+Le son sort par la barre de son, qui le reçoit tel quel.
+
+The speakers of the TV are off, and the analog socket is fixed.
+Los altavoces de la TV están apagados, y la salida analógica es fija.
+Les haut-parleurs de la TV sont coupés, et la sortie analogique est fixe.
+
+The sound bar plays the sound, and the analog socket is fixed.
+El sonido sale por la barra de sonido, y la salida analógica es fija.
+Le son sort par la barre de son, et la sortie analogique est fixe.
+
+The speakers of the TV are off, and the sockets are always equally loud.
+Los altavoces de la TV están apagados, y las salidas tienen siempre el mismo volumen.
+Les haut-parleurs de la TV sont coupés, et les sorties ont toujours le même volume.
+
+# Settings of the whole TV
+
+Menu Language
+Idioma (Language)
+Langue (Language)
+
+The language of the menu and of the messages on this TV.
+El idioma del menú y de los mensajes de esta TV.
+La langue du menu et des messages de cette TV.
+
+Volume Control Display
+Mostrar el volumen
+Afficher le volume
+
+Shows the volume on the screen while it changes. Without the speakers of the TV, it can be off.
+Muestra el volumen en la pantalla mientras cambia. Sin los altavoces de la TV puede estar desactivado.
+Affiche le volume à l’écran quand il change. Inutile sans les haut-parleurs de la TV.
+
+Sleep Timer
+Temporizador
+Minuterie d’arrêt
+
+Turns the TV off after this time. A message comes one minute before.
+Apaga la TV después de este tiempo. Un minuto antes aparece un aviso.
+Éteint la TV après ce temps. Un message apparaît une minute avant.
+
+Auto Power Off
+Apagado automático
+Arrêt automatique
+
+Turns the TV off when its input has had no picture for this long. A message comes one minute before.
+Apaga la TV cuando la entrada lleva este tiempo sin imagen. Un minuto antes aparece un aviso.
+Éteint la TV quand l’entrée reste sans image pendant ce temps. Un message apparaît une minute avant.
+
+Power Mode
+Modo de encendido
+Allumage
+
+With Quick Start the TV is on at once, and a phone can turn it on. Eco Mode needs the least power.
+Con Inicio rápido la TV enciende al instante, también desde un teléfono. El modo ecológico gasta menos.
+Avec Démarrage rapide, la TV s’allume aussitôt, même depuis un téléphone. Le mode éco consomme le moins.
+
+Power Indicator
+Luz de encendido
+Voyant d’allumage
+
+The light on the front stays on while the TV is on.
+La luz del frente queda encendida mientras la TV está encendida.
+Le voyant à l’avant reste allumé tant que la TV est allumée.
+
+Full UHD Color
+Color UHD completo
+Couleur UHD complète
+
+The device may send finer colors in 4K. If no picture comes, the TV turns this off, unless you turned it on. A better cable can help.
+Para colores más finos en 4K. Si no llega imagen, la TV lo desactiva, salvo que usted lo haya activado. Un cable mejor puede ayudar.
+Pour des couleurs plus fines en 4K. Sans image, la TV désactive ceci, sauf si vous l’avez activé. Un meilleur câble peut aider.
+
+Hide From Input List
+En lista de entradas
+Liste des entrées
+
+A hidden input is not in the list that the Input key opens.
+Una entrada oculta no está en la lista que abre la tecla Input.
+Une entrée masquée n’est pas dans la liste qu’ouvre la touche Input.
+
+Network
+Red
+Réseau
+
+Connects the TV to the home network. The inputs work without it.
+Conecta la TV a la red de casa. Las entradas funcionan sin ella.
+Relie la TV au réseau de la maison. Les entrées fonctionnent sans lui.
+
+Phone Control
+Control por teléfono
+Contrôle par téléphone
+
+Lets phones and home automation in the home network control the TV.
+Permite controlar la TV con teléfonos y domótica de la red de casa.
+Permet aux téléphones et à la domotique du réseau de la maison de commander la TV.
+
+Lumo Hub
+=
+=
+
+Adds Lumo Hub to Inputs and opens it with the TV's Home key.
+Añade Lumo Hub a las entradas y lo abre con la tecla Home de la TV.
+Ajoute Lumo Hub aux entrées et l’ouvre avec la touche Home de la TV.
+
+Root Access
+Acceso root
+Accès root
+
+Which computers can log in to this TV over the network.
+Qué computadoras pueden acceder a esta TV por la red.
+Les ordinateurs qui peuvent se connecter à cette TV par le réseau.
+
+Software Update
+Actualización
+Mise à jour
+
+Brings a new version of Lumo TV from a USB drive.
+Trae una versión nueva de Lumo TV desde una memoria USB.
+Apporte une nouvelle version de Lumo TV depuis une clé USB.
+
+Google Chromecast
+=
+=
+
+On means that you accept Google's Terms of Service and Privacy Policy: policies.google.com/terms and /privacy.
+Al activarlo acepta las Condiciones y la Política de Privacidad de Google: policies.google.com/terms y /privacy.
+Activé, vous acceptez les Conditions et les Règles de confidentialité de Google : policies.google.com/terms et /privacy.
+
+Show Casts at Once
+Mostrar transmisiones
+Afficher les diffusions
+
+The TV changes to Chromecast when somebody casts, and back when that ends. Turn this off if the TV is the screen of a computer.
+La TV cambia a Chromecast cuando alguien transmite y vuelve al terminar. Desactívelo si la TV es la pantalla de una computadora.
+La TV passe à Chromecast quand quelqu’un diffuse, et revient à la fin. Désactivez ceci si la TV sert d’écran à un ordinateur.
+
+Casts Turn On the TV
+Encender al transmitir
+Allumer à la diffusion
+
+A cast turns the TV on. A minute after its end the TV turns off again, unless somebody has used it. This works only with Quick Start.
+Una transmisión enciende la TV, que se apaga un minuto después del final si nadie la usa. Solo con Inicio rápido.
+Une diffusion allume la TV, qui s’éteint une minute après la fin si personne ne s’en sert. Seulement avec Démarrage rapide.
+
+Only with Quick Start, see Power Mode. In Eco Mode no cast reaches a TV that is off.
+Solo con Inicio rápido, vea Modo de encendido. En modo ecológico ninguna transmisión llega a una TV apagada.
+Seulement avec Démarrage rapide, voir Allumage. En mode éco, aucune diffusion n’atteint une TV éteinte.
+
+Reports to Google
+Informes a Google
+Rapports à Google
+
+Chromecast may send Google usage statistics, and details after a crash.
+Chromecast puede enviar a Google estadísticas de uso y datos tras un fallo.
+Chromecast peut envoyer à Google des statistiques d’utilisation, et des détails après une panne.
+
+Remember App Data
+Recordar datos de apps
+Garder les données
+
+Apps that you cast can save settings or a sign-in on this TV. Turning this or Google Chromecast off deletes all of it and ends a cast.
+Las apps pueden guardar ajustes o su sesión en la TV. Al desactivar esto o Google Chromecast se borra todo y termina la transmisión.
+Les applis peuvent garder ici réglages ou connexion. Désactiver ceci ou Chromecast efface tout et arrête la diffusion.
+
+Automatic Time
+Hora automática
+Heure automatique
+
+The TV gets the time over the network. Without this, you set the clock yourself.
+La TV recibe la hora por la red. Sin esto, usted ajusta el reloj.
+La TV reçoit l’heure par le réseau. Sinon, vous réglez l’horloge vous-même.
+
+Where the TV is. The clock appears as soon as this is set.
+Dónde está la TV. El reloj aparece en cuanto se elige.
+Où se trouve la TV. L’horloge apparaît dès que c’est choisi.
+
+Daylight Savings Time
+Horario de verano
+Heure d’été
+
+With Auto, the clock changes on the same days as all others in the time zone.
+En automático, el reloj cambia los mismos días que los demás de la zona.
+Avec Auto, l’horloge change les mêmes jours que les autres du fuseau.
+
+Time Format
+Formato de hora
+Format de l’heure
+
+How the TV shows the time, such as 7:25 PM or 19:25.
+Cómo muestra la hora la TV, por ejemplo 7:25 PM o 19:25.
+Comment la TV affiche l’heure, par exemple 7:25 PM ou 19:25.
+
+# Settings of the picture
+
+Picture Mode
+Modo de imagen
+Mode d’image
+
+A set of values for one purpose. Changes to them count for this input only, unless you save them as a mode of your own.
+Valores para un propósito. Los cambios valen solo para esta entrada, a menos que los guarde como modo propio.
+Des valeurs pour un usage. Les changements ne valent que pour cette entrée, sauf enregistrés comme votre propre mode.
+
+Automatic Mode
+Modo automático
+Mode automatique
+
+Lumo chooses the picture mode. Films, games and computers get their own. Choosing one yourself turns this off.
+Lumo elige el modo de imagen para películas, juegos y computadoras. Si usted elige uno, esto se desactiva.
+Lumo choisit le mode d’image pour films, jeux et ordinateurs. En choisir un vous-même désactive ceci.
+
+Auto Brightness Control
+Brillo automático
+Luminosité auto
+
+Less backlight when the room gets darker. In the dark, Low takes a quarter of it away, Medium half, and High three quarters.
+Menos luz cuando la sala oscurece. A oscuras, Bajo quita un cuarto, Medio la mitad y Alto tres cuartos.
+Moins de lumière quand la pièce s’assombrit. Dans le noir, Faible en retire un quart, Moyen la moitié, Élevé trois quarts.
+
+Backlight
+Retroiluminación
+Rétroéclairage
+
+How bright the whole screen is. With Auto Brightness Control, this counts for a room by day.
+El brillo de toda la pantalla. Con el brillo automático, vale para una sala de día.
+La luminosité de tout l’écran. Avec la luminosité auto, elle vaut pour une pièce de jour.
+
+Brightness
+Brillo
+Luminosité
+
+How bright the dark parts are. Raise it if they are all black, and lower it if black looks gray.
+El brillo de las partes oscuras. Súbalo si son todas negras, y bájelo si el negro parece gris.
+La luminosité des parties sombres. Montez-la si tout y est noir, baissez-la si le noir paraît gris.
+
+Contrast
+Contraste
+=
+
+How bright the light parts are. Lower it if clouds and snow lose their detail.
+El brillo de las partes claras. Bájelo si las nubes y la nieve pierden detalle.
+La luminosité des parties claires. Baissez-la si les nuages et la neige perdent leurs détails.
+
+Color
+=
+Couleur
+
+How strong the colors are.
+La intensidad de los colores.
+L’intensité des couleurs.
+
+Tint
+Tinte
+Teinte
+
+Moves all colors between red and green. Faces show it best.
+Mueve todos los colores entre el rojo y el verde. Se nota mejor en las caras.
+Déplace toutes les couleurs entre le rouge et le vert. Cela se voit surtout sur les visages.
+
+Sharpness
+Nitidez
+Netteté
+
+How crisp edges look. Too much draws light lines beside them.
+Lo nítidos que se ven los bordes. Demasiado dibuja líneas claras a su lado.
+La finesse des contours. Trop élevée, elle dessine des lignes claires à côté.
+
+Color Temperature
+Temp. de color
+Température
+
+The color of white. Normal is the one that films are made for. Computer is the bluest.
+El color del blanco. Normal es el de las películas. Computadora es el más azul.
+La couleur du blanc. Normal est celle des films. Ordinateur est la plus bleue.
+
+Black Detail
+Detalle de negros
+Détail des noirs
+
+Makes more visible in dark scenes.
+Deja ver más en las escenas oscuras.
+Rend plus de choses visibles dans les scènes sombres.
+
+Local Dimming
+Atenuación local
+Gradation locale
+
+Dims the backlight behind the dark parts of the picture, so that black is black.
+Atenúa la luz detrás de las partes oscuras, para que el negro sea negro.
+Baisse la lumière derrière les parties sombres, pour que le noir soit noir.
+
+Reduce Judder
+Reducir vibración
+Réduire les saccades
+
+Adds pictures in between, so that slow movements in films do not stutter.
+Añade imágenes intermedias para que los movimientos lentos del cine no den saltos.
+Ajoute des images entre les autres, pour que les mouvements lents des films ne saccadent pas.
+
+Reduce Motion Blur
+Reducir desenfoque
+Réduire le flou
+
+Adds pictures in between, so that fast things blur less.
+Añade imágenes intermedias para que lo rápido se vea menos borroso.
+Ajoute des images entre les autres, pour que ce qui va vite soit moins flou.
+
+Motion Clarity
+Claridad de movimiento
+Clarté du mouvement
+
+Turns the backlight off for moments between two pictures. Fast things get sharper and the screen gets darker.
+Apaga la luz un instante entre dos imágenes. Lo rápido se ve más nítido y la pantalla más oscura.
+Coupe la lumière un instant entre deux images. Ce qui va vite est plus net, et l’écran plus sombre.
+
+Signal Noise
+Ruido de señal
+Bruit du signal
+
+Calms the grain of old and weak recordings.
+Calma el grano de las grabaciones viejas y débiles.
+Calme le grain des enregistrements vieux ou faibles.
+
+Block Noise
+Ruido de bloques
+Bruit de blocs
+
+Smooths the little squares of strongly compressed video.
+Suaviza los cuadritos del video muy comprimido.
+Adoucit les petits carrés des vidéos très compressées.
+
+Game Low Latency
+Baja latencia (juegos)
+Faible latence (jeux)
+
+Shows every picture as early as possible, for games and for work with a mouse.
+Muestra cada imagen lo antes posible, para juegos y para trabajar con un ratón.
+Affiche chaque image le plus tôt possible, pour les jeux et le travail à la souris.
+
+Film Mode
+Modo de cine
+Mode film
+
+Finds the 24 pictures per second of a film in a faster signal and shows them evenly.
+Encuentra las 24 imágenes por segundo de una película en una señal más rápida y las muestra parejas.
+Retrouve les 24 images par seconde d’un film dans un signal plus rapide et les affiche régulièrement.
+
+Color Space
+Espacio de color
+Espace de couleur
+
+Which black and white the device sends. Auto is right in most cases. Try YCbCr if dark parts are all black, and RGB if black looks gray.
+Qué negro y blanco envía el dispositivo. Automático suele bastar. YCbCr si lo oscuro es todo negro; RGB si el negro parece gris.
+Le noir et le blanc que l’appareil envoie. Auto convient souvent. YCbCr si le sombre est tout noir, RGB si le noir paraît gris.
+
+Aspect Ratio
+Formato de imagen
+Format d’image
+
+Normal leaves the picture as it is. Zoom removes bars above and below it, and Stretch bars at its sides. Wide always fills the screen.
+Normal no cambia nada. Zoom quita las franjas de arriba y abajo, y Estirar las de los lados. Ancho llena siempre la pantalla.
+Normal ne change rien. Zoom retire les bandes en haut et en bas, Étirer celles des côtés. Large remplit toujours l’écran.
+
+Horizontal Size
+Tamaño horizontal
+Taille horizontale
+
+Makes the picture wider or narrower. A device may send too much or too little at the sides.
+Ensancha o estrecha la imagen. Un dispositivo puede enviar de más o de menos a los lados.
+Élargit ou rétrécit l’image. Un appareil peut envoyer trop ou trop peu sur les côtés.
+
+Vertical Size
+Tamaño vertical
+Taille verticale
+
+Makes the picture higher or lower. A device may send too much or too little above and below.
+Hace la imagen más alta o más baja. Un dispositivo puede enviar de más o de menos arriba y abajo.
+Rend l’image plus haute ou plus basse. Un appareil peut envoyer trop ou trop peu en haut et en bas.
+
+Horizontal Position
+Posición horizontal
+=
+
+Moves the picture to the right or to the left.
+Mueve la imagen a la derecha o a la izquierda.
+Déplace l’image vers la droite ou vers la gauche.
+
+Vertical Position
+Posición vertical
+Position verticale
+
+Moves the picture up or down.
+Mueve la imagen hacia arriba o hacia abajo.
+Déplace l’image vers le haut ou vers le bas.
+
+Gamma
+=
+=
+
+How dark the middle tones are. Higher numbers suit a dark room.
+Lo oscuros que son los tonos medios. Los números altos van bien en una sala oscura.
+L’obscurité des tons moyens. Les nombres élevés conviennent à une pièce sombre.
+
+# White balance and color tuner
+
+red
+el rojo
+le rouge
+
+green
+el verde
+le vert
+
+blue
+el azul
+le bleu
+
+cyan
+el cian
+le cyan
+
+magenta
+el magenta
+le magenta
+
+yellow
+el amarillo
+le jaune
+
+{=} Gain
+{=}: ganancia
+{=} : gain
+
+{=} Offset
+{=}: compensación
+{=} : décalage
+
+{=} in the Picture
+{=} en la imagen
+{=} dans l’image
+
+{=} at {}%
+{=} al {} %
+{=} à {} %
+
+{=} Hue
+{=}: tono
+{=} : teinte
+
+{=} Saturation
+{=}: saturación
+{=} : saturation
+
+{=} Brightness
+{=}: brillo
+{=} : luminosité
+
+How strong {=} is in bright parts. White is right when it has no color at all.
+Lo fuerte que es {=} en las partes claras. El blanco está bien cuando no tiene ningún color.
+Dit si {=} est fort dans les parties claires. Le blanc est juste quand il n’a aucune couleur.
+
+How strong {=} is in dark parts. Dark gray is right when it has no color at all.
+Lo fuerte que es {=} en las partes oscuras. El gris oscuro está bien cuando no tiene ningún color.
+Dit si {=} est fort dans les parties sombres. Le gris foncé est juste quand il n’a aucune couleur.
+
+Without {=}, the other two are easier to judge. It counts until you turn it on again.
+Sin {=} es más fácil juzgar los otros dos. Vale hasta que lo active de nuevo.
+Sans {=}, les deux autres sont plus faciles à juger. Cela vaut jusqu’à ce que vous le réactiviez.
+
+Adds {=} where the picture has {}% of the full brightness, or takes some away.
+Sube o baja {=} donde la imagen tiene el {} % del brillo máximo.
+Augmente ou réduit {=} là où l’image a {} % de la luminosité maximale.
+
+Moves {=} towards {=} or {=}.
+Mueve {=} hacia {=} o {=}.
+Déplace {=} vers {=} ou {=}.
+
+How strong {=} is. The other colors stay as they are.
+Lo fuerte que es {=}. Los demás colores quedan como están.
+Dit si {=} est fort. Les autres couleurs restent comme elles sont.
+
+How bright {=} is. The other colors stay as they are.
+Lo claro que es {=}. Los demás colores quedan como están.
+Dit si {=} est clair. Les autres couleurs restent comme elles sont.
+
+# Settings of the sound
+
+Speakers
+Altavoces
+Haut-parleurs
+
+Auto leaves the sound to a sound bar at HDMI-1 while that plays it. On never does that, and Off is for other speakers.
+Automático deja el sonido a una barra en HDMI-1 mientras esta suena. Sí nunca lo hace, y No es para otros altavoces.
+Auto laisse le son à une barre de son sur HDMI-1 quand elle joue. Oui ne le fait jamais, Non est pour d’autres enceintes.
+
+Surround Sound
+Sonido envolvente
+Son surround
+
+Makes stereo wider than the TV is. Speech stays in the middle.
+Hace el estéreo más ancho que la TV. Las voces quedan en el centro.
+Rend la stéréo plus large que la TV. Les voix restent au milieu.
+
+Volume Leveling
+Nivelar el volumen
+Volume constant
+
+Makes quiet programs louder and loud ones quieter, so that the volume can stay where it is.
+Sube los programas bajos y baja los fuertes, para no tener que tocar el volumen.
+Monte les programmes faibles et baisse les forts, pour ne plus toucher au volume.
+
+Balance
+=
+=
+
+Where the sound comes from. Numbers below 0 move it to the left.
+De dónde viene el sonido. Los números bajo 0 lo llevan a la izquierda.
+D’où vient le son. Les nombres sous 0 le déplacent vers la gauche.
+
+Lip Sync
+Sincronizar voz
+Synchro des lèvres
+
+Holds the sound back when it comes before the picture, by 40 milliseconds for each step.
+Retiene el sonido cuando llega antes que la imagen, 40 milisegundos por paso.
+Retient le son quand il arrive avant l’image, de 40 millisecondes par pas.
+
+Digital Audio Out
+Salida digital
+Sortie numérique
+
+Auto fits every device. Dolby D and Bitstream send surround sound to one that can play it. The TV's own speakers stay silent with DTS.
+Automático vale para todo. Dolby D y Bitstream dan sonido envolvente a equipos que lo admiten. Con DTS, la TV calla.
+Auto convient partout. Dolby D et Bitstream envoient le son surround à qui sait le lire. Avec DTS, les haut-parleurs de la TV se taisent.
+
+Analog Audio Out
+Salida analógica
+Sortie analogique
+
+How loud the analog sound socket is. Fixed is for a device with a volume of its own, and Variable follows the volume of the TV.
+El volumen de la salida analógica. Fijo es para un equipo con su propio volumen, y Variable sigue el de la TV.
+Le volume de la sortie analogique. Fixe est pour un appareil qui a son propre volume, Variable suit celui de la TV.
+
+Audio Mode
+Modo de sonido
+Mode sonore
+
+A set of values for the five bands. Once you change one of them, all five stay in Custom.
+Valores para las cinco bandas. Si cambia una, las cinco quedan en Personal.
+Des valeurs pour les cinq bandes. Si vous en changez une, les cinq restent dans Personnalisé.
+
+100 Hz
+=
+=
+
+300 Hz
+=
+=
+
+1 kHz
+=
+=
+
+3 kHz
+=
+=
+
+10 kHz
+=
+=
+
+The deepest sounds, like drums and engines.
+Los sonidos más graves, como tambores y motores.
+Les sons les plus graves, comme les tambours et les moteurs.
+
+The fullness of voices and instruments.
+El cuerpo de las voces y los instrumentos.
+L’ampleur des voix et des instruments.
+
+The middle, where most of speech is.
+El centro, donde está la mayor parte del habla.
+Le milieu, où se trouve l’essentiel de la parole.
+
+How clear speech is.
+Lo clara que es el habla.
+La clarté de la parole.
+
+The highest sounds, like cymbals and hiss.
+Los sonidos más agudos, como platillos y siseos.
+Les sons les plus aigus, comme les cymbales et les sifflements.
+
+CEC
+=
+=
+
+Lets a sound bar at HDMI-1 play the sound. With Enabled, devices also take keys such as Play and switch the TV on and off.
+Permite que una barra en HDMI-1 dé el sonido. Activado, los equipos reciben teclas como Play y encienden y apagan la TV.
+Une barre de son sur HDMI-1 peut jouer le son. Activé, les appareils reçoivent aussi des touches et allument la TV.
+
+# The clock
+
+January
+Enero
+Janvier
+
+February
+Febrero
+Février
+
+March
+Marzo
+Mars
+
+April
+Abril
+Avril
+
+May
+Mayo
+Mai
+
+June
+Junio
+Juin
+
+July
+Julio
+Juillet
+
+August
+Agosto
+Août
+
+September
+Septiembre
+Septembre
+
+October
+Octubre
+Octobre
+
+November
+Noviembre
+Novembre
+
+December
+Diciembre
+Décembre
+
+Sunday
+Domingo
+Dimanche
+
+Monday
+Lunes
+Lundi
+
+Tuesday
+Martes
+Mardi
+
+Wednesday
+Miércoles
+Mercredi
+
+Thursday
+Jueves
+Jeudi
+
+Friday
+Viernes
+Vendredi
+
+Saturday
+Sábado
+Samedi
+
+No time zone is set.
+No se ha elegido una zona horaria.
+Aucun fuseau horaire n’est choisi.
+
+The TV does not know the time.
+La TV no sabe qué hora es.
+La TV ne connaît pas l’heure.
+
+Without a time zone, the TV shows no clock.
+Sin zona horaria, la TV no muestra ningún reloj.
+Sans fuseau horaire, la TV n’affiche pas d’horloge.
+
+Has daylight saving time.
+Tiene horario de verano.
+Avec heure d’été.
+
+Has no daylight saving time.
+No tiene horario de verano.
+Sans heure d’été.
+
+# On the picture
+
+Not connected
+Sin conectar
+Non connecté
+
+From your phone
+Desde su teléfono
+Depuis le téléphone
+
+Connected
+Conectado
+Connecté
+
+Asleep
+En reposo
+En veille
+
+No signal
+Sin señal
+Pas de signal
+
+Nothing is connected here.
+Aquí no hay nada conectado.
+Rien n’est connecté ici.
+
+Plug in a device, or press Input to choose another.
+Conecte un dispositivo, o elija otra entrada con Input.
+Branchez un appareil, ou changez d’entrée avec Input.
+
+The device is connected but sends no picture.
+El dispositivo está conectado, pero no envía imagen.
+L’appareil est connecté, mais n’envoie pas d’image.
+
+Turn it on, or press Input to choose another.
+Enciéndalo, o elija otra entrada con Input.
+Allumez-le, ou changez d’entrée avec Input.
+
+The TV cannot show {}.
+La TV no puede mostrar {}.
+La TV ne peut pas afficher {}.
+
+Choose a lower resolution on the device.
+Elija una resolución más baja en el dispositivo.
+Choisissez une résolution plus basse sur l’appareil.
+
+Enter this code on your phone. Rear Input cancels.
+Escríbalo en el móvil. Pulse Input para cancelar.
+Tapez le code sur le téléphone. Input pour annuler.
+
+Scan to read on your phone
+Léalo en su teléfono
+À lire sur le téléphone
+
+Terms of Service
+Condiciones del Servicio
+Conditions d’utilisation
+
+Privacy Policy
+Política de Privacidad
+Confidentialité
+
+# The keyboard
+
+MENU
+=
+=
+
+Show
+Mostrar
+Afficher
+
+Hide
+Ocultar
+Masquer
+
+Done
+Listo
+OK
+
+At least {} digits
+Al menos {} cifras
+Au moins {} chiffres
+
+At least {} characters
+Al menos {} caracteres
+Au moins {} caractères
+
+No more than {} digits
+No más de {} cifras
+Pas plus de {} chiffres
+
+No more than {} characters
+No más de {} caracteres
+Pas plus de {} caractères
+
+{} digits
+{} cifras
+{} chiffres
+
+{} characters
+{} caracteres
+{} caractères
+
+# Messages
+
+That did not work.
+Eso no funcionó.
+Cela n’a pas fonctionné.
+
+The TV cannot play {}. Choose PCM or Dolby Digital on the device.
+La TV no puede reproducir {}. Elija PCM o Dolby Digital en el dispositivo.
+La TV ne peut pas lire {}. Choisissez PCM ou Dolby Digital sur l’appareil.
+
+The TV stays on.
+La TV sigue encendida.
+La TV reste allumée.
+
+Somebody is casting to this TV.
+Alguien está transmitiendo a esta TV.
+Quelqu’un diffuse sur cette TV.
+
+To use Chromecast, turn on Network in Settings.
+Para usar Chromecast, active Red en Ajustes.
+Pour utiliser Chromecast, activez Réseau dans les réglages.
+
+Chromecast could not start. Check Network and try again.
+Chromecast no se inició. Revise la red y vuelva a intentarlo.
+Chromecast ne démarre pas. Vérifiez le réseau et réessayez.
+
+This cast could not play. Try another video.
+No se pudo reproducir la transmisión. Pruebe con otro video.
+Lecture impossible. Essayez une autre vidéo.
+
+The cast is over.
+La transmisión terminó.
+La diffusion est terminée.
+
+Chromecast is locked. Choose it to enter the PIN.
+Chromecast está bloqueado. Elíjalo para escribir el PIN.
+Chromecast est verrouillé. Choisissez-le pour saisir le code PIN.
+
+Phone Control is not on this TV.
+El control por teléfono no está en esta TV.
+Le contrôle par téléphone n’est pas sur cette TV.
+
+No other input has a device.
+Ninguna otra entrada tiene un dispositivo.
+Aucune autre entrée n’a d’appareil.
+
+CEC is not enabled, so no key reaches the device.
+CEC no está activado, así que ninguna tecla llega al dispositivo.
+CEC n’est pas activé, donc aucune touche n’atteint l’appareil.
+
+The device at {} takes no keys from the TV.
+El dispositivo en {} no acepta teclas de la TV.
+L’appareil sur {} n’accepte aucune touche de la TV.
+
+The cable or the device at {} cannot do Full UHD Color, so it is off now.
+Color UHD completo desactivado: el cable o el dispositivo en {} no lo admite.
+Couleur UHD complète désactivée : le câble ou l’appareil sur {} ne la gère pas.
+
+No picture from {}. If the cable cannot do Full UHD Color, turn it off in the menu.
+No llega imagen de {}. Si el cable no admite Color UHD completo, desactívelo en el menú.
+Pas d’image de {}. Si le câble ne gère pas Couleur UHD complète, désactivez-la dans le menu.
+
+The TV turns off within a minute. Any key keeps it on.
+La TV se apagará en un minuto. Cualquier tecla la mantiene encendida.
+La TV s’éteint dans une minute. N’importe quelle touche la garde allumée.
+
+The sleep timer is off.
+El temporizador está desactivado.
+La minuterie d’arrêt est désactivée.
+
+The TV turns off in {} minutes.
+La TV se apagará en {} minutos.
+La TV s’éteint dans {} minutes.
+
+This is a new version. Keep it under System, Software Update.
+Esta es una versión nueva. Consérvela en Sistema, Actualización.
+C’est une nouvelle version. Gardez-la sous Système, Mise à jour.
+
+The new version of Lumo TV did not start, so the former one is back.
+La versión nueva de Lumo TV no arrancó, así que ha vuelto la anterior.
+La nouvelle version de Lumo TV n’a pas démarré. L’ancienne est de retour.
+
+Lumo TV is as new.
+Lumo TV está como nuevo.
+Lumo TV est comme neuf.
+
+Not everything could be deleted.
+No se pudo borrar todo.
+Tout n’a pas pu être supprimé.
+
+The TV could not note that.
+La TV no pudo guardar eso.
+La TV n’a pas pu le noter.
+
+The TV could not be reset.
+No se pudo restablecer la TV.
+La TV n’a pas pu être réinitialisée.
+
+It needs a name.
+Necesita un nombre.
+Il faut un nom.
+
+Another picture mode has this name.
+Otro modo de imagen tiene este nombre.
+Un autre mode d’image porte ce nom.
+
+There is no room for one more.
+No hay lugar para uno más.
+Il n’y a plus de place.
+
+{} is a picture mode now.
+{} ya es un modo de imagen.
+{} est maintenant un mode d’image.
+
+Digital Audio Out is {=} now.
+La salida digital está ahora en {=}.
+La sortie numérique est maintenant sur {=}.
+
+{=} has its usual values again.
+{=} tiene de nuevo sus valores normales.
+{=} a retrouvé ses valeurs habituelles.
+
+{} has its usual values again.
+{} tiene de nuevo sus valores normales.
+{} a retrouvé ses valeurs habituelles.
+
+{=} has the usual colors again.
+{=} tiene de nuevo los colores normales.
+{=} a retrouvé ses couleurs habituelles.
+
+{} has the usual colors again.
+{} tiene de nuevo los colores normales.
+{} a retrouvé ses couleurs habituelles.
+
+{} is deleted.
+{} se ha borrado.
+{} est supprimé.
+
+This is not the PIN.
+Ese no es el PIN.
+Ce n’est pas le code PIN.
+
+Wrong PIN. Try again in {=}.
+PIN incorrecto. Inténtelo de nuevo en {=}.
+Code PIN faux. Réessayez dans {=}.
+
+Wrong PIN. Try again in {} minutes.
+PIN incorrecto. Inténtelo de nuevo en {} minutos.
+Code PIN faux. Réessayez dans {} minutes.
+
+a minute
+un minuto
+une minute
+
+The PIN is set. Now choose what it locks.
+El PIN está listo. Ahora elija qué bloquea.
+Le code PIN est défini. Choisissez ce qu’il verrouille.
+
+All inputs are open.
+Todas las entradas están abiertas.
+Toutes les entrées sont ouvertes.
+
+# Pages of the network
+
+Wi-Fi
+=
+=
+
+Connection
+Conexión
+Connexion
+
+Cable
+=
+Câble
+
+Connecting
+Conectando
+Connexion…
+
+Not Connected
+Sin conexión
+Non connecté
+
+Not Ready
+No está listo
+Pas prêt
+
+Connection Test
+Prueba de conexión
+Test de connexion
+
+Finds out whether the TV reaches the internet. It asks your router, its name server and a public time server.
+Averigua si la TV llega a internet. Pregunta a su router, a su servidor de nombres y a un servidor de hora público.
+Vérifie si la TV atteint Internet. Elle interroge votre routeur, son serveur de noms et un serveur de temps public.
+
+The networks around the TV that need no cable.
+Las redes alrededor de la TV que no necesitan cable.
+Les réseaux autour de la TV qui se passent de câble.
+
+Firewall
+Cortafuegos
+Pare-feu
+
+Only devices in your home network can reach the TV. For a login from elsewhere, turn this off.
+Solo los dispositivos de su red pueden llegar a la TV. Para acceder desde otro lugar, desactívelo.
+Seuls les appareils de votre réseau atteignent la TV. Pour une connexion d’ailleurs, désactivez-le.
+
+Every device that finds the TV can try to connect to it.
+Cualquier dispositivo que encuentre la TV puede intentar conectarse.
+Tout appareil qui trouve la TV peut essayer de s’y connecter.
+
+It does not work at the moment, so every device can try to connect. Restart the TV.
+No funciona en este momento: cualquier dispositivo puede intentar conectarse. Reinicie la TV.
+Il ne fonctionne pas pour le moment : tout appareil peut essayer de se connecter. Redémarrez la TV.
+
+The TV cannot use the protection of this network. In the settings of the router, choose WPA2 with a password.
+La TV no puede usar la protección de esta red. En los ajustes del router, elija WPA2 con contraseña.
+La TV ne gère pas la protection de ce réseau. Dans les réglages du routeur, choisissez WPA2 avec mot de passe.
+
+The TV joins it by itself when it is near.
+La TV se conecta sola cuando está cerca.
+La TV s’y connecte toute seule quand il est à portée.
+
+The TV does not need Wi-Fi while the cable is plugged in.
+La TV no necesita Wi-Fi mientras el cable esté conectado.
+La TV n’a pas besoin du Wi-Fi tant que le câble est branché.
+
+Without the cable, the TV uses Wi-Fi.
+Sin el cable, la TV usa Wi-Fi.
+Sans le câble, la TV utilise le Wi-Fi.
+
+The TV uses this Wi-Fi network.
+La TV usa esta red Wi-Fi.
+La TV utilise ce réseau Wi-Fi.
+
+The TV waits for the router. If this stays, restart the router.
+La TV espera al router. Si sigue así, reinicie el router.
+La TV attend le routeur. Si cela dure, redémarrez le routeur.
+
+Plug in a network cable, or choose a network under Wi-Fi.
+Conecte un cable de red, o elija una red en Wi-Fi.
+Branchez un câble réseau, ou choisissez un réseau sous Wi-Fi.
+
+The TV is in this network.
+La TV está en esta red.
+La TV est dans ce réseau.
+
+This can take half a minute.
+Esto puede tardar medio minuto.
+Cela peut prendre une demi-minute.
+
+The TV waits for an address from the router. If this stays, restart the router.
+La TV espera una dirección del router. Si sigue así, reinicie el router.
+La TV attend une adresse du routeur. Si cela dure, redémarrez le routeur.
+
+Wrong Password
+Contraseña incorrecta
+Mot de passe faux
+
+The password that the TV knows is not right any more. Open the network and enter the new one.
+La contraseña que la TV conoce ya no es correcta. Abra la red y escriba la nueva.
+Le mot de passe connu de la TV n’est plus le bon. Ouvrez le réseau et saisissez le nouveau.
+
+Open the network and type the password again. Capital and small letters are different.
+Abra la red y escriba la contraseña otra vez. Las mayúsculas y minúsculas cuentan.
+Ouvrez le réseau et saisissez de nouveau le mot de passe. Majuscules et minuscules comptent.
+
+Out of Reach
+Fuera de alcance
+Hors de portée
+
+The TV does not find it. Is the router on, and near enough? If you have typed the name, check its capital and small letters.
+La TV no la encuentra. ¿Está el router encendido y cerca? Si escribió el nombre, revise mayúsculas y minúsculas.
+La TV ne le trouve pas. Le routeur est-il allumé et assez près ? Si vous avez saisi le nom, vérifiez les majuscules.
+
+No Answer
+Sin respuesta
+Sans réponse
+
+The router does not answer. Put it closer to the TV or restart it, then try again.
+El router no responde. Acérquelo a la TV o reinícielo, y vuelva a intentarlo.
+Le routeur ne répond pas. Rapprochez-le de la TV ou redémarrez-le, puis réessayez.
+
+Refused
+Rechazada
+Refusé
+
+The router does not let the TV in. Restart it. If that does not help, look in its settings whether it only takes devices from a list.
+El router no deja entrar a la TV. Reinícielo. Si no ayuda, mire en sus ajustes si solo acepta dispositivos de una lista.
+Le routeur refuse la TV. Redémarrez-le. Sinon, voyez dans ses réglages s’il n’accepte que les appareils d’une liste.
+
+Has Changed
+Ha cambiado
+A changé
+
+The network is not protected in the same way as before. If you know why, forget it and connect again.
+La red no está protegida como antes. Si sabe por qué, olvídela y conéctese de nuevo.
+Le réseau n’est plus protégé comme avant. Si vous savez pourquoi, oubliez-le et reconnectez-vous.
+
+Did Not Work
+No funcionó
+Échec
+
+The network is protected in another way. Open it and connect again.
+La red está protegida de otra forma. Ábrala y conéctese de nuevo.
+Le réseau est protégé autrement. Ouvrez-le et reconnectez-vous.
+
+Not Safe
+No es segura
+Pas sûr
+
+The network says two different things about its protection, so the TV stays out of it. Restart the router and try again.
+La red dice dos cosas distintas sobre su protección, así que la TV no entra. Reinicie el router e inténtelo de nuevo.
+Le réseau se contredit sur sa protection, donc la TV n’y entre pas. Redémarrez le routeur et réessayez.
+
+Try again. If it stays like this, restart the router and the TV.
+Inténtelo de nuevo. Si sigue así, reinicie el router y la TV.
+Réessayez. Si cela dure, redémarrez le routeur et la TV.
+
+{=}: the TV cannot join {}
+{=}: la TV no puede conectarse a {}
+{=} : la TV ne peut pas rejoindre {}
+
+{}: {=}
+{}: {=}
+{} : {=}
+
+Without Wi-Fi and without a cable, phones cannot reach the TV. You can switch it on again here.
+Sin Wi-Fi y sin cable, los teléfonos no llegan a la TV. Aquí puede activarlo de nuevo.
+Sans Wi-Fi ni câble, les téléphones n’atteignent pas la TV. Vous pouvez le réactiver ici.
+
+Connects the TV to your network without a cable.
+Conecta la TV a su red sin cable.
+Relie la TV à votre réseau sans câble.
+
+Wi-Fi Is Not Ready
+El Wi-Fi no está listo
+Le Wi-Fi n’est pas prêt
+
+It needs half a minute after the TV was plugged in. If this stays, unplug the TV for a minute. A network cable works without Wi-Fi.
+Tarda medio minuto tras enchufar la TV. Si sigue así, desenchúfela un minuto. Un cable de red funciona sin Wi-Fi.
+Il lui faut une demi-minute après le branchement. Si cela dure, débranchez la TV une minute. Un câble réseau marche sans Wi-Fi.
+
+Looking for Networks
+Buscando redes
+Recherche de réseaux
+
+This takes a few seconds.
+Tarda unos segundos.
+Cela prend quelques secondes.
+
+No Networks Found
+No se encontraron redes
+Aucun réseau trouvé
+
+The TV keeps looking. Check that the router is on and not too far away.
+La TV sigue buscando. Compruebe que el router esté encendido y no muy lejos.
+La TV continue de chercher. Vérifiez que le routeur est allumé et pas trop loin.
+
+Name of the Network
+Nombre de la red
+Nom du réseau
+
+Hidden Network
+Red oculta
+Réseau masqué
+
+For a network that does not show its name.
+Para una red que no muestra su nombre.
+Pour un réseau qui n’affiche pas son nom.
+
+Strong
+Fuerte
+Fort
+
+Good
+Buena
+Bon
+
+Weak
+Débil
+Faible
+
+Saved
+Guardada
+Enregistré
+
+No Password
+Sin contraseña
+Sans mot de passe
+
+Strong signal. The TV knows this network.
+Señal fuerte. La TV conoce esta red.
+Signal fort. La TV connaît ce réseau.
+
+Good signal. The TV knows this network.
+Buena señal. La TV conoce esta red.
+Bon signal. La TV connaît ce réseau.
+
+Weak signal. The TV knows this network.
+Señal débil. La TV conoce esta red.
+Signal faible. La TV connaît ce réseau.
+
+Strong signal.
+Señal fuerte.
+Signal fort.
+
+Good signal.
+Buena señal.
+Bon signal.
+
+Weak signal.
+Señal débil.
+Signal faible.
+
+Strong signal. It needs a password.
+Señal fuerte. Necesita una contraseña.
+Signal fort. Il faut un mot de passe.
+
+Good signal. It needs a password.
+Buena señal. Necesita una contraseña.
+Bon signal. Il faut un mot de passe.
+
+Weak signal. It needs a password.
+Señal débil. Necesita una contraseña.
+Signal faible. Il faut un mot de passe.
+
+Forget
+Olvidar
+Oublier
+
+The TV does not join it by itself any more.
+La TV ya no se conecta sola a esta red.
+La TV ne s’y connecte plus toute seule.
+
+Needs a Password
+Necesita contraseña
+Mot de passe requis
+
+Cannot Be Joined
+No se puede usar
+Inutilisable
+
+Signal
+Señal
+=
+
+Films can stop. Put the router closer to the TV, or use a cable.
+Las películas pueden detenerse. Acerque el router a la TV, o use un cable.
+Les films peuvent s’arrêter. Rapprochez le routeur de la TV, ou utilisez un câble.
+
+How well the TV receives the router.
+Lo bien que la TV recibe el router.
+La qualité de réception du routeur.
+
+Connect
+Conectar
+Se connecter
+
+Password for {}
+Contraseña de {}
+Mot de passe de {}
+
+This network has no password. Others nearby can join it, too, and may read what the TV sends.
+Esta red no tiene contraseña. Otros cercanos también pueden entrar y quizá leer lo que envía la TV.
+Ce réseau n’a pas de mot de passe. D’autres à proximité peuvent y entrer et peut-être lire ce que la TV envoie.
+
+The TV knows the password.
+La TV conoce la contraseña.
+La TV connaît le mot de passe.
+
+New Password
+Contraseña nueva
+Nouveau mot de passe
+
+For a password that has changed.
+Para una contraseña que ha cambiado.
+Pour un mot de passe qui a changé.
+
+The password is often printed on the router.
+La contraseña suele estar impresa en el router.
+Le mot de passe est souvent imprimé sur le routeur.
+
+Connect With Password
+Conectar con contraseña
+Avec mot de passe
+
+Most networks have one.
+La mayoría de las redes tiene una.
+La plupart des réseaux en ont un.
+
+Connect Without Password
+Conectar sin contraseña
+Sans mot de passe
+
+Only for a network that has none. Others nearby may read what the TV sends.
+Solo para una red que no tiene. Otros cercanos quizá puedan leer lo que envía la TV.
+Seulement pour un réseau qui n’en a pas. D’autres à proximité peuvent lire ce que la TV envoie.
+
+Forget This Network?
+¿Olvidar esta red?
+Oublier ce réseau ?
+
+The TV stays out of this network. To come back, choose it again and enter its password.
+La TV sale de esta red. Para volver, elíjala de nuevo y escriba su contraseña.
+La TV quitte ce réseau. Pour y revenir, choisissez-le de nouveau et saisissez son mot de passe.
+
+This is not there any more.
+Esto ya no está aquí.
+Ce n’est plus là.
+
+The name of a network has 1 to 32 letters.
+El nombre de una red tiene de 1 a 32 letras.
+Le nom d’un réseau a de 1 à 32 lettres.
+
+A password has 8 to 63 plain letters, digits or signs.
+Una contraseña tiene de 8 a 63 letras, cifras o signos simples.
+Un mot de passe a de 8 à 63 lettres, chiffres ou signes simples.
+
+# The address of the TV
+
+Address
+Dirección
+Adresse
+
+Your fixed address is not used. Open this to see why.
+Su dirección fija no se usa. Abra esto para ver por qué.
+Votre adresse fixe n’est pas utilisée. Ouvrez ceci pour voir pourquoi.
+
+Apps ask for it if they do not find the TV by themselves.
+Las apps la piden si no encuentran la TV por sí solas.
+Les applis la demandent si elles ne trouvent pas la TV toutes seules.
+
+The TV uses {} as soon as the router {} answers.
+La TV usa {} en cuanto el router {} responda.
+La TV utilise {} dès que le routeur {} répond.
+
+Another device has {} now. Choose a free one with Lumo Remote, or let the router choose.
+Otro dispositivo tiene {} ahora. Elija una libre con Lumo Remote, o deje elegir al router.
+Un autre appareil a {}. Choisissez-en une libre avec Lumo Remote, ou laissez faire le routeur.
+
+{} does not belong to this network. Choose a new one with Lumo Remote, or let the router choose.
+{} no es de esta red. Elija una nueva con Lumo Remote, o deje elegir al router.
+{} n’est pas de ce réseau. Choisissez-en une nouvelle avec Lumo Remote, ou laissez le routeur choisir.
+
+Let the Router Choose
+Dejar elegir al router
+Laisser le routeur choisir
+
+The TV gets its address from the router again. If phones or apps lose the TV, let them search for it.
+La TV recibe de nuevo su dirección del router. Si los teléfonos o las apps la pierden, haga que la busquen.
+La TV reprend l’adresse donnée par le routeur. Si des téléphones ou des applis perdent la TV, faites-les chercher.
+
+Fixed Address
+Dirección fija
+Adresse fixe
+
+Not Used
+Sin usar
+Inutilisée
+
+The TV has asked the router for one.
+La TV le ha pedido una al router.
+La TV en a demandé une au routeur.
+
+The router has chosen this address. With Lumo Remote on your phone, you can set a fixed one.
+El router eligió esta dirección. Con Lumo Remote en su teléfono puede poner una fija.
+Le routeur a choisi cette adresse. Avec Lumo Remote sur votre téléphone, vous pouvez en fixer une.
+
+You have chosen this address. Reserve it in the router, so that no other device gets it.
+Usted eligió esta dirección. Resérvela en el router para que ningún otro dispositivo la reciba.
+Vous avez choisi cette adresse. Réservez-la dans le routeur, pour qu’aucun autre appareil ne la prenne.
+
+The TV keeps it until the router gives it another one.
+La TV la conserva hasta que el router le dé otra.
+La TV la garde jusqu’à ce que le routeur lui en donne une autre.
+
+Network Mask
+Máscara de red
+Masque réseau
+
+It says how much of the address is the same for all devices in your network.
+Dice qué parte de la dirección es igual para todos los dispositivos de su red.
+Il indique la partie de l’adresse commune à tous les appareils de votre réseau.
+
+Router
+=
+Routeur
+
+It leads from your network to the internet.
+Lleva de su red a internet.
+Il mène de votre réseau à Internet.
+
+Name Server
+Servidor DNS
+Serveur DNS
+
+The TV asks it for the address of a name like example.org (DNS).
+La TV le pide la dirección de un nombre como example.org (DNS).
+La TV lui demande l’adresse d’un nom comme example.org (DNS).
+
+MAC
+=
+=
+
+Cable and Wi-Fi each have a hardware address of their own. The router needs it to reserve an address for the TV.
+El cable y el Wi-Fi tienen cada uno su dirección de hardware. El router la necesita para reservar una dirección a la TV.
+Le câble et le Wi-Fi ont chacun leur adresse matérielle. Le routeur en a besoin pour réserver une adresse à la TV.
+
+# The connection test
+
+Testing
+Probando
+Test en cours
+
+This can take 20 seconds.
+Esto puede tardar 20 segundos.
+Cela peut prendre 20 secondes.
+
+Everything Works
+Todo funciona
+Tout fonctionne
+
+The TV reaches the internet.
+La TV llega a internet.
+La TV atteint Internet.
+
+No Router
+Sin router
+Pas de routeur
+
+This network leads nowhere, because it names no router. Look into the settings of the router, or restart it.
+Esta red no lleva a ninguna parte, porque no indica ningún router. Mire los ajustes del router, o reinícielo.
+Ce réseau ne mène nulle part, car il n’indique aucun routeur. Voyez les réglages du routeur, ou redémarrez-le.
+
+Router Is Silent
+El router no responde
+Routeur muet
+
+Restart the router. With a cable, check both of its ends. With Wi-Fi, put the router closer to the TV.
+Reinicie el router. Con cable, revise sus dos extremos. Con Wi-Fi, acerque el router a la TV.
+Redémarrez le routeur. Avec un câble, vérifiez les deux bouts. En Wi-Fi, rapprochez le routeur de la TV.
+
+No Name Server
+Sin servidor DNS
+Pas de serveur DNS
+
+The TV finds nothing on the internet, because the network names no name server (DNS). The router has a setting for it.
+La TV no encuentra nada en internet, porque la red no indica ningún servidor DNS. El router tiene un ajuste para eso.
+La TV ne trouve rien sur Internet, car le réseau n’indique aucun serveur DNS. Le routeur a un réglage pour cela.
+
+Name Server Is Silent
+El DNS no responde
+Serveur DNS muet
+
+Without it, the TV finds nothing on the internet. Restart the router, or the device that has this address.
+Sin él, la TV no encuentra nada en internet. Reinicie el router, o el dispositivo que tiene esta dirección.
+Sans lui, la TV ne trouve rien sur Internet. Redémarrez le routeur, ou l’appareil qui a cette adresse.
+
+No Internet
+Sin internet
+Pas d’Internet
+
+The router works, but it finds nothing on the internet. Restart it. If that does not help, ask your internet provider.
+El router funciona, pero no encuentra nada en internet. Reinícielo. Si no ayuda, pregunte a su proveedor de internet.
+Le routeur marche, mais ne trouve rien sur Internet. Redémarrez-le. Sinon, demandez à votre fournisseur d’accès.
+
+No time server answers. If other devices reach the internet, the router blocks such questions (UDP port 123).
+Ningún servidor de hora responde. Si otros dispositivos tienen internet, el router bloquea estas preguntas (puerto UDP 123).
+Aucun serveur de temps ne répond. Si d’autres appareils ont Internet, le routeur bloque ces questions (port UDP 123).
+
+Works
+Funciona
+Fonctionne
+
+Finds Nothing
+No halla nada
+Ne trouve rien
+
+Not Tested
+Sin probar
+Pas testé
+
+{} leads from your network to the internet.
+{} lleva de su red a internet.
+{} mène de votre réseau à Internet.
+
+The network does not name one.
+La red no indica ninguno.
+Le réseau n’en indique aucun.
+
+The TV asks {} for the address of a name like example.org (DNS).
+La TV pide a {} la dirección de un nombre como example.org (DNS).
+La TV demande à {} l’adresse d’un nom comme example.org (DNS).
+
+The TV asks {} for the time.
+La TV pide la hora a {}.
+La TV demande l’heure à {}.
+
+Internet
+=
+=
+
+Result
+Resultado
+Résultat
+
+Test Again
+Probar de nuevo
+Tester de nouveau
+
+The test is not over yet.
+La prueba no ha terminado.
+Le test n’est pas fini.
+
+# Pages of the phones
+
+No devices
+Ninguno
+Aucun
+
+No Devices
+Ningún dispositivo
+Aucun appareil
+
+1 device
+1 dispositivo
+1 appareil
+
+{} devices
+{} dispositivos
+{} appareils
+
+Lumo Remote
+=
+=
+
+Set Up a Phone
+Configurar un móvil
+Configurer un téléphone
+
+Volume moves. Input selects.
+Volumen mueve. Input elige.
+Volume déplace. Input valide.
+
+Bluetooth
+Bluetooth
+Bluetooth
+
+Virtual only
+Solo virtual
+Virtuel
+
+Lost Phone
+Móvil perdido
+Téléphone perdu
+
+Connect a phone or remove a lost one using the buttons on the TV.
+Conecte un móvil o quite uno perdido con los botones de la TV.
+Utilisez les boutons de la TV pour associer un téléphone ou retirer un appareil perdu.
+
+Join the same network as your phone. Already connected by cable or Wi-Fi? Choose Pair a Phone.
+Use la misma red que el móvil. Si ya tiene cable o Wi-Fi, elija Vincular.
+Utilisez le réseau du téléphone. Si la TV est connectée, choisissez Associer.
+
+Bluetooth pairing is available only in the virtual setup. Use Wi-Fi or Ethernet on this TV.
+Bluetooth solo funciona en la prueba virtual. Use Wi-Fi o Ethernet en esta TV.
+Le Bluetooth est réservé au test virtuel. Utilisez le Wi-Fi ou Ethernet sur cette TV.
+
+Network is missing. The TV inputs still work.
+Falta el programa de red. Las entradas funcionan.
+Le programme réseau est absent. Les entrées restent disponibles.
+
+Open Pair a Phone to turn on Phone Control first.
+Abra Vincular para activar el control por teléfono.
+Ouvrez Associer pour activer le contrôle par téléphone.
+
+Open Network to turn it on. Then choose Wi-Fi.
+Abra Red para activarla. Luego elija Wi-Fi.
+Activez le réseau dans Réseau, puis choisissez Wi-Fi.
+
+Open Phone Control to turn it on.
+Abra Control por teléfono para activarlo.
+Ouvrez Contrôle par téléphone pour l’activer.
+
+Choose this TV in Lumo Remote. Type the number shown here into your phone.
+Elija esta TV en Lumo Remote. Escriba en el móvil el número que aparece aquí.
+Choisissez cette TV dans Lumo Remote. Tapez le numéro affiché ici sur le téléphone.
+
+Choose the lost phone and confirm Remove. Come back here to pair another phone.
+Elija el móvil perdido y confirme Quitar. Vuelva aquí para vincular otro.
+Sélectionnez le téléphone perdu et confirmez le retrait. Revenez ici pour en associer un autre.
+
+Close setup. You can open it again under System.
+Cierre la configuración. Puede volver a abrirla en Sistema.
+Fermez la configuration. Vous la retrouverez dans Système.
+
+Pair a Phone
+Vincular
+Associer
+
+Open Lumo Remote on a phone in the same network and choose this TV. The phone asks for a number, which this screen shows.
+Abra Lumo Remote en un teléfono de la misma red y elija esta TV. El teléfono pide un número, que aparece en esta pantalla.
+Ouvrez Lumo Remote sur un téléphone du même réseau et choisissez cette TV. Il demande un nombre, que cet écran affiche.
+
+Paired Devices
+Vinculados
+Appareils associés
+
+Phones, other remotes and AI assistants with a key for this TV.
+Teléfonos, otros controles y asistentes de IA con una clave para esta TV.
+Téléphones, autres télécommandes et assistants IA avec une clé pour cette TV.
+
+AI Assistants
+Asistentes de IA
+Assistants IA
+
+Lets AI assistants look at this TV once they are paired. They only change something if you allow it for each one.
+Permite que asistentes de IA vinculados miren esta TV. Solo cambian algo si usted lo permite a cada uno.
+Laisse les assistants IA associés regarder cette TV. Ils ne changent rien sans votre accord pour chacun.
+
+It can do everything that a remote control can.
+Puede hacer todo lo que hace un control remoto.
+Il peut tout ce que peut une télécommande.
+
+Can look
+Puede mirar
+Peut voir
+
+Can change
+Puede cambiar
+Peut changer
+
+An AI assistant.
+Un asistente de IA.
+Un assistant IA.
+
+AI assistants are switched off.
+Los asistentes de IA están desactivados.
+Les assistants IA sont désactivés.
+
+Lets this assistant change settings, the input and the volume, and press keys. Without it, the assistant only looks.
+Permite a este asistente cambiar ajustes, entrada y volumen, y pulsar teclas. Sin esto, solo mira.
+Laisse cet assistant changer réglages, entrée et volume, et appuyer sur des touches. Sinon, il ne fait que regarder.
+
+Can Change Things
+Puede cambiar cosas
+Peut tout changer
+
+Remove
+Quitar
+Retirer
+
+Takes the key of this device away.
+Le quita la clave a este dispositivo.
+Retire la clé de cet appareil.
+
+Phone or remote
+Teléfono o control remoto
+Téléphone ou télécommande
+
+AI assistant
+Asistente de IA
+Assistant IA
+
+Remove This Device?
+¿Quitar este dispositivo?
+Retirer cet appareil ?
+
+It has to be paired again before it reaches this TV.
+Hay que vincularlo de nuevo para que llegue a esta TV.
+Il faudra l’associer de nouveau pour qu’il atteigne cette TV.
+
+This device is not paired any more.
+Este dispositivo ya no está vinculado.
+Cet appareil n’est plus associé.
+
+The TV cannot save that.
+La TV no puede guardar eso.
+La TV ne peut pas l’enregistrer.
+
+There is no such row any more.
+Esa línea ya no existe.
+Cette ligne n’existe plus.
+
+{} can control this TV now.
+{} ya puede controlar esta TV.
+{} peut maintenant commander cette TV.
+
+{} can look at this TV now.
+{} ya puede mirar esta TV.
+{} peut maintenant regarder cette TV.
+
+The TV needs WPA2 with a password to join {}
+La TV necesita WPA2 con contraseña para conectarse a {}
+La TV exige WPA2 avec mot de passe pour rejoindre {}
+
+Key Without a Name
+Clave sin nombre
+Clé sans nom
+
+# The login
+
+Login
+Acceso
+Connexion root
+
+While this is on, computers with a key on this page can log in as root over the network, on port {}. There is no password.
+Si está activado, las computadoras con una clave de esta página acceden como root por la red, puerto {}. No hay contraseña.
+Activé, les ordinateurs avec une clé de cette page se connectent en root par le réseau, port {}. Il n’y a pas de mot de passe.
+
+Whoever has this key can log in.
+Quien tenga esta clave puede acceder.
+Quiconque a cette clé peut se connecter.
+
+Whoever has this key can log in once the login is on.
+Quien tenga esta clave podrá acceder cuando el acceso esté activado.
+Quiconque a cette clé pourra se connecter une fois l’accès activé.
+
+No Keys
+Sin claves
+Aucune clé
+
+Nobody can log in here. A computer brings its key when it installs Lumo.
+Nadie puede acceder aquí. Una computadora trae su clave al instalar Lumo.
+Personne ne peut se connecter ici. Un ordinateur apporte sa clé en installant Lumo.
+
+No keys
+Sin claves
+Aucune clé
+
+1 key
+1 clave
+1 clé
+
+{} keys
+{} claves
+{} clés
+
+Turn Off the Last Login?
+¿Desactivar el último acceso?
+Couper le dernier accès ?
+
+The login stays on. No other one answers on port 22 of this TV.
+El acceso sigue activado. Ningún otro responde en el puerto 22 de esta TV.
+L’accès reste activé. Aucun autre ne répond sur le port 22 de cette TV.
+
+Turn Off
+Desactivar
+Désactiver
+
+After this, no computer can log in before somebody turns it on again here, with the remote. The keys stay.
+Después ninguna computadora puede acceder hasta que alguien lo active aquí con el control. Las claves quedan.
+Ensuite, aucun ordinateur ne pourra se connecter avant qu’on le réactive ici, avec la télécommande. Les clés restent.
+
+Kind
+Tipo
+Type
+
+Ends With
+Termina en
+Se termine par
+
+The last letters of the key in its file, before the name.
+Las últimas letras de la clave en su archivo, antes del nombre.
+Les dernières lettres de la clé dans son fichier, avant le nom.
+
+Takes this key away from the TV.
+Quita esta clave de la TV.
+Retire cette clé de la TV.
+
+It is the last key, so nobody can use Lumo's login after this. Only the installer on a computer brings a new one.
+Es la última clave: después nadie puede usar el acceso de Lumo. Solo el instalador en una computadora trae una nueva.
+C’est la dernière clé : plus personne ne pourra utiliser l’accès de Lumo. Seul l’installateur en apporte une nouvelle.
+
+It cannot be used here any more. Everybody else has to log in again.
+Ya no sirve aquí. Todos los demás tienen que acceder de nuevo.
+Elle ne sert plus ici. Tous les autres doivent se reconnecter.
+
+Remove This Key?
+¿Quitar esta clave?
+Retirer cette clé ?
+
+The key stays.
+La clave se queda.
+La clé reste.
+
+This key is not there any more.
+Esta clave ya no está.
+Cette clé n’est plus là.
+
+# The update
+
+Install From USB
+Instalar desde USB
+Installer depuis USB
+
+Takes a version of Lumo TV that you have signed. The present one goes on until you restart the TV.
+Toma una versión de Lumo TV firmada por usted. La actual sigue hasta que reinicie la TV.
+Prend une version de Lumo TV signée par vous. L’actuelle continue jusqu’au redémarrage de la TV.
+
+Put a USB drive with lumo-restore.bin into the TV.
+Conecte a la TV una memoria USB con lumo-restore.bin.
+Branchez à la TV une clé USB avec lumo-restore.bin.
+
+New Version
+Versión nueva
+Nouvelle version
+
+Restart Now
+Reiniciar ahora
+Redémarrer
+
+Starts the new version once. If it does not work, the next start has the present one again.
+Inicia la versión nueva una vez. Si no funciona, el siguiente inicio vuelve a la actual.
+Démarre la nouvelle version une fois. Si elle ne marche pas, le démarrage suivant reprend l’actuelle.
+
+Discard
+Descartar
+Abandonner
+
+Deletes the new version. The present one stays.
+Borra la versión nueva. La actual se conserva.
+Supprime la nouvelle version. L’actuelle reste.
+
+Try without Lumo Player. Keeping this version deletes Player and its saved sign-in.
+Pruebe sin Lumo Player. Si conserva esta versión, se borrarán Player y la sesión guardada.
+Essayez sans Lumo Player. Garder cette version supprime Player et sa connexion enregistrée.
+
+Keep and Remove Player
+Conservar y quitar Player
+Garder et retirer Player
+
+Deletes the former version, Lumo Player and its saved sign-in. Go Back keeps them.
+Borra la versión anterior, Lumo Player y la sesión guardada. Volver los conserva.
+Supprime l’ancienne version, Lumo Player et sa connexion enregistrée. Retour les conserve.
+
+Keep This Version
+Conservar esta versión
+Garder cette version
+
+Deletes the former version. Do this if everything works.
+Borra la versión anterior. Hágalo si todo funciona.
+Supprime l’ancienne version. À faire si tout fonctionne.
+
+The new version has to run for a minute first.
+La versión nueva tiene que funcionar primero un minuto.
+La nouvelle version doit d’abord tourner une minute.
+
+Go Back
+Volver atrás
+Revenir en arrière
+
+Restarts the TV with the former version. If you do not keep this one, every restart does that.
+Reinicia la TV con la versión anterior. Si no conserva esta, cualquier reinicio hace lo mismo.
+Redémarre la TV avec l’ancienne version. Si vous ne gardez pas celle-ci, tout redémarrage fait de même.
+
+Please Wait
+Espere
+Patientez
+
+Reading Drive
+Leyendo USB
+Lecture de la clé
+
+Restarting
+Reiniciando
+Redémarrage
+
+Deleting
+Borrando
+Suppression
+
+Deleting Former
+Borrando anterior
+Suppression
+
+Leave the drive in and the TV on.
+Deje la memoria conectada y la TV encendida.
+Laissez la clé branchée et la TV allumée.
+
+It Did Not Work
+No funcionó
+Échec
+
+Ready to restart
+Lista para reiniciar
+Prête à redémarrer
+
+New version
+Versión nueva
+Nouvelle version
+
+Working
+Trabajando
+En cours
+
+There is no such page any more.
+Esa página ya no existe.
+Cette page n’existe plus.
+
+The TV cannot do that now.
+La TV no puede hacer eso ahora.
+La TV ne peut pas faire cela maintenant.
+
+Something else is still going on.
+Todavía hay otra cosa en marcha.
+Autre chose est encore en cours.
+
+This is not possible any more.
+Esto ya no es posible.
+Ce n’est plus possible.
+
+The TV does not say why.
+La TV no dice por qué.
+La TV ne dit pas pourquoi.
+
+# Lumo Hub
+
+App Locks
+Bloqueo de aplicaciones
+Verrouillage des applis
+
+Choose which apps need the PIN. Set or remove the PIN in Inputs.
+Elija qué aplicaciones requieren el PIN. Puede crear o quitar el PIN en Entradas.
+Choisissez les applis qui exigent le code PIN. Créez ou retirez le code PIN dans Entrées.
+
+Press OK and enter the PIN to change this lock. A locked app asks again each time it opens.
+Pulse OK e introduzca el PIN para cambiar el bloqueo. La aplicación bloqueada pide el PIN cada vez que se abre.
+Appuyez sur OK et saisissez le code PIN pour changer ce verrou. L’appli verrouillée exige le code PIN à chaque ouverture.
+
+# Lumo Player
+
+Lumo Player
+=
+=
+
+Play films from your server in Lumo Hub. Requires the network. Turning this off keeps your sign-in.
+Vea películas de su servidor en Lumo Hub. Necesita la red. Si lo desactiva se conserva la sesión.
+Regardez les films de votre serveur dans Lumo Hub. Le réseau est requis. La désactivation conserve votre connexion.
+
+Open Lumo Player in Hub to change servers and sign-in settings.
+Abra Lumo Player en Hub para cambiar el servidor y los ajustes de inicio de sesión.
+Ouvrez Lumo Player dans Hub pour changer de serveur ou modifier les réglages de connexion.
+
+Subtitles are unavailable.
+Los subtítulos no están disponibles.
+Les sous-titres sont indisponibles.
+
+Opening…
+Abriendo…
+Ouverture…
+
+Playing
+En reproducción
+Lecture
+
+Paused
+En pausa
+Pause
+
+Buffering…
+Cargando…
+Chargement…
+
+OK plays or pauses. Left or Right skips 10 s. Up or Down selects tracks. Back stops.
+OK reproduce o pausa. Izq. o der. salta 10 s. Arriba o abajo elige pistas. Atrás detiene.
+OK lit ou met en pause. Gauche ou droite saute 10 s. Haut ou bas choisit la piste. Retour arrête.

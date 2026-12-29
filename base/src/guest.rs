@@ -74,7 +74,18 @@ fn serve(
     hear: impl Fn(Reply) -> bool,
 ) {
     for order in orders {
-        let client = Client::open(folder, PATIENCE);
+        // Only a page in the active Player visit can wait for a server.
+        // The local System page and every other guest keep the short limit.
+        let remote = part == &crate::settings::general::PLAYER
+            && match &order {
+                Order::Page(id) | Order::Choose { page: id, .. } => !id.is_empty(),
+            };
+        let timeout = if remote {
+            Duration::from_secs(10)
+        } else {
+            PATIENCE
+        };
+        let client = Client::open(folder, timeout);
         let lines = client.and_then(|mut client| client.ask(&order.line()));
         let reply = Reply {
             ask: Ask { part, order },

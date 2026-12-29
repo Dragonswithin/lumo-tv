@@ -181,6 +181,7 @@ mod tests {
     use crate::phones::MOST;
     use crate::phones::tests::phones;
     use crate::store::tests::Scratch;
+    use lumo_line::language::faults;
     use lumo_line::page::Answer;
 
     /// The menu of the TV with this program behind it.
@@ -194,7 +195,11 @@ mod tests {
 
         fn page(&mut self, id: &str) -> Option<Page> {
             let lines = answer(&mut self.0, &Order::Page(id.into()).line());
-            Page::read(&lines, id)
+            let page = Page::read(&lines, id)?;
+            let names = self.0.list().iter().map(|phone| phone.name.clone());
+            let faults = faults(&page, &names.collect::<Vec<_>>());
+            assert!(faults.is_empty(), "{}", faults.join("\n"));
+            Some(page)
         }
 
         fn choose(&mut self, page: &str, row: &str, choice: Choice) -> Answer {

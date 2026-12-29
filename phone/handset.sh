@@ -4,9 +4,10 @@
 # lets the app set up and control lumo-phone, in a network that has no other devices.
 #
 # handset.sh PROGRAMS SCRATCH, called by tools/base.sh
-#   PROGRAMS has lumo-phone and neighbors, built for this computer. SCRATCH is a new folder for
+#   PROGRAMS has lumo-phone, lumo-hub and neighbors, built for this computer. SCRATCH is a new folder for
 #   everything that the run writes. The version LUMO_REMOTE_REV of the app comes from its
 #   checkout LUMO_REMOTE. That and Gradle's own folder are only read.
+#   For one changed contract set LUMO_PHONE_CASE to its Kotlin method name.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 address=10.0.2.15
@@ -34,7 +35,9 @@ ip link set lo up
 ip address add "$address/24" dev lo
 
 tv=$scratch/tv
-"$programs/neighbors" "$tv" "$address/24" > "$scratch/television.txt" &
+unshare --user "$programs/lumo-hub" settings="$tv/library" run="$tv/hub" \
+    catalog="$here/../hub/catalog" 2> "$scratch/hub.txt" &
+"$programs/neighbors" "$tv" "$address/24" hub > "$scratch/television.txt" &
 # A user of its own, because root in here has no other user to become.
 unshare --user "$programs/lumo-phone" settings="$tv/settings" run="$tv/phone" base="$tv/base" \
     net="$tv/net" record="$tv/no-record" 2> "$scratch/phone.txt" &
@@ -52,8 +55,13 @@ unset REMOTE_RELEASE_STORE_FILE REMOTE_RELEASE_STORE_PASSWORD
 unset REMOTE_RELEASE_KEY_ALIAS REMOTE_RELEASE_KEY_PASSWORD
 cd "$scratch/app"
 python3 -B "$here/tests/fixture.py" app/src/test/resources/lumo-tv-v1.json "$address" "$tv/pin"
+tests=()
+if [[ -n ${LUMO_PHONE_CASE:-} ]]; then
+    [[ $LUMO_PHONE_CASE =~ ^[a-zA-Z][a-zA-Z0-9_]*$ ]] || exit 2
+    tests=(--tests "app.lumoremote.LumoPhoneContractTest.$LUMO_PHONE_CASE")
+fi
 bash ./gradlew --offline --no-daemon --no-build-cache --no-configuration-cache --max-workers=3 \
-    -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest || failed=1
+    -Pkotlin.compiler.execution.strategy=in-process :app:testDebugUnitTest "${tests[@]}" || failed=1
 python3 -B - "${failed:-0}" <<'PY'
 import sys
 import xml.etree.ElementTree as xml

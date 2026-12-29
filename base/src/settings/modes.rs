@@ -7,6 +7,12 @@
 //! inputs. It is made from a usual mode and stays one of its kind: a mode from Computer
 //! still shows the full color of a computer.
 //!
+//! Lumo chooses the mode of an input that has `AUTOMATIC_MODE`, see `Mode::for_purpose`. The line of its
+//! mode is `AUTOMATIC` then. Changes to the values count for the mode of that moment, as always, so they
+//! come back with the next picture of the same purpose. An input without a line has the usual value of
+//! `AUTOMATIC_MODE`, which is on. Every choice of a person has always written a line, also that of
+//! Standard, so a mode that was chosen before Lumo could do this stays.
+//!
 //! In the file, the values of a usual mode are in lines like `hdmi1.Game.backlight`. A
 //! saved mode has a number, and lines like `mode1.name`, `mode1.from` and
 //! `mode1.backlight`. Those for an HDR picture are in `hdmi1.HDR.Game.backlight` and
@@ -14,7 +20,8 @@
 //! moment, and a saved mode takes both.
 use super::{Scope, Settings, folder, picture, tidy};
 use crate::input::{Input, Path};
-use crate::look::{Look, Mode};
+use crate::look::{Level, Look, Mode};
+use crate::signal::Purpose;
 use std::ops::Bound;
 
 /// The names of the usual modes, in the order of `Mode::ALL`.
@@ -26,6 +33,9 @@ pub const USUAL: [&str; Mode::ALL.len()] = [
     "Game",
     "Computer",
 ];
+/// The line of an input whose mode Lumo chooses. A version that does not know this word shows the
+/// input in Standard.
+const AUTOMATIC: &str = "Automatic";
 /// How many modes a person can save.
 const MOST: usize = 20;
 /// The part of a line that marks a value for an HDR picture.
@@ -55,6 +65,9 @@ impl Settings {
     /// usual mode. On a TV with 1080p at 120 Hz, a change was seen 6 ms after it had left the
     /// computer, and 39 ms without this. A saved mode has the same values at every input, so it
     /// only has this if somebody has chosen it, or has saved the mode at HDMI-5.
+    ///
+    /// A mode that Lumo has chosen follows the light in the room. Otherwise a film in the evening
+    /// would be much brighter than the television before it. The light of Computer is low already.
     pub(super) fn usual_look(&self, input: Input) -> Look {
         let mode = self.mode(input);
         let look = if self.hdr {
@@ -63,10 +76,35 @@ impl Settings {
             mode.look()
         };
         let is_quick = input.path() == Path::Converter && !self.is_saved_mode(input);
+        let follows_room = !self.hdr && self.chooses_mode(input) && mode != Mode::Computer;
         Look {
             low_latency: look.low_latency || is_quick,
+            auto_brightness: match follows_room {
+                true => Level::Medium,
+                false => look.auto_brightness,
+            },
             ..look
         }
+    }
+
+    /// Whether Lumo chooses the mode of this input.
+    pub fn chooses_mode(&self, input: Input) -> bool {
+        match self.lines.get(&line(input)) {
+            Some(word) => word == AUTOMATIC,
+            None => self.usual(&picture::AUTOMATIC_MODE, input) != 0,
+        }
+    }
+
+    /// Let Lumo choose it, or keep the one of this moment.
+    pub(super) fn let_choose_mode(&mut self, input: Input, on: bool) {
+        let word = if on { AUTOMATIC } else { self.mode_line(input) };
+        self.lines.insert(line(input), word.to_owned());
+    }
+
+    /// What Lumo has chosen the present mode for, if it was Lumo and the picture shows it.
+    pub fn chosen_for(&self, input: Input) -> Option<Purpose> {
+        let is_known = self.chooses_mode(input) && self.purpose != Purpose::Any;
+        is_known.then_some(self.purpose)
     }
 
     /// The name of the present mode, with a star if it has been changed.
@@ -203,8 +241,12 @@ impl Settings {
         }
     }
 
-    /// The present mode as its line has it: a usual name, or `mode` with a number.
+    /// The present mode as its line has it: a usual name, or `mode` with a number. If Lumo chooses it,
+    /// the one for the present picture.
     fn mode_line(&self, input: Input) -> &str {
+        if self.chooses_mode(input) {
+            return USUAL[Mode::for_purpose(self.purpose) as usize];
+        }
         self.lines
             .get(&line(input))
             .map_or(USUAL[0], String::as_str)

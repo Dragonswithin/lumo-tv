@@ -1,0 +1,9 @@
+# Debian sid, 2026-12-27 02:10:25 UTC. Verified with gpgv.
+# InRelease 01d9ed3c62bb65ef540916307d7b6e65b348e8a2c56f22cb83c9638d2e3911d5
+# main/binary-armhf/Packages.xz 07da05c4f6f1e4447cbdff8c6d93138b858105e7ba209db0c8f2d6cd559e5a24
+# main/binary-amd64/Packages.xz 2e023fb419112e3c837722c843523682509dafad13300abf85939d5fd936eb3d
+# main/source/Sources.xz c9e0cfa2d74c2b033d02321cc24877524d6ba1cea133d501a03c170daed61bbc
+# B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8
+# 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+4f13364740c9fb2d406fb838f5d0369cfc7e9e8037fee5f42b3c7283ac36ffcb  pool/main/w/wpewebkit/wpewebkit_2.54.6.orig.tar.xz
+52c5a0866879c333603ef608325260b4d831d0bd3535748056a25e2cd33ed5c6  pool/main/w/wpewebkit/wpewebkit_2.54.6-1.debian.tar.xz

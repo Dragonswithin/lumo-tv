@@ -90,6 +90,8 @@ fn everything_in_the_menu_is_described() {
     assistant.tv.found(vec![
         &NETWORK,
         &PHONE_CONTROL,
+        &crate::settings::general::HUB,
+        &crate::settings::general::PLAYER,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
     let settings = assistant.settings();
@@ -193,7 +195,7 @@ fn the_screen_can_be_read() {
     }
     assistant.tv.hears(Some(Heard {
         format: Format::DolbyDigital,
-        handed_on: false,
+        leaves: Format::Stereo,
     }));
     assert_eq!(assistant.screen()["input"]["sound"], "Dolby Digital");
     assistant.press(&["menu"]).unwrap();
@@ -229,7 +231,7 @@ fn numbers_and_passwords_stay_on_the_screen() {
     assert_eq!(screen["pairing"], true);
     assert!(!screen.to_string().contains("4071"));
     let hidden = Keyboard::new("Password", true, 8..=63).with("secret word");
-    let words = keyboard(&hidden).to_string();
+    let words = keyboard(&hidden, false).to_string();
     assert!(
         words.contains("Password") && !words.contains("secret word"),
         "{words}"
@@ -312,7 +314,8 @@ fn a_page_says_that_the_next_one_is_on_its_way() {
 
 #[test]
 fn an_assistant_turns_extras_on_and_off() {
-    let mut assistant = Assistant::new("");
+    // In Eco Mode a cast cannot turn the TV on, so the menu does not change the switch for that.
+    let mut assistant = Assistant::new("power_mode = Quick Start\n");
     // Without Google's program there is nothing to accept, for anybody.
     for setting in cast::ALL {
         let order = json!({"order": "set", "path": setting.path, "value": "On"});
@@ -320,7 +323,8 @@ fn an_assistant_turns_extras_on_and_off() {
     }
     let extras = [&NETWORK, &PHONE_CONTROL, &cast::GOOGLE_TERMS];
     assistant.tv.found(extras.to_vec());
-    for setting in extras.into_iter().chain([&cast::GOOGLE_REPORTS]) {
+    let choices = [&cast::GOOGLE_REPORTS, &cast::REMEMBER_APP_DATA];
+    for setting in extras.into_iter().chain(choices) {
         assert_eq!(assistant.setting(setting.path)["owner"], Json::Null);
         for value in ["Off", "On"] {
             let order = json!({"order": "set", "path": setting.path, "value": value});
@@ -334,9 +338,6 @@ fn an_assistant_turns_extras_on_and_off() {
         assistant.go_to(title);
         assistant.press(&["ok"]).unwrap();
     }
-    // The page waits for the program, which does not answer here.
-    assistant.now += std::time::Duration::from_secs(1);
-    assistant.tv.pass(assistant.now);
     // The page begins below the switch.
     assistant.press(&["up"]).unwrap();
     for setting in cast::ALL {

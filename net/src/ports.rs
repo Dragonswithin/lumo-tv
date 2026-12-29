@@ -12,7 +12,7 @@ use crate::addresses::{Addresses, Place};
 use crate::cable;
 use crate::complain;
 use crate::fixed::Fixed;
-use crate::hardware;
+use crate::hardware::{self, Recorded};
 use crate::lease::Lease;
 use crate::link::{self, Link, links, show_hardware, switch};
 use crate::names;
@@ -105,13 +105,13 @@ impl Ports {
 
     /// Give the cable the hardware address that belongs to this TV. It also works with any
     /// other one, so a fault here is only noted.
-    pub fn identify_cable(&mut self, record: &Path) {
+    pub fn identify_cable(&mut self, recorded: &Recorded) {
         let links = self.links();
         let Some(cable) = links.iter().find(|link| link.name == self.names[0]) else {
             return;
         };
         let chip = Path::new(hardware::CHIP);
-        let (address, text) = hardware::choose(record, chip, cable.hardware);
+        let (address, text) = hardware::choose(recorded, chip, cable.hardware);
         eprintln!("cable: {text}");
         if address != cable.hardware
             && let Err(e) = link::set_hardware(&mut self.kernel, cable.index, address)

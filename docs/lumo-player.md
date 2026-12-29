@@ -1,0 +1,227 @@
+# Lumo Player
+
+Lumo Player is an optional application for films on a home server.
+The TV base draws its pages, handles the remote and owns the hardware
+decoder. The app handles the server. It uses the shared [media
+path](../line/src/cast/media.rs) and keeps library information out of
+Hub. See the [client and tests](../player/README.md).
+
+The reference TV has [Litefin in the Web Engine](changes/web.md).
+The native Lumo Player has been built for ARM and installed in a
+disposable guest. It is absent from the reference TV.
+
+## Evidence on December 28, 2026
+
+The [Jellyfin client](../player/src/jellyfin.rs) ran against a disposable
+Jellyfin 12.4 server on the development computer. Quick Connect, folders,
+search, titles, a separate subtitle, reading the end of a Matroska file,
+resume at 4.5 seconds, a stream from MP4 and sign-out worked. For the
+second film the server returned 146 unchanged HEVC packets beginning
+at the preceding keyframe. The synthetic library also covers shows,
+seasons, episodes, paged results and losing authorization.
+
+The [process check](../lab/player_service.py) also closed the
+retained visit during a paused film. Jellyfin saved exactly 4.5
+seconds and a fresh Player process reopened under the same viewer
+with Continue Watching and Resume. Sign-out cleared the login.
+These are tests with generated silent films and a synthetic display
+clock. A further run of `make check-player-hub` used actual
+Hub and Player processes, Base handling the keys and phone text,
+and a new viewer in the lab. After a subtitle and Pause at 4.5 s,
+Back returned to the title and then its search result. Reopening
+Player from Apps resumed at exactly 4.5 s on a fresh connection.
+
+### ARM package in the closed guest
+
+First install the supporting Base `8502ccf43878` over
+`a6404f418535`. Home → Apps still worked with Player absent.
+The first separate Player build opened the code screen but
+could not save the login after the virtual viewer approved it.
+The worker now opens, renames and deletes files relative to its
+locked folder. It keeps its own user and a 64 MiB address limit.
+
+On `51afe5d990e8`, the virtual remote chose the lab Jellyfin
+server, signed in, searched for Fog, selected a subtitle track
+and played the ten-second silent Matroska film. This run used
+the guest media clock. At Pause the app and server both reported
+2.095 seconds, with zero reported drops up to that point. The
+process used at most 6,220 KiB of virtual memory by that reading.
+Back restored the title and the search result. Turning Player
+off and on started a fresh process. Continue Watching was present.
+The first advancing reading after Resume was 2.262 seconds. The
+server recorded completion, Back restored the search result
+and Sign Out removed the login.
+
+The ordinary updater outside Player restored the supporting
+Base. Home → Apps worked and Player was gone. The separate Base
+undo returned to the installed control. Both retained the SSH
+and virtual phone identities and the selected HDMI input.
+Each guest used a disposable login key, which changes the
+archive version. The file checks compare the programs themselves.
+
+The next guest used the version 2 socket and the more selective
+timing hint below. From `a6404f418535` the update pairs separately
+changed the starter, Base and then Player. The general screen read
+hid the server address, search text, result ID and film title.
+A disposable Jellyfin account started a silent film. The first
+sample above one second was 1,192 ms with zero reported drops.
+The guest left Player signed in. Keeping the inverse with explicit
+removal cleared the login and left Hub usable. Reversing Base and
+the starter restored all eleven original programs and libraries,
+the phone pairing, login and HDMI-5. The reference card was unchanged.
+
+Both trials were confined to the guest. Check [mixed-rate
+AVC](issues.md) on the panel before advertising smooth playback.
+Physical playback, subtitle visibility, sound and the behavior
+of an actual library after an update remain unverified. Keep
+Hub viewing history private until the owner opts in.
+
+### Untimed films
+
+Changing from a 48 or 50 Hz line to 60 Hz cost three or six
+pictures in the guest. Even several seconds at 24 fps cannot
+predict a later segment in an adaptive playlist. The earlier
+60 Hz fallback avoided those switches for untimed AVC, at
+the cost of uneven motion in the slow sections.
+
+Version 2 of the private Player socket carries a 24 or 25 fps
+hint with the first dimensions of a directly opened AVC file.
+Use the Matroska default frame duration or a steady MP4 picture
+interval. For MP4, require both a constant decode step and exactly
+one picture at every presentation time after applying the composition
+offsets. Reordering is fine. A duplicate time, skipped slot or uneven
+step leaves the rate unspecified. This check uses at most 187,500
+temporary bytes at the 1,500,000-sample limit and needs no bit set
+for a track without changing offsets. Base checks the presentation
+timestamps independently. The AVC sequence clock
+takes precedence. A seek starts a fresh check. Cast, Web and
+server streams have no such hint. On untimed AVC they use
+the measured opening and raise the limit for a faster section.
+A conflicting file declaration still selects the decoder ceiling.
+[Physical Cast results](changes/movie-completion.md#following-faster-sections-on-83b97f471aa0)
+show the cost of a switch. A flat 24 or 25 fps test film kept
+its even line. The separate Player file hint still needs a TV
+trial. Check panel motion separately.
+
+Install matching Base and Player versions. A version 1 pair
+can be restored together. A version 1 client cannot send a
+version 2 file hint.
+
+## Direct MP4 in development
+
+The [MP4 reader](../player/README.md#reading-mp4) sends packets through
+the same decoder checks as Matroska. For each silent ten-second file
+at 320 × 180 and 24 fps, decoding the outgoing messages on a computer
+matched the source picture by picture. H.264 and HEVC both matched
+240 from the start, 48 from the keyframe before 8.3 seconds, then
+144 from the keyframe before 4.5 seconds. That includes all 96 frames
+of the first four seconds and the final image. Each MP4 end message
+reported 9,999,999 microseconds. The file remained open through
+both seeks. Matroska retained the previous result of 9,999,666
+microseconds for the same test. Panel timing is unverified.
+
+A fresh Jellyfin 12.4 server sent the HEVC file directly. A request at
+4.5 seconds delivered 146 packets beginning at the four-second key
+picture. Seeking ahead to 8.3 seconds delivered 50 packets from eight
+seconds. Returning to zero delivered all 240. The bytes and timestamps
+matched the originals and the server retained the pause at 4.5 seconds.
+A second copy had an extra media region. It came back in Matroska
+from the four-second key with the same 146 HEVC packets, within 1 ms.
+The two test files were silent. This check uses the native Player
+client and has no effect on the separate Cast HLS stall.
+
+### The high-bitrate title through Jellyfin
+
+A separate isolated server test copied the video track from the same
+[67 Mbps test title](changes/cast-streaming.md) into a silent MP4,
+without re-encoding. HEVC Main 10, 3840 × 2160, 24 fps, 40 seconds.
+With the development client's address space capped at 64 MiB, the
+first picture message was available after 397 ms. Reading all
+337,254,009 bytes of picture messages took 1.103 s in all. The gap
+between messages after the first was 2.34 ms at the 95th percentile
+and at most 6.08 ms. Peak address space was 12,688 KiB. End was
+39,999,999 microseconds.
+
+The host client read as quickly as possible over a local connection.
+These times exclude decoding, playback and the display clock. A
+separate FFmpeg decode matched the source hashes for all 960 images,
+including the first 96. The 960 presentation times matched ffprobe
+within one microsecond. The TV, a home network and Cast's HLS
+receiver still need independent measurements.
+
+## Using Player in development
+
+* On a compatible build turn on Networking, Lumo Hub and Lumo
+  Player in System. Open Home → Apps → Lumo Player. A Hub or
+  app lock applies before the server page opens.
+* The owner picks a server or types its address, then confirms a
+  six-digit Quick Connect code in a signed-in Jellyfin client. Show why
+  a server failed and offer a retry and the settings. The server
+  credential belongs to Player alone.
+* Begin with Continue Watching, next episodes and libraries. A list
+  has seven visible rows, a details panel and left and right page
+  jumps. A title shows the year or episode, length and planned
+  conversion. Offer resume, start from the beginning, sound and
+  subtitles. Keep the focused row when returning.
+* Read compatible original Matroska and MP4 files in ranges.
+  Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
+  subtitles. Check the actual video headers before sending pictures
+  to the base. The server's reference count is insufficient.
+* Leave details visible during startup. After 150 ms show “Opening…”.
+  Back can cancel. Reveal the picture after about 50 ms of progress
+  on the display or a confirmed paused picture. Check this transition
+  with a camera. Preserve the page while a movie ends or fails.
+* OK or Play/Pause toggles pause. Left, Right, Rewind and Forward
+  jump by ten seconds. Show the requested position immediately,
+  gathering more jumps while waiting for acknowledgement. Info
+  reveals the bar. Up and Down open the track choices. Back or Stop
+  ends the film and returns to details. Exit leaves Player. The
+  volume buttons still control the TV.
+* Place up to three lines of subtitles above the bar. Hide the bar
+  four seconds after the last key unless paused or buffering.
+  Report progress every ten seconds, on pause, seek and stop.
+* Selecting another input or losing the visit ends playback.
+  Reopen Player through Apps and use Resume after the normal
+  lock checks. Keeping a paused visit across input changes is
+  still planned.
+
+## Interfaces and installation
+
+The [visit protocol](../line/src/player.rs) identifies each visit and
+its pages. The [library](../player/src/library.rs) owns the selected
+account. A failed call produces a short local message. Network calls
+run away from the screen loop. Keep secrets out of Hub, Base, logs,
+command arguments and assistant replies. A connection to the media
+socket requires the Player user and a current visit.
+
+The stdio assistant starts with an offline sample. Inspection uses
+the same library. For control, require the owner's choice on the TV,
+a reviewed plan, the same visit and readback. No assistant command
+signs in, signs out or removes content.
+
+The [owner-only package](../player/README.md#owner-update-pairs)
+installs the client separately from the base. Turning Player off
+stops the service and keeps the sign-in. Use Player → Settings →
+Sign Out to end the server session. [Confirmed removal](alone.md#removing-lumo-player)
+also clears the saved login on the TV, even when the server is offline.
+The TV retains its app lock. Factory reset includes the client
+folder. Check discovery through the TV firewall.
+
+Player shares the Hub input with Web apps. Only the private
+Player connection on that input receives the Player loss message.
+A new Web sink can request its [own pair of counts](../web/movie/README.md#picture-counts).
+Player status
+shows an unknown count until the first measurement. Totals exclude
+preroll after a jump. They cannot establish what the panel showed.
+
+## Later work
+
+After proving rows, add cached posters and shelves. Plan four wide
+resume cards with a progress line and twelve posters per library.
+Keep focus and movement at one refresh per step. Add picture
+subtitles, music and the other [planned servers](roadmap.md#lumo-player)
+individually.
+
+Litefin is a Web Engine app with its own session, interface and player.
+Test its login, progress, tracks and return to the same row separately.
+Neither app's results establish playback in the other.

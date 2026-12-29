@@ -1,25 +1,40 @@
 # One change at a time
 
-**M60-D1 · SmartCast 11.0.120.1-1 · group 215 · December 21, 2026**
+**M60-D1 · firmware 11.0.120.1-1 · group 215 · December 28, 2026**
 
-**[Lumo Home](home.md) is in emulator development.** The new comparison
-replaces a whole program in a disposable guest. Existing physical
+The reference TV runs [Lumo as its only system](../alone.md).
+Use the [installed build and rollback](../handoff.md) for a new
+comparison. The [release issues](../issues.md) distinguish measurements
+on this TV from guest results and work that still needs an observer.
+
+For work on the current base, see [movie completion](movie-completion.md),
+[Chromecast sound and video](cast.md), [upright playback](cast-portrait.md),
+[streaming trials](cast-streaming.md), [sound timing](film-sound.md),
+[picture list and page entry](menu-rows.md),
+[Lumo Hub on the bare system](hub.md), [Web Engine, Litefin and Immich Lite](web.md),
+[GPU presentation in the ARM guest](web-graphics.md) and
+[direct and segmented Web playback](web-streaming.md). The comparisons below
+record the earlier environment.
+
+## SmartCast comparisons through December 21, 2026
+
+**[Lumo Home](home.md) was in emulator development.** That comparison
+replaced a whole program in a disposable guest. Existing physical
 installations and comparisons remain separate.
 
-**Read-only status is available on the PC.** The
+**Read-only status was available on the PC.** The
 [temporary ARM observer](manager.md#physical-observer-trial) ran on
-the M60-D1 and was removed. The physical baseline stays on changes 1 and 2.
-The comparisons below describe the software we need to preserve.
+the M60-D1 and was removed. The physical baseline then included changes 1 and 2.
 
 [Reproduce the results](../reproduce.md) from the included data or
 build each changed file locally from your own unmodified copy.
 
-**Changes 1 and 2 are active on the TV.** The [camera check](settings.md#camera-check-after-restart)
+**Changes 1 and 2 were active on the TV.** The [camera check](settings.md#camera-check-after-restart)
 confirmed the shorter Settings transition on three openings.
 The [storage check](storage.md#physical-process-comparison) found
 one daemon and no recurring sleep process after a separate restart.
-The system mount is read-only. Keep both changes in future controls.
-Wait for the owner's decision before moving on. The comparisons
+The system mount was read-only. Both changes stayed in those controls.
+That stage awaited the owner's decision. The comparisons
 between Settings files used the emulator. The two existing
 [service fixes](../apps.md#existing-service-changes) in the `current`
 comparison stayed in place.
@@ -39,12 +54,12 @@ In one [camera pair](observations.md#fresh-and-connected-menu),
 Settings reached the same threshold at 120–168 ms connected and
 404–457 ms fresh. Both Exit presses restored HDMI-5.
 
-| Change | Only component varied | What to check | Current decision |
+| Change | Only component varied | What to check | Decision on December 21 |
 | --- | --- | --- | --- |
 | [Lumo Home](home.md) | Control API manager in a disposable guest | Handset input, visible frames, service health and restoration | Emulator only. The full remote contract is still required. |
 | [Lumo observer](manager.md#physical-observer-trial) | Temporary process in TV RAM | Selection, idle activity, unchanged service identities and removal | Passed and removed. The PC viewer remains available. |
 | [Settings transition](settings.md) | Native Settings background resource | Time to the intended row and return to the input | Verified on one TV. The five-position slide was gone and both Exit and Back restored HDMI-5. |
-| [Storage launcher](storage.md) | Waiting for the existing child | Child creation, retries, duplicate processes and continued operation | Active on one TV. Polling stopped in the sampled interval. The cause of an early emulator exit remains open. |
+| [Storage launcher](storage.md) | Waiting for the existing child | Child creation, retries, duplicate processes and continued operation | Was active on one TV. Polling stopped in the sampled interval. The cause of an early emulator exit remains open. |
 | [SmartCast startup](startup.md) | How the last service is launched | Ownership, restart and shutdown | Hold. One fewer exited process comes with a different supervisor. |
 | [Background timer](timer.md) | Delay calculation in the shared timer worker | CPU, switches, callbacks and first use | Emulator only. The original zero-wait variant increased switches. |
 | [Background period](next.md#what-the-guest-changes) | One callback period in the native app | CPU, signal changes, controls and wake | Hold for an active-input explanation. |
@@ -153,8 +168,9 @@ of a TV that cannot start.
 
 ## Before any later physical rollout
 
-Each physical change needs separate authorization. Start from the
-**actual working state at that time**.
+Use the owner's [standing testing permission and hold rule](../board.md#when-a-change-is-allowed)
+for the reference set at this stage. Start from the **actual working
+state at that time**.
 Keep the original file, metadata, ownership, permissions, links, matching
 build and any earlier edits together in the private record. Check the
 proposed difference against that state and rehearse restoring only that

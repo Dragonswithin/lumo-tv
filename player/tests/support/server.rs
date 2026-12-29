@@ -1,0 +1,557 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A stand-in for a Jellyfin server, for a guest without a network and for tests of the client.
+//!
+//! It answers what Lumo Player asks for in the words of Jellyfin 12.4, and its titles are those of
+//! `Sample`. So whatever a client finds here has to be the same as what the sample says itself.
+//! It is as strict as the real one where a client can go wrong: nothing personal without the key,
+//! lists in chunks over HTTP/1.1, and a file in the wanted range. It proves nothing about the real
+//! server. That one runs in the lab, see `lab/jellyfin.py`.
+//!
+//! What a film shows is `ID.mkv` in a folder. What a server makes from it, from second N on, is
+//! `ID-N.mkv` there. Both can be missing, and then only the film fails. `/lab/reports` has what the
+//! client has said about its films, for the check at the end.
+//!
+//! Each connection has a thread and lasts until the client closes it.
+use httparse::{EMPTY_HEADER, Request, Status};
+use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish};
+use lumo_player::sample::{CODE, LOOKS, SERVER, Sample, Stream, USER};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{ErrorKind, Read, Result, Seek, SeekFrom, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+const SERVER_ID: &str = "5a3b1e00000000000000000000000001";
+const USER_ID: &str = "5a3b1e00000000000000000000000002";
+/// They open nothing but this stand-in.
+const SECRET: &str = "5a3b1e00000000000000000000000003";
+const KEY: &str = "5a3b1e00000000000000000000000004";
+const LONGEST_REQUEST: usize = 64 * 1024;
+
+/// Answer every connection until the program ends.
+pub fn serve(listener: TcpListener, films: &Path) {
+    let server = Arc::new(StandIn {
+        state: Mutex::default(),
+        films: films.into(),
+    });
+    for stream in listener.incoming().flatten() {
+        let server = server.clone();
+        // A client may leave in the middle of a film.
+        thread::spawn(move || server.talk(stream).ok());
+    }
+}
+
+#[derive(Default)]
+struct State {
+    library: Sample,
+    /// How often a client has asked about the code. `None` without one.
+    looks: Option<u32>,
+    reports: Vec<Value>,
+    revoked: bool,
+}
+
+struct StandIn {
+    state: Mutex<State>,
+    films: PathBuf,
+}
+
+struct Question {
+    method: String,
+    /// The parts between the slashes, and the values by their names, in small letters.
+    path: Vec<String>,
+    values: HashMap<String, String>,
+    has_key: bool,
+    /// The first byte and the last one.
+    range: Option<(u64, Option<u64>)>,
+    body: Value,
+    /// HTTP/1.1, so another question can follow.
+    stays: bool,
+}
+
+enum Answer {
+    Json(Value),
+    Text(String),
+    Done,
+    /// The file itself, in any range.
+    File(PathBuf),
+    /// The same as if it was made at this moment: nobody knows its length.
+    Running(PathBuf),
+    Refused(u16),
+}
+
+impl StandIn {
+    fn talk(&self, mut stream: TcpStream) -> Result<()> {
+        let mut data = Vec::new();
+        while let Some(question) = read(&mut stream, &mut data)? {
+            let answer = self.answer(&question);
+            send(&mut stream, &question, answer)?;
+            if !question.stays {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn answer(&self, question: &Question) -> Answer {
+        let path: Vec<&str> = question.path.iter().map(String::as_str).collect();
+        let path = (question.method.as_str(), &path[..]);
+        let value = |name: &str| question.values.get(name).map_or("", String::as_str);
+        let mut state = self.state.lock().unwrap();
+        let State {
+            library,
+            looks,
+            reports,
+            revoked,
+        } = &mut *state;
+        let is_confirmed = |looks: Option<u32>| looks.is_some_and(|looks| looks > LOOKS);
+        let code = |looks| {
+            Answer::Json(json!({
+                "Authenticated": is_confirmed(looks), "Secret": SECRET, "Code": CODE,
+                "DateAdded": "2026-12-28T00:00:00.0000000Z",
+            }))
+        };
+        match path {
+            ("GET", ["system", "info", "public"]) => {
+                return Answer::Json(json!({
+                    "Id": SERVER_ID, "ServerName": SERVER, "Version": "12.4.0",
+                    "ProductName": "Jellyfin Server", "StartupWizardCompleted": true,
+                }));
+            }
+            ("GET", ["quickconnect", "enabled"]) => return Answer::Json(true.into()),
+            ("POST", ["quickconnect", "initiate"]) => {
+                *looks = Some(0);
+                return code(*looks);
+            }
+            ("GET", ["quickconnect", "connect"]) if value("secret") == SECRET => {
+                *looks = looks.map(|looks| looks + 1);
+                return looks.map_or(Answer::Refused(404), |looks| code(Some(looks)));
+            }
+            ("POST", ["users", "authenticatewithquickconnect"])
+                if question.body["Secret"] == SECRET && is_confirmed(*looks) =>
+            {
+                *looks = None;
+                *revoked = false;
+                return Answer::Json(json!({
+                    "User": {"Id": USER_ID, "Name": USER, "ServerId": SERVER_ID,
+                             "Policy": {"IsAdministrator": false}},
+                    "AccessToken": KEY, "ServerId": SERVER_ID,
+                }));
+            }
+            _ if !question.has_key || *revoked => return Answer::Refused(401),
+            _ => {}
+        }
+        let list = |items: Vec<Item>| {
+            let number = |name| value(name).parse::<usize>().ok();
+            let start = number("startindex").unwrap_or(0);
+            let count = number("limit").unwrap_or(usize::MAX);
+            let some = items.iter().skip(start).take(count).map(entry);
+            Answer::Json(json!({
+                "Items": some.collect::<Vec<_>>(), "TotalRecordCount": items.len(),
+                "StartIndex": start,
+            }))
+        };
+        let found = match path {
+            ("GET", ["userviews"]) => library.home().map(|home| list(home.folders)),
+            ("GET", ["useritems", "resume"]) => library.home().map(|home| list(home.begun)),
+            ("GET", ["shows", "nextup"]) => library.home().map(|home| list(home.next)),
+            ("GET", ["shows", show, "seasons"]) => library.list(show).map(list),
+            ("GET", ["shows", _, "episodes"]) => library.list(value("seasonid")).map(list),
+            ("GET", ["items"]) => match value("searchterm") {
+                "" => library.list(value("parentid")).map(list),
+                words => library.search(words).map(list),
+            },
+            ("GET", ["items", id]) => self.details(library, id).map(Answer::Json),
+            ("POST", ["items", id, "playbackinfo"]) => {
+                self.playback(library, id, &question.body).map(Answer::Json)
+            }
+            ("GET", ["videos", id, "stream"]) => Ok(Answer::File(self.film(id, ""))),
+            ("GET", ["videos", id, "stream.mkv"]) => {
+                let ticks = value("starttimeticks").parse().unwrap_or(0);
+                let from = format!("-{}", time(ticks).as_secs());
+                Ok(Answer::Running(self.film(id, &from)))
+            }
+            ("GET", ["videos", id, _, "subtitles", number, "stream.srt"]) => library
+                .subtitles(id, number.parse().unwrap_or(0))
+                .map(Answer::Text),
+            ("POST", ["sessions", "playing", rest @ ..]) => {
+                let body = &question.body;
+                reports.push(json!({"event": rest.first().unwrap_or(&"playing"), "body": body}));
+                report(library, rest, body).map(|()| Answer::Done)
+            }
+            ("POST", ["sessions", "logout"]) => {
+                *revoked = true;
+                Ok(Answer::Done)
+            }
+            ("GET", ["lab", "reports"]) => Ok(Answer::Json(reports.clone().into())),
+            _ => Err("unknown"),
+        };
+        found.unwrap_or(Answer::Refused(404))
+    }
+
+    fn film(&self, id: &str, from: &str) -> PathBuf {
+        // Only a number can be a part of the path.
+        let id = u128::from_str_radix(id, 16).unwrap_or(0);
+        self.films.join(format!("{id:032x}{from}.mkv"))
+    }
+
+    /// An entry with everything about its file.
+    fn details(&self, library: &mut Sample, id: &str) -> lumo_player::library::Result<Value> {
+        let Ok(title) = library.title(id) else {
+            // A folder or a show has no file.
+            let parent = library.parent(id)?;
+            let list = parent.map_or("0".into(), |parent| parent.id);
+            let items = library.list(&list)?;
+            return items
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| {
+                    let mut data = entry(item);
+                    if item.kind == Kind::Season {
+                        data["SeriesId"] = list.into();
+                    }
+                    data
+                })
+                .ok_or("gone");
+        };
+        let mut json = entry(&title.item);
+        json["Overview"] = title.about.as_str().into();
+        json["MediaSources"] = json!([self.source(library, id)?]);
+        json["MediaStreams"] = json["MediaSources"][0]["MediaStreams"].clone();
+        Ok(json)
+    }
+
+    fn source(&self, library: &mut Sample, id: &str) -> lumo_player::library::Result<Value> {
+        let title = library.title(id)?;
+        let size = self.film(id, "").metadata().map_or(0, |file| file.len());
+        let (range, kind) = match title.picture.range {
+            Range::Sdr => ("SDR", "SDR"),
+            Range::Hdr10 => ("HDR", "HDR10"),
+            Range::Hlg => ("HDR", "HLG"),
+            Range::DolbyVision => ("HDR", "DOVI"),
+        };
+        let mut streams = vec![json!({
+            "Type": "Video", "Index": 0, "Codec": codec(title.picture.height),
+            "Width": title.picture.width, "Height": title.picture.height,
+            "VideoRange": range, "VideoRangeType": kind,
+            "BitDepth": if range == "SDR" { 8 } else { 10 },
+            "AverageFrameRate": 24, "RealFrameRate": 24, "IsInterlaced": false,
+            // The real one says 1 for every film, whatever is in it.
+            "RefFrames": 1, "IsDefault": true, "IsForced": false, "IsExternal": false,
+        })];
+        streams.extend((1..).zip(library.streams(id)?).map(stream));
+        Ok(json!({
+            "Id": id, "Name": title.item.name, "Protocol": "File", "Type": "Default",
+            "Container": "mkv", "Size": size, "IsRemote": false,
+            "RunTimeTicks": ticks(title.item.length), "MediaStreams": streams,
+            "DefaultAudioStreamIndex": 1,
+        }))
+    }
+
+    /// Whether the player takes the file as it is, by the formats that it has named.
+    fn playback(
+        &self,
+        library: &mut Sample,
+        id: &str,
+        body: &Value,
+    ) -> lumo_player::library::Result<Value> {
+        let mut source = self.source(library, id)?;
+        let sound = body["AudioStreamIndex"].as_u64().unwrap_or(1);
+        let streams = &source["MediaStreams"];
+        let codecs = [&streams[0]["Codec"], &streams[sound as usize]["Codec"]];
+        let names = |list: &Value, codec: &Value| {
+            let mut names = list.as_str().unwrap_or_default().split(',');
+            names.any(|name| *codec == name)
+        };
+        let profiles = body["DeviceProfile"]["DirectPlayProfiles"].as_array();
+        let fits = |profile: &Value| {
+            profile["Type"] == "Video"
+                && names(&profile["Container"], &"mkv".into())
+                && names(&profile["VideoCodec"], codecs[0])
+                && names(&profile["AudioCodec"], codecs[1])
+        };
+        let fits = profiles.is_some_and(|profiles| profiles.iter().any(fits));
+        source["SupportsDirectPlay"] = fits.into();
+        source["SupportsDirectStream"] = fits.into();
+        source["SupportsTranscoding"] = (!fits).into();
+        if !fits {
+            source["TranscodingContainer"] = "mkv".into();
+            source["TranscodingSubProtocol"] = "http".into();
+            source["TranscodingUrl"] =
+                format!("/videos/{id}/stream.mkv?MediaSourceId={id}&AudioStreamIndex={sound}")
+                    .into();
+        }
+        for stream in source["MediaStreams"].as_array_mut().into_iter().flatten() {
+            if stream["Type"] == "Subtitle" {
+                let url = format!(
+                    "/Videos/{id}/{id}/Subtitles/{}/0/Stream.srt",
+                    stream["Index"]
+                );
+                stream["DeliveryMethod"] = "External".into();
+                stream["DeliveryUrl"] = url.into();
+            }
+        }
+        Ok(json!({"MediaSources": [source], "PlaySessionId": SECRET}))
+    }
+}
+
+fn report(library: &mut Sample, event: &[&str], body: &Value) -> lumo_player::library::Result<()> {
+    let moment = match event {
+        [] => Moment::Begins,
+        ["progress"] if body["IsPaused"] == true => Moment::Paused,
+        ["progress"] => Moment::Plays,
+        ["stopped"] => Moment::Ends,
+        _ => return Err("unknown"),
+    };
+    if moment == Moment::Begins {
+        library.open(&Wish {
+            id: body["ItemId"].as_str().unwrap_or_default().into(),
+            from: Duration::ZERO,
+            sound: None,
+        })?;
+    }
+    library.report(moment, time(body["PositionTicks"].as_u64().unwrap_or(0)))
+}
+
+/// A tick is a tenth of a microsecond.
+fn ticks(time: Duration) -> u64 {
+    time.as_micros() as u64 * 10
+}
+
+fn time(ticks: u64) -> Duration {
+    Duration::from_micros(ticks / 10)
+}
+
+fn codec(height: u32) -> &'static str {
+    if height > 1080 { "hevc" } else { "h264" }
+}
+
+/// An entry as a list has it. What it does not have is missing, as on the real one.
+fn entry(item: &Item) -> Value {
+    let kind = match item.kind {
+        Kind::Folder => "CollectionFolder",
+        Kind::Show => "Series",
+        Kind::Season => "Season",
+        Kind::Film => "Movie",
+        Kind::Episode => "Episode",
+    };
+    let mut json = json!({
+        "Id": item.id, "ServerId": SERVER_ID, "Name": item.name, "Type": kind,
+        "IsFolder": !item.kind.plays(),
+        "UserData": {"PlaybackPositionTicks": ticks(item.position), "Played": item.is_seen,
+                     "PlayCount": 0, "IsFavorite": false, "Key": item.id, "ItemId": item.id},
+    });
+    let mut add = |name: &str, value: Option<Value>| {
+        if let Some(value) = value {
+            json[name] = value;
+        }
+    };
+    let is_shows = item.name == "Shows";
+    let folder = if is_shows { "tvshows" } else { "movies" };
+    add(
+        "CollectionType",
+        (item.kind == Kind::Folder).then(|| folder.into()),
+    );
+    add("ProductionYear", item.year.map(Into::into));
+    add("SeriesName", item.show.as_deref().map(Into::into));
+    if item.kind == Kind::Season {
+        add("IndexNumber", item.season.map(Into::into));
+    } else {
+        add("ParentIndexNumber", item.season.map(Into::into));
+        add("IndexNumber", item.episode.map(Into::into));
+    }
+    if item.kind.plays() {
+        add("RunTimeTicks", Some(ticks(item.length).into()));
+        add("MediaType", Some("Video".into()));
+    }
+    json
+}
+
+fn stream((index, stream): (u32, &Stream)) -> Value {
+    let is_sound = stream.medium == Medium::Sound;
+    let mut json = json!({
+        "Type": if is_sound { "Audio" } else { "Subtitle" }, "Index": index,
+        "Codec": stream.codec, "Language": stream.language,
+        "IsDefault": index == 1, "IsForced": false, "IsExternal": false,
+    });
+    if let Some(name) = stream.name {
+        json["Title"] = name.into();
+    }
+    if is_sound {
+        json["Channels"] = stream.channels.into();
+        json["SampleRate"] = 48000.into();
+    } else {
+        json["IsTextSubtitleStream"] = true.into();
+        json["SupportsExternalStream"] = true.into();
+    }
+    json
+}
+
+/// The next question, or nothing if the client has left. `data` keeps what came too early.
+fn read(stream: &mut TcpStream, data: &mut Vec<u8>) -> Result<Option<Question>> {
+    let bad = || std::io::Error::from(ErrorKind::InvalidData);
+    let mut more = |data: &mut Vec<u8>| -> Result<bool> {
+        let mut piece = [0; 4096];
+        let count = stream.read(&mut piece)?;
+        data.extend_from_slice(&piece[..count]);
+        Ok(count > 0)
+    };
+    loop {
+        let mut headers = [EMPTY_HEADER; 32];
+        let mut request = Request::new(&mut headers);
+        if let Status::Complete(head) = request.parse(data).map_err(|_| bad())? {
+            let header = |name: &str| {
+                let mut headers = request.headers.iter();
+                let header = headers.find(|header| header.name.eq_ignore_ascii_case(name))?;
+                std::str::from_utf8(header.value).ok()
+            };
+            let length = header("Content-Length").map_or(Ok(0), str::parse::<usize>);
+            let length = length.map_err(|_| bad())?;
+            let (path, values) = request
+                .path
+                .unwrap_or("/")
+                .split_once('?')
+                .unwrap_or((request.path.unwrap_or("/"), ""));
+            let values = values.split('&').filter_map(|pair| pair.split_once('='));
+            let range = header("Range").and_then(|range| {
+                let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
+                Some((first.parse().ok()?, last.parse().ok()))
+            });
+            let mut question = Question {
+                method: request.method.unwrap_or_default().into(),
+                path: path
+                    .to_lowercase()
+                    .split('/')
+                    .skip(1)
+                    .map(Into::into)
+                    .collect(),
+                values: values
+                    .map(|(name, value)| (name.to_lowercase(), plain(value)))
+                    .collect(),
+                has_key: header("Authorization")
+                    .is_some_and(|value| value.contains(&format!("Token=\"{KEY}\""))),
+                range,
+                body: Value::Null,
+                stays: request.version == Some(1),
+            };
+            while data.len() < head + length {
+                if length > LONGEST_REQUEST || !more(data)? {
+                    return Err(bad());
+                }
+            }
+            question.body = serde_json::from_slice(&data[head..head + length]).unwrap_or_default();
+            data.drain(..head + length);
+            return Ok(Some(question));
+        }
+        if data.len() > LONGEST_REQUEST {
+            return Err(bad());
+        }
+        if !more(data)? {
+            return Ok(None);
+        }
+    }
+}
+
+/// A value without the signs that an address needs.
+fn plain(value: &str) -> String {
+    let mut bytes = value.bytes();
+    let mut plain = Vec::new();
+    while let Some(byte) = bytes.next() {
+        plain.push(match byte {
+            b'+' => b' ',
+            b'%' => {
+                let digits = [bytes.next(), bytes.next()].map(Option::unwrap_or_default);
+                let digits = std::str::from_utf8(&digits).unwrap_or_default();
+                u8::from_str_radix(digits, 16).unwrap_or(b'?')
+            }
+            byte => byte,
+        });
+    }
+    String::from_utf8_lossy(&plain).into()
+}
+
+fn send(stream: &mut TcpStream, question: &Question, answer: Answer) -> Result<()> {
+    let mut head = |status: &str, more: &str| {
+        let last = if question.stays {
+            ""
+        } else {
+            "Connection: close\r\n"
+        };
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\nServer: Kestrel\r\n{more}{last}\r\n"
+        )
+    };
+    match answer {
+        Answer::Done => head("204 No Content", ""),
+        Answer::Refused(status) => head(&format!("{status} Refused"), "Content-Length: 0\r\n"),
+        Answer::Json(value) => {
+            let kind = "Content-Type: application/json; charset=utf-8\r\n";
+            head("200 OK", &(kind.to_owned() + pieces(question)))?;
+            send_all(stream, question, &mut value.to_string().as_bytes())
+        }
+        Answer::Text(text) => {
+            head("200 OK", &format!("Content-Length: {}\r\n", text.len()))?;
+            stream.write_all(text.as_bytes())
+        }
+        Answer::File(path) => {
+            let Ok(mut file) = File::open(path) else {
+                return head("404 Refused", "Content-Length: 0\r\n");
+            };
+            let all = file.metadata()?.len();
+            let (first, last) = question.range.unwrap_or((0, None));
+            let end = last.map_or(all, |last| all.min(last.saturating_add(1)));
+            if question.range.is_some() && first >= end {
+                let all = format!("Content-Range: bytes */{all}\r\nContent-Length: 0\r\n");
+                return head("416 Range Not Satisfiable", &all);
+            }
+            let length = end - first;
+            let mut fields = format!("Accept-Ranges: bytes\r\nContent-Length: {length}\r\n");
+            let status = match question.range {
+                Some(_) => {
+                    fields += &format!("Content-Range: bytes {first}-{}/{all}\r\n", end - 1);
+                    "206 Partial Content"
+                }
+                None => "200 OK",
+            };
+            head(status, &fields)?;
+            file.seek(SeekFrom::Start(first))?;
+            std::io::copy(&mut file.take(length), stream).map(drop)
+        }
+        Answer::Running(path) => {
+            let Ok(mut file) = File::open(path) else {
+                return head("404 Refused", "Content-Length: 0\r\n");
+            };
+            head("200 OK", pieces(question))?;
+            send_all(stream, question, &mut file)
+        }
+    }
+}
+
+fn pieces(question: &Question) -> &'static str {
+    match question.stays {
+        true => "Transfer-Encoding: chunked\r\n",
+        false => "",
+    }
+}
+
+/// Data of an unknown length: in chunks, or up to the end of an old connection.
+fn send_all(stream: &mut TcpStream, question: &Question, data: &mut impl Read) -> Result<()> {
+    let mut piece = [0; 4000];
+    loop {
+        let count = data.read(&mut piece)?;
+        if question.stays {
+            write!(stream, "{count:x}\r\n")?;
+        }
+        stream.write_all(&piece[..count])?;
+        if question.stays {
+            stream.write_all(b"\r\n")?;
+        }
+        if count == 0 {
+            return Ok(());
+        }
+    }
+}

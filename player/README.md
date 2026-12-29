@@ -1,0 +1,417 @@
+# Lumo Player
+
+Films from a home server, drawn by Lumo TV. The client, pages and playback
+process work in the isolated server lab. There is no Player on the
+reference TV. See the [integration plan](../docs/lumo-player.md).
+
+## What is there
+
+| File | For |
+| --- | --- |
+| [`line/src/player.rs`](../line/src/player.rs) | The words between the player and the base: pages of a visit, orders for the film, how it goes, subtitles. |
+| [`src/library.rs`](src/library.rs) | The one interface to a server: account, lists, details, a film as a file or a stream, and reports about it. Pages, film and assistants know nothing else. |
+| [`src/sample.rs`](src/sample.rs) | A library without a server, with one of everything that a page has to cope with. |
+| [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
+| [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, search, subtitles, choice of file or running stream, and progress. |
+| [Words](src/words.rs) and [subtitles](src/subtitles.rs) | Short titles, honest format descriptions and up to three lines of timed SubRip text. |
+
+## The rules between the parts
+
+- The base draws and knows the keys. The player never hears a key, only an order such as `pause`.
+- A row of a page opens a film. Sound and subtitles are a page, too.
+- The connection of a visit is the visit. When it ends, the film ends, and the server hears where that was.
+- A library tells facts, and the pages make the words. A failure is a sentence of ours, never one of the server.
+- Each call of a library may take 8 seconds. So its thread belongs to nobody who draws or feeds a film.
+- The key of the server stays with the player, in a folder that only its user can read.
+
+## The stand-in server
+
+A guest of the emulator has no network, so its server has to run inside:
+
+```
+cargo run --example server -- FOLDER [ADDRESS]
+```
+
+It answers at `127.0.0.1:8096` for every request of the plan: the code (confirmed at the fourth look), libraries,
+continue watching, next episodes, search, details, the form of a film, files in ranges, subtitles and reports. What a
+client gets has to equal [`Sample`](src/sample.rs), which is the best test for one. It does not answer the broadcast.
+
+`FOLDER/ID.mkv` is the file of a film, and `FOLDER/ID-60.mkv` is what the server makes from it, from second 60 on.
+"Night Flight" has DTS and needs that. `/lab/reports` lists what the client has said about its films.
+
+It is no proof for the real server. [The lab](../lab/jellyfin.py) has one.
+
+## Checks
+
+`make test-player` checks format, lints and tests on this computer. The words of `line` belong to `make test-base`.
+
+Run `make check-player-server` with the archives from
+`make fetch-jellyfin`. The test gives a fresh Jellyfin instance two
+silent synthetic videos and an ordinary viewer. It uses a separate
+network namespace, with no access to the home network or media.
+The same Player client signs in through Quick Connect, navigates,
+reads an external subtitle, seeks in the original file, reports a
+pause and stop, checks the saved position on the title and welcome
+page, requests another film as a running stream and signs out.
+
+Use `make check-player-mp4` for direct delivery and the fallback to
+Matroska in the same server session. The otherwise identical second
+file contains another media region. The lab compares each resulting
+packet to the source and checks the saved position. The TV and the
+owner's own library are outside both tests.
+
+For the [high-bitrate check](../docs/lumo-player.md#the-high-bitrate-title-through-jellyfin)
+run `make check-player-uhd PLAYER_UHD=/path/to/disc-2160p24.mp4` with
+the 40-second 24 fps clear HEVC lab sample. The sandbox copies only
+the picture track into an isolated library. It caps the client at
+64 MiB, times unpaced delivery and then compares every timestamp and
+decoded picture. It cannot measure panel motion.
+
+## One server per session
+
+The [reader](src/wire.rs) accepts a bare local name and port or
+an explicit HTTP or HTTPS URL. A bare host uses Jellyfin's local
+port 8096. Plain HTTP is limited to private or loopback addresses
+and leaves credentials visible to that network. Use HTTPS with a
+trusted certificate for privacy. There are no redirects, cookies
+or system proxies. The URL path may contain a proxy prefix.
+
+Opening the index and any fallback request share the original
+operation deadline. After opening, each film read gets a fresh
+timeout. The client
+validates range positions and total length and compares the
+entity tag, where available, when opening another range. Servers
+without a tag can replace a file with another of the same size
+without detection. Metadata and subtitle responses are limited
+to 2 MiB apiece.
+
+### Measurement on Jellyfin 12.4.0
+
+In a disposable network namespace, two synthetic silent ten-second
+MP4 files at 320 × 180 and 24 fps arrived as Matroska. H.264 and
+HEVC each retained all 240 compressed packets. The server marked
+the container change as transcoding. A request for 4.5 seconds
+began with the keyframe at 4 seconds, initially timestamped zero.
+With `CopyTimestamps=true` the maximum timestamp difference was
+0.334 ms. The H.264 response preserved 144 packets and HEVC 146.
+Two HEVC pictures followed the keyframe in file order but carried
+earlier timestamps. Use presentation times to skip the lead-in.
+These measurements cover video delivery alone.
+
+## Reading MP4
+
+The [range reader](src/mp4.rs) handles a single self-contained,
+unfragmented media region, with the index either before or after it.
+It uses ISO base media [box names](https://mp4ra.org/registered-types/boxes)
+and [sample descriptions](https://mp4ra.org/registered-types/codecs).
+The [sample tables](https://developer.apple.com/documentation/quicktime-file-format/sample_atoms)
+give decode order, composition offsets, keyframes and chunk positions.
+The optional [field descriptor](https://developer.apple.com/library/archive/technotes/tn2162/_index.html)
+must describe progressive pictures. The movie and picture matrices must
+be identity transforms. A simple leading delay and media time offset
+are supported. More complex edits need server preparation.
+
+The metadata limit is 12 MiB, with at most 1,500,000 samples per
+selected track. Check every selected byte range before playback.
+The reader keeps the original timing runs and at most one seek
+checkpoint per 512 samples. A seek walks the tables from a checkpoint
+to the preceding key picture, without requesting intermediate packets.
+For active tracks it follows file order, using the same connection
+for contiguous media and gaps up to 64 KiB.
+
+The file test compares a progressive HEVC file, an AVC file with
+the index first and a second AVC file with signed composition offsets
+at 24000/1001 fps. All 720 packets matched ffprobe for bytes, key
+flags and presentation time to its printed precision. Four additional
+seeks per file matched from the preceding key through the last packet.
+A separate virtual file puts a two-hour index beyond 4 GiB and checks
+six seeks across chunk and checkpoint boundaries. These checks cover
+the reader on a development machine. TV playback and sound are pending.
+
+## Reading Matroska
+
+[Movie](src/matroska.rs) reads a direct file in ranges or a sequential
+response. It parses bounded [EBML elements](https://www.rfc-editor.org/rfc/rfc8794.html),
+uses the [Matroska block and timestamp rules](https://www.rfc-editor.org/rfc/rfc9559.html)
+and recognizes the [track identifiers](https://www.matroska.org/technical/codec_specs.html)
+for AVC, HEVC, AAC, AC-3 and E-AC-3. A recognized identifier alone
+does not establish playback. Unsupported transforms and encrypted
+tracks are refused. Reading a cue index is deferred until a seek.
+A running stream needs a fresh server request to jump.
+
+`make check-player-files` requires FFmpeg with libx264 and libx265,
+and ffprobe. It generates two silent ten-second 24 fps Matroska
+films. For each file and its pipe output, compare every compressed
+packet, timestamp and key flag against ffprobe. The December 28
+run matched all 240 packets on each of the four reads. Seeks to
+8.3 s, 4.5 s and zero started at 8 s, 4 s and zero. The whole
+remainder matched after each jump. No panel or audio was used.
+
+## Sending a film to Base
+
+[Feed](src/feed.rs) checks the first keyframe and declared packet
+lengths before it releases a Start message. It uses the same
+[Annex B conversion](../line/src/cast/video/annex.rs) as Cast.
+AVC checks both coded dimensions and the reference count of each
+sequence against the [TV measurements](../docs/changes/movie-completion.md#h264-reference-pictures-at-narrower-widths).
+HEVC checks size, chroma and depth. The same file can keep its
+decoder identity across a seek. A newly opened film gets a new one.
+If the original picture cannot be used, the client can ask for
+one converted stream. A conversion requested at the start counts
+toward that limit, including after seeking. A container change alone
+leaves the option to convert the picture if needed.
+
+For each of H.264 and HEVC, the silent message checks compared
+all 240 decoded frame hashes with FFmpeg's direct decode of the
+source. The opening 96 matched individually. After a jump to 8.3 s
+then back to 4.5 s, all 48 and 144 pictures from the preceding
+keyframes matched. The final timestamp was 9,999,666 µs each time.
+This covers message contents on the development computer. Verify
+hardware presentation after the seek, playback rate, the last
+picture and sound separately. The compressed sound path still
+needs tests.
+
+Run `make check-player-conversion` to test a film that looks valid
+in the server listing but exceeds the decoder's reference limit.
+The isolated Jellyfin 12.4 test generated a silent 1920 × 1080
+AVC source. FFmpeg confirmed 13 references in the source header.
+Player requested conversion and received four. All 48 pictures
+decoded, followed by all 240 from an unchanged second title.
+These are host results. The TV still needs a panel check.
+
+### Staying signed in
+
+[Storage](src/jellyfin/storage.rs) checks the Base reset marker before
+Player gives up privileges. The Player user alone opens its 0700
+directory and holds a lock. Only a successful login saves the selected
+origin, public server ID, two display names, random device ID, user ID
+and token in a private 0600 file. This is local access control. Anyone
+with administrative access to the TV can read the credential.
+
+On reopening, compare the public server ID before sending a saved
+credential. This helps when a server changes address. Only HTTPS
+authenticates the endpoint. Sign-out removes and syncs the local file
+first. A failed server logout leaves the token valid on that server.
+Remove the TV from the server's device list if necessary. A rejected
+login clears the local session. The reset and removal checks on an
+installed app are still due.
+
+## Pages in a visit
+
+[Visit](src/pages.rs) accepts orders for its own ticket. The home
+page offers a typed address or explicit discovery, followed by Quick
+Connect. Only reading the code page polls that code. A signed-in
+home has Continue Watching, Next Episodes, folders, search and
+settings. If the account loses its connection, the home page keeps a
+retry and the route to sign-out. Losing authorization closes access.
+Each visit starts with assistant access off.
+
+Base owns focus and history. Player names rows with stable item IDs
+and splits long lists into groups of 56 (eight screenfuls). A title
+keeps the selected tracks while a film plays and uses the last
+reported display position on return. The next title prefers the last
+chosen languages during this visit. A server can change what is
+available. The line on the title page is a prediction from the
+catalog. Stream admission still checks the file itself.
+
+### Display time
+
+[Controller](src/controller.rs) starts the film behind the title
+page. Require a displayed picture and 50 ms of motion, or a paused
+picture. Clock reports from the previous stream cannot advance a
+jump. A cancelled jump preserves the last confirmed position.
+The same clock triggers caption changes and progress reports. A
+streamed jump asks for another delivery. A direct one can keep the
+file and its decoder identity. One refusal can request conversion.
+
+A clean finish requires the last picture to drain, time within
+50 ms of the picture end and no more than two seconds missing from
+a known catalog length. Container rounding or a longer sound tail
+can differ. A larger discrepancy gets an early-end message. A
+30-second lack of progress while playing ends the attempt. These
+rules have controller tests with synthetic clocks. Actual display
+timing remains a separate check.
+
+### Local media socket
+
+[Transport](src/transport.rs) keeps the media socket nonblocking
+and gives one reader at most three packet requests ahead. The
+December 28 socket-pair tests sent all 240 pictures of the silent
+10-second AVC sample. A paused jump to 4.5 s sent 144 packets
+from the preceding keyframe under the same movie ID. Both ended
+with an acknowledged drain. A deliberately blocked read still
+allowed Stop within 150 ms, and losing the peer allowed another
+title to start. The peer supplied synthetic clock reports.
+
+## A private visit with Jellyfin
+
+Run `make check-player-service`. The lab starts the Player executable
+and a disposable Jellyfin in a separate network namespace, with no
+host devices or personal accounts. The player answers its supervisor
+within 500 ms during a blocked server request. The client signs in,
+selects the generated Fog film and receives the caption at the right
+display time, then pauses and jumps to 4.5 seconds. Closing just the
+retained control connection releases the media socket and saves
+the observed position. The December 28 test reopened Player and
+found the same viewer, Continue Watching and the saved title time.
+Signing out removed the private session file.
+
+Jellyfin and the Player process are real. The peer supplied the
+display clock, so the result does not establish panel timing. The
+TV build uses a separate user and compiled-in public trust roots.
+The host service exists for tests and has no default trust store.
+
+### A visit from Home
+
+Run `make check-player-hub` in the same lab. It drives Base with TV
+keys and phone text, with separate Hub and Player processes and a
+private socket for each film. In the December 28 check, Home → Apps
+→ Lumo Player opened Quick Connect. Searching found Fog, the chosen
+subtitle appeared and Pause stopped at 4.5 s on a test display clock.
+Back returned to the title with Resume and then to the selected search
+result. Exit closed the sockets. A new visit resumed the same film
+at the exact position reported by the first visit. The two visits
+had distinct media stream numbers. The test uses silent video.
+
+### Changing captions while paused
+
+`make check-player-captions` uses the same isolated server and a
+ten-second, video-only film with an external subtitle file. Base
+holds one stream at 1.5 seconds, partway through a two-second cue.
+The [test](../base/src/player_link/tests/library.rs) sends the same
+movie-specific changes as Phone Control and requires both the
+confirmed readback and the exact words, then empty text, then the
+words again. Finally it opens the track sheet using the CC command
+and checks the selection. Jellyfin 12.4.0 passed on December 28.
+This measures the text reaching Base with a supplied picture clock.
+Panel readability and real playback timing remain unverified.
+
+## Building for the M60-D1
+
+Run `make fetch` and `make fetch-player-roots` once. The second
+target verifies the public Debian archive pinned in
+[Web's lock file](../web/dependencies.lock). `PLAYER_SOURCES` may
+name an existing folder containing that archive. The default is
+`LUMO_SOURCES` or `sources`. Builds work offline. The only roots
+compiled into the ARM executable come from that file.
+
+`make build-player OUT=NEW_FOLDER` compares two static ARMv7
+builds and supplies the executable and the CA notice. It does
+not install either file. `make check-player-arm` uses the same
+build process in scratch and checks a Cortex-A9 user-mode start,
+the five sample tools, status, private folders, a supervisor
+probe and a clean exit. On December 28 the check passed with
+118 roots and a 1,627,508-byte executable. This check has no TV,
+personal library, display, audio output or network access.
+
+### Owner update pairs
+
+`make check-player-release` uses tiny generated files. Both
+readers require Hub, the Player CA notice and a matching version
+on the actual Base and Player socket paths. This check is for
+compatibility. Signature verification is separate. Build an
+owner-only update against an already compatible Base with
+`make build-player-release PLAYER_ACTION=add HUB_BASE=ARCHIVE OUT=NEW_FOLDER`.
+Select `update` to replace Player or `remove` to omit its program
+and notice. Each operation records both directions, carries any
+unrelated additions forward and saves the exact input archive as
+its inverse. If Player or a compatible Base is missing, the wrong
+operation fails. This command never contacts the TV.
+
+Applying an inverse that drops Player also counts as a removal.
+See [the confirmation and login rules](../docs/alone.md#removing-lumo-player).
+The starter in the trial enforces the choice at Keep. It stops
+if the private folder contains unexpected entries. A return to a
+starter that predates this check can leave login data in place.
+
+The [ARM check](../docs/lumo-player.md#arm-package-in-the-closed-guest)
+used an isolated emulator and a fresh Jellyfin instance. The worker
+uses the locked directory descriptor for saving and clearing the login.
+An approved viewer can close the app, stop the service and resume
+without authorizing another code. A new installation still needs
+a physical TV check.
+
+## Assistant setup
+
+`lumo-player mcp` serves the sample over stdio. It opens no port.
+For the development inspector, build with
+`make build-player-inspector OUT="$HOME/.local/bin"`. Use
+`$HOME/.local/bin/lumo-player-mcp` with no arguments as the client
+command. The inspector accepts no live folder.
+
+1. Call `player_status` with `{}` and check for `source: sample`.
+2. Use `player_home` to find folders, `player_list` with a folder
+   ID and `player_search` with a query. For another page pass the
+   returned `next_offset` as `offset`. The limit is 1 to 20 per list.
+3. Call `player_title` with the ID of a film or episode. Positions
+   and durations are milliseconds. Track numbers come from the
+   server. A zero duration can mean unknown.
+
+The sample is read only. Disconnect by stopping the client.
+
+An active local title reports `dropped_frames` as `null` until
+there is a measurement. Base counts backlog omissions and decoder
+losses during playback. It excludes decoder skips before the first
+picture after a seek. Player adds the most recent count from each
+stream in the title, ignoring duplicate or late readings. A displayed
+section with no reading leaves the total unknown. The counter cannot
+establish correct colors or frame order on the panel.
+
+### Attaching to one local visit
+
+On the TV, open Player, sign in, then open Settings and Assistant
+Access. Off is the default. Library permits the five reads against
+the active viewer's Jellyfin library, including viewing history.
+Playback also allows plans and confirmed changes to a film. The
+page shows the number of attached clients. Off, a permission change
+or closing the visit disconnects them. Access ends with the visit.
+
+An authorized local client can then run
+`/system/bin/lumo-player mcp run=/tmp/lumo-player`. The command
+does not reconnect. A disconnected client must open a new session.
+Use `player_status` to check the visit, open title and current film.
+`player_plan` requires a title ID and an action. Start or resume
+only the title open on the TV. During a film use play, pause, seek
+with `position_ms`, sound or subtitles with `track`, subtitles_off
+or stop. A plan shows the prior state and proposed change. After
+the owner's explicit confirmation, call `player_apply` with the
+plan ID and `confirm` set to true. It expires in 90 seconds and
+can be used once. Changing the page, stream or remote state can
+invalidate it. Check the reported state before trying another
+change, particularly after an unconfirmed result.
+
+Run `make check-player-access` for the isolated live test. The
+December 28 process test verified access changes, reads, title
+selection, confirmation, readback from the clock peer, subtitle
+selection, a paused jump, remote priority, stop, disconnection
+and a new private visit. No real TV or audio was involved.
+
+
+## Phone films through Jellyfin
+
+The decoder cannot turn the image. A phone can store an ordinary
+landscape movie with a separate angle or encode a tall image that
+exceeds the AVC row limit. The development client requests new pixels
+for a nonzero rotation and checks coded sizes independently. It
+also checks the display matrix when opening an indexed MP4. If the
+catalogue omitted a 90°, 180° or 270° track rotation, the validated
+file still needs new pixels. An unsupported feature found after a
+turn rules out packet copy. The conversion request includes the AVC
+output limits in the codec profile. Asking only for
+a maximum height in PlaybackInfo still gave 1280 rows on Jellyfin 12.4.
+
+Run `make check-player-portrait` with the [isolated library](../docs/lumo-player.md).
+Two generated AVC films use BT.709 and have no sound. A 640×360
+film rotated 90° used to reach the output unturned when copied into
+Matroska. A conversion without the codec limits returned 202×360.
+The completed request delivered 360×640. A 720×1280 upright file
+returned 606×1080. Both fit the shared AVC limits, with four
+references each. With the rotation withheld from the catalogue in a
+separate test the direct MP4 reader requested the same correction.
+
+All 48 frames per title decoded. After independently orienting the
+source and scaling both images to 90×160, the largest per-frame mean
+absolute differences on Y, U and V were 0.22, 0.29 and 0.28 for the
+first title and 0.23, 0.25 and 0.29 for the second, out of 255.
+This compares decoded pictures on a host. It cannot establish TV
+cadence, panel colors, server speed under load or Web playback.

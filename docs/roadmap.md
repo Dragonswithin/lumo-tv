@@ -1,18 +1,23 @@
 # Lumo TV roadmap
 
-**December 25, 2026 · M60-D1 · SmartCast 11.0.120.1-1**
+**December 28, 2026 · Lumo TV on the M60-D1**
+
+The [release issue register](issues.md) tracks the current evidence, repair
+status and acceptance tests. Historical comparisons below apply only to the
+builds they name. A public release requires Netflix and Disney+ playback
+through Cast and each official TV application, plus Jellyfin and everyday
+TV operation. No subscription playback has been verified.
 
 Build Lumo TV [from the ground up](board.md#from-the-ground-up) in a disconnected
 emulator. The bootloader, Linux 3.10 kernel, base libraries, drivers and the
 firmware of the chips stay as they are, and nothing else of the original does.
 [What may change and when](board.md) sets the limits.
 
-The [installation target](install.md) is a running M60-D1 with existing
-root access and stock firmware. USB and SSH deliver the same package.
-Lumo provides app rollback planning, no rooting assistance and no
-device recovery. It must [keep the owner's root access](install.md#keeping-root-access),
-add a key-only SSH fallback and accept a change only from a fresh root
-login. The physical TV remains on its working software.
+The reference M60-D1 now runs [Lumo as its only system](alone.md).
+The owner confirmed the clean installation. Build new apps against this
+base. Keep [the owner's root access](install.md#keeping-root-access)
+and plan app rollback from outside the app. Initial installation requires
+existing root access. Lumo provides no rooting assistance or device recovery.
 
 ## Finish line
 
@@ -23,21 +28,22 @@ row stands on the ones above it.
 | Order | Part | State |
 | --- | --- | --- |
 | 1 | Stay on, answer the power controller, standby | [The base](../base/README.md) does it in the emulator, and it did so for 25 minutes on the TV. |
-| 2 | Lumo's own picture and menu | Works in the emulator, and the menu moved smoothly on the TV. |
+| 2 | Lumo's own picture and menu | All 18 destinations responded on the TV during a 4K60 film. [Picture scrolling](changes/menu-rows.md#time-in-each-step) reached 39 single-refresh steps out of 63 intervals. The 60 fps goal remains open. |
 | 3 | The remote and the buttons on the TV | Works in the emulator, and on the TV with the small remote that comes with it. |
-| 4 | HDMI inputs with picture and sound | Works in the emulator. On the TV, HDMI-1 and HDMI-5 were right in 4K, with sound at the optical socket. HDR10 in 4K came in at HDMI-1 as well. Surround sound has not been tried there. |
-| 5 | Settings, clock and network | Works in the emulator. [Some settings](../base/README.md#what-works-in-the-emulator) are missing. |
-| 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Works in the emulator, with [the interface](phone-api.md) that the TV has now. Lumo Remote also worked with it on the TV. |
+| 4 | HDMI inputs with picture and sound | Works in the emulator. On the TV, HDMI-1 and HDMI-5 were right in 4K, with sound at the optical socket. HDR10 in 4K came in at HDMI-1 as well. Nobody has listened to [surround sound](../base/README.md#surround-sound) there yet. |
+| 5 | Settings, clock and network | On the TV. [Some settings](../base/README.md#what-works-in-the-emulator) are missing. |
+| 6 | Phones, [Home Assistant](#home-assistant) and [AI assistants](#ai-control-for-every-lumo-app) | Lumo Remote worked with the [phone interface](phone-api.md) on the TV. [Home Assistant Core](changes/hub.md#core-across-the-m60-firewall) paired with the guest through the firewall. Verify Core on the physical network. |
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
-| 8 | Installing the base, and the way back to the whole original | [Works in the emulator](../base/README.md#beside-the-original), also after failed starts, and one TV has had Lumo to stay since December 25, 2026. One command on a computer brings Lumo and its Wi-Fi network onto the TV, and another takes it away without a trace. Updates work the same way, with the version before as the first way back. Lumo Remote brings the owner's other settings along. An update from the menu is missing. |
-| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | Begun. Google's own receiver is an input of Lumo, with its terms on the screen, and can be [brought](alone.md#chromecast) as an extra. Its page shows on the TV, and a phone can connect. There is no sound and no video yet. |
-| 10 | [Lumo Home](../home/README.md), [Lumo Player](#lumo-player) and other extras | Home works beside the stock programs. It moves to the base last. |
+| 8 | Installing the base and restoring a Lumo release | [Lumo as the only system](alone.md) runs on the reference TV. The USB restore mode accepts a Lumo release. The [signed first trial](install.md#evidence-and-remaining-checks) preserved the original system in a guest. Both SSH and a mounted FAT32 drive started the trial. An [update from the menu](alone.md#an-update-from-the-menu) works in the emulator, with a signed package on a USB drive. |
+| 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | On the TV as an [optional input](alone.md#chromecast), with Google's own receiver and the chip's decoder. Phones and PCs cast films up to 4K at 60 with HDR10, and YouTube up to 1440p at 60. The owner has seen both, see [what is right and what is not](handoff.md). Missing: films with copy protection, and YouTube at 60 without skips. |
+| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) ran in the lab and remains off the reference TV. |
 
 Everything that Lumo adds beyond the base is
 [an extra](board.md#the-base-and-the-extras) that can be turned off or removed.
-Nothing in this table goes on a TV before rows 7 and 8 work there. A test is no
-installation: the owner has approved it, it runs from memory or for a single start, and it
-takes everything away again.
+Rows 7 and 8 are prerequisites for installation. Follow the
+[current TV testing procedure](board.md#when-a-change-is-allowed)
+after the relevant guest checks. Record one change and its result
+before moving to the next.
 
 ### Earlier: one program at a time
 
@@ -57,6 +63,156 @@ and the sections about the manager, Cast and the streaming apps are kept as they
 
 The locked start stays. The [page for extras](changes/home.md#what-changed-and-why)
 works in the guest, and the choice survives a restart.
+
+## Lumo Hub
+
+**Lumo Hub is an input.** The owner can assign Home in Lumo Remote to
+another destination and still select Lumo Hub in Inputs. The TV's own Home
+command opens a full-screen Hub when it is present and enabled. The base
+keeps the picture and sound selected underneath. It also draws the Hub
+using its existing type, colors, menu, focus and safe area. Boot still
+goes to the usual input. Turning Hub off returns Home to the input cards.
+
+**Watch is the chosen layout.** The [working screen](../hub/README.md#the-first-screen)
+shows the current input, picture and sound. OK returns to that input. Right
+selects Details. Below are the owner's favorites, then Apps, Devices, TV tools
+and Favorites. A blank socket or a missing network leaves all controls in
+place. The two other designs remain available for comparison.
+
+The [player](#lumo-player) will eventually be able to offer a title for
+Resume and a short row of other playable items. Show them only when the
+viewer has allowed history on this TV and the player can resume the title.
+Keep Favorites reachable from the bottom row. Use the input view when
+there is no eligible title. A server coming online while the viewer is
+moving through Watch must never change what the next OK will do.
+
+| Work | Evidence and next step |
+| --- | --- |
+| TV controls and devices | [The updated guest](changes/hub.md#update-rehearsal-on-an-isolated-m60-d1) kept phone pairing and returned to the same HDMI picture at 1080p60, 1080p120 and 4K60. Preserve the saved Home action and fresh selection readback. Expose a composite input or a Cast receiver only when the base can select and confirm one. |
+| Local App Store | Three original [small apps](../hub/catalog) install, open, turn off and remove in the lab. The [ARM capacity test](changes/hub.md#arm-guest-at-capacity) filled all 12 slots with synthetic packages. A [separate catalog build](../hub/catalog.md) checks the full set before export. Next, decide how owners can identify the publisher and approve delivery from a phone or USB. |
+| Media | First prove one [player](#lumo-player) on the installed base with sound, pause, seek, resume, offline handling and a reliable exit. Only then let Hub list its titles. Playback, account information and history stay with the player. |
+| Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
+| [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces open on the TV. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
+| Third-party apps in the store | The [reviewed trials](../web/README.md#find-an-app) currently install from the owner's computer. Show the publisher, tested version, download size, network access and verified capabilities before offering an install. Give the owner controls to disable, update or remove each app. Keep experimental apps clearly marked. |
+| [Android compatibility](#android-compatibility) | Planned as a separate feasibility study. Start with one published Android TV package and measure what it takes to run on this board. |
+| [Native Lumo apps](#native-lumo-apps) | Later. Use the results from Litefin and Immich Lite to decide where a smaller, purpose-built TV app would help. |
+
+### Lumo Web Engine
+
+Follow the [Web Engine and playback plan](web-engine-plan.md) for the
+next real-TV comparison. The first complete task starts at Litefin
+sign-in, reaches a Jellyfin title, plays with sound and returns to the
+same library row. Test Immich Lite with a photo and the same account
+controls. Keep GPU composition and hardware video decoding separate.
+
+Keep [WPE WebKit](https://wpewebkit.org/) in one removable runtime shared
+by web apps. Start it only when a viewer opens an app. The TV keeps its
+menus, volume, input switching and Exit key. Opening the same app again
+must start a fresh visit. A missing engine or a failed sandbox must leave
+Hub usable. The existing local packages keep their own small format.
+
+In the [installed version](../web/README.md), select **Inputs → Lumo Hub →
+Apps**. Arrows and OK go to the selected page. The TV keyboard can take
+text from the remote. Each package declares whether it needs network
+access. Both trial apps are online. A visit uses temporary browser
+storage. Each app can retain one login for its configured server.
+Back at the top level, Exit or another input ends a visit. The
+[viewer 3 test](changes/web-graphics.md#silent-checks-on-the-reference-tv)
+verified GPU transitions, both configured apps and a fresh Litefin
+keyboard on the set. Test account persistence and completed edits on
+this installed build separately.
+
+1. Keep remote input responsive. The initial software renderer can
+   spend seconds composing a frame. A [direct rendering trial](changes/web.md#real-tv-rendering-and-media-checks)
+   reduced the delay inside the viewer on the TV. Measure visible focus and completed
+   edits in the apps separately from the local screen check. The
+   [release candidate](changes/web.md#release-files-on-the-tv) delivered
+   the next frame in a median 56 ms on the Litefin sign-in form.
+   Check the complete path through Hub and the panel. Back from a
+   movie or photo now returns to its row in the candidate. Keep a
+   second Back available for a stalled app and Exit under TV control.
+2. [Server presets](changes/web.md#checking-private-server-settings)
+   reached Jellyfin and Immich over HTTPS on the TV. Immich required
+   a server-side rule for browser requests. The temporary viewer
+   [reopened a test library](changes/web.md#faster-sign-in-and-a-complete-return-visit)
+   on the set after Quick Connect. A twelve-film row, details and the
+   [Immich timeline](changes/web.md#immich-lite-on-the-tv) worked with
+   generated media. Both clients cleared an invalid session. The photo
+   app kept a valid session through a temporary outage. Check larger
+   libraries, server-side sign-out and Jellyfin connection loss.
+   Keep each session specific to the app and server.
+   Confirm the Apps controls for forgetting it on the installed version.
+3. Keep the 1920 × 1080 menu canvas independent of the video path. A 4K
+   software frame costs four times as much memory. Verify a 4K display
+   surface and responsive controls on this board before changing the UI.
+4. The [Mali presenter](changes/web-graphics.md) animates shelves and
+   photos in the M60 emulator. It scales and converts SDR movie frames
+   and draws player controls under the TV's own controls. Measure visible
+   response, memory and motion under load. Preserve the static page path.
+5. The [offline playback trial](changes/playback-prerequisites.md) uses
+   software decoding, a generated library and two virtual sound taps.
+   The [measured audio clock](changes/web-graphics.md#scheduling-pictures-from-the-sound-worker)
+   now drives the guest player through pause, resume and seeks.
+   [Repeated plays, a four-minute clip and interruptions](changes/web-graphics.md#playing-again-after-a-natural-end)
+   passed on generated content, including leaving the Litefin player
+   and resuming from its title page. A separate [video-only host test](changes/web.md#back-after-seeking-in-litefin)
+   sought with Right and resumed from Continue Watching after the entire
+   browser context was replaced. Check HTTPS playback, buffering
+   and real output timing before enabling sound in ordinary apps.
+   The chip's decoder [works on the TV](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard)
+   and is to play app movies as well, once Cast plays through it. Qualify online playback,
+   subtitles, seeking, sustained synchronization and a clean return to
+   the original signal before advertising titles in Watch. Verify HDR
+   and 4K independently.
+
+### Android compatibility
+
+**Planned.** The goal is to install and run existing Android TV APKs
+directly from Hub. WebKit can run a publisher's web edition. APKs require
+the [Android runtime and framework](https://developer.android.com/guide/platform)
+as a separate optional component.
+
+1. Check the package signature, TV entry point, minimum Android version
+   and 32-bit ARM support. Start with an open-source client such as
+   [Jellyfin for Android TV](https://github.com/jellyfin/jellyfin-androidtv).
+   Record the exact build. A matching CPU alone proves little.
+2. On the unchanged M60-D1 kernel, verify process isolation, Binder IPC,
+   package and activity management, graphics, D-pad input and audio.
+   Measure installed bytes, peak memory and startup time with HDMI active.
+3. Confirm a useful session, hardware video decoding, subtitles, resume,
+   an immediate exit to TV and complete removal. Test
+   [Streamyfin](https://github.com/streamyfin/streamyfin) independently.
+   Report blockers for each app. Play services, certification and
+   protected playback require separate evidence.
+
+List only verified builds in the store. Android support must be removable
+without affecting Hub, web apps or normal TV operation.
+
+### Native Lumo apps
+
+**Later, after trying existing apps.** For the services the owner uses,
+record the time to open and reach content, sign-in from the remote,
+legibility, memory use, playback or photo quality, and how well Back
+and Exit work. Compare each result with an everyday task such as
+resuming a Jellyfin episode or browsing a photo album in Immich.
+
+The [first library tests](changes/web.md#browsing-on-isolated-servers)
+suggest two tasks to compare. For photos, show an album from a default
+Immich server and return from a photo to its position in the album.
+For Jellyfin, open a title and return to the same library row. Compare
+playback only after the shared media path can play the test clip.
+
+Where the existing client falls short, try a small, independently
+removable native Lumo app using the service's documented API. Reuse
+the TV's look, remote controls and media path. Give it its own private
+settings, removal and typed controls from its first working version.
+Choose the first service from real use after the web app trials.
+
+### Earlier work
+
+The older [Lumo Home](../home/README.md) work below documents a different
+experiment on the original system. Its services and browser are unnecessary
+on the base.
 
 ## First application — inputs and launches
 
@@ -118,43 +274,57 @@ stock guest.
 
 ### Remaining dependencies
 
-The [service inventory](apps/index.md) maps the programs that still own
-functions outside Home. Check one dependency at a time.
+The [original inventory](apps/index.md) is historical. The
+[responsibility audit](apps/responsibilities.md) maps every surveyed
+role and its supporting programs to the bare system. Use the
+[release issues](issues.md) for acceptance and unresolved failures.
 
-| Function | Current owner | Evidence needed for replacement |
-| --- | --- | --- |
-| Source, picture, audio and power | [Native controls](apps/sysapp.md) and [platform services](apps/plf-app.md) | Confirm the resulting source or value, playback and return after errors. |
-| Focus, keys and launch supervision | [App lifecycle](apps/amapp.md) | Report a launch only when the intended UI is visible. Return on exit, offline errors and process loss. |
-| Lumo Home without a phone | [Key routing](apps/amapp.md) | The Home key of the TV's own remote opens and closes it. Its arrows stay with the TV. A program can ask the TV for a copy of every key, which has not been tried yet. |
-| Messages over the picture | The browser's [system UI page](apps/browser-stacks.md#remote-keys), off while Lumo's manager runs | Show a lost network and a Bluetooth remote's battery, pairing and update without it. |
-| Content and receiver playback | [Browsers](apps/browser-stacks.md) and [Cast](apps/cast-control.md) | Exercise supported media, idle transitions and recovery. |
-| Discovery, pairing and existing remotes | [API manager](apps/manage.md) | [Lumo's manager](../home/service/README.md) pairs phones with the TV's own PIN window and saves no key. [Owner changes](bluetooth.md#service-restarts) survived service restarts and [complete virtual TV restarts](bluetooth.md#complete-tv-restarts) on both links, including stored bonds and one unrecorded save. Verify Wi-Fi and Bluetooth transitions. |
+* Base owns power, panel, picture, sound, source selection and key
+  routing. Test actual picture and readback together, including
+  recovery after a bad signal or a failed visit.
+* Phone Control owns remote access. Verify discovery, replacing
+  a lost phone, app identity and missing settings on the current
+  [phone interface](phone-api.md#phone-control-on-the-bare-system).
+  Keep the full virtual setup distinct from physical enrollment.
+* Hub and Web Engine are independent extras. Confirm visible arrival
+  before reporting a launch. Keep locks on every entry and restore
+  focus after exit, loss of service or an offline error.
+* Networking, time and administrative access must survive application
+  failure. Keep the existing login when adding the key-only fallback.
+  The original-system installer needs independent physical evidence
+  of a trial, acceptance and removal.
 
 ### Home Assistant
 
-**Works in the lab, with the library that Home Assistant uses.** Its built-in
-[VIZIO SmartCast integration](https://www.home-assistant.io/integrations/vizio/)
-needs no add-on and stays inside the home network. It uses the same phone API
-that Lumo keeps for Lumo Remote.
+**Works in an isolated Home Assistant Core lab.** Lumo TV's own Phone
+Control handles both Lumo Remote and Home Assistant. The connection is
+local and uses the existing phone API. The built-in integration runs
+in Home Assistant. Nothing else has to be installed on the TV.
 
-**Lumo never depends on it.** Home Assistant is one more remote control, like a
-phone, and [an extra](board.md#the-base-and-the-extras). What Lumo adds for it
-is [a small program of its own](../home/assistant/README.md). The owner can turn
-it off or remove it, and phones notice nothing.
+[Hub's setup page](../hub/README.md#home-assistant) shows the TV's network
+name and points to the same pairing controls. Existing pairings remain
+available with Hub turned off.
 
 | In Home Assistant | What Lumo must keep | In the lab |
 | --- | --- | --- |
-| The TV appears by itself | Its `_viziocast._tcp` name on the network | The TV announces the same name, model and serial number as with the stock manager. Home Assistant's own search has not run against it. |
+| The TV appears by itself | Lumo TV's network name and [compatible discovery service](../phone/src/responder.rs) | Home Assistant Core discovered Lumo TV by name, filled in the address and completed a new PIN pairing. |
 | Pairing | The PIN on the screen and a separate permission for each client | Works |
 | On and off, remote keys | The power state and the same key numbers | The right keys arrive |
 | Volume and mute | The audio settings and their readback | Works, also with a volume number |
-| Inputs and apps | The input list, the current input, app launch and the current app | Works. Lumo's own apps are missing from its list. |
+| Inputs and apps | The input list, the current input, app launch and the current app | Core selected HDMI and Lumo Hub, opened the store with remote keys and saw the source disappear and return. Individual Hub packages have no Home Assistant launch entries. |
 
-1. **Try a complete Home Assistant server.** Its library controls the TV in the
-   lab, and the TV's announcement and [answers](phone-api.md) work in the stock
-   guest. Neither has a network with a real server in it.
-2. **Offer Lumo's own apps.** Home Assistant downloads its list of apps from
-   VIZIO, so Lumo Player will not be in it. Find a way that needs no add-on.
+1. **Keep the server check.** [The isolated test](changes/hub.md) runs Core
+   with the real phone and Hub services and simulated TV hardware.
+   [A separate M60 guest](changes/hub.md#core-across-the-m60-firewall)
+   accepted discovery, first pairing, source and remote commands through
+   the firewall. Discovery on a home network and timing on the physical
+   set remain unverified.
+2. **Check direct app selection.** Selecting Lumo Hub already needs no
+   add-on. The paired [app interface](phone-api.md#phone-control-on-the-bare-system)
+   opened a local package and confirmed its foreground identity in an
+   isolated Android client test. Check actual Hub, Web and Player starts
+   on the TV and how the built-in integration discovers their IDs before
+   advertising direct selection in Home Assistant.
 3. **Then consider the other direction.** A camera picture, a notification or a
    page with chosen devices on the TV. It would be an extra that the owner turns
    on. The scope of this part is still open.
@@ -165,27 +335,61 @@ it off or remove it, and phones notice nothing.
 a phone cast to the TV itself, as it does today and without a device at an HDMI socket.
 It may come late, but the project is not finished without it. It has to be Google's own
 receiver from the TV, because [phones accept no other](board.md#managed-not-rewritten).
-The [bare system](board.md#from-the-ground-up) has none, and the base is not built around
-it:
+The [bare system](board.md#from-the-ground-up) has no receiver. Lumo
+runs it as an optional input.
 
-So far there is the [library](../cast/src/lib.rs) through which the receiver draws and will play sound
-and video, the [program](../cast/src/main.rs) that shuts the receiver in and ends it, and an input
-with the page for Google's terms. On the TV the receiver's page is on that input, and the owner's phone
-has connected and opened YouTube. The library still plays nothing. What is left:
+On the TV the original receiver and the [software
+player](changes/cast.md#software-playback-on-the-tv) played a ten-second
+H.264 and AAC clip from a PC sender. Video skipped while quiet audio
+continued. A separate [sound correction](changes/cast.md#sound-level-correction)
+preserved the source level by default. The owner confirmed clear sound
+on replay.
 
-1. **Learn what the receiver still needs:** the video decoder, the sound and the
-   programs that it talks to. The [program that controls it](apps/cast-control.md) is one
-   that Lumo writes anew.
+The [CPU renderer](changes/cast.md#video-timing-on-the-tv) delivered
+93 fresh exchanges for the 300 pictures in the 720p30 control. The
+[first GPU renderer](changes/cast.md#cast-graphics-on-the-tv) reached
+151. [Reading controls on a worker](changes/cast.md#reading-controls-outside-the-presentation-thread)
+raised that to 195. After [keeping sound flowing under load](changes/cast.md#keeping-audio-flowing-under-decoder-load),
+the same control delivered 193. The 720p60 clip finished with 278 fresh
+exchanges over about 14.2 seconds. The [next comparison](changes/cast-presentation.md#releasing-a-picture-after-the-renderer-reads-it)
+removes copies between the decoder and renderer. Count the last
+picture, timing relative to sound and gaps between exchanges. Measure
+[menu speed](changes/graphics-review.md#cpu-baseline-on-the-m60-d1)
+separately.
+
+The [base](../base/src/media.rs) handles audio and the clock.
+The [guest comparison](changes/cast.md#software-video-in-the-guest)
+covers sender volume, pause, seek and return to HDMI. The set restarted
+unexpectedly during the earlier [hardware decoder trial](changes/cast.md#on-the-tv).
+That build remains withdrawn. The [cause is understood](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard)
+and the decoder itself now takes 4K at 60 pictures per second on the TV.
+
+On an earlier build the owner's phone opened YouTube without playback.
+The cause of the signed-out message is unknown. A normal phone launch
+with the software player remains to be verified.
+
+1. **Finish the connection to the receiver.** Check the controls, the first
+   picture and sound together, and what happens when the sender leaves.
+   The [program that controls it](apps/cast-control.md) is one that Lumo writes anew.
 2. **Try it on the base in the emulator.** A phone there has to find the TV, start
    something, pause it and end it. The TV has to come back to its input afterwards.
 3. **Make it an extra like the others.** An owner can [bring it, renew it and take it
    away](alone.md#chromecast), and the base works without it. Turning it off is part of the
    terms: without them it does not run.
-4. **Play protected video on a TV,** because the emulator cannot.
+4. **Play protected video on a TV,** because the emulator cannot. This is the next
+   step: a film from a paid service goes through the TV's own protected part, as it
+   did before Lumo. A public test film with a public licence shows whether that works.
+   Lumo never reads or copies a key.
 
-**The other streaming apps are on hold.** Lumo does not write its own versions of them
-either. If one comes back as an extra, the person using the TV decides about it on Lumo's
-Apps page with Lumo Remote.
+**Netflix and Disney+ are wanted back,** since December 28, 2026, first over Cast and
+then as apps on the TV. The owner has no account with either, so three things stay
+apart: the TV plays a protected test film (can be tested), the service's own page
+starts (can be tested), and the service accepts this TV (a guess until somebody with
+an account tries it). What the two apps need is being read.
+
+**The other streaming apps are on hold.** Lumo does not write its own version of any
+of them. If one comes back as an extra, the person using the TV decides about it on
+Lumo's Apps page with Lumo Remote.
 
 | Action | Result |
 | --- | --- |
@@ -227,6 +431,13 @@ whole new start. The memory for that is there, but apps end early today:
   important one when memory runs short. The stock startup files set up neither. It
   cannot compress memory as a phone does. Nothing of this has been tried yet.
 
+These points are about the original software. **On Lumo's own system** 610 of
+1,223 MB were free on December 27, with the Cast receiver running. A web app held
+150 to 200 MB after a short visit, and 360 MB once with large photos. The programs
+share some of that memory, so the real need is lower. Coming back to an app took
+5.7 seconds until the first picture in Litefin and 3.7 in Immich Lite (one try each),
+because leaving an app ends its whole browser.
+
 | Question | Plan |
 | --- | --- |
 | What stays open? | The apps used last, as many as fit, also while an HDMI input is on the screen |
@@ -257,7 +468,14 @@ whole new start. The memory for that is there, but apps end early today:
 
 ### Locked apps
 
-**Planned. Nothing is built.** This will be Lumo's parental control. The original
+**In development.** [The PIN](../base/README.md#locked-inputs) protects
+sockets, Chromecast and Hub. A separate switch for each local and Web
+app is on the Apps page once a PIN exists. Base checks the destination
+even on a favorite, protects Web sign-in management and requires the PIN
+before removing a Hub app. These additions have host coverage. TV checks
+and a clearer explanation in Lumo Remote are pending.
+
+The original
 software can only lock TV channels by age rating, and has no such menu on this
 TV. Lumo locks apps instead, as phones and tablets do. It is
 [an extra](board.md#the-base-and-the-extras): nothing is locked until the owner
@@ -319,10 +537,24 @@ real TV before these work too:
 
 ### Lumo Player
 
-**Planned. Nothing is built for the TV.** One player for films, music and
-audiobooks from the owner's own server. It is a TV program, not a web page in
-the TV's old browser. It adds to the streaming players above and does not
-replace them.
+**In development.** [Lumo Player](lumo-player.md) opens from
+Home → Apps. The virtual remote and an isolated Jellyfin server
+exercised sign-in, search, captions, pause, return to the same
+row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
+on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-update-pairs)
+cover separate addition, replacement and removal. Keep the
+results distinct from physical TV measurements. Use one TV playback path for films, music
+and audiobooks from the owner's own server. Coordinate with the
+[shared decoder work](../base/src/media.rs) and the
+[Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
+with the selected client. A standalone player can use the same playback
+controls as the web apps.
+
+For the M60, start with the [display and browser prerequisites](changes/web-platforms.md).
+Use the internal video route only under one owner's control. Verify
+independent graphics updates, sound timing, app geometry and the return
+to HDMI before expanding the catalog. Keep the existing software Cast
+receiver independent of the Web Engine.
 
 | Service | Used by | For | Sign-in |
 | --- | ---: | --- | --- |
@@ -335,11 +567,10 @@ replace them.
 The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 4,081 people who run their own servers. They could name more than one.
 
-1. **Prove playback first.** The stock USB player hands an address to a shared
-   media service, which uses the decoder chip. The program files show open,
-   play, pause, seek, stop, audio tracks and subtitles. Nobody has tried them
-   from Lumo yet. Check them, and that the input returns afterwards. The guest
-   can check the requests. The picture needs a TV.
+1. **Prove playback first.** On the TV, test stereo samples and H.264
+   independently, then together on one clock. Check play, pause, seek,
+   stop, audio tracks, subtitles and return to the original input.
+   Keep the media path independent of any particular app.
 2. **Finish one service.** Start with Jellyfin. The earlier
    [lab app](../apps/jellyfin/main.js) already lists films, resumes them and
    offers a quality choice in the emulator.
@@ -351,7 +582,8 @@ The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 
 ### Protecting the old kernel
 
-**Planned. Nothing is built.** The TV's kernel is part of the
+**The firewall, the stricter settings and fewer rights are on the TV since December 28.
+The rest is planned.** The TV's kernel is part of the
 [locked start](board.md#never-change), so Lumo cannot update it. It reports
 itself as Linux 3.10.0, the first release of its series. That series received
 [108 updates](https://cdn.kernel.org/pub/linux/kernel/v3.x/) with about 6,700
@@ -368,11 +600,11 @@ use features that this kernel already contains:
 
 | Step | What it does |
 | --- | --- |
-| Firewall | Only the home network reaches the few ports that the phone, Cast and SSH need. The kernel has one built in. The TV has no tool to set it up. |
-| Stricter settings | After startup, allow no further drivers and hide the kernel's internal addresses. These settings end with a restart. |
-| Fewer rights | Give each Lumo program its own user and only the access it needs. In a saved list 38 of 72 stock programs run as root. |
+| Firewall | **On the TV since December 28.** Only the home network reaches the few ports that the phone, Cast and SSH need. The TV has no tool for the kernel's own firewall, so [`lumo-net`](../base/README.md#who-can-reach-the-tv) gives it the rules itself, for IPv4 and IPv6. |
+| Stricter settings | **On the TV since December 28.** [`shield.rs`](../base/src/shield.rs) hides the kernel's internal addresses and its log from programs without rights, protects shared folders against planted links and ignores redirects from the network. These settings end with a restart, so the base makes them at each start. Drivers stay allowed, because Wi-Fi loads its own when somebody turns it on. |
+| Fewer rights | Give each Lumo program its own user and only the access it needs. **On the TV since December 28.** `lumo-phone`, `lumo-hub` and [`lumo-net`](../net/src/rights.rs) are not root. The TV's Cast supervisor and renderer launcher still run as root. The [receiver and its helpers](../cast/src/helper.rs) run separately with fewer rights. The [namespace parent](changes/cast.md#settings-and-the-parent-of-the-receiver) drops its rights once the receiver starts. `lumo-start` has to stay root for the owner's login, and only root reaches it. `lumo-base` has to stay root for the chips. It takes from each program [only the orders that it needs](../base/README.md#who-can-reach-the-tv). In a saved list 38 of 72 stock programs run as root. |
 | Newer programs | Replace what touches the internet first: the encryption library from 2016 and the Wi-Fi software. The browsers of the streaming apps [stay as they are](board.md#managed-not-rewritten). |
-| Stability | Restart a program that hangs, and limit the memory that one program can take. |
+| Stability | Restart a program that hangs, and limit the memory that one program can take. **Begun.** [`lumo-net` and `lumo-phone`](../base/README.md#how-the-tv-stays-on) have both, in the emulator and on the TV. Hub supervision and limits are under test in the development tree. The Cast player has a memory limit. |
 
 1. **Measure first.** Record which ports, drivers and settings the stock
    software uses in every state, or a rule will break Cast, updates or SSH.
@@ -418,9 +650,21 @@ brought the release back on the owner's M60-D1, with the drive in from the start
 
 It cannot help a TV whose system partition cannot be read.
 
+### First installation for another owner
+
+A [source build](release.md) now stages one reversible first installation,
+its separate installer, dependency notices and release record for review.
+Two clean builds agreed on one computer. Both delivery modes require
+an existing administrator login. The [ARM tests](install.md#evidence-and-remaining-checks)
+cover fresh logins, approval and return in a guest. Independent builds
+on another computer, production trust and an actual first trial remain
+open. Do not publish a package before all release requirements are met.
+
 ### Updating Lumo TV from GitHub
 
-**Planned. Nothing is built.** An owner who has installed Lumo TV should
+**Planned.** The part on the TV is built: the [menu takes a signed package from a
+USB drive](alone.md#an-update-from-the-menu), with a trial and a way back. Publishing releases and
+fetching them are not. An owner who has installed Lumo TV should
 be able to move to a newer version published in the
 [project's GitHub releases](https://github.com/Dragonswithin/lumo-tv/releases).
 An update is another app change. It uses the same package, trial,
@@ -485,7 +729,10 @@ Lumo Player and the other apps on the TV come next, then the Android client.
 
 ### Settings that choose themselves
 
-**Planned and important. Nothing is built as a whole.** Work with a few users showed
+**Begun, and important.** Lumo [chooses the picture mode](../base/README.md#automatic-picture-modes) for
+films with 24 pictures per second, for games with more than 60, and for the sizes of computers. The owner
+decided on December 28, 2026, that this is on from the start. A mode that somebody has chosen stays. The
+rest of this page is planned. Work with a few users showed
 that most people do not know how to set up a display, what its settings do or which
 of them fit what they watch. So Lumo TV should find out what is connected and what is
 playing, and choose the best settings by itself. That is the default. Everything can
@@ -519,6 +766,42 @@ still be changed.
    different. The first page has the few that matter, and the others are one step away.
 7. **Try it with such people.** They get the TV without an explanation. Watch what they
    still have to change, and where they give up.
+
+### Bluetooth
+
+**Asked for by the owner on December 27, 2026. The work starts once Cast, the menu
+and Lumo Hub run smoothly.** Until then it is only being read about. So far, a
+phone, a keyboard, a mouse and a gamepad work with [a virtual radio](bluetooth.md)
+only. The TV has the hardware: one chip serves both Wi-Fi and Bluetooth, and the
+drivers for it are on the TV. Lumo has never used the Bluetooth part.
+
+| What could connect | What it is good for |
+| --- | --- |
+| Headphones and speakers | Listening without disturbing others |
+| Keyboard, mouse and gamepad | Typing and playing in apps that accept them |
+| Lumo Remote on a phone | Control without a network, and pairing the first phone |
+| A remote control | People who have no phone at hand |
+
+1. **Read first.** Find out what the original did with this radio, which drivers
+   it loaded and what the chip can do beside Wi-Fi.
+2. **Protect Wi-Fi.** Both share one chip and its firmware, so a mistake can cut the
+   TV off the network. Try it with a network cable as the second way in, and
+   measure what a connected device costs Cast.
+3. **Change the rule.** Today [only the virtual radio](../AGENTS.md#protect-the-tv)
+   is allowed. The owner lifts that before the first try on the TV.
+4. **Take one kind of device at a time**, in the emulator first. The owner chooses
+   which comes first. Sound has to arrive in step with the picture.
+5. **Make it an extra.** It is off until somebody turns it on. Nothing pairs by
+   itself, and the menu can remove every paired device.
+
+### Languages
+
+**Later. Begun, and paused on December 27, 2026, until Lumo TV runs smoothly.**
+The source can show the menu in English, Spanish and French. Every text and its
+translations are in `line/words/menu.txt`, and a text without one stays in
+English. Phones, assistants and the logs always get English. Still missing are
+the tests of Lumo Hub, a run in the emulator, a look on the TV, and people who
+speak these languages to read the texts.
 
 ### Themes and skins
 
@@ -591,6 +874,69 @@ The work starts once the picture itself is finished, HDR included.
 
 This is an extra. A spot can also be a fault, such as a dead lamp or pressure
 on the panel. Lumo can hide it, but not repair it.
+
+### Running the processor faster
+
+**Planned for later. Nothing is built or tried.** The work starts once Lumo TV
+runs well at the speed that the TV has today.
+
+The processor runs at 800 MHz. The signed first stage of the start sets that,
+and the original software never changed it. The kernel names 1,400 MHz as well,
+but that is the last line of a general table for this family of chips. It says
+nothing about this TV.
+
+1. **Find out what it would help.** It can speed up what the processor does
+   itself, such as web pages and the start of an app. The video decoder, the
+   graphics chip and the memory have speeds of their own.
+2. **Find the limits first.** Nobody knows yet whether the chip accepts more,
+   what voltage it gets and how hot it becomes in the closed case. Find a way
+   to read its temperature before the first trial.
+3. **Leave the start alone.** The first stage is signed and stays as it is. It
+   sets 800 MHz at every start, so a restart should bring the normal speed back.
+4. **Go in small steps on one TV.** Each step is the owner's decision. Compare
+   pictures, heat and errors with the normal speed over hours.
+5. **Keep it optional.** It is off until somebody turns it on, and Lumo TV has
+   to work well without it.
+
+## Hardware that Lumo does not use yet
+
+[The TV's hardware](hardware.md) lists every part of the TV and what Lumo makes
+of it. The owner wants all of it put to use. Take the next step from its list
+[what helps most](hardware.md#what-helps-most-in-this-order), and correct the page
+when something was tried on a TV.
+
+## Limits to check again
+
+On December 27, 2026, the rule against the chip's video decoder turned out to be
+wrong. It rested on one failure that nobody had confirmed. An audit of all notes
+found the limits below that also rest on a single try, a guess or no reason.
+None of them is proven wrong until its check is done. A new limit has to say what
+was tried, how often, and what would lift it.
+
+| Limit today | What it holds back | Why it is in doubt | State |
+| --- | --- | --- | --- |
+| Cast offers phones only H.264, with AAC, MP3 or PCM sound | 4K, HDR and VP9 movies, Dolby sound | Comes from the software decoder. The chip plays HEVC in 4K | HEVC 4K60 HDR10 was filmed. See the [format evidence](hardware.md#the-video-decoder) for VP9 and VP8. VP9 10-bit is unsupported. Multichannel audio needs listening tests. |
+| Protected Cast streams are refused | Most paid streaming services over Cast | Never tried | **The way is known from reading.** The first trial on the TV, with a public film, comes after the open faults of YouTube |
+| No video or sound in web apps | Films in Litefin and Immich | One try with software decoding | Being built |
+| No Dolby Vision | Devices send HDR10 instead | No try is recorded | HDMI and 4K24 Cast were filmed. Internal playback above 30 gives a split or frozen picture. Initial brightness and post-seek flashes remain open. |
+| No HDR on HDMI-5 | HDR from a PC | The converter accepts it when told by hand | Unverified. Wide color metadata alone does not demonstrate HDR. Check actual input signaling and compare a known test picture with HDR off and on. |
+| HDMI devices are never promised surround sound | Dolby and DTS from players and consoles | One try that looked in the wrong place | **A precaution, not a limit of the TV.** Its original promised both Dolby formats on every socket. In a silent test on the TV with harmless pieces at HDMI-5, Lumo had shut all outputs 11 to 17 ms after the change, 12 of 12 times. The sockets now [promise what somebody has chosen](../base/README.md#surround-sound), and the TV asks whether it can be heard. That works in the emulator. Next: put it on the TV, then a film with somebody listening |
+| HDMI begins with a card for 300 MHz and 8 bits, HDMI-2 to 5 stop at 375 MHz | 4K at 60 in HDR until somebody turns on Full UHD Color | No measurement | **Three answers, all by reading.** The 8 bits are **not needed**: a cable only feels the clock, and the TV's original promised 10 and 12 bits with the same 300 MHz on every socket. The 300 MHz are a precaution for old cables, not a limit of the TV. What a new TV starts with is the owner's decision. The 375 MHz are what the original gave HDMI-2 to 5, and enough for 4K at 60 in HDR, only not with all colors. The owner chose on December 27, 2026: every socket starts with Full UHD Color, and Lumo turns it off by itself if a device sends and no picture comes. A choice made by hand always wins. Built, in its last checks in the emulator |
+| Dolby Digital Plus conversion on optical | Surround sound on older receivers | Experimental only | The current build selects stereo. A slow guest converted 272 pieces with suitable metadata. Losing it during playback could silence the output. Keep conversion disabled pending midstream tests and listening on hardware. |
+| Cast pages have 30 pictures per second | Smooth controls and pages | The receiver's own default | **Not real.** They move at 59.5 to 59.9 on the TV |
+| The menu moves through the GPU only with an HDMI signal | A smooth menu without a source, over Hub and Cast | Timing in the emulator | After the menu's new timing |
+| Lumo Remote turns Game Low Latency on for Computer and saved modes | Less judder, blur and noise | Seen only with the original software | Being checked |
+| Lumo Remote casts pages at 720p, 30 pictures and 3 Mbit/s | Sharp and smooth pages | No reason written | Being checked |
+| Web pages use neither the GPU nor compiled JavaScript | Faster pages | One library that did not load, and no measurement | **Two answers.** Compiled JavaScript: **real**. WebKit has none for 32-bit processors. The GPU: the reason was **wrong**. The library lacks a marker in its header, and with it a copy loaded on a PC. What is really missing is a [window for WebKit](web-engine-plan.md#why-a-gpu-port-is-separate-work), and the page's process would need access to the GPU, which is a question of safety. Scrolling and fading already use the GPU through a process of their own. Found on the way: WebKit's own cache is off, so posters are loaded again each time. Next: turn that cache on and compare |
+| The clock of Cast cannot be tuned | Other playback speeds, finer sync | The chip's clock has a speed setting | **The chip's clock can, but that does not help**, by reading. Its steps of 0.1 percent are too coarse to stay together with another speaker, and they do not reach the sound that Lumo plays. Other speeds are refused by Lumo's own player, not by the chip. They need sound that is stretched before it goes to the chip, and new times for the pictures. The TV's original offered neither. Next: build that in the player, then 1.5 times in the emulator |
+| Apps cannot stay open | A quick way back to an app | Never tried | **Not a limit of the TV**, by reading. There is room for the last app, see [Keep apps open](#keep-apps-open). Lumo ends the whole browser each time somebody leaves an app, because it was built that way. WebKit can be told that a page is hidden, and Linux can stop its programs. Whether an app goes on cleanly after such a stop has not been tried. Next: stop and continue a web app on the TV, without picture and sound |
+| The radio lacks protected management packets | Wi-Fi networks that require them | Its own driver and firmware name them | **Wrong as written**, by reading. The radio's firmware and its driver both have them. Lumo's own network program does not set them up yet. Few networks need it: WPA2 with this protection required. Networks with WPA2 and WPA3 together already work. WPA3 alone stays out of reach, the driver does not know its way to agree on a key. Next: a test network that requires the protection, on the TV. The emulator's radio cannot answer this |
+| One program cannot use a page of another as a picture for the graphics chip | Controls over a movie without a slow copy | One of two ways was tried | **No longer in the way.** The first way is closed, the driver refuses it each time (68 tries). The second worked in the emulator (108 of 108 pictures) and has not been tried on a TV. Cast needs neither since December 27, because the chip shows the movie below the page. Come back to it only for a movie that the chip cannot play, or if Lumo has to blend pages of two programs itself |
+| The delay between sound and picture | Exact lip sync | Measured only in the emulator | Needs sound on the TV, so the owner decides when |
+
+**Well supported, no need to test again:** reading finished pictures back from the
+graphics chip is slow, software decoding is too slow above 720p30, the TV has no
+DTS decoder, and mapping the decoder's buffers through the cache risks a restart.
 
 ## Baseline to preserve
 

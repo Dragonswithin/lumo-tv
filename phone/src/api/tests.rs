@@ -101,10 +101,10 @@ impl Lab {
         tv.picture(Some(signal), Instant::now());
     }
 
-    /// Let sound of this format come in, which a sound bar or the optical socket gets or not.
-    pub fn play(&mut self, format: Format, handed_on: bool) {
+    /// Let sound of this format come in, which a sound bar or the optical socket gets as `leaves`.
+    pub fn play(&mut self, format: Format, leaves: Format) {
         let tv = &mut self.base.borrow_mut().tv;
-        tv.hears(Some(Heard { format, handed_on }));
+        tv.hears(Some(Heard { format, leaves }));
     }
 
     /// Let a device say this to the TV over HDMI-CEC.
@@ -177,6 +177,42 @@ fn a_stranger_can_only_ask_what_this_is() {
 }
 
 #[test]
+fn foreground_requires_control_and_cannot_be_changed_by_a_put() {
+    let mut lab = Lab::new("app-current");
+    let assistant = lab
+        .interface
+        .phones
+        .add_assistant("assistant", "Reader")
+        .unwrap();
+    for key in [None, Some("unknown"), Some(assistant.as_str())] {
+        assert_eq!(lab.ask_with(key, "GET", inputs::APP, "").code, 403);
+    }
+    let error = lab.ask("PUT", inputs::APP, "{}");
+    assert_eq!(error.body["STATUS"]["RESULT"], "READ_ONLY_ERROR");
+    assert!(lab.base.borrow().orders.is_empty());
+    lab.set("devices/current_input", "HDMI-5");
+    lab.set("devices/hdmi5/name_input", "Books");
+    assert_eq!(
+        lab.get(inputs::APP)["ITEM"],
+        json!({
+            "TYPE":"T_APP_V1",
+            "VALUE":{"NAME_SPACE":8,"APP_ID":"hdmi5","MESSAGE":null}
+        })
+    );
+    lab.base
+        .ask(&json!({"order":"do","path":"timers/blank_screen"}))
+        .unwrap();
+    assert_eq!(
+        lab.get(inputs::APP)["ITEM"],
+        json!({"TYPE":"T_APP_V1","VALUE":null})
+    );
+    lab.base.borrow_mut().runs = false;
+    let answer = lab.get(inputs::APP);
+    assert!(answer.get("ITEM").is_none());
+    assert_ne!(answer["STATUS"]["RESULT"], "SUCCESS");
+}
+
+#[test]
 fn a_tv_that_only_looks_switched_off_says_so() {
     let mut lab = Lab::new("api-power");
     lab.set("system/power_mode", "Quick Start");
@@ -217,6 +253,71 @@ fn the_name_is_that_of_the_base() {
     assert_eq!(lab.interface.name().as_deref(), Some("Kitchen"));
     lab.base.borrow_mut().runs = false;
     assert_eq!(lab.interface.name(), None);
+}
+
+fn renewal(lab: &mut Lab, id: &str) -> String {
+    let mut request = json!({"DEVICE_ID":id,"DEVICE_NAME":"Reader"});
+    let started = lab.ask_with(None, "PUT", pairing::START, &request.to_string());
+    let item = &started.body["ITEM"];
+    request["CHALLENGE_TYPE"] = item["CHALLENGE_TYPE"].clone();
+    request["PAIRING_REQ_TOKEN"] = item["PAIRING_REQ_TOKEN"].clone();
+    request["RESPONSE_VALUE"] = lab.base.borrow().tv.pin().unwrap().into();
+    request.to_string()
+}
+
+#[test]
+fn losing_a_phone_revokes_just_that_key_and_its_pending_renewal() {
+    use lumo_line::page::{Answer, Choice, Order};
+    let mut lab = Lab::new("lost-phone");
+    let old = lab.key().to_owned();
+    let other = lab.interface.phones.add("spare", "Spare").unwrap();
+    let remove = |lab: &mut Lab, id: &str| {
+        let order = Order::Choose {
+            page: format!("remove {id}"),
+            row: "remove".into(),
+            choice: Choice::Action,
+        };
+        Answer::read(&lab.interface.page(&order.line()))
+    };
+    let old_answer = renewal(&mut lab, "phone-1");
+    lab.interface.phones.add("third", "Third").unwrap();
+    assert!(remove(&mut lab, "third").why.is_none());
+    assert!(lab.base.borrow().tv.pin().is_some());
+    assert!(remove(&mut lab, "phone-1").why.is_none());
+    assert!(lab.base.borrow().tv.pin().is_none());
+    let result = lab.ask_with(None, "PUT", pairing::PAIR, &old_answer);
+    assert!(result.body["ITEM"]["AUTH_TOKEN"].is_null());
+    assert_eq!(lab.ask("GET", "/app/current", "").code, 403);
+    let fresh = renewal(&mut lab, "replacement");
+    let mut result = lab.ask_with(None, "PUT", pairing::PAIR, &fresh);
+    let new = result.body["ITEM"]["AUTH_TOKEN"].take();
+    lab.interface.phones = phones(&lab._scratch);
+    for key in [other.as_str(), new.as_str().unwrap()] {
+        assert_eq!(lab.ask_with(Some(key), "GET", "/app/current", "").code, 200);
+    }
+    assert!(lab.interface.phones.find(&old).is_none());
+
+    renewal(&mut lab, "replacement");
+    std::fs::remove_dir_all(lab._scratch.path()).unwrap();
+    assert!(remove(&mut lab, "replacement").why.is_some());
+    assert!(lab.base.borrow().tv.pin().is_some());
+    assert!(lab.interface.phones.find(new.as_str().unwrap()).is_some());
+}
+
+#[test]
+fn controller_removal_stops_a_renewal_without_the_local_menu() {
+    let mut lab = Lab::new("remote-revoke");
+    lab.interface.phones.add("lost", "Lost").unwrap();
+    let stale = renewal(&mut lab, "lost");
+    let folder = "/menu_native/dynamic/tv_settings/system/mobile_devices";
+    let hash = lab.get(folder)["ITEMS"][1]["HASHVAL"].take();
+    let uri = format!("{folder}/delete_paired_device");
+    let body = json!({"REQUEST":"ACTION","HASHVAL":hash,"VALUE":"lost"});
+    let reply = lab.ask("PUT", &uri, &body.to_string());
+    assert_eq!(reply.body["STATUS"]["RESULT"], "SUCCESS");
+    assert!(lab.interface.pairing.deadline().is_none());
+    assert!(lab.base.borrow().tv.pin().is_none());
+    assert!(lab.ask_with(None, "PUT", pairing::PAIR, &stale).body["ITEM"]["AUTH_TOKEN"].is_null());
 }
 
 #[test]

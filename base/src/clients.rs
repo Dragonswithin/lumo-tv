@@ -6,8 +6,11 @@
 //! the lines mean is in `tv`, and their form is that of `lumo_line`.
 //!
 //! No other program can hold the main thread up: whoever does not read an answer is let
-//! go.
+//! go. `rights` says who can ask for what. Everything else gets a refusal here, and the main
+//! thread never hears of it.
 use crate::note;
+use crate::tv::order_of;
+use lumo_line::json::Value;
 use lumo_line::server::Server;
 use lumo_line::wait;
 use std::fs::DirBuilder;
@@ -16,6 +19,8 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
+
+pub mod rights;
 
 /// The folder with the socket. It ends with the TV.
 pub const FOLDER: &str = "/tmp/lumo-base";
@@ -44,6 +49,8 @@ pub fn listen(folder: &Path, ask: impl Fn(Question) -> bool + Send + 'static) ->
         .mode(0o700)
         .create(folder)?;
     let mut server = Server::open(folder)?;
+    // SAFETY: This only reads a number.
+    let own = unsafe { libc::geteuid() };
     let serve = move || {
         loop {
             let files: Vec<_> = server.files().collect();
@@ -51,22 +58,34 @@ pub fn listen(folder: &Path, ask: impl Fn(Question) -> bool + Send + 'static) ->
                 note!("the socket for other programs: {error}");
                 std::thread::sleep(Duration::from_millis(100));
             }
-            for (client, line) in server.news().lines {
+            let news = server.news();
+            for (client, line) in &news.lines {
+                if !rights::may(news.user(*client), own, line) {
+                    server.say(*client, &refusal(line));
+                    continue;
+                }
                 let (sender, answer) = channel();
                 let question = Question {
-                    line,
+                    line: line.clone(),
                     answer: sender,
                 };
                 if !ask(question) {
                     return;
                 }
                 let lines = answer.recv_timeout(PATIENCE).unwrap_or_default();
-                lines.iter().for_each(|line| server.say(client, line));
+                lines.iter().for_each(|line| server.say(*client, line));
             }
         }
     };
     let thread = std::thread::Builder::new().name("clients".into());
     thread.spawn(serve).map(drop)
+}
+
+/// The answer for a program that has no right to its order.
+fn refusal(line: &str) -> String {
+    let order = order_of(line).unwrap_or_default();
+    let why = "not an order for this program";
+    Value::Object(vec![("failed", order.into()), ("why", why.into())]).to_string()
 }
 
 #[cfg(test)]

@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "id": "scoreboard",
+  "title": "Scoreboard",
+  "version": 1,
+  "summary": "Keep score for two teams at game night. Use the remote to award or correct a point.",
+  "screens": [
+    {
+      "heading": "Blue  $a   :   $b  Gold",
+      "body": "Give either side a point. Scores go up to 99. Leaving the app ends this game.",
+      "choices": [
+        {"label": "Blue +1", "to": 0, "count": "add_a"},
+        {"label": "Gold +1", "to": 0, "count": "add_b"},
+        {"label": "Correct score", "to": 1},
+        {"label": "New game", "to": 2}
+      ]
+    },
+    {
+      "heading": "Blue  $a   :   $b  Gold",
+      "body": "Take away one point from either team, then continue the game.",
+      "choices": [
+        {"label": "Continue", "to": 0},
+        {"label": "Blue -1", "to": 1, "count": "take_a"},
+        {"label": "Gold -1", "to": 1, "count": "take_b"}
+      ]
+    },
+    {
+      "heading": "New game?",
+      "body": "The current score is Blue $a, Gold $b. Starting again clears both scores.",
+      "choices": [
+        {"label": "Keep playing", "to": 0},
+        {"label": "Start again", "to": 0, "count": "reset"}
+      ]
+    }
+  ]
+}

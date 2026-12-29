@@ -3,8 +3,9 @@
 //!
 //! A `Fit` is what a person can set. Together with the shape of a picture it makes a
 //! `Frame`: the part of the picture that is visible, and the part of the screen that it
-//! fills. The rest of the screen is black. All of this is plain geometry. `picture` hands
-//! the frame to the picture processor, which can only do this for HDMI-1 to HDMI-4.
+//! fills. The rest of the screen is black. A page of Chromecast says itself where its movie
+//! has to be, see `media::place`. All of this is plain geometry. `picture` hands the frame to
+//! the picture processor, which can do this for HDMI-1 to HDMI-4 and for a movie.
 use crate::{HEIGHT, WIDTH};
 
 /// How a picture gets onto a screen of another shape. The names are the words of the TV's
@@ -30,6 +31,13 @@ const OLD: f32 = 4.0 / 3.0;
 const ZOOM: f32 = 4.0 / 3.0;
 /// The width and the height of the screen, in the units of a `Frame`.
 const SCREEN: [f32; 2] = [WIDTH as f32, HEIGHT as f32];
+/// Edges that are up to so many pixels apart count as the same. A picture of 426x240 is that much
+/// narrower than the screen, and pages round to whole pixels. Movies change between such sizes while
+/// they play, and the processor needs up to half a second for a new place.
+pub const NEAR: f32 = 2.0;
+/// The least of a picture that is worth a place, an eighth of the screen each way. Nobody has tried
+/// how small the processor can make one.
+const LEAST: [f32; 2] = [WIDTH as f32 / 8.0, HEIGHT as f32 / 8.0];
 /// What one step of the size moves an edge, as a part of the picture. Old TVs hid up to a
 /// twentieth of the picture behind each edge, and some devices still allow for that. All
 /// 50 steps make up for it.
@@ -103,9 +111,26 @@ impl Side {
         let border = ((screen - length) / 2.0).round();
         let length = screen - 2.0 * border;
         let first = border + moved;
-        let place = [first, first + length].map(|edge| edge.clamp(0.0, screen));
-        let part = place.map(|edge| (edge - first) / length);
+        Self::between([first, first + length], screen)
+    }
+
+    /// All of a picture between these two edges, as far as they are on the screen.
+    fn between([first, last]: [f32; 2], screen: f32) -> Self {
+        let place = [first, last].map(|edge| edge.clamp(0.0, screen));
+        let part = place.map(|edge| (edge - first) / (last - first));
         Self { part, place }
+    }
+
+    /// Where the edges of the whole picture are, also outside the screen.
+    fn edges(self) -> [f32; 2] {
+        let length = (self.place[1] - self.place[0]) / (self.part[1] - self.part[0]);
+        let first = self.place[0] - self.part[0] * length;
+        [first, first + length]
+    }
+
+    fn is_near(self, other: Self) -> bool {
+        let (ours, theirs) = (self.edges(), other.edges());
+        (0..2).all(|i| (ours[i] - theirs[i]).abs() <= NEAR)
     }
 }
 
@@ -117,6 +142,45 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// All of a picture in this place, in pixels of the screen: from the left, from the top, its
+    /// width and its height. What does not fit on the screen is not visible.
+    pub fn at([left, top, width, height]: [i16; 4]) -> Self {
+        let side = |first: i16, length: i16, screen: f32| {
+            let first = f32::from(first);
+            Side::between([first, first + f32::from(length)], screen)
+        };
+        Self {
+            across: side(left, width, SCREEN[0]),
+            down: side(top, height, SCREEN[1]),
+        }
+    }
+
+    /// Whether nobody would see the difference between the two. Both have to be large enough.
+    pub fn is_near(&self, other: &Self) -> bool {
+        self.across.is_near(other.across) && self.down.is_near(other.down)
+    }
+
+    /// The same from one edge of the screen to the other in each direction in which only `NEAR` is
+    /// missing, or too much.
+    pub fn snapped(self) -> Self {
+        let snapped = |side: Side, screen: f32| {
+            let whole = Side::between([0.0, screen], screen);
+            if side.is_near(whole) { whole } else { side }
+        };
+        Self {
+            across: snapped(self.across, SCREEN[0]),
+            down: snapped(self.down, SCREEN[1]),
+        }
+    }
+
+    /// Whether so much of the picture is on the screen that it is worth a place there.
+    pub fn is_large_enough(&self) -> bool {
+        let sides = [self.across, self.down].into_iter().zip(LEAST);
+        sides
+            .into_iter()
+            .all(|(side, least)| side.place[1] - side.place[0] >= least)
+    }
+
     /// The length of `words`.
     pub const WORDS: usize = 27;
 
@@ -189,6 +253,62 @@ mod tests {
         assert_eq!(seen(with(Aspect::Stretch), NEW), [middle, FULL]);
         let inside = [125, 875, 125, 875];
         assert_eq!(seen(with(Aspect::Zoom), NEW), [inside, FULL]);
+    }
+
+    #[test]
+    fn a_picture_on_a_page_has_the_place_that_the_page_gives_it() {
+        assert_eq!(Frame::at([0, 0, 1920, 1080]), Fit::USUAL.frame(NEW));
+        let Frame { across, down } = Frame::at([192, 216, 768, 432]);
+        assert_eq!((across.part, down.part), ([0.0, 1.0], [0.0, 1.0]));
+        assert_eq!((across.place, down.place), ([192.0, 960.0], [216.0, 648.0]));
+        // A quarter of it is to the left of the screen, and a half below.
+        let Frame { across, down } = Frame::at([-200, 1000, 800, 160]);
+        assert_eq!((across.part, down.part), ([0.25, 1.0], [0.0, 0.5]));
+        assert_eq!((across.place, down.place), ([0.0, 600.0], [1000.0, 1080.0]));
+    }
+
+    #[test]
+    fn a_picture_needs_an_eighth_of_the_screen_each_way() {
+        for area in [[0, 0, 240, 135], [-240, 0, 480, 270], [1680, 945, 480, 270]] {
+            assert!(Frame::at(area).is_large_enough(), "{area:?}");
+        }
+        for area in [
+            [0, 0, 239, 135],
+            [0, 0, 240, 134],
+            [-241, 0, 480, 270],
+            [1920, 0, 300, 200],
+            [0, -200, 300, 200],
+            [900, 500, 1, 1],
+        ] {
+            assert!(!Frame::at(area).is_large_enough(), "{area:?}");
+        }
+    }
+
+    #[test]
+    fn two_pixels_too_many_or_too_few_are_not_worth_another_place() {
+        let whole = Frame::at([0, 0, 1920, 1080]);
+        for frame in [
+            Fit::USUAL.frame(426.0 / 240.0),
+            Frame::at([0, 1, 1920, 1079]),
+            Frame::at([-1, 0, 1922, 1080]),
+        ] {
+            assert_ne!(frame, whole);
+            assert_eq!(frame.snapped(), whole);
+        }
+        for frame in [
+            Fit::USUAL.frame(1.85),
+            Frame::at([0, 5, 1920, 1080]),
+            Frame::at([192, 216, 768, 432]),
+        ] {
+            assert_eq!(frame.snapped(), frame);
+        }
+        // A film with bars, and what a real page has said about it.
+        let film = Fit::USUAL.frame(3840.0 / 1714.0);
+        assert!(Frame::at([2, 111, 1917, 857]).is_near(&film));
+        assert!(!Frame::at([5, 111, 1920, 857]).is_near(&film));
+        assert!(!Frame::at([0, 0, 1920, 1080]).is_near(&film));
+        // The edges count, and not only what can be seen.
+        assert!(!Frame::at([-200, 0, 2320, 1080]).is_near(&whole));
     }
 
     #[test]

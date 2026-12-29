@@ -1,46 +1,61 @@
 # Lumo TV
 
-**Open-source TV software written in Rust for the VIZIO M60-D1.** Lumo TV
-replaces SmartCast and keeps the kernel, drivers, chip firmware and locked
-bootloader already on the TV. [The base](base/README.md) is built from the ground
-up and runs a TV without any of the original programs. **Lumo Home** and other apps
-come on top, controlled with [Lumo Remote](https://github.com/Dragonswithin/lumo-remote).
+**Lumo TV is an open-source TV system written in Rust for the M60-D1.**
+Its [base](base/README.md) provides the picture, sound, menus, inputs
+and remote control. The reference TV runs [Lumo as its only system](docs/alone.md).
+The [locked startup components](docs/board.md#never-change), drivers and
+chip firmware stay in place.
 
-**In development. No TV installer is available yet.** The reference set
-runs SmartCast 11.0.120.1-1, group 215. Testing takes place in the
-emulator. Compatibility with other models and versions is unverified.
+**In development.** The reference TV runs the base with optional
+[Lumo Hub](hub/README.md) and [Lumo Web Engine](web/README.md).
+No public installer is available yet. Other models and versions are
+unverified.
 
-[Installation plans](docs/install.md) · [Test results](docs/changes/home.md) ·
+[Lumo as the only system](docs/alone.md) · [Hub tests](docs/changes/hub.md) ·
 [Roadmap](docs/roadmap.md) · [Lumo Remote for Android](https://lumotv.org/remote/)
 
-![Lumo Home on the emulated TV with HDMI-1 selected, five HDMI inputs, Signal info and Remote guide](site/lumo-home.png)
+![Watch on the native Lumo TV canvas with a sample Media PC on HDMI-5 and shortcuts to App Store, Remote guide and Home Assistant.](docs/lumo-hub.png)
 
-## How installation will work
+Choose **Lumo Hub** in Inputs. The Home button can stay assigned to
+another destination. [Watch](hub/README.md#the-first-screen) opens with
+the current input selected. Press OK to return to the picture, Right for
+signal details or Down for your favorites. It works offline.
+
+Open **Apps** for the local store and installed web apps. The
+[Immich Lite and Litefin trials](docs/changes/web.md) cover launch,
+remote navigation and server setup. Media playback is still in
+development.
+
+## Installation
 
 **Your TV must already have root access.** Lumo TV will not provide
 rooting instructions, tools or support.
 
-[Installing Lumo](base/README.md#beside-the-original) deletes nothing. The TV's own
-system stays beside it, and at each start one of the two runs.
+A [clean installation](docs/alone.md) has one Lumo release after setup
+and no second system or backup on the TV. USB restore mode can replace
+the Lumo release while its starter still works. It cannot repair the starter
+or the hardware.
 
-1. **Try it.** One command on a computer that can log in on the TV as root brings Lumo
-   and starts it once.
-2. **Keep it or not.** A second command keeps Lumo. Without it the TV's own system starts
-   the next time.
-3. **Go back at any time,** from Lumo's menu or from the computer. If Lumo fails to start
-   three times in a row, the TV's own system comes back by itself.
-4. **Remove it.** Every file of the TV's system is then as it was before.
-
-This works in the emulator and has not been tried on a TV. The bootloader stays locked and
-the firmware in place. Lumo TV offers no device recovery. An older
-[plan for single apps](docs/install.md) also covers delivery on a USB drive.
+The [earlier trial arrangement](base/README.md#beside-the-original)
+kept the previous system during testing. Its switch back applies only
+to TVs that still have that system.
 
 ## What works in the emulator
 
 | Change | Why | Result |
 | --- | --- | --- |
-| [The base](base/README.md) | A TV that is built around SmartCast keeps growing around it. | With an empty system partition, three programs of our own give the TV picture, sound, inputs, a menu, standby, network and phone control. |
-| [Lumo Home](docs/changes/home.md) | Reach every screen with the phone alone. | Eight existing buttons cover all five HDMI tiles, Signal info and Remote guide. Back restores focus and Exit returns to the input. |
+| [The base](base/README.md) | Run the TV independently on its existing hardware. | With an empty system partition, Lumo provides picture, sound, inputs, a menu, standby, network and phone control. |
+| [Lumo Hub](docs/changes/hub.md) | Make apps, devices and local tools accessible even when Home on the phone opens another input. | The optional source installs and runs local apps on the base. Exit restores the HDMI picture. Home Assistant Core discovers the lab TV and can select Hub. |
+| [Web Engine](docs/changes/web.md) | Run existing web interfaces from Apps. | The ARM guest browsed an isolated Jellyfin library. With its browser origin allowed by a test proxy, Immich Lite opened a photo full-screen. Video and audio are disabled. |
+
+## Earlier compatibility tests
+
+These trials established what the remote and connected devices expect.
+The programs used in the trials are separate from the installed base.
+
+| Change | Why | Result |
+| --- | --- | --- |
+| [Earlier Lumo Home](docs/changes/home.md) | Reach every screen with the phone alone. | Eight existing buttons cover all five HDMI tiles, Signal info and Remote guide. Back restores focus and Exit returns to the input. |
 | [Input manager](docs/changes/home.md#direct-hdmi-switching) | Confirm the selected source even when there is no video. | Lumo switched the guest from HDMI-1 to HDMI-5 and back through the TV platform. The banner and fresh input list agreed both ways. |
 | [App switching](docs/changes/home.md#switching-between-local-apps) | Keep the remote from showing the previous app as active. | Remote guide switched to Signal info without a second source command. Each page needed its own display confirmation. Back cleared the active app. |
 | [Signal info](docs/changes/home.md#disconnect-and-reconnect-on-hdmi-1) | Avoid displaying the last video mode after a cable disconnects. | With the page open, unplugging the virtual HDMI-1 source cleared its timing. Reconnecting restored 1080p120 SDR and the test picture. |
@@ -54,12 +69,9 @@ the firmware in place. Lumo TV offers no device recovery. An older
 | [Bluetooth](docs/bluetooth.md) | Keep primary control on the phone and let apps use accessories. | A virtual phone paired and reconnected alongside a keyboard, mouse and Xbox-style gamepad. Physical radio support remains unverified. |
 | [Rollback](docs/install.md#usb-delivery-in-the-running-guest) | Undo an app change even if Home cannot start or freezes. | The running guest read a signed manager from virtual USB, ran Home and restored the original manager in one boot. All twelve separate Home package restorations passed across FAT32 and isolated SSH. |
 
-All rows after the first run beside the original programs. Nothing in this table is on
-a TV yet. The [roadmap](docs/roadmap.md#finish-line) lists what is still open.
-
 ## Earlier improvements on one M60-D1
 
-These changes are already installed independently of Lumo Home.
+These measurements predate the clean installation.
 
 | Change | Why | Measured result |
 | --- | --- | --- |
@@ -68,7 +80,8 @@ These changes are already installed independently of Lumo Home.
 
 ## Development and evidence
 
-Start with [Home tests](home/README.md) for the app and phone checks.
+Start with [Hub tests](hub/README.md#development-checks) on the base or
+[Home tests](home/README.md) for the earlier app and phone checks.
 The [reproduction guide](docs/reproduce.md) covers the earlier changes
 and the [change records](docs/changes/README.md) explain each result.
 The [limits](docs/board.md), [service inventory](docs/apps.md)

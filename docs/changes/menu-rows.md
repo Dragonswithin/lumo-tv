@@ -1,0 +1,389 @@
+# Picture list scrolling and page entry
+
+December 28, 2026. The physical picture list over initial 4K playback
+advanced on 38 of 75 single refreshes. A separate recording of the
+first Settings page showed gaps up to 67 ms during entry. These are
+different costs. Moving rows change the middle of a page. A page
+entering from below needs fresh rows in an adjacent display frame.
+
+## Reusing the steady rows
+
+The [list](../../base/src/view/sheet/cache.rs) keeps the painted text
+and symbols of seven visible rows and one extra. It needs no more room
+for a longer list. Capture each full row only while scrolling, before
+the arrows and highlight. Copy just the spans of ink and only over
+the same background. Draw again on changed contents, a moving switch,
+a clipped or fading row, or an overlap with a different background.
+
+The control was the development tree before this change. In the same
+optimized host profile, move through 30 rows with 120 key positions
+and 11 refresh times per position. Time the draw calls marking over
+200,000 pixels. A sample of the resulting images and the total area
+marked for display matched. The host test also compares every pixel
+against freshly drawn rows during reversals and updates.
+
+| Draw time on this computer | Before | With row reuse |
+| --- | ---: | ---: |
+| Large redraws | 819 | 819 |
+| Median | 171 µs | 87 µs |
+| 95th percentile | 360 µs | 160 µs |
+
+This measures a single host run of each version. It excludes the
+display driver, video decoder and physical panel. At the next TV
+check keep the same film and keys. Record single, double and longer
+steps, key replies, time to the visible selection and film omissions
+separately. Check both scroll directions, a switch, a live change,
+the input chooser, a keyboard, volume and a notification. Undo by
+returning to the preceding Base package from the independent updater.
+
+## Finding delays during page entry
+
+A separate change extends the local owner's existing `graphics`
+read. It stores cumulative times for this process, without an event
+log or screen contents. Compare the `slide` values immediately
+before and after one opening.
+
+| Group | What it measures |
+| --- | --- |
+| `prepare` | Time from starting the hidden frame through the first rows and the writer thread's start |
+| `rows` | Time spent waiting for additional rows that the next position needs |
+| `post` | Display calls that asked to return immediately |
+| `sync` | Display calls that explicitly waited for the panel |
+
+Each group reports count, total and worst microseconds, and how many
+individual operations took at least 60 ms. Subtract counts and totals.
+A worst time belongs to this opening only if it increased. The
+`steps` counters cover refresh spacing. Individual waits can hurt
+cadence well below 60 ms.
+
+A rise in row waits points to incomplete frames. A slow immediate
+post with no such wait points to the exchange itself. Test the two
+costs separately while the same film is starting and later, when its
+rate is steady. A regular movie clock alone cannot settle this.
+
+## Preparing Settings before a key
+
+A third change uses the lower frame only when the CPU canvas rests
+in the middle, with no menu, overlay, Web visit or movement. Leave
+350 ms for input changes to settle. Prepare twelve rows of Settings
+per refresh for 90 refreshes. Stop on interruption, screen off or
+the first failed write. This path never asks to display a picture.
+It leaves the frame marked for a full comparison. On the next
+keypress the ordinary slide compares the actual picture with those
+rows. A different clock, setting, language or page still gets drawn.
+
+In file-backed tests both ways of writing the frame matched a fresh
+page pixel for pixel. The unchanged page needed zero additional
+pixel writes when opened. An interruption or a refused write after
+21 bands still let a different picture replace the whole frame.
+The screen loop finished the 90 bands without asking to exchange
+frames. No display timing can be inferred from that test.
+
+The owner read adds `slide.preview` with successful `bands`, total
+and worst microseconds and stalls. Compare opening at 4, 9 and 20
+seconds into the 4K60 film with the previous timings, then check the
+HDMI and 4K30 controls. Count omitted film pictures during preparation
+as well as steps and key delay during entry. Discard the change on
+any regression. The first page is the only one prepared in advance.
+
+## A failed exchange during a slide
+
+A menu slide starts with a few rows on the main thread. A second
+thread finishes the picture while the display moves. The list of
+rows that still need work passes to the writer at the start. If the
+display refused a frame at the same time that the writer failed, the
+display error could hide the write error. The next draw then treated
+a partly written page as complete.
+
+In a file-backed test, change only a 250 × 24 patch halfway down a
+page. Refuse calls from the writer and refuse the first exchange.
+Previously the target still had old pixels after the call. Base now
+checks both results, repairs missing pixels through the existing
+fallback and returns the display error for retry. A worker that cannot
+start leaves the calling thread responsible for the rest of the rows.
+The whole frame matched the canvas for both directions. The test did
+not induce a thread creation failure. This is separate from the
+opening delay seen in the recording.
+
+## Silent control
+
+`32d1c719f9fd` adds `lumo-base focus` for the local owner. It gives
+a fixed page name, the row index, a known destination if there is
+one, and two flags for volume and notices. No labels, values,
+typed text, passwords or pictures leave Base. Check the destination
+before selecting Picture. A reply acknowledges the key. The next
+focus read checks where it went. Neither measures light on the panel.
+
+The M60-D1 ran the same sequence on HDMI-5 at 1080p120 SDR and over
+a 24-second HEVC 2160p60 HDR10 movie on Cast. The movie repeats the
+same eight seconds three times. Remove the audio track before
+repeating to avoid a gap at each join. All 1,440 packets matched
+the source with a 16.67 ms decode interval. Begin four seconds
+after the first PLAYING, with 750 ms between a reply and the next
+check. Open Settings, go down two rows, open Picture, go down
+six rows, up six, back and exit. The earlier 38/75 used a different
+package and movie container. Use these controls for the next change.
+
+| Input | Settings down | Picture down | Picture up | Four page changes | Slowest key reply | Picture down draw time per exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| HDMI-5 | 26/26 | 78/78 | 78/78 | 60/60 | 12.3 ms | 2.05 ms |
+| Cast 4K60 | 4/17 | 62/71 | 67/73 | 56/58 | 44.5 ms | 3.93 ms |
+
+Each fraction counts steps in one refresh over all steps. All
+other steps took two refreshes. All 18 destinations matched on
+both inputs. No display exchange failed. The TV reported 1,440
+pictures shown, zero left out and FINISHED. The memory guard rose
+from zero to one on the empty receiver, then stayed at one.
+HDMI-5 returned with the same low latency and mute settings.
+
+## Scrolling on the TV
+
+On `d5688b4a5a4b` the only change to Base was the list cache.
+Both 18-key walks reached each destination. HDMI-5 repeated
+242/242 single steps. The TV reported all 1,440 film pictures
+shown, zero left out, FINISHED and no failed display calls.
+
+Seven rows fit on the page. Only down to rows 4, 5 and 6 and
+back to 5, 4 and 3 moves the list. The following counts include
+both directions of just those six movements.
+
+| Input | Version | One refresh | Two | Longer | Mean drawing time per exchange |
+| --- | --- | ---: | ---: | ---: | ---: |
+| HDMI-5 | Control | 78 | 0 | 0 | 2.59 ms |
+| HDMI-5 | Reuse | 78 | 0 | 0 | 2.48 ms |
+| Cast 4K60 | Control | 55 | 13 | 0 | 4.80 ms |
+| Cast 4K60 | Reuse | 61 | 10 | 0 | 4.96 ms |
+
+For all 18 keys over 4K60 the single steps went from 189/219 to
+194/219. The slowest reply went from 44.5 to 40.3 ms. The first
+two Settings moves and the six Picture moves together went from
+66/88 to 61/83. Two steps in Settings and two more on the way
+to row 3 of Picture took over two refreshes. They all came before
+the first scroll. The list kept more single steps while scrolling
+in this comparison, but the lower drawing time on the host did
+not carry through over 4K60. One run each cannot establish a
+repeatable speedup. The owner has not viewed this comparison.
+
+## Time inside the TV
+
+`6bf2b566190d` changed only the measurements in Base. Open and
+dismiss Settings with one key each. Read cumulative counters
+around each press. All times below are in **milliseconds** except
+the opening time in seconds after the first PLAYING report or
+the start of the HDMI check. Each display column is the total of
+the calls during one opening, including the final exchange when
+the driver waits for a refresh.
+
+| Input | Menu at | Prepare | Waiting for rows | Immediate posts | Waiting posts | One / two / longer | Key reply |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| HDMI-5 | 3.00 s | 8.30 | 11.38 | 0.14 | 24.25 | 15 / 0 / 0 | 8.0 |
+| HDMI-5 | 7.00 s | 0.78 | 0.58 | 0.13 | 17.36 | 15 / 0 / 0 | 8.0 |
+| Cast 4K60 | 4.00 s | 2.73 | 0.00 | 15.24 | 23.62 | 15 / 0 / 0 | 37.5 |
+| Cast 4K60 | 9.00 s | 2.15 | 1.93 | 0.91 | 18.87 | 15 / 0 / 0 | 59.3 |
+| Cast 4K60 | 20.00 s | 3.33 | 3.26 | 0.43 | 15.63 | 15 / 0 / 0 | 9.2 |
+| Cast 4K30 | 4.00 s | 3.00 | 3.06 | 0.84 | 24.94 | 15 / 0 / 0 | 11.0 |
+| Cast 4K30 | 9.00 s | 0.90 | 1.14 | 0.26 | 23.84 | 15 / 0 / 0 | 10.8 |
+| Cast 4K30 | 20.00 s | 0.88 | 1.55 | 0.25 | 23.98 | 15 / 0 / 0 | 10.7 |
+
+No key missed its destination and no exchange failed. All 120
+closing steps were also single. The same silent 4K60 movie and
+a 24-second HEVC 4K30 SDR control reported FINISHED and every
+picture shown, 1,440 and 720 respectively. Neither comparison
+used a camera. The filmed 67 ms pause did not recur in the counts.
+
+Across all processors the busy fractions around those openings
+were 82%, 43% and 20% at 4K60 and 44%, 12% and 11% at 4K30.
+HDMI-5 stayed below 4%. In the first 4K60 opening a single
+immediate display call took 10.78 ms. The writer did not keep
+the display waiting for rows there. Timing with the same keys
+is needed while the load changes.
+
+## Pressure while the movie downloads
+
+With the same build, limit the **test sender** to 6 MB/s. The
+unmodified receiver still requests the file. Move a pause in
+the transfer without pausing the film or changing a picture.
+Use the 18-key walk above. The 24-second file has 71,559,413
+bytes and the 40-second file repeats the same source five times.
+All four runs reached every destination, showed every movie
+picture by count and finished. No buffering was reported after
+the initial start. The memory guard held at one. The PC input,
+low latency and silence were checked on return each time.
+
+| Delivery | First two Settings moves | Picture scroll down | Picture scroll up | All six scrolls | Drawing per scroll exchange |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 24 s uninterrupted | 2/15 | 17/30 | 39/39 | 56/69 | 5.40 ms |
+| Rest for 3.2 s at 23 MB | 2/16 | 4/24 | 6/26 | 10/50 | 10.20 ms |
+| Rest for 6.5 s at 51 MB | 13/20 | 33/36 | 35/37 | 68/73 | 4.65 ms |
+| 40 s uninterrupted | 11/19 | 5/25 | 14/26 | 19/51 | 8.03 ms |
+
+The first transfer ended 11.39 s after the first PLAYING
+report, before the scroll back. A rest early on reduced the two
+Settings drawing totals from 160 to 62 ms but left them slow.
+It moved the last write to 14.74 s and the delay now affected
+scrolling back up. With the later pause all six scrolls fell in
+the gap from 8.07 to 14.57 s. The later pause helped scrolling
+despite the same delivery rate on either side of it. Settings
+was already faster before that pause, so startup itself varies.
+These are single runs and do not establish a safe bandwidth cap.
+
+In the 40-second trial processor use across all four cores
+reached 93% around the first Settings movement. During the six
+scrolls it was between 60% and 77%. Core zero spent 38–55% of
+its time serving interrupts and deferred interrupts. Each other
+core reported zero in those intervals. No priorities, interrupts
+or network settings were changed.
+
+## Locating a slow opening
+
+`9671461423d9` includes the writer recovery described above.
+A clean guest exercised both slide directions, then restored the
+exact preceding package. No write or exchange was deliberately
+failed on the TV.
+
+On the first 40-second Cast after the update, the opening four
+seconds into playback had five single, two double and two longer
+steps. Preparing the frame took 47.66 ms. The display waited
+162.46 ms in five waits for rows, while the nine immediate posts
+took 0.53 ms in total. This instance points to row production.
+The final waiting post took 15.93 ms. All other page changes
+reached 15/15. A camera was unavailable.
+
+The first thread sampler found a namesake. Selecting the one
+drawing process with nice −10 found that thread and its three
+helpers. On this warm run the first page took 6.56 ms to prepare,
+waited 7.81 ms once, and achieved 15/15. During a movement read
+the threads' last processor twice, about 70 and 165 ms after each
+reply. Three scrolling moves had a sample of the main thread on
+core zero. They took 400 ms drawing and had all six gaps longer
+than two refreshes among the scrolling moves. The other three
+took 207 ms and had no long gaps. All four page changes reached
+15/15, but scrolling reached only 5/45. The probes add work and
+two samples do not indicate where each frame was drawn.
+
+All 18 intended destinations and 2,400 movie pictures by count
+on each run. No failed exchange or film omission. The correctness
+fix does not address the slow writer at startup.
+
+## Opening with a prepared page
+
+`f7fe216d3e6b` adds the idle preparation above. With a silent
+1080p60 input the guest prepared rows and accepted menu keys,
+then returned to `9671461423d9` with the same login and pairing.
+
+On the TV the first 90 bands took 66.90 ms altogether, the
+slowest 7.60 ms. Four seconds into the 40 s Cast film the first
+Settings opening took 6.51 ms to prepare and waited 3.03 ms once
+for rows. It reached 15/15, against 5/9 immediately after the
+previous update. Entering Picture took 13 singles and one double.
+The six scrolls reached 28 singles, 26 doubles and two longer
+gaps. Neither long gap had the main thread on core zero in the
+two samples. The earlier association alone cannot explain them.
+
+Short controls with the same key schedule as before follow.
+Times in milliseconds except for the time of the key.
+
+| Input | Menu at | Prepare | Waiting for rows | Immediate posts | Waiting posts | One / two / longer | Key reply |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| HDMI-5 | 3.00 s | 1.14 | 1.32 | 0.13 | 24.01 | 15 / 0 / 0 | 10.9 |
+| HDMI-5 | 7.00 s | 0.92 | 0.00 | 0.13 | 18.45 | 15 / 0 / 0 | 10.9 |
+| Cast 4K60 | 4.00 s | 3.05 | 53.04 | 14.31 | 16.34 | 13 / 1 / 0 | 4.9 |
+| Cast 4K60 | 9.00 s | 4.56 | 17.81 | 0.97 | 19.61 | 15 / 0 / 0 | 8.4 |
+| Cast 4K60 | 20.00 s | 1.05 | 0.65 | 0.51 | 20.81 | 15 / 0 / 0 | 6.5 |
+| Cast 4K30 | 4.00 s | 1.87 | 1.20 | 4.93 | 17.11 | 15 / 0 / 0 | 14.2 |
+| Cast 4K30 | 9.00 s | 1.08 | 1.19 | 0.23 | 17.03 | 15 / 0 / 0 | 4.6 |
+| Cast 4K30 | 20.00 s | 0.98 | 1.13 | 0.18 | 18.49 | 15 / 0 / 0 | 10.6 |
+
+At the start of the shorter 4K60 film, row waits went up from
+zero to 53 ms and one step took two refreshes. All exits reached
+15/15. Across the nine openings including the first 40 s run,
+there was one double and no long step, against two doubles and
+two long steps previously. Startup varies, and the comparison
+with the actual page on opening still costs time.
+
+All destinations reached and no failed exchange. Movie counts
+2,400/2,400, 1,440/1,440 and 720/720 through FINISHED. The guard
+changed once on the first empty Cast screen. These are counters.
+No panel observation. HDMI-5, processing and mute verified after
+each visit.
+
+## Returning to one refresh
+
+On `d2c51fd40942`, two late pictures told Base to draw for
+every second refresh for the rest of that movement. Give a
+240 ms movement two 34 ms jobs, then let it take 6 ms per picture
+again. All eight intervals in the failing host example were two
+refreshes. `47585ba11194` keeps the slot already drawn. When the
+work fits in one refresh and there was time for an earlier slot,
+it gives the next frame another chance at the normal rate.
+Exclude just the time reserved for the other frame to become free.
+The check passed at 40 starting offsets. Work that takes too long
+every time still settles at the slower rate.
+
+Compare the first 40 seconds of silent 4K60 after updating the TV.
+Use the same keys, clip and probes. Counts are single, double and
+longer steps between refreshes.
+
+| Movement | `f7fe216d3e6b` | `47585ba11194` |
+| --- | ---: | ---: |
+| Two Settings moves | 0 / 14 / 0 | 11 / 8 / 0 |
+| Six Picture moves without scrolling | 44 / 20 / 0 | 50 / 14 / 1 |
+| Six Picture scrolls | 28 / 26 / 2 | 40 / 21 / 3 |
+| Four page changes | 58 / 1 / 0 | 47 / 2 / 2 |
+
+In the second run the gap between the 68 MB and 72 MB reports
+grew from 0.67 to 3.08 seconds. The next key went out 4.17 s
+after its predecessor. The TV did not report another pause
+after startup. The first opening waited 3.86 ms for rows and had
+15 single steps. Going back to Settings waited a total of 182.59 ms
+for rows and had only four single steps, one double and two longer.
+The slide uses its own rule for late pictures. This comparison
+cannot isolate the change in delivery or explain the slide delay.
+
+All 18 destinations reached, longest key acknowledgement 48.4 ms.
+No failed exchange. FINISHED with 2,400 of 2,400 pictures by count.
+The guard rose once on the empty page. HDMI-5, original processing,
+speakers off and mute verified afterwards. No panel observation.
+The guest tried both directions, then returned to `d2c51fd40942`
+with all 11 files, login and pairing verified.
+
+## Time in each step
+
+`6443e396ba76` adds the private `graphics.canvas` totals. Consecutive
+ordinary CPU exchanges in one movement count here. Repeating a
+frame, showing a graphics buffer, sliding the whole page and
+resting break the sequence. The first exchange has no interval.
+No individual frames, names or keys kept. Four classes separate a
+single step, a planned double, a missed single and a longer gap.
+
+The same six scrolls on the first silent 4K60 film gave these
+means in milliseconds. Before runs from the last reply to the
+time of the next loop. Paint includes other work that tick up to
+the frame wait. Free includes scheduling delays while waiting for
+the next writable frame. Write covers preparing the hidden buffer.
+Slot includes a deliberate delay before posting. The processor
+sample is just after painting.
+
+| Step | Count | Before | Paint | Free | Write | Slot | Samples on CPU 0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Single | 39 | 0.19 | 4.66 | 5.77 | 7.19 | 0.04 | 4 |
+| Planned double | 11 | 0.20 | 5.34 | 8.01 | 10.76 | 7.59 | 3 |
+| Missed single | 8 | 1.41 | 11.51 | 2.11 | 15.39 | 0.07 | 1 |
+| Longer | 5 | 8.15 | 22.94 | 1.03 | 16.70 | 0.65 | 4 |
+
+Writing took more than twice as long on the missed singles as
+on the single steps. CPU 0 was sampled in four of the five longer
+gaps. A sample at one instant cannot establish the cause. The
+first opening waited 2.98 ms for rows. Back waited 135.17 ms over
+six waits. The two Settings moves, six focus moves, six scrolls
+and four page changes reached the intended destinations. Longest
+key acknowledgement 24.5 ms. No failed exchange. All 2,400
+movie pictures counted through FINISHED. The guard rose once
+on the empty page. The TV returned to HDMI-5 with processing,
+low latency, mute and login verified. No panel observation.
+
+In the headless guest, 234 CPU steps in 294 intervals. The first
+inverse stopped before login. The last console message 6.30 s
+into that boot concerned the virtual wireless device. Cause
+unknown. An isolated copy of the trial restored all 11 checked
+files of `47585ba11194`, login and paired control included.
