@@ -3,8 +3,8 @@
 //! Only Player's confirmations advance the picture after a jump.
 //! Music and books start from a list. Their screen stays. For music
 //! the arrows choose the song instead of the place in it.
-use super::{Key, Tv};
-use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art};
+use super::{Key, Tv, skip::Offer};
+use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art, skip::Part};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,8 @@ pub struct Picture {
     pub bar: Option<Film>,
     /// The cover of what plays, if it is here.
     pub art: Option<Arc<Art>>,
+    /// OK jumps over this part.
+    pub skip: Option<Part>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -52,6 +54,7 @@ struct Showing {
     tracks: bool,
     begun: bool,
     words: Vec<String>,
+    offer: Offer,
     shown_at: Duration,
     paused: bool,
     stopping: bool,
@@ -71,6 +74,7 @@ impl Showing {
             tracks: false,
             begun: false,
             words: vec![],
+            offer: Offer::default(),
             shown_at: film.position,
             paused: false,
             film,
@@ -83,10 +87,11 @@ impl Showing {
     fn step(&mut self, now: Instant) {
         self.controls.take_if(|until| *until <= now);
         let is_seen = self.controls.is_some() || !self.film.has_pictures();
+        let position = self
+            .film
+            .position_after(now.saturating_duration_since(self.when));
+        self.offer.step(&self.film, position, now);
         if is_seen && self.film.state == State::Plays && !self.tracks {
-            let position = self
-                .film
-                .position_after(now.saturating_duration_since(self.when));
             self.shown_at = Duration::from_secs(position.as_secs());
             self.tick = Some(now + SECOND - (position - self.shown_at));
         } else {
@@ -113,12 +118,19 @@ impl Showing {
             first: !self.begun,
             bar,
             art: None,
+            skip: self.skip().filter(|_| visible).map(|(part, _)| part),
             words: if visible {
                 self.words.clone()
             } else {
                 Vec::new()
             },
         })
+    }
+
+    /// What OK jumps over at the moment, and where to.
+    fn skip(&self) -> Option<(Part, Duration)> {
+        let skip = self.offer.shown(self.controls.is_some())?;
+        Some((skip.part, skip.to))
     }
 
     fn aim(&mut self, to: Duration) {
@@ -234,6 +246,12 @@ impl Tv {
 
     pub(in crate::tv) fn player_has_media(&self) -> bool {
         self.session().is_some_and(|s| s.link)
+    }
+
+    /// Whether the keys are for what plays, and not for a page over it.
+    pub(in crate::tv) fn film_has_keys(&self) -> bool {
+        let current = self.session().and_then(|s| s.current.as_ref());
+        current.is_some_and(|film| !film.tracks)
     }
 
     /// A public setting for this active movie only. Never put an item
@@ -401,7 +419,8 @@ impl Tv {
 
     pub(in crate::tv) fn movie_deadline(&self) -> Option<Instant> {
         let c = self.session()?.current.as_ref()?;
-        [c.until, c.controls, c.tick].into_iter().flatten().min()
+        let all = [c.until, c.controls, c.tick, c.offer.deadline()];
+        all.into_iter().flatten().min()
     }
 
     pub(in crate::tv) fn check_movie(&mut self, now: Instant) {
@@ -429,6 +448,7 @@ impl Tv {
     }
 
     pub(in crate::tv) fn movie_key(&mut self, key: Key, now: Instant) -> bool {
+        let is_shown = self.film.is_shown;
         let Some(visit) = self.hub.as_mut() else {
             return false;
         };
@@ -454,7 +474,9 @@ impl Tv {
         let is_song = c.film.kind == Content::Song;
         // A held key goes to one song after the other, and never past one that nobody has seen.
         let is_settled = s.next.is_none() && c.film.taken == s.taken;
+        let skip = c.skip().filter(|_| is_shown);
         let order = match key {
+            Key::Ok if let Some((_, to)) = skip => Some(Order::Seek(to)),
             Key::Play => Some(Order::Play),
             Key::Pause => Some(Order::Pause),
             Key::Ok | Key::PlayPause => Some(if c.paused { Order::Play } else { Order::Pause }),

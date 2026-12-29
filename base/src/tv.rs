@@ -832,7 +832,8 @@ impl Tv {
             Key::Button(Button::Input) if self.pin.is_some() => return Key::Back,
             Key::Button(Button::Input) if open => return Key::Ok,
             Key::Button(Button::Input) => return Key::Input,
-            Key::PlayPause if open => return Key::Ok,
+            // Over a film it does what is written on it. OK can also jump over an intro there.
+            Key::PlayPause if open && !self.film_has_keys() => return Key::Ok,
             Key::Last if open || self.pin.is_some() => return Key::Back,
             Key::Button(Button::Louder) | Key::ChannelUp => true,
             Key::Button(Button::Quieter) | Key::ChannelDown => false,

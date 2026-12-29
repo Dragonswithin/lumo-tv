@@ -7,6 +7,7 @@ mod music;
 mod navidrome;
 mod pictures;
 
+use lumo_line::player::skip::{Part, Skip};
 use lumo_player::jellyfin::Jellyfin;
 use lumo_player::library::{Account, Data, Item, Library, Medium, Moment, Track, Wish};
 use lumo_player::subtitles::Subtitles;
@@ -511,8 +512,15 @@ fn households(library: &mut Jellyfin) {
         .iter()
         .map(|(at, name)| (at.as_secs(), name.as_deref()))
         .collect();
-    let names = [(0, "The Sign"), (4, "Chapter 2"), (8, "Caf\u{e9}")];
+    let names = [(0, "Intro"), (5, "Chapter 2"), (10, "Caf\u{e9}")];
     assert_eq!(marks, names.map(|(at, name)| (at, Some(name))));
+    // The server has none of its own without a plugin, so this is the chapter with that name.
+    let intro = Skip {
+        part: Part::Intro,
+        from: Duration::ZERO,
+        to: Duration::from_secs(5),
+    };
+    assert_eq!(title.skips, [intro]);
     let tracks = title.tracks;
     for (language, from) in [("eng", 0), ("eng", 2), ("deu", 0), ("ell", 0)] {
         let is_it = |t: &&Track| t.is_drawn && t.language.as_deref() == Some(language);

@@ -114,6 +114,16 @@ list marks the chapter that plays, or the one with the saved place. The base nee
 the way back into the film. An older one shows the choices, and Back closes them.
 `make check-player-service` jumps to a chapter of a paused film.
 
+**Skip Intro**, **Skip Recap** and **Skip Credits** stand over the film for 10 s
+when it gets to such a part, and after that whenever the controls are visible. OK jumps
+over the part only while the words are there, and otherwise it pauses. Play/Pause always
+pauses. Jellyfin has these parts if a plugin has found them. Without that, a chapter
+with a name such as Intro, Recap or End Credits counts, see
+[`library/skips.rs`](src/library/skips.rs). Credits at the end have no offer, because nothing
+comes after them. `make check-player-library` finds an intro by its chapter. The
+server there has no plugin, so for the parts of a plugin it only compares the address and
+the names of the fields with the server's own description.
+
 The last row of a title page is **Mark as Watched**, for a film that
 nobody wants to finish, or **Mark as Not Watched**. It counts for all parts of a film.
 Both also clear the saved place, so the film leaves Continue Watching.

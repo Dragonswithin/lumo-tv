@@ -639,8 +639,10 @@ fn player_captions_and_bar_clear_without_a_trace() {
                 kind: Default::default(),
                 next: None,
                 art: String::new(),
+                skips: Vec::new(),
             }),
             art: None,
+            skip: None,
         };
         let mut h = hub(
             "player.title.0",
@@ -680,6 +682,26 @@ fn player_captions_and_bar_clear_without_a_trace() {
     tv.draw(&frame(true, None, &[LONG, LONG, LONG]));
     assert!(tv.is_complete());
     assert_eq!(tv.visible().common(SAFE), tv.visible());
+    let offer = |mut scene: Scene| {
+        let player = scene.hub.as_mut().unwrap().player.as_mut().unwrap();
+        player.skip = Some(lumo_line::player::skip::Part::Credits);
+        scene
+    };
+    // Away from the words, beside the bar as well as alone.
+    for at in [Some(123), None] {
+        for words in [&[LONG, LONG, LONG][..], &[]] {
+            tv.draw(&frame(true, at, words));
+            tv.changed();
+            tv.draw(&offer(frame(true, at, words)));
+            assert!(tv.is_complete());
+            let place = tv.changed();
+            assert_eq!(place.common(SAFE), place);
+            assert!(place.width <= 560 && place.height < 80, "{place:?}");
+            tv.draw(&frame(true, at, words));
+            assert!(tv.is_complete());
+        }
+    }
+    tv.draw(&offer(frame(true, None, &[LONG])));
     tv.draw(&frame(true, None, &[]));
     assert!(tv.is_clear());
     tv.changed();

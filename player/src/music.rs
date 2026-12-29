@@ -172,6 +172,7 @@ impl Music {
                 kind: player::Content::Song,
                 next: None,
                 art: String::new(),
+                skips: Vec::new(),
             },
             stream: Stream::new(number, &queue.songs, song, from),
             queue,

@@ -9,6 +9,7 @@ use crate::settings::{
 use lumo_line::page::{self, Question};
 mod photos;
 mod posters;
+mod skip;
 mod songs;
 
 pub(super) fn apps(now: Instant, locked: bool) -> Tv {
@@ -344,6 +345,7 @@ fn report(state: State, seconds: u64, taken: u64) -> News {
         kind: Default::default(),
         next: None,
         art: String::new(),
+        skips: Vec::new(),
     })
 }
 

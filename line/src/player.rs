@@ -39,6 +39,9 @@
 //!
 //! - `"art":"NAME"` on a song or a chapter is its picture, as on a row of a page. See `art`.
 //!
+//! - `"skips":"intro 48000 110000"` on a film names the parts that somebody may want to jump over,
+//!   see `skip`.
+//!
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
 //!
@@ -51,11 +54,13 @@
 //! tells the server where that was.
 pub mod art;
 pub mod day;
+pub mod skip;
 use crate::cast::media::{Kind, Message};
 use crate::hub::valid;
 use crate::json::Value as Json;
 use crate::page::{self, Fields, LONGEST_TITLE, LONGEST_WHY, clean};
 use day::Day;
+use skip::Skip;
 use std::time::Duration;
 
 /// Stable identity for a foreground visit, independent of its library.
@@ -269,6 +274,8 @@ pub struct Film {
     pub next: Option<String>,
     /// The name of the picture of a song or a book, or nothing.
     pub art: String,
+    /// Only a film has these.
+    pub skips: Vec<Skip>,
 }
 
 impl Film {
@@ -318,6 +325,9 @@ impl News {
                 ]);
                 if let Some(on) = film.captions {
                     fields.push(("captions", on.into()));
+                }
+                if !film.skips.is_empty() {
+                    fields.push(("skips", skip::write(&film.skips).into()));
                 }
                 let mut sounds = Content::SOUNDS.into_iter();
                 if let Some((_, word)) = sounds.find(|(kind, _)| *kind == film.kind) {
@@ -377,6 +387,10 @@ impl News {
                 Content::Film => String::new(),
                 _ => page::art(&fields),
             },
+            skips: match kind {
+                Content::Film => fields.text("skips").map(skip::read).unwrap_or_default(),
+                _ => Vec::new(),
+            },
         }))
     }
 }
@@ -414,6 +428,7 @@ mod tests {
             kind: Content::Film,
             next: None,
             art: String::new(),
+            skips: Vec::new(),
         }
     }
 
@@ -534,9 +549,17 @@ mod tests {
             ..film(State::Waits)
         };
         let states = [State::Opening, State::Plays, State::Paused].map(film);
+        let series = Film {
+            skips: vec![Skip {
+                part: skip::Part::Intro,
+                from: MINUTE,
+                to: 2 * MINUTE,
+            }],
+            ..film(State::Plays)
+        };
         let mut news: Vec<_> = states
             .into_iter()
-            .chain([endless])
+            .chain([endless, series])
             .map(News::Film)
             .collect();
         news.extend([

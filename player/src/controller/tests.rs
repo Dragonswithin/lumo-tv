@@ -835,3 +835,25 @@ fn a_stream_drain_does_not_guess_about_length_or_a_stalled_decoder() {
         assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
     }
 }
+
+#[test]
+fn the_base_hears_which_parts_somebody_may_jump_over() {
+    let mut s = Sample::default();
+    let id = s.search("Blue").unwrap().remove(0).id;
+    let title = s.title(&id).unwrap();
+    let skips = title.skips.clone();
+    assert_eq!(skips.len(), 1);
+    let start = Start {
+        title,
+        from: Duration::ZERO,
+        selected: Selection::default(),
+    };
+    let mut c = Controller::new(start, 7, 4, Instant::now());
+    let Some(Event::Tell(news)) = c.next_event() else {
+        panic!()
+    };
+    let Some(News::Film(film)) = News::read(&news.line()) else {
+        panic!()
+    };
+    assert_eq!(film.skips, skips);
+}

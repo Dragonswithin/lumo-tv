@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod movie;
 mod photo;
 mod posters;
+mod skip;
 pub use movie::Picture;
 pub use photo::{Photo, Words as PhotoWords};
 

@@ -16,6 +16,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
         kind: Content::Song,
         next: Some("Unfolded".into()),
         art: String::new(),
+        skips: Vec::new(),
     };
     Scene {
         hub: Some(Box::new(Hub {
@@ -26,6 +27,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
                 words: Vec::new(),
                 bar: Some(film),
                 art: None,
+                skip: None,
             }),
             web: None,
             ticket: 1,

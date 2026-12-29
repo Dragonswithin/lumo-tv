@@ -67,6 +67,7 @@ impl Active {
             parts: Vec::new(),
             next: None,
             marks: Vec::new(),
+            skips: Vec::new(),
         })
     }
 }
