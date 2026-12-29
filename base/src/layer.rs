@@ -62,6 +62,7 @@ pub struct Layer {
     slide: Option<Slide>,
     /// Whether `update` has something left to do although the canvas stays as it is.
     again: bool,
+    clear_after: Option<Instant>,
 }
 
 impl Layer {
@@ -76,6 +77,7 @@ impl Layer {
             pace: Pace::default(),
             slide: None,
             again: false,
+            clear_after: None,
         }
     }
 
@@ -95,6 +97,7 @@ impl Layer {
             pace: Pace::default(),
             slide: None,
             again: false,
+            clear_after: None,
         };
         layer.pace.refresh.ticks(kernel::tick());
         // The driver refuses to exchange the frames of a layer without a form.
@@ -188,6 +191,30 @@ impl Layer {
             self.frames.shown = MIDDLE;
         }
         Ok(())
+    }
+
+    pub(crate) fn can_clear_below(&self) -> bool {
+        !self.graphics
+            && self.slide.is_none()
+            && self.frames.shown == MIDDLE
+            && self.frames.needs_clear()
+    }
+
+    /// Allow one band per refresh and only when both adjacent frames
+    /// are hidden. A slide can expose part of a neighboring frame.
+    pub(crate) fn clear_below(&mut self, now: Instant, empty: &Canvas) -> Option<Instant> {
+        if !self.can_clear_below() {
+            return None;
+        }
+        let next = now + crate::refresh::PICTURE;
+        let due = *self.clear_after.get_or_insert(next);
+        if now < due {
+            return Some(due);
+        }
+        self.pace.free();
+        self.pace.slide.cleared_rows += self.frames.clear_below(empty) as i64;
+        self.clear_after = Some(next);
+        self.frames.needs_clear().then_some(next)
     }
 
     /// A new producer must never calibrate over the visible frame.

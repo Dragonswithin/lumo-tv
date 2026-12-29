@@ -200,6 +200,7 @@ impl Timing {
             (
                 "slide",
                 Value::Object(vec![
+                    ("cleared_rows", self.panel.slide.cleared_rows.into()),
                     (
                         "prepare",
                         Value::Object(self.panel.slide.prepare.fields("count")),
@@ -282,6 +283,7 @@ mod tests {
             .slide
             .preview
             .add(Duration::from_micros(900));
+        tv.timing.panel.slide.cleared_rows = 360;
         tv.timing.panel.slide.rows.add(Duration::from_millis(18));
         tv.timing.panel.slide.rows.add(Duration::from_millis(61));
         tv.timing
@@ -326,6 +328,7 @@ mod tests {
                 "steps": {"one":0, "two":0, "more":0, "uneven":0, "late":0},
                 "canvas": {"one": plain, "held": plain, "late": changed, "long": plain},
                 "slide": {
+                    "cleared_rows":360,
                     "prepare":{"count":1,"total_us":234,"worst_us":234,"stalls":0},
                     "preview":{"bands":1,"total_us":900,"worst_us":900,"stalls":0},
                     "rows":{"count":2,"total_us":79000,"worst_us":61000,"stalls":1},

@@ -117,6 +117,9 @@ pub struct Frames {
     copies: [Raster; COUNT],
     /// The parts of the canvas that have changed since the last write to a frame.
     missing: [Rows; COUNT],
+    /// How far the unused lower frame has been initialized. Its first
+    /// actual picture retires this work, even halfway through.
+    cleared: usize,
     /// The number of the frame on the screen. `Layer` changes it when it exchanges them.
     pub shown: usize,
 }
@@ -134,6 +137,7 @@ impl Frames {
             by_call: calls.as_ref().is_ok_and(|calls| 2 * calls < stores),
             copies: [(); COUNT].map(|()| Raster::new(WIDTH, HEIGHT)),
             missing: [(); COUNT].map(|()| Rows::all()),
+            cleared: 0,
             shown: 0,
         };
         // Nobody knows what is in the frames. It is replaced before anything moves, because
@@ -155,6 +159,43 @@ impl Frames {
              and {all} ns with all processors"
         );
         Ok(frames)
+    }
+
+    /// The two normal frames are ready before the screen opens. The
+    /// lower slide frame starts unknown, including its transparent area.
+    pub(crate) fn needs_clear(&self) -> bool {
+        self.cleared < HEIGHT
+    }
+
+    /// Start with a few rows of the empty canvas while the middle
+    /// frame is at rest. Keep the whole frame due for comparison.
+    /// No guess about which page comes next, and no exchange.
+    pub(crate) fn clear_below(&mut self, empty: &Canvas) -> usize {
+        // Twelve rows fit in less than a third of the slowest observed
+        // refresh worth of writes (43 rows).
+        const BAND: usize = 12;
+        if self.shown != MIDDLE || !self.needs_clear() {
+            return 0;
+        }
+        let frame = MIDDLE + 1;
+        let to = Target {
+            driver: &self.driver,
+            by_call: self.by_call,
+            first: frame * HEIGHT,
+        };
+        let end = (self.cleared + BAND).min(HEIGHT);
+        for y in self.cleared..end {
+            let copy = self.copies[frame].row(y);
+            let pairs = &mut self.mapping.rows()[to.first + y];
+            if let Err(error) = to.write(y, 0..WIDTH, copy, pairs, &empty.raster) {
+                self.refused(frame, &error);
+                self.cleared = HEIGHT;
+                return 0;
+            }
+        }
+        let written = end - self.cleared;
+        self.cleared = end;
+        written
     }
 
     /// Write what the hidden frame misses, and return its number. `None` means that the
@@ -216,7 +257,7 @@ impl Frames {
     pub fn begin<'a>(&'a mut self, frame: usize, side: Side, canvas: &'a mut Canvas) -> Writer<'a> {
         self.take_changes(canvas);
         self.shown = frame;
-        let missing = std::mem::replace(&mut self.missing[frame], Rows::none());
+        let missing = self.take_missing(frame);
         let rows = self.copies[frame].rows();
         let rows = rows.zip(&mut self.mapping.rows()[frame * HEIGHT..]);
         let mut rows: Vec<_> = rows.enumerate().collect();
@@ -229,8 +270,8 @@ impl Frames {
                 driver: &self.driver,
                 by_call: self.by_call,
                 first: frame * HEIGHT,
-                missing,
             },
+            missing,
             picture: &canvas.raster,
             rows,
         }
@@ -258,19 +299,26 @@ impl Frames {
         }
     }
 
+    fn take_missing(&mut self, frame: usize) -> Rows {
+        if frame == MIDDLE + 1 {
+            self.cleared = HEIGHT;
+        }
+        std::mem::replace(&mut self.missing[frame], Rows::none())
+    }
+
     fn write(&mut self, frame: usize, picture: &Raster) -> Result<()> {
+        let missing = self.take_missing(frame);
         let to = Target {
             driver: &self.driver,
             by_call: self.by_call,
             first: frame * HEIGHT,
-            missing: std::mem::replace(&mut self.missing[frame], Rows::none()),
         };
         let rows = self.copies[frame].rows();
         let rows = rows.zip(&mut self.mapping.rows()[to.first..]).enumerate();
-        let rows = rows.filter(|(y, _)| !to.missing.columns(*y).is_empty());
+        let rows = rows.filter(|(y, _)| !missing.columns(*y).is_empty());
         let failed = Mutex::new(None);
-        share(to.missing.size(), rows, |(y, (copy, pairs))| {
-            if let Err(error) = to.write(y, copy, pairs, picture) {
+        share(missing.size(), rows, |(y, (copy, pairs))| {
+            if let Err(error) = to.write(y, missing.columns(y), copy, pairs, picture) {
                 *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
             }
         });
@@ -285,14 +333,19 @@ struct Target<'a> {
     by_call: bool,
     /// The first row of the frame, counted through all frames.
     first: usize,
-    missing: Rows,
 }
 
 impl Target<'_> {
     /// Write what the frame misses of a row. `copy` and `pairs` are what is known of it and
     /// its place in the mapping.
-    fn write(&self, y: usize, mut copy: Row, pairs: &mut Pairs, picture: &Raster) -> Result<()> {
-        let columns = self.missing.columns(y);
+    fn write(
+        &self,
+        y: usize,
+        columns: Range<usize>,
+        mut copy: Row,
+        pairs: &mut Pairs,
+        picture: &Raster,
+    ) -> Result<()> {
         if !self.by_call {
             copy.follow(picture, y, columns, pairs, Pair::set, drop);
             return Ok(());
@@ -312,6 +365,7 @@ impl Target<'_> {
 /// rows that are not there yet.
 pub struct Writer<'a> {
     to: Target<'a>,
+    missing: Rows,
     picture: &'a Raster,
     rows: Vec<(usize, (Row<'a>, &'a mut Pairs))>,
 }
@@ -322,7 +376,8 @@ impl Writer<'_> {
         while HEIGHT - self.rows.len() < until
             && let Some((y, (copy, pairs))) = self.rows.pop()
         {
-            self.to.write(y, copy, pairs, self.picture)?;
+            self.to
+                .write(y, self.missing.columns(y), copy, pairs, self.picture)?;
             ready.store(HEIGHT - self.rows.len(), Ordering::Release);
         }
         Ok(())
@@ -536,6 +591,25 @@ pub(crate) mod tests {
     /// A pixel of such a picture. The first one of each row tells the picture and the row.
     pub(crate) fn pixel(picture: u32, x: usize, y: u32) -> u32 {
         0xff00_0000 | picture << 16 | (x as u32 / 40 + y)
+    }
+
+    #[test]
+    fn a_failed_idle_clear_leaves_the_whole_frame_for_the_first_page() {
+        let (memory, mut frames) = frames(true);
+        let mut canvas = Canvas::new();
+        frames.shown = MIDDLE;
+        frames.clear_below(&canvas);
+        refuse(&mut frames);
+        frames.clear_below(&canvas);
+        assert!(!frames.needs_clear());
+        assert!(!frames.by_call);
+        canvas.paint(Area::new(10, 100, 20, 15), |_, _| 0xff00_ff00);
+        let frame = MIDDLE + 1;
+        frames
+            .begin(frame, Side::Below, &mut canvas)
+            .write(HEIGHT, &AtomicUsize::new(0))
+            .unwrap();
+        assert!(pixels(&memory, frame) == canvas.pixels());
     }
 
     #[test]

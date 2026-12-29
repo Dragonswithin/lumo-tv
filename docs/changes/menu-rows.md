@@ -606,3 +606,52 @@ to the last row, then the Picture entry. Exit restored the picture.
 The phone still read Computer. The reference image stayed unchanged.
 This measures menu behavior. The real panel, HDMI-5 HDR and device
 names from a physical console still need independent checks.
+
+## First use of the lower frame
+
+**December 29, file-backed check from `c2e9c7c`.** Base clears
+the two frames that take turns during ordinary drawing. The third
+starts with unknown contents. Both Settings and Input normally
+slide in from this frame below the picture. Even the transparent
+part had to be written before it could appear.
+
+Leave the startup work unchanged. Over a bare, awake input with
+the CPU canvas at rest, clear twelve rows of the unused frame per
+refresh. Stop until idle again for a key, another display path or
+screen off. The first real use of that frame ends the work for this
+run of Base. The normal writer compares the actual page against
+the completed rows and finishes the others. A failed driver write
+leaves the entire frame for the normal fallback. No page is drawn
+in advance. The [reopening fix](#reopening-the-input-chooser)
+still applies.
+
+With the actual view, slide and writer, mark each pixel touched in
+an ordinary file. Count through the first 182 rows for Settings or
+915 for Input, then count through the end. The first column covers
+only the work after a key, before the slide's first exchange.
+The total includes those first rows.
+
+| First opening | Before first exchange | Whole frame | Same page reopened |
+| --- | ---: | ---: | ---: |
+| Prior, both pages and paths | 349,440 Settings or 1,756,800 Input | 2,073,600 | 0 |
+| Settings, stores | 78,816 | 641,472 | 0 |
+| Settings, driver calls | 79,104 | 642,048 | 0 |
+| Input, stores | 72,364 | 248,888 | 0 |
+| Input, driver calls | 76,608 | 261,344 | 0 |
+
+All images reconstructed from the writes matched the canvas. The
+cost before a key is up to 2,073,600 transparent pixels over 90
+refreshes, about 1.5 seconds at 60 Hz. Total writes including the
+clear increase. Opening Input halfway produced the same image on
+both paths and no later clear. A refused call, stopping for screen
+off and reopening after idle also passed.
+
+The existing owner read of `graphics` reports `slide.cleared_rows`
+for successful bands, from zero through 1080. The previous
+`preview` fields stay at zero. Read the count after the first
+visit. Keep a partial clear separate. Compare the first key,
+row waits, intervals, movie counts and input chooser against the
+[recorded control](#processor-choice-for-the-slide-writer).
+The pixel counts cannot predict the time on the panel. No TV
+measurements on this change yet. Revert the one-time clear and
+its reporting together if it hurts startup or playback.

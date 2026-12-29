@@ -49,7 +49,10 @@ audio and subtitles. These results are from an isolated server.
 The [longer wait for a Web app to start](phone-api.md#waiting-for-a-web-app)
 has passed on the computer. The [Shortcuts page](phone-api.md#apps-on-the-shortcuts-page)
 also shows apps from the TV directly below saved buttons. Both
-changes are outside the installed phone build.
+changes are outside the installed phone build. [MP4 timing and seeks](changes/player-install.md#seeking-inside-the-last-image),
+[HEVC changes during a film](changes/movie-completion.md#hevc-color-processing-across-a-format-change)
+and the [first Settings and Input openings](changes/menu-rows.md#first-use-of-the-lower-frame)
+have development checks only.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

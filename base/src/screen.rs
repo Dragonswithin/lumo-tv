@@ -163,9 +163,25 @@ impl Screen {
                 {
                     acknowledge(tv, &self.view, &self.scene, keyboard);
                 }
-                // Leave the lower frame as the last slide left it. The
-                // input chooser can reopen with no Settings rows to erase.
-                next.into_iter().chain(wake).min()
+                // Initialize unused screen memory only over an idle
+                // physical input. Never prepare a page speculatively.
+                let next = next.into_iter().chain(wake).min();
+                if next.is_none()
+                    && self.layer.can_clear_below()
+                    && turn.is_none()
+                    && frame.is_none()
+                    && keyboard.is_none()
+                    && tv.screen_on()
+                    && tv.input().is_socket()
+                    && !tv.hub_selected()
+                    && tv.web_visit().is_none()
+                    && self.scene == Scene::default()
+                {
+                    let wake = self.layer.clear_below(now, canvas);
+                    tv.timing.panel = self.layer.pace.panel();
+                    return wake;
+                }
+                next
             }
             Err(error) => {
                 // Never wrap a new producer onto a slot that a failed
