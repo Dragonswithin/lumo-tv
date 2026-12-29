@@ -9,6 +9,7 @@ mod delivery;
 mod discovery;
 mod listing;
 mod music;
+mod skips;
 mod storage;
 use crate::failure::{ADDRESS, BAD, EXPIRED, GONE, OFFLINE, SAVE, error};
 use crate::library::*;

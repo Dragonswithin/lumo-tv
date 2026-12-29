@@ -229,6 +229,7 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             parts: Vec::new(),
             next: None,
             marks,
+            skips: Vec::new(),
         },
     ))
 }
@@ -344,7 +345,8 @@ impl Active {
         Ok(merge(items))
     }
     /// The details with what comes after it: the other files of a film, because the server has only
-    /// the first one in its lists, or the next episode. Without them, this one still plays.
+    /// the first one in its lists, or the next episode, and with the parts to jump over. Without
+    /// them, this one still plays.
     pub(super) fn title(&self, name: &str, until: Instant) -> Result<Title> {
         let data = self.get(name, until)?;
         let (_, mut title) = details(&data).ok_or(GONE)?;
@@ -361,6 +363,7 @@ impl Active {
             let mut after = near.into_iter().skip_while(|item| item.id != title.item.id);
             title.next = after.nth(1);
         }
+        title.skips = self.skips(&title, until);
         Ok(title)
     }
     pub(super) fn details(&self, name: &str, until: Instant) -> Result<(Value, Title)> {

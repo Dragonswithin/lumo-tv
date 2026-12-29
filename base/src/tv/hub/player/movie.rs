@@ -3,8 +3,8 @@
 //! Only Player's confirmations advance the picture after a jump.
 //! Music and books start from a list. Their screen stays. For music
 //! the arrows choose the song instead of the place in it.
-use super::{Key, Tv};
-use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art};
+use super::{Key, Tv, skip::Offer};
+use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art, skip::Skip};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,8 @@ pub struct Picture {
     pub bar: Option<Film>,
     /// The cover of what plays, if it is here.
     pub art: Option<Arc<Art>>,
+    /// OK jumps over this part.
+    pub skip: Option<Skip>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -52,6 +54,9 @@ struct Showing {
     tracks: bool,
     begun: bool,
     words: Vec<String>,
+    offer: Offer,
+    // Only a completed layer exchange can make OK seek instead of pause.
+    confirmed: Option<Skip>,
     shown_at: Duration,
     paused: bool,
     stopping: bool,
@@ -71,6 +76,8 @@ impl Showing {
             tracks: false,
             begun: false,
             words: vec![],
+            offer: Offer::default(),
+            confirmed: None,
             shown_at: film.position,
             paused: false,
             film,
@@ -83,10 +90,14 @@ impl Showing {
     fn step(&mut self, now: Instant) {
         self.controls.take_if(|until| *until <= now);
         let is_seen = self.controls.is_some() || !self.film.has_pictures();
+        let position = self
+            .film
+            .position_after(now.saturating_duration_since(self.when));
+        self.offer.step(&self.film, position, now);
+        if self.skip() != self.confirmed {
+            self.confirmed = None;
+        }
         if is_seen && self.film.state == State::Plays && !self.tracks {
-            let position = self
-                .film
-                .position_after(now.saturating_duration_since(self.when));
             self.shown_at = Duration::from_secs(position.as_secs());
             self.tick = Some(now + SECOND - (position - self.shown_at));
         } else {
@@ -113,12 +124,17 @@ impl Showing {
             first: !self.begun,
             bar,
             art: None,
+            skip: self.skip().filter(|_| visible),
             words: if visible {
                 self.words.clone()
             } else {
                 Vec::new()
             },
         })
+    }
+
+    fn skip(&self) -> Option<Skip> {
+        self.offer.shown(self.controls.is_some())
     }
 
     fn aim(&mut self, to: Duration) {
@@ -176,8 +192,13 @@ fn starts(name: &str) -> bool {
 }
 
 impl Session {
-    pub(super) fn present(&mut self, name: &str) {
-        if self.current.is_none() && self.reload.is_none() {
+    pub(super) fn present(&mut self, name: &str, picture: Option<&Picture>) {
+        if let Some(film) = &mut self.current {
+            // A different part can have the same label. Match both endpoints.
+            film.confirmed = picture
+                .and_then(|p| p.skip)
+                .filter(|s| Some(*s) == film.skip());
+        } else if self.reload.is_none() {
             self.title = starts(name).then(|| name.to_owned());
         }
     }
@@ -202,6 +223,7 @@ impl Session {
             && let Some(film) = self.current.as_mut()
         {
             film.tracks = true;
+            film.confirmed = None;
         }
     }
 
@@ -234,6 +256,15 @@ impl Tv {
 
     pub(in crate::tv) fn player_has_media(&self) -> bool {
         self.session().is_some_and(|s| s.link)
+    }
+
+    /// Whether the keys are for what plays, and not for a page over it.
+    pub(in crate::tv) fn film_has_keys(&self) -> bool {
+        if self.menu.is_some() || self.choice.is_some() || self.pin.is_some() {
+            return false;
+        }
+        let current = self.session().and_then(|s| s.current.as_ref());
+        current.is_some_and(|film| !film.tracks)
     }
 
     /// A public setting for this active movie only. Never put an item
@@ -401,7 +432,8 @@ impl Tv {
 
     pub(in crate::tv) fn movie_deadline(&self) -> Option<Instant> {
         let c = self.session()?.current.as_ref()?;
-        [c.until, c.controls, c.tick].into_iter().flatten().min()
+        let all = [c.until, c.controls, c.tick, c.offer.deadline()];
+        all.into_iter().flatten().min()
     }
 
     pub(in crate::tv) fn check_movie(&mut self, now: Instant) {
@@ -429,6 +461,7 @@ impl Tv {
     }
 
     pub(in crate::tv) fn movie_key(&mut self, key: Key, now: Instant) -> bool {
+        let is_shown = self.film.is_shown;
         let Some(visit) = self.hub.as_mut() else {
             return false;
         };
@@ -454,7 +487,18 @@ impl Tv {
         let is_song = c.film.kind == Content::Song;
         // A held key goes to one song after the other, and never past one that nobody has seen.
         let is_settled = s.next.is_none() && c.film.taken == s.taken;
+        if key == Key::Ok {
+            // A key can reach the event loop before the timer that hides the offer.
+            c.step(now);
+        }
         let order = match key {
+            Key::Ok
+                if is_shown
+                    && visit.presented
+                    && let Some(skip) = c.confirmed =>
+            {
+                Some(Order::Seek(skip.to))
+            }
             Key::Play => Some(Order::Play),
             Key::Pause => Some(Order::Pause),
             Key::Ok | Key::PlayPause => Some(if c.paused { Order::Play } else { Order::Pause }),

@@ -369,7 +369,8 @@ receiver still need independent measurements.
   Back can cancel. Reveal the picture after about 50 ms of progress
   on the display or a confirmed paused picture. Check this transition
   with a camera. Preserve the page while a movie ends or fails.
-* OK or Play/Pause toggles pause. Left, Right, Rewind and Forward
+* OK or Play/Pause toggles pause. While Skip Intro, Skip Recap or Skip
+  Credits is on the screen, OK jumps over that part instead. Left, Right, Rewind and Forward
   jump by ten seconds. Show the requested position immediately,
   gathering more jumps while waiting for acknowledgement. Info
   reveals the bar. Up and Down open the chapters, sound and

@@ -20,8 +20,9 @@
 pub mod books;
 pub mod music;
 pub mod search;
+pub mod skips;
 
-use lumo_line::player::{art::Art, day::Day};
+use lumo_line::player::{art::Art, day::Day, skip::Skip};
 use std::io::{Read, Seek};
 use std::sync::Arc;
 use std::time::Duration;
@@ -246,6 +247,8 @@ pub struct Title {
     pub next: Option<Item>,
     /// Its chapters in their order. All begin before its end, and no two at the same place.
     pub marks: Vec<Mark>,
+    /// The parts that somebody may want to jump over, in their order.
+    pub skips: Vec<Skip>,
 }
 
 impl Title {

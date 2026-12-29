@@ -13,6 +13,7 @@ use crate::library::{
     Account, Data, Home, Item, Kind, Library, Login, Mark, Medium, Moment, Picture, Pictures,
     Range, Result, Server, Song, Special, Title, Track, Wish, books, music::Part, search::ranked,
 };
+use lumo_line::player::skip::{self, Skip};
 use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
@@ -103,6 +104,13 @@ const CHAPTERS: &[(u64, &str)] = &[
     (6_000, "Landing Lights"),
 ];
 
+/// The ones of "Blue Hour" come after its first scene.
+const TITLES: Skip = Skip {
+    part: skip::Part::Intro,
+    from: Duration::from_secs(95),
+    to: Duration::from_secs(158),
+};
+
 #[derive(Clone, Debug)]
 struct Entry {
     item: Item,
@@ -113,6 +121,7 @@ struct Entry {
     streams: Streams,
     /// The chapters in a film or in a file of a book, and in which place somebody has heard it.
     marks: &'static [(u64, &'static str)],
+    skips: &'static [Skip],
     heard: u32,
 }
 
@@ -173,6 +182,7 @@ impl Default for Sample {
         sample.entries[blue].picture = picture(2160, Range::Hdr10);
         sample.entries[blue].about = "The last ferry has left, and the island has one evening \
             to find out who is still on it.";
+        sample.entries[blue].skips = &[TITLES];
         let first = sample.film(films, "First Light", 2025, 8, PLAIN);
         sample.entries[first].item.is_seen = true;
         let night = sample.film(films, "Night Flight", 2024, 118, CONVERTED);
@@ -257,6 +267,7 @@ impl Sample {
             picture: picture(1080, Range::Sdr),
             streams: &[],
             marks: &[],
+            skips: &[],
             heard: 0,
         });
         self.entries.len() - 1
@@ -554,6 +565,7 @@ impl Library for Sample {
             parts,
             next: next.filter(|_| entry.item.kind == Kind::Episode),
             marks: entry.marks.iter().map(mark).collect(),
+            skips: entry.skips.into(),
         })
     }
 

@@ -91,8 +91,10 @@ pub(super) fn song(cover: Option<Arc<Art>>, seconds: u64) -> Scene {
             kind: Medium::Song,
             next: Some("Unfolded".into()),
             art: "cover".into(),
+            skips: Vec::new(),
         }),
         art: cover,
+        skip: None,
     });
     at(hub)
 }

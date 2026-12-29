@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The hardware picture is behind the layer. Leave it untouched
-//! except for the captions and, briefly, the position and controls.
+//! except for the captions and, briefly, the position, the controls and what OK jumps over.
 //! Music has no picture. `song` draws its screen.
 use super::{Area, Canvas, INK, MINT, SAFE, SOFT, WHITE, song};
 use crate::language;
 use crate::text::{BODY, LABEL, SMALL};
 use crate::tv::PlayerPicture;
 use crate::view::style::{GLASS, QUIET, THICK_GLASS};
-use lumo_line::player::{Film, State};
+use lumo_line::player::{Film, State, skip::Part};
 use std::time::Duration;
 
 const BAR: Area = Area::new(SAFE.x, SAFE.bottom() - 196, SAFE.width, 196);
 const INSIDE: i32 = 36;
 const HINT: &str =
-    "OK plays or pauses. Left or Right skips 10 s. Up or Down selects tracks. Back stops.";
+    "OK plays, pauses or skips. Left or Right jumps 10 s. Up or Down for tracks. Back stops.";
 const ROW: i32 = 56;
+/// The most that the longest offer needs. It is at the right end, away from most subtitles.
+const OFFER: [i32; 2] = [560, 72];
 
 fn captions(picture: &PlayerPicture) -> Area {
     if picture.words.is_empty() {
@@ -26,6 +28,28 @@ fn captions(picture: &PlayerPicture) -> Area {
         SAFE.bottom()
     };
     Area::new(SAFE.x, bottom - ROW * 3, SAFE.width, ROW * 3)
+}
+
+/// Above the bar, also while that is away, so that it does not move under somebody's eyes. Only
+/// subtitles over the bar need this place, and then it is above them.
+fn offer(picture: &PlayerPicture) -> Area {
+    if picture.skip.is_none() {
+        return Area::default();
+    }
+    let below = match picture.bar.is_some() && !picture.words.is_empty() {
+        true => captions(picture).y,
+        false => BAR.y,
+    };
+    let [width, height] = OFFER;
+    Area::new(SAFE.right() - width, below - 16 - height, width, height)
+}
+
+fn words(part: Part) -> &'static str {
+    match part {
+        Part::Intro => "Skip Intro",
+        Part::Recap => "Skip Recap",
+        Part::Credits => "Skip Credits",
+    }
 }
 
 /// A clock change can never cost a whole screen. Moving subtitles up
@@ -46,6 +70,9 @@ pub(super) fn changes(before: &PlayerPicture, now: &PlayerPicture) -> Option<Are
     }
     if before.words != now.words || before.bar.is_some() != now.bar.is_some() {
         changed = changed.around(captions(before)).around(captions(now));
+    }
+    if before.skip != now.skip || offer(before) != offer(now) {
+        changed = changed.around(offer(before)).around(offer(now));
     }
     (!changed.is_empty()).then_some(changed)
 }
@@ -109,6 +136,22 @@ fn controls(canvas: &mut Canvas, film: &Film) {
     canvas.text(&SMALL, left, BAR.y + 156, SOFT, &words);
 }
 
+/// The key and what it does. It ends at the right end of its place.
+fn invite(canvas: &mut Canvas, place: Area, part: Part) {
+    if canvas.visible(place).is_empty() {
+        return;
+    }
+    let words = language::say(words(part));
+    let gap = 20;
+    let key = BODY.width("OK");
+    let width = INSIDE * 2 + key + gap + BODY.width(words);
+    let x = place.right() - width;
+    let baseline = place.y + 47;
+    canvas.rounded(Area { x, width, ..place }, place.height / 2, THICK_GLASS);
+    canvas.text(&BODY, x + INSIDE, baseline, MINT, "OK");
+    canvas.text(&BODY, x + INSIDE + key + gap, baseline, WHITE, words);
+}
+
 pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
     if let Some(film) = picture.bar.as_ref().filter(|film| !film.has_pictures()) {
         return song::draw(canvas, film, picture.art.as_deref(), clock);
@@ -121,6 +164,9 @@ pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
     }
     if let Some(film) = &picture.bar {
         controls(canvas, film);
+    }
+    if let Some(skip) = picture.skip {
+        invite(canvas, offer(picture), skip.part);
     }
     let area = captions(picture);
     if canvas.visible(area).is_empty() {
@@ -165,6 +211,10 @@ mod tests {
                 assert!(SMALL.width(language::say(HINT)) <= BAR.width - 2 * INSIDE);
                 for state in ["Opening…", "Paused", "Playing", "Buffering…"] {
                     assert!(BODY.width(language::say(state)) < 400);
+                }
+                for part in Part::ALL {
+                    let width = BODY.width("OK") + BODY.width(language::say(words(part)));
+                    assert!(width + 20 + 2 * INSIDE <= OFFER[0], "{lang:?} {part:?}");
                 }
                 assert_eq!(language::check::missing(), Vec::<String>::new());
             });

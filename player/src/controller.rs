@@ -140,6 +140,7 @@ impl Controller {
             kind: Content::Film,
             next: None,
             art: String::new(),
+            skips: title.title.skips.clone(),
         };
         let mut this = Self {
             film,

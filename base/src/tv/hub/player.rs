@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 mod movie;
 mod photo;
 mod posters;
+mod skip;
 pub use movie::Picture;
 pub use photo::{Photo, Words as PhotoWords};
 
@@ -54,8 +55,8 @@ struct Editor {
 }
 
 impl Visit {
-    pub(super) fn presented(&mut self) {
-        self.movie.present(&self.name);
+    pub(super) fn presented(&mut self, picture: Option<&Picture>) {
+        self.movie.present(&self.name, picture);
     }
 }
 

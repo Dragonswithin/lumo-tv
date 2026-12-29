@@ -2836,9 +2836,21 @@ OK plays or pauses. Left or Right skips 10 s. Up or Down shows all chapters. Bac
 OK reproduce o pausa. Izq. o der. salta 10 s. Arriba o abajo muestra los capítulos. Atrás detiene.
 OK lit ou met en pause. Gauche ou droite saute 10 s. Haut ou bas montre les chapitres. Retour arrête.
 
-OK plays or pauses. Left or Right skips 10 s. Up or Down selects tracks. Back stops.
-OK reproduce o pausa. Izq. o der. salta 10 s. Arriba o abajo elige pistas. Atrás detiene.
-OK lit ou met en pause. Gauche ou droite saute 10 s. Haut ou bas choisit la piste. Retour arrête.
+OK plays, pauses or skips. Left or Right jumps 10 s. Up or Down for tracks. Back stops.
+OK reproduce, pausa u omite. Izq. o der. salta 10 s. Arriba o abajo elige pistas. Atrás detiene.
+OK lit, met en pause ou passe. Gauche ou droite saute 10 s. Haut ou bas pour les pistes. Retour arrête.
+
+Skip Intro
+Omitir la intro
+Passer l’intro
+
+Skip Recap
+Omitir el resumen
+Passer le résumé
+
+Skip Credits
+Omitir los créditos
+Passer le générique
 
 Left or Right changes the photo. OK starts a slide show. Back returns to the list.
 Izquierda o derecha cambia la foto. OK inicia una presentación. Atrás vuelve a la lista.

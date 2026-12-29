@@ -652,7 +652,7 @@ impl Tv {
         visit.presented = true;
         visit.visible = true;
         if let Some(p) = &mut visit.player {
-            p.presented();
+            p.presented(frame.player.as_ref());
         }
         if let Some(web) = visit.web.as_mut() {
             web.presented(frame.web.as_ref());

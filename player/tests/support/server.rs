@@ -15,6 +15,7 @@
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
 use lumo_line::player::art::Art;
+use lumo_line::player::skip::{Part, Skip};
 use lumo_player::library::{Item, Kind, Library, Mark, Medium, Moment, Range, Wish, books};
 use lumo_player::sample::{CODE, DISC, FOLDER, LOOKS, SERVER, Sample, Stream, USER};
 use serde_json::{Value, json};
@@ -252,6 +253,7 @@ impl StandIn {
             ("POST", ["items", id, "playbackinfo"]) => {
                 self.playback(library, id, &question.body).map(Answer::Json)
             }
+            ("GET", ["mediasegments", id]) => library.title(id).map(|title| segments(&title.skips)),
             ("GET", ["videos", id, "additionalparts"]) => library.title(id).map(|t| list(t.parts)),
             ("GET", ["videos", id, "stream"]) => Ok(Answer::File(self.film(id, ""))),
             ("GET", ["videos", id, "stream.mkv"]) => {
@@ -576,6 +578,19 @@ fn png(art: &Art) -> Vec<u8> {
         file.extend([0; 4]);
     }
     file
+}
+
+fn segments(skips: &[Skip]) -> Answer {
+    let one = |skip: &Skip| {
+        let kind = match skip.part {
+            Part::Intro => "Intro",
+            Part::Recap => "Recap",
+            Part::Credits => "Outro",
+        };
+        json!({"Type": kind, "StartTicks": ticks(skip.from), "EndTicks": ticks(skip.to)})
+    };
+    let items: Vec<_> = skips.iter().map(one).collect();
+    Answer::Json(json!({"Items": items, "TotalRecordCount": items.len(), "StartIndex": 0}))
 }
 
 fn chapters(marks: &[Mark]) -> Value {

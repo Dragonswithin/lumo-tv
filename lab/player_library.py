@@ -81,7 +81,7 @@ def make(film):
     subprocess.run(["ffmpeg", "-v", "error", "-copyts", "-f", "lavfi", "-i", dark, "-fix_sub_duration",
                     "-i", str(subtitles), "-map", "0:v", "-c:v", "libx264", "-preset", "veryfast", *options,
                     "-disposition:s:0", "default", str(signs)], check=True)
-    add_chapters(signs, ("The Sign", None, "Caf\u00e9"), 4)
+    add_chapters(signs, ("Intro", None, "Caf\u00e9"), 5)
     for number in range(PHOTOS):
         Path(f"more/Home/Trip/A{number:03}.jpg").touch()
     song = Path("more/Music/Singer/Album/01 Song.flac")
@@ -127,12 +127,25 @@ def add(viewer):
     ids = {item["Name"]: item["Id"] for item in viewer.request(
         f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video")["Items"]}
     films = [ids[film] for film in SERIES]
+    segments(viewer, films[0])
     viewer.request(f"/Collections?name=Trees&ids={','.join(films)}", {})
     # A playlist belongs to the person who has made it.
     guest = copy(viewer)
     guest.open_phone()
     for name, kind, content in (("Evening", "Video", [ids["Pool"], *films]), ("Songs", "Audio", [])):
         guest.request("/Playlists", {"Name": name, "Ids": content, "UserId": guest.user, "MediaType": kind})
+
+
+def segments(viewer, film):
+    """Only a plugin fills this list, and there is none here. So the server's own description has to say
+    what an entry looks like."""
+    require(viewer.request(f"/MediaSegments/{film}")["Items"] == [], "Who has found an intro here?")
+    about = viewer.request("/api-docs/openapi.json")
+    require("/MediaSegments/{itemId}" in about["paths"], "The parts of a film have another address")
+    forms = about["components"]["schemas"]
+    fields = forms["MediaSegmentDto"]["properties"]
+    require({"Type", "StartTicks", "EndTicks"} <= set(fields), f"Other fields: {sorted(fields)}")
+    require({"Intro", "Recap", "Outro"} <= set(forms["MediaSegmentType"]["enum"]), "Other kinds of parts")
 
 
 def compare():
