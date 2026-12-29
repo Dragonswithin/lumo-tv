@@ -275,7 +275,7 @@ Hub and Web have no lock yet, and nobody works on that. On the TV since December
 locked until somebody chooses a PIN.
 
 **To bring one of these to the TV by itself,** use `make build-base-update` or
-[`make build-part-update`](alone.md#changing-one-part) with `PART=network`, `phone` or `updater`. All start
+[`make build-part-update`](alone.md#changing-one-part) with `PART=hub`, `network`, `phone` or `updater`. All start
 from the release that the TV runs and keep everything else byte for byte. In four closed guests with
 that release, `alone.sh ... update` installed each part, and `lumo-base` on top of the other three.
 

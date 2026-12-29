@@ -14,8 +14,8 @@
 #   build-base-update   replace just lumo-base in an explicitly selected release
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
 #                       Not for a release: Settings then do not come up from below
-#   build-part-update   the same for one other PART: network is lumo-net, phone is lumo-phone, and
-#                       updater is lumo-update with lumo-start, which has its page
+#   build-part-update   update hub, network or phone alone. The updater part includes
+#                       lumo-update with lumo-start, which has its page
 #   check-base-remote   the tests of Lumo Remote, the Android app, against lumo-phone
 #   check-base-rights   whether lumo-phone gives up root and still keeps its files
 #   test-hub, check-hub-* and build-hub*   the optional input and its local catalog
@@ -366,13 +366,15 @@ VIEW
                 variant=--base
             elif [[ $1 == build-part-update ]]; then
                 [[ -n ${HUB_BASE:-} ]] || stop 'Name the installed release archive with HUB_BASE.'
+                variant=--${PART:-}
                 case ${PART:-} in
+                    # --hub also installs the catalog, Base, Phone and starter.
+                    hub) crates=(hub) programs=(lumo-hub) variant=--hub-program ;;
                     network) crates=(net) programs=(lumo-net) ;;
                     phone) crates=(phone) programs=(lumo-phone) ;;
                     updater) crates=(start first) programs=(lumo-start lumo-update) ;;
-                    *) stop 'PART must be network, phone or updater.' ;;
+                    *) stop 'PART must be hub, network, phone or updater.' ;;
                 esac
-                variant=--$PART
             elif [[ $1 == build-cast-release ]]; then
                 [[ -n ${HUB_BASE:-} ]] || stop 'Name the installed release archive with HUB_BASE.'
                 OUT="$work/media" bash tools/base.sh build-cast-media

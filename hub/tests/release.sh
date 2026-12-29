@@ -89,6 +89,46 @@ diff -qr "$work/catalog" "$tree/share/lumo-hub"
 cmp "$parts/authorized_keys" "$tree/owner/authorized_keys"
 diff -qr "$parts/wifi" "$tree/bin/wifi"
 refuse build "$ready/release.tar" "$work/same"
+# With Web present, update the program without rebuilding the catalog
+# or accepting a different copy of any other installed component.
+program_only() (
+    local replacement=$work/hub-only out=$work/hub-program
+    mkdir "$replacement"
+    cp "$bin/lumo-hub" "$replacement"
+    apply_hub() {
+        bash tools/hub-release.sh "$1" "$parts" "$replacement" - "$out" --hub-program
+    }
+    refuse apply_hub "$saved"
+    grep -q 'Install Hub before' "$work/refusal"
+    refuse apply_hub "$work/web/release.tar"
+    grep -q 'already has this build' "$work/refusal"
+    mv "$replacement"/{lumo-hub,keep}
+    ln -s keep "$replacement/lumo-hub"
+    echo 'standalone Hub' > "$replacement/keep"
+    refuse apply_hub "$work/web/release.tar"
+    grep -q 'fresh Hub program' "$work/refusal"
+    [[ ! -e $out ]]
+    rm "$replacement/lumo-hub"
+    mv "$replacement"/{keep,lumo-hub}
+    apply_hub "$work/web/release.tar"
+    cmp "$work/web/release.tar" "$out/rollback/release.tar"
+    cmp "$work/web/engine.json" "$out/engine.json"
+    cmp "$out/engine.json" "$out/rollback/engine.json"
+    tar -xOf "$out/release.tar" tree/bin/lumo-hub | cmp "$replacement/lumo-hub" -
+    python3 -BI - "$out" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, "start")
+import release
+folder = Path(sys.argv[1])
+before, after = [release.inventory(d / "release.tar")[1] for d in (folder / "rollback", folder)]
+assert {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)} == {
+    "bin/lumo-hub", "etc/version"
+}
+PY
+    echo 'Only Hub changed. Catalog, Web and exact rollback verified.'
+)
+program_only
 echo 'another hub' > "$bin/lumo-hub"
 build "$ready/release.tar" "$work/next"
 # A Cast upgrade must not take this newer Hub. The next Web release

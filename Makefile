@@ -21,7 +21,7 @@ help:
 	@echo 'make fetch-base       Get the dependencies of the reversible first build'
 	@echo 'make build-base OUT=FOLDER   Build the programs of the base for the TV'
 	@echo 'make build-base-update HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only lumo-base in a saved release'
-	@echo 'make build-part-update PART=network|phone|updater HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only that part'
+	@echo 'make build-part-update PART=hub|network|phone|updater HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only that part'
 	@echo 'make test-cast-player    Test the Cast decoder, playback controls and video output offline'
 	@echo 'make fetch-cast-media    Fetch the Rust target for the optional Cast library'
 	@echo 'make build-cast-media CAST_LIB=FOLDER OUT=FOLDER   Link the receiver library against a private copy of /lib'
