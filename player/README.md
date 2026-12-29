@@ -57,6 +57,9 @@ page, requests another film as a running stream and signs out.
 `make check-player-library` adds what a household has besides films:
 home videos behind 300 photos, a music video, a folder for everything,
 a music library, a film in two files, a collection and a playlist.
+An `.m4v` file plays directly, as an `.mp4` file does. A `.mov` file
+begins with the mark of QuickTime. Player leaves such a file to the
+server, which copies picture and sound into another container.
 Jellyfin names the type of a video after its library, `Movie`, `Video`
 or `MusicVideo`, and Player shows all three. It leaves out photos,
 libraries with only music or books and playlists with songs.

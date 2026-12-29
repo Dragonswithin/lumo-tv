@@ -114,9 +114,14 @@ impl Active {
         }
         let mut copy = title.picture.is_original && !force && wish.drawn.is_none();
         let copy_sound = sound.is_none_or(|s| s.is_original);
-        let mut direct = source["Container"]
-            .as_str()
-            .filter(|name| matches!(*name, "mkv" | "mp4") && copy && copy_sound);
+        // The server calls an .m4v file mov, and sometimes names all containers of this family.
+        let names = source["Container"].as_str().unwrap_or_default();
+        let container = names.split(',').find_map(|name| match name {
+            "mkv" => Some("mkv"),
+            "mp4" | "mov" => Some("mp4"),
+            _ => None,
+        });
+        let mut direct = container.filter(|_| copy && copy_sound);
         let (session, data, method) = loop {
             let mut request = json!({
                 "UserId":self.user_id,"MediaSourceId":sid,"StartTimeTicks":ticks(wish.from),

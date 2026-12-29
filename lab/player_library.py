@@ -56,11 +56,13 @@ def make(film):
         "-an", "-c:v", "libx264", "-preset", "veryfast", str(clip),
     ], check=True)
     for name in ("Home/Trip/Z Boat.mp4", "Home/Garden/Roses.mp4", "Clips/Some Band/Some Band - Tide.mp4",
-                 "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.mp4", "Films/Amber (2012)/Amber (2012).mp4",
+                 "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.m4v", "Films/Amber (2012)/Amber (2012).mp4",
                  *(f"Films/Birch (2001)/{part}.mp4" for part in PARTS)):
         path = Path("more", name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(clip, path)
+    # As a phone or a camera has it. The server calls this file and the .m4v a mov.
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(clip), "-c", "copy", "more/Mixed/Holiday/Sand.mov"], check=True)
     subtitles, signs = Path("signs.sup"), Path("more/Films/Signs (1990)/Signs (1990).mkv")
     disc(subtitles)
     signs.parent.mkdir()
@@ -107,9 +109,9 @@ def add(viewer):
                        + (f"&collectionType={kind}" if kind else ""), {"LibraryOptions": options})
     viewer.request("/Library/Refresh", {})
     end = time.monotonic() + 45
-    # Two films of the usual library, eight videos and the photos.
+    # Two films of the usual library, nine videos and the photos.
     while (seen := viewer.request(f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video,Photo&limit=0")
-           ["TotalRecordCount"]) != 10 + PHOTOS:
+           ["TotalRecordCount"]) != 11 + PHOTOS:
         require(time.monotonic() < end, f"The server found only {seen} files")
         time.sleep(0.2)
     # The length of a video comes a moment later than its name.

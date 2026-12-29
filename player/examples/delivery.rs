@@ -345,7 +345,8 @@ fn households(library: &mut Jellyfin) {
     assert_eq!(names(&trip), ["Z Boat"]);
     assert_eq!(names(&inside(&clips.id)), ["Some Band - Tide"]);
     let holiday = inside(&mixed.id);
-    assert_eq!(names(&inside(&holiday[0].id)), ["Beach", "Pool"]);
+    let holiday = inside(&holiday[0].id);
+    assert_eq!(names(&holiday), ["Beach", "Pool", "Sand"]);
     // A library goes by the name, a collection by the year, and a playlist as somebody has made it.
     let films = inside(&films.id);
     assert_eq!(
@@ -382,6 +383,19 @@ fn households(library: &mut Jellyfin) {
     let title = library.title(&trip[0].id).expect("details");
     assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
     assert!(matches!(library.open(&wish(&trip[0])), Ok(Data::Mp4(_))));
+    // An .mp4 and an .m4v file, and a .mov file, which begins with the mark of QuickTime. The
+    // player leaves those to the server.
+    let forms = holiday
+        .iter()
+        .map(|video| match library.open(&wish(video)) {
+            Ok(Data::Mp4(_)) => "direct",
+            Ok(Data::Stream {
+                video_converted: false,
+                ..
+            }) => "copied",
+            _ => "neither",
+        });
+    assert_eq!(forms.collect::<Vec<_>>(), ["direct", "direct", "copied"]);
     // The subtitles of a disc are on in this file. Nobody has chosen them.
     let signs = library.open(&wish(&films[2]));
     assert!(matches!(signs, Ok(Data::File { .. })));
