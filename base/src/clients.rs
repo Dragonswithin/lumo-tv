@@ -9,7 +9,7 @@
 //! go. `rights` says who can ask for what. Everything else gets a refusal here, and the main
 //! thread never hears of it.
 use crate::note;
-use crate::tv::order_of;
+use crate::tv::{Order, Tv, apps::Inventory, order_of};
 use lumo_line::json::Value;
 use lumo_line::server::Server;
 use lumo_line::wait;
@@ -18,7 +18,7 @@ use std::io::Result;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub mod rights;
 
@@ -30,10 +30,18 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// A line of another program, for the main thread.
 pub struct Question {
     pub line: String,
+    apps: Option<Inventory>,
     answer: Sender<Vec<String>>,
 }
 
 impl Question {
+    /// Keep manifest reads on the socket thread and lock decisions on the TV.
+    pub fn respond(self, tv: &mut Tv, now: Instant) -> Option<Order> {
+        let (lines, order) = tv.answer_with(&self.line, now, self.apps.as_ref());
+        self.answer(lines);
+        order
+    }
+
     /// Send the lines of the answer.
     pub fn answer(self, lines: Vec<String>) {
         // Nobody waits for it any more if it comes too late.
@@ -67,6 +75,9 @@ pub fn listen(folder: &Path, ask: impl Fn(Question) -> bool + Send + 'static) ->
                 let (sender, answer) = channel();
                 let question = Question {
                     line: line.clone(),
+                    apps: ((line.contains("apps") || line.contains("\\u"))
+                        && order_of(line).as_deref() == Some("apps"))
+                    .then(Inventory::read),
                     answer: sender,
                 };
                 if !ask(question) {

@@ -14,8 +14,8 @@ use crate::tv::order_of;
 /// `lumo-net`, and the rest is for the owner's tools and `lumo-cast`, which are root here.
 pub const PHONE: u32 = 7345;
 const FOR_PHONES: &[&str] = &[
-    "state", "settings", "screen", "app", "set", "do", "press", "hold", "release", "type", "pin",
-    "say",
+    "state", "settings", "screen", "apps", "app", "set", "do", "press", "hold", "release", "type",
+    "pin", "say",
 ];
 /// `lumo-net` brings the time, and says why the TV is not in a network.
 pub const NET: u32 = 7347;
@@ -46,8 +46,9 @@ mod tests {
 
     fn orders(user: u32) -> Vec<&'static str> {
         let all = [
-            "state", "settings", "screen", "web", "graphics", "focus", "input", "app", "set", "do",
-            "time", "press", "hold", "release", "pin", "type", "say", "receiver", "casting",
+            "state", "settings", "screen", "apps", "web", "graphics", "focus", "input", "app",
+            "set", "do", "time", "press", "hold", "release", "pin", "type", "say", "receiver",
+            "casting",
         ];
         let line = |order: &&str| format!("{{\"order\":\"{order}\"}}");
         let may = |order: &&str| may(Some(user), ROOT, &line(order));
@@ -56,7 +57,7 @@ mod tests {
 
     #[test]
     fn each_program_has_only_its_own_orders() {
-        assert_eq!(orders(ROOT).len(), 19);
+        assert_eq!(orders(ROOT).len(), 20);
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
         assert_eq!(phone.len(), FOR_PHONES.len());
