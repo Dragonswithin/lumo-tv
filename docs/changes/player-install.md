@@ -26,3 +26,29 @@ receiver kept its identity and the same Web Engine was enabled.
 HDMI-5 returned at 1080p120 SDR with low latency on and the same
 processing and audio settings. No new kernel fault messages.
 No change to the USB restore reader. No app was removed.
+
+## Watching the services
+
+Base in `b3e8e85e78f5` watches for a missing service socket or
+a stalled reply. The guest checked Hub's Apps page without Player.
+The TV started one Hub under its own user with both address space
+limits at 64 MiB. Paired status, login, Cast, Web Engine, HDMI-5
+and sound settings survived the update. The previous package is
+`50f39774f5b3`. Only the guest was used to simulate failures.
+The current Hub needs a separate update for namespace isolation.
+
+## Keeping the reset decision across interruptions
+
+In `59cdf33af641` a confirmed reset includes Web apps and their
+local sign-ins. The next startup finishes pending cleanup before
+it opens saved sessions. Guest checks cover incomplete cleanup
+and continued administrative access. In the update guest a
+disposable Web file survived an ordinary update. The inverse
+restored the previous package.
+
+The owner TV had no pending reset before or after installation.
+All three Web app receipts remained. Login, phone control and
+the previous HDMI and audio settings worked. We counted receipts
+without opening any sign-in. No reset was performed. Rollback
+restores the programs in `b3e8e85e78f5`. Rolling back a program
+cannot restore data deleted by an intentional reset.

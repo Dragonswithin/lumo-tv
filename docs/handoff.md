@@ -5,10 +5,9 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `50f39774f5b3` includes the updated [application installer](changes/player-install.md).
-The previous Base and Cast programs remain in place.
-Lumo Player still needs its own package. External rollback
-restores `d429e9fe61ab`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `59cdf33af641` includes [reset cleanup](changes/player-install.md#keeping-the-reset-decision-across-interruptions)
+and service supervision. Player is still absent. External rollback
+restores `b3e8e85e78f5`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
