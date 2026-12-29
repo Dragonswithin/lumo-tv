@@ -422,6 +422,26 @@ fn client_matches_every_kind_of_page() {
 }
 
 #[test]
+fn client_marks_a_film_and_takes_it_back() {
+    let room = Room::new("client-marks");
+    let mut library = connected(&room);
+    let film = library.home().unwrap().begun.remove(0);
+    assert!(!film.is_seen && !film.position.is_zero());
+    for is_seen in [true, false] {
+        library.mark(&film.id, is_seen).unwrap();
+        let now = library.title(&film.id).unwrap().item;
+        assert_eq!(
+            (now.is_seen, now.position),
+            (is_seen, std::time::Duration::ZERO)
+        );
+        let begun = library.home().unwrap().begun;
+        assert!(begun.iter().all(|item| item.id != film.id));
+    }
+    assert!(library.mark(&"f".repeat(32), true).is_err());
+    assert!(library.mark("..", true).is_err());
+}
+
+#[test]
 fn client_hears_a_song_while_the_next_one_opens() {
     use lumo_player::library::Moment;
     use std::time::Duration;

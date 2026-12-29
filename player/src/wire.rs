@@ -127,6 +127,13 @@ pub struct Client {
 }
 
 // Same ARMv7 provider as the existing phone service.
+/// What a request does at its path.
+enum Ask<'a> {
+    Get,
+    Post(&'a Value),
+    Delete,
+}
+
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     #[expect(deprecated, reason = "ring is the provider available on this TV")]
     let selected = rustls::crypto::ring::default_provider();
@@ -209,12 +216,16 @@ impl Client {
     fn request(
         &self,
         path: &str,
-        post: Option<&Value>,
+        ask: Ask,
         at: Option<u64>,
         until: Instant,
     ) -> Result<Body<BufReader<Channel>>> {
         let target = self.origin.path(path)?;
-        let method = if post.is_some() { "POST" } else { "GET" };
+        let (method, post) = match ask {
+            Ask::Get => ("GET", None),
+            Ask::Post(value) => ("POST", Some(value)),
+            Ask::Delete => ("DELETE", None),
+        };
         let mut head = format!(
             "{method} {target} HTTP/1.1\r\nHost: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
             self.origin.authority
@@ -250,14 +261,8 @@ impl Client {
         response(BufReader::with_capacity(32 * 1024, channel), at)
     }
 
-    fn bytes(
-        &self,
-        path: &str,
-        post: Option<&Value>,
-        most: u64,
-        until: Instant,
-    ) -> Result<Vec<u8>> {
-        let response = self.request(path, post, None, until)?;
+    fn bytes(&self, path: &str, ask: Ask, most: u64, until: Instant) -> Result<Vec<u8>> {
+        let response = self.request(path, ask, None, until)?;
         let mut data = Vec::new();
         response.take(most + 1).read_to_end(&mut data)?;
         if data.len() as u64 > most {
@@ -268,16 +273,21 @@ impl Client {
     }
 
     pub fn json(&self, path: &str, post: Option<&Value>, until: Instant) -> Result<Value> {
-        let data = self.bytes(path, post, MAX_JSON, until)?;
+        let data = self.bytes(path, post.map_or(Ask::Get, Ask::Post), MAX_JSON, until)?;
         if data.is_empty() {
             return Ok(Value::Null);
         }
         serde_json::from_slice(&data).map_err(|_| bad())
     }
 
+    /// Take back what a `POST` to the same path has set. The answer does not matter.
+    pub(crate) fn delete(&self, path: &str, until: Instant) -> Result<()> {
+        self.bytes(path, Ask::Delete, MAX_JSON, until).map(drop)
+    }
+
     /// Only what `T` has a field for. The rest of a long list takes no memory.
     pub(crate) fn read<T: DeserializeOwned>(&self, path: &str, until: Instant) -> Result<T> {
-        let data = self.bytes(path, None, MAX_LIST, until)?;
+        let data = self.bytes(path, Ask::Get, MAX_LIST, until)?;
         serde_json::from_slice(&data).map_err(|_| bad())
     }
 
@@ -288,33 +298,33 @@ impl Client {
         wish: &Value,
         until: Instant,
     ) -> Result<T> {
-        let data = self.bytes(path, Some(wish), MAX_LIST, until)?;
+        let data = self.bytes(path, Ask::Post(wish), MAX_LIST, until)?;
         serde_json::from_slice(&data).map_err(|_| bad())
     }
 
     /// Subtitles inside a film arrive as they are. Bytes in another encoding
     /// become replacement characters, and the other lines stay readable.
     pub fn text(&self, path: &str, until: Instant) -> Result<String> {
-        let bytes = self.bytes(path, None, MAX_JSON, until)?;
+        let bytes = self.bytes(path, Ask::Get, MAX_JSON, until)?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// A small file, no longer than the longest answer.
     pub fn data(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
-        self.bytes(path, None, MAX_JSON, until)
+        self.bytes(path, Ask::Get, MAX_JSON, until)
     }
 
     /// A photo of many millions of points takes more.
     pub(crate) fn photo(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
-        self.bytes(path, None, MAX_LIST, until)
+        self.bytes(path, Ask::Get, MAX_LIST, until)
     }
 
     pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {
-        self.request(path, None, None, until).map(Stream)
+        self.request(path, Ask::Get, None, until).map(Stream)
     }
 
     pub fn file(&self, path: &str, until: Instant) -> Result<File> {
-        let first = self.request(path, None, Some(0), until)?;
+        let first = self.request(path, Ask::Get, Some(0), until)?;
         let length = first.total.ok_or_else(bad)?;
         let tag = first.tag.clone();
         Ok(File {
@@ -377,7 +387,7 @@ impl Read for File {
                 // rejected request or restart a converted stream here.
                 let next = self
                     .client
-                    .request(&self.path, None, Some(self.at), until)?;
+                    .request(&self.path, Ask::Get, Some(self.at), until)?;
                 if next.total != Some(self.length) || next.tag != self.tag {
                     return Err(bad());
                 }

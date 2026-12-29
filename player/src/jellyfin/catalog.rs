@@ -295,6 +295,15 @@ impl Active {
         }
         Ok(data)
     }
+    /// The server also forgets the place in it, both times.
+    pub(super) fn mark(&self, name: &str, is_seen: bool, until: Instant) -> Result<()> {
+        let path = format!("/UserPlayedItems/{}?userId={}", id(name)?, self.user_id);
+        let answer = match is_seen {
+            true => self.client.json(&path, Some(&json!({})), until).map(drop),
+            false => self.client.delete(&path, until),
+        };
+        answer.map_err(error)
+    }
     pub(super) fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
         let (name, part) = Part::read(name);
         let data = self.get(name, until)?;

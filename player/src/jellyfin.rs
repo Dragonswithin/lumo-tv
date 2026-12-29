@@ -352,4 +352,7 @@ impl Library for Jellyfin {
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {
         self.with(|s, t| s.report(moment, position, t))
     }
+    fn mark(&mut self, id: &str, is_seen: bool) -> Result<()> {
+        self.with(|s, t| s.mark(id, is_seen, t))
+    }
 }

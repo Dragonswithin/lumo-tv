@@ -31,6 +31,9 @@ pub const PATIENCE: Duration = Duration::from_secs(8);
 /// More entries of a folder are left out.
 pub const MOST_ITEMS: usize = 5000;
 
+/// For everything that a server has no such mark for.
+pub(crate) const NO_MARKS: &str = "This server does not remember what somebody has seen.";
+
 /// A failure is a sentence for the person, of at most 80 letters.
 pub type Result<T> = std::result::Result<T, &'static str>;
 
@@ -379,6 +382,11 @@ pub trait Library: Send {
     /// The whole text of a track with subtitles, as SubRip. The film goes on meanwhile.
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String>;
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()>;
+    /// Somebody says of a film or an episode whether it is seen. Either way it has no place any more, so it
+    /// also leaves `Home::begun`.
+    fn mark(&mut self, _id: &str, _is_seen: bool) -> Result<()> {
+        Err(NO_MARKS)
+    }
     /// For the account that is signed in now. It ends with the account.
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
         None

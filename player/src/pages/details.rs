@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The same selection serves the title page and the film.
 use super::*;
-use crate::library::{Item, Medium, Track, Wish};
+use crate::library::{Item, Kind, Medium, Track, Wish};
 use std::time::Duration;
+
+/// The row that says whether somebody has seen it.
+pub(super) const MARK: &str = "mark";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
@@ -106,6 +109,27 @@ impl Details {
         Some((at + 1, self.files.len()))
     }
 
+    /// Every file of the film, also if this is one in the middle.
+    pub fn items_mut(&mut self) -> impl Iterator<Item = &mut Item> {
+        [&mut self.title.item].into_iter().chain(&mut self.files)
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        match &self.files[..] {
+            [] => vec![self.title.item.id.clone()],
+            files => files.iter().map(|file| file.id.clone()).collect(),
+        }
+    }
+
+    /// Whether somebody has seen all of it and has not begun again.
+    pub fn is_seen(&self) -> bool {
+        let is_over = |item: &Item| item.is_seen && item.position.is_zero();
+        match &self.files[..] {
+            [] => is_over(&self.title.item),
+            files => files.iter().all(is_over),
+        }
+    }
+
     pub fn start(&self, resume: bool) -> Effect {
         Effect::Play(Box::new(Start {
             title: self.title.clone(),
@@ -198,6 +222,15 @@ impl Details {
                 let id = format!("{kind}.{}", item.id);
                 page.rows.push(link(kind, name, &id, &summary));
             }
+        }
+        // The last one, because it plays nothing. Only a video of somebody's own has no such mark.
+        if !tracks && item.kind != Kind::Video {
+            let (name, help) = match self.is_seen() {
+                true => ("Mark as Not Watched", "It counts as new again."),
+                false => ("Mark as Watched", "It leaves Continue Watching."),
+            };
+            page.rows
+                .push(Row::new(MARK, name, Value::Action).with_help(help));
         }
         if tracks && page.rows.is_empty() {
             page.rows.push(

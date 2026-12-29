@@ -100,6 +100,12 @@ The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each
 part keeps its own place. Player does not go on to the next one by itself.
 
+The last row of a title page is **Mark as Watched**, for a film that
+nobody wants to finish, or **Mark as Not Watched**. It counts for all parts of a film.
+Both also clear the saved place, so the film leaves Continue Watching.
+The check stops a film in the middle, sets the mark and takes it back.
+A video on Immich has no such row, because Immich has no such mark.
+
 `make check-player-music` gives the server an album on two discs as
 FLAC, MP3 and FLAC with six channels at 96 kHz, a second album, a song
 without an album and a playlist. Each song is one tone. After the server

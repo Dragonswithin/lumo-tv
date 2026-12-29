@@ -267,6 +267,8 @@ impl StandIn {
                 reports.push(json!({"event": rest.first().unwrap_or(&"playing"), "body": body}));
                 report(library, rest, body).map(|()| Answer::Done)
             }
+            ("POST", ["userplayeditems", id]) => library.mark(id, true).map(|()| Answer::Done),
+            ("DELETE", ["userplayeditems", id]) => library.mark(id, false).map(|()| Answer::Done),
             ("POST", ["sessions", "logout"]) => {
                 *revoked = true;
                 Ok(Answer::Done)

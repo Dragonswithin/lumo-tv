@@ -233,7 +233,7 @@ impl Visit {
             }
         };
         if let Some(chosen) = &mut self.details {
-            set(&mut chosen.title.item);
+            chosen.items_mut().for_each(set);
         }
         if let Some(shelf) = &mut self.shelf {
             let is_it = |item: &Item| item.id == id && item.kind == Kind::Chapter;
@@ -241,6 +241,19 @@ impl Visit {
                 Some(at) => books::stop(&mut shelf.items, at, position, finished),
                 None => shelf.items.iter_mut().for_each(set),
             }
+        }
+    }
+
+    /// The server knows it already. The list on the way here stays as it is, except for this one.
+    pub(super) fn marked(&mut self, id: &str, is_seen: bool) {
+        self.home = None;
+        let details = self
+            .details
+            .iter_mut()
+            .flat_map(|chosen| chosen.items_mut());
+        let listed = self.shelf.iter_mut().flat_map(|shelf| &mut shelf.items);
+        for item in details.chain(listed).filter(|item| item.id == id) {
+            (item.is_seen, item.position) = (is_seen, Duration::ZERO);
         }
     }
 

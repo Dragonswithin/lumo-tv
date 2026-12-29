@@ -441,6 +441,27 @@ fn households(library: &mut Jellyfin) {
     assert!(matches!(library.open(&wish(&parts[0])), Ok(Data::Mp4(_))));
     let whole = library.title(&trees[1].id).expect("details");
     assert!(whole.parts.is_empty());
+    // Somebody stops in the middle and does not want to go on.
+    library.open(&wish(&trees[1])).map(drop).expect("film");
+    let middle = Duration::from_millis(1500);
+    for (moment, at) in [(Moment::Begins, Duration::ZERO), (Moment::Ends, middle)] {
+        library.report(moment, at).expect("report");
+    }
+    let state = |library: &mut Jellyfin| {
+        let begun = library.home().expect("home").begun;
+        let item = library.title(&trees[1].id).expect("details").item;
+        let is_begun = begun.iter().any(|one| one.id == item.id);
+        (is_begun, item.position, item.is_seen)
+    };
+    assert_eq!(state(library), (true, middle, false));
+    for is_seen in [true, false] {
+        library.mark(&trees[1].id, is_seen).expect("mark");
+        assert_eq!(state(library), (false, Duration::ZERO, is_seen));
+        // The second file of a film has a mark of its own.
+        library.mark(&parts[0].id, is_seen).expect("mark of a part");
+        let part = library.title(&parts[0].id).expect("second part").item;
+        assert_eq!(part.is_seen, is_seen);
+    }
     let title = library.title(&trip[0].id).expect("details");
     assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
     assert!(matches!(library.open(&wish(&trip[0])), Ok(Data::Mp4(_))));

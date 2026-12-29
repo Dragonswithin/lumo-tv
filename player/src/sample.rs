@@ -321,6 +321,12 @@ impl Sample {
         }
     }
 
+    fn mark_at(&mut self, number: usize, is_seen: bool) {
+        let item = &mut self.entries[number].item;
+        (item.is_seen, item.position) = (is_seen, Duration::ZERO);
+        self.begun.retain(|begun| *begun != number);
+    }
+
     /// The tracks of a film as its file has them, in their order after the pictures.
     pub fn streams(&self, id: &str) -> Result<&'static [Stream]> {
         self.find(id).map(|number| self.entries[number].streams)
@@ -564,6 +570,11 @@ impl Library for Sample {
             format!("{number}\r\n{from},000 --> {to},000\r\nFrom {from}\r\nuntil {to}\r\n\r\n")
         };
         Ok(tens.map(line).collect())
+    }
+
+    fn mark(&mut self, id: &str, is_seen: bool) -> Result<()> {
+        self.mark_at(self.find(id)?, is_seen);
+        Ok(())
     }
 
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {

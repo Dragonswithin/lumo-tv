@@ -342,6 +342,15 @@ impl Visit {
                 effect = self.details.as_ref().ok_or(STALE)?.start(row == "resume");
                 next = name.into();
             }
+            (_, details::MARK, _) if name.starts_with("title.") => {
+                let details = self.details.as_ref().ok_or(STALE)?;
+                let (files, is_seen) = (details.names(), !details.is_seen());
+                for id in files {
+                    library.mark(&id, is_seen)?;
+                    self.marked(&id, is_seen);
+                }
+                next = name.into();
+            }
             (player::TRACKS, row, _) if self.song.is_some() => {
                 let number = row.strip_prefix("song.").and_then(|n| n.parse().ok());
                 let number: usize = number.ok_or(STALE)?;

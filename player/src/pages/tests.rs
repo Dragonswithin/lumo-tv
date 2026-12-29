@@ -310,6 +310,85 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
     assert_eq!(titles, ["S2 E4 · Part 4"]);
 }
 
+/// The words of the last row, which is the one with the mark.
+fn mark_of(page: &Page) -> &str {
+    let row = page.rows.last().unwrap();
+    assert_eq!((&*row.id, &row.value), (details::MARK, &Value::Action));
+    &row.title
+}
+
+#[test]
+fn a_mark_ends_a_film_that_nobody_wants_to_finish() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let first = |page: &Page| page.rows[0].id.clone();
+    read(&mut v, &mut s, "home");
+    let name = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    let page = read(&mut v, &mut s, &name);
+    assert_eq!(
+        (&*first(&page), mark_of(&page)),
+        ("resume", "Mark as Watched")
+    );
+    // The same page again, without a place to go on at.
+    let page = action(&mut v, &mut s, details::MARK);
+    assert_eq!(
+        (&*first(&page), mark_of(&page)),
+        ("play", "Mark as Not Watched")
+    );
+    let list = read(&mut v, &mut s, "begun");
+    let Value::Page { summary, .. } = &list.rows[0].value else {
+        panic!()
+    };
+    assert_eq!((&*list.rows[0].title, &**summary), ("Blue Hour", "Watched"));
+    read(&mut v, &mut s, "home");
+    let begun = read(&mut v, &mut s, "begun");
+    assert!(begun.rows.iter().all(|row| row.title != "Blue Hour"));
+    // Somebody was wrong.
+    read(&mut v, &mut s, &name);
+    let page = action(&mut v, &mut s, details::MARK);
+    assert_eq!(
+        (&*first(&page), mark_of(&page)),
+        ("play", "Mark as Watched")
+    );
+    let id = name.strip_prefix("title.").unwrap();
+    assert!(!s.title(id).unwrap().item.is_seen);
+    // Not while it plays.
+    let order = choose(&name, details::MARK, Choice::Action);
+    assert!(v.request(&mut s, &order, true).is_err());
+}
+
+#[test]
+fn a_mark_is_for_all_files_of_a_film() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let first = s.search("Clock").unwrap().remove(0).id;
+    let parts = s.title(&first).unwrap().parts;
+    let mut ids = vec![first];
+    ids.extend(parts.into_iter().map(|part| part.id));
+    assert_eq!(ids.len(), 3);
+    read(&mut v, &mut s, "home");
+    for id in &ids[..2] {
+        read(&mut v, &mut s, &format!("title.{id}"));
+    }
+    // Two of them are over, one after the other.
+    v.stopped(&ids[1], Duration::ZERO, true);
+    v.stopped(&ids[0], Duration::ZERO, true);
+    let middle = format!("title.{}", ids[1]);
+    let page = read(&mut v, &mut s, &middle);
+    assert_eq!(mark_of(&page), "Mark as Watched");
+    v.stopped(&ids[2], Duration::ZERO, true);
+    let page = read(&mut v, &mut s, &middle);
+    assert_eq!(mark_of(&page), "Mark as Not Watched");
+    for (word, count) in [("Mark as Watched", 0), ("Mark as Not Watched", 3)] {
+        let page = action(&mut v, &mut s, details::MARK);
+        let is_seen = |id: &&String| s.item(id).unwrap().is_seen;
+        assert_eq!(
+            (mark_of(&page), ids.iter().filter(is_seen).count()),
+            (word, count)
+        );
+    }
+}
+
 #[test]
 fn a_film_in_three_files_goes_on_with_the_next_one() {
     let mut v = Visit::new(8);
@@ -323,7 +402,8 @@ fn a_film_in_three_files_goes_on_with_the_next_one() {
     let first = target(&list.rows[0]);
     let page = read(&mut v, &mut s, &first);
     assert_eq!(page.about, "2023 · 47 min · Part 1 of 3");
-    assert_eq!(titles(&page), ["Play", "Part 2", "Part 3", "Sound"]);
+    let mark = "Mark as Watched";
+    assert_eq!(titles(&page), ["Play", "Part 2", "Part 3", "Sound", mark]);
     let Value::Page { summary, .. } = &page.rows[1].value else {
         panic!()
     };
@@ -331,7 +411,7 @@ fn a_film_in_three_files_goes_on_with_the_next_one() {
     let second = open(&page, "Part 2");
     let page = read(&mut v, &mut s, &second);
     assert_eq!(page.about, "2023 · 52 min · Part 2 of 3");
-    assert_eq!(titles(&page), ["Play", "Part 3", "Sound"]);
+    assert_eq!(titles(&page), ["Play", "Part 3", "Sound", mark]);
     let order = choose(&second, "play", Choice::Action);
     let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
         panic!()
@@ -340,7 +420,7 @@ fn a_film_in_three_files_goes_on_with_the_next_one() {
     let third = open(&page, "Part 3");
     let page = read(&mut v, &mut s, &third);
     assert_eq!(page.about, "2023 · 42 min · Part 3 of 3");
-    assert_eq!(titles(&page), ["Play", "Sound"]);
+    assert_eq!(titles(&page), ["Play", "Sound", mark]);
     // Back leads through the same pages.
     for (name, about) in [(&second, "Part 2 of 3"), (&first, "Part 1 of 3")] {
         assert!(read(&mut v, &mut s, name).about.ends_with(about), "{about}");

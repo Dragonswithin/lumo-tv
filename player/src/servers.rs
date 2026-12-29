@@ -332,6 +332,13 @@ impl Library for Servers {
         }
     }
 
+    fn mark(&mut self, id: &str, is_seen: bool) -> Result<()> {
+        match Side::of(id) {
+            Side::Main => self.main.mark(id, is_seen),
+            _ => Err(NO_MARKS),
+        }
+    }
+
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
         let (main, music, photos) = (
             self.main.pictures(),
