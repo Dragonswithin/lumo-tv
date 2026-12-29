@@ -311,6 +311,27 @@ too, on Chromecast and in web apps. Their size follows the speed of the network,
 1080p to 1440p while somebody watches. The rules are in
 [`signal.rs`](src/signal.rs), [`look.rs`](src/look.rs) and [`source.rs`](src/tv/source.rs).
 
+## Tips for the device
+
+Often the TV is not the problem, but a setting of the device or the socket that it is in. If Lumo sees that, the
+row **Picture** in the menu says "Tips", and the last row of that page, **Better Picture**, has them. One press of Up from
+the first row goes there. Nothing comes onto the screen by itself, and Lumo changes nothing.
+
+| Tip | When |
+| --- | --- |
+| Choose 1080p, not 1080i | The picture comes in halves |
+| Choose 1080p or 4K | Any device sends 720p |
+| Choose 4K on the console | A console that has 4K sends less with up to 60 pictures per second. Its name has to say which one it is, such as "PS5", "PS4 Pro", "Xbox Series X" or "Switch 2". |
+| Choose 4K on the computer | A computer sends another size than 3840 x 2160 |
+| Choose 60 Hz | A console or a computer sends 25 to 30 pictures per second |
+| Use HDMI-1 | A computer sends 4K to another socket. Only HDMI-1 takes 600 MHz, so only there 4K at 60 Hz has a color for every point. |
+| Turn on Full UHD Color | The same computer at HDMI-1, but with that setting off |
+| Use HDMI-1 to HDMI-4 | A console with HDR is at HDMI-5, which promises none |
+
+A film has no tips, and neither does Chromecast. That a console has HDR turned off is no tip, because it only sends
+HDR with a game that has it. What a socket takes is what Lumo's own [`edid.rs`](src/edid.rs) promises there. No
+device has been tried with this on the TV. The rules are in [`advice.rs`](src/tv/advice.rs).
+
 ## Locked inputs
 
 **Inputs, Locked Inputs** in the menu has a PIN of 4 to 8 digits and a switch for each socket,

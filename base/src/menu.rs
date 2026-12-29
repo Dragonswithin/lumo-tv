@@ -700,7 +700,12 @@ impl Menu {
                 tv.lock(input, !tv.is_locked(input));
                 None
             }
-            Entry::Silent | Entry::Version | Entry::Resolution | Entry::SoundFormat => None,
+            Entry::Silent
+            | Entry::Advice(_)
+            | Entry::NoAdvice
+            | Entry::Version
+            | Entry::Resolution
+            | Entry::SoundFormat => None,
         }
     }
 }

@@ -12,7 +12,8 @@
 //! what needs a PIN is in `locks`, what a sound bar changes is in `bar`, the question whether
 //! another device can play the sound is in `audible`, which keys go to the devices at the sockets
 //! is in `wire`, a film in an app is in `film`, what it does by itself when somebody casts is in
-//! `casting`, a console or a computer at the input is in `source`, and the clock on the screen is in `clock`.
+//! `casting`, a console or a computer at the input is in `source`, what would look better with another device is in
+//! `advice`, and the clock on the screen is in `clock`.
 use crate::edid::{self, Promise};
 use crate::format::{Format, Formats, Heard};
 use crate::guest::{Ask, Reply};
@@ -39,6 +40,7 @@ pub use talk::{only_asks, order_of};
 use timers::Timers;
 pub(crate) use values::mode_word;
 
+pub(crate) mod advice;
 pub(crate) mod apps;
 mod audible;
 mod bar;
