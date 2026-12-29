@@ -14,6 +14,7 @@
 pub mod annex;
 pub mod headers;
 pub mod hevc;
+pub mod vp9;
 
 /// How the pictures of a stream are compressed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

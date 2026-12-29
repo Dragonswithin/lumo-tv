@@ -23,9 +23,8 @@
 //! left and stops for good, and the TV started again after one such movie. What is missing on the
 //! screen then is one step of a movement. `vp9` tells the kinds of pictures apart, and `kept` knows
 //! what a later picture can ask the decoder for.
-use super::kept::Kept;
 use super::pictures::Store;
-use super::vp9;
+use lumo_line::cast::video::vp9::{self, Kept};
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::io::Result;
@@ -270,8 +269,8 @@ mod tests {
     use super::super::pictures::STEP;
     use super::super::pictures::tests::{FIRST, bytes, store};
     use super::super::ring::Table;
-    use super::super::vp9::tests::{Later, filter, key, key_with, later, message};
     use super::*;
+    use lumo_line::cast::video::vp9::samples::{Later, filter, key, key_with, later, message};
     use std::io::ErrorKind;
 
     const SIZE: [u16; 2] = [2560, 1440];

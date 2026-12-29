@@ -877,3 +877,26 @@ No panel or decoder trial. The [first-use memory warning](#both-halves-at-24-and
 remains unresolved. The HDMI path and the advertised rate limits
 are unchanged. Undo by reverting the Base checks and their build
 dependency together.
+
+## Checking a VP9 block before delivery
+
+On `7e7649f` only Base could check VP9 frame dependencies. Use
+[one reader](../../line/src/cast/video/vp9.rs) and the same
+[decoder reference rules](../../line/src/cast/video/vp9/kept.rs)
+for both Base and Player. Base still checks and adjusts the bytes
+at the decoder. A file reader can now check the proposed block
+without changing any bytes, before it hands them to Base.
+
+For a file with one timestamp per block, require an independent
+first picture and just one new visible picture at the end of each
+block. Follow hidden references before that picture. An unsupported
+profile, reference or repeat can require conversion. A truncated
+header is still a read error. A failed block leaves the preceding
+state intact.
+
+In 16 reader checks and 28 Base queue and stream checks on the host,
+the new check and the decoder agreed on the saved references after
+a hidden picture and a visible one. The checks include the previous
+limits on probability sets, repeats, partial writes and seeks. No
+Cast capability or hardware limit changed. Revert the shared reader
+change after reverting any client that uses it.

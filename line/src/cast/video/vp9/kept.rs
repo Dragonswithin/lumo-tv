@@ -24,8 +24,8 @@
 //! YouTube sends needs only this. Without it, each picture of such a movie is a little further from
 //! the right one than the last, until one needs nothing: 0.8 steps of 255 on average after six
 //! seconds. A picture that names only some of them stays as it is, and the next one names the rest.
-use super::vp9::{CORRECTIONS, Field, Head, Needs, Picture, Resets, Size};
-use lumo_line::cast::video::Code;
+use super::super::Code;
+use super::{CORRECTIONS, Field, Head, Needs, Picture, Resets, Size};
 use std::borrow::Cow;
 use std::io::{Error, ErrorKind, Result};
 
@@ -52,7 +52,7 @@ struct Place {
 
 /// Everything here is as it will be when the decoder has read all it was given.
 #[derive(Clone, Default)]
-pub(super) struct Kept {
+pub struct Kept {
     /// What the movie has in its places, and which of them the decoder has filled as well.
     places: [Option<Place>; 8],
     filled: u8,
@@ -82,6 +82,34 @@ impl Kept {
     /// The bytes with which the decoder can show the next picture. There are none for one that only
     /// shows an earlier one again, see `stream`.
     pub fn fit<'a>(&mut self, picture: Picture<'a>) -> Result<Option<Cow<'a, [u8]>>> {
+        self.follow::<true>(picture)
+    }
+
+    /// A Matroska timestamp must give one new visible picture. Check
+    /// every hidden dependency too. Only Base may rewrite the bytes.
+    /// On failure the state still corresponds to the preceding block.
+    pub fn check_block(&mut self, message: &[u8]) -> Result<[u16; 2]> {
+        let frames = super::split::<true>(message)?;
+        let last = frames.len().checked_sub(1).ok_or(ErrorKind::InvalidData)?;
+        if self.size.is_none() && !frames[0].is_key()? {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        let mut next = self.clone();
+        for (i, frame) in frames.into_iter().enumerate() {
+            if frame.is_shown() != (i == last) || frame.repeats().is_some() {
+                return Err(ErrorKind::Unsupported.into());
+            }
+            next.follow::<false>(frame)?;
+        }
+        let size = next.size.ok_or(ErrorKind::InvalidData)?;
+        *self = next;
+        Ok(size)
+    }
+
+    fn follow<'a, const WRITE: bool>(
+        &mut self,
+        picture: Picture<'a>,
+    ) -> Result<Option<Cow<'a, [u8]>>> {
         if let Some(place) = picture.repeats() {
             self.places[place].ok_or_else(is_missing)?;
             // The decoder uses the movements in a picture for the next one only if it was shown. So
@@ -99,7 +127,7 @@ impl Kept {
         }
         let mut bytes = Cow::Borrowed(picture.bytes());
         let mut write = |field: Field, number: u8| {
-            if field.number != number {
+            if WRITE && field.number != number {
                 field.write(bytes.to_mut(), number);
             }
         };
@@ -129,7 +157,9 @@ impl Kept {
         if let Some(corrections) = &head.corrections {
             (*meant, *known) = (corrections.after(*meant), corrections.after(*known));
             if meant != known && !corrections.are_named() {
-                corrections.name(bytes.to_mut(), *meant);
+                if WRITE {
+                    corrections.name(bytes.to_mut(), *meant);
+                }
                 *known = *meant;
             }
         }
@@ -204,11 +234,73 @@ impl Kept {
 
 #[cfg(test)]
 mod tests {
-    use super::super::vp9::pictures;
-    use super::super::vp9::tests::{Later, filter, key, key_with};
+    use super::super::pictures;
+    use super::super::samples::{Later, filter, key, key_with};
     use super::*;
 
     const SIZE: [u16; 2] = [1920, 1080];
+
+    #[test]
+    fn a_file_and_the_decoder_follow_the_same_references() {
+        use super::super::samples::message;
+        let mut file = Kept::default();
+        let mut decoder = Kept::default();
+        let start = key(SIZE);
+        let hidden = Later {
+            is_shown: false,
+            ..later([7; 3], 2, 2)
+        }
+        .bytes();
+        let pair = message(&[&hidden, &later([1; 3], 4, 3).bytes()]);
+        for bytes in [start, pair, later([2; 3], 1, 3).bytes()] {
+            let original = bytes.clone();
+            assert_eq!(file.check_block(&bytes).unwrap(), SIZE);
+            assert_eq!(bytes, original);
+            for frame in pictures(&bytes).unwrap() {
+                decoder.fit(frame).unwrap().unwrap();
+            }
+            assert_eq!(file.size, decoder.size);
+            assert_eq!(file.filled, decoder.filled);
+            assert_eq!(file.sets, decoder.sets);
+            assert_eq!(file.corrections, decoder.corrections);
+            assert!(file.places == decoder.places);
+        }
+    }
+
+    #[test]
+    fn a_file_separates_bad_data_from_a_needed_conversion() {
+        use super::super::samples::message;
+        let mut file = Kept::default();
+        let first = key(SIZE);
+        let wrong = key([3842, 2160]);
+        for block in [
+            message(&[&first, &first]),
+            later([0; 3], 1, 0).bytes(),
+            wrong.clone(),
+            vec![0x92],
+        ] {
+            assert_eq!(
+                file.check_block(&block).unwrap_err().kind(),
+                ErrorKind::Unsupported
+            );
+            assert_eq!(file.size(), None);
+        }
+        for broken in [vec![], vec![0x82], message(&[&[]])] {
+            assert_eq!(
+                file.check_block(&broken).unwrap_err().kind(),
+                ErrorKind::InvalidData
+            );
+        }
+        file.check_block(&first).unwrap();
+        let mut hidden = key([320, 180]);
+        hidden[0] &= !2;
+        assert!(file.check_block(&message(&[&hidden, &wrong])).is_err());
+        assert_eq!(file.size(), Some(SIZE));
+        assert_eq!(
+            file.check_block(&[0x8b]).unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
+    }
 
     /// A movie that has just begun.
     fn begun() -> Kept {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the base has to know about the pictures of a VP9 movie, from the plain bits before each one.
+//! VP9 uncompressed headers and the decoder limits shared by Player and Base.
 //!
 //! One message can hold several pictures: hidden ones that later pictures need, and at the end one
 //! that is shown. Their lengths are in an index behind the last one. A picture of a single byte
@@ -11,6 +11,8 @@
 //!
 //! Nothing here decodes anything, and nothing trusts a number from the net. `stream` takes messages
 //! apart with this, and `kept` compares the heads with what the decoder has.
+mod kept;
+pub use kept::Kept;
 use std::io::{ErrorKind, Result};
 
 /// The bits of the first byte: what every picture of profile 0 begins with, whether it shows an
@@ -28,18 +30,18 @@ const ALONE: u32 = 0x49_83_42;
 /// Red, green and blue, which only other profiles have.
 const RGB: u32 = 7;
 /// A later picture names up to three earlier ones, by their places.
-pub(super) const NEEDED: usize = 3;
+const NEEDED: usize = 3;
 /// The filter at the edges of the blocks has four corrections by what a block is made from, and two
 /// by how it moves.
-pub(super) const CORRECTIONS: usize = 6;
+const CORRECTIONS: usize = 6;
 
 /// One picture, without the others of its message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Picture<'a>(&'a [u8]);
+pub struct Picture<'a>(&'a [u8]);
 
 /// A number in a head, and its first bit there. The decoder may need another one instead.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Field {
+struct Field {
     pub number: u8,
     at: usize,
     bits: usize,
@@ -47,7 +49,7 @@ pub(super) struct Field {
 
 /// What a picture says about itself, about earlier ones and for later ones.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Head {
+struct Head {
     pub needs: Needs,
     pub size: Size,
     /// One bit for each of the eight places in which it stays for later pictures.
@@ -61,7 +63,7 @@ pub(super) struct Head {
 
 /// The corrections that a picture names. Any other one is as it was before.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Corrections {
+struct Corrections {
     /// Whether it names any at all.
     are_named: Field,
     values: [Option<i8>; CORRECTIONS],
@@ -69,7 +71,7 @@ pub(super) struct Corrections {
 
 /// The earlier pictures that a picture needs.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Needs {
+enum Needs {
     /// None, and no later picture needs one from before this. A movie begins like that.
     Nothing,
     /// None, but later ones may.
@@ -78,7 +80,7 @@ pub(super) enum Needs {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Size {
+enum Size {
     Own([u16; 2]),
     /// That of one of the pictures that it needs.
     Same(usize),
@@ -88,7 +90,7 @@ pub(super) enum Size {
 /// first of them, whatever it says. The corrections are the usual ones again as well, unless it is
 /// `Nothing`.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Resets {
+enum Resets {
     All,
     Nothing,
     /// Not all of them, though it needs no other picture.
@@ -228,8 +230,13 @@ impl<'a> Picture<'a> {
         self.0[0] & (REPEAT | SHOWN) != 0
     }
 
+    /// Can this picture begin a fresh decode?
+    pub fn is_key(self) -> Result<bool> {
+        Ok(self.head()?.needs == Needs::Nothing)
+    }
+
     /// What it says before its compressed bytes. One that only shows an earlier picture has no head.
-    pub fn head(self) -> Result<Head> {
+    fn head(self) -> Result<Head> {
         if self.repeats().is_some() {
             return Err(ErrorKind::InvalidData.into());
         }
@@ -315,9 +322,25 @@ impl<'a> Picture<'a> {
 }
 
 /// The pictures in a message, in their order.
-pub(super) fn pictures(message: &[u8]) -> Result<Vec<Picture<'_>>> {
+pub fn pictures(message: &[u8]) -> Result<Vec<Picture<'_>>> {
+    split::<false>(message)
+}
+
+// The file reader can request conversion of another profile. Base
+// still treats any unexpected profile at the decoder as invalid data.
+fn split<const FILE: bool>(message: &[u8]) -> Result<Vec<Picture<'_>>> {
+    fn read<const FILE: bool>(bytes: &[u8]) -> Result<Picture<'_>> {
+        if FILE
+            && bytes
+                .first()
+                .is_some_and(|b| b >> 6 == 2 && b & FORM != PROFILE_0)
+        {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        Picture::new(bytes)
+    }
     let Some((pictures, index)) = index(message) else {
-        return Ok(vec![Picture::new(message)?]);
+        return Ok(vec![read::<FILE>(message)?]);
     };
     let mut rest = pictures;
     let mut all = Vec::with_capacity(index.len());
@@ -325,14 +348,17 @@ pub(super) fn pictures(message: &[u8]) -> Result<Vec<Picture<'_>>> {
         let one = rest.split_off(..length).ok_or(ErrorKind::InvalidData)?;
         // An encoder can leave a picture out this way.
         if !one.is_empty() {
-            all.push(Picture::new(one)?);
+            all.push(read::<FILE>(one)?);
         }
+    }
+    if FILE && !rest.is_empty() {
+        return Err(ErrorKind::InvalidData.into());
     }
     Ok(all)
 }
 
 /// Whether the index of a message also names pictures without bytes.
-pub(super) fn has_gaps(message: &[u8]) -> bool {
+pub fn has_gaps(message: &[u8]) -> bool {
     index(message).is_some_and(|(_, lengths)| lengths.contains(&0))
 }
 
@@ -350,12 +376,12 @@ fn index(message: &[u8]) -> Option<(&[u8], Vec<usize>)> {
     Some((&message[..start], lengths.map(whole).collect()))
 }
 
-#[cfg(test)]
-pub(super) mod tests {
+#[cfg(any(test, feature = "dice"))]
+pub mod samples {
     use super::*;
 
     /// Numbers one after the other, each with so many bits, and some bytes behind them.
-    fn packed(numbers: &[(u32, usize)]) -> Vec<u8> {
+    pub(super) fn packed(numbers: &[(u32, usize)]) -> Vec<u8> {
         let bits = |&(number, bits): &(u32, usize)| (0..bits).rev().map(move |i| number >> i & 1);
         let bits: Vec<_> = numbers.iter().flat_map(bits).collect();
         let byte = |bits: &[u32]| (0..8).fold(0, |n, i| n << 1 | *bits.get(i).unwrap_or(&0) as u8);
@@ -367,19 +393,19 @@ pub(super) mod tests {
     }
 
     /// A picture that needs no other one.
-    pub(in crate::media) fn key(size: [u16; 2]) -> Vec<u8> {
+    pub fn key(size: [u16; 2]) -> Vec<u8> {
         key_with(size, &[])
     }
 
     /// The same with what its head says next.
-    pub(in crate::media) fn key_with(size: [u16; 2], next: &[(u32, usize)]) -> Vec<u8> {
+    pub fn key_with(size: [u16; 2], next: &[(u32, usize)]) -> Vec<u8> {
         let first = [(0b1000_0010, 8), (ALONE, 24), (2, 3), (0, 1)];
         let last = [(0, 1), (0b10, 2), (0, 2)];
         packed(&[&first[..], &self::size(size), &last, next].concat())
     }
 
     /// The part of a head about the filter, with corrections, and what comes behind it.
-    pub(in crate::media) fn filter(named: Option<[Option<i8>; CORRECTIONS]>) -> Vec<(u32, usize)> {
+    pub fn filter(named: Option<[Option<i8>; CORRECTIONS]>) -> Vec<(u32, usize)> {
         let mut all = vec![(35, 6), (5, 3), (1, 1), (named.is_some().into(), 1)];
         for value in named.into_iter().flatten() {
             all.push((value.is_some().into(), 1));
@@ -391,7 +417,7 @@ pub(super) mod tests {
     }
 
     /// One that needs others, all with their places, their size and the set that it begins with.
-    pub(in crate::media) struct Later {
+    pub struct Later {
         pub is_shown: bool,
         pub is_careful: bool,
         pub needs: [u32; NEEDED],
@@ -440,7 +466,7 @@ pub(super) mod tests {
     }
 
     /// One that needs others, shown or hidden, with any length from 11 bytes on.
-    pub(in crate::media) fn later(is_shown: bool, length: usize) -> Vec<u8> {
+    pub fn later(is_shown: bool, length: usize) -> Vec<u8> {
         let mut bytes = Later {
             is_shown,
             ..Default::default()
@@ -451,7 +477,7 @@ pub(super) mod tests {
     }
 
     /// Several pictures in one message.
-    pub(in crate::media) fn message(pictures: &[&[u8]]) -> Vec<u8> {
+    pub fn message(pictures: &[&[u8]]) -> Vec<u8> {
         let mark = 0b1100_1000 | (pictures.len() - 1) as u8;
         let mut bytes = pictures.concat();
         bytes.push(mark);
@@ -461,6 +487,11 @@ pub(super) mod tests {
         bytes.push(mark);
         bytes
     }
+}
+#[cfg(test)]
+mod tests {
+    use super::samples::*;
+    use super::*;
 
     fn head(bytes: &[u8]) -> Result<Head> {
         Picture::new(bytes)?.head()

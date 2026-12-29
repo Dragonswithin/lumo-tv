@@ -26,8 +26,8 @@
 //! a jump into these, single pictures can be left out, see `cast::h264`, or their decoder does it by
 //! itself.
 use super::vp8;
-use super::vp9::{self, Needs};
 use lumo_line::cast::video::Code;
+use lumo_line::cast::video::vp9;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -97,7 +97,7 @@ impl Picture {
 /// that somebody sees.
 fn vp9_key(message: &[u8]) -> Option<bool> {
     let pictures = vp9::pictures(message).ok()?;
-    Some(pictures.first()?.head().ok()?.needs == Needs::Nothing)
+    pictures.first()?.is_key().ok()
 }
 
 /// Pictures that are left out now, and by how many microseconds the decoder is late.
@@ -316,8 +316,8 @@ impl Backlog {
 
 #[cfg(test)]
 mod tests {
-    use super::super::vp9::tests::key;
     use super::*;
+    use lumo_line::cast::video::vp9::samples::key;
 
     /// One picture of a movie with 60 per second.
     const STEP: i64 = 16_667;

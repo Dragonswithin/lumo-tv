@@ -36,7 +36,7 @@
 //! - `demux` is what the decoder needs once.
 //! - `hevc` knows which pictures a seek must do without. Which ones it can leave out of a movie in
 //!   H.264 stands in `lumo_line::cast::h264`, because `lumo-cast` asks that, too.
-//! - `vp9` reads what the pictures of a VP9 movie say, and `kept` knows what the decoder has for them.
+//! - `lumo_line::cast::video::vp9` reads VP9 pictures and tracks the references in the decoder.
 //! - `turn` limits what one look may take, and names a call that never returns.
 //! - `late` tells a person who asks where the packets lose their time.
 mod audio;
@@ -48,7 +48,6 @@ mod description;
 mod feed;
 mod filler;
 mod hevc;
-mod kept;
 mod lanes;
 mod late;
 mod losses;
@@ -66,7 +65,6 @@ mod turn;
 mod unheard;
 mod video;
 mod vp8;
-mod vp9;
 
 use turn::{Turn, observe};
 
