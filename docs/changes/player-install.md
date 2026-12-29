@@ -177,3 +177,33 @@ A new login worked. Cast retained its advertised identity, Web Engine
 stayed enabled and the TV returned to 1080p120 SDR with low latency on.
 Sound settings stayed unchanged. This checks the reported selection
 and process state. There was no camera check of the page.
+
+## App shortcuts from a paired remote
+
+A controller can read an app on some versions of Base that cannot
+launch it. In the first guest trial on `bf72842a701d`, a new Phone Control
+identified HDMI-5 but the Player shortcut returned `FAILURE`.
+The guest restored all 12 files, the login and the existing pairing.
+That phone-only build stayed off the TV. A regression test reproduced
+an unsupported app request. [Phone Control](../../phone/src/launch.rs)
+now checks for launch support before sending it.
+
+Base `75804d37d82d` adds the command separately. Base prepares an
+enabled, unlocked Apps row and waits for it to be presented. It
+reports no foreground app while waiting for confirmation. A key
+press, a cover or an expired request cancels the launch. A paired
+remote still needs its own permission to send the confirmation.
+The media code, Cast launcher and Web Engine receipt were unchanged.
+
+In the ARM guest a local test client prepared the Player row and
+confirmed it once. Player opened at Server Address. Back returned
+to the Player row in Apps, then Exit returned to HDMI-5.
+The guest matched all 12 programs and libraries in both directions.
+The admin login worked and pairing survived both updates.
+
+The M60-D1 kept the new Base with its existing Phone Control. The
+usual Home → Apps → Player sequence reached an empty Server Address.
+Back selected Player in Apps. Exit returned to HDMI-5 in 6.32 s
+from the first key, including waits between keys. No sign-in,
+playback or change to sound. This checks ordinary navigation after
+the change. The external rollback restores `bf72842a701d`.
