@@ -5,6 +5,10 @@ use super::*;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
+/// A folder can have this many other entries in a row, such as photos, before its next film.
+/// A music library has thousands and would use up the time of the whole call.
+const OTHERS: usize = 1024;
+
 fn number(n: &Value) -> Option<u32> {
     u32::try_from(n.as_u64()?).ok()
 }
@@ -182,6 +186,7 @@ impl Active {
         let mut start = 0;
         let mut result = Vec::new();
         let mut seen = HashSet::new();
+        let mut others = 0;
         while start < max {
             let count = (max - start).min(64);
             let path = format!(
@@ -200,18 +205,27 @@ impl Active {
             {
                 return Err(BAD);
             }
-            let before = result.len();
+            let (before, known) = (result.len(), seen.len());
             result.extend(
                 list.iter()
                     .take(max - start)
-                    .filter_map(item)
-                    .filter(|v| seen.insert(v.id.clone())),
+                    .filter(|v| {
+                        identifier(&v["Id"]).is_ok_and(|id| seen.insert(id.to_ascii_lowercase()))
+                    })
+                    .filter_map(item),
             );
             start += list.len();
+            others = if before == result.len() {
+                others + list.len()
+            } else {
+                0
+            };
+            // A page without anything new would come again and again.
             if answer["TotalRecordCount"]
                 .as_u64()
                 .is_none_or(|n| n <= start as u64)
-                || before == result.len()
+                || known == seen.len()
+                || others >= OTHERS
             {
                 break;
             }
@@ -330,6 +344,65 @@ mod tests {
         assert!(!picture(&v).unwrap().is_original);
         v["Rotation"] = Value::Null;
         assert!(picture(&v).unwrap().is_original);
+    }
+    // Serves this many entries in pages. The first of them are photos.
+    // The listener closes with the last expected request.
+    fn folder(
+        photos: usize,
+        films: usize,
+        requests: usize,
+    ) -> (Active, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let client = Client::new(&address, "id", Arc::new(RootCertStore::empty())).unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..requests {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut head = [0; 4096];
+                let n = stream.read(&mut head).unwrap();
+                let head = std::str::from_utf8(&head[..n]).unwrap();
+                let (_, start) = head.split_once("StartIndex=").unwrap();
+                let start: usize = start.split_once('&').unwrap().0.parse().unwrap();
+                let items: Vec<_> = (start..photos + films)
+                    .take(64)
+                    .map(|i| {
+                        let kind = if i < photos { "Photo" } else { "Movie" };
+                        json!({"Id":format!("{i:032x}"),"Name":format!("{i}"),"Type":kind})
+                    })
+                    .collect();
+                let body =
+                    json!({"Items":items,"StartIndex":start,"TotalRecordCount":photos+films})
+                        .to_string();
+                let length = body.len();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
+                )
+                .unwrap();
+            }
+        });
+        let active = Active {
+            name: "Server".into(),
+            user: "Viewer".into(),
+            user_id: "a".repeat(32),
+            client,
+            check: None,
+            movie: None,
+        };
+        (active, server)
+    }
+    #[test]
+    fn films_after_many_photos_are_still_in_the_folder() {
+        let (active, server) = folder(130, 3, 3);
+        let films = active.entries("/Items?", MOST_ITEMS, end()).unwrap();
+        let names: Vec<_> = films.iter().map(|film| film.name.as_str()).collect();
+        assert_eq!(names, ["130", "131", "132"]);
+        server.join().unwrap();
+        // Nothing to show in all of it.
+        let (active, server) = folder(5000, 0, OTHERS / 64);
+        assert_eq!(active.entries("/Items?", MOST_ITEMS, end()), Ok(vec![]));
+        server.join().unwrap();
     }
     #[test]
     fn server_text_cannot_choose_a_page_or_expand_a_query() {
