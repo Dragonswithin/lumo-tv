@@ -29,11 +29,9 @@ impl Subtitles {
         let mut cues: Vec<Cue> = Vec::new();
         let mut is_open = false;
         let text = text.trim_start_matches('\u{feff}');
-        for line in text.lines() {
-            if line.len() > INPUT_LINE {
-                continue;
-            }
-            let line = line.trim();
+        let lines = text.lines().filter(|line| line.len() <= INPUT_LINE);
+        let mut lines = lines.map(str::trim).peekable();
+        while let Some(line) = lines.next() {
             if let Some((from, to)) = times(line) {
                 if cues.len() == MOST {
                     break;
@@ -44,6 +42,10 @@ impl Subtitles {
             } else if line.is_empty() {
                 // What comes next is the number of another one.
                 is_open = false;
+            } else if line.bytes().all(|b| b.is_ascii_digit())
+                && lines.peek().is_some_and(|next| times(next).is_some())
+            {
+                // Some files have no empty line before that number.
             } else if let Some(cue) = cues.last_mut().filter(|_| is_open) {
                 cue.lines.extend(short(&plain(line)));
                 cue.lines.drain(..cue.lines.len().saturating_sub(LINES));
@@ -193,6 +195,19 @@ mod tests {
         let three = ["B", "C", "D"].map(String::from).to_vec();
         assert_eq!(at(&subtitles, 4_700), (three.clone(), Some(5_000)));
         assert_eq!(at(&subtitles, 5_200), (three, Some(5_500)));
+    }
+
+    #[test]
+    fn the_number_of_the_next_one_is_no_text() {
+        let text = "1\n00:00:01,000 --> 00:00:02,000\nA\nB\nC\n2\n00:00:03,000 --> 00:00:04,000\n\
+            42\n3\r\n00:00:05,000 --> 00:00:06,000\n1984\n\n4\n00:00:07,000 --> 00:00:08,000\n7";
+        let subtitles = Subtitles::read(text);
+        let lines = |ms| at(&subtitles, ms).0;
+        assert_eq!(lines(1_000), ["A", "B", "C"]);
+        // Somebody can say a number.
+        assert_eq!(lines(3_000), ["42"]);
+        assert_eq!(lines(5_000), ["1984"]);
+        assert_eq!(lines(7_000), ["7"]);
     }
 
     #[test]
