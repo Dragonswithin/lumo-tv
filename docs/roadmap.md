@@ -730,7 +730,8 @@ Lumo Player and the other apps on the TV come next, then the Android client.
 ### Settings that choose themselves
 
 **Begun, and important.** Lumo [chooses the picture mode](../base/README.md#automatic-picture-modes) for
-films with 24 pictures per second, for games with more than 60, and for the sizes of computers. The owner
+films with 24 pictures per second, for games with more than 60, for game consoles by their name, and for the
+sizes of computers. The menu says what it was chosen for. The owner
 decided on December 28, 2026, that this is on from the start. A mode that somebody has chosen stays. The
 rest of this page is planned. Work with a few users showed
 that most people do not know how to set up a display, what its settings do or which
@@ -750,7 +751,9 @@ still be changed.
 
 1. **Find out what the TV can know.** A device tells its size, its rate and HDR, often
    its name and kind, and sometimes whether it shows a film or a game. Write down what
-   of that each socket passes on. HDMI-5 has a chip of its own and may tell less.
+   of that each socket passes on. HDMI-5 has a chip of its own and may tell less. The name comes
+   over CEC, and Lumo uses it for consoles. Whether a device says "film" or "game" is in a packet that only
+   the picture processor reads at HDMI-1 to HDMI-4. Lumo has no way to it yet.
 2. **Follow the content, not only the socket.** One streaming player shows menus, films
    and sports. A change must not turn the screen black or jump in the middle of a
    scene. If Lumo is not sure, it takes the usual picture.

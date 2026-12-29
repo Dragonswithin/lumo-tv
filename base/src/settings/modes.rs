@@ -103,8 +103,8 @@ impl Settings {
 
     /// What Lumo has chosen the present mode for, if it was Lumo and the picture shows it.
     pub fn chosen_for(&self, input: Input) -> Option<Purpose> {
-        let is_known = self.chooses_mode(input) && self.purpose != Purpose::Any;
-        is_known.then_some(self.purpose)
+        let is_known = self.chooses_mode(input) && self.purpose() != Purpose::Any;
+        is_known.then(|| self.purpose())
     }
 
     /// The name of the present mode, with a star if it has been changed.
@@ -245,7 +245,7 @@ impl Settings {
     /// the one for the present picture.
     fn mode_line(&self, input: Input) -> &str {
         if self.chooses_mode(input) {
-            return USUAL[Mode::for_purpose(self.purpose) as usize];
+            return USUAL[Mode::for_purpose(self.purpose()) as usize];
         }
         self.lines
             .get(&line(input))

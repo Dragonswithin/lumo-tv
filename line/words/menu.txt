@@ -566,9 +566,9 @@ This is a film, so it has natural colors and no added motion.
 Es una película: tiene colores naturales y ningún movimiento añadido.
 C’est un film : couleurs naturelles, sans mouvement ajouté.
 
-Such a picture comes from a game, so it gets to the screen without delay.
-Una imagen así viene de un juego y llega a la pantalla sin demora.
-Une telle image vient d’un jeu et arrive à l’écran sans délai.
+This comes from a game or a console, so it gets to the screen without delay.
+Esto viene de un juego o de una consola y llega a la pantalla sin demora.
+Ceci vient d’un jeu ou d’une console et arrive à l’écran sans délai.
 
 Such a picture comes from a computer, so every pixel stays sharp.
 Una imagen así viene de una computadora: cada píxel queda nítido.
