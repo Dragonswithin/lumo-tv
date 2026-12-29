@@ -36,7 +36,7 @@ row stands on the ones above it.
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
 | 8 | Installing the base and restoring a Lumo release | [Lumo as the only system](alone.md) runs on the reference TV. The USB restore mode accepts a Lumo release. The [signed first trial](install.md#evidence-and-remaining-checks) preserved the original system in a guest. Both SSH and a mounted FAT32 drive started the trial. An [update from the menu](alone.md#an-update-from-the-menu) works in the emulator, with a signed package on a USB drive. |
 | 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | On the TV as an [optional input](alone.md#chromecast), with Google's own receiver and the chip's decoder. Phones and PCs cast films up to 4K at 60 with HDR10, and YouTube up to 1440p at 60. The owner has seen both, see [what is right and what is not](handoff.md). The [licensed sample](changes/cast.md#first-licensed-test-with-an-aac-track) advanced with sound muted. Verify the panel, audio, subscriber services and YouTube at 60 without skips. |
-| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) is installed alongside Litefin on the reference TV. |
+| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub and [Lumo Player](lumo-player.md) are installed. [Jellyfin and Immich](changes/player-install.md#two-signed-in-libraries) use the native client. Open on source selection, then give each server its own browsing and search. |
 
 Everything that Lumo adds beyond the base is
 [an extra](board.md#the-base-and-the-extras) that can be turned off or removed.
@@ -92,18 +92,16 @@ moving through Watch must never change what the next OK will do.
 | Local App Store | Three original [small apps](../hub/catalog) install, open, turn off and remove in the lab. The [ARM capacity test](changes/hub.md#arm-guest-at-capacity) filled all 12 slots with synthetic packages. A [separate catalog build](../hub/catalog.md) checks the full set before export. [Publisher checks](../hub/catalog.md#prepare-a-catalog-for-the-lab) recognize the three bundled definitions and label other offers unverified. Independent publishers and approval of delivery from a phone or USB remain open. |
 | Media | First prove one [player](#lumo-player) on the installed base with sound, pause, seek, resume, offline handling and a reliable exit. Only then let Hub list its titles. Playback, account information and history stay with the player. |
 | Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
-| [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces open on the TV. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
+| [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces opened on the TV before removal. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
 | Third-party apps in the store | The [reviewed trials](../web/README.md#find-an-app) currently install from the owner's computer. Show the publisher, tested version, download size, network access and verified capabilities before offering an install. Give the owner controls to disable, update or remove each app. Keep experimental apps clearly marked. |
 | [Android compatibility](#android-compatibility) | Planned as a separate feasibility study. Start with one published Android TV package and measure what it takes to run on this board. |
-| [Native Lumo apps](#native-lumo-apps) | Later. Use the results from Litefin and Immich Lite to decide where a smaller, purpose-built TV app would help. |
+| [Native Lumo apps](#native-lumo-apps) | Keep library work in the original Lumo Player using documented server APIs. |
 
 ### Lumo Web Engine
 
-Follow the [Web Engine and playback plan](web-engine-plan.md) for the
-next real-TV comparison. The first complete task starts at Litefin
-sign-in, reaches a Jellyfin title, plays with sound and returns to the
-same library row. Test Immich Lite with a photo and the same account
-controls. Keep GPU composition and hardware video decoding separate.
+The [Web Engine and playback plan](web-engine-plan.md) records the
+earlier web app trials. Continue library work in native Player.
+Keep GPU composition and hardware video decoding separate.
 
 Keep [WPE WebKit](https://wpewebkit.org/) in one removable runtime shared
 by web apps. Start it only when a viewer opens an app. The TV keeps its
@@ -200,7 +198,7 @@ The [first library tests](changes/web.md#browsing-on-isolated-servers)
 suggest two tasks to compare. For photos, show an album from a default
 Immich server and return from a photo to its position in the album.
 [Lumo Player](../player/README.md#a-photo-server) now does this in the lab
-without a browser. Compare it on the TV with Immich Lite.
+without a browser. Check it on the TV with the native gallery.
 For Jellyfin, open a title and return to the same library row. Compare
 playback only after the shared media path can play the test clip.
 

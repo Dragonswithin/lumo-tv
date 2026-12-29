@@ -157,7 +157,9 @@ and the earlier manager comparison have different scope.
   A TCP-only server behind an HTTPS proxy can remain absent.
   Review of a configured Litefin address reached Quick Connect
   in the isolated lab. The [new offer](changes/player-install.md#the-configured-choice-on-the-tv)
-  appeared first on `bf8762814b4a`. Actual sign-in remains open.
+  appeared first on `bf8762814b4a`. [Both real sign-ins](changes/player-install.md#two-signed-in-libraries)
+  worked on `2f897d4258f1`. The combined home page needed a retry
+  to show both libraries.
   The [new build](changes/player-install.md#opening-player-from-installed-apps)
   listed the four installed programs and the phone opened Player.
   The [paired Android test](phone-api.md#following-a-store-installation)

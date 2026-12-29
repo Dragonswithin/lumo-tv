@@ -1151,3 +1151,22 @@ when the panel showed a picture or whether it looked right.
 
 These reads change no accounts or permissions. Remove the
 commands and the local photo indication to undo the change.
+
+## Two signed-in libraries
+
+On `2f897d4258f1` a real Immich account opened a photo in Player.
+One request failed around a change to the library. A different photo
+opened and the viewer confirmed the picture. Back restored the selected
+thumbnail. Jellyfin Quick Connect then succeeded and Continue Watching
+appeared. The TV's local Quick Connect readout ended with the code page.
+
+With both accounts saved, two launches needed Retry to show the Immich
+folder on the combined home page. Retry succeeded. A photo on the updated
+list was ready in 355 ms including the control request. Peak Player
+memory rose from 4,860 to 12,364 KiB. Back restored the same row.
+No video played in these checks.
+
+Removed Litefin and Immich Lite separately through the Web manager.
+The paired inventory reported four, three and finally two apps. Player
+stayed enabled with both sign-ins. The remaining Web app and Web Engine
+`ccfba74798db` were unchanged. HDMI-5 returned at 1080p120 SDR.

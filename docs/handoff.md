@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `d3581bef086b` from `00f4d15`. Base changed.
+**Installed release** `2f897d4258f1` from `28f9818`. The
+[reference TV](changes/player-install.md#two-signed-in-libraries)
+uses Lumo Player for Jellyfin and Immich. Both are signed in.
+Keep both accounts intact. Use disposable accounts only in the lab.
+Litefin and Immich Lite were removed. The installed list shows two
+apps. Web Engine `ccfba74798db` and the other Web app remain.
+HDMI-5 1080p120 SDR, low latency on. No pending trial.
+
+**Previous release** `d3581bef086b` from `00f4d15`. Base changed.
 On the [VP9 seek](changes/movie-completion.md#vp9-pictures-before-the-seek-target),
 the display reported one waiting and the last timestamp one
 millisecond below the submitted time. The title still offers
@@ -566,7 +574,7 @@ The [Web and GPU handoff for December 27](changes/web-handoff-2026-12-27.md)
 records the last installed viewer, the interrupted repaint comparison,
 the guest playback experiments and the limits of the measurements.
 
-The reference TV now has [Web Engine](../web/README.md), Immich Lite
+Earlier the reference TV had [Web Engine](../web/README.md), Immich Lite
 and Litefin under **Watch → Apps**. The runtime and each web package
 are removable. Start with [the bench record](changes/web.md),
 `python3 -B web/trials.py --list` and `make test-web`. The TV now uses

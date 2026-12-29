@@ -1,15 +1,13 @@
 # Lumo Player
 
-Lumo Player is an optional application for films, music and audiobooks on a home server.
+Lumo Player is an optional application for films, music, audiobooks and photos on home servers.
 The TV base draws its pages, handles the remote and owns the hardware
 decoder. The app handles the server. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
 Hub. See the [client and tests](../player/README.md).
 
-The reference TV runs [Litefin in the Web Engine](changes/web.md)
-and the [native Lumo Player](changes/player-install.md#installing-base-and-player-separately).
-The two apps have separate sign-ins. Open Home → Apps → Lumo
-Player for the native client. In Lumo Remote, open
+The reference TV uses [native Player for both Jellyfin and Immich](changes/player-install.md#two-signed-in-libraries).
+Open Home → Apps → Lumo Player. In Lumo Remote, open
 **Shortcuts → Add shortcut → Installed apps** on the paired TV.
 Tap **Lumo Player** to open it or **Pin** to keep it on the remote.
 In the [newer Android source](phone-api.md#apps-on-the-shortcuts-page)
