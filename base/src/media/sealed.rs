@@ -15,9 +15,10 @@
 //! another one for it. So the same question comes again after a while. If nothing goes on for
 //! `LIMIT`, the movie is over. It is over at once if that program ends, which had the keys.
 //!
-//! The decoder queue belongs to the current movie until the last question has its answer. If the
-//! connection breaks first, the progress of the ring can still show that the chip finished that
-//! batch. A deadline cannot. See `come_to_rest` before handing the queue to another movie.
+//! The decoder queue belongs to this movie until the last question has an answer. If an answer
+//! is lost, wait until the chip finishes that batch or until the helper's socket hangs up. The
+//! helper calls the driver synchronously. It can close this socket between calls, and its threads
+//! share the descriptor table until exit. An empty message or a deadline proves neither condition.
 use super::orders::Orders;
 use super::pictures::Place;
 use crate::note;
@@ -25,7 +26,7 @@ use lumo_line::cast::seal::{KeyName, Open, Opened, Opener, Seal};
 use lumo_line::wait;
 use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Result};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::time::{Duration, Instant};
 
 /// How long to wait after a refusal. The question keeps the receiver from the keys while it lasts, so
@@ -52,6 +53,8 @@ pub(super) struct Sealed {
     orders: Orders,
     /// The way to the program that has the keys.
     opener: Option<Opener>,
+    /// A bad reply ends the movie. Keep the old socket only to observe its final hangup.
+    failed: Option<Opener>,
     /// In the order of the movie, each with the length of its order. That is 0 for a clear picture.
     waiting: VecDeque<(u32, Waiting)>,
     /// Where the order of the first one begins, and since when that one is the first.
@@ -77,6 +80,7 @@ impl Sealed {
             before: orders.end(),
             orders,
             opener: None,
+            failed: None,
             waiting: VecDeque::new(),
             since: Instant::now(),
             again: None,
@@ -157,14 +161,14 @@ impl Sealed {
             return Ok(None);
         };
         let answer = opener.answer();
-        if matches!(answer, Ok(None)) {
-            return Ok(None);
-        }
-        let Ok(Some(answer)) = answer else {
-            // A hung-up socket or unreadable answer tells us nothing about a pending write.
-            self.opener = None;
-            self.is_stale = true;
-            return Err(Error::other("nobody has the keys any more"));
+        let answer = match answer {
+            Ok(Some(answer)) => answer,
+            Ok(None) => return Ok(None),
+            Err(_) => {
+                self.failed = self.opener.take();
+                self.is_stale = true;
+                return Err(Error::other("nobody has the keys any more"));
+            }
         };
         self.requested = None;
         if self.is_stale {
@@ -231,27 +235,27 @@ impl Sealed {
                 // Whatever the answer is, and also if there is none any more.
                 let _ = wait(&[opener.as_fd()], left);
             } else {
-                // No socket to wait on. Check the ring on the next open, without spinning.
+                // A failed socket can stay readable. Check it and the ring on the next open.
                 return false;
             }
         }
     }
 
     /// If the sealed side is at work, it can still finish the picture that it has begun. The orders
-    /// behind that one only take their turn.
+    /// behind that one only take their turn. No old order stays a real one, whether or not it is at work.
     fn forget(&mut self) {
         let now = Instant::now();
         let _ = self.hear(now);
-        if self.opener.is_none()
-            && let Some(end) = self.requested
-            && self.orders.reached(end)
+        if let (Some(failed), Some(end)) = (&self.failed, self.requested)
+            && (self.orders.reached(end) || hung_up(failed))
         {
             self.requested = None;
+            self.failed = None;
         }
         let is_at_work = self.requested.is_some();
         let mut place = self.first;
         for (length, _) in self.waiting.drain(..) {
-            if length != 0 && is_at_work {
+            if length != 0 {
                 self.orders.cancel(place);
             }
             place = self.orders.after(place, length);
@@ -268,6 +272,19 @@ impl Sealed {
         self.first = self.orders.end();
         (self.again, self.refused) = (None, None);
     }
+}
+
+/// A zero-length record and a peer that has only stopped sending also make recv return zero.
+/// The helper never calls shutdown. It drops the socket after the call or on process exit.
+fn hung_up(opener: &Opener) -> bool {
+    let mut socket = libc::pollfd {
+        fd: opener.as_fd().as_raw_fd(),
+        events: 0,
+        revents: 0,
+    };
+    // SAFETY: the one descriptor stays borrowed and the result fits in this pollfd.
+    let count = unsafe { libc::poll(&mut socket, 1, 0) };
+    count == 1 && socket.revents & libc::POLLHUP != 0
 }
 
 #[cfg(test)]
@@ -469,9 +486,10 @@ mod tests {
         let end = keeper.question().unwrap().end;
         drop(keeper);
         assert!(sealed.look(now).is_err());
-        // It can have been in the middle of its work, and what is left of that does nothing.
-        assert!(!sealed.come_to_rest(Duration::ZERO));
+        // The movie is over, and nothing is left at work for the next one.
         assert!(sealed.add(picture(80), QUEUE, None, now).is_err());
+        assert!(sealed.come_to_rest(Duration::ZERO));
+        // Whoever looked at the old order would find nothing to do. This moves on in the ring.
         assert!(!other.work(end).unwrap().is_real);
         assert!(sealed.come_to_rest(Duration::ZERO));
         // Another run of the receiver brings another one.
@@ -493,7 +511,8 @@ mod tests {
         // A later order was never sent to the chip.
         add(&mut sealed, 80, false, now);
         assert_ne!(end, sealed.orders.end());
-        drop(keeper);
+        // Nobody can read this answer, and the program goes on.
+        keeper.0.send(&[1]).unwrap();
         assert!(sealed.look(now).is_err());
         // Neither time nor a new connection is evidence that the chip stopped writing.
         assert!(!sealed.come_to_rest(Duration::from_millis(400)));
@@ -507,6 +526,58 @@ mod tests {
         assert!(sealed.come_to_rest(Duration::ZERO));
         sealed.connect(&mut opener);
         assert!(opener.is_none());
+    }
+
+    #[test]
+    fn a_program_that_ends_before_it_has_read_the_question_leaves_the_decoder_free() {
+        for is_read in [false, true] {
+            let (mut sealed, _other, keeper) = sealed();
+            let now = Instant::now();
+            add(&mut sealed, 0, false, now);
+            sealed.look(now).unwrap();
+            if is_read {
+                keeper.question().unwrap();
+            }
+            // The chip never begins with this order, or has refused it.
+            drop(keeper);
+            assert!(sealed.come_to_rest(Duration::ZERO));
+            let keeper = Keeper::connect(&mut sealed);
+            add(&mut sealed, 40, false, now);
+            sealed.look(now).unwrap();
+            assert!(keeper.question().is_some());
+        }
+    }
+
+    #[test]
+    fn a_bad_packet_is_not_a_hangup_and_does_not_hide_a_later_one() {
+        for bad in [&[][..], &[1][..]] {
+            let (mut sealed, _other, keeper) = sealed();
+            let now = Instant::now();
+            add(&mut sealed, 0, false, now);
+            sealed.look(now).unwrap();
+            keeper.question().unwrap();
+            let last = keeper.0.try_clone().unwrap();
+            keeper.0.send(bad).unwrap();
+            assert!(sealed.look(now).is_err());
+            assert!(!sealed.come_to_rest(Duration::ZERO));
+            drop(keeper);
+            assert!(!sealed.come_to_rest(Duration::ZERO));
+            drop(last);
+            assert!(sealed.come_to_rest(Duration::ZERO));
+        }
+    }
+
+    #[test]
+    fn a_half_closed_connection_cannot_give_the_decoder_back() {
+        let (mut sealed, other, keeper) = sealed();
+        let now = Instant::now();
+        add(&mut sealed, 0, false, now);
+        sealed.look(now).unwrap();
+        let end = keeper.question().unwrap().end;
+        keeper.0.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(!sealed.come_to_rest(Duration::ZERO));
+        assert!(!other.work(end).unwrap().is_real);
+        assert!(sealed.come_to_rest(Duration::ZERO));
     }
 
     #[test]

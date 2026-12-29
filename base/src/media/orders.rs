@@ -101,9 +101,8 @@ impl Orders {
         self.0.get(WRITE)
     }
 
-    /// A lost reply can be replaced only by the same completion signal we use to
-    /// publish pictures. This end belongs to the submitted batch, even if more
-    /// orders have been written since.
+    /// A lost reply while the helper lives requires the same completion signal we use
+    /// to publish pictures. Later orders do not move the end of the submitted batch.
     pub fn reached(&self, end: u32) -> bool {
         let read = self.read();
         handoff(Ordering::Acquire);
