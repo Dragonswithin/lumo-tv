@@ -2,6 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 global.window = {};
+global.lumoAvcReferences = require('../../../line/src/cast/h264/limits.json');
 require('../avc-limits.js');
 const adjust = window.lumoAvcLimits;
 const video = {Type:'Video', VideoCodec:'hevc, H264'};
@@ -54,6 +55,8 @@ assert.equal(adjust(undefined), undefined);
 console.log('Standalone DV is excluded. Initial and retry AVC limits leave compatible ranges and HEVC sizes alone.');
 
 const request = window.lumoVideoLimits, check = window.lumoCheckVideo;
+const conversion = {DeviceProfile:limited, EnableDirectPlay:false, EnableDirectStream:false,
+    AllowVideoStreamCopy:false};
 const version = {VideoRangeType:'DOVIWithHDR10', DvProfile:8, DvBlSignalCompatibilityId:1};
 for (const stream of [undefined, {VideoRangeType:'SDR'}, version, {...version, VideoRangeType:'DOVI'}]) {
     assert.deepEqual(request(automatic, undefined, undefined, stream), {DeviceProfile:limited});
@@ -61,7 +64,7 @@ for (const stream of [undefined, {VideoRangeType:'SDR'}, version, {...version, V
 }
 for (const stream of [{DvProfile:5}, {VideoRangeType:'DOVI'}, {VideoRangeType:'DOVIInvalid'}]) {
     const fields = request(automatic, undefined, undefined, stream);
-    assert.deepEqual(fields, {DeviceProfile:limited, AllowVideoStreamCopy:false});
+    assert.deepEqual(fields, conversion);
     // Preserve explicit direct-only choices. Reject an incompatible reply.
     assert.equal(request(automatic, false, false, stream).AllowVideoStreamCopy, undefined);
     assert.equal(request(automatic, true, true, stream).AllowVideoStreamCopy, undefined);
@@ -69,3 +72,31 @@ for (const stream of [{DvProfile:5}, {VideoRangeType:'DOVI'}, {VideoRangeType:'D
     check(stream, true);
 }
 console.log('A standalone Dolby Vision edition needs actual conversion. A compatible base remains eligible.');
+
+const avc = {Codec:'h264', Width:1920, Height:1080, RefFrames:8};
+for (const [Width, Height, maximum] of [
+    [1920,800,16], [1920,801,10], [1536,960,16], [1664,960,12],
+    [1792,960,11], [1920,960,10], [1664,1040,10], [1792,1088,9], [1920,1080,8]
+]) {
+    const at = {...avc, Width, Height, RefFrames:maximum};
+    const over = {...at, RefFrames:maximum+1};
+    assert.deepEqual(request(automatic, undefined, undefined, at), {DeviceProfile:limited});
+    check(at, false);
+    assert.deepEqual(request(automatic, undefined, undefined, over), conversion);
+    assert.deepEqual(request(profile, true, undefined, over), {...conversion, DeviceProfile:first});
+    assert.equal(request(automatic, false, false, over).AllowVideoStreamCopy, undefined);
+    assert.equal(request(automatic, true, true, over).AllowVideoStreamCopy, undefined);
+    assert.throws(() => check(over, false), /conversion/);
+    check(over, true);
+}
+for (const video of [
+    {...avc, RefFrames:null}, {...avc, RefFrames:1}, {...avc, RefFrames:8.5},
+    {...avc, Codec:'hevc', RefFrames:16}, {...avc, Width:0, RefFrames:16},
+    {...avc, Height:undefined, RefFrames:16}, {...avc, Width:'1920', RefFrames:16}
+]) {
+    assert.deepEqual(request(automatic, undefined, undefined, video), {DeviceProfile:limited});
+    check(video, false);
+}
+assert.throws(() => check({...avc, Codec:'H264', RefFrames:16}, false), /conversion/);
+check(avc, false);
+console.log('AVC within the measured storage limits can play directly. A known excess needs conversion.');

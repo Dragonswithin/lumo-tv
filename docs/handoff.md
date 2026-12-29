@@ -183,6 +183,8 @@ passed file and server checks. Verify playback on the TV.
 [Pause during audio changes](changes/web.md#keeping-pause-when-switching-litefin-audio),
 [caption changes on a held picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
 and [converting Dolby Vision](changes/web.md#dolby-vision-in-litefin).
+[Earlier AVC conversion](changes/web.md#checking-the-avc-listing-in-litefin)
+passed an isolated server test with accurate reference counts.
 Back needs a later viewer. The other changes need a new TV
 package of Litefin. These changes are outside the installed system update.
 The [native Player completion check](changes/player-install.md#finishing-a-film-after-a-jump)

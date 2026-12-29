@@ -104,6 +104,10 @@ class PublishedTrials(unittest.TestCase):
         details.write_bytes(early + b"after")
         page = limit_conversion(self.site, head)
         self.assertEqual(page.count(b"window.lumoAvcLimits ="), 1)
+        table = Path(__file__).resolve().parents[1] / "line/src/cast/h264/limits.json"
+        limits = json.dumps(json.loads(table.read_text()), separators=(",", ":")).encode()
+        self.assertEqual(page.count(b"})(" + limits + b");"), 1)
+        self.assertIn(b"((lumoAvcReferences)=>{", page)
         for module, names in [(details, [b"M"]), (player, [b"l", b"x"])]:
             body = module.read_bytes()
             self.assertEqual(body.count(b"window.lumoVideoLimits("), len(names))

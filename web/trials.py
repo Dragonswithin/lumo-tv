@@ -218,7 +218,16 @@ def limit_conversion(site, page):
              b"/[?&]allowVideoStreamCopy=false(?:&|$)/i.test(_.TranscodingUrl)),")
     modules[player] = update(modules[player], method, check + method)
     helper = Path(__file__).resolve().parent / "tv" / "avc-limits.js"
-    page = page.replace(b"</head>", b"<script>" + helper.read_bytes() + b"</script></head>")
+    # Match the coded-picture checks in Player and the Web movie sink.
+    # Only the numeric rows are included in the page, scoped to the helper.
+    rows = json.loads((helper.parents[2] / "line/src/cast/h264/limits.json").read_text())
+    if not rows or not isinstance(rows, list) or not all(
+            isinstance(row, list) and len(row) == 3 and all(type(n) is int and 0 < n <= 65535 for n in row)
+            for row in rows):
+        raise ValueError("invalid AVC reference limits")
+    table = json.dumps(rows, separators=(",", ":")).encode("ascii")
+    script = b"((lumoAvcReferences)=>{\n" + helper.read_bytes() + b"\n})(" + table + b");"
+    page = page.replace(b"</head>", b"<script>" + script + b"</script></head>")
     for path, source in modules.items():
         path.write_bytes(b"/* Lumo TV limits video ranges and AVC frames. */\n" + source)
     return page

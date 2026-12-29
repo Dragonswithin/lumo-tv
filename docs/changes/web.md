@@ -966,3 +966,36 @@ The change is in the TV package builder. It requires a new Litefin
 package. No Web Engine, Base, Cast or HDMI change. Check the actual
 viewer and panel with a confirmed SDR conversion. Keep internal
 profile 5 playback off the TV while the first-use problem remains.
+
+### Checking the AVC listing in Litefin
+
+The TV package builder uses the [same table as Player](../../line/src/cast/h264/limits.json).
+If a reported width, height and reference count cannot fit, ask the
+server for new video on the first request. Check the selected edition
+when the request names one. Preserve explicit direct playback settings
+and refuse incompatible answers before opening the media. A known
+standalone Dolby Vision stream uses the same request flags.
+
+In a disconnected Jellyfin 12.4 lab on December 29, disabling video
+copy alone still produced a direct offer. With direct play, direct
+streaming and video copy all disabled, the server returned HLS.
+The real catalog reported one reference for both a twelve-reference
+source and a four-reference source. The [header checks](web-streaming.md#h264-reference-limits-in-web-engine)
+still matter. No listing alone can clear a stream for the decoder.
+
+For the following test, supply the correct count to the packaged
+request expressions. The files, server and returned offers are real.
+Exercise both details requests and the player request with default
+and selected editions. All twelve decisions agreed with the table.
+
+| 1080p source | Server permits conversion | Outcome |
+| --- | --- | --- |
+| Twelve references | Yes | Two HLS fragments, 79 decoded frames, four references on output |
+| Four references | Yes | Original file offered |
+| Twelve references | No | HTTP offer refused before requesting media |
+| Four references next | No | Original delivered byte for byte |
+
+All fourteen replies passed through the packaged playback check.
+This was a host test of the request and reply code. It used no
+household login or TV. Removing the table and restoring the previous
+automatic flags returns to the earlier behavior.

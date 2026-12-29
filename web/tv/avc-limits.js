@@ -58,12 +58,24 @@ window.lumoAvcLimits = (profile, transcode, copyVideo) => {
         (/^DOVI(Invalid)?$/i.test(video?.VideoRangeType) && video.DvProfile == null &&
          !video.DvBlSignalCompatibilityId);
 
+    // A high count can rule out this edition. A low one cannot promise
+    // playback. Some servers report one even when the header says twelve.
+    const tooManyReferences = video => {
+        if (typeof video?.Codec !== 'string' || video.Codec.toLowerCase() !== 'h264') return false;
+        const {Width, Height, RefFrames} = video;
+        if (![Width, Height, RefFrames].every(n => Number.isSafeInteger(n) && n > 0)) return false;
+        return !lumoAvcReferences.some(([w, h, count]) =>
+            Width <= w && Height <= h && RefFrames <= count);
+    };
+
     window.lumoVideoLimits = (profile, transcode, copyVideo, video) => {
-        const fields = {DeviceProfile:window.lumoAvcLimits(profile, transcode, copyVideo)};
-        // Copying the picture into a new container cannot correct its colors.
-        if (requiresVision(video) && transcode !== false && copyVideo !== true)
-            fields.AllowVideoStreamCopy = false;
-        return fields;
+        if (transcode !== false && copyVideo !== true && (requiresVision(video) || tooManyReferences(video))) {
+            // Jellyfin can still offer the original when only stream copy
+            // is disabled. Require new video on all three request paths.
+            return {DeviceProfile:window.lumoAvcLimits(profile, true, false),
+                EnableDirectPlay:false, EnableDirectStream:false, AllowVideoStreamCopy:false};
+        }
+        return {DeviceProfile:window.lumoAvcLimits(profile, transcode, copyVideo)};
     };
 
     // A server without video conversion may still offer an HTTP stream
@@ -71,5 +83,7 @@ window.lumoAvcLimits = (profile, transcode, copyVideo) => {
     window.lumoCheckVideo = (video, converting) => {
         if (requiresVision(video) && !converting)
             throw new Error('This film needs video conversion. Choose an HDR10 or SDR version.');
+        if (tooManyReferences(video) && !converting)
+            throw new Error('This film needs video conversion. Choose a different version.');
     };
 })();
