@@ -97,6 +97,10 @@ TOGETHER = ("c893c11abdac0d8a57cdc555f2975d8cdfd742abad9cee1d67e3f0c810007ef5", 
 # The draw-time breakdown changes only the launcher. Its first
 # qualified pair uses the same Base as the Player Resume update.
 DRAW_COUNTS = ("027c84f745c744763b70535fbd93eaa33c1bddbd3f5e48c0505b01d4a05847d5", *TOGETHER[1:])
+# Seek receipts and supervisor cleanup were checked together.
+SEEK_AUDIO = ("c1dd378ad3638239934099378813954d28294764dfa53958eec2a015df556c80",
+              "b53f96195fa8b99118a624c4b0edfff80854356a10e945347eaee5f20a692e94", FFMPEG_NOTICE)
+SEEK_BASE = "fc3318fc94ebfc28916aa1a0d7e3559fc2fa19e047985ffb2360e30c1b5c7530"
 DRAW_BASE = "0b5497ebd9841d88bdd0aeec1835e155a3b628f9d91d9aff4fcc82fcd0dc6068"
 TOGETHER_BASE = "7ac8818c5a2d1519c779a7aaa5d46169e748f2dbcc3b17bef4932fa8d5fed3e2"
 REJECTION_BASES = (
@@ -185,14 +189,14 @@ TOGETHER_WORKERS = {
     "b242ef6d25fca9d47356c90583d5b056d1f15481c0ebbe64e33aed8d1723048c":
         "95bb91ba8751b7a7ffce234c7f75b97e4c61025166526775c492ab4eb4dd310a",
 }
-# Newer Base builds checked with the draw counts launcher alone.
+# Newer Base builds checked with the draw counts launcher.
 # Even when a change only touched tests, bind the exact source snapshot.
 DRAW_WORKERS = {
     # 4736a8cc1c27, Player artwork, album and book pages.
     "853ca53bd4a9cf3b5e194c7cc6d121ac39e15850acbe0006208e46e0febc2128":
         "920794a660f9dfcc1745418016177f466dae69382e60d143e433e5581e2e0dde",
     # b0bacd3bd9fa, named consoles and computers, Better Picture menu.
-    "fc3318fc94ebfc28916aa1a0d7e3559fc2fa19e047985ffb2360e30c1b5c7530":
+    SEEK_BASE:
         "920794a660f9dfcc1745418016177f466dae69382e60d143e433e5581e2e0dde",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
@@ -203,6 +207,7 @@ WORKERS = {
     **dict.fromkeys(TOGETHER_WORKERS, (TOGETHER,)),
     DRAW_BASE: (TOGETHER, DRAW_COUNTS),
     **dict.fromkeys(DRAW_WORKERS, (DRAW_COUNTS,)),
+    SEEK_BASE: (DRAW_COUNTS, SEEK_AUDIO),
     **dict.fromkeys(HOLDER_WORKERS, (HOLDER,)),
     **dict.fromkeys(SLOT_WORKERS, (SLOT,)),
     FILM_DELAY: (SLOT, SETTINGS, CHILD, PRIVATE_FILES, STRIPS, ROWS, HOLDER),
@@ -216,6 +221,9 @@ RECEIVERS = {
     # 52b9ec5eabc8.
     TOGETHER: ("e06fb28be13dbaa47374e5066d25b01a9fb1620913e016f9d97305a6d177593f",
               MEDIA_SOURCES[TOGETHER_BASE]),
+    # ac6a257751e1.
+    SEEK_AUDIO: ("fae6564a94cc5dad814aab233aa51c0f8e0528e34e974d87954698a2fb1ba372",
+                 MEDIA_SOURCES[SEEK_BASE]),
     # 87f0b7261b15.
     DRAW_COUNTS: ("3a3edfc49f372394a559c484e61033c43fad433ef9616405db3865c150e5d5d4",
                   MEDIA_SOURCES[DRAW_BASE]),
@@ -327,7 +335,7 @@ def check(root, saved, rebuilt=None):
         required = (("base/src/lib.rs", "mod media;"), ("line/src/lib.rs", "pub mod cast;"),
                     ("base/src/main.rs", "worker::report_media_delay(now);"))
         expected = RECEIVERS[files]
-        if files in (REJECTION, TOGETHER, DRAW_COUNTS) or files in WORKERS[FILM_DELAY]:
+        if files in (REJECTION, TOGETHER, DRAW_COUNTS, SEEK_AUDIO) or files in WORKERS[FILM_DELAY]:
             info, _ = release.inventory(saved)
             base = info["components"]["bin/lumo-base"]
             if files not in WORKERS.get(base, ()):

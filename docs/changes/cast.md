@@ -1193,3 +1193,24 @@ In an isolated test with a supervisor error, a synthetic last edit
 survived with storage enabled. It disappeared with storage disabled.
 Neither case included cookies. A transient failure to read an existing
 copy disables writes for the visit, so it cannot replace that copy.
+
+## ARM check of Cast audio after seeking
+
+Trial `ac6a257751e1` replaces only the Cast library and launcher from
+the [picture trial](menu-rows.md#picture-tips-for-the-current-input)
+and updates the release number. In one isolated guest, a synthetic
+sender used the actual library and player over private sockets.
+It asked for 0, 3, 6, 1, 5, 7 and 9 seconds, stopping between them.
+No samples came before the first jump or at 6 s. Each of the other
+five positions supplied a different 20 ms block of stereo PCM at
+48 kHz. The read end checked the stream number, time, length and
+every byte. All seven starts and stops and the five expected blocks
+arrived in order. Neither preroll nor an old packet reached output.
+Empty decoder results arrived both during a stop and after a start.
+
+All 12 program and library digests matched. The reference image
+stayed unchanged. The receiver sources and both Cast binaries are
+paired with the checked Base in the Web builder. A mixed library
+and launcher or an earlier Base is rejected. No sound device,
+panel or real sender was part of this trial. Check short forward and
+successive jumps, then audible completion, on the TV.
