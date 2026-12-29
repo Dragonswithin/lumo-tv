@@ -220,6 +220,24 @@ def keep_audio_pause(site):
                        source.replace(marker, change).replace(landing, settled))
 
 
+def refresh_paused_text(site):
+    """Show a newly loaded text cue on the held picture in Litefin 2.12."""
+    module = site / "js/player.js"
+    source = module.read_bytes()
+    attach = b"this._chapters=[],this._backend=null,this._initBackend()"
+    ready = b"this._secondaryActiveIndex=-1),"
+    if source.count(attach) != 1 or source.count(ready) != 1:
+        raise ValueError("unrecognized Litefin subtitle delivery")
+    # Only the player knows the full position, including any offset for
+    # server conversion. Use the usual cue lookup for the one loaded track.
+    # The loader already discards replies for an old film or selection.
+    hook = (b"this._subtitleManager.lumoTextReady=t=>{if(!this.isSeeking&&this.isPaused())"
+            b"this._subtitleManager._tickCues(this.getCurrentPositionTicks()/1e7,t)},")
+    source = source.replace(attach, hook + attach)
+    source = source.replace(ready, ready + b"this.lumoTextReady?.(t),")
+    module.write_bytes(b"/* Lumo TV refreshes paused text on delivery. */\n" + source)
+
+
 def observe_login(page, app_id):
     # A notification carries no data. Only the isolated world can save
     # selected fields, including the final clear when signing out.
@@ -284,6 +302,7 @@ def build(app_id, archive=None, server=None, *, tv=False, remember=False):
                     adapt_library(site)
                     page = limit_conversion(site, page)
                     keep_audio_pause(site)
+                    refresh_paused_text(site)
             if remember:
                 page = observe_login(page, app_id)
             index.write_bytes(page)

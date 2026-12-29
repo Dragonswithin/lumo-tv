@@ -88,10 +88,11 @@ and the earlier manager comparison have different scope.
   40.96 s in a fresh browser session. The [menu observer](changes/web.md#back-from-a-litefin-track-menu)
   now follows Back through track choices and playback settings on
   the host. [Changing audio while paused](changes/web.md#keeping-pause-when-switching-litefin-audio)
-  now keeps Pause and saves the position in the browser. Changing
-  tracks can still leave the held picture without its caption.
-  Verify sign-in, navigation, subtitles,
-  tracks, seeking, resume and row restoration with the remote and on the panel.
+  now keeps Pause and saves the position in the browser. [Text on a
+  paused picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
+  changed languages and survived both soundtrack changes. Verify
+  sign-in, navigation, subtitles, tracks, seeking, resume and row
+  restoration with the remote and on the panel.
   The [Web movie sink](changes/web.md#picture-counts-from-base) now
   accepts measured picture counts. [Three seeks on the TV](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e)
   counted two more pictures shown than decoded, including both

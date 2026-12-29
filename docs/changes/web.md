@@ -720,6 +720,38 @@ building the TV package to restore the earlier behavior. The plain
 package and the offline motion tests are unchanged.
 
 
+### Changing subtitles on a paused picture in Litefin
+
+During the [audio trial](#keeping-pause-when-switching-litefin-audio)
+the held picture lost its caption after returning to direct MP4.
+In the [menu trial](#back-from-a-litefin-track-menu), choosing a
+different language removed the old cue at 55.6 seconds. The new
+text appeared only once playback resumed.
+
+Litefin loads external text in the background. The TV adjustment
+uses the existing lookup once when the current track is ready, if
+paused and outside a seek. The time comes from the player, which
+includes the offset of a converted stream. Litefin still checks
+that the reply belongs to the same film and track. There is no
+new timer or work on each moving picture.
+
+In a December 29 test the headless browser held 50.503692 seconds
+of a generated 24 fps film while the viewer changed English to
+French, Off and back to English. The corresponding cue changed,
+disappeared and returned without playing. English text stayed on
+the paused picture through the French soundtrack in HLS and the
+return to English in direct MP4. On resuming, the second English
+cue replaced the first across the one-minute mark. The first
+sample after the change was 60.296474 seconds.
+
+At 50.480893 seconds in another film, adding French as a
+secondary track displayed both lines. Turning that track off
+left only English at the same position. No play event occurred.
+These observations cover rendered text in a host browser. Check
+the actual lines, their placement and timing on the panel. Remove
+the text adjustment in the TV package builder to undo this change.
+
+
 ### Navigation while a worker is busy
 
 The Base channel and viewer queue each stopped accepting arrows

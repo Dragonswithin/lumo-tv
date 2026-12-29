@@ -16,7 +16,7 @@ from test_support import kit
 from pack import digest, package, publish
 from install import FILMS, LIB, RETIRED, changed_files, send
 from trials import (TRIALS, adapt_library, build, defer_preloads, keep_audio_pause, limit_conversion,
-                    main as trials_main, observe_login, preset, server_url, web_files)
+                    main as trials_main, observe_login, preset, refresh_paused_text, server_url, web_files)
 
 
 class PublishedTrials(unittest.TestCase):
@@ -107,6 +107,24 @@ class PublishedTrials(unittest.TestCase):
         body = module.read_bytes()
         self.assertIn(b"before{" + marker + b",autoPlay:!this.isPaused()}middle;", body)
         self.assertTrue(body.endswith(b"return this._handleBackendEvent({type:GP.PAUSE});after()"))
+
+    def test_paused_text_only_updates_after_a_recognized_delivery(self):
+        folder = self.site / "js"
+        folder.mkdir()
+        module = folder / "player.js"
+        attach = b"this._chapters=[],this._backend=null,this._initBackend()"
+        ready = b"this._secondaryActiveIndex=-1),"
+        for data in (attach, ready, attach * 2 + ready, attach + ready * 2):
+            module.write_bytes(data)
+            with self.assertRaises(ValueError):
+                refresh_paused_text(self.site)
+            self.assertEqual(module.read_bytes(), data)
+        module.write_bytes(b"(" + ready + b"log();prepare();" + attach)
+        refresh_paused_text(self.site)
+        body = module.read_bytes()
+        self.assertIn(ready + b"this.lumoTextReady?.(t),log();prepare();", body)
+        self.assertIn(b"if(!this.isSeeking&&this.isPaused())", body)
+        self.assertTrue(body.endswith(b"_tickCues(this.getCurrentPositionTicks()/1e7,t)}," + attach))
 
     def test_read_web_files_only(self):
         self.read("js/main.js")
