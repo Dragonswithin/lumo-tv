@@ -1,6 +1,7 @@
 # Lumo Player
 
-Films, music and audiobooks from a home server, drawn by Lumo TV. The client, pages and playback
+Films, music and audiobooks from a home server, drawn by Lumo TV. Jellyfin has all of them, and
+[Navidrome](#a-music-server) can add its music or be the only server. The client, pages and playback
 process work in the isolated server lab. The reference TV now has
 the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
 alongside Litefin. See the [integration plan](../docs/lumo-player.md).
@@ -14,6 +15,9 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [`src/sample.rs`](src/sample.rs) | A library without a server, with one of everything that a page has to cope with. |
 | [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
+| [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
+| [Servers](src/servers.rs) | Jellyfin and the music server as one library, with one first page and one search. |
+| [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
 | [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
 | [Posters](src/service/easel.rs) | Fetches one picture at a time beside everything else and carries it to the base. [PNG](src/png.rs) unpacks it. |
@@ -107,6 +111,9 @@ without the lost song. A jump to 6.5 s in the last song of 9 s began
 within 50 ms before that, although this server begins 5 s before the
 end at the latest. No loudspeaker was used.
 
+`make check-player-navidrome` does the same with a fresh Navidrome, see
+[a music server](#a-music-server).
+
 `make check-player-books` gives the server a book in one file of 15
 minutes with three marks, one in three files, two loose files without
 tags and a second library with a book to read. Each chapter is one tone.
@@ -182,7 +189,53 @@ the disposable server an unusable advertised name. Check that Player
 offers only the numeric sender for review and reaches Quick Connect
 after the viewer submits that address.
 
-## One server per session
+## A music server
+
+**Music Server** is on the page that sets up Jellyfin and in Settings.
+It is for Navidrome and other servers with the
+[Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/).
+Only Navidrome has been tried. Type the address, the user name and the
+password with Lumo Remote. A bare host uses port 4533. If Jellyfin is
+set up over plain HTTP, the keyboard begins with the address of the same
+computer. Player signs in after the third text. After a refusal it asks
+for the password again, and address and name stay.
+
+This protocol has no code to confirm on a phone. Every question carries
+the name, a random text and the MD5 hash of the password with that text.
+Player makes one such hash, keeps it in `music.json` beside Jellyfin's
+file and forgets the password. **The hash opens the server like the
+password does.** Signing out on the TV deletes it there. If somebody
+else may have read it, change the password on the server, since nothing
+else makes it invalid. Over plain HTTP the network can read it. For a TV,
+a user of its own without administrator rights is the better choice.
+
+Artists, albums, recently added and recently played albums, favorites,
+playlists, a random mix and all songs are lists of their own. With
+Jellyfin beside it they are in one folder of the first page. A search
+asks both servers at once. A result with the same name, artist and album
+on both appears once, as the one of the music server. If one server does
+not answer, the first page shows the other one and a row that tries
+again. The queue may mix songs of both, and each server hears only
+about its own.
+
+The server sends every song as AAC with at most 320 kbit/s and keeps
+the rate and the channels of the file. So an album can change from 44.1
+to 96 kHz between two songs. A jump asks for the full second before the
+wanted place. The server hears that a song has begun, and that somebody has
+heard it after half of it or four minutes.
+
+`make fetch-player-navidrome` gets the release that
+`make check-player-navidrome` runs in a namespace without a network,
+with the songs of `check-player-music` and a stand-in for Jellyfin. On
+December 29, Navidrome 0.66.0 refused a wrong password, showed every list and a cover,
+and sent an album in FLAC, MP3 and FLAC with six channels as one stream
+of 24 s. The three tones were in their order, no frame was late by more
+than 3 µs, and the file without content was skipped. A jump to 6.5 s
+began at 6.49 s. A list with songs of both servers played in its order.
+No loudspeaker was used, and the TV has not decoded AAC above 48 kHz or
+with six channels from Player yet.
+
+## One Jellyfin server per session
 
 The [reader](src/wire.rs) accepts a bare local name and port or
 an explicit HTTP or HTTPS URL. A bare host uses Jellyfin's local
@@ -362,9 +415,9 @@ a local display clock and FFmpeg, with no physical panel or audio.
 
 ### Staying signed in
 
-[Storage](src/jellyfin/storage.rs) checks the Base reset marker before
+[Sign-ins](src/logins.rs) checks the Base reset marker before
 Player gives up privileges. The Player user alone opens its 0700
-directory and holds a lock. Only a successful login saves the selected
+directory and holds a lock. For Jellyfin, only a successful login saves the selected
 origin, public server ID, two display names, random device ID, user ID
 and token in a private 0600 file. This is local access control. Anyone
 with administrative access to the TV can read the credential.
@@ -631,7 +684,8 @@ establish correct colors or frame order on the panel.
 
 On the TV, open Player, sign in, then open Settings and Assistant
 Access. Off is the default. Library permits the five reads against
-the active viewer's Jellyfin library, including viewing history.
+the active viewer's library on every signed-in server, including
+viewing history.
 Playback also allows plans and confirmed changes to a film. The
 page shows the number of attached clients. Off, a permission change
 or closing the visit disconnects them. Access ends with the visit.

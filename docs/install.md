@@ -98,8 +98,9 @@ Removing Lumo deletes its TV settings. It keeps the Cast, Hub,
 Player and Web app folders and their sign-ins by default. Check
 the list before confirming. Add `--with-data` to the removal
 command to delete these folders too. This includes Player's saved
-Jellyfin login. Sign out first to end the session on the server.
-Local deletion cannot revoke a session on an offline server.
+logins. Sign out of Jellyfin first to end the session on the server.
+Local deletion cannot revoke a session on an offline server. A music
+server has no sessions. Only a new password there ends what the TV had.
 
 ### Inputs for a reversible build
 

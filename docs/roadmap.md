@@ -546,8 +546,9 @@ cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
 return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
-play in the lab and are not on the TV yet, and neither are the
-[posters and covers](lumo-player.md#posters-in-development). Use one TV playback path for films, music
+play in the lab and are not on the TV yet. Neither are the
+[posters and covers](lumo-player.md#posters-in-development) and
+[Navidrome](lumo-player.md#a-music-server-in-development), the second service. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
@@ -565,7 +566,7 @@ receiver independent of the Web Engine.
 | Jellyfin | 61% | Films, series, music, audiobooks | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
 | Plex | 30% | Films, series, music | [Through plex.tv](https://developer.plex.tv/pms/). Its rules for other players still need a check. |
 | Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
-| Navidrome | 16% | Music | [The Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
+| Navidrome | 16% | Music | Name and password with [the Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
 | Emby | 4% | Films, series, music | [Name and password](https://dev.emby.media/doc/restapi/User-Authentication.html) |
 
 The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of

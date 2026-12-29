@@ -68,6 +68,7 @@ does not build or run these components.
 | [FFmpeg host libraries](https://ffmpeg.org/) | The emulator's optional HEVC model links the host's libavcodec and libavutil for virtual 4K playback. These libraries stay on the host and are separate from the guest's ARM build. |
 | [Jellyfin Android](https://github.com/jellyfin/jellyfin-android/releases/tag/v2.7.3) | The optional sender uses the separately downloaded, unmodified libre APK in a disposable phone emulator. The phone screenshot shows the release app with generated library entries. The TV image includes no APK or Android SDK. |
 | [Jellyfin](https://github.com/jellyfin/jellyfin) and [Jellyfin FFmpeg](https://github.com/jellyfin/jellyfin-ffmpeg) | Optional host-only media tests use separately fetched upstream distributions with their own notices and licenses. The guest contains neither distribution. |
+| [Navidrome](https://github.com/navidrome/navidrome) | An optional host-only music test runs the separately fetched, unmodified release under GPL-3.0. The TV contains none of it. |
 
 The repository contains source, original artwork and test previews.
 It does not redistribute a vendor OS, a radio firmware file, TV recovery
