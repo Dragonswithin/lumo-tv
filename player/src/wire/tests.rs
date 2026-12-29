@@ -72,6 +72,25 @@ fn parse(text: &str, at: Option<u64>) -> Result<Vec<u8>> {
 }
 
 #[test]
+fn a_scheme_can_start_with_a_capital() {
+    for (typed, address) in [
+        ("Https://films.example", "https://films.example:443"),
+        (
+            "HTTPS://Films.example/Jelly",
+            "https://films.example:443/Jelly",
+        ),
+        ("Http://films.local", "http://films.local:80"),
+    ] {
+        let origin = Origin::read(typed).unwrap();
+        assert_eq!(origin.address(), address);
+        assert_eq!(Origin::read(address).unwrap().address(), address);
+    }
+    for wrong in ["Ftp://films.example", "https:/films.example", "é://films"] {
+        assert!(Origin::read(wrong).is_err(), "{wrong}");
+    }
+}
+
+#[test]
 fn framing_has_one_end_even_across_packet_boundaries() {
     let read = |text: &str| parse(&format!("HTTP/1.1 200 OK\r\n{text}"), None);
     assert_eq!(read("Content-Length: 3\r\n\r\nabcXYZ").unwrap(), b"abc");

@@ -37,9 +37,14 @@ impl Origin {
         if address.len() > 512 {
             return Err(bad());
         }
-        let (tls, rest, default) = if let Some(rest) = address.strip_prefix("https://") {
+        // The keyboard of a phone can begin with a capital letter.
+        let after = |scheme: &str| {
+            let (start, rest) = address.split_at_checked(scheme.len())?;
+            start.eq_ignore_ascii_case(scheme).then_some(rest)
+        };
+        let (tls, rest, default) = if let Some(rest) = after("https://") {
             (true, rest, 443)
-        } else if let Some(rest) = address.strip_prefix("http://") {
+        } else if let Some(rest) = after("http://") {
             (false, rest, 80)
         } else {
             // A bare address is Jellyfin's local server.

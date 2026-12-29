@@ -528,6 +528,20 @@ mod saved {
     }
 
     #[test]
+    fn an_address_with_a_capital_scheme_opens_again() {
+        let test = Test::new("capital");
+        let mut library = test.open().unwrap();
+        let address = format!("Http://{}", test.room.address);
+        library.sign_in(&address).unwrap();
+        while matches!(library.account().unwrap(), Account::Code { .. }) {}
+        drop(library);
+        let saved: Value = serde_json::from_slice(&fs::read(&test.file).unwrap()).unwrap();
+        assert_eq!(saved["address"], address.to_lowercase());
+        let account = test.open().unwrap().account().unwrap();
+        assert!(matches!(account, Account::SignedIn { .. }));
+    }
+
+    #[test]
     fn worker_uses_only_the_directory_opened_at_start() {
         let test = Test::new("moved");
         let mut library = test.open().unwrap();
