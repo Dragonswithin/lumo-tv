@@ -347,6 +347,13 @@ controller checks the allowed file changes and cannot compare an
 address embedded in the old page with the new server setting. Saved
 or pending account state blocks the change.
 
+For Litefin 2.12.0, a change to the playback modules requires the
+two matching files together. The [controller](src/app_update.rs)
+recognizes the publisher's pair and the [adapted pair](../docs/changes/web.md#checking-the-avc-listing-in-litefin)
+by their file hashes. A package still needs its own approval and
+matching digest. A different revision of either module needs review
+before the controller can move to it.
+
 ```sh
 python3 -B web/install.py root@TV "$RELEASE" --update-app "$NEW_PACKAGE" "$OLD_SHA256" "$NEW_SHA256"
 ```

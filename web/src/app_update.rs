@@ -86,17 +86,43 @@ fn installed(dir: &Path, id: &str, sha: &str) -> Result<App> {
     Ok(app)
 }
 
+// Litefin 2.12.0, js/details.js followed by js/player.js. Both
+// request paths must agree on which video the server can send.
+// These public module hashes exclude the owner-specific index page.
+const PUBLISHED: [&str; 2] = [
+    "b71ebff07b60b4a5699e9bed8ef75f10383ba7b34cf6b136e9f6925f07e4d85b",
+    "dcac11f563aa2b0ae3253c1e7b4613685b49a66a2d0cda8888eabd0aa5e2de82",
+];
+const PLAYBACK: [&str; 2] = [
+    "ce0f68d924a46f5e1ba9b4fd1f0f94b50e97835d4133053bf4f9d54e0e085740",
+    "1db9c11b778dd9d8406281a606ce40fab9523aea84738c38d90215be95ae2338",
+];
+
+fn playback_modules(app: &App) -> Option<[&str; 2]> {
+    let digest = |name| {
+        app.files
+            .iter()
+            .find(|f| f.0 == name && !f.2)
+            .map(|f| f.3.as_str())
+    };
+    Some([digest("js/details.js")?, digest("js/player.js")?])
+}
+
 // The layout and sign-in adapters in trials.py only edit existing files.
 // Approval of the exact package (including the server preset) stays with
 // the owner. The same rules apply when restoring the earlier variant.
 fn compatible(from: &App, to: &App) -> Result<()> {
+    let playback = matches!(
+        (playback_modules(from), playback_modules(to)),
+        (Some(PUBLISHED), Some(PLAYBACK)) | (Some(PLAYBACK), Some(PUBLISHED))
+    );
     let allowed = |name: &str| {
         name == "index.html"
             || from.id == "litefin"
-                && matches!(
+                && (matches!(
                     name,
                     "js/main-d91a9049.js" | "js/main-84781932.js" | "js/main-e96e9bea.js"
-                )
+                ) || playback && matches!(name, "js/details.js" | "js/player.js"))
     };
     let same_server = match (&from.remember, &to.remember) {
         (Some(before), Some(after)) => before == after,
@@ -376,6 +402,49 @@ pub(crate) mod tests {
         }
         let t = Transfer::locate(&tmp.dir.join(APPS), id, &hash(&old), &hash(&new)).unwrap();
         test(&s, &t, &old, &new);
+    }
+
+    #[test]
+    fn only_the_complete_litefin_playback_pair_can_change() {
+        fn app(index: &[u8], modules: [&str; 2]) -> App {
+            App {
+                format: 1,
+                id: "litefin".into(),
+                title: "Litefin".into(),
+                online: true,
+                remember: Some("https://fixture.invalid".into()),
+                files: vec![
+                    ("index.html".into(), index.len() as u64, false, hash(index)),
+                    ("js/details.js".into(), 1, false, modules[0].into()),
+                    ("js/player.js".into(), 1, false, modules[1].into()),
+                ],
+            }
+        }
+        let original = app(b"before", PUBLISHED);
+        let adapted = app(b"after", PLAYBACK);
+        compatible(&original, &adapted).unwrap();
+        compatible(&adapted, &original).unwrap();
+        assert!(compatible(&original, &app(b"before", PLAYBACK)).is_err());
+        for i in 0..2 {
+            let mut mixed = PLAYBACK;
+            mixed[i] = PUBLISHED[i];
+            let partial = app(b"after", mixed);
+            assert!(compatible(&original, &partial).is_err());
+            assert!(compatible(&partial, &original).is_err());
+            let mut wrong = app(b"after", PLAYBACK);
+            wrong.files[i + 1].3 = hash(b"other");
+            assert!(compatible(&original, &wrong).is_err());
+        }
+        let mut other = app(b"after", PLAYBACK);
+        other.remember = Some("https://other.invalid".into());
+        assert!(compatible(&original, &other).is_err());
+        let mut other = app(b"before", PUBLISHED);
+        let mut target = app(b"after", PLAYBACK);
+        for edition in [&mut other, &mut target] {
+            edition.id = "immich-lite".into();
+            edition.title = "Immich Lite".into();
+        }
+        assert!(compatible(&other, &target).is_err());
     }
 
     #[test]
