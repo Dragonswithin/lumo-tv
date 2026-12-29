@@ -536,10 +536,17 @@ impl<'a> Store<'a> {
         let dir = match id {
             Some(name) if web::valid_id(name) => {
                 check_folder(&apps)?;
-                if apps.join(name).try_exists()? {
-                    apps.join(name)
+                let (on, off) = (apps.join(name), apps.join(format!(".off-{name}")));
+                let draft = apps.join(".web-incoming");
+                if on.try_exists()? {
+                    on
+                } else if !off.try_exists()? && draft.try_exists()? {
+                    // An earlier removal was interrupted after its rename. Finish it.
+                    discard(&draft)?;
+                    let _ = fs::remove_dir(&apps);
+                    return sync(self.root);
                 } else {
-                    apps.join(format!(".off-{name}"))
+                    off
                 }
             }
             Some(_) => return Err(Error::other("invalid app ID")),

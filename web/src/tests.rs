@@ -353,6 +353,33 @@ fn web_apps_follow_their_own_permissions() {
     s.remove(None).unwrap();
     assert_eq!(fs::read_dir(&t.dir).unwrap().count(), 0);
 }
+// A power cut or a lost SSH connection after the rename leaves part of the app behind.
+#[test]
+fn an_interrupted_app_removal_can_be_repeated() {
+    let t = Trial::new();
+    let s = t.store();
+    s.install(t.body.as_slice()).unwrap();
+    let apps = t.dir.join(APPS);
+    for name in ["pictures", ".off-pictures"] {
+        for id in ["pictures", "films"] {
+            let data = app(id, true);
+            s.add(data.as_slice(), &hash(&data)).unwrap();
+        }
+        if name != "pictures" {
+            s.toggle(Some("pictures"), false).unwrap();
+        }
+        fs::rename(apps.join(name), apps.join(".web-incoming")).unwrap();
+        fs::remove_file(apps.join(".web-incoming/title")).unwrap();
+        assert!(s.check().is_err());
+        s.remove(Some("pictures")).unwrap();
+        s.check().unwrap();
+        assert!(apps.join("films").exists());
+        // Nothing is left to finish now, so this name is a mistake.
+        assert!(s.remove(Some("pictures")).is_err());
+        s.remove(Some("films")).unwrap();
+        assert!(!apps.exists());
+    }
+}
 #[test]
 fn bad_app_metadata_and_bytes_leave_no_draft() {
     let t = Trial::new();
