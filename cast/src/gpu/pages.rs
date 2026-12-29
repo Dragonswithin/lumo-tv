@@ -307,31 +307,74 @@ fn against_empty(new: &[u8; PITCH], out: &mut Summary) {
     }
 }
 
-/// A row may still have black coverage outside the movie. Only the
-/// same fitted picture can ignore that coverage on the next flip.
-struct Clear {
-    movie: Place,
-    rows: [bool; crate::frames::HEIGHT as usize],
+/// Which retained pixels can affect another comparison at this fit.
+/// A black margin can cover just one column of the movie. Keep the group
+/// that contains it, even when that thin strip extends down the full page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Row {
+    Empty,
+    One(u8),
+    Many,
 }
 
-/// Color anywhere matters. In the fitted rectangle even black
-/// coverage matters. A group across an edge can have all of its
-/// coverage in the margin, so check those pixels individually.
-fn empty_row(groups: &Summary, new: &[[u8; 4]], picture: Range<usize>) -> bool {
-    if groups.iter().any(|[word, _]| word & COLOR != 0) {
-        return false;
-    }
+const _: () = assert!(GROUPS <= 256);
+
+struct Retained {
+    movie: Place,
+    rows: [Row; crate::frames::HEIGHT as usize],
+}
+
+/// Color matters anywhere, even without alpha. A group across a movie
+/// edge may have all of its coverage in the margin. Only count coverage
+/// on the movie side when deciding which groups need the retained pixels.
+fn contents(groups: &Summary, new: &[[u8; 4]], picture: Range<usize>) -> Row {
+    let mut color = groups
+        .iter()
+        .enumerate()
+        .filter(|(_, [bits, _])| bits & COLOR != 0);
+    let mut row = match color.next() {
+        Some((i, _)) if color.next().is_none() => Row::One(i as u8),
+        Some(_) => return Row::Many,
+        None => Row::Empty,
+    };
     let mut x = picture.start;
     while x < picture.end {
-        let end = ((x / GROUP + 1) * GROUP).min(picture.end);
-        if groups[x / GROUP][0] & COVER != 0
+        let group = x / GROUP;
+        let end = ((group + 1) * GROUP).min(picture.end);
+        if groups[group][0] & COVER != 0
             && (end - x == GROUP || new[x..end].iter().any(|p| p[3] != 0))
         {
-            return false;
+            let hit = Row::One(group as u8);
+            if row != Row::Empty && row != hit {
+                return Row::Many;
+            }
+            row = hit;
         }
         x = end;
     }
-    true
+    row
+}
+
+/// With one retained group the fast single-input scan still supplies
+/// all new coverage. Replace only this group's differences. The edge
+/// checks in Bounds::span continue to compare individual masked pixels.
+fn compare_row(row: Row, new: &[u8; PITCH], old: &[u8; PITCH], groups: &mut Summary) {
+    if row == Row::Many {
+        summarize(new, old, groups);
+        return;
+    }
+    against_empty(new, groups);
+    if let Row::One(i) = row {
+        const BLOCK: usize = GROUP * 4;
+        let i = usize::from(i);
+        let new = &new.as_chunks::<BLOCK>().0[i];
+        let old = &old.as_chunks::<BLOCK>().0[i];
+        let mut changed = 0;
+        for (&a, &b) in new.as_chunks::<4>().0.iter().zip(old.as_chunks::<4>().0) {
+            changed |= u32::from_le_bytes(a) ^ u32::from_le_bytes(b);
+        }
+        groups[i][1] = changed;
+    }
 }
 
 type Regions = ([Rect; 2], [Rect; 2]);
@@ -341,11 +384,11 @@ fn regions(new: &[u8], old: &[u8], movie: &Place) -> Regions {
     scan(new, old, movie, None).0
 }
 
-fn scan(new: &[u8], old: &[u8], movie: &Place, before: Option<&Clear>) -> (Regions, Clear) {
+fn scan(new: &[u8], old: &[u8], movie: &Place, before: Option<&Retained>) -> (Regions, Retained) {
     let before = before.filter(|c| c.movie == *movie);
-    let mut clear = Clear {
+    let mut retained = Retained {
         movie: movie.clone(),
-        rows: [true; crate::frames::HEIGHT as usize],
+        rows: [Row::Empty; crate::frames::HEIGHT as usize],
     };
     let mut visible = [Bounds::EMPTY; BANDS];
     let mut dirty = [Bounds::EMPTY; BANDS];
@@ -356,21 +399,28 @@ fn scan(new: &[u8], old: &[u8], movie: &Place, before: Option<&Clear>) -> (Regio
         .iter()
         .zip(old.as_chunks::<PITCH>().0);
     for (y, (new, old)) in rows.enumerate() {
-        let was_empty = before.is_some_and(|c| c.rows[y]);
-        let old = if was_empty {
-            against_empty(new, &mut groups);
-            &[0; PITCH]
-        } else {
-            summarize(new, old, &mut groups);
-            old
-        };
+        let prior = before.map_or(Row::Many, |c| c.rows[y]);
+        compare_row(prior, new, old, &mut groups);
         let (new, old) = (new.as_chunks::<4>().0, old.as_chunks::<4>().0);
         let parts = movie.parts(y, ALL);
-        clear.rows[y] = empty_row(&groups, new, parts[1].0.clone());
-        if was_empty && clear.rows[y] {
+        retained.rows[y] = contents(&groups, new, parts[1].0.clone());
+        if prior == Row::Empty && retained.rows[y] == Row::Empty {
             continue;
         }
-        for (part, compare) in parts {
+        // Both versions are blank everywhere outside this group under
+        // the current masks. A changed fit or a second group takes the
+        // full comparison. Keep the exact mask on either side of an edge.
+        let narrow = match (prior, retained.rows[y]) {
+            (Row::One(a), Row::One(b)) if a == b => Some(a),
+            (Row::Empty, Row::One(i)) | (Row::One(i), Row::Empty) => Some(i),
+            _ => None,
+        };
+        for (mut part, compare) in parts {
+            if let Some(i) = narrow {
+                let start = usize::from(i) * GROUP;
+                part.start = part.start.max(start);
+                part.end = part.end.min(start + GROUP);
+            }
             if part.is_empty() {
                 continue;
             }
@@ -383,7 +433,7 @@ fn scan(new: &[u8], old: &[u8], movie: &Place, before: Option<&Clear>) -> (Regio
             });
         }
     }
-    ((areas(&visible), areas(&dirty)), clear)
+    ((areas(&visible), areas(&dirty)), retained)
 }
 
 pub(super) struct Tile {
@@ -444,7 +494,7 @@ struct Reader {
     page: Vec<u8>,
     /// What the compositor's texture has once it got every tile so far. It begins empty.
     shown: Vec<u8>,
-    clear: Option<Clear>,
+    retained: Option<Retained>,
 }
 
 impl Reader {
@@ -471,8 +521,8 @@ impl Reader {
             Source::Retained => {}
         }
         let copied = Instant::now();
-        let (([[x, y, w, h], second], dirty), clear) =
-            scan(&self.page, &self.shown, movie, self.clear.as_ref());
+        let (([[x, y, w, h], second], dirty), retained) =
+            scan(&self.page, &self.shown, movie, self.retained.as_ref());
         let kind = if second[2] != 0 || dirty[1][2] != 0 {
             TWO_AREAS
         } else {
@@ -497,7 +547,7 @@ impl Reader {
         }
         // Every difference under the current masks has now been
         // copied to shown. A failed read never advances this state.
-        self.clear = Some(clear);
+        self.retained = Some(retained);
         Ok(Tile {
             args: [kind, x, y, w, h, 0, 0],
             part,
@@ -555,7 +605,7 @@ impl Pages {
                 recycle,
                 page: Vec::new(),
                 shown: Vec::new(),
-                clear: None,
+                retained: None,
             };
             while let Ok((source, movie, writer)) = jobs.recv() {
                 let tile = reader.capture(source, &movie, writer);
@@ -815,7 +865,7 @@ mod tests {
             }
             let mut seen = [Bounds::EMPTY; BANDS];
             let mut wrote = seen;
-            let mut empty = [true; LINES];
+            let mut occupied = [Row::Empty; LINES];
             for y in 0..LINES {
                 for x in 0..W {
                     let at = (y * W + x) * 4;
@@ -825,7 +875,12 @@ mod tests {
                     let inside = movie.columns.contains(&x) && movie.rows.contains(&y);
                     let bits = if inside { ALL } else { COLOR };
                     if new & bits != 0 {
-                        empty[y] = false;
+                        let hit = Row::One((x / GROUP) as u8);
+                        occupied[y] = if occupied[y] == Row::Empty || occupied[y] == hit {
+                            hit
+                        } else {
+                            Row::Many
+                        };
                     }
                     if new & if inside { COVER } else { COLOR } != 0 {
                         seen[y / BAND].add(y, x..x + 1, |_| true);
@@ -837,7 +892,7 @@ mod tests {
             }
             let (change, after) = scan(&page, &shown, &movie, clear.as_ref());
             assert_eq!(change, (areas(&seen), areas(&wrote)), "frame {n}");
-            assert_eq!(after.rows[..LINES], empty);
+            assert_eq!(after.rows[..LINES], occupied, "frame {n}");
             for rect in change.1 {
                 let [x, top, w, h] = rect.map(|v| v as usize);
                 for y in top..top + h {
@@ -860,7 +915,10 @@ mod tests {
         fill(&mut page, [120, 96, 660, 56], [3, 15, 4, 130]);
         fill(&mut page, [64, 976, 1792, 8], [45, 47, 180, 230]);
         let (_, clear) = scan(&page, &page, &movie, None);
-        assert_eq!(clear.rows.iter().filter(|&&empty| !empty).count(), 64);
+        assert_eq!(
+            clear.rows.iter().filter(|&&row| row != Row::Empty).count(),
+            64
+        );
         let mut next = page.clone();
         // Test two partial groups, a nonzero color without alpha,
         // coverage on its own, and a clearing of the old title.
@@ -871,7 +929,8 @@ mod tests {
         fill(&mut next, [120, 96, 660, 56], [0; 4]);
         let (changes, after) = scan(&next, &page, &movie, Some(&clear));
         assert_eq!(changes, regions(&next, &page, &movie));
-        assert!(after.rows[96] && !after.rows[0]);
+        assert_eq!(after.rows[96], Row::Empty);
+        assert_ne!(after.rows[0], Row::Empty);
         assert_eq!(
             scan(&page, &next, &movie, Some(&after)).0,
             regions(&page, &next, &movie)
@@ -882,6 +941,69 @@ mod tests {
         let refit = scan(&wider, &page, &full(), Some(&clear)).0;
         assert_eq!(refit, regions(&wider, &page, &full()));
         assert_eq!(refit.1[0], [0, 0, 1920, 1080]);
+    }
+
+    #[test]
+    fn a_single_column_can_move_fade_and_clear_across_a_refit() {
+        let (mut page, mut movie) = upright();
+        page.truncate(3 * BAND * PITCH);
+        let mut shown = vec![0; page.len()];
+        let mut before = None;
+        for (x, alpha) in [
+            (1263, 255),
+            (1263, 7),
+            (1263, 0),
+            (656, 39),
+            (664, 222),
+            (657, 99),
+            (661, 144),
+            (1301, 17),
+            (640, 111),
+        ] {
+            if x == 657 {
+                movie.columns = 659..1261;
+            }
+            if x == 640 {
+                movie = full();
+            }
+            // Black margins can share a group with the movie.
+            for row in page.as_chunks_mut::<PITCH>().0 {
+                row.as_chunks_mut::<4>().0.fill([0, 0, 0, 255]);
+                row[movie.columns.start * 4..movie.columns.end * 4].fill(0);
+            }
+            fill(&mut page, [x, 0, 1, 3 * BAND], [0, 0, 0, alpha]);
+            if x != 1263 {
+                fill(&mut page, [x, BAND, 1, 1], [1, 2, 3, 0]);
+                fill(&mut page, [x + 1, BAND + 1, 1, 1], [4, 5, 6, 122]);
+                fill(&mut page, [64, 2 * BAND, 1792, BAND], [9, 7, 2, 145]);
+            }
+            let (change, after) = scan(&page, &shown, &movie, before.as_ref());
+            assert_eq!(change, regions(&page, &shown, &movie), "column {x}");
+            let one = Row::One((x / GROUP) as u8);
+            assert_eq!(
+                after.rows[0],
+                if alpha != 0 && movie.columns.contains(&x) {
+                    one
+                } else {
+                    Row::Empty
+                }
+            );
+            if x == 1263 {
+                let column = [[1263, 0, 1, (3 * BAND) as u32], [0; 4]];
+                assert_eq!(change.0, if alpha == 0 { [[0; 4]; 2] } else { column });
+                assert_eq!(change.1, column);
+            } else {
+                assert_eq!(after.rows[BAND], one);
+                assert_eq!(after.rows[2 * BAND], Row::Many);
+            }
+            for [x, top, w, h] in change.1.map(|rect| rect.map(|n| n as usize)) {
+                for y in top..top + h {
+                    let row = y * PITCH + x * 4..y * PITCH + (x + w) * 4;
+                    shown[row.clone()].copy_from_slice(&page[row]);
+                }
+            }
+            before = Some(after);
+        }
     }
 
     #[test]

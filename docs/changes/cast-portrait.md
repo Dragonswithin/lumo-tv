@@ -602,3 +602,35 @@ One covered pixel on each row can prevent skipping the previous
 page on the next comparison. Check this case against individual
 pixels. Keep even a single column of coverage and preserve the
 first frame after a change of fit.
+
+## Comparing a narrow strip
+
+For a row that contains color or relevant coverage in just one
+16-pixel group, the next scan reads 64 retained bytes in its group
+summary. Previously a single column triggered a comparison with
+all 7,680 retained bytes. The reader still reads the entire new
+page. It checks individual pixels at the movie edges as before,
+including emptying a strip or moving it into the margin. A new
+fit invalidates all the saved row classifications.
+
+One optimized host program alternated the two readers over the
+same page pairs, with eight warm-ups and 100 comparisons per case.
+A shifted playhead changed three columns on the bar. The narrow
+column was at the right edge of a 608-pixel movie. All visible
+and upload rectangles matched. A separate check compared 96
+changes of page and fit with individual pixels.
+
+| Simulated controls | Retained bytes in row summaries before → after | Median µs before → after |
+|---|---:|---:|
+| Strip only | 8,294,400 → 69,120 | 686 → 253 |
+| Strip and bar | 8,294,400 → 130,048 | 670 → 237 |
+| Strip, title and bar | 8,294,400 → 556,544 | 674 → 253 |
+| Varying opacity over the upper and lower picture | 8,294,400 → 4,471,168 | 611 → 425 |
+| Full page | 8,294,400 both | 863 → 878 |
+| Empty | 0 both | 390 → 389 |
+| Title and bar | 491,520 both | 234 → 238 |
+
+These figures exclude reading the screen device, packing uploads
+and displaying the movie. An unchanged final column alone costs
+no new scan. Any gain on the TV depends on the pages that change
+during the first few seconds.
