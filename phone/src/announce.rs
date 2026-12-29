@@ -212,6 +212,10 @@ impl Announcement {
                 ],
             });
         if self.voice.as_ref().map(|voice| &voice.responder.service) == service.as_ref() {
+            // The network can have another size around the same address.
+            if let Some((voice, place)) = self.voice.as_mut().zip(self.place) {
+                voice.place = place;
+            }
             return Ok(());
         }
         self.end();
@@ -395,6 +399,29 @@ mod tests {
         let answer = lab.hear(&single).unwrap();
         assert_eq!((answer.id, answer.questions), (9, question.questions));
         assert_eq!((answer.answers.len(), answer.additions.len()), (1, 5));
+    }
+
+    #[test]
+    fn a_network_that_has_grown_is_heard_at_the_same_address() {
+        let mut lab = Lab::new("announce-grown");
+        lab.state = json!({"used": "cable", "cable": {"address": "127.0.0.1/31"}});
+        lab.hear_all().unwrap();
+        let single = UdpSocket::bind(("127.0.0.2", 0)).unwrap();
+        single.set_nonblocking(true).unwrap();
+        let question = Message {
+            questions: vec![Question {
+                name: Name::new(&["_viziocast", "_tcp", "local"]),
+                kind: ANY,
+                is_private: false,
+            }],
+            ..Message::default()
+        };
+        single.send_to(&question.write(), (HERE, lab.port)).unwrap();
+        assert_eq!(lab.hear(&single), None);
+        lab.state = json!({"used": "cable", "cable": {"address": "127.0.0.1/8"}});
+        lab.say_state();
+        single.send_to(&question.write(), (HERE, lab.port)).unwrap();
+        assert!(lab.hear(&single).is_some());
     }
 
     #[test]
