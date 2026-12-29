@@ -10,7 +10,7 @@
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
     Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Range, Result, Server, Song,
-    Title, Track, Wish, books, music::Part,
+    Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
 mod sound;
@@ -404,18 +404,18 @@ impl Library for Sample {
     }
 
     fn search(&mut self, words: &str) -> Result<Vec<Item>> {
-        let words = words.to_lowercase();
+        let small = words.to_lowercase();
         let is_part = |entry: &&Entry| self.entries[entry.parent].item.kind.plays();
         let entries = self.entries.iter().skip(1);
         let items = entries
             .filter(|entry| !is_part(entry))
             .map(|entry| &entry.item);
         let found = items.filter(|item| {
-            !matches!(item.kind, Kind::Folder | Kind::Season | Kind::Episode)
+            !matches!(item.kind, Kind::Folder | Kind::Season)
                 && (item.kind != Kind::Book || item.album.is_none())
-                && item.name.to_lowercase().contains(&words)
+                && item.name.to_lowercase().contains(&small)
         });
-        Ok(found.cloned().collect())
+        Ok(ranked(words, found.cloned().collect()))
     }
 
     fn title(&mut self, id: &str) -> Result<Title> {

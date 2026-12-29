@@ -109,7 +109,10 @@ fn a_search_finds_music_and_says_what_it_is() {
         row.unwrap().help.clone()
     };
     assert_eq!(about("Low Water"), "Album · The Lanterns · 2023");
-    assert_eq!(about("Low Tide Radio"), "2025");
+    assert_eq!(about("Low Tide Radio"), "Show · 2025");
+    // The show and the album are more likely than one of their songs.
+    let place = |title: &str| titles(&found).iter().position(|row| *row == title);
+    assert!(place("Low Tide Radio") < place("Low Water"));
     assert!(!titles(&found).contains(&"Play"));
 }
 

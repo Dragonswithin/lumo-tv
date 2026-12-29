@@ -14,6 +14,7 @@
 //! becomes a part of the name of a page.
 pub mod books;
 pub mod music;
+pub mod search;
 
 use std::io::{Read, Seek};
 use std::time::Duration;

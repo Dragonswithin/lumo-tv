@@ -33,7 +33,7 @@ pub(super) fn is_one(name: &str) -> bool {
         )
 }
 
-/// In a list of everything, an album needs a word that says what it is.
+/// In a list of everything, a word has to say what it is. A film has its length instead.
 fn item_row(item: &Item, is_mixed: bool) -> Row {
     if item.kind.is_heard() {
         return songs::song(item);
@@ -42,9 +42,13 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     let name = words::numbered(item);
     let status = words::status(item);
     let kind = match item.kind {
-        Kind::Artist if is_mixed => Some("Artist".into()),
-        Kind::Album if is_mixed => Some("Album".into()),
-        Kind::Book if is_mixed => Some("Audiobook".into()),
+        _ if !is_mixed => None,
+        Kind::Show => Some("Show".into()),
+        // Somebody has put it together, as a collection or a playlist.
+        Kind::Folder => Some("List".into()),
+        Kind::Artist => Some("Artist".into()),
+        Kind::Album => Some("Album".into()),
+        Kind::Book => Some("Audiobook".into()),
         _ => None,
     };
     let about = words::list([

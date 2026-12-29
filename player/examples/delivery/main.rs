@@ -392,6 +392,21 @@ fn households(library: &mut Jellyfin) {
     for (words, name) in [("Boat", "Z Boat"), ("Tide", "Some Band - Tide")] {
         assert_eq!(names(&library.search(words).expect("search")), [name]);
     }
+    // The files of its episodes have the name of the show, and nobody looks for these.
+    for (words, found) in [
+        ("harbor", &["Harbor"][..]),
+        ("s01", &["Harbor S01E01", "Harbor S01E02-E03"]),
+        ("tree", &["Trees"]),
+        ("evening", &["Evening"]),
+        ("Season", &[]),
+    ] {
+        assert_eq!(names(&library.search(words).expect("search")), found);
+    }
+    let trees_again = library.search("tree").expect("search").remove(0).id;
+    assert_eq!(
+        names(&library.list(&trees_again).expect("films")),
+        names(&trees)
+    );
     let wish = |item: &Item| Wish {
         id: item.id.clone(),
         from: Duration::ZERO,

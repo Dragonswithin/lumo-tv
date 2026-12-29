@@ -16,6 +16,7 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
 | [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
+| [Search](src/library/search.rs) | The order of what a server has found. |
 | [Words](src/words.rs) and [subtitles](src/subtitles.rs) | Short titles, honest format descriptions and up to three lines of timed SubRip text. |
 
 ## The rules between the parts
@@ -68,6 +69,10 @@ Jellyfin names the type of a video after its library, `Movie`, `Video`
 or `MusicVideo`, and Player shows all three. It leaves out photos,
 books to read, and libraries with nothing else.
 A collection and a playlist keep the order that they have on the server.
+A search finds these, too, and episodes. [Search](src/library/search.rs)
+puts an exact name first, then films, shows and lists, and songs last. It
+leaves out the episodes of a show that is found itself, because files
+without a title have the name of the show in their own.
 The check also reads SubRip, WebVTT and ASS files and a subtitle inside
 the film. Names of signs such as `&amp;` become the sign.
 
@@ -322,7 +327,7 @@ are still due.
 [Visit](src/pages.rs) accepts orders for its own ticket. The home
 page offers a typed address or explicit discovery, followed by Quick
 Connect. Only reading the code page polls that code. A signed-in
-home has Continue Watching, Next Episodes, folders, search and
+home has Continue Watching, Continue Listening, Next Episodes, folders, search and
 settings. If the account loses its connection, the home page keeps a
 retry and the route to sign-out. Losing authorization closes access.
 Each visit starts with assistant access off.

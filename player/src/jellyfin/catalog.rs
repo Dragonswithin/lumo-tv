@@ -5,6 +5,7 @@
 use super::*;
 use crate::library::books::{is_one, merge};
 use crate::library::music::Part;
+use crate::library::search::ranked;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
@@ -269,13 +270,13 @@ impl Active {
         }
         self.entries(
             &format!(
-                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo,MusicArtist,MusicAlbum,Audio,AudioBook&SearchTerm={}&",
+                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo,Episode,BoxSet,Playlist,MusicArtist,MusicAlbum,Audio,AudioBook&SearchTerm={}&",
                 quote(words)
             ),
             MOST_ITEMS,
             until,
         )
-        .map(merge)
+        .map(|found| ranked(words, merge(found)))
     }
     pub(super) fn get(&self, name: &str, until: Instant) -> Result<Value> {
         let name = id(name)?;
