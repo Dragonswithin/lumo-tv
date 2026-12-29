@@ -19,9 +19,10 @@
 //! turns, so each one also has to catch up on the picture that only the other one got.
 //! After the last picture of a movement, that waits until nothing is new.
 //!
-//! The frames lie one below the other. When nothing moves, `Layer` shows the middle one, so
-//! there is a hidden one at both sides for a new picture that comes in as a whole, see
-//! `Slide`. A `Writer` fills it row by row while the first part of it is on the screen
+//! The frames lie one below the other. At rest, the middle one normally has room for a
+//! slide at each side. Initially, an empty input can show the upper one and leave the
+//! middle blank for Input and the lower one for Settings. A `Writer` fills the new
+//! picture row by row while the first part of it is on the screen
 //! already. What such a frame had before stays known, so a page that comes back costs only
 //! what is different.
 use crate::area::Rows;
@@ -120,6 +121,9 @@ pub struct Frames {
     /// How far the unused lower frame has been initialized. Its first
     /// actual picture retires this work, even halfway through.
     cleared: usize,
+    /// During the first idle fill the lower copy is also our source.
+    /// A prefix alone has reached the layer until the last band.
+    staged: bool,
     /// The number of the frame on the screen. `Layer` changes it when it exchanges them.
     pub shown: usize,
 }
@@ -138,6 +142,7 @@ impl Frames {
             copies: [(); COUNT].map(|()| Raster::new(WIDTH, HEIGHT)),
             missing: [(); COUNT].map(|()| Rows::all()),
             cleared: 0,
+            staged: false,
             shown: 0,
         };
         // Nobody knows what is in the frames. It is replaced before anything moves, because
@@ -167,14 +172,56 @@ impl Frames {
         self.cleared < HEIGHT
     }
 
-    /// Start with a few rows of the empty canvas while the middle
-    /// frame is at rest. Keep the whole frame due for comparison.
-    /// No guess about which page comes next, and no exchange.
-    pub(crate) fn clear_below(&mut self, empty: &Canvas) -> usize {
-        // Twelve rows fit in less than a third of the slowest observed
-        // refresh worth of writes (43 rows).
+    /// Once, over an empty input, rest on the upper of the two identical
+    /// frames. The chooser can use the middle without erasing the lower page.
+    pub(crate) fn resting(&self, idle: bool) -> usize {
+        if idle && (self.staged || self.needs_clear()) {
+            0
+        } else {
+            MIDDLE
+        }
+    }
+
+    /// A slide that ended on the upper blank can still have a label or
+    /// chooser in the middle. Catch up before going to sleep.
+    pub(crate) fn needs_another(&self, idle: bool) -> bool {
+        let target = self.resting(idle);
+        self.shown != target || (target == 0 && !self.missing[MIDDLE].is_empty())
+    }
+
+    /// A full page can enter from the lower frame even while the upper
+    /// one is on screen. This is safe only if the intervening frame has
+    /// exactly the same picture as the one on screen.
+    pub(crate) fn can_skip_middle(&self) -> bool {
+        self.shown == 0
+            && self.staged
+            && self.missing[0].is_empty()
+            && self.missing[MIDDLE].is_empty()
+    }
+
+    /// Stage the first page in the lower frame's existing copy. It stays
+    /// due for full comparison. This also covers a different first page,
+    /// an input switch or a change to the clock or language.
+    pub(crate) fn stage(&mut self, canvas: &mut Canvas, draw: impl FnOnce(&mut Canvas)) {
+        if self.staged || self.cleared != 0 || self.shown != 0 {
+            return;
+        }
+        let lower = &mut self.copies[MIDDLE + 1];
+        *lower = std::mem::take(lower).renewed(WIDTH, HEIGHT);
+        std::mem::swap(&mut canvas.raster, lower);
+        let changes = canvas.take_changes();
+        debug_assert!(changes.is_empty());
+        draw(canvas);
+        canvas.take_changes();
+        std::mem::swap(&mut canvas.raster, lower);
+        self.staged = true;
+    }
+
+    /// Initialize at most twelve rows per idle refresh. The number of
+    /// pixels is the same as for a transparent fill. Never read the layer.
+    pub(crate) fn clear_below(&mut self) -> usize {
         const BAND: usize = 12;
-        if self.shown != MIDDLE || !self.needs_clear() {
+        if self.shown != 0 || !self.needs_clear() || !self.staged {
             return 0;
         }
         let frame = MIDDLE + 1;
@@ -183,12 +230,14 @@ impl Frames {
             by_call: self.by_call,
             first: frame * HEIGHT,
         };
+        let mut unknown = Raster::new(WIDTH, 1);
         let end = (self.cleared + BAND).min(HEIGHT);
         for y in self.cleared..end {
-            let copy = self.copies[frame].row(y);
+            unknown.forget();
             let pairs = &mut self.mapping.rows()[to.first + y];
-            if let Err(error) = to.write(y, 0..WIDTH, copy, pairs, &empty.raster) {
+            if let Err(error) = to.write(y, 0..WIDTH, unknown.row(0), pairs, &self.copies[frame]) {
                 self.refused(frame, &error);
+                self.staged = false;
                 self.cleared = HEIGHT;
                 return 0;
             }
@@ -208,11 +257,12 @@ impl Frames {
         is_new.then_some(hidden)
     }
 
-    /// The frame for the next picture. From the middle, it is the one that misses less.
+    /// From the middle, use the frame that misses less. Keep the staged
+    /// lower page until a slide actually calls for it.
     fn hidden(&self) -> usize {
         let missing = |frame: usize| self.missing[frame].size();
         match self.shown {
-            MIDDLE if missing(0) <= missing(COUNT - 1) => 0,
+            MIDDLE if self.staged || missing(0) <= missing(COUNT - 1) => 0,
             MIDDLE => COUNT - 1,
             _ => MIDDLE,
         }
@@ -301,6 +351,10 @@ impl Frames {
 
     fn take_missing(&mut self, frame: usize) -> Rows {
         if frame == MIDDLE + 1 {
+            if self.staged {
+                self.copies[frame].forget_from(self.cleared);
+                self.staged = false;
+            }
             self.cleared = HEIGHT;
         }
         std::mem::replace(&mut self.missing[frame], Rows::none())
@@ -620,10 +674,11 @@ pub(crate) mod tests {
     fn a_failed_idle_clear_leaves_the_whole_frame_for_the_first_page() {
         let (memory, mut frames) = frames(true);
         let mut canvas = Canvas::new();
-        frames.shown = MIDDLE;
-        frames.clear_below(&canvas);
+        frames.shown = 0;
+        frames.stage(&mut canvas, |canvas| paint(canvas, 1));
+        frames.clear_below();
         refuse(&mut frames);
-        frames.clear_below(&canvas);
+        frames.clear_below();
         assert!(!frames.needs_clear());
         assert!(!frames.by_call);
         canvas.paint(Area::new(10, 100, 20, 15), |_, _| 0xff00_ff00);

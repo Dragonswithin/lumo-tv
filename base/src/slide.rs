@@ -157,6 +157,11 @@ pub(crate) fn turn(
         .take()
         .map_or(frames.shown * HEIGHT, |slide| slide.row);
     let frame = loop {
+        // Leave the blank middle frame to a short chooser. For a whole
+        // page start from its identical copy, without an extra exchange.
+        if side == Side::Below && rows == HEIGHT && row == 0 && frames.can_skip_middle() {
+            break MIDDLE + 1;
+        }
         // From a slide on its way, this is the frame that it comes from, or a third one.
         if let Some(frame) = frames.beside(side) {
             break frame;

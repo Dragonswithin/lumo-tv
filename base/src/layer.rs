@@ -19,7 +19,7 @@
 use crate::canvas::Canvas;
 use crate::clock::kernel;
 use crate::driver::{Driver, Request};
-use crate::frames::{COUNT, FRAME, Frames, MIDDLE};
+use crate::frames::{COUNT, FRAME, Frames};
 use crate::pace::{CanvasFrame, Pace};
 use crate::refresh::Exchange;
 use crate::slide::{self, Panel, Side, Slide};
@@ -111,15 +111,19 @@ impl Layer {
     /// the canvas is the same, that frame gets what it misses, and the next picture has less
     /// to write.
     pub fn update(&mut self, canvas: &mut Canvas) -> Result<bool> {
+        self.update_at(canvas, false)
+    }
+
+    pub(crate) fn update_at(&mut self, canvas: &mut Canvas, idle: bool) -> Result<bool> {
         let is_new = if self.slide.is_some() {
             let time = self.pace.time();
             let mut rows = Rows(&self.driver, &mut self.pace);
             slide::go_on(&mut self.slide, time, canvas, &mut self.frames, &mut rows)?;
             true
         } else {
-            self.replace(canvas)?
+            self.replace(canvas, idle)?
         };
-        self.again = self.slide.is_some() || self.frames.shown != MIDDLE;
+        self.again = self.slide.is_some() || self.frames.needs_another(idle);
         Ok(is_new)
     }
 
@@ -139,8 +143,8 @@ impl Layer {
         Ok(true)
     }
 
-    /// Whether to call `update` once more at once, even if nothing is new: a picture is still
-    /// coming in, or has to go to the middle frame. This says so only once after each
+    /// Whether to call `update` again even if nothing is new. A picture is still
+    /// coming in or its resting frame needs work. This says so only once after each
     /// `update`, because another program can take over the screen in between.
     pub fn again(&mut self) -> bool {
         std::mem::take(&mut self.again)
@@ -151,7 +155,7 @@ impl Layer {
         self.slide.is_none_or(|slide| slide.is_mostly_there())
     }
 
-    fn replace(&mut self, canvas: &mut Canvas) -> Result<bool> {
+    fn replace(&mut self, canvas: &mut Canvas, idle: bool) -> Result<bool> {
         let painted = Instant::now();
         // SAFETY: only reads the processor of the calling thread.
         let core = unsafe { libc::sched_getcpu() };
@@ -163,7 +167,7 @@ impl Layer {
             // display is reading a different buffer (e.g. after video).
             None if self.graphics => self.frames.shown,
             None => {
-                self.rest()?;
+                self.rest(self.frames.resting(idle))?;
                 return Ok(false);
             }
         };
@@ -181,14 +185,14 @@ impl Layer {
         Ok(true)
     }
 
-    /// The middle frame has the picture on the screen now. Show that one, so there is a frame
-    /// at each side for the next picture that comes in.
-    fn rest(&mut self) -> Result<()> {
-        if self.frames.shown != MIDDLE {
+    /// `prepare` has copied the picture to the other frame. Settle there
+    /// if that leaves a better starting point for the next slide.
+    fn rest(&mut self, target: usize) -> Result<()> {
+        if self.frames.shown != target {
             let waits = self.pace.is_unsure();
-            let exchange = exchange(&self.driver, place(MIDDLE * HEIGHT), waits)?;
+            let exchange = exchange(&self.driver, place(target * HEIGHT), waits)?;
             self.pace.repeated(&exchange);
-            self.frames.shown = MIDDLE;
+            self.frames.shown = target;
         }
         Ok(())
     }
@@ -196,13 +200,18 @@ impl Layer {
     pub(crate) fn can_clear_below(&self) -> bool {
         !self.graphics
             && self.slide.is_none()
-            && self.frames.shown == MIDDLE
+            && self.frames.shown == 0
             && self.frames.needs_clear()
     }
 
     /// Allow one band per refresh and only when both adjacent frames
     /// are hidden. A slide can expose part of a neighboring frame.
-    pub(crate) fn clear_below(&mut self, now: Instant, empty: &Canvas) -> Option<Instant> {
+    pub(crate) fn clear_below(
+        &mut self,
+        now: Instant,
+        canvas: &mut Canvas,
+        draw: impl FnOnce(&mut Canvas),
+    ) -> Option<Instant> {
         if !self.can_clear_below() {
             return None;
         }
@@ -212,7 +221,13 @@ impl Layer {
             return Some(due);
         }
         self.pace.free();
-        self.pace.slide.cleared_rows += self.frames.clear_below(empty) as i64;
+        let began = Instant::now();
+        self.frames.stage(canvas, draw);
+        let rows = self.frames.clear_below();
+        self.pace.slide.cleared_rows += rows as i64;
+        if rows > 0 {
+            self.pace.slide.preview.add(began.elapsed());
+        }
         self.clear_after = Some(next);
         self.frames.needs_clear().then_some(next)
     }

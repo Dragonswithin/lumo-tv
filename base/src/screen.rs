@@ -128,6 +128,13 @@ impl Screen {
         // The panel gets dark at once with the TV, so no page moves away before that.
         let turn = self.view.turn().filter(|_| !tv.is_asleep());
         let rows = self.view.rows();
+        let idle = next.is_none()
+            && turn.is_none()
+            && frame.is_none()
+            && keyboard.is_none()
+            && !tv.hub_selected()
+            && tv.web_visit().is_none()
+            && self.scene == Scene::default();
         let result = self.graphics.update(tv.web_visit(), frame, now, |slot| {
             let path = match slot {
                 None => timing::Path::Canvas,
@@ -139,7 +146,7 @@ impl Screen {
                 Some(slot) => self.layer.graphics(slot).map(|()| true),
                 None => match turn {
                     Some(side) => self.layer.turn(canvas, side, rows),
-                    None => self.layer.update(canvas),
+                    None => self.layer.update_at(canvas, idle),
                 },
             };
             tv.timing.panel = self.layer.pace.panel();
@@ -163,21 +170,28 @@ impl Screen {
                 {
                     acknowledge(tv, &self.view, &self.scene, keyboard);
                 }
-                // Initialize unused screen memory only over an idle
-                // physical input. Never prepare a page speculatively.
+                // Only the unused lower frame gets one Settings page. It
+                // never becomes visible without comparing the actual scene.
                 let next = next.into_iter().chain(wake).min();
-                if next.is_none()
-                    && self.layer.can_clear_below()
-                    && turn.is_none()
-                    && frame.is_none()
-                    && keyboard.is_none()
+                if idle
+                    && next.is_none()
                     && tv.screen_on()
                     && tv.input().is_socket()
-                    && !tv.hub_selected()
-                    && tv.web_visit().is_none()
-                    && self.scene == Scene::default()
+                    && self.layer.can_clear_below()
                 {
-                    let wake = self.layer.clear_below(now, canvas);
+                    let wake = self.layer.clear_below(now, canvas, |blank| {
+                        speak(tv.language(), || {
+                            let page = crate::menu::Menu::open(now).page(tv);
+                            View::new().draw(
+                                blank,
+                                &Scene {
+                                    page: Some(page),
+                                    ..Scene::default()
+                                },
+                                now,
+                            );
+                        });
+                    });
                     tv.timing.panel = self.layer.pace.panel();
                     return wake;
                 }

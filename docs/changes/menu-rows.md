@@ -937,3 +937,51 @@ the TV. Return to one comparison path for both writers. The host
 saving of about 14 microseconds per Settings update does not
 justify maintaining two paths. Investigate what makes the first
 slide wait for rows while the movie is arriving.
+
+## Keeping the first chooser separate from Settings
+
+The [blank lower frame](#first-use-of-the-lower-frame) leaves
+642,048 pixels to send when opening Settings with driver calls.
+[Repeatedly preparing Settings](#reopening-the-input-chooser)
+made the Input key pay to erase it. Use the same three frames and
+the same one-time fill of twelve rows per idle refresh. While over
+a bare input, let the upper and middle frames show the same blank.
+The upper one is on screen. Two different openings are available.
+
+* Input uses the middle frame. Its blank area is already empty.
+* Settings can enter from the lower frame once the upper and middle
+  match. The first step then has the same starting picture without
+  asking the driver to show another blank. If a label or chooser is
+  still in the middle, the ordinary slide takes precedence.
+
+Draw the first Settings page into the existing copy of the unused
+lower frame once. The first real slide makes a full comparison. The
+unwritten rows of a partial fill are always due, even if the page
+matches exactly. A new clock, input, language or a different page
+can replace the entire image. On a refused write, mark the frame
+unknown and use the ordinary direct stores.
+
+In a file backed by the host, mark all writes and count pixels
+through the first exchange and through the whole frame. Compare
+against a blank with the same controls, including Cast in the
+chooser. Prepare on HDMI, select Cast and advance the clock one
+minute before opening Settings. Use the actual drawing code.
+
+| First key and writer | Before first step, blank | Prepared | Total, blank | Prepared |
+| --- | ---: | ---: | ---: | ---: |
+| Settings, stores | 78,816 | 1,980 | 641,472 | 3,012 |
+| Settings, calls | 79,104 | 3,792 | 642,048 | 5,456 |
+| Input, stores | 26,044 | 26,044 | 284,432 | 284,432 |
+| Input, calls | 26,720 | 26,720 | 297,888 | 297,888 |
+
+The idle cost includes drawing the first Settings page and writing
+2,073,600 pixels, the same count as clearing the lower frame. The
+preview counters record this time again, for the first fill only.
+Separate tests compared the rows at every slide step, including a
+change to title, help and clock, screen off, interrupted preparation,
+a failed driver call and a stale middle frame.
+
+Compare the first [18-key walk](#first-4k-visit-with-whole-block-comparisons)
+on the same 4K60 film. Check opening waits, the first two moves, key
+replies and film counts separately. Check Input and a reopen. Undo
+by restoring the blank lower fill and normal middle resting frame.
