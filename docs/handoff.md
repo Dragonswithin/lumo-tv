@@ -6,8 +6,12 @@ hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
 **Installed release** `2f4561eaaa97` confirms the [active phone prompt](changes/player-install.md#confirming-the-active-phone-prompt)
-before saving a pairing. External rollback
-restores `32b464723f99`. Web Engine `ccfba74798db` remains enabled.
+before saving a pairing. Web Engine `ccfba74798db` remains enabled.
+
+**Fixed fallback** `2f4561eaaa97` is the known-good release for the
+reference TV. Keep it across updates until the owner names another.
+Use the [project rule](../AGENTS.md#one-guest-start-and-one-fixed-fallback).
+Earlier release pairs below are historical measurements.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
@@ -551,7 +555,7 @@ explains how to review another redacted capture.
 | Process cleanup | [Changing startup](changes/startup.md) removed one exit record. Both modes retried failed launches and passed controlled restarts. Both kept the original server after a normal exit request. | Keep the original parent. Crash behavior is unknown and no speed or memory improvement was measured. |
 | Resident services | [Seven processes](changes/services.md) shared 0.019% of total CPU in the saved TV sample. | Leave them running. Keep provisioning, controllers and playback working. |
 | Background periods | The [named-worker experiment](changes/timer.md#restricting-the-adjustment-to-one-worker) kept ordinary callback counts in an ARM client. Shorter jobs could still lose calls on the same worker. | Neither active HDMI-5 observation reproduced the old load. Keep the original periods and shared timer. |
-| App rollback | Twelve Home package restorations passed, including two display timeouts. In the [running guest](install.md#usb-delivery-in-the-running-guest) an owner request, an expired trial and an undo over a [fresh SSH login](changes/home.md#rollback-in-the-running-guest) each restored the original manager after Home exited. Its saved data stayed the same. | Keep the supervisor independent of Home. Repeat the undo for every new program. |
+| App rollback | Twelve Home package restorations passed, including two display timeouts. In the [running guest](install.md#usb-delivery-in-the-running-guest) an owner request, an expired trial and an undo over a [fresh SSH login](changes/home.md#rollback-in-the-running-guest) each restored the original manager after Home exited. Its saved data stayed the same. | Keep the supervisor independent of Home and retain the fixed fallback. |
 | Root access | The guest refused an approval over an old connection and accepted one from a [new login](../home/package/README.md#approval-from-a-new-login). The key-only [backup login](../home/fallback/README.md) passed 44 lab checks and worked while the owner's own login was blocked. [One command](../home/package/README.md#starting-the-backup-login-with-the-tv) added it to the running guest and removed it again, and the TV started it by itself. No recorded moment of a power cut left a damaged partition. | Meet [keeping root access](install.md#keeping-root-access) in an installer. |
 | Start with the TV | In the guest the [starter](../home/starter/README.md#in-the-running-guest) ran Lumo's manager with the TV, also at the start after a power cut. After two power cuts in a row, a program that ended at once and one that hung, the original manager ran by itself. | Let one installer add the program, the starter and the backup login, and keep an approved trial across a restart. The login's command must first accept other files in `/system/lumo`. Programs [the TV needs to stay on](board.md#replace-these-last) need a test of their own. |
 | Optional parts | The [Home Assistant part](../home/assistant/README.md) is the first [extra](board.md#the-base-and-the-extras). In the lab, Home Assistant's own library controlled the TV through it. A phone noticed no difference while the part was missing, on, off, failing or removed. Its keys turned the part off and removed it on [a page of Home](changes/home.md#what-changed-and-why). In the running guest that choice survived a restart. | Build every later extra the same way. |

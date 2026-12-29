@@ -188,7 +188,7 @@ owner's choice survives a restart. Every extra follows these rules:
 
 1. **In the emulator: any time.** Everything outside the locked start may
    change without asking. Work on [one change at a time](changes/README.md)
-   and confirm that the original is back afterwards.
+   in disposable guests. Check that the reference image stayed untouched.
 2. **Ready for a TV: when all of this has passed in the guest.** Each point
    has to pass once. A later version repeats a point only if it changes
    what the point checks.
@@ -197,8 +197,9 @@ owner's choice survives a restart. Every extra follows these rules:
      as before.
    - A power cut at any moment of adding or undoing it leaves a TV that
      starts.
-   - The undo works from outside the changed program and brings the original
-     back byte for byte.
+   - Keep the known-good fallback available outside the changed program.
+     Use the [fixed fallback rule](../AGENTS.md#one-guest-start-and-one-fixed-fallback)
+     for reference TV updates. Earlier evidence for undo stands.
    - A new login works through the owner's own SSH server and through the
      backup login.
    - A program from the "last" list returns to the stock version by itself.
@@ -207,10 +208,10 @@ owner's choice survives a restart. Every extra follows these rules:
    testing, replacing the earlier per-build approval rule. Once the
    relevant checks pass, proceed to the set without another prompt.
    This covers normal updates of checked builds, a planned restart,
-   input switching, playback and verified undo. Save the original on the
-   PC and TV and open a new login first. Change one thing and restart
-   at most once for that change. Check the files, access, services and
-   screen, then record the result before another change.
+   input switching, playback and return to the fixed fallback on failure.
+   Open a new login first. Combine ready, separately checked changes in
+   one update and restart once. Check the files, access, services and
+   screen, then record the result before another update.
 
 Coordinate a single slot across sessions before connecting. Give ten
 seconds' notice before a planned restart and again before interrupting

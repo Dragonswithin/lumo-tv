@@ -13,8 +13,27 @@ add a key-only SSH fallback for root on a TV that already has root.
 It never obtains root and never changes the owner's existing access.
 Do not ship a desktop version, replacement kernel or boot image, boot
 media or stock firmware. Keep the emulator for development only.
-Plan and test app rollback from outside the changed app while the TV
-is running. Lumo TV does not offer device recovery.
+Lumo TV does not offer device recovery.
+
+## One guest start and one fixed fallback
+
+Standing project rule from Ken, December 29, 2026. Applies to every
+session and helper working on the reference TV.
+
+- Boot the candidate once in a disposable, headless guest. Check startup
+  and the changed behavior only. Use the recorded control. Do not start
+  the previous version, run a round trip or repeat a passing check.
+  Discard the guest and leave the reference image untouched.
+- Keep one known-good release that runs the basic TV functions. The
+  [handoff](docs/handoff.md) identifies it. Do not build, refresh,
+  promote or test a rollback for each update. A successful update does
+  not change the fallback. Change it only when Ken asks.
+- Isolate changes during development. Put the ready, checked changes
+  into one TV update with one planned restart. Do not install intermediate
+  builds just to walk through their version numbers.
+- If an update fails, return directly to the fixed fallback from outside
+  the changed app, fix the problem and retry. Preserve owner data and
+  access. Keep the normal updater's integrity and trial protections.
 
 ## Our own work
 
@@ -97,8 +116,8 @@ reviewer have to.
 
 Build replacement applications in the emulator first. A complete
 replacement can occupy the original role in a disposable guest. Keeping
-both programs installed is optional. Restore the reference and verify it
-after every comparison. Nothing here authorizes a physical rollout.
+both programs installed is optional. Discard the guest after a comparison
+and verify that the reference stayed unchanged. Nothing here authorizes a physical rollout.
 
 Design the primary UI for Lumo Remote alone. Every page and escape path
 must work with its existing controls. Preserve the Android client's API,
