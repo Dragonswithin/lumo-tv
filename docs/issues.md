@@ -139,7 +139,9 @@ and the earlier manager comparison have different scope.
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
   covered a lost conversion, skipping a broken song and resuming a
-  book in chapter two. A [film, song and film again](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
+  book in chapter two. A [clean but short conversion](changes/player-install.md#a-conversion-that-ends-cleanly-but-too-soon)
+  resumed at the previous display clock and saved 8,038 ms in the guest.
+  A [film, song and film again](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
   reached both virtual outputs. The [stereo guard](changes/film-sound.md#repeated-hdmi-format-changes)
   kept working after repeated refusals on the host. On the TV
   check discovery on the owner's

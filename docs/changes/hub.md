@@ -596,5 +596,10 @@ library. The list reported complete each time.
 | Turn on | Enabled | Enabled |
 | Remove | Absent | Enabled |
 
-This checks the data read by a paired phone. Confirm the list changes
-on a real phone when both devices are available.
+A later [Player check](player-install.md#a-conversion-that-ends-cleanly-but-too-soon)
+in `61c0752c425d` included the screen reader and the same Hub.
+With one paired virtual phone, the lab opened the store from Watch,
+selected Lantern Bay and made all four changes through the TV menus.
+The five HTTPS reads of `/app/list` matched every row above, each with
+`COMPLETE` true. Exit restored HDMI. The real phone already opened
+Player. Following all four store changes on that phone remains open.

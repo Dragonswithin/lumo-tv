@@ -437,3 +437,28 @@ Player and the [Cast draw measurements](cast-portrait.md#measuring-a-new-picture
 Only the version and additions checksum also changed. The Web
 Engine stayed the same. The fixed fallback remains `2f4561eaaa97`.
 No physical TV, picture or sound result for these changes.
+
+## A conversion that ends cleanly but too soon
+
+When the first response closed cleanly at five seconds, Player
+treated a longer title as a failed film. A read error could already
+request a fresh stream. Now a short conversion or remux can use
+that same single retry after Base displays the last picture. Both
+the picture end and the display time must fall more than two seconds
+short of the known runtime. A direct file, a stalled decoder and
+a clean close without a known runtime do not use this retry.
+
+The [isolated check](../../player/README.md) scanned a 20 s film,
+then gave Jellyfin only the first five seconds to convert. With
+the full source restored at the drain, the new stream started
+at 4.999666 s, with a first picture at 5 s. Successive pictures
+through 11.5 s were 41 or 42 ms apart.
+
+In the ARM guest, `61c0752c425d` changes only Player and the two
+release records from `17e3075d138e`. The first playing status was
+240 ms. The lab restored the complete input for a new conversion.
+Pause reported 8,038 ms and Jellyfin saved 8,038 ms after Back.
+Sign out returned to HDMI. The paired phone then checked [changes
+to installed apps](hub.md#recognizing-an-installed-package-and-its-update).
+This measures the display clock in the emulator. Picture and sound
+during the transition remain unobserved on the TV.
