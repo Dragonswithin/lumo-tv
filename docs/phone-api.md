@@ -96,8 +96,14 @@ In the isolated [Android contract](../phone/tests/LumoPhoneContractTest.kt),
 the v1.7.0 client selected HDMI-5, Hub and HDMI-1 over paired HTTPS
 and read the expected identity each time.
 
-A paired controller can send `PUT /app/launch` with one of the
-installed program or Web identities as `VALUE`. For example, after
+A successful `GET /app/current` only proves that Base can report
+the current app. Some versions lack the command for opening one.
+Phone Control checks for that capability before sending an order.
+When it is missing, `PUT /app/launch` returns `URI_NOT_FOUND` and
+leaves the current selection alone. Use the ordinary Apps list.
+
+On a compatible Base a paired controller can send `PUT /app/launch`
+with an installed program or Web identity as `VALUE`. For example, after
 installing Scoreboard in the local store, send
 
 ```json
