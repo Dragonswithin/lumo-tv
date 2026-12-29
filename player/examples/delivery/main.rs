@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Driver for lab/player.py. Only the lab's private namespace.
+mod books;
+mod listen;
 mod music;
 
 use lumo_player::jellyfin::Jellyfin;
@@ -49,6 +51,9 @@ fn main() {
     }
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("music") {
         return music::check(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("books") {
+        return books::check(&mut library);
     }
     let home = library.home().expect("home");
     assert_eq!(home.folders.len(), 1);

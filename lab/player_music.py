@@ -44,15 +44,19 @@ def make():
                         "-ac", "2", *options, *tags, str(path)], check=True)
 
 
-def add(viewer):
+def shelve(viewer, name, kind, types):
+    """A library of this kind with everything in the folder of its name."""
     options = {"EnableInternetProviders": False, "EnableRealtimeMonitor": False,
                # Two names in one tag are two artists.
                "UseCustomTagDelimiters": True, "CustomTagDelimiters": [";"], "DelimiterWhitelist": [],
-               "PathInfos": [{"Path": "/work/music"}],
-               "TypeOptions": [{"Type": kind, "ImageFetchers": [], "MetadataFetchers": []}
-                               for kind in ("MusicArtist", "MusicAlbum", "Audio")]}
-    viewer.request("/Library/VirtualFolders?name=Music&paths=%2Fwork%2Fmusic&refreshLibrary=false"
-                   "&collectionType=music", {"LibraryOptions": options})
+               "PathInfos": [{"Path": f"/work/{name.lower()}"}],
+               "TypeOptions": [{"Type": item, "ImageFetchers": [], "MetadataFetchers": []} for item in types]}
+    viewer.request(f"/Library/VirtualFolders?name={name}&paths=%2Fwork%2F{name.lower()}&refreshLibrary=false"
+                   f"&collectionType={kind}", {"LibraryOptions": options})
+
+
+def add(viewer):
+    shelve(viewer, "Music", "music", ("MusicArtist", "MusicAlbum", "Audio"))
     viewer.request("/Library/Refresh", {})
     end = time.monotonic() + 45
     path = f"/Items?userId={viewer.user}&recursive=true&includeItemTypes=Audio"
@@ -77,7 +81,7 @@ def add(viewer):
 
 
 def tones(name):
-    """The time of the first frame, and for each tenth of a second how high the tone is."""
+    """The first and the last time, and for each tenth of a second how high the tone is."""
     pcm = array("h", subprocess.check_output([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", name + ".aac", "-ac", "1", "-ar", str(RATE),
         "-f", "s16le", "pipe:1"]))
