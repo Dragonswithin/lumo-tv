@@ -162,9 +162,12 @@ It waits 600 ms for nearby replies, then tries once more if necessary,
 including the limited broadcast. The listening window is 2.1 seconds.
 Direct matches come first. A server that lists a name or a different
 private address can appear under **Check address**. Press OK to
-review the sender's local IP with the original port and path. Choose
-**Done** to try it or edit it first. If your server uses HTTPS, enter
-its usual name if needed for the certificate. Player never looks up or
+review the sender's local IP with the original port and path. The
+[updated keyboard](../docs/changes/player-install.md#confirming-a-discovered-address)
+starts on **Done**. Check the address and press OK or edit it first.
+On older builds, move to **Done** before pressing OK.
+For HTTPS you may need to enter the usual name on the certificate.
+Player never looks up or
 contacts another host on the strength of a reply. A separate subnet or
 disabled discovery may still require **Server Address**.
 

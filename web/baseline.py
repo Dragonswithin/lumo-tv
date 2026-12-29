@@ -207,6 +207,9 @@ SEEK_WORKERS = {
     # 6aa07bd81664, persistent HDMI format guard on return from Player.
     "3e51bde8eb1f8cdeabb6d6356d5e374dd56e2584b8c2824cfa588f339640f8e3":
         "34d009d78c68c64c46d3cb278e1588fdc262a4fc7ac32d5cb07633700bcc9580",
+    # 6c2cc6636c3c, confirm a visible Jellyfin address in Player.
+    "a56775bcc406fc58792e954ba90a1833b5852448498450664655691c2e53ddd3":
+        "34d009d78c68c64c46d3cb278e1588fdc262a4fc7ac32d5cb07633700bcc9580",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS}

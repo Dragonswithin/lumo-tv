@@ -134,8 +134,10 @@ and the earlier manager comparison have different scope.
   servers on the prior TV build. The [new build](changes/player-install.md#opening-player-from-installed-apps)
   listed the four installed programs and the phone opened Player.
   The [prepared update](changes/player-install.md#resume-on-return-to-a-title)
-  passed address review, mixed folders and one-press Resume in the
-  guest. [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
+  passed mixed folders and one-press Resume in the guest. A
+  [visible address confirmation](changes/player-install.md#confirming-a-discovered-address)
+  reached Quick Connect with one more OK on the virtual panel.
+  [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
   covered a lost conversion, skipping a broken song and resuming a

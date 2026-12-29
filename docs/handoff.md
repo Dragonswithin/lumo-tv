@@ -10,9 +10,10 @@ paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Prepared for a later update** `61c0752c425d` adds the [Resume
+**Prepared for a later update** `6c2cc6636c3c` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
-address review, mixed folders, rear Input dismissal, Cast timings
+[one OK to confirm a suggested address](changes/player-install.md#confirming-a-discovered-address),
+mixed folders, rear Input dismissal, Cast timings
 and [conversion during a film](changes/player-install.md#a-larger-sequence-after-playback-begins).
 The ARM guest [recovered a converted film, skipped an unreadable song
 and resumed a book](changes/player-install.md#interrupted-films-albums-and-audiobooks).

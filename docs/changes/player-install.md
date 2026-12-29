@@ -462,3 +462,24 @@ Sign out returned to HDMI. The paired phone then checked [changes
 to installed apps](hub.md#recognizing-an-installed-package-and-its-update).
 This measures the display clock in the emulator. Picture and sound
 during the transition remain unobserved on the TV.
+
+## Confirming a discovered address
+
+A server behind a container can advertise a name the TV cannot use.
+Choose **Check address** to see the local address. On `6c2cc6636c3c`
+the keyboard opens on **Done**. Check the address and press OK or edit
+it first. Earlier keyboards opened on a letter and OK added that letter.
+
+The keyboard covers the Hub. Waiting for the Hub to be uncovered left
+OK blocked even when the address was visible. Base now checks that the
+current editor has reached the screen. A held key, an OK sent with the
+opening command or a frame from an earlier visit cannot confirm it.
+
+On December 29, 2026, this changed Base alone over `61c0752c425d`.
+In a closed ARM guest without a default route, Jellyfin 12.4 advertised
+an unusable host. Find Servers returned one focused result in 2.591 s.
+OK opened the editor. The virtual panel showed text in the address
+field and the highlight on Done. The next OK reached Quick Connect
+with no movement or typing. Approval opened the library. Sign out
+cleared the test login and returned to HDMI. The control read did
+not return the address. The owner's network and server remain untested.
