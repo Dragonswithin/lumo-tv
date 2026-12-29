@@ -264,6 +264,31 @@ def play_unindexed(door, control, notices):
     return title
 
 
+def discovery(viewer):
+    """The real client must find this local server even without an internet route."""
+    require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work")
+            and socket.if_nameindex() == [(1, "lo"), (2, "playerlab")], "Use the discovery lab")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
+        door.bind(DOOR)
+        door.listen(1)
+        with player(), visit():
+            picker = page()
+            require("discover" in picker and "address" in picker, "Missing setup choices")
+            start = time.monotonic()
+            replies = page("home", "discover")
+            elapsed = time.monotonic() - start
+            found = [key for key in replies if key.startswith("server.")]
+            require(len(found) == 1 and not LOGIN.exists(), "Expected one unsigned server")
+            code = page("servers", found[0])["code"]["fact"]
+            require(len(code) == 6 and code.isascii() and code.isdigit() and not LOGIN.exists(),
+                    "Expected Quick Connect before any saved account")
+            require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
+            require("refresh" in page() and "search" in page() and LOGIN.is_file(), "Missing library")
+            require("confirm" in page("logout") and "address" in page("logout", "confirm")
+                    and not LOGIN.exists(), "Login remained on sign-out")
+    print(f"Found Jellyfin without a default route in {elapsed:.3f} s. Quick Connect and sign-out passed.")
+
+
 def run(viewer, *, unindexed=False):
     require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work"), "Use the lab")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:

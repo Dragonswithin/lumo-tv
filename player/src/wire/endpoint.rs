@@ -10,7 +10,7 @@ use std::sync::{
 use std::time::Instant;
 
 #[derive(Clone)]
-pub(super) struct Origin {
+pub(crate) struct Origin {
     pub host: String,
     pub authority: String,
     pub tls: bool,
@@ -32,7 +32,7 @@ fn valid_host(host: &str) -> bool {
 }
 
 impl Origin {
-    pub(super) fn read(address: &str) -> Result<Self> {
+    pub(crate) fn read(address: &str) -> Result<Self> {
         let address = address.trim();
         if address.len() > 512 {
             return Err(bad());
@@ -122,7 +122,7 @@ impl Origin {
         self.tls || local
     }
 
-    pub(super) fn address(&self) -> String {
+    pub(crate) fn address(&self) -> String {
         let scheme = if self.tls { "https" } else { "http" };
         format!("{scheme}://{}{}", self.authority, self.prefix)
     }

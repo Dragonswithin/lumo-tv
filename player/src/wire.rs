@@ -6,7 +6,7 @@ mod http;
 #[cfg(test)]
 mod tests;
 use crate::library::PATIENCE;
-use endpoint::Origin;
+pub(crate) use endpoint::Origin;
 pub(crate) use http::Denial;
 use http::{Body, response};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};

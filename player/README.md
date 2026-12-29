@@ -68,6 +68,25 @@ the picture track into an isolated library. It caps the client at
 64 MiB, times unpaced delivery and then compares every timestamp and
 decoded picture. It cannot measure panel motion.
 
+## Finding a server
+
+**Find Servers** asks on the TV's local IPv4 networks using
+[Jellyfin discovery](https://jellyfin.org/docs/general/post-install/networking/).
+It waits 600 ms for nearby replies, then tries once more if necessary,
+including the limited broadcast. The listening window is 2.1 seconds.
+Only a matching sender address is offered. Selecting an HTTPS result
+still requires a trusted certificate. A proxy name, a separate subnet
+or disabled discovery may require **Server Address**.
+
+Run `make check-player-discovery` after `make fetch-jellyfin`.
+The Linux lab needs user and network namespaces, iproute2, util-linux
+and Bubblewrap. Its private dummy link has no default route. The old
+limited broadcast returned “network unreachable” there. The new client
+found the one disposable Jellyfin 12.4 server in 662 ms in this lab,
+reached Quick Connect, opened the library after approval and removed the saved login
+at sign-out. This is a host test. It does not establish the cause on a
+particular TV network.
+
 ## One server per session
 
 The [reader](src/wire.rs) accepts a bare local name and port or

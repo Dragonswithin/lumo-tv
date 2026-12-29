@@ -15,7 +15,7 @@ if [[ ${3:-} == tv || ${3:-} == hd || ${3:-} == transcode || ${3:-} == uhd || ${
     command=("--$3")
 elif [[ ${3:-} == player ]]; then
     app=$work/target/debug/examples/delivery
-    if [[ ${4:-} =~ ^(service|seek|access|hub|captions)$ ]]; then app=$work/target/debug/lumo-player; fi
+    if [[ ${4:-} =~ ^(discovery|service|seek|access|hub|captions)$ ]]; then app=$work/target/debug/lumo-player; fi
     options=(--ro-bind "$app" /player --ro-bind "$PWD/lab/player_service.py" /player_service.py
         --ro-bind "$PWD/lab/player_access.py" /player_access.py
         --ro-bind "$PWD/lab/player.py" /player_client.py --setenv LUMO_TEST_LIBRARY isolated
@@ -43,7 +43,20 @@ done < tools/jellyfin.lock
 # No host LAN, user directories, GPU, audio device, installed server or
 # media folders. Even the account name inside the namespace is synthetic.
 printf 'lumo:x:%s:%s:Lumo:/work:/bin/false\n' "$(id -u)" "$(id -g)" > "$work/passwd"
-exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
+run=(bwrap --unshare-all)
+if [[ ${3:-} == player && ${4:-} == discovery ]]; then
+    # This one test needs a broadcast-capable interface. Create it in a
+    # NEW network namespace with no physical links, peer or default route.
+    # Drop the temporary capabilities before entering the file sandbox.
+    run=(unshare --user --map-current-user --keep-caps --net -- bash -euc '
+        ip link set lo up
+        ip link add playerlab type dummy
+        ip addr add 192.168.73.3/24 broadcast + dev playerlab
+        ip link set playerlab up
+        exec setpriv --ambient-caps=-all --inh-caps=-all "$@"
+    ' lab bwrap --unshare-all --share-net)
+fi
+exec "${run[@]}" --die-with-parent --new-session --clearenv \
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin \
     --dev /dev --proc /proc --tmpfs /tmp --setenv HOME /work --setenv TMPDIR /work \
     --setenv PATH /ffmpeg:/usr/bin --setenv LC_ALL C.UTF-8 --setenv TZ UTC \

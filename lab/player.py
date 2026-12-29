@@ -192,6 +192,9 @@ def run(server, library):
                 f.write(b"\0\0\0\x09mdat\0")
     with server():
         viewer = library()
+        if mode == "discovery":
+            import player_service
+            return player_service.discovery(viewer)
         config = viewer.request("/System/Configuration")
         config["MinResumeDurationSeconds"] = 1
         viewer.request("/System/Configuration", config)
