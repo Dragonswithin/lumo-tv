@@ -369,6 +369,57 @@ fn playing(now: Instant) -> (Tv, u64) {
 }
 
 #[test]
+fn returning_from_first_play_selects_resume_instead_of_starting_over() {
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    press(&mut tv, Key::Back, now);
+    assert_eq!(tv.player_order(), Some(Control::Stop));
+    tv.player_news(ticket, News::Nothing(None), now);
+    tv.pass(now);
+    answer(
+        &mut tv,
+        "title.0",
+        vec![
+            Row::new("resume", "Resume at 0:20", Value::Action),
+            Row::new("play", "Play from Beginning", Value::Action),
+        ],
+        now,
+    );
+    press(&mut tv, Key::Ok, now);
+    assert!(matches!(tv.ask_hub().unwrap().order, Request::Choose { row, .. } if row == "resume"));
+}
+
+#[test]
+fn a_track_choice_keeps_focus_on_the_title_even_with_resume_available() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    answer(&mut tv, ROOT, links(), now);
+    press(&mut tv, Key::Ok, now);
+    let rows = || {
+        vec![
+            Row::new("resume", "Resume at 0:20", Value::Action),
+            Row::new("play", "Play from Beginning", Value::Action),
+            Row::new(
+                "sound",
+                "Sound",
+                Value::Page {
+                    id: "sound.0".into(),
+                    summary: String::new(),
+                },
+            ),
+        ]
+    };
+    answer(&mut tv, "title.0", rows(), now);
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, "sound.0", vec![leave()], now);
+    press(&mut tv, Key::Back, now);
+    answer(&mut tv, "title.0", rows(), now);
+    assert_eq!(tv.hub.as_ref().unwrap().row().unwrap().id, "sound");
+}
+
+#[test]
 fn movie_controls_handle_late_seek_status_captions_and_relock() {
     let now = Instant::now();
     let (mut tv, ticket) = playing(now);

@@ -66,8 +66,9 @@ and the earlier manager comparison have different scope.
   new [app report](phone-api.md#phone-control-on-the-bare-system).
   [Paired control on the TV](changes/player-install.md#phone-control-on-the-tv)
   identified HDMI-5, Hub and Player, hid the identity under the
-  keyboard and opened Player in 397 ms. Check the Android UI,
-  Web apps and input capabilities. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
+  keyboard and opened Player in 397 ms. The [Android 17 remote](changes/player-install.md#opening-player-from-installed-apps)
+  showed all four programs and opened Player. Check Web launch,
+  other Android versions and input capabilities. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
   one picture stayed paused at 1.5 s while Base received the cue,
   cleared it and restored it. [On the TV](changes/player-install.md#captions-from-a-paired-remote)
   the caption control changed Off and On while a sample movie held
@@ -123,7 +124,10 @@ and the earlier manager comparison have different scope.
   passed with a disposable local Jellyfin server. The owner saw no
   servers on the prior TV build. The [new build](changes/player-install.md#opening-player-from-installed-apps)
   listed the four installed programs and the phone opened Player.
-  Check home network discovery and physical removal separately.
+  The [prepared update](changes/player-install.md#resume-on-return-to-a-title)
+  passed address review, mixed folders and one-press Resume in the
+  guest. Check home network discovery, Resume on the panel and physical
+  removal separately.
 
 ## Release blockers and hardware limits
 

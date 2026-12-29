@@ -344,3 +344,29 @@ return an inventory. The remote can use app inputs and native apps
 observed running on SmartCast. Unconfirmed suggestions have a separate
 heading. The stock paths were checked against simulated replies on the
 host. The reference TV stayed on Lumo.
+
+## Resume on return to a title
+
+On the M60-D1, Back after the first play of a title left the focus
+on [Play from Beginning](../lumo-player.md#resume-with-the-test-server).
+The row had kept its ID while its meaning changed. In `769becf40d99`,
+the title now prefers Resume when it appears in place of Play.
+Down still reaches Play from Beginning. A track choice keeps focus on
+the corresponding settings row.
+
+A virtual phone in the closed ARM guest started a silent Jellyfin
+movie and paused at 1,885 ms. Back selected Resume. With one OK the
+next advancing position was 2,024 ms. Returning to the search left the
+same result highlighted. The temporary account signed out and the
+guest returned to HDMI. This package includes the previously checked
+rear Input dismissal of a pairing code.
+
+The earlier Player guest started the address review with no HTTP
+request. Canceling left no saved sign-in. Submitting the suggested
+address reached Quick Connect. After approval, two films appeared
+behind 64 skipped albums in two requests. Sign-out cleared the session.
+
+One forward package is ready from `141d1880ebd3`. Only Base, Player,
+the additions checksum and the release number differ. Both Web
+compatibility checks accepted the unchanged receiver and media sources.
+The TV has not received this update.

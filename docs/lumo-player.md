@@ -54,6 +54,10 @@ position was 7.342 s. The first advancing report was 7.422 s.
 Paused jumps went from 9.027 s to 19.027 s and back. The film
 finished and returned to the same row. The guard stayed at one.
 
+A [later guest check](changes/player-install.md#resume-on-return-to-a-title)
+found Resume selected automatically and one OK continued the film.
+This change still awaits a physical check.
+
 The initial pause report was 7.210 s, 132 ms behind the saved
 position. With the [pause correction](changes/player-install.md#the-final-paused-position)
 on `bea61c6d1fd9`, the final paused time and saved position
