@@ -2474,7 +2474,7 @@ Jusqu’au redémarrage
 
 Your saved list stays on the TV. If you pair now, only temporary phones will work until the TV restarts.
 La TV conserva su lista. Si vincula ahora, solo funcionarán los teléfonos temporales hasta que reinicie la TV.
-La TV conserve votre liste. Si vous associez un téléphone maintenant, seuls les téléphones temporaires fonctionneront jusqu’au redémarrage de la TV.
+La TV conserve votre liste. Si vous associez maintenant, seuls les téléphones temporaires marcheront jusqu’à son redémarrage.
 
 Paired Devices
 Vinculados
