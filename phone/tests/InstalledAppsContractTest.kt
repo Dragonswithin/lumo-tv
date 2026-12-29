@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package app.lumoremote
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,6 +11,50 @@ import org.junit.Test
 
 /** The installed name, launch and new availability all come through the same paired connection. */
 class InstalledAppsContractTest {
+    @Test
+    fun installedAppsKeepAPartialWebList() {
+        val device = LumoPhoneContractTest().pair()
+        val stock = StockPrograms()
+        val root = File(requireNotNull(System.getenv("LUMO_LAB_WEB_APPS")))
+        val good = File(root, "weather")
+        val other = File(root, ".off-films")
+        val pin = "lumo:web.films"
+        fun read() = device.installedApps("paired", stock, emptyMap())
+        fun refused() = assertThrows(IllegalStateException::class.java) { device.openInstalled(pin) { true } }
+
+        // Only the fixture writes these two empty app folders. The client
+        // sees names and availability exclusively through Phone Control.
+        assertTrue(good.mkdirs())
+        assertTrue(other.mkdir())
+        try {
+            File(good, "title").writeText("Weather")
+            val partial = read()
+            assertTrue(partial.lumo)
+            assertFalse(partial.complete)
+            assertTrue(partial.programs.any { it.id == "lumo:web.weather" && it.name == "Weather" })
+            assertFalse(partial.programs.any { it.id == pin })
+            refused()
+
+            File(other, "title").writeText("Films")
+            val repaired = read()
+            assertTrue(repaired.complete)
+            assertFalse(repaired.programs.single { it.id == pin }.enabled)
+            refused()
+
+            assertTrue(File(other, "title").delete())
+            assertTrue(other.delete())
+            val removed = read()
+            assertTrue(removed.complete)
+            assertFalse(removed.programs.any { it.id == pin })
+            refused()
+        } finally {
+            File(good, "title").delete()
+            good.delete()
+            File(other, "title").delete()
+            other.delete()
+        }
+    }
+
     @Test
     fun installedAppsFollowTheStore() {
         val phone = LumoPhoneContractTest()

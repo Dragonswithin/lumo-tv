@@ -226,6 +226,33 @@ disable, enable and removal. The button stayed separate from the
 reported rows. Android layout, lifecycle events on a handset and
 physical stock firmware still need observation.
 
+### When part of the app list is missing
+
+On `93e3055` a Web app folder with a missing title was silently
+skipped. The report still said complete. A phone could mistake that
+for removal. The development reader marks such reports partial.
+It keeps the other rows. The scan still opens at most twenty entries
+and returns at most eight Web apps. One look ahead checks for another
+directory entry. Either limit cutting off the result makes it partial.
+
+Lumo Remote `add9f8c` offers **Retry** on a partial report. It
+keeps saved buttons, checks again before opening and distinguishes
+a missing entry from a confirmed removal. On stock SmartCast,
+available information depends on the input and current app reports.
+
+With `c7f556a` the [paired test](../phone/tests/InstalledAppsContractTest.kt)
+read Weather while the disabled Films folder had no title. Restoring
+its title made the report complete and included Films as disabled.
+Removing that folder left a complete list without Films. The
+shortcut could not open it in any of the three states. These checks
+used a private folder, Phone Control and a Kotlin client in an
+isolated network. Check Retry on Android and the TV after updating.
+Revert the inventory changes to restore the previous list behavior.
+
+```sh
+make check-base-remote LUMO_REMOTE_REV=c7f556a LUMO_PHONE_CASE=installedAppsKeepAPartialWebList
+```
+
 ### SmartCast after HDMI
 
 The stock current-input name on this firmware can still be the
@@ -242,8 +269,15 @@ On a return to HDMI, an old app report must stay out of the list.
 An Android JVM check simulated a stale name in both directions.
 Remote identified the app on the first poll, then made just the
 input-list read on return. A Hub TV retained its short read.
-There was no physical stock trial. Apps the TV never reports
-remain unknown.
+The later Android source also recognizes a running catalog service
+under either supported numeric namespace. **Seen running on this TV**
+uses one existing button if its target still matches. The remote
+keeps only the numeric ID in memory for the paired TV. The Home
+screen, arbitrary browser pages and unknown service numbers stay
+out. This is separate from an installation report. Simulated
+responses tested both namespaces, the return to HDMI, another
+pairing, a changed target and an already pinned service. There was
+no physical stock trial. Apps the TV never reports remain unknown.
 
 ### Waiting for a Web app
 

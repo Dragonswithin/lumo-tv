@@ -48,8 +48,10 @@ also cover a position saved on another client and the selected
 audio and subtitles. These results are from an isolated server.
 The [longer wait for a Web app to start](phone-api.md#waiting-for-a-web-app)
 has passed on the computer. The [Shortcuts page](phone-api.md#apps-on-the-shortcuts-page)
-also shows apps from the TV directly below saved buttons. Both
-changes are outside the installed phone build. [MP4 timing and seeks](changes/player-install.md#seeking-inside-the-last-image),
+also shows apps from the TV directly below saved buttons. Later
+Android work recognizes [services seen running](phone-api.md#smartcast-after-hdmi).
+The [partial list repair](phone-api.md#when-part-of-the-app-list-is-missing)
+needs a later Base and phone update. These changes remain off both devices. [MP4 timing and seeks](changes/player-install.md#seeking-inside-the-last-image),
 [HEVC changes during a film](changes/movie-completion.md#hevc-color-processing-across-a-format-change)
 and the [first Settings and Input openings](changes/menu-rows.md#first-use-of-the-lower-frame)
 have development checks only.

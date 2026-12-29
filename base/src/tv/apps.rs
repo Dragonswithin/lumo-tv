@@ -100,10 +100,11 @@ impl Inventory {
             Err(e) => found.incomplete = e.kind() != ErrorKind::NotFound,
         }
         let ready = browser && web::ready(extras);
-        match web::apps(extras) {
-            Ok(apps) => {
+        match web::inventory(extras) {
+            Ok(list) => {
+                found.incomplete |= !list.complete;
                 let mut seen = BTreeSet::new();
-                for item in apps {
+                for item in list.apps {
                     if !seen.insert(item.id.clone()) {
                         found.incomplete = true;
                         found.apps.retain(|a| a.id != format!("web.{}", item.id));
@@ -217,6 +218,76 @@ mod tests {
         let mut off = Tv::new(Settings::read("player = Off"), now);
         off.found(vec![&HUB, &NETWORK, &PLAYER]);
         assert_eq!(read(&mut off, &source)["items"][0]["enabled"], false);
+    }
+
+    #[test]
+    fn web_inventory_reports_both_scan_limits() {
+        let path = std::env::temp_dir().join(format!("lumo-web-bounds-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let room = Room(path);
+        let folder = room.0.join(web::APPS);
+        fs::create_dir(&folder).unwrap();
+        for i in 0..web::LIMIT {
+            let app = folder.join(format!("sample{i}"));
+            fs::create_dir(&app).unwrap();
+            fs::write(app.join("title"), b"App").unwrap();
+        }
+        let list = web::inventory(&room.0).unwrap();
+        assert!(list.complete);
+        assert_eq!(list.apps.len(), web::LIMIT);
+        let extra = folder.join("extra");
+        fs::create_dir(&extra).unwrap();
+        fs::write(extra.join("title"), b"Extra").unwrap();
+        let list = web::inventory(&room.0).unwrap();
+        assert!(!list.complete);
+        assert_eq!(list.apps.len(), web::LIMIT);
+        assert_eq!(web::apps(&room.0).unwrap(), list.apps);
+        fs::remove_dir_all(extra).unwrap();
+        // Ignore unrelated names up to the scan bound. If we stop
+        // earlier than the directory ends, do not claim completeness.
+        for n in 0..web::LIMIT + 4 {
+            fs::write(folder.join(format!(".draft-{n}")), b"").unwrap();
+        }
+        assert!(web::inventory(&room.0).unwrap().complete);
+        fs::write(folder.join(".extra"), b"").unwrap();
+        assert!(!web::inventory(&room.0).unwrap().complete);
+    }
+
+    #[test]
+    fn unreadable_web_titles_never_confirm_a_removal() {
+        let path = std::env::temp_dir().join(format!("lumo-web-list-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let room = Room(path);
+        let root = &room.0;
+        let owner = root.metadata().unwrap().uid();
+        let load = || Inventory::at(root, owner, root, false);
+        let folder = root.join(web::APPS);
+        let good = folder.join("weather");
+        let other = folder.join(".off-films");
+        fs::create_dir_all(&good).unwrap();
+        fs::write(good.join("title"), b"Weather").unwrap();
+        fs::create_dir(&other).unwrap();
+        let mut tv = Tv::new(Settings::default(), Instant::now());
+        tv.found(vec![&HUB, &PLAYER, &NETWORK]);
+        for damaged in [None, Some(""), Some("bad/name")] {
+            if let Some(text) = damaged {
+                fs::write(other.join("title"), text).unwrap();
+            }
+            let list = read(&mut tv, &load());
+            assert_eq!(list["items"].as_array().unwrap().len(), 2);
+            assert_eq!(list["items"][0]["id"], player::ID);
+            assert_eq!(list["items"][1]["id"], "web.weather");
+            assert_eq!(list["complete"], false);
+        }
+        fs::write(other.join("title"), "Films").unwrap();
+        let list = read(&mut tv, &load());
+        assert_eq!(list["complete"], true);
+        assert_eq!(list["items"][1]["id"], "web.films");
+        assert_eq!(list["items"][1]["enabled"], false);
+        fs::remove_dir_all(other).unwrap();
+        let list = read(&mut tv, &load());
+        assert_eq!(list["items"].as_array().unwrap().len(), 2);
+        assert_eq!(list["complete"], true);
     }
 
     #[test]

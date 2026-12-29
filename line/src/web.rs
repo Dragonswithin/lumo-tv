@@ -490,23 +490,49 @@ pub fn private_login(m: &fs::Metadata, dir: &Path) -> bool {
 }
 
 pub fn apps(root: &Path) -> Result<Vec<App>> {
+    Ok(inventory(root)?.apps)
+}
+
+/// A best-effort menu can show what it finds. A paired remote also
+/// needs to know whether an absent shortcut really was removed.
+pub struct Inventory {
+    pub apps: Vec<App>,
+    pub complete: bool,
+}
+
+pub fn inventory(root: &Path) -> Result<Inventory> {
     let mut rows = Vec::new();
+    let mut complete = true;
     let path = root.join(APPS);
-    if !path.try_exists()? {
-        return Ok(rows);
-    }
-    if !path.symlink_metadata()?.is_dir() {
+    let metadata = match path.symlink_metadata() {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Inventory {
+                apps: rows,
+                complete,
+            });
+        }
+        Err(e) => return Err(e),
+    };
+    if !metadata.is_dir() {
         return Err(std::io::Error::other("invalid web app directory"));
     }
-    for dir in fs::read_dir(path)?.take(2 * LIMIT + 4) {
+    // One look ahead detects a truncated directory without opening
+    // any additional app. Keep the existing limit on metadata reads.
+    for (index, dir) in fs::read_dir(path)?.enumerate() {
+        if index == 2 * LIMIT + 4 {
+            complete = false;
+            break;
+        }
         let dir = dir?;
         let Some(file) = dir.file_name().to_str().map(str::to_owned) else {
             continue;
         };
         let id = file.strip_prefix(".off-").unwrap_or(&file);
-        if valid_id(id)
-            && let Some(name) = title(&dir.path())
-        {
+        if !valid_id(id) {
+            continue;
+        }
+        if let Some(name) = title(&dir.path()) {
             rows.push(App {
                 id: id.into(),
                 name,
@@ -522,11 +548,17 @@ pub fn apps(root: &Path) -> Result<Vec<App>> {
                     .symlink_metadata()
                     .is_ok_and(|m| m.is_file()),
             });
+        } else {
+            complete = false;
         }
     }
     rows.sort_by(|a, b| a.id.cmp(&b.id));
+    complete &= rows.len() <= LIMIT;
     rows.truncate(LIMIT);
-    Ok(rows)
+    Ok(Inventory {
+        apps: rows,
+        complete,
+    })
 }
 #[cfg(test)]
 mod tests {

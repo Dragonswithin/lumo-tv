@@ -25,7 +25,7 @@ if [[ $1 != inside ]]; then
     # The released 1.7.0 client predates the installed-apps methods.
     if [[ -f $scratch/app/app/src/main/java/app/lumoremote/InstalledApps.kt ]]; then
         cp "$here/tests/InstalledAppsContractTest.kt" "$tests/"
-    elif [[ ${LUMO_PHONE_CASE:-} == installedAppsFollowTheStore ]]; then
+    elif [[ ${LUMO_PHONE_CASE:-} == installedApps* ]]; then
         echo 'Choose a LUMO_REMOTE_REV with Installed apps.' >&2
         exit 2
     fi
@@ -56,6 +56,7 @@ done
 sleep 0.5
 
 export TMPDIR=$scratch/tmp LUMO_TV_HOST=$address LUMO_TV_PIN=$tv/pin
+export LUMO_LAB_WEB_APPS=$tv/extras/web-apps
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk} ANDROID_USER_HOME=$scratch/android
 # Java takes the home folder of the user, who is root in here.
 export GRADLE_USER_HOME=$gradle JAVA_TOOL_OPTIONS="-Djava.io.tmpdir=$TMPDIR -Duser.home=$HOME"
@@ -67,7 +68,7 @@ tests=()
 if [[ -n ${LUMO_PHONE_CASE:-} ]]; then
     [[ $LUMO_PHONE_CASE =~ ^[a-zA-Z][a-zA-Z0-9_]*$ ]] || exit 2
     suite=LumoPhoneContractTest
-    if [[ $LUMO_PHONE_CASE == installedAppsFollowTheStore ]]; then
+    if [[ $LUMO_PHONE_CASE == installedApps* ]]; then
         suite=InstalledAppsContractTest
     fi
     tests=(--tests "app.lumoremote.$suite.$LUMO_PHONE_CASE")

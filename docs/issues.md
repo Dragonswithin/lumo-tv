@@ -76,7 +76,8 @@ and the earlier manager comparison have different scope.
   can advertise app inputs and some foreground programs. The working
   Android source checks the selected row despite a stale input name.
   A complete list of unopened stock apps is unavailable on the
-  reference firmware. Check Web launch,
+  reference firmware. [Partial Web app lists](phone-api.md#when-part-of-the-app-list-is-missing)
+  now keep healthy rows without confirming a removal. Check Retry and Web launch,
   other Android versions and input capabilities. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
   one picture stayed paused at 1.5 s while Base received the cue,
   cleared it and restored it. [On the TV](changes/player-install.md#captions-from-a-paired-remote)
