@@ -341,7 +341,11 @@ fn households(library: &mut Jellyfin) {
     let holiday = inside(&mixed.id);
     assert_eq!(names(&inside(&holiday[0].id)), ["Beach", "Pool"]);
     // A library goes by the name, a collection by the year, and a playlist as somebody has made it.
-    assert_eq!(names(&inside(&films.id)), ["Amber (2012)", "Birch (2001)"]);
+    let films = inside(&films.id);
+    assert_eq!(
+        names(&films),
+        ["Amber (2012)", "Birch (2001)", "Signs (1990)"]
+    );
     let trees = inside(&collections.id);
     assert_eq!(names(&trees), ["Trees"]);
     let trees = inside(&trees[0].id);
@@ -371,6 +375,9 @@ fn households(library: &mut Jellyfin) {
     let title = library.title(&trip[0].id).expect("details");
     assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
     assert!(matches!(library.open(&wish(&trip[0])), Ok(Data::Mp4(_))));
+    // The subtitles of a disc are on in this file. Nobody has chosen them.
+    let signs = library.open(&wish(&films[2]));
+    assert!(matches!(signs, Ok(Data::File { .. })));
     let film = library.search("Fog").expect("search").remove(0);
     let title = library.title(&film.id).expect("details");
     for (language, lines) in [

@@ -14,7 +14,7 @@
 //! Each connection has a thread and lasts until the client closes it.
 use httparse::{EMPTY_HEADER, Request, Status};
 use lumo_player::library::{Item, Kind, Library, Medium, Moment, Range, Wish};
-use lumo_player::sample::{CODE, LOOKS, SERVER, Sample, Stream, USER};
+use lumo_player::sample::{CODE, DISC, LOOKS, SERVER, Sample, Stream, USER};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs::File;
@@ -290,7 +290,17 @@ impl StandIn {
                 && names(&profile["VideoCodec"], codecs[0])
                 && names(&profile["AudioCodec"], codecs[1])
         };
-        let fits = profiles.is_some_and(|profiles| profiles.iter().any(fits));
+        // The real one takes the usual subtitles if the player does not say which, and draws those
+        // of a disc into the picture.
+        let is_drawn = |stream: &Value| {
+            stream["Codec"] == DISC
+                && match body["SubtitleStreamIndex"].as_i64() {
+                    Some(wanted) => stream["Index"] == wanted,
+                    None => stream["IsDefault"] == true,
+                }
+        };
+        let is_drawn = streams.as_array().unwrap().iter().any(is_drawn);
+        let fits = !is_drawn && profiles.is_some_and(|profiles| profiles.iter().any(fits));
         source["SupportsDirectPlay"] = fits.into();
         source["SupportsDirectStream"] = fits.into();
         source["SupportsTranscoding"] = (!fits).into();
@@ -392,7 +402,7 @@ fn stream((index, stream): (u32, &Stream)) -> Value {
     let mut json = json!({
         "Type": if is_sound { "Audio" } else { "Subtitle" }, "Index": index,
         "Codec": stream.codec, "Language": stream.language,
-        "IsDefault": index == 1, "IsForced": false, "IsExternal": false,
+        "IsDefault": index == 1 || stream.codec == DISC, "IsForced": false, "IsExternal": false,
     });
     if let Some(name) = stream.name {
         json["Title"] = name.into();
@@ -401,7 +411,7 @@ fn stream((index, stream): (u32, &Stream)) -> Value {
         json["Channels"] = stream.channels.into();
         json["SampleRate"] = 48000.into();
     } else {
-        json["IsTextSubtitleStream"] = true.into();
+        json["IsTextSubtitleStream"] = (stream.codec != DISC).into();
         json["SupportsExternalStream"] = true.into();
     }
     json

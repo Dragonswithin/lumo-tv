@@ -65,6 +65,8 @@ const fn subtitles(language: &'static str) -> Stream {
     }
 }
 
+/// Subtitles as a disc has them. They are pictures, and the file says that they are on.
+pub const DISC: &str = "PGSSUB";
 const COMMENTARY: Stream = Stream {
     name: Some("Commentary"),
     ..sound("aac", "eng", 2)
@@ -74,6 +76,10 @@ const RICH: Streams = &[
     COMMENTARY,
     subtitles("eng"),
     subtitles("deu"),
+    Stream {
+        codec: DISC,
+        ..subtitles("eng")
+    },
 ];
 const CONVERTED: Streams = &[sound("dts", "eng", 6), subtitles("eng")];
 const PLAIN: Streams = &[sound("aac", "eng", 2)];
@@ -386,6 +392,7 @@ impl Library for Sample {
             about: entry.about.into(),
             picture: entry.picture.clone(),
             tracks: streams
+                .filter(|(_, stream)| stream.codec != DISC)
                 .map(|(number, stream)| track(number, stream, entry.streams))
                 .collect(),
             parts,

@@ -10,6 +10,7 @@ server lists them by their name.
 from copy import copy
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import time
 
@@ -27,6 +28,27 @@ PARTS = ("Birch (2001) - part1", "Birch (2001) - part2")
 CUE = "1\n00:00:01,000 --> 00:00:03,000\n{}\n"
 
 
+def disc(path):
+    """Subtitles as a Blu-ray disc has them: a white box from 1 to 3 s, in a picture of 640x360."""
+    width, height, left, top = 320, 40, 160, 300
+
+    def part(kind, seconds, data=b""):
+        return b"PG" + struct.pack(">IIBH", seconds * 90000, 0, kind, len(data)) + data
+
+    def screen(number, state, *things):
+        return struct.pack(">HHBHBBBB", 640, 360, 0x10, number, state, 0, 0, len(things)) + b"".join(things)
+
+    area = struct.pack(">BBHHHH", 1, 0, left, top, width, height)
+    white = bytes([0, 0, 1, 235, 128, 128, 255])
+    # Each line is one run of the first color.
+    lines = bytes([0, 0xC0 | width >> 8, width & 255, 1, 0, 0]) * height
+    box = (struct.pack(">HBB", 0, 0, 0xC0) + (len(lines) + 4).to_bytes(3, "big")
+           + struct.pack(">HH", width, height) + lines)
+    shows = screen(0, 0x80, struct.pack(">HBBHH", 0, 0, 0, left, top))
+    path.write_bytes(part(0x16, 1, shows) + part(0x17, 1, area) + part(0x14, 1, white) + part(0x15, 1, box)
+                     + part(0x80, 1) + part(0x16, 3, screen(1, 0)) + part(0x17, 3, area) + part(0x80, 3))
+
+
 def make(film):
     clip = Path("clip.mp4")
     subprocess.run([
@@ -39,6 +61,13 @@ def make(film):
         path = Path("more", name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(clip, path)
+    subtitles, signs = Path("signs.sup"), Path("more/Films/Signs (1990)/Signs (1990).mkv")
+    disc(subtitles)
+    signs.parent.mkdir()
+    # Dark, so that a white box stands out.
+    subprocess.run(["ffmpeg", "-v", "error", "-copyts", "-f", "lavfi", "-i", "color=c=0x101010:size=640x360:rate=24:duration=5",
+                    "-i", str(subtitles), "-map", "0:v", "-map", "1:s", "-c:v", "libx264", "-preset", "veryfast", "-c:s", "copy",
+                    "-metadata:s:s:0", "language=eng", "-disposition:s:0", "default", str(signs)], check=True)
     for number in range(PHOTOS):
         Path(f"more/Home/Trip/A{number:03}.jpg").touch()
     song = Path("more/Music/Singer/Album/01 Song.flac")
@@ -71,9 +100,9 @@ def add(viewer):
                        + (f"&collectionType={kind}" if kind else ""), {"LibraryOptions": options})
     viewer.request("/Library/Refresh", {})
     end = time.monotonic() + 45
-    # Two films of the usual library, seven videos and the photos.
+    # Two films of the usual library, eight videos and the photos.
     while (seen := viewer.request(f"/Items?userId={viewer.user}&recursive=true&mediaTypes=Video,Photo&limit=0")
-           ["TotalRecordCount"]) != 9 + PHOTOS:
+           ["TotalRecordCount"]) != 10 + PHOTOS:
         require(time.monotonic() < end, f"The server found only {seen} files")
         time.sleep(0.2)
     # The length of a video comes a moment later than its name.

@@ -137,7 +137,8 @@ fn it_says_the_same_as_the_sample() {
     );
     let streams = blue["MediaStreams"].as_array().unwrap();
     let codecs: Vec<_> = streams.iter().map(|stream| &stream["Codec"]).collect();
-    assert_eq!(codecs, ["hevc", "eac3", "aac", "subrip", "subrip"]);
+    let expected = ["hevc", "eac3", "aac", "subrip", "subrip", "PGSSUB"];
+    assert_eq!(codecs, expected);
     assert_eq!(
         room.get(&format!("/Items/{}", shows[0].id))["Type"],
         "Series"
@@ -157,11 +158,19 @@ fn a_film_comes_as_the_file_or_as_the_server_makes_it() {
     let room = Room::new("films");
     let mut sample = Sample::default();
     let [blue, night] = ["Blue", "Night"].map(|name| sample.search(name).unwrap().remove(0).id);
-    let profile = json!({"DeviceProfile": {"DirectPlayProfiles": [
-        {"Type": "Video", "Container": "mkv", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"},
-    ]}});
+    let ask = |id: &str, subtitles: Value| {
+        let profile = json!({"SubtitleStreamIndex": subtitles, "DeviceProfile": {"DirectPlayProfiles": [
+            {"Type": "Video", "Container": "mkv", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"},
+        ]}});
+        room.post(&format!("/Items/{id}/PlaybackInfo"), &profile)
+    };
+    // The subtitles of its disc are on until somebody says something else.
+    for (subtitles, is_file) in [(Value::Null, false), (5.into(), false), (3.into(), true)] {
+        let source = &ask(&blue, subtitles)["MediaSources"][0];
+        assert_eq!(source["SupportsDirectPlay"], is_file);
+    }
     let form = |id: &str| {
-        let source = &room.post(&format!("/Items/{id}/PlaybackInfo"), &profile)["MediaSources"][0];
+        let source = &ask(id, (-1).into())["MediaSources"][0];
         let url = source["TranscodingUrl"].as_str().map(str::to_owned);
         (source["SupportsDirectPlay"] == true, url)
     };

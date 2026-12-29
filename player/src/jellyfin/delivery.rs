@@ -119,7 +119,10 @@ impl Active {
                 "UserId":self.user_id,"MediaSourceId":sid,"StartTimeTicks":ticks(wish.from),
                 "MaxStreamingBitrate":LIMIT,"EnableDirectPlay":direct.is_some(),"EnableDirectStream":direct.is_some(),
                 "EnableTranscoding":true,"AllowVideoStreamCopy":copy,"AllowAudioStreamCopy":copy_sound,
-                "DeviceProfile":profile(copy,direct)
+                "DeviceProfile":profile(copy,direct),
+                // None, because the player shows them itself. If this is missing, the server takes
+                // the usual ones. It draws those of a disc into the picture and converts it for that.
+                "SubtitleStreamIndex":-1
             });
             if let Some(sound) = sound {
                 request["AudioStreamIndex"] = sound.number.into();
