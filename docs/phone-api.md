@@ -226,6 +226,25 @@ disable, enable and removal. The button stayed separate from the
 reported rows. Android layout, lifecycle events on a handset and
 physical stock firmware still need observation.
 
+### SmartCast after HDMI
+
+The stock current-input name on this firmware can still be the
+previous HDMI port after an app opens. The selected row of the
+input list follows the change. A status check based on the old
+name can miss a native app for the entire visit.
+
+On sets listing SmartCast as an app input and lacking Lumo Hub,
+the Android client reads the list in place of the short name.
+The poll interval is unchanged. The list reply is larger. Only a
+selected SmartCast row permits a subsequent foreground app read.
+On a return to HDMI, an old app report must stay out of the list.
+
+An Android JVM check simulated a stale name in both directions.
+Remote identified the app on the first poll, then made just the
+input-list read on return. A Hub TV retained its short read.
+There was no physical stock trial. Apps the TV never reports
+remain unknown.
+
 ### Waiting for a Web app
 
 A first Litefin frame on the reference TV took 5.56 s. After

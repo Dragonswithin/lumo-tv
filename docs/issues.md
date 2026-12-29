@@ -72,7 +72,9 @@ and the earlier manager comparison have different scope.
   keyboard and opened Player in 397 ms. The [Android 17 remote](changes/player-install.md#opening-player-from-installed-apps)
   showed all four programs and opened Player. [App changes](changes/hub.md#recognizing-an-installed-package-and-its-update)
   reached the phone inventory in an isolated test with the ARM Hub.
-  Stock SmartCast reports app inputs and some foreground programs.
+  [Stock SmartCast after HDMI](phone-api.md#smartcast-after-hdmi)
+  can advertise app inputs and some foreground programs. The working
+  Android source checks the selected row despite a stale input name.
   A complete list of unopened stock apps is unavailable on the
   reference firmware. Check Web launch,
   other Android versions and input capabilities. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
