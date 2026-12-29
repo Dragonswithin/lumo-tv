@@ -3,8 +3,12 @@
 **M60-D1 · firmware 11.0.120.1-1 · group 215 · December 28, 2026**
 
 The reference TV runs [Lumo as its only system](../alone.md).
-Use the [installed build and rollback](../handoff.md) for a new
-comparison. The [release issues](../issues.md) distinguish measurements
+Use the recorded result for the [installed build](../handoff.md) as
+the control. Start only the new candidate in a disposable guest and
+check what changed. Keep the fixed fallback for failures. Ship ready
+changes together in one TV restart under the
+[project rule](../../AGENTS.md#one-guest-start-and-one-fixed-fallback).
+The [release issues](../issues.md) distinguish measurements
 on this TV from guest results and work that still needs an observer.
 
 For work on the current base, see [movie completion](movie-completion.md),

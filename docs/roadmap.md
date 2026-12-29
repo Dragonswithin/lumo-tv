@@ -16,7 +16,7 @@ firmware of the chips stay as they are, and nothing else of the original does.
 The reference M60-D1 now runs [Lumo as its only system](alone.md).
 The owner confirmed the clean installation. Build new apps against this
 base. Keep [the owner's root access](install.md#keeping-root-access)
-and plan app rollback from outside the app. Initial installation requires
+and the [fixed fallback](handoff.md) for reference TV testing. Initial installation requires
 existing root access. Lumo provides no rooting assistance or device recovery.
 
 ## Finish line
@@ -683,8 +683,8 @@ An update is another app change. It uses the same package, trial,
    to a staging area, verifies the signature and stops on any mismatch.
    Confirm secure connections, a wrong clock, a lost connection and a
    full disk in the guest before relying on it.
-4. **Keep the way back.** Save the running Lumo version before the trial.
-   Undo returns to it, and the original app remains available. Refuse an
+4. **Keep the way back.** Preserve the automatic protections during a trial.
+   On the reference TV the [fixed fallback](handoff.md) stays available. Refuse an
    older or repeated package unless the owner asks for that version.
 
 Lumo does not check for or install updates on its own unless the owner
