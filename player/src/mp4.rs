@@ -163,6 +163,12 @@ impl Movie {
         })
     }
 
+    /// End of the indexed picture track on the movie clock, in
+    /// microseconds for the link to Base. Seeking keeps this timeline.
+    pub(crate) fn video_end(&self) -> Result<i64> {
+        Ok(self.video.end()? / 1000)
+    }
+
     /// The decoder receives the preceding sync sample and the
     /// pictures between it and the target. Base suppresses preroll.
     pub fn seek(&mut self, to: Duration) -> Result<()> {

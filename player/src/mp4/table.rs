@@ -177,6 +177,7 @@ pub(super) struct Sample {
     pub(super) at: u64,
     pub(super) len: usize,
     pub(super) pts: i64,
+    end_tick: i64,
     pub(super) key: bool,
 }
 
@@ -195,8 +196,7 @@ pub(super) struct Index {
     // advances from here through tables alone without reading media.
     marks: Vec<(i64, Cursor)>,
     latest_key: Option<i64>,
-    first: i64,
-    last: i64,
+    end_tick: i64,
 }
 
 impl Index {
@@ -301,8 +301,7 @@ impl Index {
                 cursor: Cursor::default(),
                 marks: Vec::new(),
                 latest_key: None,
-                first: i64::MAX,
-                last: i64::MIN,
+                end_tick: i64::MIN,
             },
         ))
     }
@@ -354,7 +353,13 @@ impl Index {
         let pts = self.clock.stamp(c.dts + offset)?;
         c.dts += i64::from(c.step.next(&self.steps)?);
         c.sample += 1;
-        Ok(Sample { at, len, pts, key })
+        Ok(Sample {
+            at,
+            len,
+            pts,
+            end_tick: c.dts + offset,
+            key,
+        })
     }
 
     pub(super) fn check(&mut self) -> Result<(u64, i64)> {
@@ -363,8 +368,10 @@ impl Index {
         if !(-10 * SECOND..=DAY + 10 * SECOND).contains(&sample.pts) {
             return Err(unsupported());
         }
-        self.first = self.first.min(sample.pts);
-        self.last = self.last.max(sample.pts);
+        // The last sample in file order need not be last on screen.
+        // Add each sample's own duration before comparing their ends.
+        // Convert just the latest end to avoid another division per packet.
+        self.end_tick = self.end_tick.max(sample.end_tick);
         if sample.key {
             if self.latest_key.is_some_and(|prev| sample.pts <= prev) {
                 return Err(unsupported());
@@ -381,6 +388,10 @@ impl Index {
         Ok((self.cursor.byte, sample.pts))
     }
 
+    pub(super) fn end(&self) -> Result<i64> {
+        self.clock.stamp(self.end_tick)
+    }
+
     pub(super) fn reset(&mut self) -> Result<()> {
         if self.cursor.sample != self.sizes.count
             || self.cursor.chunk != self.offsets.len()
@@ -390,14 +401,14 @@ impl Index {
         }
         // Keep one complete timeline. A trimmed or repeated edit needs
         // a different sequence of packets from the server.
-        if let Some(end) = self.clock.end() {
-            let until = self.last
-                + self
-                    .clock
-                    .span(i64::from(self.steps.last().ok_or_else(bad)?[1]))?;
-            if end.abs_diff(until) > 100_000_000 {
-                return Err(unsupported());
-            }
+        let until = self.end()?;
+        if until > DAY + 10 * SECOND
+            || self
+                .clock
+                .end()
+                .is_some_and(|end| end.abs_diff(until) > 100_000_000)
+        {
+            return Err(unsupported());
         }
         self.cursor = Cursor::default();
         Ok(())

@@ -244,7 +244,10 @@ impl Stream {
                 self.ready
                     .push_back(Message::new(number, Kind::SoundEnd, end));
             }
-            let end = self.video.end()?;
+            let end = match movie {
+                Movie::Mp4(file) => file.video_end()?,
+                Movie::Matroska(_) => self.video.end()?,
+            };
             if end < self.from {
                 return Err(bad());
             }

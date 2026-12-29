@@ -658,3 +658,39 @@ Search after a fresh sign-in gave 4.5 s, the 4 s keyframe of the
 smaller copy and its subtitle. Mark Watched removed it from
 Continue Watching. These checks used an isolated Jellyfin 12.4.
 The [prepared TV update](../handoff.md) predates this work.
+
+## The last picture in an MP4
+
+**December 29, native Player on a computer.** At `6f30aea` the end
+message for a 240-picture film came at 10 s. The final picture
+began at 9.958333 s and had a two-second duration. The reader
+already walked all the samples, but the sender estimated the end
+from the previous gap whenever the file had no fixed rate.
+
+Player now uses [the indexed timeline](../../player/README.md#reading-mp4).
+The new file test measured 11.958333 s, both from Play and after
+a jump to 11 s. With B pictures the last packet in file order had
+a different start time. Its own duration brought the end to
+11.916666 s on both paths. Play sent 240 pictures. The jump sent 48 starting with the
+preceding key picture. Both
+ordinary 24 fps tests still matched H.264 and HEVC reference
+images with an end at exactly ten seconds.
+
+For two more AVC films we left the sample timing in the MP4 and
+removed it from the coded sequence. These were six seconds long
+at 1280 × 720, with reordered pictures and one key per second.
+The table counts decoded images matching the reference from
+each preceding key picture.
+
+| File | Play | Jump to 4.3 s | Back to 1.2 s |
+| --- | ---: | ---: | ---: |
+| 24 fps | 144 | 48 | 120 |
+| 25 fps | 150 | 50 | 125 |
+
+Each timestamp matched the frame number divided by the rate to
+the microsecond sent to Base. Each rate declaration matched the
+file and each end was 6,000,000 microseconds. This covers the
+sender. The first and last visible pictures, especially on a seek
+into a long hold, still need a panel check. Cast and Matroska use
+their existing end messages. To undo this change restore the
+earlier Player MP4 and feed sources together.

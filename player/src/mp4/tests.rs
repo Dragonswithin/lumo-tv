@@ -147,6 +147,19 @@ fn signed_presentation_times_file_order_gaps_and_sync_samples() -> Result<()> {
 }
 
 #[test]
+fn the_last_display_interval_can_precede_the_last_packet() -> Result<()> {
+    // Presentation times in decode order are 0, 120, 40 and 80 ms.
+    let mut file = example();
+    set(&mut file, b"ctts", 5, 80);
+    set(&mut file, b"ctts", 9, (-40i32) as u32);
+    let mut movie = open(file)?;
+    assert_eq!(movie.video_end()?, 160_000);
+    movie.seek(Duration::from_millis(140))?;
+    assert_eq!(movie.video_end()?, 160_000);
+    Ok(())
+}
+
+#[test]
 fn offset_runs_keep_their_sign_and_cover_the_whole_film() {
     use super::table::steady;
     // A shared origin need not coincide with a decode step. Offsets

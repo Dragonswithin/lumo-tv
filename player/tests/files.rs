@@ -853,3 +853,64 @@ mod transport {
         assert!(t.playing().is_none());
     }
 }
+
+/// The next display time is part of the sample table. The previous
+/// gap is a poor guess for a still held at the end of the file.
+#[test]
+#[ignore = "requires ffmpeg"]
+fn mp4_held_last_picture_plays_through_a_seek_into_the_hold() {
+    // The long last sample is presented just before the final B-frame
+    // group ends in the reordered case. Its end still comes last.
+    held_last_picture("0", 11_958_333);
+    held_last_picture("3", 11_916_666);
+}
+
+fn held_last_picture(b_frames: &str, expected_end: i64) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+    use lumo_player::mp4;
+
+    let (_room, source) = make_file(
+        "tail",
+        "libx264",
+        "tail.mp4",
+        &[
+            "-bf",
+            b_frames,
+            "-x264-params",
+            "b-adapt=0",
+            "-bsf:v",
+            "setts=pts=PTS:dts=DTS:duration='if(eq(N,239),48,DURATION)'",
+            "-video_track_timescale",
+            "24000",
+        ],
+    );
+    let file = fs::File::open(&source).unwrap();
+    let size = file.metadata().unwrap().len();
+    let movie = mp4::Movie::open(Box::new(file), size, None).unwrap();
+    assert!(movie.tracks.video.duration.is_none());
+    let mut feed = Feed::new(Data::Mp4(Box::new(movie)), Duration::ZERO, 1).unwrap();
+    for (number, from, expected) in [(1, 0, 240), (2, 11, 48)] {
+        if number != 1 {
+            feed.seek(number, Duration::from_secs(from)).unwrap();
+        }
+        let mut pictures = 0;
+        let mut last = None;
+        let mut end = None;
+        while let Some(m) = feed.message().unwrap() {
+            assert_eq!(m.number, number);
+            match m.kind {
+                Kind::Picture => {
+                    pictures += 1;
+                    last = last.max(Some(m.pts));
+                }
+                Kind::VideoEnd => end = Some(m.pts),
+                Kind::Start => assert_eq!(m.pts, from as i64 * 1_000_000),
+                _ => {}
+            }
+        }
+        assert_eq!(pictures, expected);
+        assert_eq!(last, Some(9_958_333));
+        assert_eq!(end, Some(expected_end));
+    }
+}

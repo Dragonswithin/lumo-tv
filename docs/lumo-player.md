@@ -309,10 +309,17 @@ at 320 × 180 and 24 fps, decoding the outgoing messages on a computer
 matched the source picture by picture. H.264 and HEVC both matched
 240 from the start, 48 from the keyframe before 8.3 seconds, then
 144 from the keyframe before 4.5 seconds. That includes all 96 frames
-of the first four seconds and the final image. Each MP4 end message
-reported 9,999,999 microseconds. The file remained open through
-both seeks. Matroska retained the previous result of 9,999,666
-microseconds for the same test. Panel timing is unverified.
+of the first four seconds and the final image. The file remained
+open through both seeks. [Using the sample durations](changes/player-install.md#the-last-picture-in-an-mp4)
+changed each MP4 end message from 9,999,999 to 10,000,000 microseconds.
+It also kept a still image on the timeline for nearly two more
+seconds in a variable-rate test. Matroska retained the previous
+result of 9,999,666 microseconds for the ten-second test.
+
+Two silent 1280 × 720 AVC files relied on MP4 timing alone.
+Player sent the matching 24 and 25 fps declarations, even with
+reordered pictures and a jump in each direction. Panel timing
+is unverified.
 
 A fresh Jellyfin 12.4 server sent the HEVC file directly. A request at
 4.5 seconds delivered 146 packets beginning at the four-second key

@@ -436,6 +436,12 @@ to the preceding key picture, without requesting intermediate packets.
 For active tracks it follows file order, using the same connection
 for contiguous media and gaps up to 64 KiB.
 
+For each picture the reader adds the sample duration to its
+presentation time in track ticks. It keeps the greatest end time
+across the whole index. Only that result is scaled to the clock in
+the end message. A seek uses the same end time. The last packet in
+decode order can precede another picture on screen.
+
 The file test compares a progressive HEVC file, an AVC file with
 the index first and a second AVC file with signed composition offsets
 at 24000/1001 fps. All 720 packets matched ffprobe for bytes, key

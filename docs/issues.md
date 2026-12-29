@@ -123,9 +123,11 @@ and the earlier manager comparison have different scope.
   matched the position saved on Back, previously 132 ms apart.
   [Untimed AVC](lumo-player.md#matroska-timing-on-the-tv) with 25 fps
   timestamps started at 25 with the matching Matroska declaration
-  and 60 when the file said 24. Both reached 300/300. Check MP4,
-  motion and the first visible picture. The memory guard rose by
-  one on four first movie visits after restart. In one it stayed zero
+  and 60 when the file said 24. Both reached 300/300. [MP4 timing](changes/player-install.md#the-last-picture-in-an-mp4)
+  and the end of a long final image passed on the computer. Check
+  motion, the first picture and the held image on the panel.
+  The memory guard rose by one on four first movie visits after
+  restart. In one it stayed zero
   through sign-in, then rose between Play and the first pause. On
   another it stayed zero until at least the early read after Play.
   Check the cause and resume with Jellyfin on the TV.
