@@ -36,7 +36,7 @@ row stands on the ones above it.
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
 | 8 | Installing the base and restoring a Lumo release | [Lumo as the only system](alone.md) runs on the reference TV. The USB restore mode accepts a Lumo release. The [signed first trial](install.md#evidence-and-remaining-checks) preserved the original system in a guest. Both SSH and a mounted FAT32 drive started the trial. An [update from the menu](alone.md#an-update-from-the-menu) works in the emulator, with a signed package on a USB drive. |
 | 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | On the TV as an [optional input](alone.md#chromecast), with Google's own receiver and the chip's decoder. Phones and PCs cast films up to 4K at 60 with HDR10, and YouTube up to 1440p at 60. The owner has seen both, see [what is right and what is not](handoff.md). Missing: films with copy protection, and YouTube at 60 without skips. |
-| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) ran in the lab and remains off the reference TV. |
+| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) is installed alongside Litefin on the reference TV. |
 
 Everything that Lumo adds beyond the base is
 [an extra](board.md#the-base-and-the-extras) that can be turned off or removed.
@@ -538,12 +538,14 @@ real TV before these work too:
 ### Lumo Player
 
 **In development.** [Lumo Player](lumo-player.md) opens from
-Home → Apps. The virtual remote and an isolated Jellyfin server
+Home → Apps on the [owner build](changes/player-install.md#installing-base-and-player-separately). The virtual remote and an isolated Jellyfin server
 exercised sign-in, search, captions, pause, return to the same
 row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
 on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-update-pairs)
-cover separate addition, replacement and removal. Keep the
-results distinct from physical TV measurements. Use one TV playback path for films, music
+cover separate addition, replacement and removal. A [real TV
+visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
+Direct Play to the last half-second marker on both halves and a
+return to the same result. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
@@ -692,23 +694,23 @@ Lumo across a restart.
 
 ### AI control for every Lumo app
 
-**Lumo CLI, the emulator and Lumo TV have a server. [The one on the TV](assistants.md)
-is built, with ten tools, and worked in the emulator. No assistant has used it on a TV yet,
-and Lumo CLI does not pass on its tools.** Points 2, 4 and 5 below are done. An AI assistant
-should be able to use each Lumo app through a built-in
-[MCP](https://modelcontextprotocol.io) server.
-The model is the ArtCraft desktop apps, such as
-[PhotoCraft](https://github.com/storytold/photocraft). Every action there is
-a named command, and the app, its command line and its MCP server all run
-the same commands.
+[Phone Control](assistants.md) serves MCP on its existing encrypted
+connection. [Hub](../hub/src/mcp.rs), [Web Engine](../web/src/mcp.rs)
+and [Player](../player/src/mcp.rs) have local tools. The emulator and
+Lumo CLI have their own servers. A PC using the remote API has a
+different pairing from an assistant using the TV's MCP service.
+The version-aware connection between them remains open. The design
+follows the shared commands used by the UI, CLI and MCP in the
+ArtCraft applications such as [PhotoCraft](https://github.com/storytold/photocraft).
+The server of Phone Control covers points 2, 4 and 5 below and worked in the
+emulator. No assistant has used it on a TV yet.
 
 1. **Name every action once.** Give each command an ID, a description and
    typed parameters. The screen, scripts and the MCP server use that one
    list, so an assistant can do what a person can and nothing hidden.
-2. **Put a server on the TV.** It belongs to the phone control and uses the same
-   encrypted connection and port, so Lumo TV opens no new one. An assistant is
-   paired with the number on the screen, like a phone. The TV lists it and can
-   remove it.
+2. **Use a separate pairing.** The TV displays the number for the
+   new assistant, lists it and lets the owner remove it. Keep that
+   identity separate from a remote control.
 3. **Connect it from a computer.** [`lumo-cli mcp`](https://github.com/Dragonswithin/lumo-cli#use-lumo-cli-from-an-ai-agent)
    runs there over standard input and output, which every MCP client can use.
    Today it has tools of its own for status, inputs, keys, apps, volume and

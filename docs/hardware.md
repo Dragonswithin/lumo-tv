@@ -20,7 +20,7 @@ chip's own software has it, but Lumo has never used it on a TV.
 | Motion processor and 120 Hz panel | Smooth motion, low latency, zones of lamps | In use | |
 | Picture processor | Color, contrast, noise, sharpness, picture sizes | In use | Tables for exact colors after a measurement (not tried) |
 | HDR | HDR10 and HLG | The owner filmed both at 4K60 over Cast | Verify each HDMI route independently, including HDMI-5 signaling and panel output |
-| Dolby Vision | Internal playback and HDMI are separate paths | Internal 4K24 filmed, 30 fps ceiling in Base and Cast | Initial brightness and post-seek flash. Split or frozen picture above 30 internally. Preserve HDMI. |
+| Dolby Vision | Internal playback and HDMI are separate paths | [Internal 4K24 and 30 filmed](changes/movie-completion.md#both-halves-at-24-and-30-fps), 30 fps ceiling in Base and Cast | First-use memory guard burst. Initial brightness and post-seek flash. End at 30 and colors unconfirmed. Split or frozen picture above 30 internally. Preserve HDMI. |
 | Sound processor | Equalizer, leveling, limiter, mixing and decoding | [Optical stereo from AAC over Cast](changes/film-sound.md#real-tv-with-an-optical-soundbar) heard on the M60-D1. The [second count after a backward seek](changes/film-sound.md#the-first-word-after-seeking) included the full word. Check the [cold 24 fps timing step](changes/film-sound.md#cold-24-and-25-fps-with-the-converter-estimate). | Validate speakers, analog, ARC, channels, format changes and lip sync. Plus to Dolby Digital conversion remains off. |
 | HDMI 1 to 4 | Up to 4K at 60 | In use | |
 | HDMI-5 | 1080p at 120, 4K at 60 | In use | HDR is being looked at |

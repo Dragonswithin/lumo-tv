@@ -6,6 +6,19 @@ use std::net::TcpListener;
 use std::thread;
 
 #[test]
+fn the_tv_keyboard_can_capitalize_the_first_letter_of_a_url() {
+    assert_eq!(
+        Origin::read("Https://Example.ORG/Films").unwrap().address(),
+        "https://example.org:443/Films"
+    );
+    assert_eq!(
+        Origin::read("HTTP://192.168.1.1:8096").unwrap().address(),
+        "http://192.168.1.1:8096"
+    );
+    assert!(Origin::read("https:/例").is_err());
+}
+
+#[test]
 fn one_server_and_one_base_path() {
     let home = Origin::read("192.168.2.3").unwrap();
     assert_eq!(home.address(), "http://192.168.2.3:8096");
@@ -69,25 +82,6 @@ fn parse(text: &str, at: Option<u64>) -> Result<Vec<u8>> {
     let mut source = response(BufReader::with_capacity(1, text.as_bytes()), at)?;
     source.read_to_end(&mut data)?;
     Ok(data)
-}
-
-#[test]
-fn a_scheme_can_start_with_a_capital() {
-    for (typed, address) in [
-        ("Https://films.example", "https://films.example:443"),
-        (
-            "HTTPS://Films.example/Jelly",
-            "https://films.example:443/Jelly",
-        ),
-        ("Http://films.local", "http://films.local:80"),
-    ] {
-        let origin = Origin::read(typed).unwrap();
-        assert_eq!(origin.address(), address);
-        assert_eq!(Origin::read(address).unwrap().address(), address);
-    }
-    for wrong in ["Ftp://films.example", "https:/films.example", "é://films"] {
-        assert!(Origin::read(wrong).is_err(), "{wrong}");
-    }
 }
 
 #[test]

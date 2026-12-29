@@ -8,7 +8,7 @@ export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
-    $mode == --player-add || $mode == --player-update || $mode == --player-remove ]] || exit 2
+    $mode == --hub-program || $mode == --player-add || $mode == --player-update || $mode == --player-remove ]] || exit 2
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hub-release.XXXXXXXX")
 publish=
 cleanup() {
@@ -112,6 +112,11 @@ elif [[ $mode == --player-* ]]; then
         install -m 755 -t "$files/additions" -- "$binaries/lumo-player"
         install -m 644 "$binaries/ca-certificates-COPYRIGHT" "$files/additions/Player-CA-COPYRIGHT"
     fi
+elif [[ $mode == --hub-program ]]; then
+    [[ -s $files/lumo-hub ]] || stop 'Install Hub before updating its program.'
+    [[ -f $binaries/lumo-hub && -s $binaries/lumo-hub && ! -L $binaries/lumo-hub ]] ||
+        stop 'Expected a fresh Hub program.'
+    install -m 755 -t "$files" -- "$binaries/lumo-hub"
 elif [[ $mode == --network ]]; then
     install -m 755 -t "$files" -- "$binaries/lumo-net"
 elif [[ $mode == --phone ]]; then

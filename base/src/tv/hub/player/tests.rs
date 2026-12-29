@@ -713,3 +713,110 @@ fn pause_and_stop_can_overtake_an_unsent_jump() {
     tv.player_news(ticket, News::Nothing(None), now);
     assert_eq!(tv.player_order(), None);
 }
+
+#[test]
+fn local_focus_waits_for_the_presented_visit_and_never_returns_its_text() {
+    use serde_json::json;
+    let now = Instant::now();
+    let read = |tv: &Tv| {
+        let value: serde_json::Value = serde_json::from_str(&tv.focus().to_string()).unwrap();
+        (
+            value["page"].clone(),
+            value["row"].clone(),
+            value["opens"].clone(),
+        )
+    };
+    let hidden = (json!("other"), json!(null), json!(null));
+    let mut tv = apps(now, true);
+    assert_eq!(read(&tv), hidden);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("apps"), json!(0), json!("tv.player")));
+    press(&mut tv, Key::Ok, now);
+    assert_eq!(read(&tv), (json!("keyboard"), json!(null), json!(null)));
+
+    let mut tv = open(now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![Row::new("code", "Code", Value::Fact("123456".into()))],
+        now,
+    );
+    assert_eq!(read(&tv), hidden);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("player"), json!(0), json!("code")));
+    assert!(!tv.focus().to_string().contains("123456"));
+
+    let mut tv = open(now);
+    answer(&mut tv, ROOT, links(), now);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("player"), json!(0), json!("row.0")));
+    press(&mut tv, Key::Down, now);
+    assert_eq!(read(&tv), hidden);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("player"), json!(1), json!("row.1")));
+    let (mut tv, _) = playing(now);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(read(&tv), (json!("movie"), json!(null), json!(null)));
+}
+
+#[test]
+fn setup_focuses_the_answer_and_back_cancels_only_the_pending_code() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let focus = |tv: &Tv| tv.hub.as_ref().unwrap().row().unwrap().id.clone();
+    let action = |id: &str| Row::new(id, id, Value::Action);
+    let address = || {
+        Row::new(
+            "address",
+            "Server Address",
+            Value::Text(Question {
+                title: "Server Address".into(),
+                text: String::new(),
+                shortest: 1,
+                longest: 128,
+                secret: false,
+            }),
+        )
+    };
+    let picker = || vec![action("discover"), address()];
+    answer(&mut tv, ROOT, picker(), now);
+    assert_eq!(focus(&tv), "discover");
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, "servers", picker(), now);
+    press(&mut tv, Key::Ok, now);
+    let mut results = picker();
+    results.insert(0, action("server.0"));
+    answer(&mut tv, "servers", results, now);
+    assert_eq!(focus(&tv), "server.0");
+    press(&mut tv, Key::Ok, now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![
+            Row::new("code", "Your code", Value::Fact("001209".into())),
+            action("cancel"),
+        ],
+        now,
+    );
+    assert_eq!(focus(&tv), "code");
+    press(&mut tv, Key::Back, now);
+    let ask = tv.ask_hub().unwrap();
+    assert!(matches!(&ask.order, Request::Choose{row,choice:Choice::Action,..} if row=="cancel"));
+    send(&mut tv, ask, ROOT, picker(), now);
+    tv.pass(now + LOGIN);
+    assert!(tv.ask_hub().is_none());
+    assert_eq!(focus(&tv), "discover");
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Ok, now);
+    tv.answer(r#"{"order":"type","text":"cinema.invalid"}"#, now);
+    press(&mut tv, Key::Ok, now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![action("reconnect"), address(), action("discover")],
+        now,
+    );
+    assert_eq!(focus(&tv), "reconnect");
+    press(&mut tv, Key::Back, now);
+    assert!(tv.player_visit().is_none());
+}

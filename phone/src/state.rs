@@ -59,6 +59,12 @@ impl State {
         }
     }
 
+    /// An idle Base that supports paired launches reports a null shortcut.
+    /// An older Base omits it, even if it can identify the foreground app.
+    pub(crate) fn has_shortcuts(&self) -> bool {
+        self.0.get("shortcut").is_some()
+    }
+
     pub(crate) fn shortcut_ready(&self, ticket: &str) -> Result<bool, Refusal> {
         let status = &self.0["shortcut"];
         if self.0["on"] != true || self.0["screen"] != true || status["ticket"] != ticket {

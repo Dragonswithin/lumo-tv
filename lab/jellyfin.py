@@ -398,7 +398,12 @@ def tv_library(mode):
 
 
 def main():
-    require(socket.if_nameindex() == [(1, "lo")] and Path.cwd() == Path("/work"),
+    interfaces = [(1, "lo")]
+    if sys.argv[1:] == ["--player"]:
+        import os
+        if os.getenv("LUMO_PLAYER_CHECK") == "discovery":
+            interfaces.append((2, "playerlab"))
+    require(socket.if_nameindex() == interfaces and Path.cwd() == Path("/work"),
             "Use make check-jellyfin in a private network namespace")
     if sys.argv[1:] == ["--player"]:
         import player_client

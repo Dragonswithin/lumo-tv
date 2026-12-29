@@ -125,6 +125,15 @@ for layout in first alongside; do
     build installed changed player-update
     echo "other $layout" >> "$bin/lumo-phone"
     build changed phone phone
+    # A Base update must carry the installed Player and its inventory.
+    # A Base without the matching socket would strand that app.
+    cp "$bin/lumo-base" "$top/original-base"
+    echo /tmp/lumo-base/player-0001.sock > "$bin/lumo-base"
+    reject changed base
+    cp "$top/original-base" "$bin/lumo-base"
+    echo "new base $layout" >> "$bin/lumo-base"
+    build changed base base
+    mv "$top/original-base" "$bin/lumo-base"
     build changed removed player-remove
     cmp "$top/old/release.tar" "$top/removed/release.tar"
     if [[ $layout == first ]]; then check_consent; fi
@@ -141,6 +150,7 @@ def diff(left, right):
 assert diff("old", "installed") == {"etc/version", release.ADDITIONS, release.PLAYER, release.PLAYER_NOTICE}
 assert diff("installed", "changed") == {"etc/version", release.ADDITIONS, release.PLAYER}
 assert diff("changed", "phone") == {"etc/version", "bin/lumo-phone"}
+assert diff("changed", "base") == {"etc/version", "bin/lumo-base"}
 PY
 done
 echo 'Player additions, replacement, exact removal, other programs, notices and inverses checked.'

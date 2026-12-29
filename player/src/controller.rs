@@ -91,6 +91,8 @@ pub struct Controller {
     dropped: Option<u64>,
     /// The server has heard the start of this delivery.
     reported: bool,
+    /// Position last sent as paused. A final clock can arrive after the key.
+    paused_at: Option<Duration>,
     after_seek: bool,
     progress: Instant,
     report: Instant,
@@ -143,6 +145,7 @@ impl Controller {
             confirmed: title.title.item.position,
             dropped: Some(0),
             reported: false,
+            paused_at: None,
             after_seek: false,
             progress: now,
             report: now + REPORT,
@@ -290,6 +293,7 @@ impl Controller {
     }
 
     fn save(&mut self, moment: Moment) {
+        self.paused_at = (moment == Moment::Paused).then_some(self.confirmed);
         self.events.push_back(Event::Save(moment, self.confirmed));
     }
 
@@ -570,7 +574,11 @@ impl Controller {
         };
         self.film.taken = self.taken;
         let due = now >= self.report;
-        if first || before != self.film.state || due {
+        // Pause acknowledges the key immediately. Once Base actually holds
+        // the picture, correct both the next skip and the server's bookmark.
+        // An intervening moving clock may already have updated confirmed.
+        let settled = self.paused && held && self.paused_at != Some(self.confirmed);
+        if first || before != self.film.state || due || settled {
             self.tell();
         }
         // After a jump Base ignores stale cues until this confirmation.
@@ -584,7 +592,7 @@ impl Controller {
             self.save(Moment::Begins);
             self.report = now + REPORT;
         }
-        if self.after_seek || (first && self.paused) || (due && !self.paused && !begin) {
+        if settled || self.after_seek || (first && self.paused) || (due && !self.paused && !begin) {
             self.progress(now);
         }
         self.after_seek = false;

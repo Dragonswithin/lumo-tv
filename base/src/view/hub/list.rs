@@ -13,10 +13,10 @@ use crate::area::Area;
 use crate::canvas::Canvas;
 use crate::motion::Glide;
 use crate::shape::{circle, line, outline};
-use crate::text::{BODY, Font, NAME, SMALL, TITLE};
+use crate::text::{BODY, Font, NAME, NUMBER, SMALL, TITLE};
 use crate::view::menu;
 use crate::view::sheet::{PANEL, Sheet};
-use crate::view::style::{DIM, MINT, SAFE, SOFT, WHITE, faded};
+use crate::view::style::{DIM, INK, MINT, SAFE, SOFT, WHITE, faded};
 use crate::view::{Page, Row, Value};
 use lumo_line::page::Value as Kind;
 use std::time::Instant;
@@ -38,7 +38,89 @@ const PARTS: [Area; 3] = [
 ];
 const REMARK: Area = Area::new(DETAIL.x - 12, 912, DETAIL.width + 24, 100);
 
+pub(super) fn player_heading_end() -> i32 {
+    DETAIL.x + 82 + NAME.width(lumo_line::player::NAME)
+}
+
+// Player owns the wording, the server choice and the code. Recognize
+// only its two signed-out pages, never a similarly named film or app.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Setup {
+    Server,
+    Code,
+}
+
+impl Setup {
+    fn read(hub: &Hub) -> Option<Self> {
+        if !matches!(hub.name.as_str(), "player.home" | "player.servers") {
+            return None;
+        }
+        hub.page
+            .rows
+            .iter()
+            .find_map(|row| match (&*row.id, &row.value) {
+                ("address", Kind::Text(_)) => Some(Self::Server),
+                ("code", Kind::Fact(code)) if digits(code) => Some(Self::Code),
+                _ => None,
+            })
+    }
+
+    fn help(self, hub: &Hub, busy: bool) -> &'static str {
+        let row = hub.item().map_or("", |r| r.id.as_str());
+        match (self, row, busy) {
+            (Self::Code, "cancel", false) => "OK cancels this code. Up shows the instructions.",
+            (Self::Code, _, _) => "Waiting for approval. Keep this screen open.",
+            (Self::Server, "discover", true) => "Looking for Jellyfin on your network…",
+            (Self::Server, _, true) => "Connecting to Jellyfin…",
+            (Self::Server, "address", false) => {
+                "OK opens the keyboard. You can type with Lumo Remote."
+            }
+            (Self::Server, "reconnect", false) => "OK tries again. Down lets you edit the address.",
+            (Self::Server, "discover", false) => {
+                "OK searches your network. You can also type an address."
+            }
+            _ => "OK chooses this server. Back returns to setup.",
+        }
+    }
+
+    fn steps(self, canvas: &mut Canvas) {
+        let x = DETAIL.x;
+        let y = 282;
+        let step = self == Self::Code;
+        let label = |canvas: &mut Canvas, x, number: &str, title: &str, active| {
+            let color = if active { MINT } else { DIM };
+            let spot = Area::new(x, y - 30, 60, 60);
+            if active {
+                canvas.rounded(spot, 30, color);
+            } else {
+                canvas.rim(spot, 30, 3, color);
+            }
+            canvas.text(
+                &SMALL,
+                x + 30 - SMALL.width(number) / 2,
+                y + 12,
+                if active { INK } else { color },
+                number,
+            );
+            canvas.text(&BODY, x + 78, y + 13, color, title);
+        };
+        label(canvas, x, "1", "Server", !step);
+        let from = x + 112 + BODY.width("Server");
+        canvas.rounded(
+            Area::new(from, y - 2, 104, 4),
+            2,
+            if step { MINT } else { DIM },
+        );
+        label(canvas, from + 138, "2", "Quick Connect", step);
+    }
+}
+
+fn digits(code: &str) -> bool {
+    code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub(super) struct List {
+    late: bool,
     page: Page,
     sheet: Sheet,
     /// How much of the bar is there, 0 to 1.
@@ -56,6 +138,7 @@ impl List {
         let bar = if hub.covered { 0.0 } else { 1.0 };
         let about = about(hub);
         Self {
+            late: is_late,
             sheet: Sheet::new(&page),
             page,
             fade: Glide::new(bar, FADE),
@@ -67,6 +150,7 @@ impl List {
 
     /// Take over another state of the same page.
     pub fn turn_to(&mut self, before: &Hub, hub: &Hub, is_late: bool, areas: &mut Vec<Area>) {
+        self.late = is_late;
         self.page = page(hub, is_late);
         if !self.sheet.is(&self.page) {
             self.sheet = Sheet::new(&self.page);
@@ -79,7 +163,13 @@ impl List {
             areas.extend([LINE, REMARK]);
         }
         self.about = about(hub);
-        if before.focus == hub.focus {
+        let change = Setup::read(before) != Setup::read(hub);
+        if change {
+            // The step labels extend beyond the ordinary icon. Clear
+            // the old code at once, even if the focus moves too.
+            areas.push(DETAIL);
+        }
+        if change || before.focus == hub.focus {
             let parts = self.parts.iter_mut().zip(&self.about).zip(PARTS);
             let changed = parts.filter_map(|((part, about), area)| part.set(about).then_some(area));
             areas.extend(changed);
@@ -95,7 +185,8 @@ impl List {
         now: Instant,
         areas: &mut Vec<Area>,
     ) -> Option<Instant> {
-        if is_late != (self.page.help == OPENING) {
+        if is_late != self.late {
+            self.late = is_late;
             self.page = page(hub, is_late);
         }
         areas.extend(self.sheet.follow(&self.page, now).areas);
@@ -121,17 +212,36 @@ impl List {
         }
         let x = DETAIL.x;
         if !canvas.visible(LINE).is_empty() {
-            name(canvas, x, MINT, WHITE);
+            if hub.name.starts_with("player.") {
+                super::welcome::mark(canvas, x, 135, 52, MINT);
+                canvas.text(&NAME, x + 82, 134, WHITE, lumo_line::player::NAME);
+            } else {
+                name(canvas, x, MINT, WHITE);
+            }
             hub.draw_corner(canvas);
         }
         let [mark, title, words] = &self.parts;
         let sees = |area| !canvas.visible(area).is_empty();
         let [sees_mark, sees_title, sees_words] = PARTS.map(sees);
         let at = |y| Area::new(x, y, DETAIL.width, 0);
-        if sees_mark {
+        let setup = Setup::read(hub);
+        if let Some(step) = setup {
+            if !canvas
+                .visible(Area::new(x, 230, DETAIL.width, 120))
+                .is_empty()
+            {
+                step.steps(canvas);
+            }
+        } else if sees_mark {
             icon(canvas, &mark.value, x + 46, 290, faded(MINT, mark.presence));
         }
-        if sees_title {
+        if sees_title && setup == Some(Setup::Code) && digits(&title.value) {
+            // Separate the digits into two groups for reading at a distance.
+            let (first, last) = title.value.split_at(3);
+            let color = faded(WHITE, title.presence);
+            canvas.text(&NUMBER, x, 492, color, first);
+            canvas.text(&NUMBER, x + NUMBER.width(first) + 48, 492, color, last);
+        } else if sees_title {
             let is_short = TITLE.width(&title.value) < DETAIL.width;
             let font = if is_short { &TITLE } else { &NAME };
             let color = faded(WHITE, title.presence);
@@ -185,7 +295,9 @@ fn page(hub: &Hub, is_late: bool) -> Page {
             works: row.obstacle.is_empty(),
         }
     });
-    let help = if is_late {
+    let help = if let Some(setup) = Setup::read(hub) {
+        setup.help(hub, is_late)
+    } else if is_late {
         OPENING
     } else if hub.name.starts_with("player.") {
         "Left and Right move seven rows. Back goes up one page."
@@ -213,7 +325,9 @@ fn page(hub: &Hub, is_late: bool) -> Page {
 /// The name of the drawing, the title and the sentences beside the list.
 fn about(hub: &Hub) -> [String; 3] {
     let item = hub.item();
-    let mark = if hub.name == "store" || hub.name.starts_with("detail.") {
+    let mark = if Setup::read(hub).is_some() {
+        ""
+    } else if hub.name == "store" || hub.name.starts_with("detail.") {
         "store"
     } else if hub.name.starts_with("run.") {
         "apps"
@@ -222,7 +336,12 @@ fn about(hub: &Hub) -> [String; 3] {
     } else {
         item.map_or("tools", |row| row.id.as_str())
     };
-    let title = if hub.name.starts_with("run.") {
+    let title = if Setup::read(hub) == Some(Setup::Code)
+        && let Some(Kind::Fact(code)) = item.map(|row| &row.value)
+        && digits(code)
+    {
+        code.as_str()
+    } else if hub.name.starts_with("run.") {
         hub.page.about.as_str()
     } else if hub.name == "signal" {
         hub.source.as_str()
@@ -309,4 +428,37 @@ fn icon(canvas: &mut Canvas, id: &str, x: i32, y: i32, color: u32) {
             _ => grid(canvas, color, 18),
         }
     });
+}
+
+#[test]
+fn setup_is_readable_and_the_code_is_only_a_player_fact() {
+    use lumo_line::page::{Page as Content, Row as Item};
+    let mut hub = Hub {
+        web: None,
+        player: None,
+        ticket: 1,
+        covered: false,
+        film: false,
+        pending: false,
+        name: "player.home".into(),
+        depth: 3,
+        page: Content::default(),
+        focus: Some(0),
+        clock: String::new(),
+        source: "HDMI-1".into(),
+        signal: None,
+    };
+    hub.page
+        .rows
+        .push(Item::new("code", "Your code", Kind::Fact("002468".into())));
+    assert!(Setup::read(&hub) == Some(Setup::Code));
+    assert_eq!(about(&hub)[1], "002468");
+    assert!(NUMBER.width("888888") + 48 < DETAIL.width);
+    assert_eq!(page(&hub, true).help, page(&hub, false).help);
+    hub.name = "player.title.code".into();
+    assert!(Setup::read(&hub).is_none());
+    assert_ne!(about(&hub)[1], "002468");
+    hub.name = "player.home".into();
+    hub.page.rows[0].value = Kind::Fact("12a456".into());
+    assert!(Setup::read(&hub).is_none());
 }

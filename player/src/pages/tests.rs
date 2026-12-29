@@ -67,8 +67,10 @@ fn only_an_explicit_search_discovers_and_only_a_confirmed_code_opens_the_library
     let mut visit = Visit::new(8);
     let mut s = Sample::without_account();
     let picker = read(&mut visit, &mut s, "home");
-    assert_eq!(picker.rows[0].id, "address");
-    assert!(visit.servers.is_empty());
+    assert_eq!(picker.rows[0].id, "discover");
+    assert_eq!(picker.rows[1].id, "address");
+    assert!(picker.about.contains("1 of 2"));
+    assert!(visit.setup.servers.is_empty());
     assert!(
         visit
             .request(&mut s, &Order::Page(address("list.1")), false)
@@ -76,7 +78,12 @@ fn only_an_explicit_search_discovers_and_only_a_confirmed_code_opens_the_library
     );
     let servers = action(&mut visit, &mut s, "discover");
     assert_eq!(servers.rows[0].id, "server.0");
+    assert_eq!(servers.rows[1].id, "discover");
+    assert_eq!(servers.rows[2].id, "address");
+    assert!(servers.rows[0].help.contains(crate::sample::ADDRESS));
+    assert!(matches!(s.identity(), Account::Nobody));
     let waiting = action(&mut visit, &mut s, "server.0");
+    assert!(waiting.about.contains("2 of 2"));
     assert_eq!(waiting.rows[0].value, Value::Fact(CODE.into()));
     for _ in 0..LOOKS {
         assert_eq!(read(&mut visit, &mut s, "home").title, "Quick Connect");
@@ -101,7 +108,7 @@ fn only_an_explicit_search_discovers_and_only_a_confirmed_code_opens_the_library
     let page = action(&mut visit, &mut s, "confirm");
     assert_eq!(picker, page);
     assert_eq!(visit.access(), Access::Off);
-    assert!(visit.details.is_none() && visit.shelf.is_none() && visit.servers.is_empty());
+    assert!(visit.details.is_none() && visit.shelf.is_none() && visit.setup.servers.is_empty());
     assert!(matches!(s.identity(), Account::Nobody));
 }
 
@@ -110,7 +117,7 @@ fn a_hidden_code_an_old_ticket_and_an_old_row_cannot_do_anything() {
     let mut v = Visit::new(8);
     let mut s = Sample::without_account();
     read(&mut v, &mut s, "home");
-    for text in [" ", "x\n", "192.0.2.8"] {
+    for text in [" ", "x\n"] {
         assert!(
             v.request(
                 &mut s,
@@ -384,4 +391,84 @@ fn subtitles_of_a_disc_are_only_on_after_a_choice() {
     action(&mut v, &mut s, "pick.3");
     film.tracks[3].language = Some("eng".into());
     assert_eq!(chosen(&v, &film), None);
+}
+
+#[test]
+fn failed_setup_keeps_only_an_editable_address_during_this_visit() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::without_account();
+    read(&mut visit, &mut s, "home");
+    let submit = |text: &str| choose("home", "address", Choice::Text(text.into()));
+    let (failed, _) = ask_page(
+        &mut visit,
+        &mut s,
+        &submit("  Https://cinema.example/Films/web/index.html#!/home  "),
+        false,
+    );
+    assert_eq!(failed.rows[0].id, "reconnect");
+    assert_eq!(failed.rows[1].id, "address");
+    assert_eq!(failed.rows[2].id, "discover");
+    let Value::Text(q) = &failed.rows[1].value else {
+        panic!()
+    };
+    assert_eq!(q.text, "Https://cinema.example/Films");
+    assert!(failed.rows[0].help.contains(&q.text));
+    assert_eq!(action(&mut visit, &mut s, "reconnect"), failed);
+    for unsafe_text in [
+        "https://user:pass@cinema.example",
+        "cinema.example/?draft=private",
+        "cinema.example/path#fragment",
+    ] {
+        let (failure, _) = ask_page(&mut visit, &mut s, &submit(unsafe_text), false);
+        assert_eq!(failure.rows[0].id, "address");
+        assert!(!format!("{failure:?}").contains(unsafe_text));
+        let Value::Text(q) = &failure.rows[0].value else {
+            panic!()
+        };
+        assert!(q.text.is_empty());
+        assert!(
+            visit
+                .request(&mut s, &choose("home", "reconnect", Choice::Action), false)
+                .is_err()
+        );
+    }
+    let (code, _) = ask_page(
+        &mut visit,
+        &mut s,
+        &submit(&format!("{}/web/#/home", crate::sample::ADDRESS)),
+        false,
+    );
+    assert_eq!(code.title, "Quick Connect");
+    assert!(
+        visit
+            .request(&mut s, &Order::Page(address("servers")), false)
+            .is_err()
+    );
+    let picker = action(&mut visit, &mut s, "cancel");
+    assert!(matches!(&picker.rows[1].value, Value::Text(q) if q.text.is_empty()));
+    assert_eq!(s.identity(), Account::Nobody);
+}
+
+#[test]
+fn no_answers_leave_both_retry_and_manual_entry_on_screen() {
+    let visit = Visit::new(8);
+    let empty = visit.setup.found();
+    assert_eq!(empty.title, "No Servers Found");
+    assert_eq!(empty.rows[0].id, "discover");
+    assert!(empty.rows[0].help.contains("same network"));
+    assert_eq!(empty.rows[1].id, "address");
+    assert!(empty.rows[1].help.contains("8096"));
+}
+
+#[test]
+fn a_lost_login_clears_the_former_visitors_access() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut visit, &mut s, "home");
+    read(&mut visit, &mut s, "access");
+    action(&mut visit, &mut s, "control");
+    s.sign_out().unwrap();
+    assert_eq!(read(&mut visit, &mut s, "home").rows[0].id, "discover");
+    assert_eq!(visit.access(), Access::Off);
+    assert!(visit.home.is_none());
 }

@@ -264,6 +264,44 @@ def play_unindexed(door, control, notices):
     return title
 
 
+def discovery(viewer):
+    """The real client must find this local server even without an internet route."""
+    require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work")
+            and socket.if_nameindex() == [(1, "lo"), (2, "playerlab")], "Use the discovery lab")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
+        door.bind(DOOR)
+        door.listen(1)
+        with player(), visit():
+            picker = page()
+            require(list(picker)[:2] == ["discover", "address"], "Missing setup choices")
+            # A typo should be editable, even when entered from the phone
+            # as a browser link. Never carry its web route into the field.
+            with socket.socket() as closed:
+                closed.bind(("127.0.0.1", 0))
+                typo = f"Http://127.0.0.1:{closed.getsockname()[1]}"
+                error = page("home", "address", typo + "/web/index.html#!/home")
+                require(error["address"]["text"] == typo and "reconnect" in error,
+                        "Missing editable address")
+                require("reconnect" in page("home", "reconnect") and not LOGIN.exists(),
+                        "Retry did not preserve the setup page")
+            again = page("home", "address", "Http://127.0.0.1:8096/web/#/home")
+            require("code" in again and "discover" in page("home", "cancel") and not LOGIN.exists(),
+                    "Could not change servers before approval")
+            start = time.monotonic()
+            replies = page("home", "discover")
+            elapsed = time.monotonic() - start
+            found = [key for key in replies if key.startswith("server.")]
+            require(len(found) == 1 and not LOGIN.exists(), "Expected one unsigned server")
+            code = page("servers", found[0])["code"]["fact"]
+            require(len(code) == 6 and code.isascii() and code.isdigit() and not LOGIN.exists(),
+                    "Expected Quick Connect before any saved account")
+            require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
+            require("refresh" in page() and "search" in page() and LOGIN.is_file(), "Missing library")
+            require("confirm" in page("logout") and "address" in page("logout", "confirm")
+                    and not LOGIN.exists(), "Login remained on sign-out")
+    print(f"Found Jellyfin without a default route in {elapsed:.3f} s. Quick Connect and sign-out passed.")
+
+
 def run(viewer, *, unindexed=False):
     require(os.getenv("LUMO_TEST_LIBRARY") == "isolated" and Path.cwd() == Path("/work"), "Use the lab")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:

@@ -10,7 +10,7 @@ home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
               fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm \
               fetch-home-fallback check-home-fallback check-home-starter check-home-service \
               fetch-home-assistant check-home-assistant
-base_tasks := fetch-base fetch-cast-media build-cast-media build-cast-release test-cast-player test-base test-web test-player check-player-server check-player-mp4 check-player-uhd check-player-conversion check-player-portrait check-player-service check-player-seek check-player-access check-player-hub check-player-captions check-player-library check-player-files fetch-player-roots check-player-arm build-player check-player-release build-player-release build-base build-player-inspector build-web-inspector check-base-remote check-first-phone check-base-rights \
+base_tasks := fetch-base fetch-cast-media build-cast-media build-cast-release test-cast-player test-base test-web test-player check-player-server check-player-mp4 check-player-uhd check-player-conversion check-player-portrait check-player-discovery check-player-service check-player-seek check-player-access check-player-hub check-player-captions check-player-library check-player-files fetch-player-roots check-player-arm build-player check-player-release build-player-release build-base build-player-inspector build-web-inspector check-base-remote check-first-phone check-base-rights \
               test-hub check-hub-assistant check-hub-core check-hub-arm check-hub-rights \
               build-hub build-hub-catalog build-hub-inspector build-hub-release check-hub-release build-base-update build-part-update
 .PHONY: $(home_tasks) $(base_tasks) build-web-release check-release-assets
@@ -21,7 +21,7 @@ help:
 	@echo 'make fetch-base       Get the dependencies of the reversible first build'
 	@echo 'make build-base OUT=FOLDER   Build the programs of the base for the TV'
 	@echo 'make build-base-update HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only lumo-base in a saved release'
-	@echo 'make build-part-update PART=network|phone|updater HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only that part'
+	@echo 'make build-part-update PART=hub|network|phone|updater HUB_BASE=ARCHIVE OUT=NEW_FOLDER   Change only that part'
 	@echo 'make test-cast-player    Test the Cast decoder, playback controls and video output offline'
 	@echo 'make fetch-cast-media    Fetch the Rust target for the optional Cast library'
 	@echo 'make build-cast-media CAST_LIB=FOLDER OUT=FOLDER   Link the receiver library against a private copy of /lib'
@@ -38,6 +38,7 @@ help:
 	@echo 'make check-player-captions  Change captions on a paused Jellyfin picture'
 	@echo 'make check-player-library  Find home videos behind photos and read odd subtitles'
 	@echo 'make check-player-access   Check Player MCP permissions with Jellyfin'
+	@echo 'make check-player-discovery  Find and sign in to Jellyfin on an isolated LAN'
 	@echo 'make check-player-service  Check a private Player visit with Jellyfin'
 	@echo 'make check-player-seek  Jump in a Matroska file without a cue index'
 	@echo 'make check-player-files    Compare the Player reader with ffprobe'

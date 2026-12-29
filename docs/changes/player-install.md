@@ -1,0 +1,308 @@
+# Installing the optional Jellyfin client
+
+December 29, 2026 on the M60-D1. [Lumo Player](../lumo-player.md)
+is a native app. Litefin uses Web Engine and keeps its own sign-in.
+The tests here start on the owner-only system. The
+[first installation for another TV](../install.md) has separate
+requirements.
+
+## Preparing the updater
+
+The application updater on `d429e9fe61ab` predates the inventory
+check for Player, its CA notice and its connection to Base. The
+new version also requires [separate confirmation](../alone.md#removing-lumo-player)
+before keeping an update that removes Player and its local login.
+
+Built the updater pair twice from `1fe7813e4046`. Both builds
+matched. Only `lumo-start`, `lumo-update` and the release number
+changed in `50f39774f5b3`. The saved inverse matched every byte
+of the previous package. Web Engine kept its receipt. The isolated
+guest verified all 11 programs and libraries, a new login, the
+same host key, phone pairing and HDMI-5 in both directions.
+
+The ordinary TV updater kept the trial. Both updater programs,
+Base and Cast matched the saved hashes. A new login worked. The
+receiver kept its identity and the same Web Engine was enabled.
+HDMI-5 returned at 1080p120 SDR with low latency on and the same
+processing and audio settings. No new kernel fault messages.
+No change to the USB restore reader. No app was removed.
+
+## Watching the services
+
+Base in `b3e8e85e78f5` watches for a missing service socket or
+a stalled reply. The guest checked Hub's Apps page without Player.
+The TV started one Hub under its own user with both address space
+limits at 64 MiB. Paired status, login, Cast, Web Engine, HDMI-5
+and sound settings survived the update. The previous package is
+`50f39774f5b3`. Only the guest was used to simulate failures.
+The Hub at that point still shared the TV's network interfaces.
+
+## Keeping the reset decision across interruptions
+
+In `59cdf33af641` a confirmed reset includes Web apps and their
+local sign-ins. The next startup finishes pending cleanup before
+it opens saved sessions. Guest checks cover incomplete cleanup
+and continued administrative access. In the update guest a
+disposable Web file survived an ordinary update. The inverse
+restored the previous package.
+
+The owner TV had no pending reset before or after installation.
+All three Web app receipts remained. Login, phone control and
+the previous HDMI and audio settings worked. We counted receipts
+without opening any sign-in. No reset was performed. Rollback
+restores the programs in `b3e8e85e78f5`. Rolling back a program
+cannot restore data deleted by an intentional reset.
+
+## Installing Base and Player separately
+
+Base `609c95c799f5` recognizes Player's versioned messages,
+launch and resume locks, service and movie timing. The file
+timing hint applies only to Player. The first installation
+kept the existing Web Engine and Cast. The TV returned to
+HDMI-5 with no Player installed or signed in. Undo restores
+`59cdf33af641`.
+
+In the isolated ARM guest the virtual phone opened Apps before
+and after adding Player. After sign-in, the guest selected a
+subtitle and started a silent film. Pause at 2.057 seconds
+matched Jellyfin's saved position exactly. The first reading
+after re-entry and Resume was 2.152 seconds. The film finished,
+Back returned to the search result and sign-out worked. Player's
+peak virtual size was 6,256 KiB. Removing the app left Apps
+available. Both inverses kept the same phone, administrative
+access and HDMI-5. The guest used a simulated display clock.
+
+On the M60-D1, `73f6fbab390f` added the ARM program from
+`ed6a549a74b1`, its certificate notice and the checksum list
+for optional programs. The installed copies matched the package.
+One process started as the Player user, with a 64 MiB address
+limit and 6,036 KiB peak virtual size at the first reading.
+There was no initial sign-in. The TV kept its administrative
+access, Cast identity, Web Engine, HDMI-5 and sound settings.
+The [inverse](../alone.md#removing-lumo-player) restores
+`609c95c799f5` and needs confirmation to remove Player and any
+saved sign-in. Physical removal has not been tested.
+
+## Checking a selection before OK
+
+The local owner's `lumo-base focus` read now identifies Watch,
+Apps, Player and movie playback. It waits for the current
+selection to reach the display. `opens` names the Apps or
+Player link or a standard Player action. Library rows use
+numbers. Account names, server addresses, titles, code values
+and typed text stay off this interface. The keyboard hides
+the selection. No remote permission changed.
+
+In the ARM guest the paired remote opened Watch, moved to Apps,
+chose Player and opened Server Address. While the keyboard was
+visible the reply hid the action and row, including after text
+entry. Exit returned to HDMI. A selected page tells us where
+the next key will go. A panel recording is still needed to
+tell what picture a person sees.
+
+The M60-D1 kept `c10389d46862` over `73f6fbab390f`. Player,
+its certificate notice and the optional program inventory matched
+the previous package. The real remote reached Apps, the Player
+address field and Quick Connect on a temporary local server.
+The first recording did not resolve the code, so the visit was
+canceled and the TV returned to HDMI-5 with no saved account.
+The previous package keeps Player installed.
+
+With recording exposure set for the panel, a later visit reached
+[the generated Jellyfin film](../lumo-player.md#native-jellyfin-on-the-m60-d1)
+and returned to the same result. The server, login and library
+were temporary. No assistant permissions changed.
+
+## The final paused position
+
+On `c10389d46862` [the first pause report](../lumo-player.md#resume-with-the-test-server)
+was 7,210 ms and Back saved 7,342 ms. The remote can pause a film
+between two clock messages. Player acknowledged the key at the
+previous position. A later clock updated its internal position,
+but the new time could be missing from the controls and the server
+until Stop.
+
+Player now remembers the position it sent at Pause. When the decoder
+reports a different held position, Player sends that to the controls
+and the server. An intervening moving clock can give the same time
+as the final hold. Repeated holds at the same position send no extra
+progress. A delayed hold after Play cannot send a paused update.
+
+A controller test reproduced the missing correction at 7,342 ms
+before the change. All 15 controller tests passed afterwards.
+The two ARM builds agreed. The only changed files in
+`bea61c6d1fd9` were Player, the additions inventory and the version.
+The ARM guest and Jellyfin 12.4 reported 2,005 ms on pause and
+the server saved that same position after Back. The updater
+restored all 12 programs and libraries to the previous release.
+The guest kept its phone pairing, administrative login and HDMI-5.
+
+The reference TV kept `bea61c6d1fd9` over `c10389d46862`. With
+the same [sample server](../lumo-player.md#resume-with-the-test-server),
+a silent AAC track and a 24 fps H.264 film, Player sent 7,223 ms,
+then corrected it once to 7,334 ms. There were no duplicates
+while paused. Back saved 7,334 ms. The difference was zero.
+Both client and sample server confirmed sign-out.
+
+The guard again went from zero to one on the first visit with a
+movie after restart. It stayed at one on HDMI-5 with no matching
+kernel error. The cause is open. Login, receiver identity, Web
+Engine, HDMI-5 at 1080p120 SDR, low latency and sound settings
+survived. The ordinary rollback retains the earlier Player.
+This test did not check the panel, sound or a permanent library.
+
+## Isolating the Hub program
+
+On `bea61c6d1fd9`, Hub and Phone Control both saw the same three
+non-loopback devices as the TV. A [single-program update](../../tools/base.sh)
+with `PART=hub` built `bf72842a701d` twice from `53e6e0467783`.
+Only Hub and the version changed. The catalog, Player, Web Engine
+and the receiver stayed in place. The inverse matched the previous
+package byte for byte. A headless ARM guest verified all twelve
+programs and libraries, a new login, phone pairing and HDMI-5 in
+both directions.
+
+The guest and TV each showed just `lo` and the empty `sit0` tunnel
+inside Hub. The tunnel counters were zero. There was no local IPv4
+address, IPv6 binding or route out of that network. The TV and Phone
+Control still saw the same three non-loopback devices. Hub ran under
+its own user with no effective capabilities, a peak address space of
+764 KiB and both address space limits at 64 MiB. The kernel did not
+report the no-new-privileges flag.
+
+In both tests the paired controller opened Watch and Apps, found the
+Player entry and returned to HDMI-5. On the TV the existing Phone
+Control could select the entry but could not report the current app.
+A new login worked. Cast retained its advertised identity, Web Engine
+stayed enabled and the TV returned to 1080p120 SDR with low latency on.
+Sound settings stayed unchanged. This checks the reported selection
+and process state. There was no camera check of the page.
+
+## App shortcuts from a paired remote
+
+A controller can read an app on some versions of Base that cannot
+launch it. In the first guest trial on `bf72842a701d`, a new Phone Control
+identified HDMI-5 but the Player shortcut returned `FAILURE`.
+The guest restored all 12 files, the login and the existing pairing.
+That phone-only build stayed off the TV. A regression test reproduced
+an unsupported app request. [Phone Control](../../phone/src/launch.rs)
+now checks for launch support before sending it.
+
+Base `75804d37d82d` adds the command separately. Base prepares an
+enabled, unlocked Apps row and waits for it to be presented. It
+reports no foreground app while waiting for confirmation. A key
+press, a cover or an expired request cancels the launch. A paired
+remote still needs its own permission to send the confirmation.
+The media code, Cast launcher and Web Engine receipt were unchanged.
+
+In the ARM guest a local test client prepared the Player row and
+confirmed it once. Player opened at Server Address. Back returned
+to the Player row in Apps, then Exit returned to HDMI-5.
+The guest matched all 12 programs and libraries in both directions.
+The admin login worked and pairing survived both updates.
+
+The M60-D1 kept the new Base with its existing Phone Control. The
+usual Home → Apps → Player sequence reached an empty Server Address.
+Back selected Player in Apps. Exit returned to HDMI-5 in 6.32 s
+from the first key, including waits between keys. No sign-in,
+playback or change to sound. This checks ordinary navigation after
+the change. The external rollback restores `bf72842a701d`.
+
+### Phone Control on the TV
+
+Phone Control `32b464723f99` was built twice from `abfd481864cf`.
+The program and the release number were the only changes to
+`75804d37d82d`. The guest verified the shortcut over paired HTTPS,
+including the private keyboard and the return to the selected
+Player link. All twelve programs and libraries matched in both
+directions. The original guest pairing and login still worked.
+
+On the M60-D1 the existing PC remote pairing opened Player from
+HDMI-5. The first request returned success in 397 ms. A duplicate
+took 10 ms and left Server Address selected. These are round trips
+to Phone Control, including its display confirmation. There was no
+camera measurement of the first visible frame.
+
+| Step | Current app | Namespace |
+| --- | --- | --- |
+| Start and after Exit | `hdmi5` | 8 |
+| First and repeat launch | `lumoplayer` | 3 |
+| Server Address keyboard | null | No app identified |
+| Back from Player to Apps | `lumohub` | 3 |
+
+No text was entered. Back restored the Player link. The original
+HDMI signal, low latency and audio settings returned. The CLI's
+read-only MCP server also reported the correct HDMI ID. These
+checks used the remote API. No assistant was paired. A signed-in
+Web app, an Android handset and the Home Assistant integration
+each need a separate check.
+
+### Captions from a paired remote
+
+On the same TV and Phone Control, the [test server](../lumo-player.md#resume-with-the-test-server)
+offered one English text track with the silent 24 fps H.264 film.
+The caption setting was absent before Play. Player paused at
+1,941 ms. With that position held, the switch reported On. Off
+took 101 ms to acknowledge, then On took 102 ms. The two replies
+matched independent reads. The CC key hid the switch. Back restored
+it with the same value, and the paused position stayed at 1,941 ms.
+On leaving the film the setting disappeared. The test server received
+sign-out, no Player login remained and HDMI-5 and audio returned.
+
+This measures the paired setting and the test server's clock. Cue
+placement and the exact moment the text appears still need a panel
+check. The guard was zero through account entry and track selection.
+It reached one between Play and the first settled pause and stayed
+there during the caption changes and return to HDMI. No matching
+memory warning or crash was logged. The triggering operation is
+still unknown.
+
+## Confirming the active phone prompt
+
+Release `2f4561eaaa97` pairs the new Base with the Phone Control
+from `32b464723f99`. When a controller enters a code, Base checks
+that the same request is still on a lit screen and clears it in
+one operation. Phone Control saves the new pairing only after
+confirmation. Two independent builds produced the same Base.
+The media code, Cast and the Web Engine payload stayed the same.
+
+Focused checks rejected a different request, a second use, expiry
+and a dismissed prompt. With the legacy command an unnumbered
+prompt still worked. The local focus report omitted the code.
+
+In the isolated ARM guest, the existing controller dismissed a
+second controller's request with Back. Its own app report went
+from no app during the prompt back to HDMI-5. A third controller
+then requested a fresh prompt and paired with the code shown on
+the virtual panel. Both paired controllers reported HDMI-5. The
+external undo restored all twelve programs and libraries. The
+original guest login, pairing and input survived both updates.
+
+On the M60-D1 the normal updater kept the new release and left
+nothing queued. The paired PC remote, a fresh admin login, the
+Cast identity, Web Engine and optional Player all checked out.
+HDMI-5 returned at 1080p120 SDR with low latency on and the same
+audio settings. No new handset was paired on the reference set.
+The exact undo package restores `32b464723f99`.
+
+## Signing in from the sofa
+
+The original Player tried a single limited broadcast and waited
+one second. A disposable network without a default route reproduced
+a failure before Jellyfin even saw it. The new
+[local search](../../player/README.md#finding-a-server) asks on the
+connected subnet and retries if necessary. A matching HTTPS reply
+is eligible without weakening the certificate check on selection.
+
+With the revised setup pages, the isolated server check corrected
+a mixed-case Jellyfin Web address, canceled an unapproved code,
+found Jellyfin 12.4 in 612 ms, signed in and signed out. The TV's
+local network may have different discovery settings or filtering.
+
+The Base layout keeps the two steps visible. A viewer can move down
+once to type instead. A second search puts the first answer in focus.
+The confirmation code is also drawn in two groups of three in the
+large number font. Back on the waiting page cancels the code.
+A focused host check verified that status reads hide the code
+and address. Five sample screens were checked at 1920 × 1080 in
+the host renderer. Physical setup and readability are still open.

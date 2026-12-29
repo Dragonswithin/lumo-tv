@@ -50,6 +50,9 @@ impl Launch {
     fn begin(base: &mut dyn Program, body: &Value, now: Instant) -> Result<Option<Self>, Refusal> {
         let id = target(body)?;
         let tv = State::ask(base)?;
+        if !tv.has_shortcuts() {
+            return Err(Refusal::URI_NOT_FOUND);
+        }
         if inputs::presented(&tv)? == Some(id) {
             return Ok(None);
         }
@@ -201,6 +204,33 @@ mod tests {
             want["VALUE"][key] = value;
             assert_eq!(target(&want), Err(Refusal::INVALID_PARAMETER));
         }
+    }
+
+    #[test]
+    fn a_foreground_report_alone_cannot_start_an_app() {
+        // Some Base versions can name the app but have no launch order.
+        struct ReadOnly;
+        impl Program for ReadOnly {
+            fn ask(&mut self, order: &Value) -> Result<Vec<Value>, Failure> {
+                assert_eq!(order, &json!({"order":"state"}));
+                Ok(vec![json!({"state":{
+                    "on":true, "screen":true, "foreground":"hdmi5",
+                    "inputs":[{"id":"hdmi5"}],
+                    "settings":[{"path":"devices/current_input","value":"HDMI-5"}]
+                }})])
+            }
+            fn tell(&mut self, _: &Value) -> Result<(), Failure> {
+                panic!()
+            }
+        }
+
+        let mut base = ReadOnly;
+        let state = State::ask(&mut base).unwrap();
+        assert_eq!(inputs::presented(&state), Ok(Some("hdmi5")));
+        assert!(matches!(
+            Launch::begin(&mut base, &body(), Instant::now()),
+            Err(Refusal::URI_NOT_FOUND)
+        ));
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::sync::{
 use std::time::Instant;
 
 #[derive(Clone)]
-pub(super) struct Origin {
+pub(crate) struct Origin {
     pub host: String,
     pub authority: String,
     pub tls: bool,
@@ -32,19 +32,20 @@ fn valid_host(host: &str) -> bool {
 }
 
 impl Origin {
-    pub(super) fn read(address: &str) -> Result<Self> {
+    pub(crate) fn read(address: &str) -> Result<Self> {
         let address = address.trim();
         if address.len() > 512 {
             return Err(bad());
         }
-        // The keyboard of a phone can begin with a capital letter.
-        let after = |scheme: &str| {
-            let (start, rest) = address.split_at_checked(scheme.len())?;
-            start.eq_ignore_ascii_case(scheme).then_some(rest)
+        // The on-screen keyboard starts with a capital. URL schemes
+        // are case-insensitive, but a reverse proxy's path is not.
+        let scheme = |prefix: &str| {
+            let (scheme, rest) = address.split_at_checked(prefix.len())?;
+            scheme.eq_ignore_ascii_case(prefix).then_some(rest)
         };
-        let (tls, rest, default) = if let Some(rest) = after("https://") {
+        let (tls, rest, default) = if let Some(rest) = scheme("https://") {
             (true, rest, 443)
-        } else if let Some(rest) = after("http://") {
+        } else if let Some(rest) = scheme("http://") {
             (false, rest, 80)
         } else {
             // A bare address is Jellyfin's local server.
@@ -127,7 +128,7 @@ impl Origin {
         self.tls || local
     }
 
-    pub(super) fn address(&self) -> String {
+    pub(crate) fn address(&self) -> String {
         let scheme = if self.tls { "https" } else { "http" };
         format!("{scheme}://{}{}", self.authority, self.prefix)
     }

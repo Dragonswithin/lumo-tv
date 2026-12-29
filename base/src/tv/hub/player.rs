@@ -84,7 +84,15 @@ impl super::Visit {
             }
             None
         };
+        // A refreshed search should land on a result, even if the
+        // Search Again button survived. Show a failed connection's
+        // explanation before the still-editable address.
+        let prefer_first = page.rows.first().is_some_and(|row| {
+            name == "servers" && row.id.starts_with("server.")
+                || name == ROOT && row.id == "reconnect"
+        });
         let at = keep
+            .filter(|_| !prefer_first)
             .and_then(|id| page.rows.iter().position(|row| row.id == id))
             .or_else(|| {
                 page.rows
@@ -305,6 +313,18 @@ impl Tv {
         {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
             visit.presented = false;
+            return;
+        }
+        if !visit.busy()
+            && visit.player.as_ref().is_some_and(|p| p.name == ROOT)
+            && visit.page.rows.iter().any(|r| r.id == "code")
+            && visit
+                .page
+                .rows
+                .iter()
+                .any(|r| r.id == "cancel" && r.value == Value::Action)
+        {
+            self.ask_player(ROOT, Some(("cancel".into(), Choice::Action)), now);
             return;
         }
         let previous = visit.player.as_ref().and_then(|p| p.history.last());

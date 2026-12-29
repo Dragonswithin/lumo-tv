@@ -550,3 +550,41 @@ the empty Cast page and none during playback. We verified the
 receiver, login, processing, low latency and original sound
 settings on return to HDMI-5. These counters measure exchanges
 and acknowledgements. Time to visible movement remains unmeasured.
+
+## Processor choice for the slide writer
+
+CPU 0 handled the network interrupts on the earlier 4K60
+download. In `d83e19906ff4` the short-lived writer of a new
+page can run on any of its allowed processors except CPU 0
+when another is available. The first rows still belong to
+the main thread. No change to priorities, interrupts, film
+threads or other processes. Checked the writer's own placement,
+the parent, a single processor and the slide tests on the host.
+Two matching ARM builds. The guest navigated the menu and
+verified all eleven files, pairing, login and HDMI-5 in both
+directions.
+
+Use the same Cast clip and keys as in the preceding comparison.
+Require less waiting and better steps on opening, including
+the first visit after a restart. Times are in milliseconds.
+The first three step columns count refresh intervals during the
+opening itself. The last column covers the whole visit.
+
+| Build and visit | Prepare | Rows | Single | Double | Longer | Uneven | Late | Slowest reply |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control A2, first | 37.0 | 202.7 | 4 | 1 | 2 | 3 | 3 | 32.9 |
+| Writer, first | 40.0 | 180.7 | 4 | 2 | 2 | 4 | 4 | 87.6 |
+| Control A1, earlier playback | 36.2 | 227.7 | 1 | 1 | 3 | 4 | 4 | 27.9 |
+| Writer, second | 5.1 | 6.1 | 15 | 0 | 0 | 0 | 0 | 37.5 |
+
+On the first visit the writer saved 22 ms of waiting but the
+two long pauses remained. Uneven and late steps each rose by
+one. The second opening had 15 single steps, as did the second
+visit on the preceding trial without the processor change. A
+fast second opening alone is insufficient to keep this rule.
+
+Both visits reached all 18 destinations with no exchange failure.
+Both counted 1,440/1,440 and finished. The guard rose by one
+on the empty Cast page and held during both films. No camera.
+The independent inverse restored `d429e9fe61ab`, HDMI-5 at
+1080p120 SDR, login, processing, low latency and sound settings.

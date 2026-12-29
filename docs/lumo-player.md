@@ -6,9 +6,97 @@ decoder. The app handles the server. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
 Hub. See the [client and tests](../player/README.md).
 
-The reference TV has [Litefin in the Web Engine](changes/web.md).
-The native Lumo Player has been built for ARM and installed in a
-disposable guest. It is absent from the reference TV.
+The reference TV runs [Litefin in the Web Engine](changes/web.md)
+and the [native Lumo Player](changes/player-install.md#installing-base-and-player-separately).
+The two apps have separate sign-ins. Open Home → Apps → Lumo
+Player for the native client.
+
+## Native Jellyfin on the M60-D1
+
+On December 29 the TV ran `c10389d46862` with the same Player
+as [the separate install](changes/player-install.md#installing-base-and-player-separately).
+Home → Apps → Lumo Player opened the client. The paired remote
+entered the address of a temporary Jellyfin 12.4 server. A local
+camera check read Quick Connect on the TV. Only the generated
+library's new viewer signed in. Access for assistants stayed off.
+
+Search found one film. With the English subtitle track selected,
+Jellyfin reported Direct Play for a 24-second silent H.264 Matroska
+film at 960×540 and 24 fps. The server recorded completion. The
+TV counted 576 pictures shown and none left out. The title page
+returned. Back restored the same search result, then Search.
+
+The film carried the same half-second counter on both sides.
+A 30 fps camera recording sampled at 10 Hz gave 234 readable
+pairs. Both sides agreed on every pair, advancing through marks
+1 to 47 in order. Mark 0 and the subtitle text could not be
+confirmed in this recording. The shot verifies motion to the
+last interval. It cannot establish that every frame was visible.
+
+The memory guard count rose from zero to one during the visit
+and stayed there on HDMI-5. There was no matching kernel message.
+When the event occurred and what caused it remain unknown.
+
+In a second Jellyfin visit the server reported Pause at
+4.783 s, a forward jump to 14.783 s and a reverse jump to
+4.783 s. Both jumps stayed paused. The next pause reached
+7.494 s. The test expected Resume to be highlighted automatically
+and stopped. It did not verify a return to this Jellyfin title.
+
+### Resume with the test server
+
+The [stand-in](../player/README.md#the-stand-in-server) used a
+24-second version of First Light and a silent stereo track.
+The real TV returned from the film with Play from Beginning
+selected. Up reached Resume. Back restored the result, Search,
+then Apps. A fresh visit opened Continue Watching. The saved
+position was 7.342 s. The first advancing report was 7.422 s.
+Paused jumps went from 9.027 s to 19.027 s and back. The film
+finished and returned to the same row. The guard stayed at one.
+
+The initial pause report was 7.210 s, 132 ms behind the saved
+position. With the [pause correction](changes/player-install.md#the-final-paused-position)
+on `bea61c6d1fd9`, the final paused time and saved position
+both read 7.334 s. These trials measured TV controls and server reports
+without a camera. It leaves visible captions, sound and resume
+with the real server open.
+
+The test viewer was signed out through Settings, including once
+with the test server already offline. The local login was absent.
+HDMI-5 returned at 1080p120 SDR with low latency on and the same
+sound settings. Test recordings were analyzed locally and deleted.
+
+### Matroska timing on the TV
+
+On `2f4561eaaa97` the native app opened two 12-second Matroska
+files from the [test server](#resume-with-the-test-server). Both
+used 960×540 H.264 with three reference pictures, one keyframe a
+second and a silent AAC track. Both had a picture every 40 ms.
+The encoder's sequence timing was removed from every header.
+All 300 decoded pictures in each file matched the original on the
+host. Only the Matroska frame duration disagreed in the second
+case. The server still described both as 25 fps.
+
+| Default duration | First rate reported by the TV | Counted as shown | Media clock waits |
+| --- | ---: | ---: | --- |
+| 40,000,000 ns (25 fps) | 25 | 300/300 | 11 ms at 78 ms |
+| 41,666,667 ns (24 fps) | 60 | 300/300 | 355 ms at zero, 11 ms at 26 ms |
+
+The different opening rates show that Base used the file declaration
+together with the timestamps. On disagreement it kept the higher
+decoder limit. The second film still ran for about twelve seconds.
+Neither total proves the cadence on the panel. There was one guard
+read during the first start and no TV polling during the second film.
+The first was also the first film after a restart. The difference in
+startup waits cannot be assigned to the file declaration alone.
+
+The guard stayed at zero through selection and the early read,
+before the server reported playback. It reached one by the end of
+the first film and stayed there. No corresponding warning was logged.
+Both films returned to the same search result. Both sign-outs reached
+the server, the local account was gone and HDMI-5 and sound settings
+were restored. A correctly declared 24 fps file, MP4 and a panel
+check remain open.
 
 ## Evidence on December 28, 2026
 
@@ -72,8 +160,9 @@ the phone pairing, login and HDMI-5. The reference card was unchanged.
 
 Both trials were confined to the guest. Check [mixed-rate
 AVC](issues.md) on the panel before advertising smooth playback.
-Physical playback, subtitle visibility, sound and the behavior
-of an actual library after an update remain unverified. Keep
+See [the later TV check](#native-jellyfin-on-the-m60-d1) for
+physical playback. Sound and the behavior of an actual library
+after an update remain unverified. Keep
 Hub viewing history private until the owner opts in.
 
 ### Untimed films
@@ -100,8 +189,8 @@ the measured opening and raise the limit for a faster section.
 A conflicting file declaration still selects the decoder ceiling.
 [Physical Cast results](changes/movie-completion.md#following-faster-sections-on-83b97f471aa0)
 show the cost of a switch. A flat 24 or 25 fps test film kept
-its even line. The separate Player file hint still needs a TV
-trial. Check panel motion separately.
+its even line. The [Player trial on the TV](#matroska-timing-on-the-tv)
+checked a match and a conflict. Check panel motion separately.
 
 Install matching Base and Player versions. A version 1 pair
 can be restored together. A version 1 client cannot send a
@@ -154,10 +243,11 @@ receiver still need independent measurements.
 * On a compatible build turn on Networking, Lumo Hub and Lumo
   Player in System. Open Home → Apps → Lumo Player. A Hub or
   app lock applies before the server page opens.
-* The owner picks a server or types its address, then confirms a
-  six-digit Quick Connect code in a signed-in Jellyfin client. Show why
-  a server failed and offer a retry and the settings. The server
-  credential belongs to Player alone.
+* [Find Servers](../player/README.md#finding-a-server) has first focus.
+  OK starts the local search. Down opens the manual route. A failed
+  connection leaves the address available to edit during this visit.
+  Choose a server, then confirm the six-digit Quick Connect code in
+  a signed-in Jellyfin client. Only Player keeps the server credential.
 * Begin with Continue Watching, next episodes and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned

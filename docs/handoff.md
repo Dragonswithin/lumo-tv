@@ -5,11 +5,9 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `d429e9fe61ab` offers [Back after a failed Cast](changes/cast.md#a-failed-cast-title-and-back).
-A slow retry stayed on Cast through the former cutoff. The TV
-then showed 450/450 by count. Back selected HDMI-5 within 1.63 s.
-App closure alone selected HDMI-5 within 5.57 s. External rollback
-restores `995ac55aab36`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `2f4561eaaa97` confirms the [active phone prompt](changes/player-install.md#confirming-the-active-phone-prompt)
+before saving a pairing. External rollback
+restores `32b464723f99`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
@@ -18,7 +16,10 @@ Only the outside Cast supervisor still runs as root. Base manages
 The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
 is a known issue. The viewer found both playback orders in sync
 and deferred the pause. The signed first installer remains off the TV.
-The TV kept `912e792d46c0` at 06:08 UTC. Its exact rollback is `d19c101b0936`.
+
+## Earlier playback control on December 28
+
+The TV kept `912e792d46c0` at 06:08 UTC. Its exact rollback was `d19c101b0936`.
 Only Cast changed. Sharing the controls buffer reduced time on the
 socket to 32 microseconds. The TV drew 201 distinct pictures out of
 240 on the upright film with AAC, up from 188 and short of the 230
@@ -274,7 +275,7 @@ Hub and Web have no lock yet, and nobody works on that. On the TV since December
 locked until somebody chooses a PIN.
 
 **To bring one of these to the TV by itself,** use `make build-base-update` or
-[`make build-part-update`](alone.md#changing-one-part) with `PART=network`, `phone` or `updater`. All start
+[`make build-part-update`](alone.md#changing-one-part) with `PART=hub`, `network`, `phone` or `updater`. All start
 from the release that the TV runs and keep everything else byte for byte. In four closed guests with
 that release, `alone.sh ... update` installed each part, and `lumo-base` on top of the other three.
 
@@ -292,9 +293,9 @@ neither can have more than 64 MB. That is in `base/src/parts.rs` and `base/src/p
 guests both were frozen. They answered again after 84 to 94 seconds. Without this they stayed silent for the
 whole trial.
 **A program with a `Limit` has to answer at its socket within a minute,** whatever else it does.
-The reference TV still has no limit for Hub. The [development
-version](issues.md#pending-reliability-and-installation-checks) has a 64 MiB
-Hub limit and a guest check for an absent socket. Phone and network
+The [Hub update](changes/player-install.md#watching-the-services)
+on December 29 added a 64 MiB address limit on the reference TV.
+The guest also exercised recovery after a missing socket. Phone and network
 limits reached the TV on December 28, 2026. In the first 17 minutes there neither was ended without a reason,
 and nobody has frozen one on the TV. The 64 MB themselves were never reached: in a guest the limit was lowered
 from outside, and a `lumo-phone` without memory ended and was back at once.

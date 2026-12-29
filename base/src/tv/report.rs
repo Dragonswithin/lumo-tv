@@ -224,7 +224,7 @@ impl Tv {
         } else if let Some(menu) = self.menu() {
             menu.position(self)
         } else {
-            ("none", None, None)
+            self.hub_position()
         };
         Value::Object(vec![
             ("page", page.into()),
@@ -308,7 +308,7 @@ fn row_fields(row: &Row) -> Fields {
     fields
 }
 
-fn player_row(index: usize, id: &str) -> String {
+pub(super) fn player_row(index: usize, id: &str) -> String {
     match id {
         "address" | "discover" | "code" | "cancel" | "retry" | "refresh" | "search"
         | "settings" | "account" | "access" | "logout" | "off" | "read" | "control"

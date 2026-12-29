@@ -546,6 +546,51 @@ timing, unannounced fast material and Web selection remain open.
 The Cast and Web binaries did not change in this trial. Undo
 from outside Base to `52b9ec5eabc8` with the paired updater.
 
+### Both halves at 24 and 30 fps
+
+On `d429e9fe61ab`, start on HDMI-5 at 1080p120 SDR with low
+latency on. Play the silent 4K profile 5 pair over Cast, 24
+first, then 30. These are the two supported samples above.
+No live log reader or status polling. Base reported 4K24 and
+4K30 and the converter reported 48 and 60 Hz. Both finished
+with 194/194 and 482/482 by count.
+
+A phone captured 811 video frames over 27.082 s. The median
+interval was 33 ms and the longest 41 ms. Locate the display
+using features from a local software rendering of the same
+packets. Use one perspective transform for both clips, fit a
+single time offset per clip and compare luminance above and
+below the middle independently. Exclude the edges. The panel
+covered about 8.5% of the camera image.
+| Rate | Camera samples in fitted interval | Median correlation above / below | Last exposure above / below |
+| --- | ---: | ---: | ---: |
+| 24 | 241 | 0.891 / 0.684 | 0.89 / 0.78 |
+| 30 | 480 | 0.541 / 0.764 | 0.20 / 0.20 |
+
+At 24 the closest matches in the last camera sample were
+source pictures 194 and 192 counting from one. At 30 the best
+matches moved forward in both halves through much of the film.
+Near the end matches were too weak to decide. The screen looked
+very bright to the camera. Colors disagreed with the software
+rendering and timing near startup was uncertain. This comparison
+can miss single drops. It cannot verify color or the brightness
+step. The recording, phone helper and analysis copies are gone.
+
+**First use of internal Dolby Vision.** The memory guard counted
+one interrupt on entry to Cast and 2,619 after the pair. Twelve
+rate-limited messages named the same picture-processing group.
+They started 8.1 ms after the 24 fps mode announcement and
+spanned 25.9 ms. This matches the group and timing seen earlier
+while the display was preparing its first Dolby Vision buffers.
+The log cannot date all 2,618 additional interrupts. This is
+distinct from the single unexplained one on the empty Cast page.
+
+The count held at 2,619 on subsequent reads. We verified login,
+the installed version, HDMI-5, processing, low latency and the
+original sound settings. No guard or firmware changes. Leave
+internal Dolby Vision qualification open until the first-use
+problem can be avoided. HDMI uses a separate path.
+
 ### How short can a successful end be?
 
 On `c5a8c110df6f` a count stuck at 1 of 480 could qualify

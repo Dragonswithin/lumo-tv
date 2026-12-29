@@ -216,6 +216,7 @@ make build-part-update PART=network HUB_BASE="$saved" OUT="$new"
 | Command | What changes |
 | --- | --- |
 | `build-base-update` | `lumo-base` |
+| `build-part-update PART=hub` | Only `lumo-hub`. Requires Hub already installed. The catalog, Base, Web Engine and optional apps stay in place. |
 | `build-part-update PART=network` | `lumo-net` |
 | `build-part-update PART=phone` | `lumo-phone` |
 | `build-part-update PART=updater` | `lumo-start` and `lumo-update`, for the [update from the menu](#an-update-from-the-menu). Its page also needs a `lumo-base` that knows it. |
