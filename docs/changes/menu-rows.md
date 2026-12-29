@@ -778,3 +778,28 @@ took 140.656 ms, previously 97.082 ms. Reducing repaint area has
 no demonstrated speed benefit here. Check whether the delays follow
 the first use of the menu or the early part of the film. A panel
 observation would still be needed to measure time to visible light.
+
+## Opening after the download
+
+On the next visit to `8debfe12f36f`, let the sender finish
+writing the same 71,559,413 bytes. That took until 9.17 s after
+the first PLAYING report. Open Settings at 15 s, press Down twice
+and Exit. Keep the same key spacing and read the existing counters
+between movements. The display showed all 1,440 pictures by count.
+HDMI-5, latency and the muted outputs returned unchanged.
+
+| Movement | At 4 s, single / total | At 15 s, single / total |
+| --- | ---: | ---: |
+| Open Settings | 8 / 11 | 15 / 15 |
+| First Down | 2 / 8 | 13 / 13 |
+| Second Down | 1 / 5 | 7 / 8 |
+
+The late opening needed 6.468 ms to prepare and waited once for
+3.264 ms. The double interval during the second move included
+2.258 ms painting, 7.421 ms waiting for a free buffer and 15.845 ms
+writing it. On the seven single steps of that move, writing averaged
+5.065 ms. All eight samples were on processor zero.
+
+This puts the slower steps early in the first visit. The later
+visit also had a previous menu opening and no file transfer left.
+Compare those factors independently before choosing a fix.

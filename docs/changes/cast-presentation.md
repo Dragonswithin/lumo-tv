@@ -1359,3 +1359,39 @@ to the screen helper, five cues at each frequency and zero lost
 speaker samples. The sender restored volume and verified it after
 reconnecting. The local page started the movie in both tests.
 This renderer remains separate from the installed release.
+
+## The page and the decoder change size at different times
+
+Compare three six-second H.264 parts at 24 fps. Keep the same
+timestamps, new headers and discontinuities. The control stays
+1280 × 570. The middle part of the other film is 1920 × 856.
+There are 432 pictures. For the last case add a track of digital
+silence, checked sample by sample. Read the log only after each
+film. No licensed media or listening is needed for this test.
+
+| TV release | Part sizes and tracks | Taken / decoded / shown / omitted | Calls to place the picture, ms |
+| --- | --- | --- | --- |
+| `8debfe12f36f` | Same, video | 432 / 432 / 432 / 0 | 15.087 |
+| `8debfe12f36f` | Change, video | 432 / 432 / 430 / 0 | 12.039, 50.144, 325.715, 335.056 |
+| `8debfe12f36f` | Change, silent AAC | 432 / 432 / 430 / 0 | 41.373, 315.277, 333.180 |
+| `1e5b2454a487` | Change, video | 432 / 432 / 430 / 0 | 14.971, 28.270, 323.636 |
+| `1e5b2454a487` | Change, silent AAC | 432 / 432 / 424 / 6 | 13.085, 53.686 |
+
+Both size changes were visible immediately by the processor's
+report. No clock wait or Base skip was logged. Two pictures are
+unaccounted for on each changing-size run, separate from the six
+omissions on the last run. The counters cannot establish what was
+visible on the panel.
+
+The first change retained the last output rectangle when every
+edge was within two pixels. The receiver gave a top of 112.5,
+rounded to 113, and heights of 855, 857 and 855. It changed the
+height about 0.8 s before the decoder changed size. The taller
+rectangle ends at 970, three pixels from the old fitted edge of
+967. Base can therefore move the picture twice across one change.
+
+Compare each page request to the last accepted page rectangle
+before comparing it to the fit. Measure from the retained position
+so that several small steps can still produce a real move. Keep
+the latest request for any change of shape. HDMI placement remains
+exact. The recorded sequence failed a unit test before this fix.

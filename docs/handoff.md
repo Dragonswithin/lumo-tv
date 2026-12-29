@@ -5,7 +5,14 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `8debfe12f36f` from `8d2444b` limits the
+**Installed release** `1e5b2454a487` from `8eadb1e` kept movies
+in place across small changes in the fitted picture. On the TV
+[the page moved earlier](changes/cast-presentation.md#the-page-and-the-decoder-change-size-at-different-times).
+The next comparison keeps the last accepted page position too.
+The [shorter buffer test](changes/cast-streaming.md#a-shorter-forward-buffer-on-our-own-page)
+removed two repeat downloads in the guest. Playback still stalled.
+
+**Previous release** `8debfe12f36f` from `8d2444b` limits the
 area repainted when Settings help fades. All 1,440 video frames
 and all 18 keys counted on the [4K60 walk](changes/menu-rows.md#first-4k60-visit-with-letter-bounds).
 The first two Down presses still missed refreshes. Earlier than

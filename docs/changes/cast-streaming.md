@@ -819,3 +819,30 @@ For an application with its own player, measure a smaller forward
 buffer goal with prefetch still off. Count repeated requests and
 missed pictures separately. The default Cast receiver does not
 give us this setting. Keep its high-only HLS and DASH cases open.
+
+## A shorter forward buffer on our own page
+
+Keep the [same disconnected test](#without-prefetch-on-our-own-page)
+with prefetch off. Change only the forward buffer goal, from 60 s
+to 10 s. Confirm all three values on the running player. The local
+page has control of this setting. The ordinary receiver page on the
+TV remains unchanged.
+
+| Closed guest | 60 s goal | 10 s goal |
+| --- | ---: | ---: |
+| Appends refused for lack of room | 2 | 0 |
+| Requests for seven media parts | 9 | 7 |
+| First transfer of the sixth part | 5.155 s | 5.322 s |
+| Play clock waits | 34 | 33 |
+| Time waiting | 18.260 s | 15.830 s |
+| End on the page clock | 70.659 s | 67.874 s |
+| Shown / omitted out of 960 decoded | 862 / 98 | 839 / 121 |
+
+All 55 independent receiver requests returned, median 7 ms, 95th
+percentile 17 ms, maximum 46 ms. The page reached 40.083 s. No
+watchdog event. The shorter goal removed both repeat downloads
+but did little for waits. Picture loss also rose in this run.
+Keep it out of the product. For video we serve, the
+[delivery recommendation](#choosing-delivery-for-a-source-we-control)
+still applies. A third-party playlist only offering this high
+rendition remains an open playback problem.

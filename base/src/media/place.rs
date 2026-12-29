@@ -76,6 +76,16 @@ impl Place {
         let Some((area, wished)) = self.wish else {
             return;
         };
+        // The page can change its height just before the decoder changes size. Compare it
+        // with the last accepted hole first. Against the old picture the two independent
+        // roundings can put the same edge three pixels apart. Keep the latest wish in case
+        // the shape changes and the old hole no longer fits.
+        if self
+            .area
+            .is_some_and(|last| last == area || Frame::at(last).is_near(&Frame::at(area)))
+        {
+            return;
+        }
         let is_over = |since: Instant, time| now.saturating_duration_since(since) >= time;
         let counts = match self.since {
             Some(since) if !has_shape(area, shape) => is_over(since.max(wished), LAID_OUT),
@@ -231,6 +241,38 @@ mod tests {
         // The same with a page that says where it has the film.
         let mut trial = Trial::new(Some([0, 112, 1920, 857]));
         assert_eq!(trial.at(small, 0), trial.at(large, 6_000));
+    }
+
+    #[test]
+    fn a_quality_change_can_move_the_page_before_the_new_picture_arrives() {
+        // Cast asks for a top of 112.5 on both streams, rounded to 113.
+        // It first asks about 0.8 s before the change reaches the processor.
+        let [small, large] = [[1280, 570], [1920, 856]];
+        let [low, high] = [[0, 113, 1920, 855], [0, 113, 1920, 857]];
+        let mut trial = Trial::new(Some(low));
+        let first = trial.at(small, 0);
+        trial.move_to(high, 5_200);
+        assert_eq!(trial.at(small, 5_600), first);
+        assert_eq!(trial.at(large, 6_000), first);
+        trial.move_to(low, 11_200);
+        assert_eq!(trial.at(large, 11_600), first);
+        assert_eq!(trial.at(small, 12_000), first);
+    }
+
+    #[test]
+    fn small_moves_of_the_page_count_from_the_last_accepted_hole() {
+        let [x, y, w, h] = SMALL;
+        let mut trial = Trial::new(Some(SMALL));
+        assert_eq!(trial.at(WIDE, 0), at(SMALL));
+        // The page changes its mind while a larger move is still pending.
+        trial.move_to([x + 30, y, w, h], 1_000);
+        trial.move_to([x + 2, y, w, h], 1_100);
+        assert_eq!(trial.at(WIDE, 1_400), at(SMALL));
+        let moved = [x + 4, y, w, h];
+        trial.move_to(moved, 1_500);
+        assert_eq!(trial.at(WIDE, 1_750), at(moved));
+        trial.move_to(SMALL, 2_000);
+        assert_eq!(trial.at(WIDE, 2_250), at(SMALL));
     }
 
     #[test]
