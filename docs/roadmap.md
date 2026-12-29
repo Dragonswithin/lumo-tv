@@ -545,8 +545,8 @@ on Jellyfin preserved packet times, saved position and Matroska fallback. The [p
 cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
-return to the same result. [Music](lumo-player.md#music-in-development) plays
-in the lab and is not on the TV yet. Use one TV playback path for films, music
+return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
+play in the lab and are not on the TV yet. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
@@ -561,7 +561,7 @@ receiver independent of the Web Engine.
 
 | Service | Used by | For | Sign-in |
 | --- | ---: | --- | --- |
-| Jellyfin | 61% | Films, series, music | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
+| Jellyfin | 61% | Films, series, music, audiobooks | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
 | Plex | 30% | Films, series, music | [Through plex.tv](https://developer.plex.tv/pms/). Its rules for other players still need a check. |
 | Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
 | Navidrome | 16% | Music | [The Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |

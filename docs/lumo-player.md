@@ -1,6 +1,6 @@
 # Lumo Player
 
-Lumo Player is an optional application for films and music on a home server.
+Lumo Player is an optional application for films, music and audiobooks on a home server.
 The TV base draws its pages, handles the remote and owns the hardware
 decoder. The app handles the server. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
@@ -198,8 +198,8 @@ version 2 file hint.
 
 ## Music in development
 
-Music from Jellyfin works in [the lab](../player/README.md#songs-in-a-row)
-and has not been on the TV. An album arrives there as one stream without
+Music and [audiobooks](../player/README.md#audiobooks) from Jellyfin work in
+[the lab](../player/README.md#songs-in-a-row) and have not been on the TV. An album arrives there as one stream without
 a gap between its songs. Base draws the [screen of a song](../base/src/view/hub/song.rs)
 itself, with no picture in the stream. The picture processor carries that
 screen as it carries every page, so the time after which the TV turns off
@@ -293,6 +293,11 @@ receiver still need independent measurements.
   album, the time and what comes next, and it stays on. Left and Right
   change the song, Rewind and Forward jump by ten seconds, and Up and
   Down open the list of songs. Nothing plays behind another page.
+* An audiobook opens on Resume, Play from Beginning and its chapters.
+  OK on a chapter plays from its beginning. The screen is the one of a
+  song, but Left and Right skip ten seconds, and Up and Down open the
+  chapters. A book that somebody has begun is under Continue Listening
+  on the first page.
 * Selecting another input or losing the visit ends playback.
   Reopen Player through Apps and use Resume after the normal
   lock checks. Keeping a paused visit across input changes is

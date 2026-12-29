@@ -1,6 +1,6 @@
 # Lumo Player
 
-Films and music from a home server, drawn by Lumo TV. The client, pages and playback
+Films, music and audiobooks from a home server, drawn by Lumo TV. The client, pages and playback
 process work in the isolated server lab. The reference TV now has
 the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
 alongside Litefin. See the [integration plan](../docs/lumo-player.md).
@@ -9,12 +9,13 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 
 | File | For |
 | --- | --- |
-| [`line/src/player.rs`](../line/src/player.rs) | The words between the player and the base: pages of a visit, orders for the film or song, how it goes, subtitles. |
+| [`line/src/player.rs`](../line/src/player.rs) | The words between the player and the base: pages of a visit, orders for the film, song or chapter, how it goes, subtitles. |
 | [`src/library.rs`](src/library.rs) | The one interface to a server: account, lists, details, a film as a file or a stream, a song as a stream, and reports about them. Pages, playback and assistants know nothing else. |
 | [`src/sample.rs`](src/sample.rs) | A library without a server, with one of everything that a page has to cope with. |
 | [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
-| [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs. |
+| [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
+| [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
 | [Words](src/words.rs) and [subtitles](src/subtitles.rs) | Short titles, honest format descriptions and up to three lines of timed SubRip text. |
 
 ## The rules between the parts
@@ -64,8 +65,8 @@ An `.m4v` file plays directly, as an `.mp4` file does. A `.mov` file
 begins with the mark of QuickTime. Player leaves such a file to the
 server, which copies picture and sound into another container.
 Jellyfin names the type of a video after its library, `Movie`, `Video`
-or `MusicVideo`, and Player shows all three. It leaves out photos
-and libraries with only books.
+or `MusicVideo`, and Player shows all three. It leaves out photos,
+books to read, and libraries with nothing else.
 A collection and a playlist keep the order that they have on the server.
 The check also reads SubRip, WebVTT and ASS files and a subtitle inside
 the film. Names of signs such as `&amp;` become the sign.
@@ -99,6 +100,14 @@ with the three tones in their order, one frame every 21.3 ms, and
 without the lost song. A jump to 6.5 s in the last song of 9 s began
 within 50 ms before that, although this server begins 5 s before the
 end at the latest. No loudspeaker was used.
+
+`make check-player-books` gives the server a book in one file of 15
+minutes with three marks, one in three files, two loose files without
+tags and a second library with a book to read. Each chapter is one tone.
+The check plays over a mark in the file and over the border of two files,
+stops, asks the server again and resumes. On December 28, Jellyfin 12.4.0
+delivered both without a gap, at the 128 kbit/s that Player had asked for.
+After the stop, the book opened again at its chapter and second.
 
 Use `make check-player-mp4` for direct delivery and the fallback to
 Matroska in the same server session. The otherwise identical second
@@ -352,6 +361,27 @@ left out. After three of them in a row the music ends with a message.
 Left within the first four seconds goes to the song before, and later to
 the beginning of this one. The server hears about every song, as it does
 about a film. It keeps no place in a song.
+
+### Audiobooks
+
+A book is a list of chapters with one place in it. Everything before
+the place counts as heard. A chapter is a file, or a mark in a file, and
+[Music](src/music.rs) plays them like songs. Three things differ. A voice
+comes at 128 kbit/s and music at 320. Left and Right skip ten seconds,
+also over the beginning of a chapter. The server hears nothing at a mark,
+because for it the file goes on.
+
+Jellyfin keeps a place for each file and none for the book.
+[Books](src/library/books.rs) takes the file that was heard last. These
+limits come from the server:
+
+- It keeps no place in the first five minutes of a file, nor in the last
+  five, which count as heard. The book then opens at the beginning of the
+  right file. A book whose files are all shorter than ten minutes never
+  appears in Continue Listening, but its own page still has Resume.
+- Its search finds a book in many files only by the name of a file.
+- Files are one book if their tags name the same album. Without tags, all
+  files of one folder are one book, except at the top of a library.
 
 ### Local media socket
 
