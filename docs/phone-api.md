@@ -2,7 +2,7 @@
 
 ## Phone Control on the bare system
 
-December 28, 2026. The current service is [lumo-phone](../phone/src/lib.rs).
+December 29, 2026. The current service is [lumo-phone](../phone/src/lib.rs).
 It asks Base and Network for live state. Its [request dispatcher](../phone/src/api.rs)
 and [Android contract](../phone/tests/LumoPhoneContractTest.kt) describe
 the implementation. The emulator comparison below predates this service.
@@ -14,7 +14,7 @@ the implementation. The emulator comparison below predates this service.
 | Settings and keys | A paired remote can use the settings and key interfaces. Only available [live values](../phone/src/settings/values.rs) appear. Invalid or stale changes are refused. |
 | Closed Captions | During a supported Lumo Player film, `closed_captions/closed_captions_enabled` follows its text track. CC opens the same track list as Up. Other sources keep their own caption controls. |
 | Inputs | [Input Control](../phone/src/inputs.rs) lists the physical sources and available optional inputs. Hub uses `lumohub` and the receiver uses `chromecast`. Opening Hub waits for its first page. |
-| Apps | Paired control clients can read `GET /app/current`. A write is refused. Selecting Hub and identifying a visible app are separate reads. There is no arbitrary URL launch or stock catalog. |
+| Apps | `GET /app/current` identifies the presented app. `PUT /app/launch` opens an installed app by ID on a compatible Base. Neither path accepts an arbitrary URL. |
 
 ### Pairing a phone
 
@@ -74,6 +74,9 @@ immediately. A new movie, including a replay, invalidates the old
 settings hash. The movie receipt stays between Base and Phone Control.
 No CC control is inferred for HDMI, Cast, browser apps or a TV tuner.
 On an earlier Player without the optional report, use its track menu.
+The [M60-D1 test](changes/player-install.md#captions-from-a-paired-remote)
+switched captions off and back on at 1,941 ms without moving the
+paused film. Text placement still needs a panel check.
 
 ### Identifying the foreground app
 
@@ -130,9 +133,11 @@ before retrying.
 The targeted JVM test on the isolated network refused a missing
 package, launched it after installation, kept its selected button on
 a second request and returned to Apps and the original HDMI input.
-This checks paired control with a software display. Physical launch
-timing, empty accounts, real Web and Player startup and discovery of
-the installed app list in Home Assistant remain open.
+On the [M60-D1](changes/player-install.md#phone-control-on-the-tv)
+the paired client opened Player with an empty account in 397 ms.
+The keyboard hid the foreground ID. The second launch preserved
+the selected row. Check real Web startup, Android display timing
+and discovery of the installed app list in Home Assistant.
 
 [Lumo Remote](remote.md#lumo-hub-on-the-base) can choose Hub as an
 input and operate its pages. The earlier stock shortcut check only

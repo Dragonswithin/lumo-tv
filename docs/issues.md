@@ -64,10 +64,14 @@ and the earlier manager comparison have different scope.
   Keep existing phones on the reference TV paired.
   The isolated Android client read HDMI-5, Hub and HDMI-1 from the
   new [app report](phone-api.md#phone-control-on-the-bare-system).
-  Verify presented identities with the physical remote, input
-  capabilities and caption settings. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
+  [Paired control on the TV](changes/player-install.md#phone-control-on-the-tv)
+  identified HDMI-5, Hub and Player, hid the identity under the
+  keyboard and opened Player in 397 ms. Check the Android UI,
+  Web apps and input capabilities. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
   one picture stayed paused at 1.5 s while Base received the cue,
-  cleared it and restored it. Confirm its actual placement on the panel.
+  cleared it and restored it. [On the TV](changes/player-install.md#captions-from-a-paired-remote)
+  the caption control changed Off and On while a sample movie held
+  at 1,941 ms. Confirm the actual text and its placement on the panel.
   Check analog video, USB media and full-size photos separately.
 * [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
   returned to the second movie after playback. A longer film resumed at
@@ -107,8 +111,10 @@ and the earlier manager comparison have different scope.
   Both paused jumps reached the expected server times. Resume
   worked with the test server. The [final pause report](changes/player-install.md#the-final-paused-position)
   matched the position saved on Back, previously 132 ms apart.
-  The memory guard rose by one on both first movie visits after
-  restart. Check the cause and resume with Jellyfin on the TV.
+  The memory guard rose by one on three first movie visits after
+  restart. On the third it stayed zero through sign-in, then rose
+  between Play and the first pause. Check the cause and resume
+  with Jellyfin on the TV.
   Physical removal and home network discovery still need proof.
 
 ## Release blockers and hardware limits

@@ -207,3 +207,52 @@ Back selected Player in Apps. Exit returned to HDMI-5 in 6.32 s
 from the first key, including waits between keys. No sign-in,
 playback or change to sound. This checks ordinary navigation after
 the change. The external rollback restores `bf72842a701d`.
+
+### Phone Control on the TV
+
+Phone Control `32b464723f99` was built twice from `abfd481864cf`.
+The program and the release number were the only changes to
+`75804d37d82d`. The guest verified the shortcut over paired HTTPS,
+including the private keyboard and the return to the selected
+Player link. All twelve programs and libraries matched in both
+directions. The original guest pairing and login still worked.
+
+On the M60-D1 the existing PC remote pairing opened Player from
+HDMI-5. The first request returned success in 397 ms. A duplicate
+took 10 ms and left Server Address selected. These are round trips
+to Phone Control, including its display confirmation. There was no
+camera measurement of the first visible frame.
+
+| Step | Current app | Namespace |
+| --- | --- | --- |
+| Start and after Exit | `hdmi5` | 8 |
+| First and repeat launch | `lumoplayer` | 3 |
+| Server Address keyboard | null | No app identified |
+| Back from Player to Apps | `lumohub` | 3 |
+
+No text was entered. Back restored the Player link. The original
+HDMI signal, low latency and audio settings returned. The CLI's
+read-only MCP server also reported the correct HDMI ID. These
+checks used the remote API. No assistant was paired. A signed-in
+Web app, an Android handset and the Home Assistant integration
+each need a separate check.
+
+### Captions from a paired remote
+
+On the same TV and Phone Control, the [test server](../lumo-player.md#resume-with-the-test-server)
+offered one English text track with the silent 24 fps H.264 film.
+The caption setting was absent before Play. Player paused at
+1,941 ms. With that position held, the switch reported On. Off
+took 101 ms to acknowledge, then On took 102 ms. The two replies
+matched independent reads. The CC key hid the switch. Back restored
+it with the same value, and the paused position stayed at 1,941 ms.
+On leaving the film the setting disappeared. The test server received
+sign-out, no Player login remained and HDMI-5 and audio returned.
+
+This measures the paired setting and the test server's clock. Cue
+placement and the exact moment the text appears still need a panel
+check. The guard was zero through account entry and track selection.
+It reached one between Play and the first settled pause and stayed
+there during the caption changes and return to HDMI. No matching
+memory warning or crash was logged. The triggering operation is
+still unknown.
