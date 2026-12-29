@@ -9,6 +9,10 @@ use std::collections::HashSet;
 /// the photos, but a folder for everything can have thousands of songs. They would use up the time
 /// of the whole call.
 const OTHERS: usize = 1024;
+/// Entries in one answer. Each takes about 450 bytes, far below the limit for an answer. The way to
+/// the server and back counts more: in steps of 64, a server that needs a tenth of a second for an
+/// answer took 8 s for `MOST_ITEMS`, which is all the time that a call has.
+const STEP: usize = 256;
 /// A film in more files than this has only the first of them on its page.
 const PARTS: usize = 24;
 
@@ -221,7 +225,7 @@ impl Active {
         let mut seen = HashSet::new();
         let mut others = 0;
         while start < max {
-            let count = (max - start).min(64);
+            let count = (max - start).min(STEP);
             let path = format!(
                 "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=false&EnableUserData=true",
                 self.user_id
@@ -401,7 +405,7 @@ mod tests {
                 let (_, start) = head.split_once("StartIndex=").unwrap();
                 let start: usize = start.split_once('&').unwrap().0.parse().unwrap();
                 let items: Vec<_> = (start..photos + films)
-                    .take(64)
+                    .take(STEP)
                     .map(|i| {
                         let kind = if i < photos { "Photo" } else { "Movie" };
                         json!({"Id":format!("{i:032x}"),"Name":format!("{i}"),"Type":kind})
@@ -430,14 +434,22 @@ mod tests {
     }
     #[test]
     fn films_after_many_photos_are_still_in_the_folder() {
-        let (active, server) = folder(130, 3, 3);
+        let (active, server) = folder(2 * STEP + 2, 3, 3);
         let films = active.entries("/Items?", MOST_ITEMS, end()).unwrap();
         let names: Vec<_> = films.iter().map(|film| film.name.as_str()).collect();
-        assert_eq!(names, ["130", "131", "132"]);
+        let expected: Vec<_> = (0..3).map(|i| (2 * STEP + 2 + i).to_string()).collect();
+        assert_eq!(names, expected);
         server.join().unwrap();
         // Nothing to show in all of it.
-        let (active, server) = folder(5000, 0, OTHERS / 64);
+        let (active, server) = folder(5000, 0, OTHERS / STEP);
         assert_eq!(active.entries("/Items?", MOST_ITEMS, end()), Ok(vec![]));
+        server.join().unwrap();
+        // The longest list leaves a slow server a quarter of a second for each answer.
+        let requests = MOST_ITEMS.div_ceil(STEP);
+        assert!(PATIENCE / requests as u32 >= Duration::from_millis(250));
+        let (active, server) = folder(0, MOST_ITEMS, requests);
+        let films = active.entries("/Items?", MOST_ITEMS, end()).unwrap();
+        assert_eq!(films.len(), MOST_ITEMS);
         server.join().unwrap();
     }
     #[test]

@@ -15,8 +15,8 @@ import time
 
 from check_helpers import require
 
-# More than the 64 entries of one page before the first video.
-PHOTOS = 130
+# More than the 256 entries of one answer before the first video.
+PHOTOS = 300
 KINDS = {"Films": "movies", "Home": "homevideos", "Clips": "musicvideos", "Mixed": None, "Music": "music"}
 TYPES = ("Video", "Photo", "PhotoAlbum", "Folder", "Movie", "MusicVideo", "MusicArtist", "MusicAlbum", "Audio",
          "BoxSet", "Playlist")
