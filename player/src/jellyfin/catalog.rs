@@ -5,8 +5,9 @@ use super::*;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
-/// A folder can have this many other entries in a row, such as photos, before its next film.
-/// A music library has thousands and would use up the time of the whole call.
+/// A folder can have this many other entries in a row before its next film. The server leaves out
+/// the photos, but a folder for everything can have thousands of songs. They would use up the time
+/// of the whole call.
 const OTHERS: usize = 1024;
 
 fn number(n: &Value) -> Option<u32> {
@@ -15,11 +16,15 @@ fn number(n: &Value) -> Option<u32> {
 
 fn item(data: &Value) -> Option<Item> {
     let kind = match data["Type"].as_str()? {
-        "Movie" => Kind::Film,
+        // Nothing in these can be played here.
+        _ if matches!(data["CollectionType"].as_str(), Some("music" | "books")) => return None,
+        // The same file is one or the other, by the kind of its library.
+        "Movie" | "Video" | "MusicVideo" => Kind::Film,
         "Episode" => Kind::Episode,
         "Series" => Kind::Show,
         "Season" => Kind::Season,
-        "Folder" | "UserView" | "CollectionFolder" | "BoxSet" => Kind::Folder,
+        // A folder with a photo in it is an album, also when most of it is videos.
+        "Folder" | "PhotoAlbum" | "UserView" | "CollectionFolder" | "BoxSet" => Kind::Folder,
         _ => return None,
     };
     let length = time(&data["RunTimeTicks"]);
@@ -252,7 +257,7 @@ impl Active {
         }
         self.entries(
             &format!(
-                "/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm={}&",
+                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo&SearchTerm={}&",
                 quote(words)
             ),
             MOST_ITEMS,
@@ -279,7 +284,10 @@ impl Active {
                 format!("/Shows/{series}/Episodes?SeasonId={name}&")
             }
             Kind::Show => format!("/Shows/{name}/Seasons?"),
-            Kind::Folder => format!("/Items?ParentId={name}&SortBy=SortName&SortOrder=Ascending&"),
+            // Thousands of photos would come before the first video.
+            Kind::Folder => format!(
+                "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
+            ),
             _ => return Err(GONE),
         };
         self.entries(&path, MOST_ITEMS, until)
@@ -403,6 +411,32 @@ mod tests {
         let (active, server) = folder(5000, 0, OTHERS / 64);
         assert_eq!(active.entries("/Items?", MOST_ITEMS, end()), Ok(vec![]));
         server.join().unwrap();
+    }
+    #[test]
+    fn a_film_has_another_type_in_each_kind_of_library() {
+        let kind = |data: Value| item(&data).map(|item| item.kind);
+        let of = |name: &str| kind(json!({"Id":"a".repeat(32),"Name":"A","Type":name}));
+        for name in ["Movie", "Video", "MusicVideo"] {
+            assert_eq!(of(name), Some(Kind::Film), "{name}");
+        }
+        // Home videos lie between photos, and that makes their folder an album.
+        assert_eq!(of("PhotoAlbum"), Some(Kind::Folder));
+        for name in ["Photo", "Audio", "MusicArtist", "Book"] {
+            assert_eq!(of(name), None, "{name}");
+        }
+        let library = |of: Value| {
+            kind(
+                json!({"Id":"a".repeat(32),"Name":"A","Type":"CollectionFolder","CollectionType":of}),
+            )
+        };
+        for name in ["movies", "tvshows", "homevideos", "musicvideos", "boxsets"] {
+            assert_eq!(library(name.into()), Some(Kind::Folder), "{name}");
+        }
+        // One for everything has no name for that.
+        assert_eq!(library(Value::Null), Some(Kind::Folder));
+        for name in ["music", "books"] {
+            assert_eq!(library(name.into()), None, "{name}");
+        }
     }
     #[test]
     fn server_text_cannot_choose_a_page_or_expand_a_query() {

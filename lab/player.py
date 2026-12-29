@@ -180,6 +180,9 @@ def run(server, library):
     else:
         # A second movie outside the Hub search also checks result filtering.
         original = clip("Rain", "libx265", ".mp4")
+        if mode == "library":
+            import player_library
+            player_library.make(direct)
         if mode in ("server", "mp4"):
             # A second, unused media region requires the old preparation
             # path, while retaining exactly the same pictures and clock.
@@ -197,6 +200,9 @@ def run(server, library):
         viewer.request("/System/Configuration", config)
         viewer.guest_password = secrets.token_hex(20)
         viewer.request("/Users/New", {"Name": "Guest", "Password": viewer.guest_password})
+        if mode == "library":
+            player_library.add(viewer)
+        # From here on an ordinary viewer.
         viewer.open_phone()
         if os.environ["LUMO_PLAYER_CHECK"] == "access":
             import player_access
@@ -221,6 +227,9 @@ def run(server, library):
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+        if mode == "library":
+            print("Player found home and music videos behind photos, and read four kinds of subtitles.")
+            return
         if mode == "portrait":
             return compare_phone()
         if mode == "uhd":

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Driver for lab/player.py. Only the lab's private namespace.
 use lumo_player::jellyfin::Jellyfin;
-use lumo_player::library::{Account, Data, Library, Medium, Moment, Wish};
+use lumo_player::library::{Account, Data, Item, Library, Medium, Moment, Track, Wish};
+use lumo_player::subtitles::Subtitles;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::time::Duration;
@@ -40,6 +41,9 @@ fn main() {
     }
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("portrait") {
         return conversion(&mut library, true);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("library") {
+        return households(&mut library);
     }
     let home = library.home().expect("home");
     assert_eq!(home.folders.len(), 1);
@@ -304,4 +308,48 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
         library.report(Moment::Ends, finished.unwrap()).unwrap();
     }
     library.sign_out().unwrap();
+}
+
+/// The libraries of lab/player_library.py.
+fn households(library: &mut Jellyfin) {
+    let names = |items: &[Item]| items.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
+    let mut folders = library.home().expect("home").folders;
+    folders.sort_by(|a, b| a.name.cmp(&b.name));
+    // Nothing in the one with the song can be played.
+    assert_eq!(names(&folders), ["Clips", "Generated", "Home", "Mixed"]);
+    let mut inside = |id: &str| library.list(id).expect("folder");
+    let home = inside(&folders[2].id);
+    assert_eq!(names(&home), ["Garden", "Trip"]);
+    assert_eq!(names(&inside(&home[0].id)), ["Roses"]);
+    let trip = inside(&home[1].id);
+    assert_eq!(names(&trip), ["Z Boat"]);
+    assert_eq!(names(&inside(&folders[0].id)), ["Some Band - Tide"]);
+    let holiday = inside(&folders[3].id);
+    assert_eq!(names(&inside(&holiday[0].id)), ["Beach", "Pool"]);
+    for (words, name) in [("Boat", "Z Boat"), ("Tide", "Some Band - Tide")] {
+        assert_eq!(names(&library.search(words).expect("search")), [name]);
+    }
+    let title = library.title(&trip[0].id).expect("details");
+    assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
+    let wish = Wish {
+        id: trip[0].id.clone(),
+        from: Duration::ZERO,
+        sound: None,
+    };
+    assert!(matches!(library.open(&wish), Ok(Data::Mp4(_))));
+    let film = library.search("Fog").expect("search").remove(0);
+    let title = library.title(&film.id).expect("details");
+    for (language, lines) in [
+        ("deu", vec!["Salt & Smoke"]),
+        ("spa", vec!["Salt & Smoke"]),
+        ("ita", vec!["Salt &", "Smoke"]),
+        ("fra", vec!["Caf\u{fffd} & Bar"]),
+    ] {
+        let is_it =
+            |t: &&Track| t.medium == Medium::Subtitles && t.language.as_deref() == Some(language);
+        let track = title.tracks.iter().find(is_it).expect(language);
+        let text = library.subtitles(&film.id, track.number).expect(language);
+        let (shown, _) = Subtitles::read(&text).at(Duration::from_secs(2));
+        assert_eq!(shown, lines, "{language}");
+    }
 }

@@ -54,6 +54,14 @@ reads an external subtitle, seeks in the original file, reports a
 pause and stop, checks the saved position on the title and welcome
 page, requests another film as a running stream and signs out.
 
+`make check-player-library` adds what a household has besides films:
+home videos behind 130 photos, a music video, a folder for everything
+and a music library. Jellyfin names the type of a video after its
+library, `Movie`, `Video` or `MusicVideo`, and Player shows all three.
+It leaves out photos and libraries with only music or books. The check
+also reads SubRip, WebVTT and ASS files and a subtitle inside the
+film. Names of signs such as `&amp;` become the sign.
+
 Use `make check-player-mp4` for direct delivery and the fallback to
 Matroska in the same server session. The otherwise identical second
 file contains another media region. The lab compares each resulting
