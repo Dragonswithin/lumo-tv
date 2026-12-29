@@ -22,6 +22,8 @@ TYPES = ("Video", "Photo", "PhotoAlbum", "Folder", "Movie", "MusicVideo", "Music
          "BoxSet", "Playlist")
 # By year they are the other way round than by name.
 SERIES = ("Amber (2012)", "Birch (2001)")
+# The server makes one film of these two files.
+PARTS = ("Birch (2001) - part1", "Birch (2001) - part2")
 CUE = "1\n00:00:01,000 --> 00:00:03,000\n{}\n"
 
 
@@ -32,7 +34,8 @@ def make(film):
         "-an", "-c:v", "libx264", "-preset", "veryfast", str(clip),
     ], check=True)
     for name in ("Home/Trip/Z Boat.mp4", "Home/Garden/Roses.mp4", "Clips/Some Band/Some Band - Tide.mp4",
-                 "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.mp4", *(f"Films/{film}/{film}.mp4" for film in SERIES)):
+                 "Mixed/Holiday/Beach.mp4", "Mixed/Holiday/Pool.mp4", "Films/Amber (2012)/Amber (2012).mp4",
+                 *(f"Films/Birch (2001)/{part}.mp4" for part in PARTS)):
         path = Path("more", name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(clip, path)

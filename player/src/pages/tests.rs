@@ -297,3 +297,44 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
     let titles: Vec<_> = begun.rows.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(titles, ["S2 E4 · Part 4"]);
 }
+
+#[test]
+fn a_film_in_three_files_goes_on_with_the_next_one() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let words = choose("home", "search", Choice::Text("Clock".into()));
+    let (list, _) = ask_page(&mut v, &mut s, &words, false);
+    assert_eq!(list.rows.len(), 1);
+    let titles =
+        |page: &Page| -> Vec<String> { page.rows.iter().map(|row| row.title.clone()).collect() };
+    let first = target(&list.rows[0]);
+    let page = read(&mut v, &mut s, &first);
+    assert_eq!(page.about, "2023 · 47 min · Part 1 of 3");
+    assert_eq!(titles(&page), ["Play", "Part 2", "Part 3", "Sound"]);
+    let Value::Page { summary, .. } = &page.rows[1].value else {
+        panic!()
+    };
+    assert_eq!(summary, "52 min");
+    let second = open(&page, "Part 2");
+    let page = read(&mut v, &mut s, &second);
+    assert_eq!(page.about, "2023 · 52 min · Part 2 of 3");
+    assert_eq!(titles(&page), ["Play", "Part 3", "Sound"]);
+    let order = choose(&second, "play", Choice::Action);
+    let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
+        panic!()
+    };
+    assert_eq!(second.strip_prefix("title."), Some(&*start.wish().id));
+    let third = open(&page, "Part 3");
+    let page = read(&mut v, &mut s, &third);
+    assert_eq!(page.about, "2023 · 42 min · Part 3 of 3");
+    assert_eq!(titles(&page), ["Play", "Sound"]);
+    // Back leads through the same pages.
+    for (name, about) in [(&second, "Part 2 of 3"), (&first, "Part 1 of 3")] {
+        assert!(read(&mut v, &mut s, name).about.ends_with(about), "{about}");
+    }
+    // Another film is not a part of this one.
+    read(&mut v, &mut s, "home");
+    let blue = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    assert!(!read(&mut v, &mut s, &blue).about.contains("Part"));
+}

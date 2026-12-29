@@ -347,7 +347,7 @@ impl Library for Jellyfin {
         self.with(|s, t| s.search(words, t))
     }
     fn title(&mut self, id: &str) -> Result<Title> {
-        self.with(|s, t| s.details(id, t).map(|(_, info)| info))
+        self.with(|s, t| s.title(id, t))
     }
     fn open(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|s, t| s.open(wish, t, false))

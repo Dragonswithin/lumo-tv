@@ -142,6 +142,9 @@ pub struct Title {
     pub about: String,
     pub picture: Picture,
     pub tracks: Vec<Track>,
+    /// How it goes on, if it is a film in several files. This one is the first of them, and each
+    /// other one also has a `title` and can be opened. Lists have only the first one.
+    pub parts: Vec<Item>,
 }
 
 /// What somebody wants to see.

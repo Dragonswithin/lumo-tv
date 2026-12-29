@@ -9,6 +9,8 @@ use std::collections::HashSet;
 /// the photos, but a folder for everything can have thousands of songs. They would use up the time
 /// of the whole call.
 const OTHERS: usize = 1024;
+/// A film in more files than this has only the first of them on its page.
+const PARTS: usize = 24;
 
 fn number(n: &Value) -> Option<u32> {
     u32::try_from(n.as_u64()?).ok()
@@ -186,6 +188,7 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             picture,
             tracks,
             about: text(&data["Overview"], 1024).unwrap_or_default(),
+            parts: Vec::new(),
         },
     ))
 }
@@ -305,6 +308,17 @@ impl Active {
         let data = self.get(name, until)?;
         let kind = item(&data).ok_or(GONE)?.kind;
         self.entries(&place(&data, kind, name)?, MOST_ITEMS, until)
+    }
+    /// The details with the other files of the film. The server has only the first one in its lists.
+    pub(super) fn title(&self, name: &str, until: Instant) -> Result<Title> {
+        let data = self.get(name, until)?;
+        let (_, mut title) = details(&data).ok_or(GONE)?;
+        if number(&data["PartCount"]).is_some_and(|count| count > 1) {
+            let path = format!("/Videos/{name}/AdditionalParts?");
+            // Without them, the first one still plays.
+            title.parts = self.entries(&path, PARTS, until).unwrap_or_default();
+        }
+        Ok(title)
     }
     pub(super) fn details(&self, name: &str, until: Instant) -> Result<(Value, Title)> {
         let data = self.get(name, until)?;

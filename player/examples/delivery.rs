@@ -344,10 +344,8 @@ fn households(library: &mut Jellyfin) {
     assert_eq!(names(&inside(&films.id)), ["Amber (2012)", "Birch (2001)"]);
     let trees = inside(&collections.id);
     assert_eq!(names(&trees), ["Trees"]);
-    assert_eq!(
-        names(&inside(&trees[0].id)),
-        ["Birch (2001)", "Amber (2012)"]
-    );
+    let trees = inside(&trees[0].id);
+    assert_eq!(names(&trees), ["Birch (2001)", "Amber (2012)"]);
     let evening = inside(&playlists.id);
     assert_eq!(names(&evening), ["Evening"]);
     assert_eq!(
@@ -357,14 +355,22 @@ fn households(library: &mut Jellyfin) {
     for (words, name) in [("Boat", "Z Boat"), ("Tide", "Some Band - Tide")] {
         assert_eq!(names(&library.search(words).expect("search")), [name]);
     }
-    let title = library.title(&trip[0].id).expect("details");
-    assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
-    let wish = Wish {
-        id: trip[0].id.clone(),
+    let wish = |item: &Item| Wish {
+        id: item.id.clone(),
         from: Duration::ZERO,
         sound: None,
     };
-    assert!(matches!(library.open(&wish), Ok(Data::Mp4(_))));
+    // One of these films is in two files. Each can be opened, and only the first knows the other.
+    let parts = library.title(&trees[0].id).expect("first part").parts;
+    assert_eq!(parts.len(), 1);
+    let second = library.title(&parts[0].id).expect("second part");
+    assert!(second.parts.is_empty() && second.item.length == Duration::from_secs(3));
+    assert!(matches!(library.open(&wish(&parts[0])), Ok(Data::Mp4(_))));
+    let whole = library.title(&trees[1].id).expect("details");
+    assert!(whole.parts.is_empty());
+    let title = library.title(&trip[0].id).expect("details");
+    assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
+    assert!(matches!(library.open(&wish(&trip[0])), Ok(Data::Mp4(_))));
     let film = library.search("Fog").expect("search").remove(0);
     let title = library.title(&film.id).expect("details");
     for (language, lines) in [

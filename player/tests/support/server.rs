@@ -181,6 +181,7 @@ impl StandIn {
             ("POST", ["items", id, "playbackinfo"]) => {
                 self.playback(library, id, &question.body).map(Answer::Json)
             }
+            ("GET", ["videos", id, "additionalparts"]) => library.title(id).map(|t| list(t.parts)),
             ("GET", ["videos", id, "stream"]) => Ok(Answer::File(self.film(id, ""))),
             ("GET", ["videos", id, "stream.mkv"]) => {
                 let ticks = value("starttimeticks").parse().unwrap_or(0);
@@ -231,6 +232,9 @@ impl StandIn {
                 .ok_or("gone");
         };
         let mut json = entry(&title.item);
+        if !title.parts.is_empty() {
+            json["PartCount"] = (title.parts.len() + 1).into();
+        }
         json["Overview"] = title.about.as_str().into();
         json["MediaSources"] = json!([self.source(library, id)?]);
         json["MediaStreams"] = json["MediaSources"][0]["MediaStreams"].clone();

@@ -105,7 +105,8 @@ fn title(title: &library::Title) -> Value {
     json!({"item":item(&title.item),"description":words::cut(&title.about,600),
         "picture":{"width":title.picture.width,"height":title.picture.height,
             "range":format!("{:?}",title.picture.range),"original_expected":title.picture.is_original},
-        "tracks":tracks,"more_tracks":title.tracks.len()>96})
+        "tracks":tracks,"more_tracks":title.tracks.len()>96,
+        "next_parts":title.parts.iter().map(item).collect::<Vec<_>>()})
 }
 
 pub(crate) fn identifier(args: &Value) -> Option<&str> {

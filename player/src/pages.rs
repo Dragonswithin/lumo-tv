@@ -206,7 +206,8 @@ impl Visit {
                     if title.item.id != id || !title.item.kind.plays() {
                         return Err(STALE);
                     }
-                    self.details = Some(details::Details::new(title, &self.languages));
+                    let before = self.details.take();
+                    self.details = Some(details::Details::after(title, &self.languages, before));
                 }
                 Ok(self.details.as_ref().ok_or(STALE)?.page(false))
             }

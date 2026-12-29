@@ -56,13 +56,17 @@ page, requests another film as a running stream and signs out.
 
 `make check-player-library` adds what a household has besides films:
 home videos behind 130 photos, a music video, a folder for everything,
-a music library, a collection and a playlist. Jellyfin names the type of a video after its
-library, `Movie`, `Video` or `MusicVideo`, and Player shows all three.
-It leaves out photos, libraries with only music or books and playlists
-with songs. A collection and a playlist keep the order that they have
-on the server. The check
-also reads SubRip, WebVTT and ASS files and a subtitle inside the
-film. Names of signs such as `&amp;` become the sign.
+a music library, a film in two files, a collection and a playlist.
+Jellyfin names the type of a video after its library, `Movie`, `Video`
+or `MusicVideo`, and Player shows all three. It leaves out photos,
+libraries with only music or books and playlists with songs.
+A collection and a playlist keep the order that they have on the server.
+The check also reads SubRip, WebVTT and ASS files and a subtitle inside
+the film. Names of signs such as `&amp;` become the sign.
+
+The server lists a film in several files once and plays its first file.
+The title page has a row for each part after the one that it shows. Each
+part keeps its own place. Player does not go on to the next one by itself.
 
 Use `make check-player-mp4` for direct delivery and the fallback to
 Matroska in the same server session. The otherwise identical second

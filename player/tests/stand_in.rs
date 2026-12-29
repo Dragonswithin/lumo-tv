@@ -369,6 +369,7 @@ fn client_matches_every_kind_of_page() {
         .iter()
         .chain(&home.next)
         .chain(&sample.search("Night").unwrap())
+        .chain(&sample.search("Clock").unwrap())
     {
         assert_eq!(
             library.title(&entry.id).unwrap(),

@@ -3,7 +3,8 @@
 //! that nobody has let in yet.
 //!
 //! It has one of everything that a page has to cope with: a film that somebody has begun, one that
-//! the server has to convert, a long name, a folder with many entries and shows with seasons.
+//! the server has to convert, one in three files, a long name, a folder with many entries and shows
+//! with seasons.
 //! It keeps what it hears about a film, so a second look finds the new place. There are no films
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`).
@@ -81,7 +82,7 @@ const SHOW: Streams = &[sound("ac3", "eng", 6), subtitles("eng"), subtitles("spa
 #[derive(Clone, Debug)]
 struct Entry {
     item: Item,
-    /// The entry that has it in its list.
+    /// The entry that has it in its list, or the first file of its film.
     parent: usize,
     about: &'static str,
     picture: Picture,
@@ -142,7 +143,7 @@ impl Default for Sample {
         sample.entries[night].about = "A mail plane, a storm over the pass and a radio that \
             answers in the wrong voice.";
         let long = "The Slow and Careful Repair of Every Clock in the Town";
-        sample.film(films, long, 2023, 141, PLAIN);
+        let clocks = sample.film(films, long, 2023, 47, PLAIN);
         sample.film(films, "Überfahrt nach Süden", 2022, 87, PLAIN);
         for (at, word) in WORDS.iter().enumerate() {
             for kind in KINDS {
@@ -161,6 +162,9 @@ impl Default for Sample {
         let seen = sample.episode(planets, 1, 1);
         sample.entries[seen].item.is_seen = true;
         sample.next = vec![sample.episode(planets, 1, 2)];
+        for minutes in [52, 42] {
+            sample.film(clocks, long, 2023, minutes, PLAIN);
+        }
         sample
     }
 }
@@ -358,7 +362,11 @@ impl Library for Sample {
 
     fn search(&mut self, words: &str) -> Result<Vec<Item>> {
         let words = words.to_lowercase();
-        let items = self.entries.iter().skip(1).map(|entry| &entry.item);
+        let is_part = |entry: &&Entry| self.entries[entry.parent].item.kind.plays();
+        let entries = self.entries.iter().skip(1);
+        let items = entries
+            .filter(|entry| !is_part(entry))
+            .map(|entry| &entry.item);
         let found = items.filter(|item| {
             matches!(item.kind, Kind::Film | Kind::Show)
                 && item.name.to_lowercase().contains(&words)
@@ -367,6 +375,7 @@ impl Library for Sample {
     }
 
     fn title(&mut self, id: &str) -> Result<Title> {
+        let parts = self.list(id)?;
         let entry = &self.entries[self.find(id)?];
         if !entry.item.kind.plays() {
             return Err(GONE);
@@ -379,6 +388,7 @@ impl Library for Sample {
             tracks: streams
                 .map(|(number, stream)| track(number, stream, entry.streams))
                 .collect(),
+            parts,
         })
     }
 
@@ -457,6 +467,10 @@ mod tests {
         assert_eq!(episodes[3], home.begun[1]);
         assert_eq!(episodes[3].show.as_deref(), Some("Low Tide Radio"));
         assert_eq!(names(&sample.search("night").unwrap()), ["Night Flight"]);
+        let clocks = sample.search("clock").unwrap();
+        let parts = sample.title(&clocks[0].id).unwrap().parts;
+        assert_eq!((clocks.len(), parts.len()), (1, 2));
+        assert!(sample.title(&parts[1].id).unwrap().parts.is_empty());
         for wrong in ["", "x", "-1", &id(0), &id(9999)] {
             assert_eq!(sample.title(wrong), Err(GONE), "{wrong}");
         }

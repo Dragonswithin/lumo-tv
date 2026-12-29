@@ -46,6 +46,11 @@ pub fn left(item: &Item) -> Option<String> {
     (!item.position.is_zero() && !left.is_zero()).then(|| format!("{} left", long(left)))
 }
 
+/// How far somebody has come with it. Nothing before the first time.
+pub fn status(item: &Item) -> Option<String> {
+    left(item).or_else(|| item.is_seen.then(|| "Watched".into()))
+}
+
 /// What is known of these, with a point between two of them.
 pub fn list<const N: usize>(parts: [Option<String>; N]) -> String {
     let there = parts.into_iter().flatten().filter(|part| !part.is_empty());
