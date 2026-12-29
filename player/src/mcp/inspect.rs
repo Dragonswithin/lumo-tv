@@ -100,7 +100,7 @@ fn title(title: &library::Title) -> Value {
     let tracks:Vec<_>=title.tracks.iter().take(96).map(|t|json!({
         "number":t.number,"type":if t.medium==Medium::Sound {"sound"} else {"subtitles"},
         "name":words::track(t),"language":t.language,"default":t.is_usual,"channels":t.channels,
-        "original":t.is_original,"available":words::obstacle(t).is_empty(),
+        "original":t.is_original,"drawn_by_server":t.is_drawn,"available":words::obstacle(t).is_empty(),
     })).collect();
     json!({"item":item(&title.item),"description":words::cut(&title.about,600),
         "picture":{"width":title.picture.width,"height":title.picture.height,

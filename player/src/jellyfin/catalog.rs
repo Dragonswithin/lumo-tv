@@ -123,7 +123,12 @@ fn picture(data: &Value) -> Option<Picture> {
 fn track(data: &Value) -> Option<Track> {
     let number = number(&data["Index"])?;
     let codec = data["Codec"].as_str()?;
+    // Of a Blu-ray disc, a DVD and a broadcast.
+    let is_picture = ["pgssub", "dvdsub", "dvbsub"]
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(codec));
     let medium = match data["Type"].as_str()? {
+        "Subtitle" if is_picture => Medium::Subtitles,
         "Audio" => Medium::Sound,
         "Subtitle"
             if matches!(
@@ -154,6 +159,7 @@ fn track(data: &Value) -> Option<Track> {
         channels,
         is_original: original,
         is_usual: data["IsDefault"] == true,
+        is_drawn: is_picture,
     })
 }
 
@@ -334,7 +340,7 @@ impl Active {
         if !title
             .tracks
             .iter()
-            .any(|t| t.medium == Medium::Subtitles && t.number == number)
+            .any(|t| t.medium == Medium::Subtitles && t.number == number && !t.is_drawn)
         {
             return Err("These subtitles are not available.");
         }

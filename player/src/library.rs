@@ -132,6 +132,9 @@ pub struct Track {
     pub is_original: bool,
     /// It is on if nobody chooses anything else.
     pub is_usual: bool,
+    /// Subtitles that are pictures, as on a disc. The server draws them into the film and has to
+    /// convert it for that, so they are never on before somebody has chosen some.
+    pub is_drawn: bool,
 }
 
 /// Everything about one film or episode.
@@ -147,6 +150,15 @@ pub struct Title {
     pub parts: Vec<Item>,
 }
 
+impl Title {
+    /// These subtitles, if the server has to draw them.
+    pub fn drawn(&self, subtitles: Option<u32>) -> Option<u32> {
+        let is_it = |t: &&Track| t.medium == Medium::Subtitles && Some(t.number) == subtitles;
+        let track = self.tracks.iter().find(is_it)?;
+        track.is_drawn.then_some(track.number)
+    }
+}
+
 /// What somebody wants to see.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wish {
@@ -154,6 +166,8 @@ pub struct Wish {
     pub from: Duration,
     /// The number of a track. `None` leaves it to the library.
     pub sound: Option<u32>,
+    /// Subtitles that the server draws into the pictures. All others come as text.
+    pub drawn: Option<u32>,
 }
 
 /// All of a file, at any place.

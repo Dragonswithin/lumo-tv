@@ -23,6 +23,7 @@ impl Start {
             id: self.title.item.id.clone(),
             sound: self.selected.sound,
             from: self.from,
+            drawn: self.title.drawn(self.selected.subtitles),
         }
     }
 }
@@ -32,6 +33,8 @@ pub(super) struct Languages {
     sound: Option<String>,
     subtitles: Option<String>,
     off: bool,
+    /// The last ones that somebody has chosen were drawn. Then those of the next film may be, too.
+    drawn: bool,
 }
 
 pub(super) struct Details {
@@ -48,9 +51,13 @@ impl Details {
                 .tracks
                 .iter()
                 .filter(|t| t.medium == medium && words::obstacle(t).is_empty());
-            let preferred = language
-                .as_ref()
-                .and_then(|lang| tracks.clone().find(|t| t.language.as_ref() == Some(lang)));
+            let with = |is_drawn| {
+                let language = language.as_ref()?;
+                let mut tracks = tracks.clone().filter(|t| t.is_drawn == is_drawn);
+                tracks.find(|t| t.language.as_ref() == Some(language))
+            };
+            let preferred = with(false).or_else(|| with(true).filter(|_| languages.drawn));
+            let tracks = tracks.clone().filter(|t| !t.is_drawn);
             preferred
                 .or_else(|| tracks.clone().find(|t| t.is_usual))
                 .or_else(|| {
@@ -123,7 +130,8 @@ impl Details {
     }
 
     pub fn form(&self) -> String {
-        words::form(&self.title, self.lookup(Medium::Sound))
+        let [sound, subtitles] = [Medium::Sound, Medium::Subtitles].map(|of| self.lookup(of));
+        words::form(&self.title, sound, subtitles)
     }
 
     pub fn page(&self, tracks: bool) -> Page {
@@ -220,7 +228,11 @@ impl Details {
             .take(96)
         {
             let text = words::cut(&words::track(track), 64);
-            let note = words::channels(track);
+            let note = if track.is_drawn {
+                "Pictures".into()
+            } else {
+                words::channels(track)
+            };
             let mut row = Row::new(
                 &format!("pick.{}", track.number),
                 &text,
@@ -231,7 +243,9 @@ impl Details {
             );
             row.obstacle = words::obstacle(track).into();
             if sound {
-                row.help = words::form(&self.title, Some(track));
+                row.help = words::form(&self.title, Some(track), self.lookup(Medium::Subtitles));
+            } else if track.is_drawn {
+                row.help = words::form(&self.title, self.lookup(Medium::Sound), Some(track));
             }
             page.rows.push(row);
         }
@@ -264,6 +278,7 @@ impl Details {
                 self.selected.subtitles = Some(number);
                 prefs.off = false;
                 prefs.subtitles = track.language.clone();
+                prefs.drawn = track.is_drawn;
             }
         }
         Ok(())

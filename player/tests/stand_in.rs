@@ -390,6 +390,8 @@ fn client_matches_every_kind_of_page() {
         library.subtitles(blue, 3).unwrap(),
         sample.subtitles(blue, 3).unwrap()
     );
+    // The server draws these. It has no text for them.
+    assert!(library.subtitles(blue, 5).is_err());
     assert!(library.title("..").is_err());
     library.sign_out().unwrap();
     assert!(library.list(blue).is_err());
@@ -410,6 +412,7 @@ fn client_selects_ranges_remux_and_resume() {
         id: id.clone(),
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     let Data::File { mut file, .. } = library.open(&wish).unwrap() else {
         panic!("expected an unchanged file")
@@ -730,4 +733,39 @@ mod saved {
         assert_eq!(app.identity(), Account::Nobody);
         assert!(!test.file.exists());
     }
+}
+
+#[test]
+fn client_lets_the_server_draw_the_subtitles_of_a_disc() {
+    use lumo_player::library::{Data, Wish};
+    use std::time::Duration;
+    let room = Room::new("client-drawn");
+    let mut library = connected(&room);
+    let id = library.search("Blue").unwrap().remove(0).id;
+    std::fs::write(room.films.join(format!("{id}.mkv")), "the file").unwrap();
+    std::fs::write(room.films.join(format!("{id}-0.mkv")), "converted").unwrap();
+    let mut wish = Wish {
+        id,
+        from: Duration::ZERO,
+        sound: None,
+        drawn: Some(5),
+    };
+    let Data::Stream {
+        mut stream,
+        video_converted: true,
+        ..
+    } = library.open(&wish).unwrap()
+    else {
+        panic!("expected converted pictures")
+    };
+    let mut all = String::new();
+    stream.read_to_string(&mut all).unwrap();
+    assert_eq!(all, "converted");
+    // Text, sound and nothing at all are not for the server to draw.
+    for other in [3, 1, 9] {
+        wish.drawn = Some(other);
+        assert!(library.open(&wish).is_err(), "{other}");
+    }
+    wish.drawn = None;
+    assert!(matches!(library.open(&wish), Ok(Data::File { .. })));
 }

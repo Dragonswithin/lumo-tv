@@ -400,6 +400,60 @@ fn caption_control_restores_the_track_and_does_not_restart_the_picture() {
 }
 
 #[test]
+fn subtitles_in_the_picture_open_the_film_again_at_the_same_place() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 6);
+    let choose = |c: &mut Controller, subtitles| {
+        c.events.clear();
+        let sound = None;
+        c.select(Selection { sound, subtitles }, now);
+        let open = c.events.iter().find_map(|event| match event {
+            Event::Open { wish, convert, .. } => Some((wish.from, wish.drawn, *convert)),
+            Event::Captions { track, .. } => Some((Duration::ZERO, Some(*track), false)),
+            _ => None,
+        });
+        (open, c.film.captions, c.film.state)
+    };
+    let opens = |from, drawn, convert, captions| {
+        (
+            Some((sec(from), drawn, convert)),
+            Some(captions),
+            State::Opening,
+        )
+    };
+    assert_eq!(choose(&mut c, Some(5)), opens(6, Some(5), false, true));
+    assert!(c.text_ready);
+    // The server had to convert the picture for them.
+    c.opened(8, false, true);
+    c.packet(Message::new(8, Kind::Start, 6_000_000));
+    c.hear(&Message::new(8, Kind::VideoTaken, 0), now);
+    ready(&mut c, now, 7);
+    assert_eq!((c.stream.visible, c.film.captions), (true, Some(true)));
+    // Off gives the original back. The control of the remote does the same as the page.
+    assert_eq!(choose(&mut c, None), opens(7, None, false, false));
+    c.opened(9, true, false);
+    c.packet(Message::new(9, Kind::Start, 7_000_000));
+    c.hear(&Message::new(9, Kind::VideoTaken, 0), now);
+    ready(&mut c, now, 8);
+    let taken = c.film.taken;
+    c.order(Order::Captions(true), now);
+    assert_eq!(c.selection().subtitles, Some(5));
+    // It counts as done with the first picture that has them.
+    assert_eq!((c.film.state, c.film.taken), (State::Opening, taken));
+    c.packet(Message::new(10, Kind::Start, 8_000_000));
+    c.hear(&Message::new(10, Kind::VideoTaken, 0), now);
+    ready(&mut c, now, 9);
+    assert_eq!(c.film.taken, taken + 1);
+    // From these to text, the film also starts again, and the text comes by itself.
+    c.events.clear();
+    choose(&mut c, Some(3));
+    let count = |is_it: fn(&Event) -> bool| c.events.iter().filter(|e| is_it(e)).count();
+    assert_eq!(count(|e| matches!(e, Event::Open { .. })), 1);
+    assert_eq!(count(|e| matches!(e, Event::Captions { track: 3, .. })), 1);
+}
+
+#[test]
 fn caption_control_is_absent_without_a_readable_track() {
     let now = Instant::now();
     let mut start = film(now, true).title;
@@ -410,6 +464,10 @@ fn caption_control_is_absent_without_a_readable_track() {
     for track in &mut start.title.tracks {
         track.language = Some("ell".into());
     }
+    // The server can draw these.
+    let c = Controller::new(start.clone(), 2, 0, now);
+    assert_eq!((c.caption_track, c.film.captions), (Some(5), Some(false)));
+    start.title.tracks.retain(|track| !track.is_drawn);
     for _ in 0..2 {
         let mut c = Controller::new(start.clone(), 2, 0, now);
         assert_eq!(c.film.captions, None);

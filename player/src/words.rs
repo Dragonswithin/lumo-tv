@@ -165,7 +165,9 @@ pub fn obstacle(track: &Track) -> &'static str {
     let code = track.language.as_deref();
     let is_readable = code.and_then(language).is_none_or(|(_, is_latin)| is_latin);
     match track.medium {
-        Medium::Subtitles if !is_readable => "The TV has no letters for this language yet.",
+        Medium::Subtitles if !is_readable && !track.is_drawn => {
+            "The TV has no letters for this language yet."
+        }
         _ => "",
     }
 }
@@ -190,10 +192,11 @@ fn picture(picture: &Picture) -> String {
     format!("{size} {range}")
 }
 
-/// What the TV gets of a film with this sound, in one honest line.
-pub fn form(title: &Title, sound: Option<&Track>) -> String {
+/// What the TV gets of a film with these tracks, in one honest line.
+pub fn form(title: &Title, sound: Option<&Track>, subtitles: Option<&Track>) -> String {
+    let is_drawn = subtitles.is_some_and(|track| track.is_drawn);
     let is_sound_original = sound.is_none_or(|track| track.is_original);
-    let form = match (title.picture.is_original, is_sound_original) {
+    let form = match (title.picture.is_original && !is_drawn, is_sound_original) {
         (true, true) => "Plays as it is",
         (true, false) => "The server converts the sound",
         (false, true) => "The server converts the picture",
@@ -282,6 +285,7 @@ mod tests {
             channels,
             is_original: true,
             is_usual: false,
+            is_drawn: false,
         };
         let sound = |code, name, count| named(code, name, Medium::Sound, count);
         for (track, title, note) in [
@@ -316,10 +320,10 @@ mod tests {
             let id = sample.search(name).unwrap().remove(0).id;
             let mut title = sample.title(&id).unwrap();
             let sound = title.tracks[0].clone();
-            let first = super::form(&title, Some(&sound));
+            let first = super::form(&title, Some(&sound), None);
             title.picture.is_original = false;
             title.picture.range = Range::DolbyVision;
-            [first, super::form(&title, Some(&sound))]
+            [first, super::form(&title, Some(&sound), None)]
         };
         assert_eq!(
             form("Blue Hour"),
@@ -335,6 +339,15 @@ mod tests {
                 "1080p Dolby Vision   ·   The server converts picture and sound",
             ]
         );
+        let blue = sample.search("Blue").unwrap().remove(0).id;
+        let title = sample.title(&blue).unwrap();
+        let of = |track: &Track| super::form(&title, Some(&title.tracks[0]), Some(track));
+        assert_eq!(of(&title.tracks[2]), "4K HDR10   ·   Plays as it is");
+        let mut disc = title.tracks[4].clone();
+        assert_eq!(of(&disc), "4K HDR10   ·   The server converts the picture");
+        // The TV needs no letters for these.
+        disc.language = Some("ell".into());
+        assert_eq!(obstacle(&disc), "");
         let wide = Picture {
             width: 3840,
             height: 1606,

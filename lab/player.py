@@ -228,7 +228,8 @@ def run(server, library):
                     process.kill()
                     process.wait()
         if mode == "library":
-            print("Player found home and music videos behind photos, a film in two files, a collection and a playlist, and read four kinds of subtitles.")
+            player_library.compare()
+            print("Player found home and music videos behind photos, a film in two files, a collection and a playlist, read four kinds of subtitles and had three others drawn.")
             return
         if mode == "portrait":
             return compare_phone()

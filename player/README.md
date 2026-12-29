@@ -64,9 +64,14 @@ A collection and a playlist keep the order that they have on the server.
 The check also reads SubRip, WebVTT and ASS files and a subtitle inside
 the film. Names of signs such as `&amp;` become the sign.
 
-One film has the subtitles of a disc, which are pictures, and its file
-says that they are on. Without a choice in the request, the server would
-draw them into the picture and convert it. Player says that it wants none.
+One film has the subtitles of a Blu-ray disc, a DVD and a broadcast.
+They are pictures, and the file says that the first ones are on. Without
+a choice in the request, the server would draw them into the film and
+convert it. Player says that it wants none, and the original plays. If
+somebody chooses them, the film opens again at the same place with
+converted pictures. The check decodes these and looks for a white box
+from 1 to 3 s, also after a start at 2 s. Turning them off gives the
+original back.
 
 The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each

@@ -296,8 +296,9 @@ fn track(number: usize, stream: &Stream, all: &[Stream]) -> Track {
         language: Some(stream.language.into()),
         name: stream.name.map(Into::into),
         channels: stream.channels,
-        is_original: stream.codec != "dts",
-        is_usual: stream.medium == Medium::Sound && first == Some(number),
+        is_original: !["dts", DISC].contains(&stream.codec),
+        is_usual: stream.codec == DISC || stream.medium == Medium::Sound && first == Some(number),
+        is_drawn: stream.codec == DISC,
     }
 }
 
@@ -392,7 +393,6 @@ impl Library for Sample {
             about: entry.about.into(),
             picture: entry.picture.clone(),
             tracks: streams
-                .filter(|(_, stream)| stream.codec != DISC)
                 .map(|(number, stream)| track(number, stream, entry.streams))
                 .collect(),
             parts,
@@ -417,7 +417,9 @@ impl Library for Sample {
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
         let title = self.title(id)?;
         let mut tracks = title.tracks.iter();
-        let is_it = |track: &Track| track.number == number && track.medium == Medium::Subtitles;
+        let is_it = |track: &Track| {
+            track.number == number && track.medium == Medium::Subtitles && !track.is_drawn
+        };
         tracks.find(|track| is_it(track)).ok_or(GONE)?;
         let tens = 0..title.item.length.as_secs() / 10;
         let line = |ten: u64| {
@@ -495,6 +497,7 @@ mod tests {
             id: night.id.clone(),
             from: Duration::ZERO,
             sound: None,
+            drawn: None,
         };
         assert!(sample.report(Moment::Begins, Duration::ZERO).is_err());
         sample.open(&wish).unwrap();

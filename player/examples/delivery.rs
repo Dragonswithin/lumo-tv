@@ -65,6 +65,7 @@ fn main() {
         id: first.id.clone(),
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     let Data::File {
         mut file,
@@ -103,6 +104,7 @@ fn main() {
         id: second.id,
         from: position,
         sound: None,
+        drawn: None,
     };
     let Data::Stream {
         stream,
@@ -132,6 +134,7 @@ fn uhd(library: &mut Jellyfin) {
         id: library.search("Coast").unwrap().remove(0).id,
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     let mut film = io::BufWriter::new(std::fs::File::create("received.hevc").unwrap());
     let mut times = Vec::new();
@@ -204,6 +207,7 @@ fn mp4(library: &mut Jellyfin) {
         id: id.clone(),
         from,
         sound: None,
+        drawn: None,
     };
     let Data::Mp4(mut file) = library.open(&wish).expect("open MP4") else {
         panic!("expected a direct MP4")
@@ -230,6 +234,7 @@ fn mp4(library: &mut Jellyfin) {
         id,
         from,
         sound: None,
+        drawn: None,
     };
     let Data::Stream {
         stream,
@@ -265,6 +270,7 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
             id: id.clone(),
             from: Duration::ZERO,
             sound: None,
+            drawn: None,
         };
         // Only the Dense sample's extra references are invisible
         // in the catalogue. Both phone samples need conversion upfront.
@@ -363,6 +369,7 @@ fn households(library: &mut Jellyfin) {
         id: item.id.clone(),
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     // One of these films is in two files. Each can be opened, and only the first knows the other.
     let parts = library.title(&trees[0].id).expect("first part").parts;
@@ -378,6 +385,17 @@ fn households(library: &mut Jellyfin) {
     // The subtitles of a disc are on in this file. Nobody has chosen them.
     let signs = library.open(&wish(&films[2]));
     assert!(matches!(signs, Ok(Data::File { .. })));
+    let tracks = library.title(&films[2].id).expect("details").tracks;
+    for (language, from) in [("eng", 0), ("eng", 2), ("deu", 0), ("ell", 0)] {
+        let is_it = |t: &&Track| t.is_drawn && t.language.as_deref() == Some(language);
+        let track = tracks.iter().find(is_it).expect(language);
+        let wish = Wish {
+            from: Duration::from_secs(from),
+            drawn: Some(track.number),
+            ..wish(&films[2])
+        };
+        drawn(library, &wish, &format!("{language}-{from}"));
+    }
     let film = library.search("Fog").expect("search").remove(0);
     let title = library.title(&film.id).expect("details");
     for (language, lines) in [
@@ -393,4 +411,24 @@ fn households(library: &mut Jellyfin) {
         let (shown, _) = Subtitles::read(&text).at(Duration::from_secs(2));
         assert_eq!(shown, lines, "{language}");
     }
+}
+
+/// Keep the pictures with their times, for a look at what is in them.
+fn drawn(library: &mut Jellyfin, wish: &Wish, name: &str) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+    let mut feed = Feed::open(library, wish, 9).expect(name);
+    assert!(feed.converted());
+    let mut pictures = std::fs::File::create(format!("{name}.h264")).unwrap();
+    let mut times = Vec::new();
+    while let Some(message) = feed.message().expect("read pictures") {
+        if message.kind == Kind::Picture {
+            pictures.write_all(&message.data).unwrap();
+            times.push(message.pts);
+        }
+    }
+    // The decoder gives them back in the order in which they are shown.
+    times.sort();
+    let times: Vec<_> = times.iter().map(i64::to_string).collect();
+    std::fs::write(format!("{name}.times"), times.join("\n")).unwrap();
 }

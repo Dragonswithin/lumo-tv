@@ -282,6 +282,7 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
         id: name.strip_prefix("title.").unwrap().into(),
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     s.open(&wish).unwrap();
     s.report(Moment::Ends, Duration::from_secs(5520)).unwrap();
@@ -337,4 +338,50 @@ fn a_film_in_three_files_goes_on_with_the_next_one() {
     read(&mut v, &mut s, "home");
     let blue = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
     assert!(!read(&mut v, &mut s, &blue).about.contains("Part"));
+}
+
+#[test]
+fn subtitles_of_a_disc_are_only_on_after_a_choice() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let id = s.search("Blue").unwrap().remove(0).id;
+    let name = format!("title.{id}");
+    let subs = format!("subtitles.{id}");
+    let off = |page: &Page| {
+        let row = page.rows.iter().find(|row| row.title == "Subtitles");
+        matches!(&row.unwrap().value, Value::Page { summary, .. } if summary == "Off")
+    };
+    read(&mut v, &mut s, "home");
+    read(&mut v, &mut s, "begun");
+    // The file says that they are on.
+    let title = read(&mut v, &mut s, &name);
+    assert!(off(&title) && title.summary.ends_with("Plays as it is"));
+    let page = read(&mut v, &mut s, &subs);
+    let row = page.rows.last().unwrap();
+    assert!(row.help.ends_with("The server converts the picture"));
+    assert!(matches!(&row.value, Value::Pick { chosen: false, note } if note == "Pictures"));
+    let title = action(&mut v, &mut s, "pick.5");
+    assert!(!off(&title) && title.summary.ends_with("The server converts the picture"));
+    let order = choose(&name, "play", Choice::Action);
+    let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
+        panic!()
+    };
+    assert_eq!(start.wish().drawn, Some(5));
+    // The next film of this visit may have them, too. Text in this language still comes first.
+    let mut film = s.title(&id).unwrap();
+    let chosen = |v: &Visit, film: &Title| {
+        details::Details::new(film.clone(), &v.languages)
+            .selected
+            .subtitles
+    };
+    assert_eq!(chosen(&v, &film), Some(3));
+    film.tracks.remove(2);
+    assert_eq!(chosen(&v, &film), Some(5));
+    film.tracks[3].language = Some("spa".into());
+    assert_eq!(chosen(&v, &film), None);
+    // After a choice of text, only text.
+    read(&mut v, &mut s, &subs);
+    action(&mut v, &mut s, "pick.3");
+    film.tracks[3].language = Some("eng".into());
+    assert_eq!(chosen(&v, &film), None);
 }

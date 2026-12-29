@@ -111,12 +111,13 @@ impl Controller {
             title.title.tracks.iter().filter(|track| {
                 track.medium == Medium::Subtitles && words::obstacle(track).is_empty()
             });
+        // Those that the server draws come last, because the film starts again for them.
         let caption_track = tracks
             .clone()
             .find(|track| Some(track.number) == title.selected.subtitles)
-            .or_else(|| tracks.clone().find(|track| track.is_usual))
-            .or_else(|| tracks.clone().next())
+            .or_else(|| tracks.min_by_key(|track| (track.is_drawn, !track.is_usual)))
             .map(|track| track.number);
+        let is_drawn = title.title.drawn(title.selected.subtitles).is_some();
         let film = Film {
             state: State::Opening,
             title: words::cut(&item.name, 64),
@@ -128,8 +129,8 @@ impl Controller {
             length: (!item.length.is_zero()).then_some(item.length),
             taken,
             captions: caption_track
-                .filter(|_| title.selected.subtitles.is_none())
-                .map(|_| false),
+                .filter(|_| is_drawn || title.selected.subtitles.is_none())
+                .map(|_| is_drawn),
         };
         let mut this = Self {
             film,
@@ -213,13 +214,16 @@ impl Controller {
 
     fn request_text(&mut self) {
         self.subtitles = Subtitles::default();
-        self.text_ready = self.title.selected.subtitles.is_none();
+        let drawn = self.title().drawn(self.title.selected.subtitles);
+        self.text_ready = drawn.is_some() || self.title.selected.subtitles.is_none();
         self.film.captions = self
             .caption_track
             .filter(|_| self.text_ready)
-            .map(|_| false);
+            .map(|_| drawn.is_some());
         self.clear_text();
-        if let Some(track) = self.title.selected.subtitles {
+        if drawn.is_some() {
+            self.caption_track = drawn;
+        } else if let Some(track) = self.title.selected.subtitles {
             if self.title().tracks.iter().any(|t| {
                 t.number == track && t.medium == Medium::Subtitles && words::obstacle(t).is_empty()
             }) {
@@ -388,8 +392,13 @@ impl Controller {
             return;
         }
         let old = self.selection();
+        let [before, drawn] = [old, selected].map(|s| self.title().drawn(s.subtitles));
         self.title.selected = selected;
-        if old.sound != selected.sound {
+        if old.sound != selected.sound || before != drawn {
+            if before.is_some() && drawn.is_none() {
+                // The server converted the pictures for these subtitles. The original may still do.
+                self.stream.converted = false;
+            }
             self.jump(self.film.position, true, false, now);
         }
         if old.subtitles != selected.subtitles {
@@ -419,8 +428,12 @@ impl Controller {
                 if let Some(track) = self.caption_track {
                     let selected = on.then_some(track);
                     if selected != self.title.selected.subtitles || (on && !self.text_ready) {
-                        self.title.selected.subtitles = selected;
-                        self.request_text();
+                        let mut wanted = self.selection();
+                        wanted.subtitles = selected;
+                        if wanted == self.selection() {
+                            self.request_text();
+                        }
+                        self.select(wanted, now);
                     }
                 }
                 if !self.after_seek {

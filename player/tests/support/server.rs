@@ -307,9 +307,13 @@ impl StandIn {
         if !fits {
             source["TranscodingContainer"] = "mkv".into();
             source["TranscodingSubProtocol"] = "http".into();
-            source["TranscodingUrl"] =
-                format!("/videos/{id}/stream.mkv?MediaSourceId={id}&AudioStreamIndex={sound}")
-                    .into();
+            let mut url =
+                format!("/videos/{id}/stream.mkv?MediaSourceId={id}&AudioStreamIndex={sound}");
+            if is_drawn {
+                url += &format!("&SubtitleStreamIndex={}", body["SubtitleStreamIndex"]);
+                url += "&SubtitleMethod=Encode";
+            }
+            source["TranscodingUrl"] = url.into();
         }
         for stream in source["MediaStreams"].as_array_mut().into_iter().flatten() {
             if stream["Type"] == "Subtitle" {
@@ -338,6 +342,7 @@ fn report(library: &mut Sample, event: &[&str], body: &Value) -> lumo_player::li
             id: body["ItemId"].as_str().unwrap_or_default().into(),
             from: Duration::ZERO,
             sound: None,
+            drawn: None,
         })?;
     }
     library.report(moment, time(body["PositionTicks"].as_u64().unwrap_or(0)))

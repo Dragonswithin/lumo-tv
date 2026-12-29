@@ -110,8 +110,8 @@ impl Action {
                 visible && clock > before && ms(p.film().position).abs_diff(position_ms) <= 1000
             }
             Self::Sound { track } => visible && p.selection().sound == Some(track),
-            Self::Subtitles { track } => text && p.selection().subtitles == Some(track),
-            Self::SubtitlesOff => p.selection().subtitles.is_none(),
+            Self::Subtitles { track } => visible && text && p.selection().subtitles == Some(track),
+            Self::SubtitlesOff => visible && p.selection().subtitles.is_none(),
             Self::Stop => false,
         }
     }
@@ -442,6 +442,35 @@ mod tests {
             selected: Selection::default(),
         }));
         room
+    }
+
+    #[test]
+    fn subtitles_in_the_picture_count_with_the_first_picture() {
+        use lumo_line::cast::media::{Kind, Message};
+        let now = Instant::now();
+        let start = *selected().assistants.offer.unwrap();
+        let mut film = Controller::new(start, 2, 0, now);
+        let show = |film: &mut Controller, seconds: i64| {
+            film.packet(Message::new(film.number(), Kind::Start, 0));
+            for (kind, at) in [
+                (Kind::VideoTaken, 0),
+                (Kind::VideoReady, 0),
+                (Kind::Clock, seconds * 1_000_000),
+            ] {
+                film.hear(&Message::new(film.number(), kind, at), now);
+            }
+        };
+        show(&mut film, 2_581);
+        for (action, subtitles, seconds) in [
+            (Action::Subtitles { track: 5 }, Some(5), 2_582),
+            (Action::SubtitlesOff, None, 2_583),
+        ] {
+            let sound = None;
+            film.select(Selection { sound, subtitles }, now);
+            assert!(!action.verified(Some(&film), 0));
+            show(&mut film, seconds);
+            assert!(action.verified(Some(&film), 0));
+        }
     }
 
     #[test]

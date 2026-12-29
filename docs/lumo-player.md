@@ -165,7 +165,8 @@ receiver still need independent measurements.
   subtitles. Keep the focused row when returning.
 * Read compatible original Matroska and MP4 files in ranges.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
-  subtitles. Check the actual video headers before sending pictures
+  subtitles. Let it draw the subtitles of a disc into the picture, but only
+  after somebody has chosen them, because the picture loses 4K and HDR. Check the actual video headers before sending pictures
   to the base. The server's reference count is insufficient.
 * Leave details visible during startup. After 150 ms show “Opening…”.
   Back can cancel. Reveal the picture after about 50 ms of progress
@@ -218,9 +219,9 @@ preroll after a jump. They cannot establish what the panel showed.
 
 After proving rows, add cached posters and shelves. Plan four wide
 resume cards with a progress line and twelve posters per library.
-Keep focus and movement at one refresh per step. Add picture
-subtitles, music and the other [planned servers](roadmap.md#lumo-player)
-individually.
+Keep focus and movement at one refresh per step. Add music and the
+other [planned servers](roadmap.md#lumo-player) individually. Show the
+subtitles of a disc over the original picture, without a conversion.
 
 Litefin is a Web Engine app with its own session, interface and player.
 Test its login, progress, tracks and return to the same row separately.

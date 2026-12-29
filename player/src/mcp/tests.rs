@@ -25,7 +25,8 @@ fn a_sample_can_only_read_the_same_library() {
     let found = sample.call("player_search", &json!({"query":"Blue Hour"}));
     let title = sample.call("player_title", &json!({"id":found["items"][0]["id"]}));
     assert_eq!(title["item"]["name"], "Blue Hour");
-    assert_eq!(title["tracks"].as_array().unwrap().len(), 4);
+    assert_eq!(title["tracks"].as_array().unwrap().len(), 5);
+    assert_eq!(title["tracks"][4]["drawn_by_server"], true);
     for value in [status, home, list, found, title] {
         let line = value.to_string();
         for private in [

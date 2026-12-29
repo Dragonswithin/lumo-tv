@@ -64,10 +64,17 @@ def make(film):
     subtitles, signs = Path("signs.sup"), Path("more/Films/Signs (1990)/Signs (1990).mkv")
     disc(subtitles)
     signs.parent.mkdir()
-    # Dark, so that a white box stands out.
-    subprocess.run(["ffmpeg", "-v", "error", "-copyts", "-f", "lavfi", "-i", "color=c=0x101010:size=640x360:rate=24:duration=5",
-                    "-i", str(subtitles), "-map", "0:v", "-map", "1:s", "-c:v", "libx264", "-preset", "veryfast", "-c:s", "copy",
-                    "-metadata:s:s:0", "language=eng", "-disposition:s:0", "default", str(signs)], check=True)
+    # Dark, so that a white box stands out, and longer than the 5 s before its end, where the server
+    # begins if somebody jumps to a later place. The same subtitles as on a Blu-ray disc, a DVD
+    # and in a broadcast.
+    dark = "color=c=0x101010:size=640x360:rate=24:duration=12"
+    tracks = [("copy", "eng"), ("dvdsub", "ger"), ("dvbsub", "gre")]
+    options = [option for number, (codec, language) in enumerate(tracks)
+               for option in ("-map", "1:s", f"-c:s:{number}", codec,
+                              f"-metadata:s:s:{number}", f"language={language}")]
+    subprocess.run(["ffmpeg", "-v", "error", "-copyts", "-f", "lavfi", "-i", dark, "-fix_sub_duration",
+                    "-i", str(subtitles), "-map", "0:v", "-c:v", "libx264", "-preset", "veryfast", *options,
+                    "-disposition:s:0", "default", str(signs)], check=True)
     for number in range(PHOTOS):
         Path(f"more/Home/Trip/A{number:03}.jpg").touch()
     song = Path("more/Music/Singer/Album/01 Song.flac")
@@ -119,3 +126,20 @@ def add(viewer):
     guest.open_phone()
     for name, kind, content in (("Evening", "Video", [ids["Pool"], *films]), ("Songs", "Audio", [])):
         guest.request("/Playlists", {"Name": name, "Ids": content, "UserId": guest.user, "MediaType": kind})
+
+
+def compare():
+    """The box is in the pictures from 1 to 3 s, also if the film starts between them."""
+    for name in ("eng-0", "eng-2", "deu-0", "ell-0"):
+        # The part of the picture that has the box, as one point for each picture.
+        light = subprocess.check_output([
+            "ffmpeg", "-nostdin", "-v", "error", "-i", name + ".h264", "-vf", "crop=320:40:160:300,scale=1:1",
+            "-pix_fmt", "gray", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"])
+        times = [int(time) / 1e6 for time in Path(name + ".times").read_text().split()]
+        require(len(times) == len(light) == 24 * (12 - int(name[-1])), f"{name}: {len(light)} pictures")
+        lit = [time for time, value in zip(times, light) if value > 120]
+        begin = max(1, int(name[-1]))
+        # FFmpeg is up to 0.17 s late with the subtitles that are there after a jump, and with the end
+        # of others in some runs.
+        require(lit and -.05 <= lit[0] - begin <= .33 and -.05 <= lit[-1] - 3 <= .33,
+                f"{name}: subtitles from {lit[:1]} to {lit[-1:]}")

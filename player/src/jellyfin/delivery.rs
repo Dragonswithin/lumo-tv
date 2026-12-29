@@ -109,7 +109,10 @@ impl Active {
         let (source, title) = self.details(item, until)?;
         let sid = identifier(&source["Id"])?;
         let sound = chosen(&title, wish.sound)?;
-        let mut copy = title.picture.is_original && !force;
+        if wish.drawn != title.drawn(wish.drawn) {
+            return Err("These subtitles are not available.");
+        }
+        let mut copy = title.picture.is_original && !force && wish.drawn.is_none();
         let copy_sound = sound.is_none_or(|s| s.is_original);
         let mut direct = source["Container"]
             .as_str()
@@ -120,9 +123,9 @@ impl Active {
                 "MaxStreamingBitrate":LIMIT,"EnableDirectPlay":direct.is_some(),"EnableDirectStream":direct.is_some(),
                 "EnableTranscoding":true,"AllowVideoStreamCopy":copy,"AllowAudioStreamCopy":copy_sound,
                 "DeviceProfile":profile(copy,direct),
-                // None, because the player shows them itself. If this is missing, the server takes
-                // the usual ones. It draws those of a disc into the picture and converts it for that.
-                "SubtitleStreamIndex":-1
+                // Mostly none, because the player shows text itself. If this is missing, the server
+                // takes the usual ones and draws those of a disc into the picture.
+                "SubtitleStreamIndex":wish.drawn.map_or(-1, i64::from)
             });
             if let Some(sound) = sound {
                 request["AudioStreamIndex"] = sound.number.into();
