@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What a protected picture brings along, and the question to open such pictures.
+//! What a protected picture or frame of sound brings along, and the question to open them.
 //!
 //! The movies of most paid services are encrypted. The receiver does not open their pictures. It hands
 //! them on as they came, each with the name of its key, the start of the cipher and which bytes are
 //! encrypted. That is a `Seal`, and nothing in it is a secret. The keys themselves are only in the
 //! sealed part of the chip, which opens a picture in the memory of the TV's decoder, where no program
 //! can read it. So no program of Lumo ever has a key or an open picture.
+//!
+//! What this says about pictures goes for the frames of the sound, too. They have keys of their own.
 //!
 //! The seal goes behind its picture in the same message, see `Message::is_sealed` in `media`. Only the
 //! Cast library makes one. The player passes it on and cannot decode such a picture. The base writes the

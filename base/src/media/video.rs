@@ -214,8 +214,8 @@ pub(super) struct Decoder {
     /// How many movies in a row had no picture after another one in the same `Video`. From `LOST` on
     /// every movie gets a newly opened one.
     lost: u32,
-    /// The pictures of a protected movie that wait for the sealed side of the processor. It keeps
-    /// some memory, so it comes with the first such movie and stays.
+    /// The pictures and the sound of a protected movie that wait for the sealed side of the processor.
+    /// It keeps some memory, so it comes with the first such movie and stays.
     sealed: Option<Sealed>,
     /// The way to the program that has the keys, until `sealed` takes it.
     opener: Option<Opener>,
@@ -235,6 +235,15 @@ impl Decoder {
         }
     }
 
+    /// One without a chip that has the ring of orders already.
+    #[cfg(test)]
+    pub fn sealing(sealed: Sealed) -> Self {
+        Self {
+            sealed: Some(sealed),
+            ..Self::new(None)
+        }
+    }
+
     /// Another run of the receiver has a program of its own for the keys of protected movies.
     pub fn ask_through(&mut self, opener: Opener) {
         self.opener = Some(opener);
@@ -249,6 +258,23 @@ impl Decoder {
         let sealed = self.sealed.as_mut().unwrap();
         sealed.connect(&mut self.opener);
         Ok(sealed)
+    }
+
+    /// Whether something waits for the sealed side, or it still has to answer.
+    pub fn is_sealing(&self) -> bool {
+        self.sealed.as_ref().is_some_and(Sealed::is_busy)
+    }
+
+    /// The sound closes, see `Sealed::leave_sound`.
+    pub fn leave_sound(&mut self) {
+        if let Some(sealed) = &mut self.sealed {
+            sealed.leave_sound();
+        }
+    }
+
+    /// Whether another sound may open. This can wait for the frame that the sealed side has begun.
+    pub fn is_sound_free(&mut self) -> bool {
+        (self.sealed.as_mut()).is_none_or(|sealed| sealed.is_sound_free(ONE_PICTURE))
     }
 
     pub fn chip(&self) -> Result<Arc<Chip>> {
@@ -320,9 +346,15 @@ impl Decoder {
         self.spare.take_if(|(_, last)| *last != Some(first));
     }
 
+    /// Retire all orders now. A late reply still holds the queues
+    /// until it arrives, but belongs only to the departing stream.
+    pub fn finish_orders(&mut self) {
+        self.come_to_rest(Duration::ZERO);
+    }
+
     /// Nothing has followed.
     pub fn close(&mut self) {
-        self.come_to_rest(Duration::ZERO);
+        self.finish_orders();
         self.spare = None;
     }
 
@@ -341,14 +373,16 @@ impl Decoder {
     /// This takes most of a second, unless the decoder is still open after the same movie. The first
     /// one also starts the driver of the input, so both have a turn of their own.
     pub fn open(&mut self, form: Form, first: Option<u32>) -> Result<Video> {
-        if !self.come_to_rest(ONE_PICTURE) {
+        // The sound of this movie can wait there already, and stays.
+        let sealed = self.sealed.as_mut();
+        if !sealed.is_none_or(|sealed| sealed.are_pictures_free(ONE_PICTURE)) {
             return Err(Error::other("the sealed side is still at the movie before"));
         }
         let is_its = |(video, last): &mut (Video, _)| video.form == form && *last == first;
         if let Some((video, _)) = self.spare.take_if(is_its) {
             return Ok(video);
         }
-        self.close();
+        self.spare = None;
         let chip = self.chip()?;
         let demux = (self.demux).get_or_insert_with(|| Demux::open(&chip, Turn::start()));
         let demux = (demux.as_ref()).map_err(|error| Error::other(error.to_string()))?;

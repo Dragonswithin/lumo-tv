@@ -313,11 +313,23 @@ impl Queue {
     }
 }
 
-/// Plain sound for the sound decoder.
+/// Sound for the decoder of the sound processor.
+///
+/// Like a picture, a packet can be written first and published later. In between, the sealed side
+/// decrypts it in its place, see `sealed`. Every later packet waits behind it.
 pub(super) struct Ring {
     head: Shared,
     queue: Queue,
     bytes: Bytes,
+    /// Where the next packet goes if some are there that the decoder does not know about.
+    next: Option<u32>,
+}
+
+/// Where a packet of sound is in the queue: its first address and the one behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Packet {
+    pub start: u32,
+    end: u32,
 }
 
 impl Ring {
@@ -325,7 +337,21 @@ impl Ring {
         let queue = Queue::empty(head.read(), &[SMALL, LARGE], 1)?;
         let place = [queue.start, queue.start + queue.size - 1];
         let bytes = Bytes(Map::open(Window::written(place, queue.start))?);
-        Ok(Self { head, queue, bytes })
+        Ok(Self::new(head, queue, bytes))
+    }
+
+    fn new(head: Shared, queue: Queue, bytes: Bytes) -> Self {
+        Self {
+            head,
+            queue,
+            bytes,
+            next: None,
+        }
+    }
+
+    /// The first and the last address, for the sealed side.
+    pub fn place(&self) -> [u32; 2] {
+        [self.queue.start, self.queue.start + (self.queue.size - 1)]
     }
 
     /// How many bytes the decoder has not taken yet, and what it has skipped, see `packets`.
@@ -335,13 +361,45 @@ impl Ring {
         (write.wrapping_sub(read).wrapping_add(size)) % size
     }
 
-    pub fn put(&self, data: &[u8]) -> Result<bool> {
-        let write = |i, words: &[u8]| self.bytes.copy(i, words);
-        let next = self.queue.write(self.head.read(), data, write)?;
-        if let Some(address) = next {
-            self.head.set(2, address);
+    /// Hand over whole packets. No if there is no room for them, or if others are not published yet.
+    /// The decoder would take those as well.
+    pub fn put(&mut self, data: &[u8]) -> Result<bool> {
+        if self.is_waiting() {
+            return Ok(false);
         }
-        Ok(next.is_some())
+        let packet = self.write(data)?;
+        if let Some(packet) = packet {
+            self.publish(packet)?;
+        }
+        Ok(packet.is_some())
+    }
+
+    /// Write whole packets where the decoder does not look yet. Nothing if there is no room for them.
+    pub fn write(&mut self, data: &[u8]) -> Result<Option<Packet>> {
+        let [first, last, write, read] = self.head.read();
+        let start = self.next.unwrap_or(write);
+        let copy = |i, words: &[u8]| self.bytes.copy(i, words);
+        let end = self.queue.write([first, last, start, read], data, copy)?;
+        self.next = end.or(self.next);
+        Ok(end.map(|end| Packet { start, end }))
+    }
+
+    /// Whether something is written that the decoder does not know about.
+    pub fn is_waiting(&self) -> bool {
+        self.next.is_some()
+    }
+
+    /// Give the oldest of the packets that wait to the decoder. It can begin with it at once.
+    pub fn publish(&mut self, packet: Packet) -> Result<()> {
+        // Advancing past another packet would expose it too, even
+        // if that packet was still waiting for the sealed side.
+        if self.next.is_none() || self.head.get(2) != packet.start {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        handoff(Ordering::Release);
+        self.head.set(2, packet.end);
+        self.next.take_if(|next| *next == packet.end);
+        Ok(())
     }
 }
 
@@ -498,6 +556,48 @@ pub(super) mod tests {
         assert_eq!(write(104, &data).unwrap(), None);
         assert_eq!(write(105, &data).unwrap(), Some(104));
         assert_eq!(bytes, [5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4]);
+    }
+
+    /// An empty queue for sound without a decoder, and its header as the decoder sees it.
+    pub(in crate::media) fn sound() -> (Ring, Shared) {
+        let head = Shared::blank(4);
+        let [start, end] = SMALL;
+        (0..)
+            .zip([start, end, start, start])
+            .for_each(|(i, word)| head.set(i, word));
+        let queue = Queue::empty(head.read(), &[SMALL], 1).unwrap();
+        let bytes = Bytes(blank(Window::written(SMALL, SMALL[0])));
+        (Ring::new(head.again(), queue, bytes), head)
+    }
+
+    #[test]
+    fn the_decoder_of_the_sound_gets_no_packet_before_its_turn() {
+        let (mut ring, head) = sound();
+        let [start, size] = [SMALL[0], SMALL[1] + 1 - SMALL[0]];
+        assert!(ring.put(&[1; 8]).unwrap());
+        assert_eq!((head.get(2), ring.waiting()), (start + 8, 8));
+        let first = ring.write(&[2; 16]).unwrap().unwrap();
+        let second = ring.write(&[3; 4]).unwrap().unwrap();
+        assert_eq!([first.start, second.start], [start + 8, start + 24]);
+        // It does not know about them, and nothing can pass them.
+        assert_eq!((head.get(2), ring.waiting()), (start + 8, 8));
+        assert!(ring.is_waiting() && !ring.put(&[4; 4]).unwrap());
+        assert!(ring.publish(second).is_err());
+        assert_eq!(head.get(2), start + 8);
+        ring.publish(first).unwrap();
+        assert!(ring.publish(first).is_err());
+        assert!(ring.is_waiting() && !ring.put(&[4; 4]).unwrap());
+        assert_eq!(head.get(2), start + 24);
+        ring.publish(second).unwrap();
+        assert!(ring.publish(second).is_err());
+        assert!(!ring.is_waiting() && ring.put(&[4; 4]).unwrap());
+        assert_eq!(head.get(2), start + 32);
+        // What waits counts as full, and the last packet goes around the end.
+        head.set(3, start + 32);
+        let most = ring.write(&vec![5; size as usize - 8]).unwrap().unwrap();
+        assert!(ring.write(&[6; 8]).unwrap().is_none());
+        ring.publish(most).unwrap();
+        assert_eq!((head.get(2), ring.waiting()), (start + 24, size - 8));
     }
 
     #[test]

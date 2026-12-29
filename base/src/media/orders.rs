@@ -133,10 +133,10 @@ impl Orders {
         Ok(done)
     }
 
-    /// Whether there is room for the order of a picture in so many parts.
-    pub fn has_room(&self, parts: usize) -> bool {
-        let [_, _, read, write]: [u32; HEADER] = self.0.read();
-        let used = write.wrapping_sub(read).wrapping_add(SIZE) % SIZE;
+    /// Keep even a finished order until its piece leaves the waiting
+    /// list. Cancellation can still write to it in the meantime.
+    pub fn has_room(&self, first: u32, parts: usize) -> bool {
+        let used = self.end().wrapping_sub(first).wrapping_add(SIZE) % SIZE;
         // A full ring would look like an empty one.
         used + length(parts) < SIZE
     }
@@ -269,7 +269,7 @@ pub(super) mod tests {
         let (orders, other) = orders();
         let (mut place, mut waiting) = (orders.end(), Vec::new());
         for round in 0..3 {
-            while orders.has_room(3) {
+            while orders.has_room(place, 3) {
                 let i = (round * 10_000 + waiting.len()) as u32;
                 let parts = [part(i, 1), part(2, 3), part(4, 5)];
                 let length = orders.add(&seal(&[1; 16], &parts), QUEUE, QUEUE[0]);

@@ -18,8 +18,10 @@
 //! A seek begins with the last key picture before the chosen place. The decoder gets what it needs of
 //! that and shows nothing of it. The movie before leaves it the decoder, see `Movie::leave`.
 //!
-//! `protected` has what is different for a movie with encrypted pictures.
+//! `protected` has what is different for a movie with encrypted pictures, and `protected_sound` the same
+//! for its sound.
 mod protected;
+mod protected_sound;
 
 use super::audio::{self, Audio};
 use super::backlog::{Backlog, Pulse};
@@ -31,7 +33,9 @@ use super::opening::{Beginning, Opening, Progress};
 use super::pace::{Avc, Pace};
 use super::pictures::STEP;
 use super::place::Place;
+use super::sealed::Due;
 use super::shapes::Shapes;
+use super::sound_queue::Lead;
 use super::supply::Supply;
 use super::unheard::{Piece, Unheard};
 use super::video::{Decoder, Form, Video};
@@ -152,10 +156,10 @@ pub(super) struct Movie {
     is_ready: bool,
     /// The TV's decoder did not take this movie. The player shows the pictures itself.
     refused: bool,
-    /// Its pictures come encrypted, so only the chip can show them. And the time of the first one that
-    /// is written, but not clear yet.
+    /// Its pictures come encrypted, so only the chip can show them.
     is_protected: bool,
-    locked: Option<i64>,
+    /// The time of the first picture and of the first sound that are written, but not clear yet.
+    locked: Due,
     /// What has come with the next picture, if that one is encrypted.
     seal: Option<Seal>,
     /// The decoder has accepted the end marker, including any queued pictures before it.
@@ -477,7 +481,7 @@ impl Movie {
             is_ready: false,
             refused: false,
             is_protected: false,
-            locked: None,
+            locked: Due::default(),
             seal: None,
             is_complete: false,
             end: None,
@@ -602,7 +606,7 @@ impl Movie {
     pub fn leave(mut self, decoder: &mut Decoder) {
         // The clock stops first, as always.
         self.clock = None;
-        self.audio = None;
+        self.drop_sound(decoder);
         match self.backlog.left_out() {
             0 => {}
             count => note!("media: {count} pictures left out for a slow decoder"),
@@ -615,6 +619,10 @@ impl Movie {
             }
             let size = self.shapes.known(self.position);
             decoder.keep(video, size, Some(self.first));
+        } else {
+            // With audio alone or pictures decoded in Cast, no video
+            // passes through keep to retire this stream's orders.
+            decoder.finish_orders();
         }
     }
 
@@ -712,7 +720,7 @@ impl Movie {
         turn: Turn,
     ) -> Result<bool> {
         // The seal is behind the picture. Nothing below may take it for a part of that.
-        if m.is_sealed {
+        if m.is_sealed && m.kind == Kind::Picture {
             self.take_seal(m)?;
         }
         // The headers and the kind of a picture are in front of its first encrypted byte. Whatever
@@ -834,7 +842,7 @@ impl Movie {
                 }
             }
             // The decoder would miss what is not clear yet.
-            Kind::VideoEnd if self.waits_for_key() => return Ok(false),
+            Kind::VideoEnd if self.locked.picture.is_some() => return Ok(false),
             Kind::VideoEnd => {
                 if self.backlog.is_empty() {
                     let video = self.video.as_mut().ok_or(ErrorKind::InvalidData)?;
@@ -859,7 +867,7 @@ impl Movie {
                 let piece = Piece::take(m)?;
                 if let Some(piece) = self.put_sound(piece, decoder, sound, turn)? {
                     // The message comes again with the next look.
-                    (m.pts, m.data) = (piece.pts, piece.data);
+                    piece.give_back(m)?;
                     return Ok(false);
                 }
                 return Ok(true);
@@ -883,7 +891,7 @@ impl Movie {
 
     /// Whether no picture has gone into the queue yet.
     fn is_first(&self) -> bool {
-        self.preroll.written == 0 && self.locked.is_none()
+        self.preroll.written == 0 && self.locked.picture.is_none()
     }
 
     /// Whether the clock runs.
@@ -1125,7 +1133,7 @@ impl Movie {
 
     /// Only at the held origin of a timeline. Track switches,
     /// presentation changes and resumes must not rewind the clock.
-    fn sound_lead(&self) -> Option<audio::Lead> {
+    fn sound_lead(&self) -> Option<Lead> {
         if self.position != self.origin
             || self.samples_sent != 0
             || !matches!(self.stage, Stage::Empty | Stage::Filling(_))
@@ -1133,9 +1141,9 @@ impl Movie {
             return None;
         }
         Some(if self.first == self.number && self.origin == 0 {
-            audio::Lead::Title
+            Lead::Title
         } else {
-            audio::Lead::Seek
+            Lead::Seek
         })
     }
 
@@ -1143,7 +1151,7 @@ impl Movie {
     fn put_sound(
         &mut self,
         mut piece: Piece,
-        decoder: &Decoder,
+        decoder: &mut Decoder,
         sound: Option<&mut Sound>,
         turn: Turn,
     ) -> Result<Option<Piece>> {
@@ -1156,7 +1164,7 @@ impl Movie {
             if self.plays_out() {
                 return Ok(Some(piece));
             }
-            self.close_sound(sound, turn)?;
+            self.close_sound(decoder, sound, turn)?;
         }
         self.supply.sound(piece.end(), Instant::now());
         // Sound that comes too late would cost its room in the queue, see `packets`.
@@ -1186,14 +1194,16 @@ impl Movie {
         }
         let ticks = self.time_of_sound(&piece)?;
         let lead = self.sound_lead();
-        let audio = self.audio.as_mut().unwrap();
         turn.check()?;
-        if !audio.put(&piece, ticks, lead)? {
+        if !self.feed_sound(&piece, ticks, lead, decoder)? {
             return Ok(Some(piece));
         }
         self.samples_sent = self.samples_sent.saturating_add(piece.samples());
         self.unheard.keep(piece);
-        if running {
+        if running && self.is_sound_shut() {
+            // The clock is held since the sound was opened, and goes on when its decoder has some.
+            self.wait(Instant::now());
+        } else if running && let Some(audio) = &mut self.audio {
             audio.play(sound, self.track != VideoTrack::Absent, turn)?;
             self.run_clock(turn)?;
         }
@@ -1204,10 +1214,13 @@ impl Movie {
     fn open_sound(
         &mut self,
         form: audio::Form,
-        decoder: &Decoder,
+        decoder: &mut Decoder,
         sound: &mut Sound,
         turn: Turn,
     ) -> Result<()> {
+        if !decoder.is_sound_free() {
+            return Err(Error::other("the sealed side is still at the sound before"));
+        }
         self.take_clock(decoder, Some(sound), turn)?;
         let quieter = form.volume(self.quieter);
         self.audio = Some(Audio::open(sound, form, quieter, turn)?);
@@ -1218,7 +1231,7 @@ impl Movie {
     fn forget_old_sound(&mut self, soonest: i64) -> Result<()> {
         let ticks = ticks(self.on_clock(soonest))?;
         if let Some(audio) = &mut self.audio {
-            audio.forget(ticks);
+            audio.queue(None).0.forget(ticks);
         }
         Ok(())
     }
@@ -1226,7 +1239,7 @@ impl Movie {
     /// Open the sound with all that nobody has heard yet, if there is some.
     fn open_sound_again(
         &mut self,
-        decoder: &Decoder,
+        decoder: &mut Decoder,
         mut sound: Option<&mut Sound>,
         turn: Turn,
     ) -> Result<()> {
@@ -1238,7 +1251,7 @@ impl Movie {
             }
             turn.check()?;
             let ticks = self.time_of_sound(&piece)?;
-            if !self.audio.as_mut().unwrap().put(&piece, ticks, None)? {
+            if !self.feed_sound(&piece, ticks, None, decoder)? {
                 return Err(Error::other(
                     "the new player could not take the queued sound",
                 ));
@@ -1248,12 +1261,12 @@ impl Movie {
     }
 
     /// Give the decoder of the sound back, silently. The next one goes on at the same place.
-    fn close_sound(&mut self, sound: &mut Sound, turn: Turn) -> Result<()> {
+    fn close_sound(&mut self, decoder: &mut Decoder, sound: &mut Sound, turn: Turn) -> Result<()> {
         observe("pausing outputs", || sound.player(false));
         if let Some(clock) = &mut self.clock {
             clock.hold(turn)?;
         }
-        self.audio = None;
+        self.drop_sound(decoder);
         // It has the form for which `audio` was open, always.
         self.unheard = Unheard::default();
         Ok(())
@@ -1337,7 +1350,7 @@ impl Movie {
     /// be late itself, with a full queue.
     fn hold_for_more(
         &mut self,
-        decoder: &Decoder,
+        decoder: &mut Decoder,
         mut sound: Option<&mut Sound>,
         now: Instant,
         turn: Turn,
@@ -1351,7 +1364,7 @@ impl Movie {
         if self.unheard.is_clogged(waiting) {
             note!("media: the sound opens again, because {waiting} bytes of it wait in its queue");
             self.tell_outputs(sound.as_deref_mut(), |outputs| outputs.player(false))?;
-            self.audio = None;
+            self.drop_sound(decoder);
             self.open_sound_again(decoder, sound, turn)?;
         }
         Ok(())
@@ -1396,7 +1409,7 @@ impl Movie {
     pub fn visibility(
         &mut self,
         visible: bool,
-        decoder: &Decoder,
+        decoder: &mut Decoder,
         mut sound: Option<&mut Sound>,
         turn: Turn,
     ) -> Result<()> {
@@ -1409,7 +1422,7 @@ impl Movie {
                 self.hold(true, sound, Instant::now(), turn)?;
             }
             // HDMI needs the same pins. Release them even on a paused movie.
-            self.audio = None;
+            self.drop_sound(decoder);
             if let Some(clock) = &mut self.clock {
                 clock.hold(turn)?;
             }
@@ -1464,6 +1477,8 @@ impl Movie {
                 }
                 self.measure(now, turn)?;
             }
+            // The sound of a protected movie can have to become clear again.
+            Stage::Playing { .. } if self.is_locked() => self.wait(now),
             Stage::Playing { .. } => self.play(sound, now, turn)?,
             // It can have waited with open outputs, or its sound is on the way to them. A clock that
             // runs goes on, because a paused movie shows its first picture, too.
@@ -1591,6 +1606,7 @@ impl Movie {
             is_empty: old.is_none(),
             is_visible: self.on_display,
         };
+        let is_locked = self.is_locked();
         #[cfg(test)]
         if let Some(out) = &mut self.output {
             out.beginning = Some(beginning);
@@ -1609,6 +1625,7 @@ impl Movie {
                 // The clock stands until the display shows the movie. The sound uses that time.
                 if !self.paused
                     && !opening.waits_for_picture()
+                    && !is_locked
                     && let Some(audio) = &mut self.audio
                 {
                     audio.prepare_clock(clock, turn)?;
@@ -1649,13 +1666,13 @@ impl Movie {
         if Backlog::is_for(self.code) {
             self.hand_over(now, turn)?;
         }
-        if self.is_protected {
+        if self.is_protected || decoder.is_sealing() {
             self.release(link, decoder, now, turn)?;
         }
         if !self.supply.expects_sound() {
             self.forget_old_sound(self.soonest())?;
             if let Some(audio) = &mut self.audio {
-                audio.end(self.supply.sound_ended())?;
+                audio.queue(None).0.end(self.supply.sound_ended())?;
             }
         }
         // How fast the pictures follow each other can come out late. The screen has none of them yet.

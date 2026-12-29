@@ -6,10 +6,12 @@
 //! Without that, each visit to another input would leave a gap in the movie.
 //!
 //! A `Piece` is what the player sends at a time: plain stereo that can be cut between any two samples,
-//! or one compressed frame, which is only good as a whole.
+//! or one compressed frame, which is only good as a whole. A frame of a protected film stays here as it
+//! came, encrypted and with its seal. When it is sent again, it is also decrypted again.
 use super::packets::{HEAD, PART};
 use lumo_line::cast::media::{Kind, Message, SOUND, sound_prefix};
-use lumo_line::cast::sound::Frame;
+use lumo_line::cast::seal::Seal;
+use lumo_line::cast::sound::{Frame, pack, unpack};
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Result};
 
@@ -28,21 +30,43 @@ pub(super) struct Piece {
     pub data: Vec<u8>,
     /// What the head of a compressed frame says. Nothing for plain samples.
     pub frame: Option<Frame>,
+    /// Of an encrypted frame.
+    pub seal: Option<Seal>,
 }
 
 impl Piece {
     /// Take the sound out of a message. A frame that nobody can read gets no further than here.
     pub fn take(m: &mut Message) -> Result<Self> {
-        let frame = match m.kind {
-            Kind::Sound => None,
-            Kind::Frame => Some(Frame::read(&m.data).ok_or(ErrorKind::InvalidData)?),
+        let (frame, seal) = match m.kind {
+            Kind::Sound if !m.is_sealed => (None, None),
+            Kind::Frame if m.is_sealed => {
+                let (frame, seal) = unpack(&mut m.data)?;
+                (Some(frame), Some(seal))
+            }
+            Kind::Frame => {
+                let frame = Frame::read(&m.data).ok_or(ErrorKind::InvalidData)?;
+                (Some(frame), None)
+            }
             _ => return Err(ErrorKind::InvalidData.into()),
         };
         Ok(Self {
             pts: m.pts,
             data: std::mem::take(&mut m.data),
             frame,
+            seal,
         })
+    }
+
+    /// Back into the message that it came from, which has to wait.
+    pub fn give_back(self, m: &mut Message) -> Result<()> {
+        m.pts = self.pts;
+        m.data = match self.frame.zip(self.seal) {
+            Some((frame, seal)) => {
+                pack(frame.code, &self.data, &seal).ok_or(ErrorKind::InvalidData)?
+            }
+            None => self.data,
+        };
+        Ok(())
     }
 
     /// How many samples it has on each side at the outputs. The player makes stereo of every form.
@@ -131,6 +155,7 @@ impl Unheard {
 pub(super) mod tests {
     use super::super::packets::packet;
     use super::*;
+    use lumo_line::cast::sound::Code;
 
     pub fn plain(pts: i64, data: Vec<u8>) -> Piece {
         let mut m = Message::new(1, Kind::Sound, pts);
@@ -180,6 +205,36 @@ pub(super) mod tests {
         assert!(!unheard.is_over(95_999) && unheard.is_over(96_000));
     }
 
+    /// The same frame of a protected movie: nobody can read its head.
+    pub fn sealed_dolby(pts: i64) -> Piece {
+        let data = [0xee; 1792];
+        let seal = Seal::new(b"key", &[1; 16], Vec::new(), data.len()).unwrap();
+        let frame = Frame::sealed(Code::DolbyDigital, &data, 0).unwrap();
+        let mut m = Message::new(1, Kind::Frame, pts).sealed();
+        m.data = pack(frame.code, &data, &seal).unwrap();
+        Piece::take(&mut m).unwrap()
+    }
+
+    #[test]
+    fn an_encrypted_frame_waits_together_with_its_seal() {
+        let piece = sealed_dolby(32_000);
+        assert_eq!((piece.end(), &piece.data[..]), (64_000, &[0xee; 1792][..]));
+        assert_eq!(piece.seal.as_ref().unwrap().parts()[0].sealed, 1792);
+        let mut m = Message::new(1, Kind::Frame, 0).sealed();
+        // It can come back from a full queue more than once.
+        for _ in 0..2 {
+            piece.clone().give_back(&mut m).unwrap();
+            assert_eq!(m.pts, 32_000);
+            let again = Piece::take(&mut m).unwrap();
+            assert_eq!((again.data, again.frame), (piece.data.clone(), piece.frame));
+            assert_eq!(again.seal, piece.seal);
+        }
+        // Without the mark of its message it is nothing that anybody can read.
+        piece.give_back(&mut m).unwrap();
+        m.is_sealed = false;
+        assert!(Piece::take(&mut m).is_err());
+    }
+
     #[test]
     fn only_sound_that_nobody_will_hear_clogs_the_queue() {
         let mut unheard = Unheard::default();
@@ -222,6 +277,9 @@ pub(super) mod tests {
         assert!(Piece::take(&mut m).is_err());
         // Plain samples can be anything.
         m.kind = Kind::Sound;
+        m.is_sealed = true;
+        assert!(Piece::take(&mut m).is_err());
+        m.is_sealed = false;
         let piece = Piece::take(&mut m).unwrap();
         assert!(piece.frame.is_none() && piece.data.len() == 1792);
     }

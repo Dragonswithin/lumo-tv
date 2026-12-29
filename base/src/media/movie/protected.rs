@@ -2,7 +2,8 @@
 //! What is different for a movie whose pictures come encrypted.
 //!
 //! `write_protected` puts a picture into the queue of the decoder, with an order for the sealed side
-//! of the processor. `release` gives the decoder what is clear since the last look. For the rest of
+//! of the processor. `release` gives both decoders what is clear since the last look. `protected_sound`
+//! has the way of the sound up to there. For the rest of
 //! `movie` a picture has only come when the decoder has it. So when a key is late, the clock waits as
 //! it does for a slow receiver, and goes on by itself.
 //!
@@ -13,7 +14,7 @@
 //! The pictures of such a movie are for the chip alone. The player's own decoder can do nothing with
 //! them, so what others leave to it is the end here, and the receiver hears `Kind::Failed`.
 use super::super::feed;
-use super::super::sealed::Waiting;
+use super::super::sealed::{Waiting, What};
 use super::super::supply::LOW;
 use super::*;
 
@@ -84,20 +85,19 @@ impl Movie {
             return Ok(false);
         };
         let picture = Waiting {
-            place,
-            ticks,
+            what: What::Picture { place, ticks },
             pts,
             bytes: data.len(),
         };
         let seal = self.seal.take();
         sealed.add(picture, video.queue()?, seal.as_ref(), now)?;
-        self.locked = sealed.first_due();
+        self.locked = sealed.due();
         self.shapes.note(pts);
         Ok(true)
     }
 
-    /// Give the decoder all pictures that are clear by now. The receiver hears about a key that is not
-    /// valid any more.
+    /// Give the decoders everything that is clear by now. The receiver hears about a key that is not valid
+    /// any more.
     pub(super) fn release(
         &mut self,
         link: &mut Link,
@@ -106,36 +106,45 @@ impl Movie {
         turn: Turn,
     ) -> Result<()> {
         let runs = self.runs();
-        if self.video.is_none() {
+        if self.video.is_none() && !decoder.is_sealing() {
             return Ok(());
         }
         let sealed = decoder.sealed()?;
         if let Some(name) = sealed.look(now)? {
             link.send(&Message::of_key(self.number, name))?;
         }
-        while let Some(picture) = sealed.take(now)? {
+        while let Some(piece) = sealed.take(now)? {
+            let (place, ticks) = match piece.what {
+                What::Picture { place, ticks } => (place, ticks),
+                What::Sound(packet) => {
+                    self.sound_queue(None)?.0.publish(packet)?;
+                    continue;
+                }
+                What::Nothing => continue,
+            };
             let video = self.video.as_mut().ok_or(ErrorKind::InvalidData)?;
-            video.publish(picture.place, picture.ticks)?;
-            self.given(picture.pts, turn)?;
-            (self.supply).picture(picture.pts, picture.bytes, self.position, now);
+            video.publish(place, ticks)?;
+            self.given(piece.pts, turn)?;
+            (self.supply).picture(piece.pts, piece.bytes, self.position, now);
             if runs && let Some(video) = &mut self.video {
                 video.play(turn)?;
             }
         }
-        self.locked = sealed.first_due();
+        self.locked = sealed.due();
         Ok(())
     }
 
-    /// Whether the clock has to wait for a picture that is not clear yet. The rest of `movie` would only
-    /// find out when the decoder has nothing left.
+    /// Whether the clock has to wait for a picture or a sound that is not clear yet. The rest of `movie`
+    /// would only find out when a decoder has nothing left.
     pub(super) fn is_locked(&self) -> bool {
-        (self.locked).is_some_and(|pts| pts.saturating_sub(self.position) < LOW)
+        let first = self.locked.first();
+        first.is_some_and(|pts| pts.saturating_sub(self.position) < LOW) || self.is_sound_shut()
     }
 
     /// Whether some of the movie waits for the sealed side and not for room, also while somebody has
     /// paused it. `sealed` has a limit for that.
     pub fn waits_for_key(&self) -> bool {
-        self.locked.is_some()
+        self.locked.first().is_some()
     }
 }
 
@@ -148,6 +157,7 @@ fn readable<'a>(seal: Option<&'a Seal>, picture: &'a [u8]) -> impl Iterator<Item
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::sealed::Due;
     use super::*;
     use lumo_line::cast::seal::Part;
     use std::os::unix::net::UnixStream;
@@ -215,11 +225,11 @@ mod tests {
         movie.stage = Stage::Filling(start);
         assert_eq!(look(&mut movie, 0), [(Kind::Clock, 0)]);
         // The next picture is encrypted, but not due yet.
-        movie.locked = Some(300_000);
+        movie.locked.picture = Some(300_000);
         assert_eq!(look(&mut movie, 100), [(Kind::Clock, 100_000)]);
         assert_eq!(look(&mut movie, 200), [(Kind::Held, 200_000)]);
         assert_eq!(look(&mut movie, 5200), [(Kind::Held, 200_000)]);
-        movie.locked = None;
+        movie.locked = Due::default();
         assert_eq!(look(&mut movie, 5300), [(Kind::Clock, 200_000)]);
         assert_eq!(look(&mut movie, 5400), [(Kind::Clock, 300_000)]);
     }
@@ -228,7 +238,7 @@ mod tests {
     fn the_end_of_a_movie_waits_for_the_last_key_also_in_a_pause() {
         let mut movie = movie(Code::H264);
         movie.paused = true;
-        movie.locked = Some(900_000);
+        movie.locked.picture = Some(900_000);
         assert!(movie.waits_for_key() && !movie.is_locked());
         let mut end = Message::new(3, Kind::VideoEnd, 1_000_000);
         let is_over = movie.put(&mut end, &mut Decoder::new(None), None, Turn::start());
@@ -379,7 +389,7 @@ mod tests {
         let result = movie.put(&mut message, &mut decoder, None, Turn::start());
         assert!(result.unwrap());
         // It is over, together with its seal, and nothing of it waits for a key.
-        assert!(movie.seal.is_none() && movie.locked.is_none() && message.data == data);
+        assert!(movie.seal.is_none() && !movie.waits_for_key() && message.data == data);
 
         // The same for HEVC, with a picture that leans on one from before the seek.
         let mut movie = Movie::new(3, 0, false);
@@ -392,16 +402,16 @@ mod tests {
         message.data = data.to_vec();
         message.data.extend(seal(8, data.len()).to_bytes());
         let result = movie.put(&mut message, &mut decoder, None, Turn::start());
-        assert!(result.unwrap() && movie.seal.is_none() && movie.locked.is_none());
+        assert!(result.unwrap() && movie.seal.is_none() && !movie.waits_for_key());
     }
 
     #[test]
     fn a_picture_that_waits_for_its_key_is_the_first_one_already() {
         let mut movie = movie(Code::Hevc);
         assert!(movie.is_first());
-        movie.locked = Some(0);
+        movie.locked.picture = Some(0);
         assert!(!movie.is_first());
-        movie.locked = None;
+        movie.locked = Due::default();
         movie.preroll.note(1, false);
         assert!(!movie.is_first());
     }

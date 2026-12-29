@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Checks of a movie without a chip: when its clock starts, waits and ends, what its sender hears, and
 //! which sound still waits.
+use super::super::sound_queue::SoundQueue;
 use super::super::unheard::tests::{dolby, plain};
 use super::*;
 use std::os::unix::net::UnixStream;
@@ -112,7 +113,6 @@ fn presentation_samples_record_a_reversal_and_explicit_omissions() {
 
 #[test]
 fn only_the_first_sound_at_the_held_origin_can_take_a_lead() {
-    use audio::Lead;
     let mut movie = Movie::new(4, 0, false);
     assert_eq!(movie.sound_lead(), Some(Lead::Title));
     movie.stage = Stage::Filling(Instant::now());
@@ -839,7 +839,7 @@ fn preroll_pause_and_another_input_do_not_count_toward_a_pcm_stall() {
     assert!(movie.pcm_progress.is_none());
     movie.check_pcm(now + 4 * STALLED).unwrap();
     movie
-        .visibility(false, &Decoder::new(None), None, Turn::start())
+        .visibility(false, &mut Decoder::new(None), None, Turn::start())
         .unwrap();
     movie.check_pcm(now + 6 * STALLED).unwrap();
     assert!(movie.pcm_progress.is_none());
@@ -939,10 +939,10 @@ fn a_paused_seek_or_replay_has_its_own_origin_and_never_wraps() {
     let mut replay = Movie::new(6, 0, false);
     replay.pause(true, None, Turn::start()).unwrap();
     replay
-        .visibility(false, &Decoder::new(None), None, Turn::start())
+        .visibility(false, &mut Decoder::new(None), None, Turn::start())
         .unwrap();
     replay
-        .visibility(true, &Decoder::new(None), None, Turn::start())
+        .visibility(true, &mut Decoder::new(None), None, Turn::start())
         .unwrap();
     assert!(replay.held());
     assert_eq!(replay.position, 0);
@@ -988,6 +988,8 @@ pub(super) struct TestOutput {
     full: bool,
     writes: usize,
     pub(super) beginning: Option<Beginning>,
+    /// The open sound of a movie, without its chain.
+    pub(super) sound: Option<SoundQueue>,
 }
 
 impl TestOutput {

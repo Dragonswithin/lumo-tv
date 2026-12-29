@@ -214,7 +214,9 @@ The optional [Cast video path](../cast/src/media/protected.rs)
 uses the TV's own licensed facilities for eligible video.
 [Recovery after helper exit](changes/cast.md#when-the-helper-exits)
 passed on the host and in the ARM guest. The fix is installed.
-Protected sound is still missing. Disney+ has
+[Protected sound](changes/cast.md#keeping-protected-sound-out-of-the-plain-decoder)
+has synthetic tests. The licensed path still needs a hardware run
+and a listening check. Disney+ has
 yet to play a title on this path. Netflix also needs its own
 provisioning and PlayReady path. No Netflix or Disney+ test
 account is available. Opening the receiver page proves only that

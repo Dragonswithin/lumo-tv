@@ -3,6 +3,7 @@
 //! See chromecast/public/media/media_pipeline_backend.h. All decoder calls and
 //! callbacks run on the receiver's media thread, including delayed completions.
 mod audio;
+pub(super) mod decryptor;
 mod lead;
 mod output;
 mod peaks;
@@ -17,6 +18,7 @@ mod waits;
 use crate::av_settings::has_dolby_vision;
 use crate::cxx::{Object, Table, Text, This, end, free, make};
 use crate::say;
+use decryptor::Passed;
 use lumo_line::cast::media::{PICTURE, SOCKET};
 use lumo_line::cast::seal::Opened;
 use lumo_line::cast::video::{self as limits, Code};
@@ -325,30 +327,42 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
     if buffer.is_null() {
         return FAILED;
     }
+    // SAFETY: the receiver calls this on a live decoder.
+    let d = unsafe { decoder(this) };
+    let mut seal = None;
     // SAFETY: the receiver owns the buffer, its table and the bytes for this
     // call. EOS has no other valid fields. No foreign pointer to data escapes.
-    let mut seal = None;
-    let (d, data) = unsafe {
+    let data = unsafe {
         let calls = &**buffer.cast::<*const Buffer>();
-        let data = if (calls.eos)(buffer) {
+        let end = (calls.eos)(buffer);
+        let size = if end { 0 } else { (calls.size)(buffer) };
+        if d.track == Track::Sound && size == 0 && decryptor::waiting() {
+            d.session.borrow_mut().lost_sound();
+            return FAILED;
+        }
+        if end {
             None
         } else {
-            let size = (calls.size)(buffer);
             let terms = (calls.encryption)(buffer);
             let context = (calls.context)(buffer);
             if !(terms.is_null() && context.is_null()) {
                 // Only pictures of a film that was described as protected.
-                let d = decoder(this);
-                let is_expected = d.track == Track::Picture && d.session.borrow().is_protected();
-                seal = protected::seal(terms, context, size).filter(|_| is_expected);
+                if d.track == Track::Sound {
+                    d.session.borrow_mut().lost_sound();
+                    return FAILED;
+                }
+                if !d.session.borrow().is_protected() {
+                    return FAILED;
+                }
+                seal = protected::seal(terms, context, size);
                 if seal.is_none() {
                     return FAILED;
                 }
             }
-            if size == 0 && decoder(this).track == Track::Sound {
+            if size == 0 && d.track == Track::Sound {
                 // The receiver decodes Vorbis itself. Its first packet gives no samples, because the
                 // second one has to complete them. No timestamp or sample pointer is needed.
-                return decoder(this).session.borrow_mut().empty_sound();
+                return d.session.borrow_mut().empty_sound();
             }
             if size == 0 || size > PICTURE {
                 return FAILED;
@@ -357,9 +371,23 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
             if ptr.is_null() {
                 return FAILED;
             }
-            Some(((calls.time)(buffer), std::slice::from_raw_parts(ptr, size)))
-        };
-        (decoder(this), data)
+            let pts = (calls.time)(buffer);
+            if d.track == Track::Sound {
+                let mut session = d.session.borrow_mut();
+                match decryptor::take((ptr as usize, size, pts)) {
+                    Passed::Clear if !session.expects_checked_sound => {}
+                    Passed::Checked(its) => {
+                        session.expects_checked_sound |= its.is_some();
+                        seal = its;
+                    }
+                    Passed::Lost | Passed::Clear => {
+                        session.lost_sound();
+                        return FAILED;
+                    }
+                }
+            }
+            Some((pts, std::slice::from_raw_parts(ptr, size)))
+        }
     };
     let status = d.session.borrow_mut().push(d.track, data, seal);
     if status != FAILED && !schedule(&d.session) {

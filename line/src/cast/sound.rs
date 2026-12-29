@@ -9,6 +9,14 @@
 //!
 //! Only what the decoder of an M60-D1 has played is let through. The heads are described in
 //! ISO/IEC 13818-7, 6.2 (AAC in ADTS) and in ETSI TS 102 366, 4.4 and E.1.3 (both of Dolby's).
+//!
+//! The sound of a protected film comes encrypted. In front of AAC there is still a head that anybody
+//! can read, because the receiver has made it. A frame of Dolby's is encrypted together with its head.
+//! Its code is all that is known about it, so `Frame::sealed` only takes the usual form of it. In a
+//! message, the seal and the code follow the frame, see `pack`.
+
+use super::seal::Seal;
+use std::io::{ErrorKind, Result};
 
 /// No frame is longer. Google's receiver itself takes no longer one.
 pub const LONGEST: usize = 32 * 1024;
@@ -26,6 +34,22 @@ pub enum Code {
     DolbyDigitalPlus,
 }
 
+impl Code {
+    /// Its number behind an encrypted frame.
+    pub fn number(self) -> u8 {
+        match self {
+            Self::Aac => 1,
+            Self::DolbyDigital => 2,
+            Self::DolbyDigitalPlus => 3,
+        }
+    }
+
+    pub fn from_number(number: u8) -> Option<Self> {
+        let all = [Self::Aac, Self::DolbyDigital, Self::DolbyDigitalPlus];
+        all.into_iter().find(|code| code.number() == number)
+    }
+}
+
 /// What a decoder gets at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Frame {
@@ -38,6 +62,11 @@ pub struct Frame {
 
 /// Samples of each channel in a block, the smallest part of Dolby's frames.
 pub const BLOCK: u32 = 256;
+/// The bytes of a head of AAC without a checksum.
+const AAC_HEAD: usize = 7;
+/// The rate of Dolby's sound in films, and the only one for encrypted frames. The filter that keeps
+/// deep bass away from the TV's speakers goes by the rate, and here nobody can check it.
+pub const SEALED_DOLBY: u32 = 48_000;
 /// Samples per second by their number in Dolby's frames. The newer format also knows the halves of
 /// them. They would go past the effects that keep deep bass away from the TV's speakers, and nobody
 /// seems to use them.
@@ -59,6 +88,26 @@ impl Frame {
             rest = rest.get(length..)?;
         }
         all.filter(|frame| frame.samples != 0 && data.len() <= LONGEST)
+    }
+
+    /// An encrypted frame, of which only so many bytes at the start can be read. Nothing if these do
+    /// not say enough. Nobody looks at the others, which can seem to be anything.
+    pub fn sealed(code: Code, data: &[u8], clear: usize) -> Option<Self> {
+        let is_possible = (1..=LONGEST).contains(&data.len());
+        let frame = match code {
+            Code::Aac if clear >= AAC_HEAD => {
+                let (frame, length) = aac(data).filter(|_| data[0] == 0xff)?;
+                (length == data.len()).then_some(frame)?
+            }
+            Code::Aac => return None,
+            // In a file, each one has six blocks (ETSI TS 102 366, Annex F).
+            Code::DolbyDigital | Code::DolbyDigitalPlus => Self {
+                code,
+                rate: SEALED_DOLBY,
+                samples: 6 * BLOCK,
+            },
+        };
+        is_possible.then_some(frame)
     }
 
     /// Two parts of one frame. An old Dolby Digital frame can carry additions of the newer kind.
@@ -104,7 +153,7 @@ fn aac(data: &[u8]) -> Option<(Frame, usize)> {
         rate,
         samples: 1024 * (1 + u32::from(blocks & 3)),
     };
-    (length > 7).then_some((frame, length))
+    (length > AAC_HEAD).then_some((frame, length))
 }
 
 /// A part of a frame in one of Dolby's formats and its length in bytes. The fifth number of the
@@ -150,8 +199,24 @@ fn dolby(data: &[u8]) -> Option<(Frame, usize)> {
     }
 }
 
+/// The data of a message with an encrypted frame. Nothing if it is too long for one.
+pub fn pack(code: Code, frame: &[u8], seal: &Seal) -> Option<Vec<u8>> {
+    let message = [frame, &seal.to_bytes(), &[code.number()]].concat();
+    (message.len() <= LONGEST).then_some(message)
+}
+
+/// Take both off such a message. The encrypted frame stays.
+pub fn unpack(message: &mut Vec<u8>) -> Result<(Frame, Seal)> {
+    let code = message.pop().and_then(Code::from_number);
+    let code = code.ok_or(ErrorKind::InvalidData)?;
+    let seal = Seal::take(message)?;
+    let frame = Frame::sealed(code, message, seal.head());
+    Ok((frame.ok_or(ErrorKind::InvalidData)?, seal))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::super::seal::Part;
     use super::*;
 
     /// A head and nothing real behind it.
@@ -185,6 +250,54 @@ mod tests {
         assert_eq!(read(&long), Some((Code::Aac, 85_333)));
         let two = [frame(&AAC[0], 256), frame(&AAC[0], 256)].concat();
         assert_eq!(read(&two), Some((Code::Aac, 42_666)));
+    }
+
+    #[test]
+    fn an_encrypted_frame_is_known_by_what_anybody_can_read_of_it() {
+        let mut aac = frame(&AAC[0], 256);
+        let known = Frame::read(&aac);
+        assert!(known.is_some());
+        // The encrypted part can look like anything, also like another head.
+        aac[7..14].copy_from_slice(&AAC[1]);
+        assert_eq!(Frame::sealed(Code::Aac, &aac, 7), known);
+        assert_eq!(Frame::sealed(Code::Aac, &aac, 6), None);
+        aac.push(0);
+        assert_eq!(Frame::sealed(Code::Aac, &aac, 7), None);
+        for code in [Code::DolbyDigital, Code::DolbyDigitalPlus] {
+            let frame = Frame::sealed(code, &[9; 768], 0).unwrap();
+            assert_eq!((frame.code, frame.span()), (code, 32_000));
+            assert_eq!(Frame::sealed(code, &[], 0), None);
+            assert_eq!(Frame::sealed(code, &[9; LONGEST + 1], 0), None);
+        }
+        for code in [Code::Aac, Code::DolbyDigital, Code::DolbyDigitalPlus] {
+            assert_eq!(Code::from_number(code.number()), Some(code));
+        }
+        assert_eq!([0, 4].map(Code::from_number), [None; 2]);
+    }
+
+    #[test]
+    fn an_encrypted_frame_brings_its_code_and_its_seal() {
+        let data = frame(&AAC[0], 256);
+        let part = |clear, sealed| vec![Part { clear, sealed }];
+        let seal = |parts| Seal::new(b"key", &[1; 16], parts, 256).unwrap();
+        let mut message = pack(Code::Aac, &data, &seal(part(7, 249))).unwrap();
+        let (frame, taken) = unpack(&mut message).unwrap();
+        assert_eq!(
+            (Some(frame), taken),
+            (Frame::read(&data), seal(part(7, 249)))
+        );
+        assert_eq!(message, data);
+        // Without a head that anybody can read, only the code of Dolby's formats says enough.
+        let hidden = seal(part(0, 256));
+        assert!(unpack(&mut pack(Code::Aac, &data, &hidden).unwrap()).is_err());
+        let mut message = pack(Code::DolbyDigitalPlus, &data, &hidden).unwrap();
+        assert_eq!(unpack(&mut message).unwrap().0.rate, SEALED_DOLBY);
+        // An open frame and an unknown code are none.
+        assert!(unpack(&mut data.clone()).is_err() && unpack(&mut vec![]).is_err());
+        let mut message = pack(Code::Aac, &data, &seal(part(7, 249))).unwrap();
+        *message.last_mut().unwrap() = 9;
+        assert!(unpack(&mut message).is_err());
+        assert!(pack(Code::Aac, &[0; LONGEST], &hidden).is_none());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::directfb::HEAVY;
 use crate::say;
 use lumo_line::cast::media::{FIRST_PICTURES, IN_FLIGHT, Kind, Link, Message, SOUND};
 use lumo_line::cast::seal::{KeyName, Seal};
-use lumo_line::cast::sound::{Frame, SILENT};
+use lumo_line::cast::sound::{self, Frame, SILENT};
 use lumo_line::cast::video::Code;
 use std::borrow::Cow;
 use std::cell::RefMut;
@@ -245,6 +245,9 @@ pub(super) struct Session {
     // Only an explicit pause or input change suspends the drain deadline.
     held: bool,
     failed: bool,
+    /// After one sealed frame the decoder cannot infer that a
+    /// subsequent packet without a seal is clear. It may be a retry.
+    pub expects_checked_sound: bool,
     size: Option<[u16; 2]>,
     resized: bool,
     /// The key of a protected movie whose time is over, until the receiver has heard of it.
@@ -277,6 +280,7 @@ impl Session {
             paused: false,
             held: false,
             failed: false,
+            expects_checked_sound: false,
             size: None,
             resized: false,
             expired: None,
@@ -363,6 +367,7 @@ impl Session {
         self.paused = false;
         self.held = false;
         self.failed = false;
+        self.expects_checked_sound = false;
         self.size = None;
         self.resized = false;
         self.expired = None;
@@ -463,6 +468,16 @@ impl Session {
         Path::new(BY_ITSELF).exists() || output.is_some_and(|out| out.borrow().has_refused_aac)
     }
 
+    /// The receiver has decoded the sound of a protected film itself, which only gives a noise. The film
+    /// ends. At the next try, its sound goes to the TV if a rare kind of AAC was all that kept it away.
+    pub fn lost_sound(&mut self) {
+        self.failed = true;
+        say("the sound of a protected film was not for the TV");
+        if let Some(output) = &self.output {
+            output.borrow_mut().has_refused_aac = false;
+        }
+    }
+
     /// The receiver has no use for this backend anymore. Another one can already play.
     pub fn leave(&mut self) {
         self.stop();
@@ -547,7 +562,7 @@ impl Session {
         }
         // The next frame follows only when the movie already runs. Until then it would still have the
         // volume from before the pause.
-        let has_frames = matches!(self.audio, Some(Audio::Frames));
+        let has_frames = matches!(self.audio, Some(Audio::Frames(_)));
         if !paused && has_frames && self.tell_volume().is_err()
             || self.send(Message::new(self.number, kind, 0)).is_err()
         {
@@ -724,13 +739,14 @@ impl Session {
         let _ = self.send(Message::new(self.number, Kind::Failed, 0));
     }
 
-    /// The next packet of a track, or its end, and the seal of an encrypted picture. The answer is a
-    /// number of the receiver.
+    /// The next packet of a track, or its end, and the seal of an encrypted one. The answer is a number
+    /// of the receiver.
     pub fn push(&mut self, track: Track, data: Option<(i64, &[u8])>, seal: Option<Seal>) -> i32 {
         self.waits.push(track);
         if self.is_late(track, data.map(|(pts, _)| pts)) {
             return PENDING;
         }
+        let sealed_sound = track == Track::Sound && seal.is_some();
         match self.accept(track, data, seal) {
             Ok(true) => {
                 self.waits.free(track);
@@ -738,6 +754,9 @@ impl Session {
             }
             Ok(false) => PENDING,
             Err(error) => {
+                // The caller has already given up the seal. Another
+                // push of those bytes must never reach a plain decoder.
+                self.failed |= sealed_sound;
                 say(&format!("{track:?} not taken: {error}"));
                 FAILED
             }
@@ -776,7 +795,7 @@ impl Session {
                     self.send(self.message(Kind::VideoEnd, end, vec![]))?;
                 } else {
                     // The decoder has a frame as soon as it is complete.
-                    if !matches!(self.audio, Some(Audio::Frames)) {
+                    if !matches!(self.audio, Some(Audio::Frames(_))) {
                         self.send(self.message(Kind::Sound, end, vec![0; 3840]))?;
                     }
                     self.send(self.message(Kind::SoundEnd, end, vec![]))?;
@@ -788,7 +807,24 @@ impl Session {
         };
         let unknown = || Error::other(format!("{} unknown bytes", data.len()));
         let (kind, pts, pieces, until) = match track {
-            Track::Sound if matches!(self.audio, Some(Audio::Frames)) => {
+            Track::Sound if let Some(seal) = &seal => {
+                let Some(Audio::Frames(Some(code))) = self.audio else {
+                    self.lost_sound();
+                    return Err(Error::other("only the TV can decode protected sound"));
+                };
+                let frame = Frame::sealed(code, data, seal.head()).ok_or_else(unknown)?;
+                let packed = sound::pack(code, data, seal).ok_or_else(unknown)?;
+                let sound = &mut self.streams[track as usize];
+                let pts = sound.frame_start(pts, frame);
+                let until = sound.next_sound;
+                if until <= self.origin {
+                    return Ok(true);
+                }
+                self.tell_volume()?;
+                let pieces = [Cow::Owned(packed), Cow::Borrowed(&[][..])];
+                (Kind::Frame, pts, pieces, until)
+            }
+            Track::Sound if matches!(self.audio, Some(Audio::Frames(_))) => {
                 let Some(frame) = Frame::read(data) else {
                     // The first byte of every frame of AAC.
                     if let (Some(output), [0xff, ..]) = (&self.output, data) {
@@ -866,9 +902,12 @@ impl Session {
         message.way = Some(self.waits.way(track));
         let written = match (track, pieces) {
             (Track::Picture, pieces) => self.send_picture(message, &pieces, seal)?,
-            (Track::Sound, [bytes, _]) if length > SOUND => self.send_sound(pts, &bytes)?,
+            (Track::Sound, [bytes, _]) if kind == Kind::Sound && length > SOUND => {
+                self.send_sound(pts, &bytes)?
+            }
             (Track::Sound, [bytes, _]) => {
                 message.data = bytes.into_owned();
+                message.is_sealed = seal.is_some();
                 self.send(message)?
             }
         };
@@ -915,7 +954,7 @@ impl Session {
 
     /// How far the sound may be ahead of the clock now.
     fn most_sound(&self, clock: i64) -> i64 {
-        if !matches!(self.audio, Some(Audio::Frames)) {
+        if !matches!(self.audio, Some(Audio::Frames(_))) {
             return lead::of_sound(self.size);
         }
         let pictures = &self.streams[Track::Picture as usize];
@@ -984,9 +1023,13 @@ impl Session {
             notices.push((Track::Picture, Notice::Size(size.map(i32::from))));
         }
         if let Some(key) = self.expired.take() {
-            // Only the side that has sent an encrypted picture is sure to have a licence. The
-            // receiver does not look before it uses that.
-            notices.push((Track::Picture, Notice::Expired(key)));
+            // Only a side that has sent something encrypted is sure to have a licence. The receiver
+            // does not look before it uses that. Both sides have the same one.
+            let track = match self.is_protected() {
+                true => Track::Picture,
+                false => Track::Sound,
+            };
+            notices.push((track, Notice::Expired(key)));
         }
         for track in TRACKS {
             let is_full = self.is_full(track);

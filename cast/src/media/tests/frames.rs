@@ -3,9 +3,9 @@
 use super::*;
 use lumo_line::cast::sound::SILENT;
 
-const AAC: i32 = 1;
-const PLUS: i32 = 7;
-const DOLBY: i32 = 8;
+pub(super) const AAC: i32 = 1;
+pub(super) const PLUS: i32 = 7;
+pub(super) const DOLBY: i32 = 8;
 
 /// A frame of Dolby Digital with 448 kbit/s at 48 kHz, up to its size. It plays for 32 ms.
 fn dolby(mark: u8) -> Vec<u8> {
@@ -15,13 +15,17 @@ fn dolby(mark: u8) -> Vec<u8> {
 }
 
 /// The same for AAC with 5.1 channels at 44.1 kHz. 1,024 samples are 23.2 ms.
-fn aac() -> Vec<u8> {
+pub(super) fn aac() -> Vec<u8> {
     let mut frame = vec![0xff, 0xf1, 0x51, 0x80, 0x20, 0x1f, 0xfc];
     frame.resize(256, 9);
     frame
 }
 
 fn configure(t: &Trial, codec: i32, channels: i32) -> bool {
+    configure_at(t, codec, channels, 48_000)
+}
+
+pub(super) fn configure_at(t: &Trial, codec: i32, channels: i32, rate: i32) -> bool {
     let mut config = audio::Config {
         id: 0,
         codec,
@@ -30,7 +34,7 @@ fn configure(t: &Trial, codec: i32, channels: i32) -> bool {
         format: 6,
         width: 4,
         channels,
-        rate: 48_000,
+        rate,
         extra: Bytes::default(),
         encryption: 0,
     };
@@ -38,7 +42,7 @@ fn configure(t: &Trial, codec: i32, channels: i32) -> bool {
 }
 
 /// A running stream of this sound from the given time on.
-fn play(codec: i32, from: i64) -> Trial {
+pub(super) fn play(codec: i32, from: i64) -> Trial {
     let mut t = Trial::new();
     unsafe { stop(t.backend) };
     assert_eq!(t.take().kind, Kind::Stop);

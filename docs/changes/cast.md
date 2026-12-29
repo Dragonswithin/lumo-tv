@@ -1285,3 +1285,51 @@ from `c692b4831a3e`. Only Base and the Cast launcher changed. The
 receiver announced the same identity, its helper was running and
 HDMI-5 returned at 1080p120 SDR. We did not interrupt the licensed
 helper on the TV.
+
+## Keeping protected sound out of the plain decoder
+
+The optional Cast library now supplies the receiver's
+[AudioDecryptor](../../cast/src/media/decryptor.rs) interface.
+The receiver brings the packet back to the audio decoder without
+its protection metadata. Lumo checks the same address, size and
+presentation time in both calls on the media thread. It keeps the
+description needed by the TV's licensed decoder. No application
+opens a key or asks for clear audio in its own memory.
+
+A failed attempt used to consume the saved description. A second
+attempt with the same bytes then succeeded as plain samples in a
+host test. The receiver now gets an error on both attempts. Once
+a protected frame arrives, subsequent frames in that stream need
+an explicit match even for a transition to clear audio. Missing,
+duplicate and unsupported frames fail before reaching the queue.
+An empty decoder callback never asks for a sample pointer. If the
+pictures use software, a licence expiry for the sound can still
+reach the receiver.
+
+[Base](../../base/src/media/movie/protected_sound.rs) writes the
+compressed frame behind the point visible to the sound processor.
+Its order shares the picture queue of orders. A frame and the
+clear frames behind it wait for completion. Publication checks the
+start of each packet so an out-of-order completion cannot expose a
+gap. A finished order retains its place until Base takes the piece.
+A cancellation can still refer to that place after the chip moves on.
+
+Changing input can close the sound decoder with pictures still
+active. It cancels only sound. The next sound waits if the helper
+may still be writing. Opening pictures keeps waiting sound of that
+film. At Stop, Base also retires orders for audio-only titles and
+software video. Previously a late expiry in this case could reach
+the next title.
+
+The host tests use synthetic packets. In a simulated 79.2 seconds
+of audio, 2,250 protected frames each waited their turn and 225
+clear frames went through with the last completed frame of each
+group. Both queues wrapped. A malformed answer held both queues
+until a full hangup. A separate test checks the first AAC packet
+with its silent lead and the final padding.
+
+These checks cannot establish real decoding, lip sync or how the
+AAC decoder handles a sudden transition to short frames. Keep this
+feature unverified until measured on the licensed path. Never
+capture its picture or sound. The change requires Base, the
+receiver library and launcher together. Keep the existing fallback.

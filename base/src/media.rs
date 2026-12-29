@@ -32,8 +32,8 @@
 //! - `feed` is the queue from which the decoder reads. It has three forms: `pictures`, the same with
 //!   the heads of `vp8`, and `stream` for VP9.
 //! - `description` is one more queue, for the light of a movie in Dolby Vision.
-//! - `sealed` is the line of the pictures of a protected movie that wait for the sealed side of the
-//!   processor, and `orders` the queue in which that side finds what it has to do.
+//! - `sealed` keeps pictures and sound in order until the sealed side of the processor has
+//!   finished its work in `orders`. Only then can `sound_queue` publish a protected frame.
 //! - `ring` is what all queues have in common, also the one of the sound player.
 //! - `demux` is what the decoder needs once.
 //! - `hevc` knows which pictures a seek must do without. Which ones it can leave out of a movie in
@@ -63,6 +63,7 @@ mod place;
 mod ring;
 mod sealed;
 mod shapes;
+mod sound_queue;
 mod stream;
 mod supply;
 mod turn;
@@ -311,7 +312,7 @@ impl Player {
         }
         // Give HDMI the pins before Sound::choose.
         let turn = Turn::start();
-        if let Err(error) = movie.visibility(false, &self.decoder, sound.as_deref_mut(), turn) {
+        if let Err(error) = movie.visibility(false, &mut self.decoder, sound.as_deref_mut(), turn) {
             note!("media: changing input: {error}");
             self.give_up(sound);
         }
@@ -351,7 +352,10 @@ impl Player {
 
     /// End everything, whatever state it is in.
     fn stop(&mut self, sound: Option<&mut Sound>) {
-        drop(self.take_movie(sound));
+        let movie = self.take_movie(sound);
+        // The sealed side must not go on with a queue that closes.
+        self.decoder.leave_sound();
+        drop(movie);
         self.decoder.close();
     }
 
@@ -464,7 +468,8 @@ impl Player {
     ) {
         self.returning = 0;
         if let Some(movie) = &mut self.movie
-            && let Err(error) = movie.visibility(visible, &self.decoder, sound.as_deref_mut(), turn)
+            && let Err(error) =
+                movie.visibility(visible, &mut self.decoder, sound.as_deref_mut(), turn)
         {
             note!("media: changing visibility: {error}");
             let _ = link.send(&Message::new(movie.number, Kind::Failed, 0));

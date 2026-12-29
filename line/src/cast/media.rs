@@ -197,9 +197,10 @@ pub struct Message {
     /// Where a picture lies in the memory, with its length. `data` is empty then. A start has the
     /// place up to which nobody needs anything any more.
     pub place: Option<(u32, usize)>,
-    /// Of a picture: it is encrypted, and its `Seal` is behind it, also in the memory. Of the message
-    /// with the code: this movie is protected. Its first pictures can still come without a seal. Only
-    /// the TV's own decoder can have it, because nobody else can open the others.
+    /// Of a picture: it is encrypted, and its `Seal` is behind it, also in the memory. The same goes
+    /// for a frame of sound, see `super::sound::pack`. Of the message with the code: this movie is
+    /// protected. Its first pictures can still come without a seal. Only the TV's own decoder can
+    /// have it, because nobody else can open the others.
     pub is_sealed: bool,
 }
 
@@ -368,7 +369,8 @@ impl Message {
             place,
             is_sealed,
         };
-        if is_sealed && kind != Kind::Picture && message.code().is_none() {
+        let can_be = matches!(kind, Kind::Picture | Kind::Frame) || message.code().is_some();
+        if is_sealed && !can_be {
             return Err(ErrorKind::InvalidData.into());
         }
         Ok(message)
@@ -727,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn a_protected_movie_says_so_with_its_code_and_nothing_else_does() {
+    fn only_the_code_of_a_movie_its_pictures_and_its_frames_can_be_protected() {
         let frame = Message {
             data: vec![0; 4],
             ..Message::new(5, Kind::Frame, 0)
@@ -737,14 +739,17 @@ mod tests {
             (Message::of_shape(5, [1920, 1080]), false),
             (Message::new(5, Kind::Start, 0), false),
             (Message::new(5, Kind::Stop, 0), false),
-            (frame, false),
+            (Message::new(5, Kind::SoundEnd, 0), false),
+            (frame, true),
         ] {
             let message = message.sealed();
             let (header, length) = message.header();
             let read = Message::read(&header[..length]);
             assert_eq!(read.is_ok(), is_right, "{message:?}");
-            if is_right {
-                assert_eq!(read.unwrap(), message);
+            // The data comes behind the header.
+            if let Ok(read) = read {
+                assert_eq!((read.kind, read.pts), (message.kind, message.pts));
+                assert!(read.is_sealed && read.data.len() == message.data.len());
             }
         }
     }

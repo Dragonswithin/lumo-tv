@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the receiver says about the encryption of a picture, and which films this library takes.
+//! What the receiver says about the encryption of a packet, and which films this library takes.
 //!
 //! The receiver's Widevine part talks to the sealed part of the chip and leaves the pictures to this
 //! library: each comes encrypted, with the name of its key, the start of its cipher and its parts,
@@ -8,7 +8,8 @@
 //! `Decrypt` could be called.
 //!
 //! Only the scheme `cenc` passes, with keys of Widevine, for H.264 and HEVC. The chip needs changes
-//! inside the packets of VP9 and VP8, and a second queue for the second layer of Dolby Vision.
+//! inside the packets of VP9 and VP8, and a second queue for the second layer of Dolby Vision. The
+//! sound comes another way, see `decryptor`.
 use super::Bytes;
 use super::video::Config;
 use crate::cxx::{Text, This};
@@ -45,16 +46,21 @@ pub(super) struct Context {
     pub system: unsafe extern "C" fn(This) -> i32,
 }
 
+/// Whether the chip can open what is encrypted in this scheme.
+pub(super) fn licensed(scheme: i32) -> bool {
+    scheme == AES_CTR && licence::is_ready()
+}
+
 /// Whether the pictures of a film are encrypted, or nothing if nobody here can play it.
 pub(super) fn is_protected(config: &Config) -> Option<bool> {
     match config.encryption {
         CLEAR => Some(false),
-        AES_CTR if TAKEN.contains(&config.codec) && licence::is_ready() => Some(true),
+        scheme if TAKEN.contains(&config.codec) && licensed(scheme) => Some(true),
         _ => None,
     }
 }
 
-/// The seal of a picture of this length, or nothing if the chip could not open it.
+/// The seal of a packet of this length, or nothing if the chip could not open it.
 ///
 /// # Safety
 /// Both are live objects of the receiver, or null.

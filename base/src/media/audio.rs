@@ -4,17 +4,17 @@
 //!
 //! The player sends plain stereo, or frames of compressed sound for a decoder of the firmware. Each
 //! `Form` has its own decoder and setting. The one for plain sound plays every byte at full level,
-//! and a frame would be a noise there, so `Audio::put` takes only the form for which the chain is
-//! open. The other decoders stay silent with anything that is not theirs.
+//! and a frame would be a noise there, so only the form for which the chain is open may go into its
+//! queue. The other decoders stay silent with anything that is not theirs. `sound_queue` has that
+//! queue.
 //!
 //! The way to the outputs takes time, and so do the outputs themselves. `Movie` lets both begin while
 //! the display is still busy with the first picture: `Audio::open` wakes the outputs, and `start`
 //! sends the first sound to them. Nobody hears it before the movie's clock runs, see `play`.
 use super::clock::Clock;
-use super::filler::{fill, silence};
 use super::movie::START;
-use super::packets::{Cutter, packet};
 use super::ring::Ring;
+use super::sound_queue::{Lead, SoundQueue};
 use super::unheard::Piece;
 use super::{Turn, call, expect};
 use crate::chip::Chip;
@@ -23,7 +23,6 @@ use crate::memory::Shared;
 use crate::note;
 use crate::sound::{DECODER, MIX, PLAIN_RATE, PLAYER, Sound, share, texts};
 use lumo_line::cast::sound::{BLOCK, Code, Frame};
-use std::borrow::Cow;
 use std::io::{ErrorKind, Result};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -56,14 +55,6 @@ const TO_UNTOUCHED: usize = 2;
 /// From the start of the chain, the first sound needs up to 79 ms to the last output, in the emulator
 /// with the TV's own firmware. If the movie's clock runs before that, so much of the sound is lost.
 const ON_ITS_WAY: Duration = Duration::from_millis(80);
-
-/// The first sound of an AAC timeline, before real samples reach
-/// the queue. A seek leaves the output receiver warm.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Lead {
-    Title,
-    Seek,
-}
 
 /// What the player gets, and so which decoder of the firmware it needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +89,7 @@ impl Form {
     }
 
     /// Nothing may reach a decoder that is meant for another one.
-    fn check(self, piece: &Piece) -> Result<()> {
+    pub fn check(self, piece: &Piece) -> Result<()> {
         match Self::of(piece) == self {
             true => Ok(()),
             false => Err(ErrorKind::InvalidInput.into()),
@@ -183,111 +174,13 @@ pub(super) fn early(frame: Option<Frame>) -> i64 {
     })
 }
 
-/// The AAC decoder reads ahead by as much as three frame lengths.
-/// Remember only the last header and timing while playing. On an
-/// explicit end, four filled silent blocks cover the lookahead even
-/// when each is only seven eighths of the last real frame. This never
-/// changes the duration or sends padding into a format change.
-struct Tail {
-    head: [u8; 7],
-    at: u64,
-    rate: u32,
-    size: usize,
-}
-
-impl Tail {
-    fn after(frame: Option<Frame>, data: &[u8], at: u64) -> Option<Self> {
-        let frame = frame?;
-        if frame.code != Code::Aac || frame.samples != 1024 || frame.rate == 0 {
-            return None;
-        }
-        Some(Self {
-            head: *data.first_chunk()?,
-            at,
-            rate: frame.rate,
-            size: data.len(),
-        })
-    }
-
-    /// The first sound out of a cold optical receiver can disappear.
-    /// On the TV 750 ms of silence before speech preserved the first
-    /// word. Round up to whole blocks, with the last one adjacent to
-    /// the first real sample. The movie still begins at START.
-    fn prefix(&self, lead: Lead) -> Option<(u32, Vec<u8>)> {
-        let zero = u64::from(START) * 90;
-        if !matches!(self.rate, 44_100 | 48_000) || !(zero..=zero + 90 * 24).contains(&self.at) {
-            return None;
-        }
-        let quiet = silence(self.head)?;
-        let silent = fill(&quiet, 0);
-        let rate = u64::from(self.rate);
-        // The first 200 ms of a word were weak after a seek on
-        // optical. A warm start kept the word with 208 ms. Allow
-        // two more AAC blocks for a seek landing between packets.
-        let minimum = match lead {
-            Lead::Title => 750,
-            Lead::Seek => 250,
-        };
-        let blocks = (rate * minimum).div_ceil(1024 * 1000);
-        let time = |count| self.at.checked_sub(count * 1024 * 90_000 / rate);
-        let begin = u32::try_from(time(blocks)? / 90).ok()?;
-        let mut data = Vec::new();
-        for i in (1..=blocks).rev() {
-            data.extend(packet(&silent, time(i)?));
-        }
-        Some((begin, data))
-    }
-
-    fn padding(&self) -> Option<Vec<u8>> {
-        let frame = silence(self.head)?;
-        let silent = fill(&frame, self.size);
-        let mut data = Vec::new();
-        for i in 1..=4 {
-            let ticks = self
-                .at
-                .checked_add(i * 1024 * 90_000 / u64::from(self.rate))?;
-            if ticks >= 1 << 33 {
-                return None;
-            }
-            data.extend(packet(&silent, ticks));
-        }
-        Some(data)
-    }
-
-    /// Try one atomic write per turn. A full queue can still drain while
-    /// the movie runs. The tail belongs only to this decoder instance.
-    fn finish(
-        pending: &mut Option<Self>,
-        complete: bool,
-        send: impl FnOnce(&[u8]) -> Result<bool>,
-    ) -> Result<()> {
-        if !complete {
-            return Ok(());
-        }
-        if let Some(data) = pending.as_ref().and_then(Self::padding)
-            && !send(&data)?
-        {
-            return Ok(());
-        }
-        *pending = None;
-        Ok(())
-    }
-}
-
 pub(super) struct Audio {
     chip: Arc<Chip>,
     pub form: Form,
     // Keep the whole description alive as long as the processor can refer to it.
     description: Vec<Shared>,
     descriptor: Option<u32>,
-    ring: Option<Ring>,
-    /// How many bytes of sound the last packet in the queue has, for `fill`.
-    last: usize,
-    tail: Option<Tail>,
-    /// Earlier than START only until the decoder starts for the first time.
-    begins: Option<u32>,
-    /// Plain sound that is not in the queue yet.
-    cutter: Cutter,
+    queue: SoundQueue,
     state: State,
 }
 
@@ -361,11 +254,7 @@ impl Audio {
             form,
             description: vec![parts, links, notes, settings],
             descriptor: None,
-            ring: None,
-            last: 0,
-            tail: None,
-            begins: None,
-            cutter: Cutter::default(),
+            queue: SoundQueue::new(form),
             state: State::New,
         };
         let chip = &audio.chip;
@@ -375,7 +264,8 @@ impl Audio {
         };
         let head = chip.audio_descriptor(at)?;
         audio.descriptor = Some(at);
-        audio.ring = Some(turn.run("mapping the queue for sound", || Ring::audio(head))?);
+        let ring = turn.run("mapping the queue for sound", || Ring::audio(head))?;
+        audio.queue.open(ring);
         turn.expect(chip, "Thal_Audio_Config", &setting, 0)?;
         turn.run("applying speaker protection", || {
             sound.prepare_player(form.format(), form.rate(), quieter);
@@ -386,85 +276,28 @@ impl Audio {
         Ok(audio)
     }
 
-    /// Take the next piece, with its time on the movie's clock. No if the queue is full.
-    pub fn put(&mut self, piece: &Piece, ticks: u64, lead: Option<Lead>) -> Result<bool> {
-        self.form.check(piece)?;
-        let Form::Coded(code, _) = self.form else {
-            let (packets, left) = self.cutter.cut(&piece.data, ticks);
-            let has_room = self.send(&packets)?;
-            if has_room {
-                self.cutter = left;
-            }
-            return Ok(has_room);
-        };
-        let sound = match code {
-            Code::Aac => fill(&piece.data, self.last),
-            _ => Cow::Borrowed(&piece.data[..]),
-        };
-        let tail = Tail::after(piece.frame, &sound, ticks);
-        // The prefix and first real packet must both fit or neither
-        // may enter the queue. Retry without changing the clock.
-        let prefix = if self.last == 0 && self.state == State::New {
-            lead.and_then(|lead| tail.as_ref()?.prefix(lead))
-        } else {
-            None
-        };
-        let mut data = packet(&sound, ticks);
-        let start = prefix.map(|(start, mut quiet)| {
-            quiet.append(&mut data);
-            data = quiet;
-            start
-        });
-        let has_room = self.send(&data)?;
-        if has_room {
-            if start.is_some() {
-                self.begins = start;
-            }
-            self.last = sound.len();
-            self.tail = tail;
-        }
-        Ok(has_room)
+    /// The queue, and `lead` as long as nothing of this sound has begun.
+    pub fn queue(&mut self, lead: Option<Lead>) -> (&mut SoundQueue, Option<Lead>) {
+        (&mut self.queue, lead.filter(|_| self.state == State::New))
     }
 
-    /// Flush partial PCM during a gap too. Only a finished track can
-    /// supply lookahead for the last AAC block. Retry on the next turn.
-    pub fn end(&mut self, complete: bool) -> Result<()> {
-        Tail::finish(&mut self.tail, complete, |bytes| {
-            self.ring
-                .as_ref()
-                .ok_or(ErrorKind::NotConnected)?
-                .put(bytes)
-        })?;
-        if let Some(packet) = self.cutter.end()
-            && self.send(&packet)?
-        {
-            self.cutter = Cutter::default();
-        }
-        Ok(())
-    }
-
-    fn send(&self, packets: &[u8]) -> Result<bool> {
-        let ring = self.ring.as_ref().ok_or(ErrorKind::NotConnected)?;
-        Ok(packets.is_empty() || ring.put(packets)?)
+    /// See `SoundQueue::is_shut`.
+    pub fn is_shut(&self) -> bool {
+        self.queue.is_shut()
     }
 
     /// How many bytes of sound the processor has not played yet, and what it has skipped.
     pub fn waiting(&self) -> u32 {
-        self.ring.as_ref().map_or(0, Ring::waiting)
-    }
-
-    /// Leave out what waits here for more sound and has a time before this one.
-    pub fn forget(&mut self, ticks: u64) {
-        self.cutter.forget(ticks);
+        self.queue.waiting()
     }
 
     /// The decoder checks timestamps as soon as it starts. The first
     /// picture is already held. Leave the clock at the first silent
     /// block, once, before starting the decoder. Never rewind on resume.
     pub fn prepare_clock(&mut self, clock: &Clock, turn: Turn) -> Result<()> {
-        if let Some(at) = self.begins {
+        if let Some(at) = self.queue.begins {
             clock.set(at, turn)?;
-            self.begins = None;
+            self.queue.begins = None;
             note!("media: starting with {} ms of silence", START - at);
         }
         Ok(())
@@ -553,35 +386,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn aac_lookahead_retries_once_per_turn_until_the_queue_has_room() {
-        let frame = silence([0xff, 0xf1, 0x50, 0x80, 0, 0x1f, 0xfc]).unwrap();
-        let tail = || Tail::after(Frame::read(&frame), &frame, 9000);
-        let mut pending = tail();
-        Tail::finish(&mut pending, false, |_| panic!("gap")).unwrap();
-        let mut attempts = Vec::new();
-        for has_room in [false, false, true] {
-            Tail::finish(&mut pending, true, |data| {
-                attempts.push(data.to_vec());
-                Ok(has_room)
-            })
-            .unwrap();
-            assert_eq!(pending.is_none(), has_room);
-        }
-        assert_eq!(attempts.len(), 3);
-        assert!(!attempts[0].is_empty());
-        assert!(attempts.windows(2).all(|x| x[0] == x[1]));
-        Tail::finish(&mut pending, true, |_| panic!("duplicate")).unwrap();
-        // Reopening the decoder feeds unheard frames into a fresh queue.
-        let mut reopened = tail();
-        Tail::finish(&mut reopened, true, |data| {
-            assert_eq!(data, attempts[0]);
-            Ok(true)
-        })
-        .unwrap();
-        assert!(reopened.is_none());
-    }
-
-    #[test]
     fn time_paused_cannot_pay_the_startup_delay() {
         let start = Instant::now();
         let resume = start + Duration::from_secs(20);
@@ -601,73 +405,6 @@ mod tests {
         assert_eq!(audible.paused(start), Some(State::Paused(ON_ITS_WAY)));
         let ready = audible.paused(resume).unwrap();
         assert_eq!(ready.started(resume), State::Started(resume));
-    }
-
-    #[test]
-    fn aac_opening_joins_the_first_packet_without_moving_it() {
-        for (form, rate, blocks) in [(0x4c, 48_000, 36), (0x50, 44_100, 33)] {
-            let head = [0xff, 0xf1, form, 0x80, 0, 0x1f, 0xfc];
-            let data = silence(head).unwrap();
-            let frame = Frame::read(&data).unwrap();
-            let first = u64::from(START) * 90;
-            let mut tail = Tail::after(Some(frame), &data, first).unwrap();
-            let (at, packets) = tail.prefix(Lead::Title).unwrap();
-            assert!((750..=774).contains(&(START - at)));
-            let mut rest = &packets[..];
-            for i in (1..=blocks).rev() {
-                let n = 6 + usize::from(u16::from_be_bytes([rest[4], rest[5]]));
-                let sound = &rest[9 + usize::from(rest[8])..n];
-                assert_eq!(Frame::read(sound), Some(frame));
-                let time = first - i * 1024 * 90_000 / rate;
-                assert_eq!(packet(sound, time), &rest[..n]);
-                if i == blocks {
-                    assert_eq!(u64::from(at), time / 90);
-                }
-                rest = &rest[n..];
-            }
-            assert!(rest.is_empty());
-            assert!(packets.len() < 6 * 1024);
-            let (warm, after_seek) = tail.prefix(Lead::Seek).unwrap();
-            assert!((250..=274).contains(&(START - warm)));
-            assert!(packets.ends_with(&after_seek));
-            assert!(after_seek.len() < packets.len());
-            tail.at += 1920;
-            assert!(tail.prefix(Lead::Title).is_some());
-            tail.at += 1920;
-            assert!(tail.prefix(Lead::Title).is_none());
-            tail.at = first;
-            tail.rate = 24_000;
-            assert!(tail.prefix(Lead::Title).is_none());
-            tail.rate = 48_000;
-            tail.head[1] &= !1;
-            assert!(tail.prefix(Lead::Title).is_none());
-        }
-    }
-
-    #[test]
-    fn aac_lookahead_has_later_times_and_never_wraps() {
-        let head = [0xff, 0xf1, 0x4c, 0x80, 0, 0x1f, 0xfc];
-        let data = silence(head).unwrap();
-        let frame = Frame::read(&data).unwrap();
-        let mut tail = Tail::after(Some(frame), &data, 90_000).unwrap();
-        tail.size = 1024;
-        let data = tail.padding().unwrap();
-        let mut rest = &data[..];
-        for i in 1..=4 {
-            let n = 6 + usize::from(u16::from_be_bytes([rest[4], rest[5]]));
-            let sound = &rest[9 + usize::from(rest[8])..n];
-            assert_eq!(Frame::read(sound), Some(frame));
-            assert!(sound.len() >= 896);
-            assert_eq!(packet(sound, 90_000 + i * 1920), &rest[..n]);
-            rest = &rest[n..];
-        }
-        assert!(rest.is_empty());
-        tail.at = (1 << 33) - 3 * 1920;
-        assert!(tail.padding().is_none());
-        assert!(Tail::after(None, &data, 0).is_none());
-        for code in [Code::DolbyDigital, Code::DolbyDigitalPlus] {
-            assert!(Tail::after(Some(Frame { code, ..frame }), &data, 0).is_none());
-        }
     }
 
     #[test]

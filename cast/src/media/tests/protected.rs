@@ -10,9 +10,9 @@ const VP9: i32 = 7;
 const HEVC: i32 = 8;
 const DOLBY_VISION: i32 = 10;
 /// The receiver's numbers for the schemes, and for the systems that it knows.
-const AES_CTR: i32 = 1;
-const AES_CBC: i32 = 2;
-const PLAYREADY: i32 = 2;
+pub(super) const AES_CTR: i32 = 1;
+pub(super) const AES_CBC: i32 = 2;
+pub(super) const PLAYREADY: i32 = 2;
 const WIDEVINE: i32 = 3;
 
 /// Parameter sets of two bytes each, with a record that says lengths of four bytes.
@@ -89,18 +89,31 @@ pub(super) unsafe extern "C" fn key_status(this: This, name: *const Text, state:
 
 /// How a picture is locked, besides its parts.
 #[derive(Clone, Copy)]
-struct Lock {
-    name: &'static [u8],
-    pattern: [u32; 2],
-    system: i32,
+pub(super) struct Lock {
+    pub name: &'static [u8],
+    pub pattern: [u32; 2],
+    pub system: i32,
 }
-const LOCK: Lock = Lock {
+pub(super) const LOCK: Lock = Lock {
     name: &NAME,
     pattern: [0, 0],
     system: WIDEVINE,
 };
 
 fn send(decoder: This, lock: Lock, pts: i64, bytes: &[u8], parts: &[[u32; 2]]) -> i32 {
+    locked(lock, pts, bytes, parts, |buffer| unsafe {
+        push(decoder, buffer)
+    })
+}
+
+/// Lend somebody a packet that is locked like this.
+pub(super) fn locked(
+    lock: Lock,
+    pts: i64,
+    bytes: &[u8],
+    parts: &[[u32; 2]],
+    call: impl FnOnce(This) -> i32,
+) -> i32 {
     let range = parts.as_ptr_range();
     let parts = Bytes {
         start: range.start.cast(),
@@ -127,7 +140,7 @@ fn send(decoder: This, lock: Lock, pts: i64, bytes: &[u8], parts: &[[u32; 2]]) -
                     data: lock.system,
                 },
             };
-            unsafe { push(decoder, ptr(&mut locked)) }
+            call(ptr(&mut locked))
         })
     })
 }
@@ -177,7 +190,7 @@ fn play(codec: i32) -> Trial {
     t
 }
 
-fn seal(parts: &[[u32; 2]], length: usize) -> Seal {
+pub(super) fn seal(parts: &[[u32; 2]], length: usize) -> Seal {
     let part = |&[clear, sealed]: &[u32; 2]| Part { clear, sealed };
     Seal::new(&NAME, &[9; 16], parts.iter().map(part).collect(), length).unwrap()
 }
@@ -254,7 +267,7 @@ fn a_picture_that_the_chip_could_not_open_is_refused() {
         assert_eq!(send(t.video, lock, 0, &picture, parts), FAILED);
         assert!(t.takes_nothing());
     }
-    // Sound never comes encrypted, and neither does a film that was not described like that.
+    // Sound never comes with its seal, and pictures only in a film that was described like that.
     let mut t = play(H264);
     assert_eq!(send(t.audio, LOCK, 0, &picture, &parts), FAILED);
     let mut t2 = Trial::new();

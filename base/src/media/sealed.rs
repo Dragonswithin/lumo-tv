@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The pictures of a protected movie that are written and that the decoder does not know about.
+//! The pictures and the sound of a protected movie that are written, and that no decoder knows about.
 //!
-//! `pictures` has put them into the queue of the decoder, still encrypted, and an order for each of
-//! them is in the ring of `orders`. The sealed side of the processor decrypts them there. A picture
-//! leaves this line only when the sealed side is behind its order, and never before the one in front
-//! of it. So the decoder gets no encrypted byte, which it would take for a part of the movie. The
-//! first seconds of such a movie can be clear. Those pictures need no order, only their turn.
+//! `pictures` and `ring` have put them into the queues of the two decoders, still encrypted, and an
+//! order for each of them is in the ring of `orders`. The sealed side of the processor decrypts them
+//! there. A piece leaves this line only when the sealed side is behind its order, and never before the
+//! one in front of it. So no decoder gets an encrypted byte, which it would take for a part of the
+//! movie. The first seconds of such a movie can be clear. Those pieces need no order, only their turn.
+//! There is one ring for both decoders, because the sealed side has only been seen with one.
 //!
 //! The sealed side works when it is asked, and a program of its own does that for us, because such a
 //! call can take long or never come back. The chips thread does not wait for the answer. There is
@@ -15,12 +16,16 @@
 //! another one for it. So the same question comes again after a while. If nothing goes on for
 //! `LIMIT`, the movie is over. It is over at once if that program ends, which had the keys.
 //!
+//! The sound can close long before the movie does, for example when somebody chooses HDMI. Then
+//! `leave_sound` takes its pieces out of the line, and `is_sound_free` says when another one may open.
+//!
 //! The decoder queue belongs to this movie until the last question has an answer. If an answer
 //! is lost, wait until the chip finishes that batch or until the helper's socket hangs up. The
 //! helper calls the driver synchronously. It can close this socket between calls, and its threads
 //! share the descriptor table until exit. An empty message or a deadline proves neither condition.
 use super::orders::Orders;
 use super::pictures::Place;
+use super::ring::Packet;
 use crate::note;
 use lumo_line::cast::seal::{KeyName, Open, Opened, Opener, Seal};
 use lumo_line::wait;
@@ -38,15 +43,47 @@ const PAUSE: Duration = Duration::from_millis(50);
 /// rather read what is wrong than look at a picture that stands still.
 const LIMIT: Duration = Duration::from_secs(10);
 
-/// One picture that waits.
+/// One piece that waits.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Waiting {
-    pub place: Place,
-    /// Its time for the decoder.
-    pub ticks: u64,
+    pub what: What,
     /// Its time in the movie, and its bytes.
     pub pts: i64,
     pub bytes: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum What {
+    /// With its time for the decoder.
+    Picture { place: Place, ticks: u64 },
+    /// It has its time in it.
+    Sound(Packet),
+    /// Nobody wants it any more, but its order still has to take its turn.
+    Nothing,
+}
+
+impl What {
+    /// Where it begins, as our processor counts.
+    fn start(&self) -> u32 {
+        match self {
+            Self::Picture { place, .. } => place.start(),
+            Self::Sound(packet) => packet.start,
+            Self::Nothing => 0,
+        }
+    }
+}
+
+/// The time of the piece that is due first among those that wait, for each decoder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Due {
+    pub picture: Option<i64>,
+    pub sound: Option<i64>,
+}
+
+impl Due {
+    pub fn first(self) -> Option<i64> {
+        self.picture.into_iter().chain(self.sound).min()
+    }
 }
 
 pub(super) struct Sealed {
@@ -71,6 +108,10 @@ pub(super) struct Sealed {
     /// The end sent in the last unanswered question. Later pictures may have joined the ring.
     /// Keep this even if the connection fails. A new connection cannot answer an old question.
     requested: Option<u32>,
+    /// That question was also about sound whose decoder has closed since.
+    has_old_sound: bool,
+    /// An answer about it that nobody has heard yet.
+    untold: Option<KeyName>,
 }
 
 impl Sealed {
@@ -87,6 +128,8 @@ impl Sealed {
             refused: None,
             is_stale: false,
             requested: None,
+            has_old_sound: false,
+            untold: None,
         }
     }
 
@@ -98,17 +141,17 @@ impl Sealed {
         }
     }
 
-    /// Whether there is room for the order of a picture with this seal.
+    /// Whether there is room for the order of a piece with this seal.
     pub fn has_room(&self, seal: &Seal) -> bool {
-        self.orders.has_room(seal.parts().len())
+        self.orders.has_room(self.first, seal.parts().len())
     }
 
-    /// Another picture is between these two addresses of the queue. Without a seal it is clear. The
+    /// Another piece is between these two addresses of its queue. Without a seal it is clear. The
     /// sealed side writes wherever the order says, so the seal has to be exactly as long as the
-    /// picture, which can have some zeros more, up to a whole word.
+    /// piece. A picture can have some zeros more, up to a whole word.
     pub fn add(
         &mut self,
-        picture: Waiting,
+        piece: Waiting,
         queue: [u32; 2],
         seal: Option<&Seal>,
         now: Instant,
@@ -121,27 +164,28 @@ impl Sealed {
             let bytes: u64 = parts
                 .map(|part| u64::from(part.clear) + u64::from(part.sealed))
                 .sum();
-            if bytes.next_multiple_of(4) != picture.bytes as u64 {
-                let what = "the seal of another picture";
+            if bytes.next_multiple_of(4) != piece.bytes as u64 {
+                let what = "the seal of another piece";
                 return Err(Error::new(ErrorKind::InvalidData, what));
             }
             if self.opener.is_none() {
                 return Err(Error::new(ErrorKind::NotConnected, "nobody has the keys"));
             }
         }
-        if self.waiting.is_empty() {
+        // What nobody wants any more says nothing about how long this one waits.
+        if self.due().first().is_none() {
             self.since = now;
         }
-        let place = picture.place.start();
+        let place = piece.what.start();
         let length = seal.map_or(0, |seal| self.orders.add(seal, queue, place));
-        self.waiting.push_back((length, picture));
+        self.waiting.push_back((length, piece));
         Ok(())
     }
 
     /// Hear what became of the last question, and ask again if there is something to do. The answer is
     /// the name of a key whose time is over, once until the movie goes on.
     pub fn look(&mut self, now: Instant) -> Result<Option<KeyName>> {
-        let expired = self.hear(now)?;
+        let expired = self.hear(now)?.or(self.untold.take());
         let is_too_early = self.again.is_some_and(|again| now < again);
         let [read, end] = [self.orders.read(), self.orders.end()];
         if read != end
@@ -171,6 +215,7 @@ impl Sealed {
             }
         };
         self.requested = None;
+        self.has_old_sound = false;
         if self.is_stale {
             // It says nothing about the next movie.
             self.is_stale = false;
@@ -197,8 +242,17 @@ impl Sealed {
         })
     }
 
-    /// The next picture for the decoder, if it is clear by now.
+    /// The next piece for its decoder, if it is clear by now.
     pub fn take(&mut self, now: Instant) -> Result<Option<Waiting>> {
+        loop {
+            match self.next(now)? {
+                Some(piece) if piece.what == What::Nothing => {}
+                piece => return Ok(piece),
+            }
+        }
+    }
+
+    fn next(&mut self, now: Instant) -> Result<Option<Waiting>> {
         let Some((length, _)) = self.waiting.front() else {
             return Ok(None);
         };
@@ -212,12 +266,70 @@ impl Sealed {
         }
         self.first = self.orders.after(self.first, *length);
         self.since = now;
-        Ok(self.waiting.pop_front().map(|(_, picture)| picture))
+        Ok(self.waiting.pop_front().map(|(_, piece)| piece))
     }
 
-    /// The time of the picture that is due first among those that wait.
-    pub fn first_due(&self) -> Option<i64> {
-        self.waiting.iter().map(|(_, picture)| picture.pts).min()
+    /// What is due first among those that wait.
+    pub fn due(&self) -> Due {
+        let mut due = Due::default();
+        for (_, piece) in &self.waiting {
+            let first = match piece.what {
+                What::Picture { .. } => &mut due.picture,
+                What::Sound(_) => &mut due.sound,
+                What::Nothing => continue,
+            };
+            *first = Some(first.map_or(piece.pts, |pts| pts.min(piece.pts)));
+        }
+        due
+    }
+
+    /// Whether anything waits or an answer is still to come.
+    pub fn is_busy(&self) -> bool {
+        !self.waiting.is_empty() || self.requested.is_some()
+    }
+
+    /// The decoder of the sound closes. The pictures stay in the line. If the sealed side is at work,
+    /// it can still finish the piece that it has begun.
+    pub fn leave_sound(&mut self) {
+        let mut place = self.first;
+        for (length, piece) in &mut self.waiting {
+            if matches!(piece.what, What::Sound(_)) {
+                if *length != 0 {
+                    self.orders.cancel(place);
+                    self.has_old_sound |= self.requested.is_some();
+                }
+                piece.what = What::Nothing;
+            }
+            place = self.orders.after(place, *length);
+        }
+    }
+
+    /// Whether no picture of an earlier movie waits or can still be written after so much time at most.
+    /// The sound of the next movie can be here before its pictures, and stays.
+    pub fn are_pictures_free(&mut self, time: Duration) -> bool {
+        !self.is_stale && self.due().picture.is_none() || self.come_to_rest(time)
+    }
+
+    /// Whether nothing can write into the queue of the sound any more after so much time at most. Until
+    /// then no other sound may open.
+    pub fn is_sound_free(&mut self, time: Duration) -> bool {
+        if self.is_stale {
+            return self.come_to_rest(time);
+        }
+        let end = Instant::now() + time;
+        while self.has_old_sound {
+            // An error ends the movie with its next piece.
+            let expired = self.hear(Instant::now()).unwrap_or_default();
+            self.untold = expired.or(self.untold);
+            let left = end.saturating_duration_since(Instant::now());
+            match &self.opener {
+                Some(opener) if self.has_old_sound && !left.is_zero() => {
+                    let _ = wait(&[opener.as_fd()], left);
+                }
+                _ => break,
+            }
+        }
+        !self.has_old_sound
     }
 
     /// Nobody wants what waits any more. The answer is whether the sealed side is at rest after so much
@@ -252,6 +364,7 @@ impl Sealed {
             self.requested = None;
             self.failed = None;
         }
+        self.untold = None;
         let is_at_work = self.requested.is_some();
         let mut place = self.first;
         for (length, _) in self.waiting.drain(..) {
@@ -262,6 +375,7 @@ impl Sealed {
         }
         self.is_stale = is_at_work;
         if !is_at_work {
+            self.has_old_sound = false;
             self.rest();
         }
     }
@@ -288,14 +402,14 @@ fn hung_up(opener: &Opener) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::orders::tests::{Other, orders};
     use super::*;
     use lumo_line::cast::seal::Part;
     use std::os::unix::net::UnixDatagram;
 
     /// The program that has the keys.
-    struct Keeper(UnixDatagram);
+    pub(in crate::media) struct Keeper(UnixDatagram);
 
     impl Keeper {
         fn connect(sealed: &mut Sealed) -> Self {
@@ -311,18 +425,18 @@ mod tests {
         }
 
         /// The question that is there now: the address of the ring, and up to where to go in it.
-        fn question(&self) -> Option<Open> {
+        pub fn question(&self) -> Option<Open> {
             let mut bytes = [0; Open::BYTES];
             let length = self.0.recv(&mut bytes).ok()?;
             Some(Open::read(&bytes[..length]).unwrap())
         }
 
-        fn answer(&self, answer: Opened) {
+        pub fn answer(&self, answer: Opened) {
             self.0.send(&answer.to_bytes()).unwrap();
         }
     }
 
-    fn sealed() -> (Sealed, Other, Keeper) {
+    pub(in crate::media) fn sealed() -> (Sealed, Other, Keeper) {
         let (orders, other) = orders();
         let mut sealed = Sealed::new(orders);
         let keeper = Keeper::connect(&mut sealed);
@@ -331,8 +445,10 @@ mod tests {
 
     fn picture(pts: i64) -> Waiting {
         Waiting {
-            place: Place::default(),
-            ticks: 0,
+            what: What::Picture {
+                place: Place::default(),
+                ticks: 0,
+            },
             pts,
             bytes: 16,
         }
@@ -351,7 +467,148 @@ mod tests {
         result.unwrap();
     }
 
-    /// The times of all pictures that may go to the decoder now.
+    fn sound(pts: i64) -> Waiting {
+        let mut ring = super::super::ring::tests::sound().0;
+        let packet = ring.write(&[0; 16]).unwrap().unwrap();
+        Waiting {
+            what: What::Sound(packet),
+            pts,
+            bytes: 16,
+        }
+    }
+
+    #[test]
+    fn finished_orders_belong_to_their_pieces_until_taken() {
+        let (mut sealed, other, keeper) = sealed();
+        let now = Instant::now();
+        let part = Part {
+            clear: 0,
+            sealed: 1,
+        };
+        let seal = Seal::new(b"a", &[2; 16], vec![part; 512], 512).unwrap();
+        let mut count = 0;
+        // A batch can finish between adding pieces and releasing them.
+        while sealed.has_room(&seal) {
+            let mut piece = picture(count);
+            piece.bytes = 512;
+            sealed.add(piece, QUEUE, Some(&seal), now).unwrap();
+            count += 1;
+        }
+        assert!(count > 1);
+        sealed.look(now).unwrap();
+        let end = keeper.question().unwrap().end;
+        assert!(other.work(end).unwrap().is_real);
+        // No room to wrap over the first entry while leave_sound or
+        // forget can still cancel it at the original address.
+        assert!(!sealed.has_room(&seal));
+        assert_eq!(sealed.take(now).unwrap().unwrap().pts, 0);
+        assert!(sealed.has_room(&seal));
+    }
+
+    #[test]
+    fn the_sound_closes_and_the_pictures_keep_their_turn() {
+        let (mut sealed, other, keeper) = sealed();
+        let now = Instant::now();
+        let seal = seal(0, 16);
+        let mut add = |piece, seal| sealed.add(piece, QUEUE, seal, now).unwrap();
+        add(sound(10), Some(&seal));
+        add(picture(20), Some(&seal));
+        add(sound(30), Some(&seal));
+        add(sound(40), None);
+        add(picture(50), None);
+        let due = |sealed: &Sealed| (sealed.due().picture, sealed.due().sound);
+        assert_eq!(due(&sealed), (Some(20), Some(10)));
+        sealed.look(now).unwrap();
+        let end = keeper.question().unwrap().end;
+        sealed.leave_sound();
+        assert_eq!(due(&sealed), (Some(20), None));
+        // It can have begun with the first one, so nobody may use that queue again yet.
+        assert!(!sealed.is_sound_free(Duration::ZERO));
+        let orders: Vec<_> = std::iter::from_fn(|| other.work(end)).collect();
+        let is_real: Vec<_> = orders.iter().map(|order| order.is_real).collect();
+        assert_eq!(is_real, [false, true, false]);
+        assert_eq!(take(&mut sealed, now), [20, 50]);
+        assert!(!sealed.is_sound_free(Duration::from_millis(1)));
+        keeper.answer(Opened::All);
+        assert!(sealed.is_sound_free(Duration::ZERO) && !sealed.is_busy());
+        // Without a question on its way, the next one can open at once.
+        sealed.add(sound(60), QUEUE, Some(&seal), now).unwrap();
+        sealed.leave_sound();
+        assert!(sealed.is_sound_free(Duration::ZERO));
+    }
+
+    #[test]
+    fn a_bad_answer_to_old_sound_keeps_both_queues_until_hangup() {
+        let (mut sealed, _other, keeper) = sealed();
+        let now = Instant::now();
+        sealed
+            .add(sound(0), QUEUE, Some(&seal(0, 16)), now)
+            .unwrap();
+        sealed.look(now).unwrap();
+        keeper.question().unwrap();
+        sealed.leave_sound();
+        keeper.0.send(&[1]).unwrap();
+        assert!(!sealed.is_sound_free(Duration::ZERO));
+        assert!(!sealed.are_pictures_free(Duration::ZERO));
+        assert!(!sealed.is_sound_free(Duration::ZERO));
+        drop(keeper);
+        assert!(sealed.is_sound_free(Duration::ZERO));
+        assert!(sealed.are_pictures_free(Duration::ZERO));
+        assert!(!sealed.is_busy());
+    }
+
+    #[test]
+    fn an_old_key_is_still_told_after_the_sound_has_closed() {
+        let (mut sealed, _other, keeper) = sealed();
+        let now = Instant::now();
+        let seal = seal(0, 16);
+        sealed.add(sound(0), QUEUE, Some(&seal), now).unwrap();
+        sealed.look(now).unwrap();
+        let name = KeyName::new(b"a key").unwrap();
+        keeper.answer(Opened::Expired(name));
+        sealed.leave_sound();
+        assert!(sealed.is_sound_free(Duration::ZERO));
+        assert_eq!(sealed.look(now).unwrap(), Some(name));
+        assert_eq!(sealed.look(now).unwrap(), None);
+        // If the movie is over, the next one has nothing to do with that key.
+        sealed.add(sound(0), QUEUE, Some(&seal), now).unwrap();
+        let later = now + PAUSE;
+        sealed.look(later).unwrap();
+        keeper.answer(Opened::Expired(KeyName::new(b"another").unwrap()));
+        sealed.leave_sound();
+        assert!(sealed.is_sound_free(Duration::ZERO) && sealed.come_to_rest(Duration::ZERO));
+        assert_eq!(sealed.look(later).unwrap(), None);
+    }
+
+    #[test]
+    fn pictures_can_open_while_the_sound_of_their_movie_waits_already() {
+        let (mut sealed, other, _keeper) = sealed();
+        let now = Instant::now();
+        let seal = seal(0, 16);
+        sealed.add(sound(0), QUEUE, Some(&seal), now).unwrap();
+        assert!(sealed.are_pictures_free(Duration::ZERO));
+        assert_eq!(sealed.due().sound, Some(0));
+        sealed.add(picture(0), QUEUE, Some(&seal), now).unwrap();
+        // This one would be of a movie before.
+        assert!(sealed.are_pictures_free(Duration::ZERO));
+        assert!(!sealed.is_busy() && other.work(sealed.orders.end()).is_none());
+    }
+
+    #[test]
+    fn what_nobody_wants_any_more_takes_no_time_from_the_next_sound() {
+        let (mut sealed, _other, _keeper) = sealed();
+        let now = Instant::now();
+        let seal = seal(0, 16);
+        sealed.add(sound(0), QUEUE, Some(&seal), now).unwrap();
+        sealed.leave_sound();
+        let later = now + 2 * LIMIT;
+        sealed.add(sound(5), QUEUE, Some(&seal), later).unwrap();
+        assert!(take(&mut sealed, later).is_empty());
+        let error = sealed.take(later + LIMIT).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+    }
+
+    /// The times of all pieces that may go to their decoder now.
     fn take(sealed: &mut Sealed, now: Instant) -> Vec<i64> {
         std::iter::from_fn(|| sealed.take(now).unwrap().map(|picture| picture.pts)).collect()
     }
@@ -385,7 +642,7 @@ mod tests {
         for (pts, is_clear) in [(120, false), (80, true), (160, false), (200, true)] {
             add(&mut sealed, pts, is_clear, now);
         }
-        assert!(take(&mut sealed, now).is_empty() && sealed.first_due() == Some(80));
+        assert!(take(&mut sealed, now).is_empty() && sealed.due().first() == Some(80));
         sealed.look(now).unwrap();
         let end = keeper.question().unwrap().end;
         // The sealed side does one after the other, and each counts at once.
@@ -393,7 +650,7 @@ mod tests {
         assert_eq!(take(&mut sealed, now), [120, 80]);
         assert!(other.work(end).unwrap().is_real && other.work(end).is_none());
         assert_eq!(take(&mut sealed, now), [160, 200]);
-        assert_eq!(sealed.first_due(), None);
+        assert_eq!(sealed.due().first(), None);
     }
 
     #[test]
@@ -590,7 +847,7 @@ mod tests {
         }
         // Nobody is at work yet.
         assert!(sealed.come_to_rest(Duration::ZERO));
-        assert_eq!((sealed.first, sealed.first_due()), (start, None));
+        assert_eq!((sealed.first, sealed.due().first()), (start, None));
         for pts in [0, 40, 80] {
             add(&mut sealed, pts, false, now);
         }

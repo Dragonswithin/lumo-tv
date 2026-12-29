@@ -629,8 +629,9 @@ impl Player {
                 m.pts = movie.measure(m.pts, m.kind == Kind::Held, Instant::now());
             }
             Kind::Failed => self.stop(Cause::Base),
-            Kind::VideoTaken | Kind::VideoDrained | Kind::LeftOut | Kind::KeyExpired
-                if movie.route.is_outside() => {}
+            // The sound can be protected and the pictures not, and then those can be here.
+            Kind::KeyExpired => {}
+            Kind::VideoTaken | Kind::VideoDrained | Kind::LeftOut if movie.route.is_outside() => {}
             Kind::VideoReady if movie.route.is_outside() => movie.route.settle(),
             Kind::VideoRefused if movie.route.is_outside() => {
                 if movie.take_back().is_err() {

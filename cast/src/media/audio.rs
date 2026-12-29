@@ -6,10 +6,13 @@
 //! `chromecast/media`). It does so for one and two channels, and for six only with Opus. So the
 //! frames that it cannot decode go on untouched, and `lumo_line::cast::sound` reads their heads. The
 //! same happens to the AAC of films, which costs the receiver too much, see `Session::by_itself`.
+//! Of a protected film, only the TV's decoder can play the sound. The receiver does not say here that
+//! it is one, see `decryptor`.
 //!
 //! `Plain` turns samples of every form into pairs of signed 16-bit ones at 48 kHz, as on the HDMI
 //! path. `Rate` changes the rate, and `Peaks` makes room for more channels than two.
 use super::{Bytes, peaks::Peaks, rate::Rate};
+use lumo_line::cast::sound::{Code, SEALED_DOLBY};
 use std::f32::consts::FRAC_1_SQRT_2 as HALF_POWER;
 use std::ops::RangeInclusive;
 
@@ -112,8 +115,9 @@ impl Sample {
 
 pub(super) enum Audio {
     Plain(Plain),
-    /// Every packet is a frame, and the TV decodes it.
-    Frames,
+    /// Every packet is a frame, and the TV decodes it. This is the code, if an encrypted frame could
+    /// be taken as well. The heads of all others say it.
+    Frames(Option<Code>),
 }
 
 impl Audio {
@@ -127,14 +131,21 @@ impl Audio {
             (AAC, 3..=8) | (DOLBY_DIGITAL | DOLBY_DIGITAL_PLUS, _) => true,
             _ => false,
         };
-        (is_for_the_tv && c.encryption == 0).then_some(Self::Frames)
+        let is_usual = c.rate == SEALED_DOLBY as i32;
+        let code = match c.codec {
+            AAC => Some(Code::Aac),
+            DOLBY_DIGITAL => is_usual.then_some(Code::DolbyDigital),
+            DOLBY_DIGITAL_PLUS => is_usual.then_some(Code::DolbyDigitalPlus),
+            _ => None,
+        };
+        (is_for_the_tv && c.encryption == 0).then_some(Self::Frames(code))
     }
 
     /// Whose work it is, for the log.
     pub fn decoder(&self) -> &'static str {
         match self {
             Self::Plain(_) => "the receiver",
-            Self::Frames => "the TV",
+            Self::Frames(_) => "the TV",
         }
     }
 
@@ -531,7 +542,10 @@ mod tests {
         ];
         for (codec, channels) in frames {
             let audio = opens(codec, channels);
-            assert!(matches!(audio, Some(Audio::Frames)), "{codec}, {channels}");
+            assert!(
+                matches!(audio, Some(Audio::Frames(_))),
+                "{codec}, {channels}"
+            );
             let c = Config {
                 codec,
                 channels,
@@ -574,8 +588,8 @@ mod tests {
         }
         assert!(matches!(opens(PCM, 2), Some(Audio::Plain(_))));
         // Nothing of plain sound can stay in the filter for frames, and nothing of them for it.
-        let after = Audio::Frames.after(opens(PCM, 2));
-        assert!(matches!(after, Audio::Frames));
+        let after = Audio::Frames(None).after(opens(PCM, 2));
+        assert!(matches!(after, Audio::Frames(_)));
         assert!(matches!(
             opens(PCM, 2).unwrap().after(Some(after)),
             Audio::Plain(_)

@@ -2,6 +2,7 @@
 //! Stand-ins for the receiver's task queue, delegate and one borrowed buffer.
 //! Use the same function tables as the receiver, including task destruction.
 mod codes;
+mod decryptor;
 mod frames;
 mod protected;
 
@@ -334,6 +335,7 @@ fn sound_without_samples_is_no_error_but_an_empty_picture_is() {
     let mut t = Trial::new();
     let mut none = Packet::new(0, &[]);
     assert_eq!(unsafe { push(t.audio, ptr(&mut none)) }, SUCCESS);
+    assert_eq!(none.reads, 0);
     assert!(t.takes_nothing());
     assert_eq!(t.pair([5, -5]), [5, -5]);
     assert_eq!(unsafe { push(t.video, ptr(&mut none)) }, FAILED);
@@ -345,6 +347,7 @@ fn a_long_packet_of_sound_goes_out_in_quarters_of_a_second() {
     let pairs = i32::MIN.to_le_bytes().repeat(25_000);
     let mut packet = Packet::new(40_000, &pairs);
     assert_eq!(unsafe { push(t.audio, ptr(&mut packet)) }, PENDING);
+    assert_eq!(packet.reads, 1);
     for (pts, bytes) in [(40_000, 48_000), (290_000, 48_000), (540_000, 4_000)] {
         let m = t.take();
         assert_eq!((m.kind, m.pts, m.data.len()), (Kind::Sound, pts, bytes));

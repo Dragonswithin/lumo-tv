@@ -3,6 +3,7 @@ mod outside;
 
 use super::decoder::Decoder;
 use super::*;
+use lumo_line::cast::seal::KeyName;
 
 impl Movie {
     /// Synchronous test convenience. Production also serves the screen
@@ -467,6 +468,16 @@ fn only_the_first_playable_data_arms_the_reply_timer() {
         let m = next(&mut tv);
         assert_eq!((m.kind, m.pts, m.data), (kind, pts, data));
     }
+    // An encrypted one goes on together with its seal, and so does the answer if its key is too old.
+    let mut sealed = Message::new(1, Kind::Frame, 62_000).sealed();
+    sealed.data = vec![0xee; 64];
+    let data = sealed.data.clone();
+    player.request(sealed).unwrap();
+    let m = next(&mut tv);
+    assert!(m.is_sealed && (m.kind, m.pts, m.data) == (Kind::Frame, 62_000, data));
+    let expired = || Message::of_key(1, KeyName::new(b"a key").unwrap());
+    player.reply(expired()).unwrap();
+    assert_eq!(next(&mut sender), expired());
     player.reply(Message::new(2, Kind::Clock, 0)).unwrap();
     let tick = Duration::from_millis(1);
     assert_eq!(player.reply_wait(due - tick).unwrap(), tick);
