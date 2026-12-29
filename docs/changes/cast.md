@@ -1229,3 +1229,52 @@ HDMI at the original five-second deadline. When a receiver opened
 its own idle app in time, the input stayed on Chromecast. A slow
 movie retry in a running app still stayed there. Revert the change
 to the movie-start handler to restore the earlier behavior.
+
+## First licensed test film
+
+On December 29 the reference M60-D1 started the optional receiver
+with its own licensed components. The owner approved a device
+certificate request for Google's public test. No proprietary
+component is distributed with Lumo. Offline tests used a stand-in
+and an empty program for the refusal case. Never send the signed
+component or the owner's receiver image for this test to a guest.
+
+The TV kept `c692b4831a3e` after one normal update from
+`08c2aaaacdfc`. On first entry the empty Cast page produced one
+guard interrupt before any sender connected. The sender stayed
+off until the count was stable and the original input restored.
+There was no corresponding driver error.
+
+On the next visit the receiver loaded the public H.264 version
+of *Tears of Steel* by the Blender Foundation. Only the video
+representations remained in the playlist. The first PLAYING report
+arrived at 3.40 s. Buffering resumed at 3.98 s and playback at 4.41 s.
+The picture processor reported 1280 × 570 then 1920 × 856. The last
+reported position was 39.350 s in a timed 40 s trial. The clock
+advanced at 0.990 of wall time. At stop the TV had counted 969
+pictures shown and zero omitted. Some later pictures were still
+queued. There was no stop on the licensed side or new guard interrupt.
+
+This verifies the playback clock and picture delivery on the set.
+The sender stopped the trial before the end of the movie. Nobody
+confirmed the appearance of the panel. Never record protected video
+or audio, including the public test. No sound, paid service, account
+or change to output protection was part of the trial. HDMI-5 returned
+at 1080p120 SDR. The [fixed fallback](../handoff.md) remains available.
+Keep the previous receiver image separately on the owner's system.
+
+## When the helper exits
+
+If the licensed helper exited before reading a request, Base could
+wait forever for a batch that would never start. That could leave
+even Player and Web without the hardware decoder. In `e002484`
+Base cancels stale orders and waits for either completion of the
+submitted batch or a full socket hangup. The helper makes the call
+synchronously and holds the socket through the call.
+
+The host tests use [real socket pairs](../../base/src/media/sealed.rs)
+and a simulated queue. A final close released the decoder whether or
+not the helper had read the request. An empty message, an unreadable
+answer, a write half-close or another open copy of the descriptor
+kept it busy. A later hangup or completion allowed reuse. No timer
+can give the queue back. A forced exit has only lab evidence.

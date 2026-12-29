@@ -5,12 +5,25 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Previous release** `141d1880ebd3` includes the [Player setup and
+**Installed release** `c692b4831a3e` includes Base and Cast from
+`7c6d926`. The TV played [a licensed H.264 test film](changes/cast.md#first-licensed-test-film)
+through its existing receiver with a public test licence. The clock
+and decoder advanced. Panel appearance, protected sound and subscriber
+playback still need verification. A later [decoder handback fix](changes/cast.md#when-the-helper-exits)
+is in the source only. Web Engine `ccfba74798db` remains enabled.
+
+**Previous release** `08c2aaaacdfc` installed matching Base, Player
+and both update programs. [Back while signing in](changes/player-install.md#back-while-a-code-is-pending)
+passed with a slow server in the ARM guest. The set kept the update
+and listed Player with three Web apps. The owner's Jellyfin setup
+remains unconfirmed.
+
+**Earlier release** `141d1880ebd3` includes the [Player setup and
 paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Installed release** `6c2cc6636c3c` adds the [Resume
+**Earlier release** `6c2cc6636c3c` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
 [one OK to confirm a suggested address](changes/player-install.md#confirming-a-discovered-address),
 mixed folders, rear Input dismissal, Cast timings
@@ -37,11 +50,10 @@ read a complete list with Player and three Web apps in 55 ms.
 Web Engine and the installer stayed in place. The [Web viewer changes](changes/web.md#a-key-or-a-sign-in-crosses-a-reload)
 have host evidence only. Physical checks remain open.
 
-**Later development source** includes Jellyfin chapters, watched
+**The Player update** includes Jellyfin chapters, watched
 state and Recently Added, plus [Navidrome and Immich](lumo-player.md#a-music-server-in-development).
-It needs a [matching update](lumo-player.md#matching-the-player-update).
-Check the Jellyfin music path on the TV first. Keep this work separate
-from `6c2cc6636c3c`. It also adds [Skip Intro](lumo-player.md) and
+The [matching update](lumo-player.md#matching-the-player-update)
+also adds [Skip Intro](lumo-player.md) and
 [return to a film after HDMI](changes/player-install.md#returning-after-a-change-of-input).
 [Profile 5 films](changes/player-install.md#dolby-vision-through-jellyfin)
 now use a compatible edition or server conversion in Player.
@@ -53,7 +65,7 @@ has passed on the computer. The [Shortcuts page](phone-api.md#apps-on-the-shortc
 also shows apps from the TV directly below saved buttons. Later
 Android work recognizes [services seen running](phone-api.md#smartcast-after-hdmi).
 The [partial list repair](phone-api.md#when-part-of-the-app-list-is-missing)
-needs a later Base and phone update. These changes remain off both devices. [MP4 timing and seeks](changes/player-install.md#seeking-inside-the-last-image),
+has the matching Base on the set. The new phone changes await installation. [MP4 timing and seeks](changes/player-install.md#seeking-inside-the-last-image),
 [HEVC changes during a film](changes/movie-completion.md#hevc-color-processing-across-a-format-change)
 and the [first Settings and Input openings](changes/menu-rows.md#first-use-of-the-lower-frame)
 have development checks only.
@@ -64,7 +76,7 @@ also covers a server that cannot issue a code. The development
 [keyboard](changes/player-install.md#replacing-a-server-address)
 can clear a suggested address before a paste.
 [Original VP9 pictures in Player](changes/player-install.md#original-vp9-in-player)
-passed file and server checks. These changes need a later update.
+passed file and server checks. Verify playback on the TV.
 
 **Litefin in development** has browser checks for
 [Back through track menus](changes/web.md#back-from-a-litefin-track-menu),
@@ -72,7 +84,7 @@ passed file and server checks. These changes need a later update.
 [caption changes on a held picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
 and [converting Dolby Vision](changes/web.md#dolby-vision-in-litefin).
 Back needs a later viewer. The other changes need a new TV
-package of Litefin. These changes are outside the prepared system update.
+package of Litefin. These changes are outside the installed system update.
 The [native Player completion check](changes/player-install.md#finishing-a-film-after-a-jump)
 uses a separate Jellyfin client and a test display clock.
 
@@ -209,9 +221,9 @@ Known faults of that release:
   when asked for the file directly. Seeking into the busiest
   part of the direct file led to eight clock stops in Base.
   The Cast page reported PLAYING throughout those stops.
-* **Paid services with copy protection play nothing over Cast yet**, among them
-  Netflix and Disney+. The way through the TV's own protected part comes next.
-  The owner has no account there, so it will be tested with a public film.
+* **Paid services over Cast remain unverified.** The first public
+  film advanced with the licensed video path. Netflix and Disney+
+  need their own [playback evidence](issues.md#release-blockers-and-hardware-limits).
 * **No HDR from YouTube on the built-in Chromecast.** YouTube sends it as VP9 with
   10 bits, and the chip's decoder for VP9 has 8 (tried on the TV). HDR comes with
   HEVC and Dolby Vision, or from a player on HDMI.

@@ -378,10 +378,10 @@ with the software player remains to be verified.
 3. **Make it an extra like the others.** An owner can [bring it, renew it and take it
    away](alone.md#chromecast), and the base works without it. Turning it off is part of the
    terms: without them it does not run.
-4. **Play protected video on a TV,** because the emulator cannot. This is the next
-   step: a film from a paid service goes through the TV's own protected part, as it
-   did before Lumo. A public test film with a public licence shows whether that works.
-   Lumo never reads or copies a key.
+4. **Play protected video on a TV.** The [first public licensed test](changes/cast.md#first-licensed-test-film)
+   reached 39.350 s on the reference TV with video only. Check the panel,
+   sound, licence renewal and each service separately. Lumo never
+   reads or copies a key.
 
 **Netflix and Disney+ are wanted back,** since December 28, 2026, first over Cast and
 then as apps on the TV. The owner has no account with either, so three things stay

@@ -225,16 +225,16 @@ version 2 file hint.
 
 ## Matching the Player update
 
-The installed and prepared reference builds speak version 2. Version 3
-adds photo rows and starts a film from a chapter list. An older Base
+The reference TV has used version 3 since [the matched update](changes/player-install.md#back-while-a-code-is-pending).
+It adds photo rows and starts a film from a chapter list. An older Base
 can show the chapter names but cannot start the film there. Both
 archive readers use the actual socket name to check that Base and
 Player agree. Matched older versions still work.
 
 Use the [combined build](../player/README.md#owner-updates) to change
 versions. It includes the starter so that removal can clear sign-ins
-for every supported server. This is a development change. The prepared
-reference update still uses the existing installer.
+for every supported server. The reference update changed both installer
+programs in the same restart.
 
 ## Music in development
 

@@ -921,3 +921,24 @@ resumed the smaller copy at 4.5 seconds with its own subtitles,
 processed Begin and End, and removed it from Continue Watching
 after Mark. Revert the Player change to restore the previous
 session-only selection. No stored account format changed.
+
+## Back while a code is pending
+
+While the TV waited for a Jellyfin Quick Connect reply, Back could
+close Player. Base now sends Cancel even while the poll is pending.
+The poll reply cannot stand in for the cancellation reply. If the
+server already approved the sign-in, Base reads the current account
+page again and preserves that sign-in.
+
+The isolated ARM guest started `08c2aaaacdfc`. Find Servers located
+the test server in 2.568 s. Two presses of OK reviewed its address
+and opened Quick Connect. With the server holding a poll, Back kept
+the code and Cancel visible until the reply arrived. The server list
+then had focus. Three seconds later there was no further poll, no
+authentication request and no saved account. Exit returned to HDMI.
+
+On December 29 the TV kept the matched Base, Player and installer
+update from `6c2cc6636c3c`. A paired read in 56 ms returned enabled
+and unlocked Player and three Web apps. The test used no owner
+login. Verify the owner's server separately. Use the [fixed fallback](../handoff.md)
+if the installed software fails.

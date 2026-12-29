@@ -147,7 +147,7 @@ and the earlier manager comparison have different scope.
   The [paired Android test](phone-api.md#following-a-store-installation)
   also followed a Hub app through disabling, opening and removal.
   Check list refresh on a device and stock app inputs separately.
-  The [prepared update](changes/player-install.md#resume-on-return-to-a-title)
+  The [installed update](changes/player-install.md#resume-on-return-to-a-title)
   passed mixed folders and one-press Resume in the guest. A
   [visible address confirmation](changes/player-install.md#confirming-a-discovered-address)
   reached Quick Connect with one more OK on the virtual panel.
@@ -158,6 +158,9 @@ and the earlier manager comparison have different scope.
   recovered from a wrong port in the isolated Jellyfin lab.
   After [Quick Connect was enabled](changes/player-install.md#a-server-with-quick-connect-turned-off)
   on the test server, Try Again signed in with a new code and no edit.
+  [Back during a slow poll](changes/player-install.md#back-while-a-code-is-pending)
+  returned to the server list in the guest. Check actual discovery
+  and cancellation with the owner's server.
   [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
@@ -201,21 +204,23 @@ and the earlier manager comparison have different scope.
 
 | Path | Evidence so far | Required evidence |
 | --- | --- | --- |
-| Protected test film | The installed Cast path rejects encrypted media | A public licensed test on the TV's existing facilities |
+| Protected test film | [Silent licensed AVC](changes/cast.md#first-licensed-test-film) on `c692b4831a3e` reached 39.350 s at 0.990×, 969 shown, zero omitted at stop. One early rebuffer. | Witness the panel. Check renewal, expiry, sound, other formats and the eventual end. |
 | Netflix Cast | Initialization incomplete. Provisioning is a possible cause. | Authorized subscriber playback, controls, sustained picture and sound, clean exit |
 | Disney+ Cast | Introduction reached | The same full subscriber test |
 | Netflix TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
 | Disney+ TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
 
-The current [Cast media path](../cast/src/media.rs) rejects encrypted
-buffers or a protection context. A receiver page can launch without
-having played the protected film. Before subscriber tests, a licensed
-playback path still has to be integrated, checked on the TV and
-validated independently for each service. No subscription accounts
-are available for these checks. Keep release
-pending while any of the four service paths is unverified. Use only
-authorized local components and legitimate publisher releases. Keep
-protected storage and credentials private.
+The optional [Cast video path](../cast/src/media/protected.rs)
+uses the TV's own licensed facilities for eligible video.
+[Recovery after helper exit](changes/cast.md#when-the-helper-exits)
+has host evidence. Protected sound is still missing. Disney+ has
+yet to play a title on this path. Netflix also needs its own
+provisioning and PlayReady path. No Netflix or Disney+ test
+account is available. Opening the receiver page proves only that
+the page starts. Keep release pending while any of the four
+service paths is unverified. Use only authorized local components
+and legitimate publisher releases. Keep protected storage and
+credentials private.
 
 VP9 10-bit HDR failed on the hardware decoder. Request a supported
 representation. Keep known unsafe VP9 frames and withdrawn player
