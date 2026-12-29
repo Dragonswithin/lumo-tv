@@ -1,6 +1,6 @@
 # Lumo Player
 
-Lumo Player is an optional application for films on a home server.
+Lumo Player is an optional application for films and music on a home server.
 The TV base draws its pages, handles the remote and owns the hardware
 decoder. The app handles the server. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
@@ -196,6 +196,21 @@ Install matching Base and Player versions. A version 1 pair
 can be restored together. A version 1 client cannot send a
 version 2 file hint.
 
+## Music in development
+
+Music from Jellyfin works in [the lab](../player/README.md#songs-in-a-row)
+and has not been on the TV. An album arrives there as one stream without
+a gap between its songs. Base draws the [screen of a song](../base/src/view/hub/song.rs)
+itself, with no picture in the stream. The picture processor carries that
+screen as it carries every page, so the time after which the TV turns off
+without a picture should not run. That follows from the source and a test
+with the same report. On the TV, check these with a silent file first:
+the sound path without a picture, the change of input, an hour of music
+with the automatic turn-off at its default, and the border of two songs.
+
+Install Base and Player together. An older Base refuses a song, because it
+expects playback only from the page of a title.
+
 ## Direct MP4 in development
 
 The [MP4 reader](../player/README.md#reading-mp4) sends packets through
@@ -272,6 +287,12 @@ receiver still need independent measurements.
 * Place up to three lines of subtitles above the bar. Hide the bar
   four seconds after the last key unless paused or buffering.
   Report progress every ten seconds, on pause, seek and stop.
+* A music library has artists, albums and songs. An album, a playlist
+  and the songs of an artist begin with Play and Shuffle. OK on a song
+  plays it and all after it. The screen shows the song, the artist, the
+  album, the time and what comes next, and it stays on. Left and Right
+  change the song, Rewind and Forward jump by ten seconds, and Up and
+  Down open the list of songs. Nothing plays behind another page.
 * Selecting another input or losing the visit ends playback.
   Reopen Player through Apps and use Resume after the normal
   lock checks. Keeping a paused visit across input changes is
@@ -310,8 +331,8 @@ preroll after a jump. They cannot establish what the panel showed.
 
 After proving rows, add cached posters and shelves. Plan four wide
 resume cards with a progress line and twelve posters per library.
-Keep focus and movement at one refresh per step. Add music and the
-other [planned servers](roadmap.md#lumo-player) individually. Show the
+Keep focus and movement at one refresh per step. Add the other
+[planned servers](roadmap.md#lumo-player) individually. Show the
 subtitles of a disc over the original picture, without a conversion.
 
 Litefin is a Web Engine app with its own session, interface and player.

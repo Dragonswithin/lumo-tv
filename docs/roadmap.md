@@ -545,7 +545,8 @@ on Jellyfin preserved packet times, saved position and Matroska fallback. The [p
 cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
-return to the same result. Use one TV playback path for films, music
+return to the same result. [Music](lumo-player.md#music-in-development) plays
+in the lab and is not on the TV yet. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
