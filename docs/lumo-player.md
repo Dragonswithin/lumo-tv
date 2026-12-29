@@ -365,6 +365,9 @@ receiver still need independent measurements.
   subtitles. Let it draw the subtitles of a disc into the picture, but only
   after somebody has chosen them, because the picture loses 4K and HDR. Check the actual video headers before sending pictures
   to the base. The server's reference count is insufficient.
+  For [Dolby Vision profile 5](changes/player-install.md#dolby-vision-through-jellyfin)
+  prefer a compatible edition. Otherwise the native client asks Jellyfin
+  for 1080p SDR or smaller. Conversion needs server support.
 * Leave details visible during startup. After 150 ms show “Opening…”.
   Back can cancel. Reveal the picture after about 50 ms of progress
   on the display or a confirmed paused picture. Check this transition

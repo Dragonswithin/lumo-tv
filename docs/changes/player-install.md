@@ -505,3 +505,41 @@ selected HDMI. The visit and stream closed. The new visit opened the
 same title with Resume selected. Playback waited for OK. A new
 stream then began at exactly 4.5 seconds. Check the first visible
 page, position and controls on the TV after the matching update.
+
+## Dolby Vision through Jellyfin
+
+A profile 5 film has no independently usable HDR picture. A container
+change keeps the same color encoding. In the December 29 lab, the
+native client at `ac4c4de` first tried a 4K24 MP4, then asked Jellyfin
+to copy the picture into Matroska. The second request returned a
+server error before the first picture. The client reported that the
+server was unreachable. At 60 fps the client already requested new
+pixels because of the [internal limit](movie-completion.md#dolby-vision-timing-inside-the-movie).
+
+In later source, prefer another compatible edition. If there is none,
+ask Jellyfin to convert profile 5 from the start, including at film
+rates. Use this path for a plain DOVI listing without a profile or
+indication of a compatible base layer. The title shows that the
+server will convert the picture. This avoids requesting internal
+Dolby Vision for these titles while the
+[first-use guard interrupts](movie-completion.md#both-halves-at-24-and-30-fps)
+remain unresolved. Cast, Web and HDMI are unchanged.
+
+On a computer, feed the two clear, silent profile 5 clips through
+a fresh Jellyfin 12.4 library, the native client's catalog and its
+normal stream reader. Both became 1920 × 1080 AVC with BT.709 color.
+Compare the sorted presentation times with the source. Decode each
+frame and compare RGB reduced to 96 × 54 with two software renders
+of the original. One used libplacebo with Dolby Vision metadata and
+BT.709 output. The other treated the uncorrected samples as BT.709.
+
+| Source | Pictures decoded and distinct times | Largest time change | Mean absolute RGB error against Dolby Vision / uncorrected, out of 255 |
+| --- | --- | --- | --- |
+| 4K24 | 194 of 194 | 333 µs | 19.28 / 41.67 |
+| 4K60 | 482 of 482 | 333 µs | 19.01 / 43.90 |
+
+Every frame came closer to the Dolby Vision render, including the last.
+The conversions still differ in brightness and color. The check uses
+decoded samples, with no measure of playback speed or the panel.
+Check actual colors, timing and server capacity before recommending
+this path. It needs permission to transcode and gives up 4K and HDR.

@@ -90,7 +90,18 @@ fn picture(data: &Value) -> Option<Picture> {
     if width == 0 || height == 0 {
         return None;
     }
-    let range = match data["VideoRangeType"].as_str() {
+    // Profile 5 has no ordinary HDR picture. A container change
+    // keeps those pixels and can fail before playback. Let the server
+    // map the colors until the TV's first-use memory fault is resolved.
+    // Older listings may give only DOVI with no compatible base layer.
+    let kind = data["VideoRangeType"].as_str();
+    let profile = number(&data["DvProfile"]);
+    let map_colors = profile == Some(5)
+        || kind == Some("DOVI")
+            && profile.is_none()
+            && number(&data["DvBlSignalCompatibilityId"]).unwrap_or(0) == 0;
+    let range = match kind {
+        _ if map_colors => Range::DolbyVision,
         Some("HDR10" | "HDR10Plus") => Range::Hdr10,
         Some("HLG") => Range::Hlg,
         Some(s) if s.starts_with("DOVI") => Range::DolbyVision,
@@ -102,7 +113,7 @@ fn picture(data: &Value) -> Option<Picture> {
         .or_else(|| data["RealFrameRate"].as_f64());
     let code = match (data["Codec"].as_str(), number(&data["BitDepth"])) {
         (Some("h264"), Some(8)) if range == Range::Sdr => Some(Code::H264),
-        (Some("hevc"), Some(8 | 10)) => Some(Code::Hevc),
+        (Some("hevc"), Some(8 | 10)) if !map_colors => Some(Code::Hevc),
         _ => None,
     };
     let max = code.and_then(|c| {
@@ -397,7 +408,7 @@ mod tests {
         let mut v = json!({"Codec":"hevc","Width":3840,"Height":2160,"AverageFrameRate":59.94,"BitDepth":10});
         let direct = |v: &Value| picture(v).unwrap().is_original;
         assert!(direct(&v));
-        v["VideoRangeType"] = "DOVI".into();
+        v["VideoRangeType"] = "DOVIWithHDR10".into();
         assert!(!direct(&v));
         v["AverageFrameRate"] = 30.into();
         assert!(direct(&v));
@@ -414,6 +425,58 @@ mod tests {
         v["PixelFormat"] = "yuv444p".into();
         assert!(!direct(&v));
     }
+    #[test]
+    fn profile_five_needs_new_pixels_even_at_film_rates() {
+        let mut v = json!({
+            "Codec":"hevc", "Width":3840, "Height":2160, "BitDepth":10,
+            "VideoRangeType":"DOVI", "DvProfile":5, "DvBlSignalCompatibilityId":0
+        });
+        for rate in [23.976, 24., 30., 60.] {
+            v["AverageFrameRate"] = rate.into();
+            assert!(!picture(&v).unwrap().is_original, "{rate}");
+        }
+        v["AverageFrameRate"] = 24.into();
+        v["VideoRangeType"] = Value::Null;
+        let film = picture(&v).unwrap();
+        assert_eq!(film.range, Range::DolbyVision);
+        assert!(!film.is_original);
+        v["DvProfile"] = Value::Null;
+        v["VideoRangeType"] = "DOVI".into();
+        assert!(!picture(&v).unwrap().is_original);
+        v["DvBlSignalCompatibilityId"] = 1.into();
+        assert!(picture(&v).unwrap().is_original);
+        v["DvProfile"] = 8.into();
+        v["VideoRangeType"] = "DOVIWithHDR10".into();
+        assert!(picture(&v).unwrap().is_original);
+        for kind in ["HDR10", "HLG", "SDR"] {
+            v["DvProfile"] = Value::Null;
+            v["DvBlSignalCompatibilityId"] = Value::Null;
+            v["VideoRangeType"] = kind.into();
+            assert!(picture(&v).unwrap().is_original);
+        }
+    }
+    #[test]
+    fn prefer_a_usable_edition_of_a_profile_five_film() {
+        for kind in ["HDR10", "SDR"] {
+            let data = json!({
+                "Id":"a".repeat(32), "Name":"Coast", "Type":"Movie",
+                "MediaSources":[
+                    {"Id":"b".repeat(32),"MediaStreams":[{
+                        "Type":"Video","Codec":"hevc","Width":3840,"Height":2160,
+                        "BitDepth":10,"AverageFrameRate":24,"VideoRangeType":"DOVI","DvProfile":5
+                    }]},
+                    {"Id":"c".repeat(32),"MediaStreams":[{
+                        "Type":"Video","Codec":"hevc","Width":1920,"Height":1080,
+                        "BitDepth":10,"AverageFrameRate":24,"VideoRangeType":kind
+                    }]}
+                ]
+            });
+            let (source, title) = details(&data).unwrap();
+            assert_eq!(source["Id"], "c".repeat(32));
+            assert!(title.picture.is_original);
+        }
+    }
+
     #[test]
     fn rotated_tracks_need_new_pixels_even_at_a_supported_size() {
         let mut v =
