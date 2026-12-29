@@ -5,14 +5,19 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `c692b4831a3e` includes Base and Cast from
+**Installed release** `0b708a46137f` includes the [decoder handback
+fix](changes/cast.md#when-the-helper-exits) and [Cast overlay
+measurements](changes/cast-portrait.md#the-last-visible-controls)
+from `1b49783`. The TV kept the update and returned to HDMI-5 at
+1080p120 SDR. Web Engine `ccfba74798db` remains enabled.
+
+**Previous release** `c692b4831a3e` includes Base and Cast from
 `7c6d926`. The TV played [a licensed H.264 test film](changes/cast.md#first-licensed-test-film)
 through its existing receiver with a public test licence. The clock
 and decoder advanced. Panel appearance, protected sound and subscriber
-playback still need verification. A later [decoder handback fix](changes/cast.md#when-the-helper-exits)
-is in the source only. Web Engine `ccfba74798db` remains enabled.
+playback still need verification.
 
-**Previous release** `08c2aaaacdfc` installed matching Base, Player
+**Earlier release** `08c2aaaacdfc` installed matching Base, Player
 and both update programs. [Back while signing in](changes/player-install.md#back-while-a-code-is-pending)
 passed with a slow server in the ARM guest. The set kept the update
 and listed Player with three Web apps. The owner's Jellyfin setup
@@ -97,8 +102,8 @@ Earlier release pairs below are historical measurements.
 Only the outside Cast supervisor still runs as root. Base manages
 [the Cast visit](changes/cast.md#a-failed-cast-title-and-back).
 The [draw timing trial](changes/cast-portrait.md#measuring-a-new-picture-with-and-without-controls)
-is in the prepared update along with Cast app storage and supervisor
-repairs. It has no physical playback result.
+is installed. The [first physical run](changes/cast-portrait.md#timing-on-the-reference-tv)
+found the overlay in use even late in a twenty-second clip.
 
 The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
 is a known issue. The viewer found both playback orders in sync

@@ -1278,3 +1278,10 @@ not the helper had read the request. An empty message, an unreadable
 answer, a write half-close or another open copy of the descriptor
 kept it busy. A later hangup or completion allowed reuse. No timer
 can give the queue back. A forced exit has only lab evidence.
+
+The ARM build passed five socket tests in the isolated guest.
+On December 29 the TV kept `0b708a46137f` after a normal update
+from `c692b4831a3e`. Only Base and the Cast launcher changed. The
+receiver announced the same identity, its helper was running and
+HDMI-5 returned at 1080p120 SDR. We did not interrupt the licensed
+helper on the TV.

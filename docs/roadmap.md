@@ -934,7 +934,7 @@ was tried, how often, and what would lift it.
 | Limit today | What it holds back | Why it is in doubt | State |
 | --- | --- | --- | --- |
 | Cast offers phones only H.264, with AAC, MP3 or PCM sound | 4K, HDR and VP9 movies, Dolby sound | Comes from the software decoder. The chip plays HEVC in 4K | HEVC 4K60 HDR10 was filmed. See the [format evidence](hardware.md#the-video-decoder) for VP9 and VP8. VP9 10-bit is unsupported. Multichannel audio needs listening tests. |
-| Protected Cast streams are refused | Most paid streaming services over Cast | Never tried | **The way is known from reading.** The first trial on the TV, with a public film, comes after the open faults of YouTube |
+| Protected Cast video | Streaming services over Cast | A public test licence and a subscriber licence have different requirements | The [silent public film](changes/cast.md#first-licensed-test-film) reached 969 pictures shown and zero omitted at stop. [Subscriber tests](issues.md) remain open. |
 | No video or sound in web apps | Films in Litefin and Immich | One try with software decoding | Being built |
 | No Dolby Vision | Devices send HDR10 instead | No try is recorded | HDMI and 4K24 Cast were filmed. Internal playback above 30 gives a split or frozen picture. Initial brightness and post-seek flashes remain open. |
 | No HDR on HDMI-5 | HDR from a PC | The converter accepts it when told by hand | Unverified. Wide color metadata alone does not demonstrate HDR. Check actual input signaling and compare a known test picture with HDR off and on. |

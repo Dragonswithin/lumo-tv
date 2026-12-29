@@ -565,3 +565,40 @@ stages. Adding their means would overstate the cost of each frame.
 The next check is whether the last control update leaves a visible
 rectangle or only a transparent one. Classify it without polling or
 adding any work to the active display path.
+
+## The last visible controls
+
+On December 29 the TV kept `0b708a46137f`. The Cast launcher
+records the final pair of visible rectangles and the longest run
+with the same pair in the same positions. It reuses the reader's
+bounds. Repainting a moving tip inside those rectangles keeps the
+run going. Only a new movie picture advances it. No new scan, timer,
+per-picture message or sender poll. The totals contain dimensions
+and counts. The renderer may still wait for the window driver.
+
+The two silent files matched the [earlier packets and timing](#timing-on-the-reference-tv).
+Both finished. The sender listened for events, and the log was read
+after it stopped. Each clip had 35 page reads, seven redraws and
+about half a second of buffering after the first PLAYING event.
+
+| Length | New pictures | Skipped before decode | Retired later | Gaps over 50 ms | Longest gap | Last area | Pictures with it |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8 s | 223/240 | 3 | 14 | 32 | 133.4 ms | 1 × 1080 | 42 |
+| 20 s | 573/600 | 17 | 10 | 70 | 150.0 ms | 1 × 1080 | 395 |
+
+The longest run on the first clip was 131 pictures with rectangles
+of 608 × 752 and 1488 × 328. On the second it was the last 395
+pictures. Every picture counted as blended, even those under the
+one-column strip. The dimensions alone cannot tell us its color,
+position or what the viewer saw. At 720 × 1280, a proportional fit
+on this screen gives 607.5 columns. Lumo rounds to 608. A one-column
+difference in the page is plausible but unconfirmed.
+
+The short film missed the target by seven pictures. Reading a
+control page averaged 75.1 ms, scanning and packing it 47.5 ms,
+drawing a new picture 13.65 ms. On the longer one those means
+were 75.7, 54.0 and 11.11 ms. The reader runs beside the movie.
+One covered pixel on each row can prevent skipping the previous
+page on the next comparison. Check this case against individual
+pixels. Keep even a single column of coverage and preserve the
+first frame after a change of fit.
