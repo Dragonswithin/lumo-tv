@@ -249,10 +249,76 @@ impl<'a> Row<'a> {
         columns: Range<usize>,
         places: &mut [P],
         mut put: impl FnMut(&mut P, [u32; 2]),
+        done: impl FnMut(Range<usize>),
+    ) {
+        let places = &mut places.as_chunks_mut::<PAIRS>().0[around(&columns)];
+        self.compare(
+            other,
+            y,
+            columns,
+            places,
+            |places, old, new, pixels, others| {
+                if old != MIXED && new != MIXED {
+                    put_all(places, [new; 2], &mut put);
+                    return true;
+                }
+                if old != MIXED {
+                    *pixels = [old; BLOCK];
+                }
+                let flat = [new; BLOCK];
+                let new = if new == MIXED { others } else { &flat };
+                put_others(pixels, new, places, &mut put)
+            },
+            done,
+        );
+    }
+
+    /// Driver writes span whole blocks. A single difference is enough to send one,
+    /// even when most of a letter in it has changed. Update the copy in one piece.
+    pub fn follow_blocks(
+        &mut self,
+        other: &Raster,
+        y: usize,
+        columns: Range<usize>,
+        done: impl FnMut(Range<usize>),
+    ) {
+        self.compare(
+            other,
+            y,
+            columns,
+            std::iter::repeat(()),
+            |(), old, new, pixels, others| {
+                if new != MIXED {
+                    // The old pixels no longer matter once the color is known.
+                    return old != MIXED || *pixels != [new; BLOCK];
+                }
+                let changed = if old == MIXED {
+                    pixels != others
+                } else {
+                    *others != [old; BLOCK]
+                };
+                // Keep the new representation even when all pixels are identical.
+                if changed || old != MIXED {
+                    *pixels = *others;
+                }
+                changed
+            },
+            done,
+        );
+    }
+
+    /// Both writers must agree on which blocks changed, including transitions
+    /// between the two representations of a flat block.
+    fn compare<T>(
+        &mut self,
+        other: &Raster,
+        y: usize,
+        columns: Range<usize>,
+        places: impl IntoIterator<Item = T>,
+        mut replace: impl FnMut(T, u32, u32, &mut [u32; BLOCK], &[u32; BLOCK]) -> bool,
         mut done: impl FnMut(Range<usize>),
     ) {
         let blocks = around(&columns);
-        let places = &mut places.as_chunks_mut::<PAIRS>().0[blocks.clone()];
         let others = other.blocks(y);
         let others = others.start + blocks.start..others.start + blocks.end;
         let colors = self.colors[blocks.clone()].iter_mut();
@@ -271,17 +337,8 @@ impl<'a> Row<'a> {
                 continue;
             }
             let old = std::mem::replace(old, *new);
-            if old != MIXED && *new != MIXED {
-                put_all(places, [*new; 2], &mut put);
-            } else {
-                if old != MIXED {
-                    *pixels = [old; BLOCK];
-                }
-                let flat = [*new; BLOCK];
-                let new = if *new == MIXED { others } else { &flat };
-                if !put_others(pixels, new, places, &mut put) {
-                    continue;
-                }
+            if !replace(places, old, *new, pixels, others) {
+                continue;
             }
             if changed.is_empty() || block >= changed.end + APART {
                 done(std::mem::replace(&mut changed, block..block));
@@ -434,6 +491,7 @@ mod tests {
     #[test]
     fn exactly_the_pairs_that_differ_are_reported() {
         let mut dice = Dice(2);
+        let mut blocks = Raster::new(SIZE.0, SIZE.1);
         let [mut raster, mut copy] = [(); 2].map(|()| Raster::new(SIZE.0, SIZE.1));
         let mut plain = vec![vec![0; SIZE.0]; SIZE.1];
         let mut places: Vec<_> = (0..SIZE.0.next_multiple_of(BLOCK) / 2).collect();
@@ -462,9 +520,41 @@ mod tests {
                     }
                 }
                 assert_eq!(parts, expected);
+                let mut calls = Vec::new();
+                blocks
+                    .row(y)
+                    .follow_blocks(&raster, y, 0..SIZE.0, |part| calls.push(part));
+                assert_eq!(calls, expected);
+                assert_eq!(pixels(&blocks, y, 0..SIZE.0), new);
                 assert_eq!(pixels(&copy, y, 0..SIZE.0), new);
             }
         }
+    }
+
+    #[test]
+    fn a_different_representation_alone_needs_no_call() {
+        let mut next = Raster::new(3 * BLOCK, 1);
+        let mut saved = Raster::new(3 * BLOCK, 1);
+        // Dirty the unused backing pixels before storing a single color.
+        saved.row(0).open(0..3 * BLOCK).fill(0xff00_0000);
+        saved.row(0).fill(0..3 * BLOCK, 0);
+        let middle = BLOCK + 1..BLOCK + 2;
+        next.row(0).open(middle.clone()).fill(0);
+        saved
+            .row(0)
+            .follow_blocks(&next, 0, middle.clone(), |_| panic!());
+        assert_eq!(pixels(&saved, 0, 0..3 * BLOCK), vec![0; 3 * BLOCK]);
+        next.row(0).fill(BLOCK..2 * BLOCK, 0);
+        saved
+            .row(0)
+            .follow_blocks(&next, 0, middle.clone(), |_| panic!());
+        saved.forget();
+        let mut calls = Vec::new();
+        saved
+            .row(0)
+            .follow_blocks(&next, 0, middle, |part| calls.push(part));
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0], BLOCK..2 * BLOCK);
     }
 
     #[test]

@@ -872,3 +872,36 @@ visit, which achieved 8/15 single steps. A first visit on the
 earlier build had given 3/13. There is no clear benefit to waking
 three helpers for this size of update. Restore the 207,360 pixel
 threshold for both paths and keep the reversal test.
+
+## Comparing whole blocks for display calls
+
+The TV on `b23a9ba462ec` timed two pixels at 125 ns in a direct
+store and 25 ns in the driver's write call during startup. It
+chose calls. A store needs to know exactly which pairs differ.
+A call sends whole 16-pixel blocks. Stop looking for individual
+pairs once a block is known to need writing. Keep the same gaps
+between calls and the same copy of the hidden picture. If the
+driver refuses a call the remaining work still uses direct stores.
+
+Check both writers against plain pixels over 6,000 row comparisons.
+An area filled with one color may be held as a single value or as
+a full set of pixels. Converting between the two representations
+alone must never cause a write. Unknown memory still needs one.
+
+In a temporary optimized host build, compare `7bb5e32` with the
+new path in alternating order for each update to a hidden frame.
+Include both finding differences and packing pixels for calls.
+Leave out the driver, the exchange and the time to draw. Take the
+median total per movement group over ten walks after one warm-up.
+
+| Movement | Updates | Calls | Pixels sent to calls | Before | Blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Settings, two Down | 26 | 5,951 | 1,333,872 | 1.518 ms | 1.146 ms |
+| Picture, three Down | 45 | 11,120 | 2,419,040 | 2.490 ms | 1.768 ms |
+| Picture, three scrolls | 45 | 21,447 | 2,844,928 | 6.327 ms | 5.448 ms |
+
+The totals for updates, calls and pixels matched. Compare the
+[early Settings visit](#the-first-opening-and-the-first-seconds-of-playback)
+on the TV. Check the two movements, slide, film and key replies
+separately. Reverting the changes to `frames.rs` and `raster.rs`
+returns driver calls to pair comparisons.
