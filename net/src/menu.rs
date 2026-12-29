@@ -267,7 +267,7 @@ impl Menu {
 /// one with a password can be a trap.
 fn rank(network: &Network) -> u8 {
     match network.security {
-        Security::Passphrase { .. } => 0,
+        Security::Passphrase { .. } | Security::Guarded(_) => 0,
         Security::Open => 1,
         Security::Other => 2,
     }

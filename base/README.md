@@ -43,7 +43,7 @@ the TV and are not a part of Lumo.
 | Speed | HDMI-5 begins with Game Low Latency. With 1080p at 120 Hz, a change was seen on a TV 6 ms after it had left the computer, and 39 ms without it. |
 | Menu | Picture modes, light, colors, motion, noise and size. Sound, inputs and [their PIN](#locked-inputs), network, phones, clock and power |
 | Power | Standby, Quick Start, restart, timers, and a device that turns the TV on |
-| Network | Cable and Wi-Fi with a WPA2 passphrase, fixed addresses, a test of the connection |
+| Network | Cable and Wi-Fi with a WPA2 passphrase, fixed addresses, a test of the connection. Networks that require protected management packets were only tried [with another radio](../docs/roadmap.md#limits-to-check-again). |
 | Phones | [Phone API](../docs/phone-api.md) for Lumo Remote and Home Assistant, including input selection, pairing and keys |
 
 **The emulator doesn't settle everything.** It runs the genuine firmware of the picture,
@@ -154,13 +154,6 @@ work, so they are not asked.
 
 `init` starts `/system/bin/run_plfapp.sh` once. In Lumo's system that is the place of
 `lumo-base`.
-
-The other programs start again when they end. `lumo-net` and `lumo-phone`, which strangers can reach,
-also do so when they hang: the base [asks them](src/parts/hearing.rs) every 30 seconds whether they still
-hear anybody, and ends one that is silent for a minute. In the emulator both were back about 90 seconds
-after they had been frozen. Without that they stayed away for the whole trial. Neither can have
-more than 64 MB of memory. In the emulator neither needed more than about 5 MB, also with as many
-connections as `lumo-phone` takes. Hub and Chromecast do longer work, so they are not asked.
 
 ## Beside the original
 

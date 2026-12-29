@@ -4,8 +4,11 @@
 //! The standard fixes old methods here: SHA-1 (FIPS 180-4) in HMAC (RFC 2104), a slow
 //! repetition of it that turns a passphrase into a key (RFC 8018), and AES (FIPS 197)
 //! only to unwrap keys that the access point sends (RFC 3394). The tests hold the
-//! published examples of all of them. No other secret may depend on SHA-1.
+//! published examples of all of them. No other secret may depend on SHA-1. Some access points
+//! want newer methods for two of the steps, and those are in `later`.
 use std::sync::OnceLock;
+
+pub mod later;
 
 const BLOCK: usize = 64;
 /// The length of a SHA-1 sum.
@@ -186,7 +189,7 @@ fn boxes() -> &'static ([u8; 256], [u8; 256]) {
     })
 }
 
-/// AES with a key of 128 bits, only in the direction that opens.
+/// AES with a key of 128 bits.
 struct Aes([[u8; 16]; 11]);
 
 impl Aes {
@@ -210,6 +213,28 @@ impl Aes {
             constant = double(constant);
         }
         Self(keys)
+    }
+
+    /// The direction that encrypts. Only `later` needs it, for a checksum.
+    fn seal(&self, block: [u8; 16]) -> [u8; 16] {
+        let (forth, _) = boxes();
+        let add = |a: [u8; 16], b: [u8; 16]| std::array::from_fn(|i| a[i] ^ b[i]);
+        let mut state = add(block, self.0[0]);
+        for round in 1..11 {
+            // The substitution, and each row turned a little further than the one above.
+            let moved: [u8; 16] =
+                std::array::from_fn(|i| forth[usize::from(state[(i + 4 * (i % 4)) % 16])]);
+            state = moved;
+            if round < 10 {
+                state = std::array::from_fn(|i| {
+                    let column = i / 4 * 4;
+                    let part = |n: usize, by: u8| times(moved[column + (i + n) % 4], by);
+                    part(0, 2) ^ part(1, 3) ^ part(2, 1) ^ part(3, 1)
+                });
+            }
+            state = add(state, self.0[round]);
+        }
+        state
     }
 
     fn open(&self, block: [u8; 16]) -> [u8; 16] {
@@ -336,13 +361,12 @@ mod tests {
     }
 
     #[test]
-    fn aes_opens_the_example_of_the_standard() {
+    fn aes_opens_and_seals_the_example_of_the_standard() {
         let key: [u8; 16] = std::array::from_fn(|i| i as u8);
         let block = hex("69c4e0d86a7b0430d8cdb78070b4c55a").try_into().unwrap();
-        assert_eq!(
-            Aes::new(&key).open(block).to_vec(),
-            hex("00112233445566778899aabbccddeeff")
-        );
+        let open = Aes::new(&key).open(block);
+        assert_eq!(open.to_vec(), hex("00112233445566778899aabbccddeeff"));
+        assert_eq!(Aes::new(&key).seal(open), block);
     }
 
     #[test]
