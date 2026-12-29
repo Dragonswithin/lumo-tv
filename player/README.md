@@ -1,8 +1,9 @@
 # Lumo Player
 
 Films from a home server, drawn by Lumo TV. The client, pages and playback
-process work in the isolated server lab. There is no Player on the
-reference TV. See the [integration plan](../docs/lumo-player.md).
+process work in the isolated server lab. The reference TV now has
+the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
+alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 
 ## What is there
 
@@ -374,8 +375,8 @@ The [ARM check](../docs/lumo-player.md#arm-package-in-the-closed-guest)
 used an isolated emulator and a fresh Jellyfin instance. The worker
 uses the locked directory descriptor for saving and clearing the login.
 An approved viewer can close the app, stop the service and resume
-without authorizing another code. A new installation still needs
-a physical TV check.
+without authorizing another code in that lab. The owner TV kept
+the supporting Base, then the separate Player package.
 
 ## Assistant setup
 

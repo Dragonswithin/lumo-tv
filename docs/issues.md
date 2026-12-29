@@ -99,7 +99,10 @@ and the earlier manager comparison have different scope.
   restart, finished and signed out. Removal left Apps usable.
   A second guest confirmed removal without prior sign-out. It cleared
   the local login, retained Hub and returned through all three inverses.
-  Physical playback, removal and home network discovery still need proof.
+  [The owner TV](changes/player-install.md#installing-base-and-player-separately)
+  kept Player as a separate program alongside Litefin. The first
+  startup had no account. Physical playback, removal and home
+  network discovery still need proof.
 
 ## Release blockers and hardware limits
 

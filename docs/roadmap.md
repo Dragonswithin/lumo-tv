@@ -36,7 +36,7 @@ row stands on the ones above it.
 | 7 | [Root access](#managing-root-access) with a login of Lumo's own | [The login](../base/README.md#two-logins) works in the emulator and on the TV. Its page in the menu is on the TV as well, but has only been tried in the emulator. |
 | 8 | Installing the base and restoring a Lumo release | [Lumo as the only system](alone.md) runs on the reference TV. The USB restore mode accepts a Lumo release. The [signed first trial](install.md#evidence-and-remaining-checks) preserved the original system in a guest. Both SSH and a mounted FAT32 drive started the trial. An [update from the menu](alone.md#an-update-from-the-menu) works in the emulator, with a signed package on a USB drive. |
 | 9 | The built-in [Chromecast](#managing-cast-and-streaming-apps) | On the TV as an [optional input](alone.md#chromecast), with Google's own receiver and the chip's decoder. Phones and PCs cast films up to 4K at 60 with HDR10, and YouTube up to 1440p at 60. The owner has seen both, see [what is right and what is not](handoff.md). Missing: films with copy protection, and YouTube at 60 without skips. |
-| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) ran in the lab and remains off the reference TV. |
+| 10 | [Lumo Hub](#lumo-hub), [Lumo Player](#lumo-player) and other extras | Hub is on the TV, with Litefin and Immich Lite as [web apps](../web/README.md). [Offline Web movies](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e) reached the hardware decoder. Check sign-in, subtitles and panel output in Litefin. The [native Jellyfin client](lumo-player.md) is installed alongside Litefin on the reference TV. |
 
 Everything that Lumo adds beyond the base is
 [an extra](board.md#the-base-and-the-extras) that can be turned off or removed.
@@ -538,7 +538,7 @@ real TV before these work too:
 ### Lumo Player
 
 **In development.** [Lumo Player](lumo-player.md) opens from
-Home → Apps. The virtual remote and an isolated Jellyfin server
+Home → Apps on the [owner build](changes/player-install.md#installing-base-and-player-separately). The virtual remote and an isolated Jellyfin server
 exercised sign-in, search, captions, pause, return to the same
 row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
 on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-update-pairs)

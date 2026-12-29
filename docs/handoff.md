@@ -5,9 +5,10 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `59cdf33af641` includes [reset cleanup](changes/player-install.md#keeping-the-reset-decision-across-interruptions)
-and service supervision. Player is still absent. External rollback
-restores `b3e8e85e78f5`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `73f6fbab390f` adds [native Lumo Player](changes/player-install.md#installing-base-and-player-separately)
+alongside Litefin. Its inverse removes Player and its saved
+login and requires confirmation. External rollback
+restores `609c95c799f5`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages

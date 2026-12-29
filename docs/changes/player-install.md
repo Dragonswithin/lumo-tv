@@ -52,3 +52,33 @@ the previous HDMI and audio settings worked. We counted receipts
 without opening any sign-in. No reset was performed. Rollback
 restores the programs in `b3e8e85e78f5`. Rolling back a program
 cannot restore data deleted by an intentional reset.
+
+## Installing Base and Player separately
+
+Base `609c95c799f5` recognizes Player's versioned messages,
+launch and resume locks, service and movie timing. The file
+timing hint applies only to Player. The first installation
+kept the existing Web Engine and Cast. The TV returned to
+HDMI-5 with no Player installed or signed in. Undo restores
+`59cdf33af641`.
+
+In the isolated ARM guest the virtual phone opened Apps before
+and after adding Player. After sign-in, the guest selected a
+subtitle and started a silent film. Pause at 2.057 seconds
+matched Jellyfin's saved position exactly. The first reading
+after re-entry and Resume was 2.152 seconds. The film finished,
+Back returned to the search result and sign-out worked. Player's
+peak virtual size was 6,256 KiB. Removing the app left Apps
+available. Both inverses kept the same phone, administrative
+access and HDMI-5. The guest used a simulated display clock.
+
+On the M60-D1, `73f6fbab390f` added the ARM program from
+`ed6a549a74b1`, its certificate notice and the checksum list
+for optional programs. The installed copies matched the package.
+One process started as the Player user, with a 64 MiB address
+limit and 6,036 KiB peak virtual size at the first reading.
+There was no initial sign-in. The TV kept its administrative
+access, Cast identity, Web Engine, HDMI-5 and sound settings.
+The [inverse](../alone.md#removing-lumo-player) restores
+`609c95c799f5` and needs confirmation to remove Player and any
+saved sign-in. Physical removal has not been tested.

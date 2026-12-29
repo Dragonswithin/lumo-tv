@@ -6,9 +6,10 @@ decoder. The app handles the server. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
 Hub. See the [client and tests](../player/README.md).
 
-The reference TV has [Litefin in the Web Engine](changes/web.md).
-The native Lumo Player has been built for ARM and installed in a
-disposable guest. It is absent from the reference TV.
+The reference TV runs [Litefin in the Web Engine](changes/web.md)
+and the [native Lumo Player](changes/player-install.md#installing-base-and-player-separately).
+The two apps have separate sign-ins. Open Home → Apps → Lumo
+Player for the native client.
 
 ## Evidence on December 28, 2026
 
