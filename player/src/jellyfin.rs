@@ -18,7 +18,7 @@ const BAD: &str = "The server sent an unreadable reply.";
 const GONE: &str = "This item is no longer available.";
 const EXPIRED: &str = "Sign in again to see this library.";
 const OFFLINE: &str = "The server is not answering. Check the connection and try again.";
-const ADDRESS: &str = "Check the address and the server's HTTPS certificate.";
+const ADDRESS: &str = "Use a local name or IP, or enter the full HTTPS address.";
 const SAVE: &str = "Could not save the sign-in on this TV.";
 const FORGET: &str = "Could not clear the saved sign-in. Remove this device on the server.";
 const CODE: &str = "This code has expired. Ask for another one.";
@@ -274,7 +274,14 @@ impl Library for Jellyfin {
         let client = Client::new(address, &self.device, self.roots.clone()).map_err(|_| ADDRESS)?;
         let info = client
             .json("/System/Info/Public", None, until)
-            .map_err(|_| ADDRESS)?;
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => "Check the port and any path after the server name.",
+                io::ErrorKind::InvalidData if client.address().starts_with("https://") => {
+                    "Check the server's HTTPS address and certificate."
+                }
+                io::ErrorKind::InvalidData => "Check that this address opens Jellyfin.",
+                _ => OFFLINE,
+            })?;
         let server = identifier(&info["Id"])?.to_owned();
         let name = text(&info["ServerName"], 64).ok_or(BAD)?;
         if client
@@ -282,7 +289,7 @@ impl Library for Jellyfin {
             .map_err(error)?
             != true
         {
-            return Err("Quick Connect is off on this server.");
+            return Err("Turn on Quick Connect in the Jellyfin server dashboard, then try again.");
         }
         let request = client
             .json("/QuickConnect/Initiate", Some(&json!({})), until)

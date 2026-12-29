@@ -6,6 +6,19 @@ use std::net::TcpListener;
 use std::thread;
 
 #[test]
+fn the_tv_keyboard_can_capitalize_the_first_letter_of_a_url() {
+    assert_eq!(
+        Origin::read("Https://Example.ORG/Films").unwrap().address(),
+        "https://example.org:443/Films"
+    );
+    assert_eq!(
+        Origin::read("HTTP://192.168.1.1:8096").unwrap().address(),
+        "http://192.168.1.1:8096"
+    );
+    assert!(Origin::read("https:/例").is_err());
+}
+
+#[test]
 fn one_server_and_one_base_path() {
     let home = Origin::read("192.168.2.3").unwrap();
     assert_eq!(home.address(), "http://192.168.2.3:8096");

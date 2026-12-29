@@ -60,7 +60,7 @@ pub struct Visit {
     ticket: u64,
     pub(crate) clients: usize,
     access: Access,
-    servers: Vec<Server>,
+    setup: account::Setup,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
     details: Option<details::Details>,
@@ -186,9 +186,10 @@ impl Visit {
         if name == player::ROOT {
             return Ok(self.root(library, poll));
         }
-        let Account::SignedIn { server, user } = library.identity() else {
-            if name == "servers" {
-                return Ok(self.servers());
+        let status = library.identity();
+        let Account::SignedIn { server, user } = status else {
+            if name == "servers" && matches!(status, Account::Nobody) {
+                return Ok(self.setup.found());
             }
             return Err(STALE);
         };
@@ -235,18 +236,23 @@ impl Visit {
                 self.shelf = None;
             }
             (player::ROOT | "servers", "discover", _) => {
-                self.servers = library.servers()?;
+                self.setup.search(library);
                 next = "servers".into();
             }
             (player::ROOT | "servers", "address", Choice::Text(address)) => {
-                library.sign_in(address.trim())?;
+                self.setup
+                    .connect(library, account::server_address(address));
+            }
+            (player::ROOT, "reconnect", _) => {
+                self.setup.retry(library)?;
             }
             ("servers", _, _) => {
                 let i: usize = row
                     .strip_prefix("server.")
                     .and_then(|n| n.parse().ok())
                     .ok_or(STALE)?;
-                library.sign_in(&self.servers.get(i).ok_or(STALE)?.address)?;
+                let address = self.setup.servers.get(i).ok_or(STALE)?.address.clone();
+                self.setup.connect(library, &address);
             }
             (player::ROOT, "cancel", _)
                 if !matches!(library.identity(), Account::SignedIn { .. }) =>

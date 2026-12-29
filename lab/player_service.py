@@ -273,7 +273,20 @@ def discovery(viewer):
         door.listen(1)
         with player(), visit():
             picker = page()
-            require("discover" in picker and "address" in picker, "Missing setup choices")
+            require(list(picker)[:2] == ["discover", "address"], "Missing setup choices")
+            # A typo should be editable, even when entered from the phone
+            # as a browser link. Never carry its web route into the field.
+            with socket.socket() as closed:
+                closed.bind(("127.0.0.1", 0))
+                typo = f"Http://127.0.0.1:{closed.getsockname()[1]}"
+                error = page("home", "address", typo + "/web/index.html#!/home")
+                require(error["address"]["text"] == typo and "reconnect" in error,
+                        "Missing editable address")
+                require("reconnect" in page("home", "reconnect") and not LOGIN.exists(),
+                        "Retry did not preserve the setup page")
+            again = page("home", "address", "Http://127.0.0.1:8096/web/#/home")
+            require("code" in again and "discover" in page("home", "cancel") and not LOGIN.exists(),
+                    "Could not change servers before approval")
             start = time.monotonic()
             replies = page("home", "discover")
             elapsed = time.monotonic() - start

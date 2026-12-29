@@ -243,10 +243,11 @@ receiver still need independent measurements.
 * On a compatible build turn on Networking, Lumo Hub and Lumo
   Player in System. Open Home → Apps → Lumo Player. A Hub or
   app lock applies before the server page opens.
-* The owner picks a server or types its address, then confirms a
-  six-digit Quick Connect code in a signed-in Jellyfin client. Show why
-  a server failed and offer a retry and the settings. The server
-  credential belongs to Player alone.
+* [Find Servers](../player/README.md#finding-a-server) has first focus.
+  OK starts the local search. Down opens the manual route. A failed
+  connection leaves the address available to edit during this visit.
+  Choose a server, then confirm the six-digit Quick Connect code in
+  a signed-in Jellyfin client. Only Player keeps the server credential.
 * Begin with Continue Watching, next episodes and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned

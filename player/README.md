@@ -70,6 +70,21 @@ decoded picture. It cannot measure panel motion.
 
 ## Finding a server
 
+Open **Home → Apps → Lumo Player** and press **OK** on **Find Servers**.
+Choose a server you recognize. In a Jellyfin app already signed in
+to that server, open your profile and choose [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/).
+Enter the TV's six digits there. The library opens automatically.
+
+For manual setup, press **Down** once to **Server Address**. Type a
+local name, a private IP, a name with a port or an HTTPS URL. A
+typed Jellyfin Web link ending in `/web/` or `/web/index.html`
+can include a browser fragment. Player removes that client suffix
+and keeps the proxy prefix. Scheme capitalization is accepted.
+After a failed connection, use **Try Again** or **Edit Address**.
+The draft stays only in this visit. Input with credentials, a query
+or invalid syntax is never offered again. **Change Server** drops a
+pending code and clears the draft.
+
 **Find Servers** asks on the TV's local IPv4 networks using
 [Jellyfin discovery](https://jellyfin.org/docs/general/post-install/networking/).
 It waits 600 ms for nearby replies, then tries once more if necessary,
