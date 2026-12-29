@@ -276,32 +276,45 @@ def discovery(viewer):
         with player(), visit():
             picker = page()
             require(list(picker)[:2] == ["discover", "address"], "Missing setup choices")
-            # A typo should be editable, even when entered from the phone
-            # as a browser link. Never carry its web route into the field.
-            with socket.socket() as closed:
-                closed.bind(("127.0.0.1", 0))
-                typo = f"Http://127.0.0.1:{closed.getsockname()[1]}"
-                error = page("home", "address", typo + "/web/index.html#!/home")
-                require(error["address"]["text"] == typo and "reconnect" in error,
-                        "Missing editable address")
-                require("reconnect" in page("home", "reconnect") and not LOGIN.exists(),
-                        "Retry did not preserve the setup page")
-            again = page("home", "address", "Http://127.0.0.1:8096/web/#/home")
-            require("code" in again and "discover" in page("home", "cancel") and not LOGIN.exists(),
-                    "Could not change servers before approval")
+            alias = os.getenv("LUMO_DISCOVERY_ALIAS") == "1"
+            if not alias:
+                # A typo should be editable, even when entered from the phone
+                # as a browser link. Never carry its web route into the field.
+                with socket.socket() as closed:
+                    closed.bind(("127.0.0.1", 0))
+                    typo = f"Http://127.0.0.1:{closed.getsockname()[1]}"
+                    error = page("home", "address", typo + "/web/index.html#!/home")
+                    require(error["address"]["text"] == typo and "reconnect" in error,
+                            "Missing editable address")
+                    require("reconnect" in page("home", "reconnect") and not LOGIN.exists(),
+                            "Retry did not preserve the setup page")
+                again = page("home", "address", "Http://127.0.0.1:8096/web/#/home")
+                require("code" in again and "discover" in page("home", "cancel") and not LOGIN.exists(),
+                        "Could not change servers before approval")
             start = time.monotonic()
             replies = page("home", "discover")
             elapsed = time.monotonic() - start
             found = [key for key in replies if key.startswith("server.")]
             require(len(found) == 1 and not LOGIN.exists(), "Expected one unsigned server")
-            code = page("servers", found[0])["code"]["fact"]
+            value = None
+            if alias:
+                offer = replies[found[0]]
+                require("asks" in offer and "container.invalid" not in str(replies),
+                        "Expected an editor without the other host")
+                value = offer["text"]
+                require(value == "http://192.168.73.3:8096", "Expected the local sender only")
+                require(not LOGIN.exists() and found[0] in page("servers"), "Server chosen automatically")
+            else:
+                require("asks" not in replies[found[0]], "Unexpected address review")
+            code = page("servers", found[0], value)["code"]["fact"]
             require(len(code) == 6 and code.isascii() and code.isdigit() and not LOGIN.exists(),
                     "Expected Quick Connect before any saved account")
             require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
             require("refresh" in page() and "search" in page() and LOGIN.is_file(), "Missing library")
             require("confirm" in page("logout") and "address" in page("logout", "confirm")
                     and not LOGIN.exists(), "Login remained on sign-out")
-    print(f"Found Jellyfin without a default route in {elapsed:.3f} s. Quick Connect and sign-out passed.")
+    kind = "via the sender address editor" if alias else "without a default route"
+    print(f"Found Jellyfin {kind} in {elapsed:.3f} s. Quick Connect and sign-out passed.")
 
 
 def run(viewer, *, unindexed=False):

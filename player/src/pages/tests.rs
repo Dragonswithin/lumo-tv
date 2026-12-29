@@ -453,6 +453,43 @@ fn failed_setup_keeps_only_an_editable_address_during_this_visit() {
 }
 
 #[test]
+fn a_review_row_needs_the_viewer_to_submit_an_address() {
+    let mut visit = Visit::new(8);
+    let mut sample = Sample::without_account();
+    let draft = "https://192.168.8.2:8920/TV";
+    visit.setup.servers.push(Server {
+        name: "Library".into(),
+        address: draft.into(),
+        review: true,
+    });
+    let page = read(&mut visit, &mut sample, "servers");
+    let row = &page.rows[0];
+    assert_eq!(row.id, "server.0");
+    assert!(row.title.contains("Library") && row.help.contains("HTTPS"));
+    assert!(matches!(&row.value, Value::Text(q) if q.text == draft));
+    let select = |choice| choose("servers", "server.0", choice);
+    assert!(
+        visit
+            .request(&mut sample, &select(Choice::Action), false)
+            .is_err()
+    );
+    assert_eq!(sample.identity(), Account::Nobody);
+    let edited = format!("{}/web/index.html#!/home", crate::sample::ADDRESS);
+    let (code, _) = ask_page(
+        &mut visit,
+        &mut sample,
+        &select(Choice::Text(edited)),
+        false,
+    );
+    assert_eq!(code.rows[0].value, Value::Fact(CODE.into()));
+    assert!(
+        visit
+            .request(&mut sample, &select(Choice::Text(draft.into())), false)
+            .is_err()
+    );
+}
+
+#[test]
 fn no_answers_leave_both_retry_and_manual_entry_on_screen() {
     let visit = Visit::new(8);
     let empty = visit.setup.found();

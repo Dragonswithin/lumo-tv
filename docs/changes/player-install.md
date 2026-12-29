@@ -307,6 +307,21 @@ A focused host check verified that status reads hide the code
 and address. Five sample screens were checked at 1920 × 1080 in
 the host renderer. Physical setup and readability are still open.
 
+### When Jellyfin advertises a different host
+
+The first search would discard an answer with a hostname or an
+address inside a container. The [server list](../../player/README.md#finding-a-server)
+now offers the numeric sender for review. It keeps the advertised
+port, scheme and base path. Direct answers come first and replace
+duplicate drafts. A draft leaves the retry in place.
+
+In the isolated lab, Jellyfin 12.4 advertised an unreachable name.
+Player offered the local sender in 2.105 s. Submitting that address
+reached Quick Connect, then approval opened the library. Sign-out
+cleared the session. A loopback check sent a container reply first,
+then a matching address on the retry. Only the matching answer got
+a one-step action. Neither check used the owner's server.
+
 ## Opening Player from Installed apps
 
 On December 29, 2026 UTC the reference TV moved from `2f4561eaaa97`
@@ -329,3 +344,29 @@ return an inventory. The remote can use app inputs and native apps
 observed running on SmartCast. Unconfirmed suggestions have a separate
 heading. The stock paths were checked against simulated replies on the
 host. The reference TV stayed on Lumo.
+
+## Resume on return to a title
+
+On the M60-D1, Back after the first play of a title left the focus
+on [Play from Beginning](../lumo-player.md#resume-with-the-test-server).
+The row had kept its ID while its meaning changed. In `769becf40d99`,
+the title now prefers Resume when it appears in place of Play.
+Down still reaches Play from Beginning. A track choice keeps focus on
+the corresponding settings row.
+
+A virtual phone in the closed ARM guest started a silent Jellyfin
+movie and paused at 1,885 ms. Back selected Resume. With one OK the
+next advancing position was 2,024 ms. Returning to the search left the
+same result highlighted. The temporary account signed out and the
+guest returned to HDMI. This package includes the previously checked
+rear Input dismissal of a pairing code.
+
+The earlier Player guest started the address review with no HTTP
+request. Canceling left no saved sign-in. Submitting the suggested
+address reached Quick Connect. After approval, two films appeared
+behind 64 skipped albums in two requests. Sign-out cleared the session.
+
+One forward package is ready from `141d1880ebd3`. Only Base, Player,
+the additions checksum and the release number differ. Both Web
+compatibility checks accepted the unchanged receiver and media sources.
+The TV has not received this update.

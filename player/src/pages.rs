@@ -261,14 +261,16 @@ impl Visit {
                 self.setup.search(library);
                 next = "servers".into();
             }
-            (player::ROOT | "servers", "address", Choice::Text(address)) => {
+            // Only a visible text row can submit an edited address.
+            (player::ROOT, "address", Choice::Text(address))
+            | ("servers", _, Choice::Text(address)) => {
                 self.setup
                     .connect(library, account::server_address(address));
             }
             (player::ROOT, "reconnect", _) => {
                 self.setup.retry(library)?;
             }
-            ("servers", _, _) => {
+            ("servers", _, Choice::Action) => {
                 let i: usize = row
                     .strip_prefix("server.")
                     .and_then(|n| n.parse().ok())

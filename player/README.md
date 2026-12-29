@@ -143,9 +143,13 @@ pending code and clears the draft.
 [Jellyfin discovery](https://jellyfin.org/docs/general/post-install/networking/).
 It waits 600 ms for nearby replies, then tries once more if necessary,
 including the limited broadcast. The listening window is 2.1 seconds.
-Only a matching sender address is offered. Selecting an HTTPS result
-still requires a trusted certificate. A proxy name, a separate subnet
-or disabled discovery may require **Server Address**.
+Direct matches come first. A server that lists a name or a different
+private address can appear under **Check address**. Press OK to
+review the sender's local IP with the original port and path. Choose
+**Done** to try it or edit it first. If your server uses HTTPS, enter
+its usual name if needed for the certificate. Player never looks up or
+contacts another host on the strength of a reply. A separate subnet or
+disabled discovery may still require **Server Address**.
 
 Run `make check-player-discovery` after `make fetch-jellyfin`.
 The Linux lab needs user and network namespaces, iproute2, util-linux
@@ -155,6 +159,11 @@ found the one disposable Jellyfin 12.4 server in 662 ms in this lab,
 reached Quick Connect, opened the library after approval and removed the saved login
 at sign-out. This is a host test. It does not establish the cause on a
 particular TV network.
+
+Use `make check-player-discovery PLAYER_DISCOVERY=alias` to give
+the disposable server an unusable advertised name. Check that Player
+offers only the numeric sender for review and reaches Quick Connect
+after the viewer submits that address.
 
 ## One server per session
 

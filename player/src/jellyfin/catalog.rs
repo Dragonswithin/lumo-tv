@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Library information, subject to the same video limits as Cast.
-//! `music` knows where the lists with songs are, and `books` which files are an audiobook.
+//! `listing` reads a long list in pages, `music` knows where the lists with songs are, and `books` which files are an audiobook.
 //! Keep only fields used by a page or the selected media source.
 use super::*;
 use crate::library::books::{is_one, merge};
@@ -8,14 +8,6 @@ use crate::library::music::Part;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
-/// A folder can have this many other entries in a row before its next film. The server leaves out
-/// the photos, but a folder for everything can have thousands of books. They would use up the time
-/// of the whole call.
-const OTHERS: usize = 1024;
-/// Entries in one answer. Each takes about 450 bytes, far below the limit for an answer. The way to
-/// the server and back counts more: in steps of 64, a server that needs a tenth of a second for an
-/// answer took 8 s for `MOST_ITEMS`, which is all the time that a call has.
-const STEP: usize = 256;
 /// A film in more files than this has only the first of them on its page.
 const PARTS: usize = 24;
 
@@ -248,66 +240,6 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
 }
 
 impl Active {
-    fn entries(&self, api: &str, max: usize, until: Instant) -> Result<Vec<Item>> {
-        self.read(api, max, until, item)
-    }
-    /// Everything in a list that `form` makes something of.
-    pub(super) fn read<T>(
-        &self,
-        api: &str,
-        max: usize,
-        until: Instant,
-        form: impl Fn(&Value) -> Option<T>,
-    ) -> Result<Vec<T>> {
-        let mut start = 0;
-        let mut result = Vec::new();
-        let mut seen = HashSet::new();
-        let mut others = 0;
-        while start < max {
-            let count = (max - start).min(STEP);
-            let path = format!(
-                "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=false&EnableUserData=true",
-                self.user_id
-            );
-            let answer = self.client.json(&path, None, until).map_err(error)?;
-            let list = answer["Items"].as_array().ok_or(BAD)?;
-            if list.is_empty() {
-                break;
-            }
-            if start != 0
-                && answer["StartIndex"]
-                    .as_u64()
-                    .is_some_and(|n| n != start as u64)
-            {
-                return Err(BAD);
-            }
-            let (before, known) = (result.len(), seen.len());
-            result.extend(
-                list.iter()
-                    .take(max - start)
-                    .filter(|v| {
-                        identifier(&v["Id"]).is_ok_and(|id| seen.insert(id.to_ascii_lowercase()))
-                    })
-                    .filter_map(&form),
-            );
-            start += list.len();
-            others = if before == result.len() {
-                others + list.len()
-            } else {
-                0
-            };
-            // A page without anything new would come again and again.
-            if answer["TotalRecordCount"]
-                .as_u64()
-                .is_none_or(|n| n <= start as u64)
-                || known == seen.len()
-                || others >= OTHERS
-            {
-                break;
-            }
-        }
-        Ok(result)
-    }
     pub(super) fn home(&self, until: Instant) -> Result<Home> {
         let is_of_books = |view: &Value| view["CollectionType"] == "books";
         let folder = |view: &Value| Some((item(view)?, is_of_books(view)));
@@ -462,74 +394,6 @@ mod tests {
         assert!(!picture(&v).unwrap().is_original);
         v["Rotation"] = Value::Null;
         assert!(picture(&v).unwrap().is_original);
-    }
-    // Serves this many entries in pages. The first of them are photos.
-    // The listener closes with the last expected request.
-    fn folder(
-        photos: usize,
-        films: usize,
-        requests: usize,
-    ) -> (Active, std::thread::JoinHandle<()>) {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let client = Client::new(&address, "id", Arc::new(RootCertStore::empty())).unwrap();
-        let server = std::thread::spawn(move || {
-            for _ in 0..requests {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut head = [0; 4096];
-                let n = stream.read(&mut head).unwrap();
-                let head = std::str::from_utf8(&head[..n]).unwrap();
-                let (_, start) = head.split_once("StartIndex=").unwrap();
-                let start: usize = start.split_once('&').unwrap().0.parse().unwrap();
-                let items: Vec<_> = (start..photos + films)
-                    .take(STEP)
-                    .map(|i| {
-                        let kind = if i < photos { "Photo" } else { "Movie" };
-                        json!({"Id":format!("{i:032x}"),"Name":format!("{i}"),"Type":kind})
-                    })
-                    .collect();
-                let body =
-                    json!({"Items":items,"StartIndex":start,"TotalRecordCount":photos+films})
-                        .to_string();
-                let length = body.len();
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
-                )
-                .unwrap();
-            }
-        });
-        let active = Active {
-            name: "Server".into(),
-            user: "Viewer".into(),
-            user_id: "a".repeat(32),
-            client,
-            check: None,
-            opened: None,
-            playing: None,
-        };
-        (active, server)
-    }
-    #[test]
-    fn films_after_many_photos_are_still_in_the_folder() {
-        let (active, server) = folder(2 * STEP + 2, 3, 3);
-        let films = active.entries("/Items?", MOST_ITEMS, end()).unwrap();
-        let names: Vec<_> = films.iter().map(|film| film.name.as_str()).collect();
-        let expected: Vec<_> = (0..3).map(|i| (2 * STEP + 2 + i).to_string()).collect();
-        assert_eq!(names, expected);
-        server.join().unwrap();
-        // Nothing to show in all of it.
-        let (active, server) = folder(5000, 0, OTHERS / STEP);
-        assert_eq!(active.entries("/Items?", MOST_ITEMS, end()), Ok(vec![]));
-        server.join().unwrap();
-        // The longest list leaves a slow server a quarter of a second for each answer.
-        let requests = MOST_ITEMS.div_ceil(STEP);
-        assert!(PATIENCE / requests as u32 >= Duration::from_millis(250));
-        let (active, server) = folder(0, MOST_ITEMS, requests);
-        let films = active.entries("/Items?", MOST_ITEMS, end()).unwrap();
-        assert_eq!(films.len(), MOST_ITEMS);
-        server.join().unwrap();
     }
     #[test]
     fn a_film_has_another_type_in_each_kind_of_library() {

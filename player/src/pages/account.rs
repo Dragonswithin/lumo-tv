@@ -84,17 +84,29 @@ impl Setup {
             ..Page::default()
         };
         for (i, item) in self.servers.iter().enumerate() {
+            let id = format!("server.{i}");
+            if item.review {
+                let mut row = ask(&id, "Check Server Address", &item.address);
+                row.title = words::cut(&format!("Check address · {}", item.name), 64);
+                let hint = if item.address.starts_with("https://") {
+                    "Use your usual HTTPS name if the certificate needs it."
+                } else {
+                    "Use HTTP only on a trusted network."
+                };
+                let help = format!(
+                    "This server listed a different host. Press OK to check or edit the local address. {hint}  {}",
+                    item.address
+                );
+                page.rows.push(row.with_help(&words::cut(&help, 240)));
+                continue;
+            }
             let help = format!(
                 "{}  ·  Press OK for a Quick Connect code. Only continue if you recognize this server.",
                 item.address
             );
             page.rows.push(
-                Row::new(
-                    &format!("server.{i}"),
-                    &words::cut(&item.name, 64),
-                    Value::Action,
-                )
-                .with_help(&words::cut(&help, 240)),
+                Row::new(&id, &words::cut(&item.name, 64), Value::Action)
+                    .with_help(&words::cut(&help, 240)),
             );
         }
         let help = if self.servers.is_empty() {

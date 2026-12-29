@@ -23,6 +23,9 @@ elif [[ ${3:-} == player ]]; then
         --ro-bind "$PWD/lab/player_books.py" /player_books.py
         --ro-bind "$PWD/lab/player.py" /player_client.py --setenv LUMO_TEST_LIBRARY isolated
         --setenv LUMO_PLAYER_CHECK "${4:-server}")
+    if [[ ${4:-} == discovery && ${PLAYER_DISCOVERY:-direct} == alias ]]; then
+        options+=(--setenv LUMO_DISCOVERY_ALIAS 1)
+    fi
     if [[ ${4:-} == uhd ]]; then
         sample=$(realpath -e -- "${PLAYER_UHD:?Name the 40 second clear HEVC lab MP4}")
         [[ -f $sample && -r $sample ]] || exit 2

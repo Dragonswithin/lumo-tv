@@ -5,6 +5,7 @@ from contextlib import contextmanager, suppress
 import hashlib
 import http.client
 import json
+import os
 from pathlib import Path
 import secrets
 import select
@@ -29,10 +30,13 @@ SEEK_FAR = 40.5  # Seconds, between two IDRs
 @contextmanager
 def server(*, sender=False):
     web = ["--webdir", "/jellyfin/jellyfin-web"] if sender else ["--nowebclient"]
+    published = []
+    if os.getenv("LUMO_DISCOVERY_ALIAS") == "1" and os.getenv("LUMO_PLAYER_CHECK") == "discovery":
+        published = ["--published-server-url", "http://container.invalid:8096"]
     with open("startup.log", "wb") as log, subprocess.Popen([
         "/jellyfin/jellyfin", "--datadir", "/work/data", "--configdir", "/work/config",
         "--cachedir", "/work/cache", "--logdir", "/work/log", "--ffmpeg", "/ffmpeg/ffmpeg",
-        *web, "--nonetchange",
+        *web, *published, "--nonetchange",
     ], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT) as process:
         try:
             # The setup listener answers before the normal media server starts.
@@ -400,7 +404,6 @@ def tv_library(mode):
 def main():
     interfaces = [(1, "lo")]
     if sys.argv[1:] == ["--player"]:
-        import os
         if os.getenv("LUMO_PLAYER_CHECK") == "discovery":
             interfaces.append((2, "playerlab"))
     require(socket.if_nameindex() == interfaces and Path.cwd() == Path("/work"),

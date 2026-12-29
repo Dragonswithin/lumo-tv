@@ -54,6 +54,10 @@ position was 7.342 s. The first advancing report was 7.422 s.
 Paused jumps went from 9.027 s to 19.027 s and back. The film
 finished and returned to the same row. The guard stayed at one.
 
+A [later guest check](changes/player-install.md#resume-on-return-to-a-title)
+found Resume selected automatically and one OK continued the film.
+This change still awaits a physical check.
+
 The initial pause report was 7.210 s, 132 ms behind the saved
 position. With the [pause correction](changes/player-install.md#the-final-paused-position)
 on `bea61c6d1fd9`, the final paused time and saved position
@@ -97,6 +101,22 @@ Both films returned to the same search result. Both sign-outs reached
 the server, the local account was gone and HDMI-5 and sound settings
 were restored. A correctly declared 24 fps file, MP4 and a panel
 check remain open.
+
+## Mixed libraries
+
+Player reads at most 5,000 server entries from a folder, in groups
+of up to 256. An earlier version stopped on the first page with no
+new playable rows. With a group of photos before the films, that left
+an empty folder. The [reader](../player/src/jellyfin/listing.rs) now
+uses the server position to keep looking, for up to 1,024 entries in a
+row that it cannot show. It skips duplicates and rejects an incorrect
+position. When the server omits the position, repeating the same page
+of IDs ends the search.
+
+In a host check with a limit of 769 entries, Player read offsets
+0, 256, 512 and 768. It found 257 distinct movies after skipping the
+photos and a duplicate page. The time limit still applies to the
+whole request. A very large library can exceed either limit.
 
 ## Evidence on December 28, 2026
 

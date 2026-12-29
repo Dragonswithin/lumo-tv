@@ -133,6 +133,13 @@ impl Origin {
         format!("{scheme}://{}{}", self.authority, self.prefix)
     }
 
+    /// A discovery reply may name a host behind a proxy or container.
+    /// Only the packet's sender can be offered in the address editor.
+    pub(crate) fn at_sender(&self, sender: std::net::Ipv4Addr) -> String {
+        let scheme = if self.tls { "https" } else { "http" };
+        format!("{scheme}://{sender}:{}{}", self.port, self.prefix)
+    }
+
     pub(super) fn path(&self, path: &str) -> Result<String> {
         let plain = path.split('?').next().unwrap_or_default();
         if !path.starts_with('/')
