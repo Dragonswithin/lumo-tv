@@ -211,6 +211,148 @@ fn the_initial_stream_can_already_have_used_its_video_conversion() {
     ));
 }
 
+fn change() -> DecoderLimit {
+    DecoderLimit {
+        previous: Some([320, 180]),
+        next: [720, 1280],
+        at: 4_000_000,
+    }
+}
+
+#[test]
+fn conversion_restores_shape_at_the_picture_and_after_seeking_across_the_cut() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 3);
+    c.unsupported_sequence(7, change(), now);
+    for (number, from, delivered, expected) in [
+        (8, 3, [320, 180], true),
+        (9, 6, [320, 180], true),
+        (10, 1, [320, 180], true),
+        (11, 5, [606, 1080], false),
+    ] {
+        if number > 8 {
+            c.order(Order::Seek(sec(from)), now);
+        }
+        c.packet(Message::new(number, Kind::Start, from as i64 * 1_000_000));
+        c.packet(Message::of_shape(number, delivered));
+        c.events.clear();
+        if from < 4 {
+            for pts in [3_999_999, 4_083_000, 4_042_000] {
+                c.packet(Message::new(number, Kind::Picture, pts));
+            }
+            assert_eq!(c.events.len(), 3);
+            c.events.clear();
+        }
+        let at = from.max(4) as i64 * 1_000_000;
+        c.packet(Message::new(number, Kind::Picture, at));
+        c.packet(Message::new(number, Kind::Picture, at + 41_667));
+        if expected {
+            assert!(matches!(c.next_event(),Some(Event::Wire(m)) if m.shape() == Some([608,1080])));
+        }
+        assert!(
+            matches!(c.next_event(), Some(Event::Wire(m)) if m.kind == Kind::Picture && m.pts == at)
+        );
+        assert_eq!(c.events.len(), 1);
+    }
+    assert_eq!(change().refit([600, 400]), None);
+    assert_eq!(
+        DecoderLimit {
+            next: [1920, 1080],
+            ..change()
+        }
+        .refit([320, 180]),
+        None
+    );
+}
+
+#[test]
+fn a_conversion_can_round_or_omit_the_change_time() {
+    let mut refit = Refit {
+        at: 3_999_700,
+        size: [608, 1080],
+        later: None,
+    };
+    assert!(!refit.due(3_999_000, sec(3)));
+    assert!(refit.due(4_000_000, sec(3)));
+    assert!(!refit.due(4_083_000, sec(3)));
+    assert!(!refit.due(4_042_000, sec(3)));
+    assert!(refit.due(4_125_000, sec(3)));
+}
+
+#[test]
+fn a_late_sequence_change_converts_once_from_the_held_picture_and_keeps_the_tracks() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 9);
+    c.title.selected = Selection {
+        sound: Some(2),
+        subtitles: Some(3),
+    };
+    c.order(Order::Pause, now);
+    let held = Duration::from_millis(9130);
+    c.hear(&Message::new(7, Kind::Held, 9_130_000), now);
+    c.unsupported_sequence(7, change(), now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Open { number: 8, wish, convert: true })
+        if wish.from == held && wish.sound == Some(2))
+    );
+    assert_eq!(c.selection().subtitles, Some(3));
+    assert_eq!(saves(&mut c).last(), Some(&(Moment::Ends, held)));
+    c.hear(&Message::new(7, Kind::Failed, 0), now);
+    c.packet(Message::new(8, Kind::Start, 9_130_000));
+    assert!(matches!(c.events.back(), Some(Event::Wire(m)) if m.kind == Kind::Pause));
+    c.hear(&Message::new(8, Kind::VideoReady, 0), now);
+    c.hear(&Message::new(8, Kind::Held, 9_130_000), now);
+    assert_eq!(c.film().state, State::Paused);
+    c.unsupported_sequence(7, change(), now);
+    assert_eq!(c.film().state, State::Paused);
+    c.unsupported_sequence(8, change(), now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Over { position, finished: false, .. })
+        if *position == held)
+    );
+    assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+}
+
+#[test]
+fn a_sequence_change_before_a_seek_is_visible_uses_the_requested_position() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    ready(&mut c, now, 9);
+    c.order(Order::Seek(sec(18)), now);
+    c.packet(Message::new(8, Kind::Start, 18_000_000));
+    c.hear(&Message::new(8, Kind::VideoReady, 0), now);
+    c.unsupported_sequence(8, change(), now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Open { number: 9, wish, convert: true })
+        if wish.from == sec(18))
+    );
+    c.order(Order::Stop, now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Over { position, finished: false, .. })
+        if *position == sec(9))
+    );
+}
+
+#[test]
+fn an_unexplained_failure_on_an_active_decoder_never_requests_conversion() {
+    for kind in [Kind::Failed, Kind::VideoRefused] {
+        let now = Instant::now();
+        let mut c = film(now, true);
+        ready(&mut c, now, 4);
+        c.hear(&Message::new(7, kind, 0), now);
+        assert!(matches!(
+            c.events.back(),
+            Some(Event::Over {
+                finished: false,
+                ..
+            })
+        ));
+        assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+    }
+}
+
 #[test]
 fn a_seek_on_a_running_stream_and_a_refusal_each_reopen_once() {
     let now = Instant::now();

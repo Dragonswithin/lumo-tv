@@ -551,6 +551,85 @@ mod transport {
     }
 
     #[test]
+    #[ignore = "generated AVC sequence change"]
+    fn a_new_sequence_beyond_the_decoder_limit_converts_at_the_display_clock() {
+        let (room, _) = make_file(
+            "change",
+            "libx264",
+            "first.mp4",
+            &["-bf", "0", "-t", "2", "-x264-params", "repeat-headers=1"],
+        );
+        let (_tall, second) = make_file(
+            "tall",
+            "libx264",
+            "second.mp4",
+            &[
+                "-bf",
+                "0",
+                "-t",
+                "2",
+                "-x264-params",
+                "repeat-headers=1",
+                "-vf",
+                "scale=720:1280,setsar=1",
+            ],
+        );
+        fs::copy(second, room.0.join("second.mp4")).unwrap();
+        fs::write(room.0.join("list"), "file first.mp4\nfile second.mp4\n").unwrap();
+        assert!(
+            Command::new("ffmpeg")
+                .current_dir(&room.0)
+                .args([
+                    "-v", "error", "-nostdin", "-f", "concat", "-i", "list", "-c:v", "copy",
+                    "film.mkv"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut t = Transport::new().unwrap();
+        let (mut peer, first) = begin_for(&mut t, Duration::from_secs(4));
+        t.loaded(first, Ok(feed(&room.0.join("film.mkv"), first)));
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut pictures = 0;
+        loop {
+            turn(&mut t, &peer, end);
+            while let Some(event) = t.next_event() {
+                match event {
+                    Event::Open {
+                        number,
+                        wish,
+                        convert,
+                    } => {
+                        assert!(convert);
+                        assert_eq!(number, first + 1);
+                        assert_eq!(wish.from, Duration::from_secs(1));
+                        assert!(pictures >= 24);
+                        t.order(Order::Stop, Instant::now());
+                        return;
+                    }
+                    Event::Over { .. } => panic!("the sequence change ended the film"),
+                    _ => {}
+                }
+            }
+            while let Some(m) = peer.take().unwrap() {
+                if m.kind == Kind::Picture {
+                    assert!(m.pts < 2_000_000, "oversized picture reached Base");
+                    pictures += 1;
+                    if pictures == 1 {
+                        say(&mut peer, first, Kind::VideoReady, 0);
+                    }
+                    // Let the reader reach the new header at two seconds
+                    // while the display remains at one second.
+                    if pictures == 24 {
+                        say(&mut peer, first, Kind::Clock, 1_000_000);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "generated silent file without Matroska cues"]
     fn a_long_jump_without_an_index_asks_the_server_once_and_stays_paused() {
         let (_room, source) = make_file(

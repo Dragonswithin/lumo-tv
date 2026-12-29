@@ -12,6 +12,7 @@ use lumo_line::cast::media::{Kind, Message};
 use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Result};
 use std::time::{Duration, Instant};
+pub use video::DecoderLimit;
 
 const BAD: &str = "The film could not be read.";
 const REFUSED: &str = "Neither the file nor the server stream fits this TV.";

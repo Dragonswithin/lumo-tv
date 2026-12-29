@@ -9,7 +9,45 @@ use lumo_line::cast::{
     video::{Code, annex::AnnexB, hevc},
 };
 use lumo_line::player::FilmRate;
-use std::io::Result;
+use std::io::{Error, ErrorKind, Result};
+
+// A parsed sequence that the TV cannot decode can be converted by
+// the server. A broken packet or a missing header has no such proof.
+#[derive(Debug, Clone, Copy)]
+pub struct DecoderLimit {
+    pub at: i64,
+    pub previous: Option<[u16; 2]>,
+    pub next: [u16; 2],
+}
+
+impl std::fmt::Display for DecoderLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This picture exceeds the TV's decoder limits.")
+    }
+}
+
+impl std::error::Error for DecoderLimit {}
+
+impl DecoderLimit {
+    /// Jellyfin can convert later sequences into the original fixed
+    /// rectangle without adjusting the pixel aspect. Preserve a new
+    /// server shape. Otherwise fit the known aspect into the TV frame.
+    pub fn refit(self, output: [u16; 2]) -> Option<[u16; 2]> {
+        use lumo_line::graphics::{HEIGHT, WIDTH};
+        let [old_w, old_h] = output.map(u32::from);
+        let [w, h] = self.next.map(u32::from);
+        if self.previous != Some(output) || old_w * h == old_h * w {
+            return None;
+        }
+        let fit = if w * HEIGHT > h * WIDTH {
+            [WIDTH, (WIDTH * h + w / 2) / w]
+        } else {
+            [(HEIGHT * w + h / 2) / h, HEIGHT]
+        }
+        .map(|n| n as u16);
+        fit.iter().all(|n| SIDE.contains(n)).then_some(fit)
+    }
+}
 
 pub(super) struct Video {
     pub code: Code,
@@ -44,27 +82,39 @@ fn shape(size: [u16; 2], pixel: Option<(i32, i32)>) -> Result<[u16; 2]> {
     Ok([side(width)?, side(height)?])
 }
 
-fn admission(code: Code, data: &[u8]) -> Result<Option<[u16; 2]>> {
+fn admission(
+    code: Code,
+    data: &[u8],
+    previous: Option<[u16; 2]>,
+    at: i64,
+) -> Result<Option<[u16; 2]>> {
+    let limit = |next| Error::new(ErrorKind::Unsupported, DecoderLimit { previous, next, at });
     let mut size = None;
     match code {
         Code::H264 => {
             for set in h264::headers(data) {
-                let set = set.filter(|s| s.fits()).ok_or_else(unsupported)?;
-                size.get_or_insert(shape(set.visible, set.pixel)?);
+                let set = set.ok_or_else(unsupported)?;
+                let display = shape(set.visible, set.pixel)?;
+                if !set.fits() {
+                    return Err(limit(display));
+                }
+                size.get_or_insert(display);
             }
         }
         Code::Hevc => {
             for set in hevc::headers(data) {
                 let set = set.ok_or_else(unsupported)?;
+                let depth = set.depth.ok_or_else(unsupported)?;
+                let display = shape(set.visible, set.pixel)?;
                 let [w, h] = set.coded;
                 let coded = [
-                    u16::try_from(w).map_err(|_| unsupported())?,
-                    u16::try_from(h).map_err(|_| unsupported())?,
+                    u16::try_from(w).map_err(|_| limit(display))?,
+                    u16::try_from(h).map_err(|_| limit(display))?,
                 ];
-                if code.rate(coded).is_none() || !matches!(set.depth, Some([8, 8] | [10, 10])) {
-                    return Err(unsupported());
+                if code.rate(coded).is_none() || !matches!(depth, [8, 8] | [10, 10]) {
+                    return Err(limit(display));
                 }
-                size.get_or_insert(shape(set.visible, set.pixel)?);
+                size.get_or_insert(display);
             }
         }
         _ => return Err(unsupported()),
@@ -132,7 +182,8 @@ impl Video {
             data.extend_from_slice(&frame);
             data
         };
-        let new = admission(self.code, &bytes)?;
+        let pts = packet.pts / 1000;
+        let new = admission(self.code, &bytes, self.shape, pts)?;
         if first && new.is_none() {
             return Err(unsupported());
         }
@@ -146,7 +197,6 @@ impl Video {
                 None => Message::of_shape(number, s),
             }
         });
-        let pts = packet.pts / 1000;
         if self.newest.is_none_or(|v| pts > v) {
             self.previous = self.newest.replace(pts);
         } else if self.newest != Some(pts) && self.previous.is_none_or(|v| pts > v) {
@@ -168,7 +218,8 @@ mod tests {
         let convert = AnnexB::open(Code::H264, &record).unwrap();
         assert!(convert.convert(&packet, true).is_some());
         assert!(convert.recorded(&packet, true).is_none());
-        assert!(admission(Code::H264, &[0, 0, 1, 103, 0, 0, 1, 101]).is_err());
+        let bad_header = admission(Code::H264, &[0, 0, 1, 103, 0, 0, 1, 101], None, 0).unwrap_err();
+        assert!(!bad_header.get_ref().is_some_and(|e| e.is::<DecoderLimit>()));
     }
 
     #[test]

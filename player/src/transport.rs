@@ -262,10 +262,15 @@ impl Transport {
     }
 
     fn exchange(&mut self, now: Instant) -> Outcome<()> {
-        if let Some(number) = self.reader.arrive().map_err(|_| DATA)?
+        if let Some(refusal) = self.reader.arrive().map_err(|_| DATA)?
             && let Some(p) = &mut self.current
         {
-            p.controller.unsupported_jump(number, now);
+            match refusal {
+                reader::Refusal::Jump(n) => p.controller.unsupported_jump(n, now),
+                reader::Refusal::Video(n, limit) => {
+                    p.controller.unsupported_sequence(n, limit, now)
+                }
+            }
             self.events();
         }
         if let Some(p) = &mut self.current {

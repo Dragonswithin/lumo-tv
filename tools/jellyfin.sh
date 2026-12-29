@@ -15,7 +15,7 @@ if [[ ${3:-} == tv || ${3:-} == hd || ${3:-} == transcode || ${3:-} == uhd || ${
     command=("--$3")
 elif [[ ${3:-} == player ]]; then
     app=$work/target/debug/examples/delivery
-    if [[ ${4:-} =~ ^(discovery|service|seek|access|hub|captions)$ ]]; then app=$work/target/debug/lumo-player; fi
+    if [[ ${4:-} =~ ^(discovery|service|change|seek|access|hub|captions)$ ]]; then app=$work/target/debug/lumo-player; fi
     options=(--ro-bind "$app" /player --ro-bind "$PWD/lab/player_service.py" /player_service.py
         --ro-bind "$PWD/lab/player_access.py" /player_access.py
         --ro-bind "$PWD/lab/player_library.py" /player_library.py

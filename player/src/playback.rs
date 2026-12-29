@@ -4,6 +4,7 @@
 //! There is one at a time. `controller` is for a film and `music` for songs and books. Both follow the clock of
 //! the TV, never wait for anything and say with an `Event` what has to happen. The transport and the
 //! assistants need no more than `Playback`, so neither of them asks what it is that plays.
+use crate::feed::DecoderLimit;
 use crate::library::{Moment, Title, Wish};
 use crate::pages::{Queue, Selection, Start};
 use crate::subtitles::Subtitles;
@@ -112,6 +113,8 @@ pub trait Playback {
         self.fail(why);
     }
     fn unsupported_jump(&mut self, number: u32, now: Instant);
+    /// Pictures begin that the decoder of the TV cannot take. Music has none.
+    fn unsupported_sequence(&mut self, _number: u32, _limit: DecoderLimit, _now: Instant) {}
     fn fail(&mut self, why: &'static str);
 
     fn captions(&mut self, _id: &str, _track: u32, _text: Subtitles) {}

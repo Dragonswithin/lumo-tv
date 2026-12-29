@@ -154,15 +154,36 @@ def compare_phone():
         require(max(worst) <= 2, "Server output does not match the upright reference")
 
 
+def changing_movie():
+    """The first four seconds fit. The second AVC sequence needs conversion."""
+    folder = Path("media/Fog")
+    folder.mkdir(parents=True)
+    for name, size, seconds in (("wide", "320x180", 4), ("tall", "720x1280", 6)):
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+            f"testsrc2=size={size}:rate=24:duration={seconds}", "-an", "-c:v", "libx264",
+            "-threads", "2", "-preset", "veryfast", "-g", "48", "-bf", "0",
+            "-sc_threshold", "0", "-x264-params", "repeat-headers=1", name + ".mp4",
+        ], check=True)
+    Path("list").write_text("file wide.mp4\nfile tall.mp4\n")
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-f", "concat", "-i", "list",
+                    "-c:v", "copy", str(folder / "Fog.mkv")], check=True)
+    # Reuse the opening for the library's second, ordinary movie.
+    Path("media/Coast").mkdir()
+    Path("wide.mp4").rename("media/Coast/Coast.mp4")
+
+
 def run(server, library):
     mode = os.environ["LUMO_PLAYER_CHECK"]
-    if mode not in ("mp4", "portrait"):
+    if mode not in ("mp4", "portrait", "change"):
         direct = clip("Fog", "libx264", ".mkv", 36 if mode == "seek" else 10)
         if mode == "seek":
             remove_index(direct)
         direct.with_suffix(".en.srt").write_text("1\n00:00:01,000 --> 00:00:03,000\nFollow the coast.\n")
     convert = mode == "conversion"
-    if mode == "portrait":
+    if mode == "change":
+        changing_movie()
+    elif mode == "portrait":
         phone_movies()
     elif convert:
         folder = Path("media/Dense")
@@ -226,9 +247,9 @@ def run(server, library):
         if mode in ("hub", "captions"):
             import player_service
             return player_service.hub(viewer, captions=mode == "captions")
-        if mode in ("service", "seek"):
+        if mode in ("service", "seek", "change"):
             import player_service
-            return player_service.run(viewer, unindexed=mode == "seek")
+            return player_service.run(viewer, unindexed=mode == "seek", change=mode == "change")
         command = ["prlimit", "--as=67108864", "--", "/player"] if mode == "uhd" else ["/player"]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as process:
             try:
