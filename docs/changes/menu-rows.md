@@ -742,3 +742,39 @@ Keep one rectangle. Compare the first two moves and video counters
 on the same 4K60 fixture. Host redraw counts alone cannot show the
 cadence of the TV. Reverting this Base change restores the full
 four-line rectangle without changing any settings.
+
+## First 4K60 visit with letter bounds
+
+On December 29 the TV kept `8debfe12f36f` on top of
+`c4b5ddbd0bcd`. Two builds matched and only Base and the version
+changed. One closed guest passed the two ARM render tests, login,
+phone pairing, HDMI-5 and all twelve installed file checks.
+
+The same silent 24 s 4K60 HDR10 loop and 18 keys as the
+[earlier run](#first-settings-opening-with-the-idle-clear)
+gave these refresh intervals. Settings opened 4.0 s after the first
+PLAYING report. Key spacing was 840 ms. No live log reader or
+Cast status requests ran during the movements.
+
+| Movement | Single | Double | Longer |
+| --- | ---: | ---: | ---: |
+| Settings opening | 8 | 2 | 1 |
+| First Down | 2 | 4 | 2 |
+| Second Down | 1 | 4 | 0 |
+| Picture down | 73 | 3 | 0 |
+| Picture up | 71 | 5 | 0 |
+| Enter Picture, Back and Exit | 42 | 0 | 1 |
+| All | 197 | 18 | 4 |
+
+All keys reached their targets. Longest acknowledgement 31.8 ms,
+zero failed exchanges. The video finished with 1,440 shown,
+none omitted. The guard rose once on the empty Cast page and stayed
+there. HDMI-5 and silent output settings returned unchanged.
+
+The first two moves had 3 single intervals in 13, previously
+6 in 17. Four intervals took longer than two refreshes, two of
+them during page changes. Six waits for rows during the opening
+took 140.656 ms, previously 97.082 ms. Reducing repaint area has
+no demonstrated speed benefit here. Check whether the delays follow
+the first use of the menu or the early part of the film. A panel
+observation would still be needed to measure time to visible light.

@@ -5,16 +5,26 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `3b77b8530a63` includes the [narrow strip
+**Installed release** `8debfe12f36f` from `8d2444b` limits the
+area repainted when Settings help fades. All 1,440 video frames
+and all 18 keys counted on the [4K60 walk](changes/menu-rows.md#first-4k60-visit-with-letter-bounds).
+The first two Down presses still missed refreshes. Earlier than
+five seconds, the opening also waited for rows. The set returned
+to HDMI-5 at 1080p120 SDR, low latency on.
+
+**Previous release** `c4b5ddbd0bcd` from `910cbea` added
+[protected sound](changes/cast.md#first-licensed-test-with-an-aac-track).
+In the one silent licensed visit the playhead reached 25.133 s
+and stereo frames queued advanced. Five pictures omitted, no
+reported clock waits. Appearance, audible quality, sync and
+subscriber playback remain open. Use video-only fixtures while
+quiet testing continues.
+
+**Earlier release** `3b77b8530a63` includes the [narrow strip
 comparison](changes/cast-portrait.md#comparing-a-narrow-strip)
 from `6970533`. The short and long upright films still missed
 pictures in software. A silent 606 × 1080 version reached 240/240
-on the hardware decoder. The TV returned to HDMI-5 at 1080p120 SDR.
-
-**Ready for a licensed sound check** `c4b5ddbd0bcd` from
-`910cbea` passed [23 ARM tests](changes/cast.md#keeping-protected-sound-out-of-the-plain-decoder)
-in one closed guest. It has not run on the TV. Keep films with
-sound off the set during silent tests, including with volume zero.
+on the hardware decoder.
 
 **Paired app list.** The Android remote and a fresh
 [read-only CLI session](phone-api.md#installed-apps-in-lumo-cli)

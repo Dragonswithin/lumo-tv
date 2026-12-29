@@ -1342,3 +1342,41 @@ AAC decoder handles a sudden transition to short frames. Keep this
 feature unverified until measured on the licensed path. Never
 capture its picture or sound. The change requires Base, the
 receiver library and launcher together. Keep the existing fallback.
+
+## First licensed test with an AAC track
+
+On December 29 the TV accepted `c4b5ddbd0bcd`. The lab sender
+then exercised that Base on a closed guest with synthetic sound
+and pictures. It used generated test tones and no licensed material.
+With 800 ms of AAC and 1,000 ms of video ahead, the first 613,515
+stereo frames on the virtual optical output matched the control
+exactly through all twelve tones. The lab's shorter default of
+350 ms cut some tones short. At 800 ms, after a simulated key delay,
+the first returning optical tone lost about 32 ms. Raising the lead
+to 2,500 ms still lost about 14 ms. The simulated speakers retained
+the full tone in both runs. Keep the usual lead.
+
+AAC, AC-3 and E-AC-3 all reported expiry and continued to 12 s.
+No burst of scrambled sound was detected. Initial Dolby tones were
+short even on the clear controls. Switching to HDMI and back with
+both tracks locked completed the 20 s film. Ending the simulated
+helper failed the film. A clear one immediately played to the
+requested five seconds. The lab sender now reports idle at startup
+and starts a separate delay for each injected fault.
+
+On the TV, one approved visit to Google's licensed public test film
+used AVC and protected AAC. Before loading, the receiver reported
+volume zero, TV speakers were off and the soundbar was muted.
+Only counters were read. The playhead reached 25.133 s. Its slope
+was 1.001 over 23.8 s with zero reported clock waits. Queued stereo
+frames rose from 77,824 at 1,052 ms to 167,936 at 3,001 ms.
+The last display report counted 615 shown and five omitted.
+The earlier video-only test counted 969 shown and none omitted.
+Whether the new omissions coincided with a resolution change or a
+decoder delay remains unknown. The two runs had different lengths.
+
+This verifies progress of the licensed sound queue. Picture appearance,
+listening quality, lip sync and subscriber playback still need their
+own evidence. No recording. Both visits stopped on a timer.
+HDMI-5, the previous receiver level and the muted outputs were
+verified after the test. No change to the output protection policy.
