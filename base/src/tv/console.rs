@@ -41,7 +41,7 @@ fn is_console(name: &str) -> bool {
 
 impl Tv {
     /// Notice a console at the input that the TV shows, or that there is none. The chips need the
-    /// new looks then.
+    /// new looks then, if that makes a difference to them.
     pub(super) fn follow_console(&mut self) -> Option<Order> {
         let input = self.shown();
         let names = [self.settings.input_name(input), self.players.name_at(input)];
@@ -52,8 +52,9 @@ impl Tv {
         if console == self.settings.console() {
             return None;
         }
+        let before = self.looks();
         self.settings.at_console(console);
-        Some(Order::Look)
+        (self.looks() != before).then_some(Order::Look)
     }
 }
 
@@ -197,7 +198,10 @@ mod tests {
         // The next input has none.
         let next = Input::hdmi(2).unwrap();
         assert_eq!(tv.show_open(next, now), Some(Order::Show(next)));
-        assert_eq!(tv.pass(now), Some(Order::Look));
+        // The order takes the looks along at once, so they are right before the TV looks for a
+        // console there, and no other order has to follow.
+        assert_eq!(tv.looks().of(picture, 100).mode, Mode::Standard);
+        assert_eq!(tv.pass(now), None);
         tv.picture(Some(picture), now);
         assert_eq!(modes(&tv, picture), ["Standard"; 2]);
     }

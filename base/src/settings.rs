@@ -341,11 +341,13 @@ impl Settings {
         // These two are also for a movie that lies over the picture of a console.
         let [usual, hdr] = both(None, Purpose::Any);
         let by_purpose = self.chooses_mode(input);
+        // The TV can be on its way from the console to this input.
+        let console = self.console.filter(|at| *at == input);
         Looks {
             usual,
             hdr,
             by_purpose: by_purpose
-                .then(|| Box::new(Purpose::ALL.map(|purpose| both(self.console, purpose)))),
+                .then(|| Box::new(Purpose::ALL.map(|purpose| both(console, purpose)))),
         }
     }
 

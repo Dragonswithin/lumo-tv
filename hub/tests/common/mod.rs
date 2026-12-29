@@ -47,6 +47,9 @@ impl Room {
             now,
         );
         tv.tell_time(Some(Duration::from_secs(1_798_332_660)), now);
+        // The input with the console gets the mode for games. That is over before Hub does anything.
+        assert_eq!(tv.pass(now), Some(Order::Look));
+        assert_eq!(tv.pass(now), None);
         Self {
             files,
             app,
