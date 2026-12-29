@@ -3,8 +3,8 @@
 
 Called from player.py for `make check-player-library`, inside the network namespace of
 tools/jellyfin.sh. `make` writes the generated files before the server starts, and `add`
-turns them into libraries, a collection and a playlist. The Player client in player/examples/delivery.rs then compares
-what it gets. All videos are one silent clip. The photos are empty files, because a
+turns them into libraries, a collection and a playlist. The Player client in
+player/examples/delivery/main.rs then compares what it gets. `player_music.py` has more songs than the one here. All videos are one silent clip. The photos are empty files, because a
 server lists them by their name.
 """
 from copy import copy

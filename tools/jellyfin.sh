@@ -19,6 +19,7 @@ elif [[ ${3:-} == player ]]; then
     options=(--ro-bind "$app" /player --ro-bind "$PWD/lab/player_service.py" /player_service.py
         --ro-bind "$PWD/lab/player_access.py" /player_access.py
         --ro-bind "$PWD/lab/player_library.py" /player_library.py
+        --ro-bind "$PWD/lab/player_music.py" /player_music.py
         --ro-bind "$PWD/lab/player.py" /player_client.py --setenv LUMO_TEST_LIBRARY isolated
         --setenv LUMO_PLAYER_CHECK "${4:-server}")
     if [[ ${4:-} == uhd ]]; then

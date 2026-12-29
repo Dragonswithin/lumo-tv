@@ -183,6 +183,9 @@ def run(server, library):
         if mode == "library":
             import player_library
             player_library.make(direct)
+        if mode == "music":
+            import player_music
+            player_music.make()
         if mode in ("server", "mp4"):
             # A second, unused media region requires the old preparation
             # path, while retaining exactly the same pictures and clock.
@@ -205,6 +208,8 @@ def run(server, library):
         viewer.request("/Users/New", {"Name": "Guest", "Password": viewer.guest_password})
         if mode == "library":
             player_library.add(viewer)
+        if mode == "music":
+            player_music.add(viewer)
         # From here on an ordinary viewer.
         viewer.open_phone()
         if os.environ["LUMO_PLAYER_CHECK"] == "access":
@@ -234,6 +239,8 @@ def run(server, library):
             player_library.compare()
             print("Player found home and music videos behind photos, a show, a film in two files, a collection and a playlist, read four kinds of subtitles and had three others drawn.")
             return
+        if mode == "music":
+            return player_music.compare()
         if mode == "portrait":
             return compare_phone()
         if mode == "uhd":

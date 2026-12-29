@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Driver for lab/player.py. Only the lab's private namespace.
+mod music;
+
 use lumo_player::jellyfin::Jellyfin;
 use lumo_player::library::{Account, Data, Item, Library, Medium, Moment, Track, Wish};
 use lumo_player::subtitles::Subtitles;
@@ -44,6 +46,9 @@ fn main() {
     }
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("library") {
         return households(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("music") {
+        return music::check(&mut library);
     }
     let home = library.home().expect("home");
     assert_eq!(home.folders.len(), 1);
@@ -321,7 +326,6 @@ fn households(library: &mut Jellyfin) {
     let names = |items: &[Item]| items.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
     let mut folders = library.home().expect("home").folders;
     folders.sort_by(|a, b| a.name.cmp(&b.name));
-    // Nothing in the one with the song can be played.
     assert_eq!(
         names(&folders),
         [
@@ -331,11 +335,23 @@ fn households(library: &mut Jellyfin) {
             "Generated",
             "Home",
             "Mixed",
+            "Music",
             "Playlists",
             "Shows"
         ]
     );
-    let [clips, collections, films, _, home, mixed, playlists, shows] = &folders[..] else {
+    let [
+        clips,
+        collections,
+        films,
+        _,
+        home,
+        mixed,
+        _,
+        playlists,
+        shows,
+    ] = &folders[..]
+    else {
         unreachable!()
     };
     let mut inside = |id: &str| library.list(id).expect("folder");
@@ -359,7 +375,7 @@ fn households(library: &mut Jellyfin) {
     let trees = inside(&trees[0].id);
     assert_eq!(names(&trees), ["Birch (2001)", "Amber (2012)"]);
     let evening = inside(&playlists.id);
-    assert_eq!(names(&evening), ["Evening"]);
+    assert_eq!(names(&evening), ["Evening", "Songs"]);
     assert_eq!(
         names(&inside(&evening[0].id)),
         ["Pool", "Amber (2012)", "Birch (2001)"]
