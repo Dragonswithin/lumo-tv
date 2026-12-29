@@ -436,7 +436,8 @@ impl Session {
         self.stop();
         if let Some(output) = &self.output {
             let mut out = output.borrow_mut();
-            if out.composed == self.last {
+            // It can also be from before the last seek.
+            if (self.first..=self.last).contains(&out.composed) {
                 out.set_composed(0);
             }
             if out.number == self.last {

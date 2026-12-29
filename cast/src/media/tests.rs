@@ -553,6 +553,26 @@ fn after_a_seek_the_base_hears_again_where_the_movie_is() {
 }
 
 #[test]
+fn a_movie_that_ends_right_after_a_seek_leaves_the_pages_their_colors() {
+    let mut t = Trial::new();
+    let mut picture = Packet::new(0, &[0, 0, 0, 1, 101, 12]);
+    assert_eq!(unsafe { push(t.video, ptr(&mut picture)) }, SUCCESS);
+    t.tell(1, Kind::VideoRefused, 0);
+    assert_eq!(unsafe { now(t.backend) }, i64::MIN);
+    assert_eq!(t.output.borrow().composed, 1);
+    unsafe {
+        stop(t.backend);
+        assert!(start(t.backend, 6_000_000));
+        // The controls are still over the movie, but it ends before its next picture has come.
+        assert_eq!(t.output.borrow().composed, 1);
+        stop(t.backend);
+        (BACKEND.calls.free)(t.backend);
+    }
+    t.backend = null_mut();
+    assert_eq!(t.output.borrow().composed, 0);
+}
+
+#[test]
 fn a_sound_that_was_on_its_way_at_a_seek_is_no_error_and_not_heard() {
     let mut t = Trial::new();
     let calls = unsafe { &**t.backend.cast::<*const Backend>() };
