@@ -371,3 +371,43 @@ impl Port {
         eprintln!("{}: {error}", self.link.name);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixed::example;
+    use crate::netlink::tests::is_alone;
+
+    #[test]
+    fn a_lost_address_makes_room_for_the_next_one() {
+        if !is_alone("port::tests::a_lost_address_makes_room_for_the_next_one") {
+            return;
+        }
+        let mut kernel = Netlink::open(libc::NETLINK_ROUTE).unwrap();
+        let index = link::INSIDE;
+        link::switch(&mut kernel, index, true).unwrap();
+        let link = Link {
+            index,
+            name: "lo".into(),
+            hardware: [2; 6],
+            up: true,
+            carrier: true,
+        };
+        let mut port = Port::new(&mut kernel, link, 100, None).unwrap();
+        let [first, next] = [5, 6].map(|last| Address {
+            address: [192, 0, 2, last].into(),
+            prefix: 24,
+        });
+        let lease = |address| Lease {
+            address,
+            router: None,
+            ..example().lease()
+        };
+        port.use_lease(&mut kernel, lease(first));
+        assert_eq!(link::addresses(&mut kernel, index).unwrap(), [first]);
+        // Somebody else takes it away.
+        link::remove_address(&mut kernel, index, first).unwrap();
+        port.use_lease(&mut kernel, lease(next));
+        assert_eq!(link::addresses(&mut kernel, index).unwrap(), [next]);
+    }
+}

@@ -180,7 +180,11 @@ pub fn set_address(kernel: &mut Netlink, index: u32, address: Address, metric: u
 pub fn remove_address(kernel: &mut Netlink, index: u32, address: Address) -> Result<()> {
     let own = address.address.octets();
     let request = Request::new(libc::RTM_DELADDR, 0, &about(index, address));
-    kernel.ask(request.with(libc::IFA_LOCAL, &own)).map(drop)
+    match kernel.ask(request.with(libc::IFA_LOCAL, &own)) {
+        // Somebody else has already done it.
+        Err(e) if e.raw_os_error() == Some(libc::EADDRNOTAVAIL) => Ok(()),
+        done => done.map(drop),
+    }
 }
 
 /// A message about a route from `address`: into its own network, or to everywhere.
