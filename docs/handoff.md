@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `eb5d6195f17a` from `a1a020e` keeps the
+**Installed release** `ef73e1adf61a` from `f750810` removed a
+174.594 ms placement at a forward seek. A [new placement on the
+return](changes/cast-presentation.md#the-return-from-the-higher-resolution)
+and five omissions remain. [Sharing more menu writes](changes/menu-rows.md#result-on-the-tv-with-shared-writes)
+showed no clear gain over 4K playback. All 1,440 pictures and
+the four keys counted. The set returned to HDMI-5 at 1080p120 SDR
+with low latency on.
+
+**Previous release** `eb5d6195f17a` from `a1a020e` keeps the
 last accepted movie position during small page movements.
 [Four resolution switches](changes/cast-presentation.md#the-page-and-the-decoder-change-size-at-different-times)
 on the TV needed no placement calls. Both clips finished with 432

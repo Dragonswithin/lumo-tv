@@ -66,51 +66,6 @@ fn cover_timeout_needs_a_fresh_picture_before_another_hold() {
     assert!(cover.waits(true, false, at(3020)));
 }
 
-#[cfg(feature = "avc-timestamps")]
-#[test]
-fn presentation_samples_separate_the_opening_and_the_end() {
-    let mut frames = Presentations::default();
-    let mut now = Instant::now();
-    for (time, shown, omitted) in [
-        (0, 1, 0),
-        (41, 2, 0),
-        (2958, 72, 0),
-        (3150, 73, 8),
-        (3983, 123, 8),
-        (4000, 124, 8),
-        (5983, 243, 8),
-        (6333, 244, 14),
-        (8958, 307, 15),
-    ] {
-        frames.observe(time + 1032, shown, omitted, now);
-        now += Duration::from_millis(37);
-    }
-    assert_eq!(frames.opening.at, 3983);
-    assert_eq!(frames.last.at, 8958);
-    assert_eq!(frames.samples, 9);
-    assert_eq!(frames.next, Some(Duration::from_millis(37)));
-    assert_eq!(frames.backwards, 0);
-    assert_eq!(frames.later_jump.from, 5983);
-    assert_eq!(frames.later_jump.shown, 1);
-    assert_eq!(frames.early_jump.span, 192);
-}
-
-#[cfg(feature = "avc-timestamps")]
-#[test]
-fn presentation_samples_record_a_reversal_and_explicit_omissions() {
-    let mut frames = Presentations::default();
-    let now = Instant::now();
-    frames.observe(3990, 72, 0, now);
-    frames.observe(4182, 73, 8, now);
-    frames.observe(4165, 74, 8, now);
-    assert_eq!(frames.backwards, 1);
-    assert_eq!(frames.early_jump.span, 192);
-    assert_eq!(frames.early_jump.shown, 1);
-    assert_eq!(frames.early_jump.omitted, 8);
-    assert_eq!(frames.later_jump.span, 0);
-    assert_eq!(Presentations::default().first, None);
-}
-
 #[test]
 fn only_the_first_sound_at_the_held_origin_can_take_a_lead() {
     let mut movie = Movie::new(4, 0, false);

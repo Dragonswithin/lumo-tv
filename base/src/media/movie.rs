@@ -20,6 +20,8 @@
 //!
 //! `protected` has what is different for a movie with encrypted pictures, and `protected_sound` the same
 //! for its sound.
+#[cfg(feature = "avc-timestamps")]
+mod presentations;
 mod protected;
 mod protected_sound;
 
@@ -140,7 +142,7 @@ pub(super) struct Movie {
     pace: Pace,
     avc: Avc,
     #[cfg(feature = "avc-timestamps")]
-    presentations: Presentations,
+    presentations: presentations::Presentations,
     cover: Cover,
     vision_rate: description::Rate,
     /// The picture at the front of its lane may wait for room. Its
@@ -228,117 +230,6 @@ impl Cover {
         self.seen = false;
         self.since = None;
         false
-    }
-}
-
-#[cfg(feature = "avc-timestamps")]
-/// Sample the last picture handed to the display. The decoder updates
-/// this record independently of the player. Count a sample once even
-/// when several pictures passed between looks. Keep only aggregates
-/// in memory. A timestamp alone does not establish panel visibility.
-#[derive(Clone, Copy, Default)]
-struct Point {
-    at: u64,
-    shown: u32,
-    omitted: u32,
-}
-
-#[cfg(feature = "avc-timestamps")]
-#[derive(Default)]
-struct Jump {
-    from: u64,
-    span: u64,
-    shown: u32,
-    omitted: u32,
-}
-
-#[cfg(feature = "avc-timestamps")]
-impl Jump {
-    fn include(&mut self, before: Point, after: Point) {
-        let span = after.at.saturating_sub(before.at);
-        let shown = after.shown.saturating_sub(before.shown);
-        // Prefer a long step between consecutive pictures to a
-        // long interval with many unsampled pictures inside it.
-        if shown != 0 && span / u64::from(shown) > self.span / u64::from(self.shown.max(1)) {
-            self.from = before.at;
-            self.span = span;
-            self.shown = shown;
-            self.omitted = after.omitted.saturating_sub(before.omitted);
-        }
-    }
-}
-
-#[cfg(feature = "avc-timestamps")]
-#[derive(Default)]
-struct Presentations {
-    first: Option<(Instant, u64)>,
-    next: Option<Duration>,
-    last: Point,
-    samples: u32,
-    backwards: u32,
-    // Split the opening from the rest for a startup comparison.
-    opening: Point,
-    early_jump: Jump,
-    later_jump: Jump,
-}
-
-#[cfg(feature = "avc-timestamps")]
-impl Presentations {
-    fn look(&mut self, video: &Video, now: Instant) {
-        let Ok(status) = video.status() else { return };
-        let shown = status.shown();
-        if shown == self.last.shown || shown == 0 {
-            return;
-        }
-        // Older pictures sent to reach a seek target carry time zero.
-        let Some(t) = status.last().filter(|&t| t != 0) else {
-            return;
-        };
-        let omitted = status.left_out();
-        if status.shown() == shown {
-            self.observe(t, shown, omitted, now);
-        }
-    }
-
-    fn observe(&mut self, t: u64, shown: u32, omitted: u32, now: Instant) {
-        let at = t.saturating_sub(u64::from(START) + EARLY as u64 / 1000);
-        let point = Point { at, shown, omitted };
-        if let Some((began, _)) = self.first {
-            self.next
-                .get_or_insert_with(|| now.saturating_duration_since(began));
-            if at < self.last.at {
-                self.backwards = self.backwards.saturating_add(1);
-            }
-            let jump = if self.last.at < 4000 {
-                &mut self.early_jump
-            } else {
-                &mut self.later_jump
-            };
-            jump.include(self.last, point);
-        } else {
-            self.first = Some((now, at));
-        }
-        if at < 4000 {
-            self.opening = point;
-        }
-        self.last = point;
-        self.samples = self.samples.saturating_add(1);
-    }
-
-    fn report(&self) {
-        let Some((_, first)) = self.first else { return };
-        let next = self.next.map_or(-1, |t| t.as_millis() as i64);
-        let point = |p: Point| (p.at, p.shown, p.omitted);
-        let jump = |j: &Jump| (j.from, j.span, j.shown, j.omitted);
-        note!(
-            "media: timestamps {} sampled, {} backwards, first {first} next +{next} ms, opening {:?} end {:?}, gaps {:?} {:?}",
-            self.samples,
-            self.backwards,
-            point(self.opening),
-            point(self.last),
-            jump(&self.early_jump),
-            jump(&self.later_jump)
-        );
     }
 }
 
@@ -470,7 +361,7 @@ impl Movie {
             pace: Pace::default(),
             avc: Avc::default(),
             #[cfg(feature = "avc-timestamps")]
-            presentations: Presentations::default(),
+            presentations: presentations::Presentations::default(),
             cover: Cover::default(),
             vision_rate: description::Rate::default(),
             hevc_checked: false,

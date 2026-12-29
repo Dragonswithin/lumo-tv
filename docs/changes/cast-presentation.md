@@ -1428,3 +1428,42 @@ position. Keep the last frame rectangle once in the player across
 movie changes, still using the two-pixel limit. A genuine aspect
 change must still take its new position. Compare the forward jump
 with the same files and undo the change if real moves are lost.
+
+### The return from the higher resolution
+
+The same forward jump on `ef73e1adf61a` went from 2.761 s to
+8 s. The PC verified every playlist, header and segment against
+the control. The only placement until the return was at startup
+(26.810 ms). Playback resumed at 8.289 s. At 3.029 s into the new
+timeline, 72 pictures were shown and zero marked omitted. The
+final report gave 240 decoded, 234 shown and five omitted.
+No Base skip or clock-wait message. The extra raw count of two
+at the start of the new timeline is excluded from shown.
+
+The page changed back to 855 rows. About 853 ms later another
+placement finished in 10.858 ms, 280 ms before the processor
+reported the smaller picture. The new movie had accepted the
+857-row rectangle as the ordinary fit. After a change back to
+the smaller size, the old rectangle could appear to be a request
+for a stretch. A test reproduced the lower edge moving from 967
+to 970. Remember whether the accepted rectangle meant the usual
+fit. Test both orders of page and size change, and a deliberate
+move to part of the screen.
+
+### Timing a gap between pictures
+
+The optional `avc-timestamps` feature is for private comparisons.
+Set `LUMO_AVC_TIMESTAMPS=1` only for a Base update. Record the
+first twelve gaps per H.264 stream and count any further gaps.
+Read the decoder's existing record on the usual movie turns.
+Print only at the end. Times start again at each seek.
+
+Record both elapsed time between different pictures and the
+longest interval between checks, including checks when nothing
+changed. In a host test two gaps of 250 ms had maximum intervals
+of 10 and 230 ms respectively. The latter leaves most of the
+interval unobserved. A long gap in film timestamps without an
+explicit omission is a lead for a constant-rate film. Mixed
+rates, unsampled pictures and counter rounding need separate
+interpretation. All readings concern decoder handoff. Panel
+appearance and any measurement cost remain separate checks.

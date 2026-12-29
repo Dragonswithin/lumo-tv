@@ -13,6 +13,7 @@
 #   build-cast-release  change only the three parts of the player in a saved release
 #   build-base-update   replace just lumo-base in an explicitly selected release
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
+#                       LUMO_AVC_TIMESTAMPS=1 includes private end-of-stream timing reports.
 #                       Not for a release: Settings then do not come up from below
 #   build-part-update   update hub, network or phone alone. The updater part includes
 #                       lumo-update with lumo-start, which has its page
@@ -340,6 +341,13 @@ VIEW
     build-player|check-player-arm|build-player-release|build-base|build-base-update|build-part-update|build-hub-release|build-web-support|build-cast-release)
         if [[ $1 == check-player-arm ]]; then out=$work/test; fi
         [[ -n $out ]] || stop "Name a folder for the programs: make $1 OUT=FOLDER"
+        case ${LUMO_AVC_TIMESTAMPS:-0} in
+            0) ;;
+            1)
+                [[ $1 == build-base-update ]] || stop 'AVC measurements require a Base-only update.'
+                flags+=(--features avc-timestamps) ;;
+            *) stop 'LUMO_AVC_TIMESTAMPS must be 0 or 1.' ;;
+        esac
         case ${LUMO_MENU_GPU:-off} in
             off) ;;
             window)
