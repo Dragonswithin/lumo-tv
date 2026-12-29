@@ -96,9 +96,10 @@ typedef struct {
     GstElement element;
     TrackKind kind;
     GstPad *pad;
-    // The object's lock is for these two.
+    // The object's lock is for these three.
     Film *film;
     gboolean waits; // for the first data, before the state change is over
+    guint32 ended;  // the number of the end that this track has played to, or 0
     // Only the thread that delivers the data uses these.
     GstSegment segment;
     gboolean has_failed;
@@ -284,6 +285,7 @@ static void flush(LumoTrack *self) {
     film_flush(self->film, self->kind);
     GST_OBJECT_LOCK(self);
     self->waits = TRUE;
+    self->ended = 0;
     GST_OBJECT_UNLOCK(self);
     gst_element_lost_state(GST_ELEMENT(self));
 }
@@ -368,8 +370,13 @@ static gboolean hear(GstPad *pad, GstObject *parent, GstEvent *event) {
     case GST_EVENT_EOS:
         settle(self);
         fine = check(self, film_end(self->film, self->kind)) == GST_FLOW_OK;
-        if (fine)
-            gst_object_call_async(parent, tell_end, GUINT_TO_POINTER(gst_event_get_seqnum(event)));
+        if (fine) {
+            guint32 number = gst_event_get_seqnum(event);
+            GST_OBJECT_LOCK(self);
+            self->ended = number;
+            GST_OBJECT_UNLOCK(self);
+            gst_object_call_async(parent, tell_end, GUINT_TO_POINTER(number));
+        }
         break;
     case GST_EVENT_CUSTOM_DOWNSTREAM_OOB:
         // WebKit asks this way for another speed. The base has only one, and the page should
@@ -411,18 +418,24 @@ static GstStateChangeReturn change(GstElement *element, GstStateChange step) {
     LumoTrack *self = (LumoTrack *)element;
     GstStateChangeReturn result = GST_STATE_CHANGE_SUCCESS;
     gboolean waits = FALSE;
+    guint32 ended = 0;
     switch (step) {
     case GST_STATE_CHANGE_READY_TO_PAUSED:
         gst_segment_init(&self->segment, GST_FORMAT_TIME);
         self->has_failed = FALSE;
         self->film = film_join(element, self->kind);
         self->waits = waits = TRUE;
+        self->ended = 0;
         break;
     case GST_STATE_CHANGE_PAUSED_TO_PLAYING:
         GST_OBJECT_LOCK(self);
         if (!(waits = self->waits))
             film_play(self->film, TRUE);
+        ended = self->ended;
         GST_OBJECT_UNLOCK(self);
+        // A pipeline forgets in a pause which tracks are over, and ends when all have said it.
+        if (ended)
+            gst_object_call_async(GST_OBJECT(self), tell_end, GUINT_TO_POINTER(ended));
         break;
     case GST_STATE_CHANGE_PLAYING_TO_PAUSED:
         film_play(self->film, FALSE);

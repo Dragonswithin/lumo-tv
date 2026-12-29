@@ -884,6 +884,29 @@ def a_seek_after_a_repeat_loses_nothing(files):
         assert len(times) == 50, (len(times), times[:1])
 
 
+def a_pause_after_one_track_keeps_the_end(files):
+    """The sound or the pictures are over, and the viewer pauses before the rest is."""
+    pictures, sound = samples(files / "plain.mp4", "video"), samples(files / "plain.mp4", "audio")
+    for shown, heard in [(75, 50), (25, 120)]:
+        with stage() as (base, _):
+            source = Source("video", "audio")
+            source.line.set_state(Gst.State.PLAYING)
+            source.bring("video", pictures[:shown])
+            source.bring("audio", sound[:heard])
+            wait(lambda: base.film and base.film.position > 1.5 * SECOND)
+            for state in (Gst.State.PAUSED, Gst.State.PLAYING):
+                source.line.set_state(state)
+                assert source.line.get_state(3 * Gst.SECOND).state == state
+                assert not source.bus.timed_pop_filtered(200 * Gst.MSECOND, Gst.MessageType.EOS)
+            message = source.bus.timed_pop_filtered(
+                5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+            assert message and message.type == Gst.MessageType.EOS, (shown, heard, "no end")
+            there = base.film.position / SECOND
+            assert there > 2.4, (shown, heard, there)
+            assert not source.bus.timed_pop_filtered(300 * Gst.MSECOND, Gst.MessageType.EOS)
+            source.line.set_state(Gst.State.NULL)
+
+
 def a_slow_source_holds_the_film(files):
     pictures = samples(files / "plain.mp4", "video")
     with stage() as (base, _):
@@ -1243,7 +1266,8 @@ def main():
                  measured_widths_with_the_same_picture_area,
                  the_number_of_references_is_read_right, says_what_fails,
                  another_size_in_the_middle, a_track_repeats_itself,
-                 a_seek_after_a_repeat_loses_nothing, a_slow_source_holds_the_film,
+                 a_seek_after_a_repeat_loses_nothing, a_pause_after_one_track_keeps_the_end,
+                 a_slow_source_holds_the_film,
                  loads_while_it_is_paused, the_sound_can_be_longer, the_pictures_can_be_longer,
                  a_gap_in_the_sound, large_pictures_wait_by_their_bytes,
                  the_page_has_its_own_volume, many_channels_become_two,
