@@ -201,6 +201,8 @@ mod tests {
             check: None,
             opened: None,
             edition: None,
+            played_edition: None,
+            progress_on_listing: false,
             playing: None,
         };
         (active, server)

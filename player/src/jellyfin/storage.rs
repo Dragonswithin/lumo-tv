@@ -56,6 +56,8 @@ impl Saved {
             check: Some((client, self.server.clone())),
             opened: None,
             edition: None,
+            played_edition: None,
+            progress_on_listing: false,
             playing: None,
         })
     }

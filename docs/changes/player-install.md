@@ -899,3 +899,25 @@ progress ended the film. At 60 s it requested a new conversion at
 30 min 30 s and the next immediate failure stopped. The test includes
 a pause, a seek and old display messages. This was a controller check.
 Revert the controller change to return to one attempt for a whole film.
+
+## Resume and Mark on a film with two versions
+
+A title page could hide the listed place and keep the chosen version
+even if the viewer left without pressing Play. Now the display clock
+confirms the choice. A copy's own progress wins. An unwatched copy
+without progress can use the listing for a matching runtime. The
+[10.11 session manager](https://github.com/jellyfin/jellyfin/blob/v10.11.6/Emby.Server.Implementations/Session/SessionManager.cs#L947-L1002)
+uses the item for stop reports. The
+[watched action](https://github.com/jellyfin/jellyfin/blob/v10.11.6/Jellyfin.Api/Controllers/PlaystateController.cs#L70-L88)
+also needs the right item. The version comes from the public server
+response and is checked again on opening a saved account.
+
+The host used two item IDs and traced the destination of each write.
+A saved 45 minutes survived a matching version with no progress.
+A one-tick difference, a watched copy or the copy's own place
+prevented that transfer. An interrupted recheck sent no write.
+The HTTP tests model 10.11. The isolated Jellyfin 12.4 server
+resumed the smaller copy at 4.5 seconds with its own subtitles,
+processed Begin and End, and removed it from Continue Watching
+after Mark. Revert the Player change to restore the previous
+session-only selection. No stored account format changed.

@@ -458,6 +458,8 @@ fn versions(library: &mut Jellyfin) {
         }
     }
     assert_eq!((start, first), (Some(4_500_000), Some(4_000_000)));
+    library.report(Moment::Begins, at).unwrap();
+    library.report(Moment::Ends, at).unwrap();
     library.mark(&result.id, true).unwrap();
     assert!(library.home().unwrap().begun.is_empty());
     assert!(library.title(&result.id).unwrap().item.is_seen);

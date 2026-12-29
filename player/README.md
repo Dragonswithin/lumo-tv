@@ -180,6 +180,14 @@ tracks. A second client stops in the smaller copy before Player signs
 in. A fresh search must preserve that copy's position, picture and
 subtitles. Marking it watched must clear Continue Watching.
 
+The choice on a details page keeps Open, captions and Mark together
+for that visit. Only a confirmed playback can carry a choice into
+a later visit. If an unwatched copy has no place of its own, it can
+use the listed item's place when both running times match exactly.
+Jellyfin 10.11 can keep progress on the listed item even when the
+selected file has another ID. Player checks both items again before
+marking one. A server error at that point stops the write.
+
 ### High bitrate
 
 For the [high-bitrate check](../docs/lumo-player.md#the-high-bitrate-title-through-jellyfin)

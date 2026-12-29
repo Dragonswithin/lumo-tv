@@ -71,13 +71,28 @@ fn ticks(time: Duration) -> u64 {
     (time.as_nanos() / 100).min(i64::MAX as u128) as u64
 }
 
+// Jellyfin 10.11 reports progress against ItemId even if a
+// different MediaSourceId supplied the pictures. Ask again after
+// restoring a login, so a server upgrade needs no local migration.
+fn progress_on_listing(info: &Value) -> bool {
+    info["Version"]
+        .as_str()
+        .is_some_and(|version| version == "10.11" || version.starts_with("10.11."))
+}
+
 struct Pending {
     server: String,
+    progress_on_listing: bool,
     name: String,
     code: String,
     secret: String,
     expires: Instant,
     client: Client,
+}
+
+struct Edition {
+    item: String,
+    source: String,
 }
 
 struct Active {
@@ -89,9 +104,11 @@ struct Active {
     check: Option<(Client, String)>,
     /// What was opened last, until it begins. Then it plays, and the next one can be opened.
     opened: Option<Box<delivery::Playing>>,
-    /// The most recent alternate source, in memory for this account only.
-    /// Keep its ID for reopens and subtitle requests for the same item.
-    edition: Option<(String, String)>,
+    /// The current page binds Open, subtitles and Mark to one version.
+    edition: Option<Arc<Edition>>,
+    /// Only a confirmed playback can influence a later visit.
+    played_edition: Option<Arc<Edition>>,
+    progress_on_listing: bool,
     playing: Option<Box<delivery::Playing>>,
 }
 
@@ -119,6 +136,7 @@ impl Active {
             if identifier(&info["Id"])? != id {
                 return Err(EXPIRED);
             }
+            self.progress_on_listing = progress_on_listing(&info);
             self.check = None;
         }
         Ok(())
@@ -212,6 +230,8 @@ impl Jellyfin {
             check: None,
             opened: None,
             edition: None,
+            played_edition: None,
+            progress_on_listing: p.progress_on_listing,
             playing: None,
         };
         if let Some(storage) = &self.storage {
@@ -320,6 +340,7 @@ impl Library for Jellyfin {
             .to_owned();
         self.session = Session::Pending(Pending {
             server,
+            progress_on_listing: progress_on_listing(&info),
             name,
             code,
             secret,
@@ -383,5 +404,181 @@ impl Library for Jellyfin {
     }
     fn mark(&mut self, id: &str, is_seen: bool) -> Result<()> {
         self.with(|s, t| s.mark(id, is_seen, t))
+    }
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use std::os::fd::AsFd;
+
+    // Each connection owns one reply. Keep just the method and path,
+    // so a test can assert exactly which item a write would reach.
+    fn replies(answers: &[(u16, Value)], check: impl FnOnce(&str)) -> Vec<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        std::thread::scope(|scope| {
+            let host = scope.spawn(move || {
+                let mut paths = Vec::new();
+                listener.set_nonblocking(true).unwrap();
+                for (status, reply) in answers {
+                    lumo_line::wait(&[listener.as_fd()], Duration::from_secs(3)).unwrap();
+                    let (mut socket, _) = listener.accept().unwrap();
+                    let mut request = BufReader::new(&socket);
+                    let mut line = String::new();
+                    request.read_line(&mut line).unwrap();
+                    paths.push(line.split(['?', ' ']).take(2).collect::<Vec<_>>().join(" "));
+                    let mut length = 0;
+                    loop {
+                        line.clear();
+                        assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if let Some(size) = line.strip_prefix("Content-Length: ") {
+                            length = size.trim().parse().unwrap();
+                        }
+                    }
+                    std::io::copy(&mut request.take(length), &mut std::io::sink()).unwrap();
+                    let body = reply.to_string();
+                    write!(
+                        socket,
+                        "HTTP/1.1 {status} Reply\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                }
+                paths
+            });
+            check(&address);
+            host.join().unwrap()
+        })
+    }
+
+    const LISTED: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const CHOSEN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const LENGTH: u64 = 72_000_000_000;
+    const PLACE: u64 = 27_000_000_000;
+
+    fn versions(name: &str, saved: u64, seen: bool, ticks: u64) -> Value {
+        let copy = |id: &str, width: u32, length: u64| {
+            json!({"Id":id,"RunTimeTicks":length,
+            "MediaStreams":[{"Type":"Video","Codec":"h264","Width":width,"Height":360,
+                "BitDepth":8,"AverageFrameRate":24}]})
+        };
+        json!({"Id":name,"Name":"Harbor","Type":"Movie",
+            "RunTimeTicks":if name==LISTED {LENGTH} else {ticks},
+            "UserData":{"Played":seen,"PlaybackPositionTicks":saved},
+            "MediaSources":[copy(LISTED,640,LENGTH),copy(CHOSEN,1280,ticks)]})
+    }
+
+    fn library(address: &str, version: &str) -> Active {
+        Active {
+            name: "Library".into(),
+            user: "Viewer".into(),
+            user_id: "c".repeat(32),
+            client: Client::new(address, "id", Arc::new(RootCertStore::empty())).unwrap(),
+            check: None,
+            opened: None,
+            playing: None,
+            edition: None,
+            played_edition: None,
+            progress_on_listing: progress_on_listing(&json!({"Version":version})),
+        }
+    }
+
+    #[test]
+    fn just_visiting_a_film_does_not_pin_the_larger_version() {
+        let first = versions(LISTED, 0, false, LENGTH);
+        let alt = versions(CHOSEN, 0, false, LENGTH);
+        let later = versions(LISTED, PLACE, false, LENGTH);
+        let parts = (200, json!({"Items":[]}));
+        replies(
+            &[(200, first), (200, alt), parts.clone(), (200, later), parts],
+            |address| {
+                let mut active = library(address, "12.4.0");
+                assert_eq!(active.title(LISTED, end()).unwrap().picture.width, 1280);
+                let refreshed = active.title(LISTED, end()).unwrap();
+                assert_eq!(refreshed.picture.width, 640);
+                assert_eq!(refreshed.item.position, Duration::from_secs(2700));
+            },
+        );
+    }
+
+    #[test]
+    fn a_played_version_can_inherit_only_the_same_unfinished_cut() {
+        for (length, seen, saved, expect) in [
+            (LENGTH, false, 0, 2700),
+            (LENGTH - 1, false, 0, 0),
+            (LENGTH, true, 0, 0),
+            (LENGTH, false, 240_000_000, 24),
+        ] {
+            let listed = versions(LISTED, PLACE, false, length);
+            let other = versions(CHOSEN, saved, seen, length);
+            replies(
+                &[(200, listed), (200, other), (200, json!({"Items":[]}))],
+                |address| {
+                    let mut active = library(address, "12.4.0");
+                    active.played_edition = Some(Arc::new(Edition {
+                        item: LISTED.into(),
+                        source: CHOSEN.into(),
+                    }));
+                    let title = active.title(LISTED, end()).unwrap();
+                    assert_eq!(title.picture.width, 1280);
+                    assert_eq!(title.item.position, Duration::from_secs(expect));
+                    assert_eq!(title.item.is_seen, seen);
+                },
+            );
+        }
+    }
+
+    #[test]
+    fn mark_rechecks_the_group_and_changes_just_the_item_with_progress() {
+        for (version, place, expected) in [
+            ("10.11.6", 0, LISTED),
+            ("12.4.0", 0, CHOSEN),
+            ("12.4.0", PLACE, LISTED),
+        ] {
+            let listed = versions(LISTED, place, false, LENGTH);
+            let other = versions(CHOSEN, 0, false, LENGTH);
+            let paths = replies(
+                &[(200, listed), (200, other), (200, json!({}))],
+                |address| {
+                    let mut active = library(address, version);
+                    active.edition = Some(Arc::new(Edition {
+                        item: LISTED.into(),
+                        source: CHOSEN.into(),
+                    }));
+                    active.mark(LISTED, true, end()).unwrap();
+                },
+            );
+            assert_eq!(
+                paths,
+                [
+                    format!("GET /Items/{LISTED}"),
+                    format!("GET /Items/{CHOSEN}"),
+                    format!("POST /UserPlayedItems/{expected}")
+                ]
+            );
+        }
+        for (status, expected) in [(503, crate::failure::SERVER), (401, EXPIRED), (404, GONE)] {
+            let paths = replies(
+                &[
+                    (200, versions(LISTED, 0, false, LENGTH)),
+                    (status, json!({})),
+                ],
+                |address| {
+                    let mut active = library(address, "12.4.0");
+                    active.edition = Some(Arc::new(Edition {
+                        item: LISTED.into(),
+                        source: CHOSEN.into(),
+                    }));
+                    assert_eq!(active.mark(LISTED, false, end()), Err(expected));
+                },
+            );
+            assert!(paths.iter().all(|path| path.starts_with("GET ")));
+        }
     }
 }

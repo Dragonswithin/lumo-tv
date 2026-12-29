@@ -168,7 +168,12 @@ impl Active {
         };
         let selected = identifier(&source["Id"])?.to_owned();
         let opened = self.deliver(wish, until, false, source, title)?;
-        self.edition = Some((item.to_owned(), selected));
+        self.edition = (item != selected).then(|| {
+            Arc::new(Edition {
+                item: item.into(),
+                source: selected,
+            })
+        });
         Ok(Some(opened))
     }
 
@@ -372,6 +377,13 @@ impl Active {
     ) -> Result<()> {
         if moment == Moment::Begins {
             self.playing = self.opened.take();
+            if let Some(opened) = &self.playing {
+                self.played_edition = self
+                    .edition
+                    .as_ref()
+                    .filter(|entry| entry.item == opened.item && entry.source == opened.source)
+                    .cloned();
+            }
         }
         let movie = self.playing.as_ref().ok_or(GONE)?;
         let path = match moment {

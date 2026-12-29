@@ -309,6 +309,16 @@ fn siblings(data: &Value, other: &str) -> bool {
     data["Id"].as_str().is_some_and(has) && has(other)
 }
 
+// Never take a bookmark across different cuts. Exact server ticks
+// matter here, even if two lengths round to the same microsecond.
+fn use_listing(data: &Value, source: &Value, listed: &Item, chosen: &Item, by_item: bool) -> bool {
+    chosen.position.is_zero()
+        && !chosen.is_seen
+        && !listed.length.is_zero()
+        && data["RunTimeTicks"] == source["RunTimeTicks"]
+        && (by_item || !listed.position.is_zero() || listed.is_seen)
+}
+
 /// Candidates for the same cut. A search result can have no progress
 /// of its own when someone watched another version on a different client.
 fn copies<'a>(data: &'a Value, item: &Item) -> Vec<&'a str> {
@@ -411,18 +421,27 @@ impl Active {
     }
     /// The server also forgets the place in it, both times.
     pub(super) fn mark(&self, name: &str, is_seen: bool, until: Instant) -> Result<()> {
-        // Change only the copy shown. Check both listings again before
-        // a write, as the server can regroup versions during a visit.
-        let chosen;
+        // Write only the item whose progress is shown. Recheck both
+        // listings first, as the server can regroup versions during a visit.
         let target =
-            if let Some((_, recorded)) = self.edition.as_ref().filter(|(item, _)| item == name) {
+            if let Some(recorded) = self.edition.as_ref().filter(|entry| entry.item == name) {
                 let data = self.get(name, until)?;
-                let (source, _) = self.selection(name, &data)?;
-                chosen = self
+                let (source, title) = self.selection(name, &data)?;
+                let chosen = self
                     .version(&data, &source, until)?
-                    .filter(|other| other.id == *recorded)
+                    .filter(|other| other.id == recorded.source)
                     .ok_or(GONE)?;
-                &chosen.id
+                if use_listing(
+                    &data,
+                    &source,
+                    &title.item,
+                    &chosen,
+                    self.progress_on_listing,
+                ) {
+                    name
+                } else {
+                    &recorded.source
+                }
             } else {
                 name
             };
@@ -463,8 +482,12 @@ impl Active {
     /// them, this one still plays.
     pub(super) fn title(&mut self, name: &str, until: Instant) -> Result<Title> {
         let data = self.get(name, until)?;
-        let (source, mut title) = self.selection(name, &data)?;
-        let mut version = self.version(&data, &source, until)?;
+        let preferred = self
+            .played_edition
+            .as_ref()
+            .and_then(|entry| (entry.item == name).then_some(entry.source.as_str()));
+        let (source, mut title) = details(&data, preferred, |_, _, _| true).ok_or(GONE)?;
+        let mut version = self.optional_version(&data, &source, until)?;
         if source["Id"] == name
             && let Some((other, progress)) = self.unfinished(&data, &title.item, until)?
         {
@@ -472,13 +495,22 @@ impl Active {
             version = Some(progress);
         }
         if let Some(chosen) = version {
-            // Playback reports retain the real source. Jellyfin can
-            // keep its progress separately from the search result.
-            title.item.position = chosen.position;
-            title.item.is_seen = chosen.is_seen;
+            if !use_listing(
+                &data,
+                &source,
+                &title.item,
+                &chosen,
+                self.progress_on_listing,
+            ) {
+                title.item.position = chosen.position;
+                title.item.is_seen = chosen.is_seen;
+            }
             title.item.length = chosen.length;
-            self.edition = Some((name.to_owned(), chosen.id));
-        } else if self.edition.as_ref().is_some_and(|(item, _)| item == name) {
+            self.edition = Some(Arc::new(Edition {
+                item: name.into(),
+                source: chosen.id,
+            }));
+        } else {
             self.edition = None;
         }
         if number(&data["PartCount"]).is_some_and(|count| count > 1) {
@@ -527,12 +559,27 @@ impl Active {
             }
         };
         if let Some((source, title)) = details(data, None, |s, _, p| s["Id"] == id && p.is_original)
-            && let Some(chosen) = self.version(data, &source, until)?
+            && let Some(chosen) = self.optional_version(data, &source, until)?
             && !chosen.position.is_zero()
         {
             return Ok(Some((title, chosen)));
         }
         Ok(None)
+    }
+
+    // A second copy need not delay browsing. A failed check before a
+    // write, on the other hand, must report its real cause.
+    fn optional_version(
+        &self,
+        data: &Value,
+        source: &Value,
+        until: Instant,
+    ) -> Result<Option<Item>> {
+        match self.version(data, source, until) {
+            Err(EXPIRED) => Err(EXPIRED),
+            Err(_) => Ok(None),
+            checked => checked,
+        }
     }
 
     fn version(&self, data: &Value, source: &Value, until: Instant) -> Result<Option<Item>> {
@@ -541,11 +588,7 @@ impl Active {
         if sid == name || !siblings(data, sid) {
             return Ok(None);
         }
-        let other = match self.get(sid, until) {
-            Ok(other) => other,
-            Err(EXPIRED) => return Err(EXPIRED),
-            Err(_) => return Ok(None),
-        };
+        let other = self.get(sid, until)?;
         if siblings(&other, name)
             && other["Type"] == data["Type"]
             && source["RunTimeTicks"].as_u64().is_some_and(|n| n > 0)
@@ -557,10 +600,9 @@ impl Active {
     }
 
     fn selection(&self, name: &str, data: &Value) -> Result<(Value, Title)> {
-        let chosen = self
-            .edition
-            .as_ref()
-            .and_then(|(item, source)| (item == name || source == name).then_some(source.as_str()));
+        let chosen = self.edition.as_ref().and_then(|entry| {
+            (entry.item == name || entry.source == name).then_some(entry.source.as_str())
+        });
         details(data, chosen, |_, _, _| true).ok_or(GONE)
     }
 
