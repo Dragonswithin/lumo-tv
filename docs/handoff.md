@@ -10,7 +10,7 @@ paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Prepared for a later update** `ac6a257751e1` adds the [Resume
+**Prepared for a later update** `4addea8fb764` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
 address review, mixed folders, rear Input dismissal, Cast timings
 and [conversion during a film](changes/player-install.md#a-larger-sequence-after-playback-begins).
@@ -19,9 +19,12 @@ and resumed a book](changes/player-install.md#interrupted-films-albums-and-audio
 This build also includes posters, automatic picture selection on
 inputs without a saved mode and TV settings repairs. It includes [picture tips for the current input](changes/menu-rows.md#picture-tips-for-the-current-input)
 and [Cast audio after quick seeks](changes/cast.md#arm-check-of-cast-audio-after-seeking).
-The one update from `141d1880ebd3` changes Base, Player and the
-Cast launcher and library. Web Engine and the installer stay in
-place. Physical checks remain open.
+[Phone Control](phone-api.md#a-temporary-error-reading-paired-devices)
+now retries a temporary failure to read the saved phones. It also
+refreshes discovery when the subnet changes. The one update from
+`141d1880ebd3` changes Base, Player, Phone Control and the Cast
+launcher and library. Web Engine and the installer stay in place.
+Physical checks remain open.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.
