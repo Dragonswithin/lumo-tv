@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use super::*;
+use crate::library::{Moment, Wish};
 use crate::sample::{CODE, LOOKS, Sample, USER};
 use lumo_line::hub;
 use std::time::Duration;
@@ -208,4 +209,31 @@ fn resume_restart_track_choice_and_position_after_a_return() {
     assert_eq!(read(&mut v, &mut s, &name).rows[0].title, "Resume at 1:03");
     v.stopped(&start.title.item.id, Duration::ZERO, true);
     assert_eq!(read(&mut v, &mut s, &name).rows[0].id, "play");
+}
+
+#[test]
+fn a_finished_film_leaves_continue_watching_with_the_next_home() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let name = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    read(&mut v, &mut s, &name);
+    let wish = Wish {
+        id: name.strip_prefix("title.").unwrap().into(),
+        from: Duration::ZERO,
+        sound: None,
+    };
+    s.open(&wish).unwrap();
+    s.report(Moment::Ends, Duration::from_secs(5520)).unwrap();
+    v.stopped(&wish.id, Duration::from_secs(5520), true);
+    // Back first returns to the same row of the same list.
+    assert_eq!(read(&mut v, &mut s, "begun").rows[0].title, "Blue Hour");
+    let home = read(&mut v, &mut s, "home");
+    let Value::Page { summary, .. } = &home.rows[0].value else {
+        panic!()
+    };
+    assert_eq!(summary, "Part 4");
+    let begun = read(&mut v, &mut s, "begun");
+    let titles: Vec<_> = begun.rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles, ["S2 E4 · Part 4"]);
 }
