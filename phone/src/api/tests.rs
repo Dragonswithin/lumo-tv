@@ -128,6 +128,37 @@ impl Lab {
 const ASK: &str = "/menu_native/dynamic/tv_settings/audio";
 
 #[test]
+fn saved_control_returns_after_a_temporary_list_read_error() {
+    use std::fs::{Permissions, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Duration;
+
+    let mut lab = Lab::new("api-return");
+    let file = lab._scratch.path().join("phones.json");
+    let allow = |mode| set_permissions(&file, Permissions::from_mode(mode)).unwrap();
+    allow(0);
+    lab.interface.phones = Phones::open(lab._scratch.folder(), |_| ());
+    let now = Instant::now();
+    let query = request(Some(lab.key()), "GET", ASK, "");
+    let first = lab.interface.answer(&query, now);
+    assert_eq!(first.body["STATUS"], Refusal::BUSY.status());
+    assert!(first.body.get("ITEMS").is_none());
+    allow(0o600);
+    // Several requests in one refresh trigger only one read.
+    assert_eq!(
+        lab.interface.answer(&query, now).body["STATUS"],
+        Refusal::BUSY.status()
+    );
+    let later = now + Duration::from_secs(10);
+    assert_eq!(
+        lab.interface.answer(&query, later).body["STATUS"]["RESULT"],
+        "SUCCESS"
+    );
+    let other = request(Some("unpaired"), "GET", ASK, "");
+    assert_eq!(lab.interface.answer(&other, later).code, 403);
+}
+
+#[test]
 fn a_stranger_can_only_ask_what_this_is() {
     let mut lab = Lab::new("api-stranger");
     for key in [None, Some(""), Some("wrong")] {

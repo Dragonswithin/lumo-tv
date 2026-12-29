@@ -55,6 +55,10 @@ impl Interface {
         now: Instant,
         pending: Option<Pending>,
     ) -> Delivery {
+        // Do not change the pairing list between showing and accepting a PIN.
+        if self.phones.waiting() && self.pairing.deadline().is_none() {
+            self.phones.retry(now);
+        }
         let (path, query) = request.uri.split_once('?').unwrap_or((&request.uri, ""));
         if path == mcp::PATH {
             return Delivery::Now(mcp::answer(self, request, now));
@@ -67,6 +71,9 @@ impl Interface {
         };
         let phone = request.key.as_ref().and_then(|key| self.phones.find(key));
         if !is_open && phone.is_none_or(|phone| phone.rights != Rights::Control) {
+            if self.phones.waiting() && request.key.as_ref().is_some_and(|key| !key.is_empty()) {
+                return Delivery::Now(Reply::bare(200, Refusal::BUSY));
+            }
             return Delivery::Now(Reply::bare(403, Refusal::REQUIRES_PAIRING));
         }
         // Recheck control rights on every visit, including the one
