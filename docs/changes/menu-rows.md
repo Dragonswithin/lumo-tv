@@ -854,3 +854,21 @@ the full canvas and the untouched visible frame. Compare the same
 early visit on the TV. Require fewer missed steps while preserving
 the film, keys and slides. Reverting the changes in `crew.rs` and
 `frames.rs` restores the original thresholds.
+
+### Result on the TV with shared writes
+
+On `ef73e1adf61a` open Settings at +4 s after the first PLAYING
+report. The first and last slides each gave 15/15 single steps.
+Down gave 3/9 then 2/5. One interval longer than two refreshes
+included 26.300 ms posting the frame. The four keys worked, the
+slowest reply took 36.1 ms and the TV showed all 1,440 pictures.
+Last file write +8.63 s. The guard held at one, HDMI-5 returned
+with processing, low latency and mute as before.
+
+For the 14 intervals in the two movements, painting averaged
+3.381 ms, waiting for the buffer 7.700 ms and writing 12.175 ms.
+That last figure is close to 12.268 ms on the earlier second
+visit, which achieved 8/15 single steps. A first visit on the
+earlier build had given 3/13. There is no clear benefit to waking
+three helpers for this size of update. Restore the 207,360 pixel
+threshold for both paths and keep the reversal test.

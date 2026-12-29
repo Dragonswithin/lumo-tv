@@ -26,7 +26,7 @@
 //! what is different.
 use crate::area::Rows;
 use crate::canvas::Canvas;
-use crate::crew::write_rows;
+use crate::crew::share;
 use crate::note;
 use crate::raster::{BLOCK, Raster, Row};
 use crate::slide::Side;
@@ -317,7 +317,7 @@ impl Frames {
         let rows = rows.zip(&mut self.mapping.rows()[to.first..]).enumerate();
         let rows = rows.filter(|(y, _)| !missing.columns(*y).is_empty());
         let failed = Mutex::new(None);
-        write_rows(missing.size(), rows, |(y, (copy, pairs))| {
+        share(missing.size(), rows, |(y, (copy, pairs))| {
             if let Err(error) = to.write(y, missing.columns(y), copy, pairs, picture) {
                 *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
             }
@@ -528,8 +528,8 @@ pub(crate) mod tests {
             let mut canvas = Canvas::new();
             frames.shown = frames.prepare(&mut canvas).unwrap();
             assert_eq!(frames.prepare(&mut canvas), None);
-            // The moving bar and two rows of labels cover an area between the
-            // thresholds for screen memory and the canvas. Neither edge is aligned.
+            // A partial update with the moving bar and two rows of labels.
+            // Neither edge is aligned to a pair of pixels.
             let mut old = Area::default();
             for y in [190, 231, 190] {
                 let before = pixels(&memory, frames.shown);
