@@ -163,10 +163,12 @@ and the earlier manager comparison have different scope.
   [A mislabeled source](changes/player-install.md#a-missing-dolby-vision-label)
   kept the wrong colors through conversion. Player caught it before
   release to Base. With a [matching second version](changes/player-install.md#reopening-a-compatible-version)
-  it played that file and resumed at 4.5 s on the host. Check
-  versions with sound and subtitles and sources converted before
-  Player can inspect the original. The internal Dolby Vision guard
-  issue stays open.
+  it played that file and resumed at 4.5 s on the host.
+  [A second client and two sound tracks](changes/player-install.md#saving-a-position-from-another-client)
+  covered resume from Search, the selected AAC and the matching
+  captions in the lab. Check panel output and sources converted
+  before Player can inspect the original. The internal Dolby
+  Vision guard issue stays open.
 * On later source, [reopening Player after HDMI](changes/player-install.md#returning-after-a-change-of-input)
   resumed at 4.5 s in a Jellyfin lab. Check the first visible page,
   the saved time and Back on hardware. Check skip prompts over

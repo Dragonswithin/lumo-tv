@@ -173,6 +173,40 @@ def changing_movie():
     Path("wide.mp4").rename("media/Coast/Coast.mp4")
 
 
+def versions():
+    """Two copies of one cut. The labels in the text track identify each copy."""
+    folder = Path("media/Channel")
+    folder.mkdir()
+    for edition, size in (("Large", "640x360"), ("Small", "320x180")):
+        cue = Path("cue.srt")
+        cue.write_text(f"1\n00:00:03,000 --> 00:00:07,000\n{edition} boat.\n")
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+            f"testsrc2=size={size}:rate=24:duration=10", "-i", str(cue),
+            "-map", "0:v", "-map", "1:s", "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
+            "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-bf", "0",
+            "-g", "24", "-sc_threshold", "0", str(folder / f"Channel - {edition}.mp4"),
+        ], check=True)
+
+
+def watch_smaller(viewer):
+    """The virtual phone stops in the smaller version before Player signs in."""
+    name = Path("/work/media/Channel/Channel - Small.mp4")
+    film = viewer.items[name]
+    small, = (s["Id"] for s in film["MediaSources"] if Path(s["Path"]) == name)
+    require(small != film["Id"], "Expected the larger movie as the main listing")
+    playing = {
+        "ItemId": film["Id"], "MediaSourceId": small, "PlaySessionId": secrets.token_hex(16),
+        "PlayMethod": "DirectPlay", "PositionTicks": 0, "CanSeek": True,
+    }
+    viewer.request("/Sessions/Playing", playing)
+    playing["PositionTicks"] = 45_000_000
+    viewer.request("/Sessions/Playing/Stopped", playing)
+    for item, ticks in ((small, 45_000_000), (film["Id"], 0)):
+        data = viewer.request(f"/UserItems/{item}/UserData?userId={viewer.user}")
+        require(data["PlaybackPositionTicks"] == ticks, "Expected separate positions on this server")
+
+
 def run(server, library):
     mode = os.environ["LUMO_PLAYER_CHECK"]
     if mode not in ("mp4", "portrait", "change", "interruption", "short"):
@@ -191,6 +225,8 @@ def run(server, library):
             # Keep the five-second substitute outside the library at scan time.
             clip("Opening", "mpeg4", ".mkv", 5).rename("short.mkv")
             Path("media/Opening").rmdir()
+    elif mode == "versions":
+        versions()
     elif mode == "change":
         changing_movie()
     elif mode == "portrait":
@@ -251,6 +287,8 @@ def run(server, library):
             (player_pictures.add if mode == "pictures" else player_pictures.add_poster)(viewer)
         # From here on an ordinary viewer.
         viewer.open_phone()
+        if mode == "versions":
+            watch_smaller(viewer)
         if os.environ["LUMO_PLAYER_CHECK"] == "access":
             import player_access
             return player_access.run(viewer)
@@ -274,6 +312,9 @@ def run(server, library):
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+        if mode == "versions":
+            print("Player resumed the smaller file from search and read its own subtitles.")
+            return
         if mode == "library":
             player_library.compare()
             print("Player found home and music videos behind photos, a show, a film in two files, a collection and a playlist, read four kinds of subtitles and had three others drawn.")

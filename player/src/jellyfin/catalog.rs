@@ -285,6 +285,30 @@ fn siblings(data: &Value, other: &str) -> bool {
     data["Id"].as_str().is_some_and(has) && has(other)
 }
 
+/// Candidates for the same cut. A search result can have no progress
+/// of its own when someone watched another version on a different client.
+fn copies<'a>(data: &'a Value, item: &Item) -> Vec<&'a str> {
+    let Some(files) = data["MediaSources"].as_array() else {
+        return Vec::new();
+    };
+    if files.len() < 2
+        || !item.position.is_zero()
+        || item.is_seen
+        || item.length.is_zero()
+        || !siblings(data, &item.id)
+    {
+        return Vec::new();
+    }
+    files
+        .iter()
+        .take(32)
+        .filter_map(|s| {
+            let id = identifier(&s["Id"]).ok()?;
+            (id != item.id && s["RunTimeTicks"] == data["RunTimeTicks"]).then_some(id)
+        })
+        .collect()
+}
+
 /// Where the server has the list of this entry.
 fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
     Ok(match kind {
@@ -416,7 +440,14 @@ impl Active {
     pub(super) fn title(&mut self, name: &str, until: Instant) -> Result<Title> {
         let data = self.get(name, until)?;
         let (source, mut title) = self.selection(name, &data)?;
-        if let Some(chosen) = self.version(&data, &source, until)? {
+        let mut version = self.version(&data, &source, until)?;
+        if source["Id"] == name
+            && let Some((other, progress)) = self.unfinished(&data, &title.item, until)?
+        {
+            title = other;
+            version = Some(progress);
+        }
+        if let Some(chosen) = version {
             // Playback reports retain the real source. Jellyfin can
             // keep its progress separately from the search result.
             title.item.position = chosen.position;
@@ -442,6 +473,44 @@ impl Active {
         title.skips = self.skips(&title, until);
         Ok(title)
     }
+    /// Check a single other version directly. With more than two
+    /// versions consult Continue Watching once to bound the work.
+    fn unfinished(
+        &self,
+        data: &Value,
+        item: &Item,
+        until: Instant,
+    ) -> Result<Option<(Title, Item)>> {
+        let ids = copies(data, item);
+        // Give this optional read the same allowance as the intro markers.
+        let until = until.min(Instant::now() + Duration::from_secs(2));
+        let id = match ids.as_slice() {
+            [] => return Ok(None),
+            [one] => *one,
+            _ => {
+                let recent = match self.entries("/UserItems/Resume?MediaTypes=Video&", 24, until) {
+                    Ok(items) => items,
+                    Err(EXPIRED) => return Err(EXPIRED),
+                    Err(_) => return Ok(None),
+                };
+                let Some(id) = recent
+                    .iter()
+                    .find_map(|entry| ids.iter().copied().find(|id| *id == entry.id))
+                else {
+                    return Ok(None);
+                };
+                id
+            }
+        };
+        if let Some((source, title)) = details(data, None, |s, _, p| s["Id"] == id && p.is_original)
+            && let Some(chosen) = self.version(data, &source, until)?
+            && !chosen.position.is_zero()
+        {
+            return Ok(Some((title, chosen)));
+        }
+        Ok(None)
+    }
+
     fn version(&self, data: &Value, source: &Value, until: Instant) -> Result<Option<Item>> {
         let name = identifier(&data["Id"])?;
         let sid = identifier(&source["Id"])?;
@@ -640,6 +709,31 @@ mod tests {
         data["MediaSources"].as_array_mut().unwrap().remove(0);
         assert_eq!(width(&data, Some(&small)), 1280);
         assert!(!siblings(&data, &big));
+    }
+
+    #[test]
+    fn other_versions_need_an_empty_listing_and_the_same_running_time() {
+        let a = "a".repeat(32);
+        let b = "b".repeat(32);
+        let mut data = json!({"Id":a,"Name":"Bay","Type":"Movie","RunTimeTicks":100_000_000,
+            "MediaSources":[{"Id":a,"RunTimeTicks":100_000_000}]});
+        let mut entry = item(&data).unwrap();
+        assert!(copies(&data, &entry).is_empty());
+        data["MediaSources"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Id":b,"RunTimeTicks":100_000_000}));
+        assert_eq!(copies(&data, &entry), [b.as_str()]);
+        entry.position = Duration::from_secs(3);
+        assert!(copies(&data, &entry).is_empty());
+        entry.position = Duration::ZERO;
+        entry.is_seen = true;
+        assert!(copies(&data, &entry).is_empty());
+        entry.is_seen = false;
+        data["MediaSources"][1]["RunTimeTicks"] = 99_999_999.into();
+        assert!(copies(&data, &entry).is_empty());
+        data["MediaSources"][1]["RunTimeTicks"] = Value::Null;
+        assert!(copies(&data, &entry).is_empty());
     }
 
     #[test]

@@ -623,3 +623,38 @@ The panel, a soundtrack and the contents of different cuts with
 identical durations remain unverified. With only one file or a
 late change of profile the [earlier refusal](#a-missing-dolby-vision-label)
 still applies.
+
+## Saving a position from another client
+
+**Sound and text on December 29.** We added two stereo AAC tracks
+and embedded Spanish subtitles to both copies of the previous film.
+Each file and track had a different test frequency. The Spanish
+selection on the compatible file was 880 Hz. The host measured
+879.99 Hz from the beginning and 880.10 Hz after Resume. The first
+AAC packets began at 0 and 4.480 s, with 379 and 169 packets in the
+two deliveries. The second packet sequence therefore included the
+4.5 s target. Both subtitle reads returned the compatible file's
+words at 1 and 4.5 s. This checks the bytes and timestamps on a
+computer. Speaker timing and visible caption placement remain open.
+
+**A fresh Player.** The [new lab check](../../player/README.md#resuming-a-different-version)
+uses generated files. A second client stopped 4.5 s into a
+320 × 180 copy. The main Jellyfin search result held zero for the
+640 × 360 copy. Player had no earlier choice in memory, so that
+was the copy it offered at zero. Opening Continue Watching first
+should be unnecessary.
+
+Player now checks the other version when a title has no saved
+time, is unwatched and has a second file of the same duration.
+For several such alternatives it uses the first 24 video entries
+of Continue Watching to select one. The optional lookup has a
+shared two-second budget. It requires both copies to list each
+other and the resumed picture to be playable. A different cut,
+an unavailable server response or an unsupported version can
+leave the main choice in place. A single file takes no extra read.
+
+With two versions and in a separate run with three, opening
+Search after a fresh sign-in gave 4.5 s, the 4 s keyframe of the
+smaller copy and its subtitle. Mark Watched removed it from
+Continue Watching. These checks used an isolated Jellyfin 12.4.
+The [prepared TV update](../handoff.md) predates this work.

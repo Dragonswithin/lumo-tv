@@ -43,6 +43,9 @@ from `6c2cc6636c3c`. It also adds [Skip Intro](lumo-player.md) and
 [return to a film after HDMI](changes/player-install.md#returning-after-a-change-of-input).
 [Profile 5 films](changes/player-install.md#dolby-vision-through-jellyfin)
 now use a compatible edition or server conversion in Player.
+The [Jellyfin version checks](changes/player-install.md#saving-a-position-from-another-client)
+also cover a position saved on another client and the selected
+audio and subtitles. These results are from an isolated server.
 The [longer wait for a Web app to start](phone-api.md#waiting-for-a-web-app)
 has passed on the computer. It is outside the installed phone build.
 

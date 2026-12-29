@@ -47,6 +47,9 @@ fn main() {
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("uhd") {
         return uhd(&mut library);
     }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("versions") {
+        return versions(&mut library);
+    }
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("mp4") {
         return mp4(&mut library);
     }
@@ -336,6 +339,50 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
         assert!(headers > 0 && frames > 0);
         library.report(Moment::Ends, finished.unwrap()).unwrap();
     }
+    library.sign_out().unwrap();
+}
+
+/// A new client lands on a search result without going through Continue Watching.
+fn versions(library: &mut Jellyfin) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+
+    let result = library.search("Channel").unwrap().remove(0);
+    assert!(result.position.is_zero());
+    let title = library.title(&result.id).unwrap();
+    let at = Duration::from_millis(4500);
+    assert_eq!((title.item.position, title.picture.width), (at, 320));
+    let wish = Wish {
+        id: result.id.clone(),
+        from: title.item.position,
+        sound: None,
+        drawn: None,
+    };
+    let mut feed = Feed::open(library, &wish, 1).unwrap();
+    assert!(feed.can_seek() && !feed.converted());
+    let text = title
+        .tracks
+        .iter()
+        .find(|t| t.medium == Medium::Subtitles)
+        .unwrap();
+    let cues = Subtitles::read(&library.subtitles(&result.id, text.number).unwrap());
+    assert_eq!(cues.at(at).0, ["Small boat."]);
+    let mut first = None;
+    let mut start = None;
+    while let Some(message) = feed.message().unwrap() {
+        match message.kind {
+            Kind::Start => start = Some(message.pts),
+            Kind::Picture => {
+                first = Some(message.pts);
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!((start, first), (Some(4_500_000), Some(4_000_000)));
+    library.mark(&result.id, true).unwrap();
+    assert!(library.home().unwrap().begun.is_empty());
+    assert!(library.title(&result.id).unwrap().item.is_seen);
     library.sign_out().unwrap();
 }
 

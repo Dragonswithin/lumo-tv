@@ -172,6 +172,16 @@ file contains another media region. The lab compares each resulting
 packet to the source and checks the saved position. The TV and the
 owner's own library are outside both tests.
 
+### Resuming a different version
+
+Run `make check-player-versions` with the same Jellyfin lab archives.
+The lab makes two sizes of one ten-second film with different text
+tracks. A second client stops in the smaller copy before Player signs
+in. A fresh search must preserve that copy's position, picture and
+subtitles. Marking it watched must clear Continue Watching.
+
+### High bitrate
+
 For the [high-bitrate check](../docs/lumo-player.md#the-high-bitrate-title-through-jellyfin)
 run `make check-player-uhd PLAYER_UHD=/path/to/disc-2160p24.mp4` with
 the 40-second 24 fps clear HEVC lab sample. The sandbox copies only
