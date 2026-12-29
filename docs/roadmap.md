@@ -735,8 +735,9 @@ Lumo Player and the other apps on the TV come next, then the Android client.
 ### Settings that choose themselves
 
 **Begun, and important.** Lumo [chooses the picture mode](../base/README.md#automatic-picture-modes) for
-films with 24 pictures per second, for games with more than 60, for game consoles by their name, and for the
-sizes of computers. The menu says what it was chosen for. The owner
+films with 24 pictures per second, for games with more than 60, for game consoles and computers by their name,
+and for the sizes of computers. The menu says what it was chosen for, and has
+[tips for the device](../base/README.md#tips-for-the-device). The owner
 decided on December 28, 2026, that this is on from the start. A mode that somebody has chosen stays. The
 rest of this page is planned. Work with a few users showed
 that most people do not know how to set up a display, what its settings do or which
@@ -757,7 +758,7 @@ still be changed.
 1. **Find out what the TV can know.** A device tells its size, its rate and HDR, often
    its name and kind, and sometimes whether it shows a film or a game. Write down what
    of that each socket passes on. HDMI-5 has a chip of its own and may tell less. The name comes
-   over CEC, and Lumo uses it for consoles. Whether a device says "film" or "game" is in a packet that only
+   over CEC, and Lumo uses it for consoles and computers. Whether a device says "film" or "game" is in a packet that only
    the picture processor reads at HDMI-1 to HDMI-4. Lumo has no way to it yet.
 2. **Follow the content, not only the socket.** One streaming player shows menus, films
    and sports. A change must not turn the screen black or jump in the middle of a
@@ -767,7 +768,7 @@ still be changed.
 4. **Let the person win.** What somebody changes stays for that input and that kind of
    picture. "Automatic" brings Lumo's choice back. No setting is hidden or locked
    because of it.
-5. **Help with the other device, too.** Often the TV is not the problem: the device is
+5. **Help with the other device, too.** Begun with the [first tips](../base/README.md#tips-for-the-device). Often the TV is not the problem: the device is
    in a socket that can do less, sends a small picture or has HDR turned off. Say in one
    sentence what would look better, and where to change it.
 6. **Write for people who do not know displays.** Each setting says what will look

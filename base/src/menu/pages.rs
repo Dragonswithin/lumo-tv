@@ -37,6 +37,7 @@ use crate::settings::time::{AUTOMATIC_TIME, DAYLIGHT_SAVINGS, TIME_FORMAT, TIME_
 use crate::settings::{Kind, Scope, Setting};
 use crate::signal::Purpose;
 use crate::tv::Tv;
+use crate::tv::advice::Advice;
 use crate::tv::locks::Goal;
 use crate::tv::mode_word;
 use crate::view::{Row, Value};
@@ -61,6 +62,8 @@ pub(super) enum Place {
     Motion,
     Noise,
     Size,
+    /// What would look better with another setting of the device, see `tv::advice`.
+    Advice,
     DeleteMode,
     Sound,
     Equalizer,
@@ -136,6 +139,9 @@ pub(super) enum Entry {
     Guest(usize, usize),
     /// Its program does not answer.
     Silent,
+    /// Only to read. There is none if the page was open when the device changed.
+    Advice(Advice),
+    NoAdvice,
     Version,
     Resolution,
     SoundFormat,
@@ -156,6 +162,7 @@ impl Place {
             Self::Motion => "Motion",
             Self::Noise => "Noise",
             Self::Size => "Size and Position",
+            Self::Advice => "Better Picture",
             Self::DeleteMode => "Delete Picture Mode",
             Self::Sound => "Sound",
             Self::Equalizer => "Equalizer",
@@ -190,7 +197,7 @@ impl Place {
     /// What the page is about, below its title: an input, or the TV with its name.
     pub(super) fn about(self, tv: &Tv) -> String {
         match self {
-            Self::Main => tv.about_input(false),
+            Self::Main | Self::Advice => tv.about_input(false),
             Self::Setup => language::say("Volume moves. Input selects.").into(),
             Self::Part(_) | Self::Guest(_) => {
                 let page = self.guest(tv).and_then(|number| tv.guests().page(number));
@@ -261,6 +268,8 @@ impl Place {
                         Entry::ResetMode
                     },
                 ]);
+                // It can come and go with the picture, so no other row may be below it.
+                entries.extend((!tv.advice().is_empty()).then_some(Open(Self::Advice)));
                 entries
             }
             Self::Light => vec![
@@ -290,6 +299,14 @@ impl Place {
             ],
             Self::Noise => vec![Setting(&SIGNAL_NOISE), Setting(&BLOCK_NOISE)],
             Self::Size => SIZE.map(Setting).to_vec(),
+            Self::Advice => {
+                let advice = tv.advice().into_iter().map(Entry::Advice);
+                let mut entries: Vec<_> = advice.collect();
+                if entries.is_empty() {
+                    entries.push(Entry::NoAdvice);
+                }
+                entries
+            }
             Self::DeleteMode => vec![Entry::Leave, Entry::DeleteMode],
             Self::Sound => vec![
                 Setting(&AUDIO_MODE),
@@ -464,6 +481,14 @@ impl Entry {
                 let title = language::say("No answer").into();
                 (title, Value::Fact(String::new()))
             }
+            Self::Advice(advice) => {
+                let title = language::say(advice.title()).into();
+                (title, Value::Fact(String::new()))
+            }
+            Self::NoAdvice => {
+                let title = language::say("Nothing to Improve").into();
+                (title, Value::Fact(String::new()))
+            }
             Self::Guest(..) => {
                 let title = self.guest_row(tv).map(|row| language::tell(&row.title));
                 let value = self.guest_value(tv).map(guest_value);
@@ -544,6 +569,11 @@ impl Entry {
                 return help.unwrap_or_default().into();
             }
             Self::Silent => "This part of Lumo does not answer at the moment.",
+            Self::Open(Place::Advice) => {
+                "What to change at the device or its cable, so that this picture gets better."
+            }
+            Self::Advice(advice) => advice.reason(),
+            Self::NoAdvice => "Lumo knows nothing that would make this picture better.",
             Self::Value(setting, _, value) if *setting == TIME_ZONE => {
                 return time::about_zone(value);
             }
@@ -680,6 +710,9 @@ impl Place {
     fn summary(self, tv: &Tv) -> String {
         match self {
             Self::Input(input) => tv.shown_name(input).unwrap_or_default(),
+            Self::Advice => tv.advice().len().to_string(),
+            // The page is long, and this is at its end.
+            Self::Picture if !tv.advice().is_empty() => language::say("Tips").into(),
             Self::Locks => {
                 let inputs = tv.lockable().into_iter();
                 match inputs.filter(|input| tv.is_locked(*input)).count()

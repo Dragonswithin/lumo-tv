@@ -101,8 +101,13 @@ fn fastest(socket: u8, full_color: bool) -> u16 {
 }
 
 /// Whether 3840x2160 with 60 pictures per second fits with all colors.
-fn takes_all(socket: u8, full_color: bool) -> bool {
+pub fn takes_all(socket: u8, full_color: bool) -> bool {
     fastest(socket, full_color) >= UHD_60.clock / 100
+}
+
+/// Whether Lumo advertises HDR on this input. This describes the EDID only.
+pub fn advertises_hdr(socket: u8) -> bool {
+    socket <= LAST_WITH_HDR
 }
 
 /// One of the two cards for a socket, 1 to 5. HDMI-5 never has `dolby_vision`.
@@ -228,7 +233,7 @@ fn abilities(socket: u8, full_color: bool, sound: Formats, dolby_vision: bool) -
     // The device may choose between full and limited range, and nothing is cut off at
     // the edges.
     block(7, &[0, 0xca]);
-    if socket <= LAST_WITH_HDR {
+    if advertises_hdr(socket) {
         // The wide colors (BT.2020) in both usual forms.
         block(7, &[5, 0xc0, 0]);
         // The usual curve and both of an HDR picture, PQ and HLG, with a description of its
@@ -244,7 +249,7 @@ fn abilities(socket: u8, full_color: bool, sound: Formats, dolby_vision: bool) -
     }
     // This comes last, so that nothing else moves with it. The controller writes the address of
     // HDMI-2 to HDMI-4 into their card, and it is not known how it finds the place.
-    if dolby_vision && socket <= LAST_WITH_HDR {
+    if dolby_vision && advertises_hdr(socket) {
         block(7, &self::dolby_vision(all));
     }
 

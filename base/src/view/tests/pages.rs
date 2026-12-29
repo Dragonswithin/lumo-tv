@@ -7,7 +7,7 @@ use crate::input::Input;
 use crate::keys::Key;
 use crate::language::{Language, check, place, speak, tell};
 use crate::settings::cast::GOOGLE_TERMS;
-use crate::settings::general::{CURRENT_INPUT, NETWORK};
+use crate::settings::general::{CURRENT_INPUT, FULL_COLOR, NETWORK};
 use crate::settings::sound::DIGITAL_AUDIO_OUT;
 use crate::settings::time::{AUTOMATIC_TIME, TIME_ZONE};
 use crate::settings::{Settings, calibration};
@@ -700,6 +700,68 @@ fn words_without_room() -> Vec<String> {
     walk.faults.sort();
     walk.faults.dedup();
     walk.faults
+}
+
+/// The walk through the whole menu meets no device that could do better.
+#[test]
+fn the_tips_fit_on_their_page_in_every_language() {
+    let now = Instant::now();
+    let pictures = [
+        (1, "PS5", (1920, 1080), 60),
+        (5, "PS5", (3840, 2160), 30),
+        (1, "PC", (1920, 1080), 30),
+        (1, "PC", (3840, 2160), 60),
+        (2, "PC", (3840, 2160), 60),
+        (1, "", (1280, 720), 60),
+        (1, "", (1920, 1080), 50),
+        // The person has followed the tips while they were open.
+        (1, "", (3840, 2160), 60),
+    ];
+    for language in Language::ALL {
+        let mut walk = Walk::default();
+        let mut tips = Vec::new();
+        for (socket, name, (width, height), rate) in pictures {
+            let input = Input::hdmi(socket).unwrap();
+            let mut tv = RealTv::new(Settings::default(), now);
+            tv.show_open(input, now);
+            let picture = |tv: &mut RealTv, height| {
+                let signal = Signal {
+                    width,
+                    height,
+                    interlaced: rate == 50,
+                    rate,
+                    hdr: None,
+                };
+                tv.picture(Some(signal), now);
+                tv.pass(now);
+            };
+            picture(&mut tv, 720);
+            speak(language, || {
+                for keys in [
+                    &[Key::Menu, Key::Down, Key::Down, Key::Ok][..],
+                    &[Key::Up, Key::Ok],
+                ] {
+                    for key in keys {
+                        tv.press(*key, now);
+                        tv.release();
+                    }
+                }
+                tv.name_input(input, name);
+                tv.change_of(&FULL_COLOR, input, 0, now);
+                picture(&mut tv, height);
+                let page = tv.menu().unwrap().page(&tv);
+                assert_eq!(page.title, tell("Better Picture"));
+                tips.extend(page.rows.into_iter().map(|row| row.title));
+                walk.seen.clear();
+                walk.go(&mut tv, now);
+            });
+        }
+        assert_eq!(check::missing(), [""; 0]);
+        walk.end();
+        tips.sort();
+        tips.dedup();
+        assert_eq!(tips.len(), 9, "{tips:?}");
+    }
 }
 
 #[test]

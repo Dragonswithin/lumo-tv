@@ -290,6 +290,46 @@ New PIN
 Nuevo PIN
 Nouveau code PIN
 
+Better Picture
+Mejorar la imagen
+Meilleure image
+
+Nothing to Improve
+Nada que mejorar
+Rien à améliorer
+
+Choose 1080p for Motion
+Elija 1080p para el movimiento
+Choisir 1080p pour le mouvement
+
+Choose 1080p or 4K
+Elija 1080p o 4K
+Choisir 1080p ou 4K
+
+Choose 4K on the Console
+Elija 4K en la consola
+Choisir 4K sur la console
+
+Choose 4K on the Computer
+Elija 4K en la computadora
+Choisir 4K sur l’ordinateur
+
+Choose 60 Hz
+Elija 60 Hz
+Choisir 60 Hz
+
+Use HDMI-1
+Use HDMI-1
+Utiliser HDMI-1
+
+Turn On Full UHD Color
+Active Color UHD completo
+Activer Couleur UHD complète
+
+Use HDMI-1 to HDMI-4
+Use HDMI-1 a HDMI-4
+Utiliser HDMI-1 à HDMI-4
+
 # Values
 
 Off
@@ -528,6 +568,10 @@ DTS
 =
 =
 
+Tips
+Consejos
+Conseils
+
 # Help in the menu
 
 Back to the page before.
@@ -693,6 +737,46 @@ Tout reste comme avant.
 Deletes all settings, Web apps, sign-ins, Wi-Fi networks and paired devices. The TV restarts. This cannot be undone.
 Borra ajustes, apps web, sesiones, redes Wi-Fi y dispositivos vinculados. La TV se reinicia. No se puede deshacer.
 Efface réglages, applis web, connexions, réseaux Wi-Fi et appareils associés. La TV redémarre. C’est irréversible.
+
+What to change at the device or its cable, so that this picture gets better.
+Qué cambiar en el dispositivo o en su cable para que esta imagen mejore.
+Ce qu’il faut changer sur l’appareil ou son câble pour améliorer cette image.
+
+Lumo knows nothing that would make this picture better.
+Lumo no conoce nada que mejore esta imagen.
+Lumo ne connaît rien qui améliore cette image.
+
+The device sends only half of the lines at a time. With 1080p or 4K in its display settings, moving edges are smooth.
+El dispositivo envía solo la mitad de las líneas cada vez. Con 1080p o 4K en sus ajustes, los bordes se mueven sin saltos.
+L’appareil n’envoie que la moitié des lignes à la fois. Avec 1080p ou 4K dans ses réglages, les bords bougent sans à-coups.
+
+The device sends 720p. If its display settings have more, the picture gets sharper.
+El dispositivo envía 720p. Si sus ajustes de pantalla ofrecen más, la imagen será más nítida.
+L’appareil envoie du 720p. Si ses réglages d’affichage offrent plus, l’image sera plus nette.
+
+It can send 4K, but it sends less. Look for the resolution in its video settings.
+Puede enviar 4K, pero envía menos. Busque la resolución en sus ajustes de video.
+Elle peut envoyer du 4K, mais envoie moins. Cherchez la résolution dans ses réglages vidéo.
+
+The screen has 3840 x 2160 points. If the computer can send just as many, text is sharper.
+La pantalla tiene 3840 x 2160 puntos. Si la computadora puede enviar los mismos, el texto es más nítido.
+L’écran a 3840 x 2160 points. Si l’ordinateur peut en envoyer autant, le texte est plus net.
+
+The device sends no more than 30 pictures per second. With 60 in its display settings, everything moves more smoothly.
+El dispositivo no envía más de 30 imágenes por segundo. Con 60 en sus ajustes, todo se mueve con más fluidez.
+L’appareil n’envoie pas plus de 30 images par seconde. Avec 60 dans ses réglages, tout bouge avec plus de fluidité.
+
+Only HDMI-1 takes 4K at 60 Hz with a color for every single point. Thin letters are sharper there.
+Solo HDMI-1 acepta 4K a 60 Hz con un color para cada punto. Las letras finas son más nítidas allí.
+Seule HDMI-1 accepte le 4K à 60 Hz avec une couleur pour chaque point. Les lettres fines y sont plus nettes.
+
+It is under Inputs, HDMI-1, and needs a good cable. Then a computer can send a color for every single point.
+Está en Entradas, HDMI-1, y necesita un buen cable. Así una computadora puede enviar un color para cada punto.
+Il est sous Entrées, HDMI-1, et demande un bon câble. Un ordinateur peut alors envoyer une couleur par point.
+
+For HDR games, try HDMI-1 to HDMI-4. Lumo tells the console these inputs support HDR.
+Para juegos HDR, pruebe HDMI-1 a HDMI-4. Lumo indica a la consola que estas entradas admiten HDR.
+Pour les jeux HDR, essayez HDMI-1 à HDMI-4. Lumo indique à la console que ces entrées acceptent le HDR.
 
 # Why something has no effect
 
