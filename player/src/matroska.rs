@@ -103,7 +103,12 @@ impl Movie {
             .ok_or_else(bad)?;
         let header = input.take(head, 4096)?;
         let doc = Fields::read(&header)?;
-        if doc.need(0x4282)? != b"matroska" || doc.optional(0x4285)?.is_some_and(|v| v > 4) {
+        let webm = match doc.need(0x4282)? {
+            b"matroska" => false,
+            b"webm" => true,
+            _ => return Err(unsupported()),
+        };
+        if doc.optional(0x4285)?.is_some_and(|v| v > 4) {
             return Err(unsupported());
         }
         let segment = input
@@ -136,7 +141,16 @@ impl Movie {
                         return Err(bad());
                     }
                     let data = input.take(field, 1024 * 1024)?;
-                    tracks = Some(Tracks::read(&data, selection)?);
+                    let found = Tracks::read(&data, selection)?;
+                    if webm
+                        && !matches!(
+                            found.video.format,
+                            Format::Video(lumo_line::cast::video::Code::Vp9, _)
+                        )
+                    {
+                        return Err(unsupported());
+                    }
+                    tracks = Some(found);
                 }
                 CUES => {
                     cues = Some(field.start);

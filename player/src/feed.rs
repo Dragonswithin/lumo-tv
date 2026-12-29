@@ -273,10 +273,11 @@ impl Stream {
                 }
             }
             Format::Video(..) => {
-                if let Some((shape, mut picture)) = self.video.picture(number, &packet)? {
+                let pts = packet.pts;
+                if let Some((shape, mut picture)) = self.video.picture(number, packet)? {
                     // Base hides pictures older than the seek. Let the
                     // last one out for the rest of its display interval.
-                    if self.held_picture == Some(packet.pts) {
+                    if self.held_picture == Some(pts) {
                         picture.pts = self.from;
                         self.held_picture = None;
                     }

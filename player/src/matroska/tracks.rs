@@ -35,6 +35,36 @@ pub(super) enum Selection {
     Stream,
 }
 
+// Matroska Video and Colour elements (RFC 9559, section 5.1.4.1.28).
+// We draw the full coded rectangle, with square pixels and SDR colour.
+// Ask for conversion when a projection, crop or colour mapping is needed.
+fn vp9(v: &Fields<'_>, size: [u16; 2]) -> Result<video::Code> {
+    if v.optional(0x54b2)?.unwrap_or(0) != 0
+        || v.optional(0x54b0)?.is_some_and(|n| n != u64::from(size[0]))
+        || v.optional(0x54ba)?.is_some_and(|n| n != u64::from(size[1]))
+        || v.get(0x7670).is_some()
+    {
+        return Err(unsupported());
+    }
+    for tag in [0x54aa, 0x54bb, 0x54cc, 0x54dd, 0x53b8] {
+        if v.optional(tag)?.unwrap_or(0) != 0 {
+            return Err(unsupported());
+        }
+    }
+    if let Some(raw) = v.get(0x55b0) {
+        let color = Fields::read(raw)?;
+        if !matches!(color.optional(0x55b2)?.unwrap_or(0), 0 | 8)
+            || !matches!(color.optional(0x55ba)?.unwrap_or(2), 1 | 2 | 6)
+            || !matches!(color.optional(0x55bb)?.unwrap_or(2), 1 | 2 | 5 | 6)
+            || !matches!(color.optional(0x55b1)?.unwrap_or(2), 1 | 2 | 5 | 6)
+            || color.get(0x55d0).is_some()
+        {
+            return Err(unsupported());
+        }
+    }
+    Ok(video::Code::Vp9)
+}
+
 impl Track {
     fn read(number: u64, kind: u64, entry: &Fields<'_>) -> Result<Self> {
         // Compressed or encrypted tracks require a different reader.
@@ -46,7 +76,7 @@ impl Track {
         }
         let codec = entry.need(0x86)?;
         let format = match (kind, codec) {
-            (1, b"V_MPEG4/ISO/AVC" | b"V_MPEGH/ISO/HEVC") => {
+            (1, b"V_MPEG4/ISO/AVC" | b"V_MPEGH/ISO/HEVC" | b"V_VP9") => {
                 let v = Fields::read(entry.need(0xe0)?)?;
                 let side = |id| {
                     u16::try_from(v.number(id)?)
@@ -55,10 +85,10 @@ impl Track {
                         .ok_or_else(unsupported)
                 };
                 let size = [side(0xb0)?, side(0xba)?];
-                let code = if codec == b"V_MPEG4/ISO/AVC" {
-                    video::Code::H264
-                } else {
-                    video::Code::Hevc
+                let code = match codec {
+                    b"V_MPEG4/ISO/AVC" => video::Code::H264,
+                    b"V_MPEGH/ISO/HEVC" => video::Code::Hevc,
+                    _ => vp9(&v, size)?,
                 };
                 let max = code.rate(size).ok_or_else(unsupported)?;
                 if v.optional(0x9a)? == Some(1)

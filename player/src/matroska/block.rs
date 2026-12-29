@@ -30,6 +30,12 @@ impl Packet {
     pub fn bytes(&self) -> &[u8] {
         &self.data[self.start..]
     }
+
+    /// A VP9 block needs no length conversion or additional headers.
+    pub(crate) fn into_bytes(mut self) -> Vec<u8> {
+        self.data.drain(..self.start);
+        self.data
+    }
 }
 
 fn byte(data: &mut &[u8]) -> Result<u8> {

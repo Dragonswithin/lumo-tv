@@ -96,6 +96,66 @@ def compare_uhd(original):
     print("960 timestamps within 1 us. All 960 decoded pictures matched, including the first 96.")
 
 
+def vp9_movies():
+    """Ordinary profile 0, profile 0 with Opus and unsupported profile 2."""
+    for name, suffix, pixels in [
+            ("Shore", ".mkv", "yuv420p"), ("Tide", ".webm", "yuv420p"), ("Cove", ".mkv", "yuv420p10le")]:
+        folder = Path("media", name)
+        folder.mkdir(parents=True)
+        sound = ["-f", "lavfi", "-i", "sine=frequency=440:duration=4:sample_rate=48000",
+                 "-c:a", "libopus"] if name == "Tide" else ["-an"]
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+            f"testsrc2=size=416x240:rate=24:duration=4,format={pixels}", *sound, "-c:v", "libvpx-vp9",
+            "-threads", "2", "-g", "24", "-speed", "4", "-crf", "36", "-b:v", "0",
+            str(folder / (name + suffix)),
+        ], check=True)
+
+    # A silent WebM can exercise the file reader without an audio remux.
+    Path("media/Beach").mkdir()
+    subprocess.run(["ffmpeg", "-v", "error", "-i", "media/Shore/Shore.mkv",
+                    "-c:v", "copy", "-an", "media/Beach/Beach.webm"], check=True)
+
+
+def compare_vp9():
+    import hashlib
+    import struct
+
+    def packets(name):
+        got = []
+        with Path(name).open("rb") as stream:
+            while header := stream.read(12):
+                pts, length = struct.unpack("<qI", header)
+                data = stream.read(length)
+                require(len(data) == length, "Short VP9 block")
+                got.append((pts, hashlib.sha256(data).hexdigest()))
+        return got
+
+    for name, suffix in [("Shore", "mkv"), ("Beach", "webm"), ("Tide", "webm")]:
+        source = Path("media", name, f"{name}.{suffix}")
+        rows = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_packets",
+            "-show_data_hash", "sha256", "-show_entries", "packet=pts_time,data_hash",
+            "-of", "json", str(source),
+        ]))["packets"]
+        original = [(round(float(p["pts_time"]) * 1e6), p["data_hash"].split(":")[1]) for p in rows]
+        sent = packets(name + ".5")
+        require(len(sent) == len(original) == 96, "Lost VP9 pictures")
+        # An audio remux may move the origin to account for encoder delay.
+        for (t, data), (u, sample) in zip(original, sent):
+            require(data == sample and t - original[0][0] == u - sent[0][0], "Changed VP9 picture or pace")
+        if name != "Tide":
+            seek = packets(name + ".6")
+            require(seek == original[-len(seek):], "Wrong VP9 pictures after seek")
+    frames = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-xerror", "-threads", "2", "-f", "h264", "-i", "Cove.5",
+        "-an", "-fps_mode", "passthrough", "-threads", "1", "-f", "framehash", "pipe:1",
+    ])
+    require(len([s for s in frames.splitlines() if s and not s.startswith(b"#")]) == 96,
+            "Incomplete replacement for ten-bit VP9")
+    print("Player kept the VP9 packets and intervals, sought in both files and converted ten-bit video.")
+
+
 def phone_movies():
     for name, size in (("Turned", "640x360"), ("Upright", "720x1280")):
         folder = Path("media", name)
@@ -209,7 +269,7 @@ def watch_smaller(viewer):
 
 def run(server, library):
     mode = os.environ["LUMO_PLAYER_CHECK"]
-    if mode not in ("mp4", "portrait", "change", "interruption", "short"):
+    if mode not in ("mp4", "vp9", "portrait", "change", "interruption", "short"):
         direct = clip("Fog", "libx264", ".mkv", 36 if mode == "seek" else 10)
         if mode == "seek":
             remove_index(direct)
@@ -231,6 +291,8 @@ def run(server, library):
         changing_movie()
     elif mode == "portrait":
         phone_movies()
+    elif mode == "vp9":
+        vp9_movies()
     elif convert:
         folder = Path("media/Dense")
         folder.mkdir()
@@ -327,6 +389,8 @@ def run(server, library):
             return player_pictures.report()
         if mode == "portrait":
             return compare_phone()
+        if mode == "vp9":
+            return compare_vp9()
         if mode == "uhd":
             return compare_uhd(original)
         if convert:

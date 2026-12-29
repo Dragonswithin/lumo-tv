@@ -745,3 +745,37 @@ submitted a closed port, returned to the original result, confirmed
 the code, opened the library and signed out. The failed edit persisted
 only as the draft. Discovery on the owner's TV still needs observation.
 Revert this Player change to return to the former setup choices.
+
+## Original VP9 in Player
+
+At `7e7649f`, Jellyfin converted both supported eight-bit VP9 films
+and a ten-bit control to H.264. All three arrived as streams and
+required a server request to seek. After sharing the [reference
+checks](movie-completion.md#checking-a-vp9-block-before-delivery)
+with Base, Player can now keep [compatible pictures](../../player/README.md#vp9-in-matroska-and-webm)
+without asking the server to encode them again.
+
+The isolated `make check-player-vp9` used Jellyfin 12.4.0 and four
+416×240 films lasting four seconds each at 24 fps. Packet hashes
+and relative presentation times were compared for original pictures.
+For a converted picture stream, FFmpeg decoded the result.
+
+| Source | Received | At 2.375 s |
+| --- | --- | --- |
+| Silent 8-bit MKV | 96 original VP9 packets | All 48 from the preceding key matched |
+| Silent 8-bit WebM | 96 original VP9 packets | All 48 from the preceding key matched |
+| 8-bit WebM with Opus | 96 original VP9 packets, 189 replacement sound frames | Server seek needed |
+| 10-bit MKV | 96 decoded H.264 pictures | Server seek needed |
+
+In a separate CPU check, the ARM file reader and the reference checks
+used by Base accepted 1080p60, upright 1080×1920 at 30, 1440p60 and
+2160p24 and 30. All 1,632 packets and times matched the files. A seek
+to 3.75 seconds started with the key at 2 seconds in all five. Another
+1,224 packets matched. A two-pass 640×360 encode also matched all
+240 packets and the last 180 on a seek. Its 20 hidden pictures, 15
+after the jump, reached the reference checks.
+
+Playback, seek timing, colour, audible sound and the cost of checking
+these blocks on the TV are unverified in Player. Keep the existing
+hardware limits. Revert this Player change to request converted video
+for all VP9 again. The shared reader can stay.

@@ -84,7 +84,8 @@ class Library:
                      }})
         self.request("/Library/Refresh", {})
         end = time.monotonic() + 45
-        expected = {p for p in Path("/work/media").rglob("*") if p.suffix in {".avi", ".mp4", ".mkv"}}
+        expected = {p for p in Path("/work/media").rglob("*") if p.suffix in {".avi", ".mp4", ".mkv", ".webm"}}
+        films = 4 if os.getenv("LUMO_PLAYER_CHECK") == "vp9" else (3 if tv else 2)
         while time.monotonic() < end:
             results = self.request(f"/Items?userId={self.user}&recursive=true&includeItemTypes=Movie"
                                    "&fields=MediaSources,MediaStreams")["Items"]
@@ -92,7 +93,7 @@ class Library:
                 Path(source["Path"]): item for item in results
                 for source in item.get("MediaSources", []) if source.get("Bitrate")
             }
-            if self.items.keys() == expected and len(results) == (3 if tv else 2):
+            if self.items.keys() == expected and len(results) == films:
                 return
             time.sleep(0.2)
         raise RuntimeError("Jellyfin did not recognize the generated video track"

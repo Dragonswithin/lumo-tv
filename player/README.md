@@ -466,7 +466,7 @@ the reader on a development machine. TV playback and sound are pending.
 response. It parses bounded [EBML elements](https://www.rfc-editor.org/rfc/rfc8794.html),
 uses the [Matroska block and timestamp rules](https://www.rfc-editor.org/rfc/rfc9559.html)
 and recognizes the [track identifiers](https://www.matroska.org/technical/codec_specs.html)
-for AVC, HEVC, AAC, AC-3 and E-AC-3. A recognized identifier alone
+for AVC, HEVC, VP9, AAC, AC-3 and E-AC-3. A recognized identifier alone
 does not establish playback. Unsupported transforms and encrypted
 tracks are refused. Reading a cue index is deferred until a seek.
 A running stream needs a fresh server request to jump.
@@ -493,10 +493,28 @@ run matched all 240 packets on each of the four reads. Seeks to
 8.3 s, 4.5 s and zero started at 8 s, 4 s and zero. The whole
 remainder matched after each jump. No panel or audio was used.
 
+### VP9 in Matroska and WebM
+
+In development, Jellyfin can send the original 8-bit Profile 0 SDR
+pictures in these two containers. Only a supported frame rate, size,
+pixel format and display layout qualify. A compatible file can seek
+locally. If an Opus track needs conversion, Jellyfin can send the
+original pictures with a new soundtrack in a Matroska stream.
+A jump in that stream makes a fresh request.
+
+The reader checks the [Matroska video and colour fields](https://www.rfc-editor.org/rfc/rfc9559.html#section-5.1.4.1.28)
+and every [VP9 block](../line/src/cast/video/vp9/kept.rs). Keep the
+coded size fixed. One new visible picture may depend on hidden pictures
+in the same block. Base still checks and prepares each one for the chip.
+The server handles ten-bit VP9, HDR, unsupported sizes or rates and
+files requiring presentation transforms. VP9 in MP4 still needs
+conversion. Check the [lab results](../docs/changes/player-install.md#original-vp9-in-player)
+with `make check-player-vp9` and the same isolated Jellyfin archives.
+
 ## Sending a film to Base
 
 [Feed](src/feed.rs) checks the first keyframe and declared packet
-lengths before it releases a Start message. It uses the same
+lengths before it releases a Start message. For AVC and HEVC it uses the same
 [Annex B conversion](../line/src/cast/video/annex.rs) as Cast.
 AVC checks both coded dimensions and the reference count of each
 sequence against the [TV measurements](../docs/changes/movie-completion.md#h264-reference-pictures-at-narrower-widths).

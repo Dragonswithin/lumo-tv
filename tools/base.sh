@@ -118,7 +118,7 @@ case "${1:-}" in
         python3 -sB lab/immich.py "$work" "$work/target/debug/examples/delivery" ;;
     check-player-files)
         cargo test "${flags[@]}" --manifest-path player/Cargo.toml --test files -- --ignored --nocapture ;;
-    check-player-server|check-player-mp4|check-player-versions|check-player-uhd|check-player-conversion|check-player-portrait|check-player-discovery|check-player-service|check-player-change|check-player-interruption|check-player-seek|check-player-access|check-player-hub|check-player-captions|check-player-library|check-player-music|check-player-books|check-player-pictures)
+    check-player-server|check-player-mp4|check-player-versions|check-player-vp9|check-player-uhd|check-player-conversion|check-player-portrait|check-player-discovery|check-player-service|check-player-change|check-player-interruption|check-player-seek|check-player-access|check-player-hub|check-player-captions|check-player-library|check-player-music|check-player-books|check-player-pictures)
         python3 -B tools/sources.py "$LUMO_SOURCES" "$work" --jellyfin
         if [[ $1 =~ ^check-player-(discovery|service|change|interruption|seek|access|hub|captions)$ ]]; then
             cargo build "${flags[@]}" --manifest-path player/Cargo.toml --bin lumo-player

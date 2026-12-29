@@ -50,6 +50,9 @@ fn main() {
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("versions") {
         return versions(&mut library);
     }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("vp9") {
+        return vp9(&mut library);
+    }
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("mp4") {
         return mp4(&mut library);
     }
@@ -276,6 +279,81 @@ fn mp4(library: &mut Jellyfin) {
     assert!((1024..2_000_000).contains(&n));
     library.report(Moment::Begins, from).unwrap();
     library.report(Moment::Ends, from).unwrap();
+    library.sign_out().unwrap();
+}
+
+fn vp9(library: &mut Jellyfin) {
+    use lumo_line::cast::{media::Kind, sound, video::Code};
+    use lumo_player::feed::Feed;
+    for name in ["Shore", "Beach", "Tide", "Cove"] {
+        let direct = matches!(name, "Shore" | "Beach");
+        let convert = name == "Cove";
+        let id = library.search(name).unwrap().remove(0).id;
+        assert_eq!(library.title(&id).unwrap().picture.is_original, !convert);
+        let wish = Wish {
+            id,
+            from: Duration::ZERO,
+            sound: None,
+            drawn: None,
+        };
+        let mut feed = Feed::open(library, &wish, 5).unwrap();
+        assert_eq!(feed.converted(), convert);
+        assert_eq!(feed.can_seek(), direct);
+        library.report(Moment::Begins, Duration::ZERO).unwrap();
+        for number in 5..=6 {
+            let target = Duration::from_millis(2375);
+            if number == 6 {
+                if !direct {
+                    break;
+                }
+                feed.seek(number, target).unwrap();
+            }
+            let mut out = std::fs::File::create(format!("{name}.{number}")).unwrap();
+            let mut codec = None;
+            let mut frames = 0;
+            let mut audio = 0;
+            let mut end = None;
+            let mut first = None;
+            while let Some(m) = feed.message().unwrap() {
+                assert_eq!(m.number, number);
+                match m.kind {
+                    Kind::VideoShape if m.code().is_some() => codec = m.code(),
+                    Kind::Picture => {
+                        assert_eq!(codec, Some(if convert { Code::H264 } else { Code::Vp9 }));
+                        first.get_or_insert(m.pts);
+                        if !convert {
+                            out.write_all(&m.pts.to_le_bytes()).unwrap();
+                            out.write_all(&(m.data.len() as u32).to_le_bytes()).unwrap();
+                        }
+                        out.write_all(&m.data).unwrap();
+                        frames += 1;
+                    }
+                    Kind::Frame => {
+                        sound::Frame::read(&m.data).expect("complete sound frame");
+                        audio += 1;
+                    }
+                    Kind::VideoEnd => end = Some(m.pts),
+                    _ => {}
+                }
+            }
+            assert!((3_950_000..4_050_000).contains(&end.unwrap()));
+            if number == 5 {
+                assert_eq!(frames, 96);
+                if name == "Tide" {
+                    assert!(audio > 0);
+                } else {
+                    assert_eq!(audio, 0);
+                }
+            } else {
+                assert!((1..96).contains(&frames));
+                assert!((1..=2_375_000).contains(&first.unwrap()));
+            }
+            eprintln!("{name} pass {number} sent {frames} pictures and {audio} sound frames.");
+        }
+        library
+            .report(Moment::Ends, Duration::from_secs(4))
+            .unwrap();
+    }
     library.sign_out().unwrap();
 }
 

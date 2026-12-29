@@ -53,6 +53,10 @@ changes are outside the installed phone build. [MP4 timing and seeks](changes/pl
 [HEVC changes during a film](changes/movie-completion.md#hevc-color-processing-across-a-format-change)
 and the [first Settings and Input openings](changes/menu-rows.md#first-use-of-the-lower-frame)
 have development checks only.
+[Last Search](changes/player-install.md#returning-to-the-last-server-search)
+keeps Jellyfin results after a failed connection.
+[Original VP9 pictures in Player](changes/player-install.md#original-vp9-in-player)
+passed file and server checks. Both changes need a later update.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

@@ -24,14 +24,20 @@ pub(super) struct Playing {
     method: &'static str,
 }
 
-fn profile(copy: bool, direct: Option<&str>) -> Value {
+fn profile(copy: bool, direct: Option<&str>, vp9: bool) -> Value {
+    let original = if vp9 { "vp9" } else { "h264,hevc" };
+    let offered = match (copy, vp9) {
+        (false, _) => "h264",
+        (true, true) => "h264,vp9",
+        (true, false) => original,
+    };
     let mut result = json!({
         "Name":"Lumo Player", "MaxStaticBitrate":LIMIT, "MaxStreamingBitrate":LIMIT,
         "SubtitleProfiles":[{"Format":"srt","Method":"External"}],
         "DirectPlayProfiles":[],
         "TranscodingProfiles":[{
             "Type":"Video","Context":"Streaming","Container":"mkv","Protocol":"http",
-            "AudioCodec":"ac3,aac,eac3","VideoCodec":if copy{"h264,hevc"}else{"h264"},
+            "AudioCodec":"ac3,aac,eac3","VideoCodec":offered,
             "MaxAudioChannels":"6","CopyTimestamps":true
         }]
     });
@@ -47,7 +53,7 @@ fn profile(copy: bool, direct: Option<&str>) -> Value {
         result["CodecProfiles"] = json!([{"Type":"Video","Codec":"h264","Conditions":limits}]);
     }
     if let Some(container) = direct {
-        result["DirectPlayProfiles"] = json!([{"Type":"Video","Container":container,"VideoCodec":"h264,hevc","AudioCodec":"aac,ac3,eac3"}]);
+        result["DirectPlayProfiles"] = json!([{"Type":"Video","Container":container,"VideoCodec":original,"AudioCodec":"aac,ac3,eac3"}]);
     }
     result
 }
@@ -184,8 +190,13 @@ impl Active {
         let copy_sound = sound.is_none_or(|s| s.is_original);
         // The server calls an .m4v file mov, and sometimes names all containers of this family.
         let names = source["Container"].as_str().unwrap_or_default();
+        let vp9 = source["MediaStreams"]
+            .as_array()
+            .and_then(|streams| catalog::video_stream(streams))
+            .is_some_and(|video| video["Codec"] == "vp9");
         let container = names.split(',').find_map(|name| match name {
             "mkv" => Some("mkv"),
+            "webm" if vp9 => Some("webm"),
             "mp4" | "mov" => Some("mp4"),
             _ => None,
         });
@@ -195,7 +206,7 @@ impl Active {
                 "UserId":self.user_id,"MediaSourceId":sid,"StartTimeTicks":ticks(wish.from),
                 "MaxStreamingBitrate":LIMIT,"EnableDirectPlay":direct.is_some(),"EnableDirectStream":direct.is_some(),
                 "EnableTranscoding":true,"AllowVideoStreamCopy":copy,"AllowAudioStreamCopy":copy_sound,
-                "DeviceProfile":profile(copy,direct),
+                "DeviceProfile":profile(copy,direct,vp9),
                 // Mostly none, because the player shows text itself. If this is missing, the server
                 // takes the usual ones and draws those of a disc into the picture.
                 "SubtitleStreamIndex":wish.drawn.map_or(-1, i64::from)
@@ -389,12 +400,16 @@ mod tests {
     use super::*;
     #[test]
     fn only_a_new_picture_gets_the_avc_bounds() {
-        let v = profile(false, None);
+        let v = profile(false, None, false);
         assert_eq!(v["CodecProfiles"][0]["Codec"], "h264");
         assert_eq!(v["CodecProfiles"][0]["Conditions"][1]["Property"], "Height");
         assert_eq!(v["CodecProfiles"][0]["Conditions"][1]["Value"], "1080");
-        assert!(profile(true, None).get("CodecProfiles").is_none());
-        assert!(profile(true, Some("mp4")).get("CodecProfiles").is_none());
+        assert!(profile(true, None, false).get("CodecProfiles").is_none());
+        assert!(
+            profile(true, Some("mp4"), false)
+                .get("CodecProfiles")
+                .is_none()
+        );
     }
     #[test]
     fn only_the_current_film_with_its_own_clock() {

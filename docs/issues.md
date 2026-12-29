@@ -142,6 +142,9 @@ and the earlier manager comparison have different scope.
   passed mixed folders and one-press Resume in the guest. A
   [visible address confirmation](changes/player-install.md#confirming-a-discovered-address)
   reached Quick Connect with one more OK on the virtual panel.
+  [VP9 in Player](changes/player-install.md#original-vp9-in-player)
+  preserved packets on the host and ARM CPU. Confirm the display,
+  seeks and a converted soundtrack on the TV.
   [Last Search](changes/player-install.md#returning-to-the-last-server-search)
   recovered from a wrong port in the isolated Jellyfin lab.
   [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),

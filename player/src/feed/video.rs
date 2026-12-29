@@ -6,7 +6,7 @@ use crate::matroska::{Format, Packet, Track};
 use lumo_line::cast::{
     h264,
     media::{Kind, Message, SIDE},
-    video::{Code, annex::AnnexB, hevc},
+    video::{Code, annex::AnnexB, hevc, vp9},
 };
 use lumo_line::player::FilmRate;
 use std::io::{Error, ErrorKind, Result};
@@ -49,9 +49,14 @@ impl DecoderLimit {
     }
 }
 
+enum Framing {
+    Annex(AnnexB),
+    Vp9([u16; 2], Box<vp9::Kept>),
+}
+
 pub(super) struct Video {
     pub code: Code,
-    annex: AnnexB,
+    framing: Framing,
     shape: Option<[u16; 2]>,
     // Latest two presentation times in display order. File order
     // is insufficient when the last pictures are B frames.
@@ -124,17 +129,20 @@ fn admission(
 
 impl Video {
     pub fn new(track: &Track, file: bool) -> Result<Self> {
-        let Format::Video(code, ..) = track.format else {
+        let Format::Video(code, size) = track.format else {
             return Err(bad());
         };
-        let annex = AnnexB::open(code, &track.private).ok_or_else(unsupported)?;
+        let framing = match code {
+            Code::Vp9 => Framing::Vp9(size, Box::default()),
+            _ => Framing::Annex(AnnexB::open(code, &track.private).ok_or_else(unsupported)?),
+        };
         let step = track
             .duration
             .map(|ns| (ns / 1000) as i64)
             .filter(|us| (1000..=1_000_000).contains(us));
         Ok(Self {
             code,
-            annex,
+            framing,
             shape: None,
             newest: None,
             previous: None,
@@ -164,31 +172,60 @@ impl Video {
     pub fn picture(
         &mut self,
         number: u32,
-        packet: &Packet,
+        packet: Packet,
     ) -> Result<Option<(Option<Message>, Message)>> {
         let first = !self.started();
         if first && !packet.key {
             return Ok(None);
         }
-        let ([sets, frame], vision) = self
-            .annex
-            .recorded_video(packet.bytes(), first)
-            .ok_or_else(unsupported)?;
-        if vision {
-            // Check before a missing sequence or excessive size could
-            // send a mislabeled picture down the server conversion path.
-            return Err(Error::new(ErrorKind::InvalidData, super::NeedsVision));
-        }
-        let bytes = if sets.is_empty() {
-            frame.into_owned()
-        } else {
-            let mut data = Vec::with_capacity(sets.len() + frame.len());
-            data.extend_from_slice(&sets);
-            data.extend_from_slice(&frame);
-            data
-        };
         let pts = packet.pts / 1000;
-        let new = admission(self.code, &bytes, self.shape, pts)?;
+        let (bytes, new) = match &mut self.framing {
+            Framing::Vp9(size, kept) => {
+                // Keep a single coded size. An unsupported dependency, a changed
+                // profile or an unexpected size needs the same server fallback as AVC.
+                let limit = |next| {
+                    Error::new(
+                        ErrorKind::Unsupported,
+                        DecoderLimit {
+                            previous: self.shape,
+                            next,
+                            at: pts,
+                        },
+                    )
+                };
+                let actual = kept.check_block(packet.bytes()).map_err(|e| {
+                    if e.kind() == ErrorKind::Unsupported {
+                        limit(*size)
+                    } else {
+                        e
+                    }
+                })?;
+                if actual != *size {
+                    return Err(limit(actual));
+                }
+                (packet.into_bytes(), Some(actual))
+            }
+            Framing::Annex(annex) => {
+                let ([sets, frame], vision) = annex
+                    .recorded_video(packet.bytes(), first)
+                    .ok_or_else(unsupported)?;
+                if vision {
+                    // Check before a missing sequence or excessive size could
+                    // send a mislabeled picture down the server conversion path.
+                    return Err(Error::new(ErrorKind::InvalidData, super::NeedsVision));
+                }
+                let bytes = if sets.is_empty() {
+                    frame.into_owned()
+                } else {
+                    let mut data = Vec::with_capacity(sets.len() + frame.len());
+                    data.extend_from_slice(&sets);
+                    data.extend_from_slice(&frame);
+                    data
+                };
+                let new = admission(self.code, &bytes, self.shape, pts)?;
+                (bytes, new)
+            }
+        };
         if first && new.is_none() {
             return Err(unsupported());
         }
@@ -253,10 +290,8 @@ mod tests {
                 ],
             )
         };
-        assert!(video.picture(1, &picture(8)).unwrap().is_some());
-        let failed = video
-            .picture(1, &picture(0))
-            .expect_err("profile 5 escaped");
+        assert!(video.picture(1, picture(8)).unwrap().is_some());
+        let failed = video.picture(1, picture(0)).expect_err("profile 5 escaped");
         assert_eq!(failed.kind(), ErrorKind::InvalidData);
         assert_eq!(
             crate::feed::reason(&failed, "unreadable"),
@@ -266,9 +301,55 @@ mod tests {
         opening.key = true;
         let failed = Video::new(&track, true)
             .unwrap()
-            .picture(1, &opening)
+            .picture(1, opening)
             .unwrap_err();
         assert!(failed.get_ref().unwrap().is::<crate::feed::NeedsVision>());
+    }
+
+    #[test]
+    fn vp9_checks_each_block_and_starts_over_on_seek() {
+        use vp9::samples::{key, later};
+        let size = [416, 240];
+        let track = Track {
+            number: 1,
+            format: Format::Video(Code::Vp9, size),
+            private: Vec::new(),
+            duration: Some(41_666_667),
+            delay: 0,
+        };
+        let mut video = Video::new(&track, true).unwrap();
+        let block = |is_key, bytes| Packet::whole(track.format, 250_000_000, is_key, bytes);
+        let first = key(size);
+        let (change, msg) = video
+            .picture(9, block(true, first.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(change.unwrap().shape(), Some(size));
+        assert_eq!(msg.data, first);
+        let after = later(true, 20);
+        video
+            .picture(9, block(false, after.clone()))
+            .unwrap()
+            .unwrap();
+        for changed in [key([480, 240]), vec![0x92], vec![0x88]] {
+            let error = video.picture(9, block(true, changed)).unwrap_err();
+            let limit = error
+                .get_ref()
+                .unwrap()
+                .downcast_ref::<DecoderLimit>()
+                .unwrap();
+            assert_eq!(limit.at, 250_000);
+        }
+        let mut seek = Video::new(&track, true).unwrap();
+        assert!(
+            seek.picture(10, block(false, after.clone()))
+                .unwrap()
+                .is_none()
+        );
+        assert!(seek.picture(10, block(true, after)).is_err());
+        let err = seek.picture(10, block(true, vec![0x82])).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::InvalidData);
+        assert!(seek.picture(10, block(true, first)).unwrap().is_some());
     }
 
     #[test]

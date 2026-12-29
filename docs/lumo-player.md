@@ -374,6 +374,8 @@ receiver still need independent measurements.
   files to its other parts. Offer resume, start from the beginning, sound and
   subtitles. Keep the focused row when returning.
 * Read compatible original Matroska and MP4 files in ranges.
+  [VP9 in Matroska and WebM](changes/player-install.md#original-vp9-in-player)
+  can keep its original pictures for supported 8-bit SDR titles.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
   subtitles. Let it draw the subtitles of a disc into the picture, but only
   after somebody has chosen them, because the picture loses 4K and HDR. Check the actual video headers before sending pictures

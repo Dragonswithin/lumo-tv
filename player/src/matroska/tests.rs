@@ -141,3 +141,48 @@ fn cues_only_point_to_the_selected_video() {
     assert_eq!(index(&data, 1).unwrap(), [(10, 9), (25, 50)]);
     assert!(index(&[data, point(1, 1, 5)].concat(), 1).is_err());
 }
+
+#[test]
+fn vp9_track_checks_size_speed_crop_and_colour() {
+    let check = |more: Vec<u8>, ns: u32| {
+        let video = field(
+            0xe0,
+            &[
+                field(0xb0, &3840u16.to_be_bytes()),
+                field(0xba, &2160u16.to_be_bytes()),
+                more,
+            ]
+            .concat(),
+        );
+        let track = field(
+            0xae,
+            &[
+                field(0xd7, &[1]),
+                field(0x83, &[1]),
+                field(0x86, b"V_VP9"),
+                field(0x23e383, &ns.to_be_bytes()),
+                video,
+            ]
+            .concat(),
+        );
+        Tracks::read(&track, Selection::File(None))
+    };
+    let normal = 33_333_333;
+    assert!(check(vec![], normal).is_ok());
+    assert!(check(field(0x55b0, &field(0x55ba, &[1])), normal).is_ok());
+    assert!(check(vec![], 16_666_667).is_err());
+    for extra in [
+        field(0x54b0, &[1]),
+        field(0x54bb, &[1]),
+        field(0x7670, &[]),
+        field(0x55b0, &field(0x55b2, &[10])),
+        field(0x55b0, &field(0x55ba, &[16])),
+        field(0x55b0, &field(0x55ba, &[18])),
+        field(0x55b0, &field(0x55bb, &[9])),
+    ] {
+        assert_eq!(
+            check(extra, normal).unwrap_err().kind(),
+            ErrorKind::Unsupported
+        );
+    }
+}

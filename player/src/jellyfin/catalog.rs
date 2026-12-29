@@ -114,6 +114,20 @@ fn picture(data: &Value) -> Option<Picture> {
     let code = match (data["Codec"].as_str(), number(&data["BitDepth"])) {
         (Some("h264"), Some(8)) if range == Range::Sdr => Some(Code::H264),
         (Some("hevc"), Some(8 | 10)) if !map_colors => Some(Code::Hevc),
+        (Some("vp9"), Some(8))
+            if range == Range::Sdr
+                && data["Profile"] == "Profile 0"
+                && data["PixelFormat"] == "yuv420p"
+                && data["VideoRange"] == "SDR"
+                && profile.is_none()
+                && matches!(
+                    data["ColorTransfer"].as_str(),
+                    None | Some("bt709" | "smpte170m" | "unknown")
+                )
+                && (kind.is_none() || kind == Some("SDR")) =>
+        {
+            Some(Code::Vp9)
+        }
         _ => None,
     };
     let max = code.and_then(|c| {
@@ -198,6 +212,12 @@ pub(super) fn marks(data: &Value) -> impl Iterator<Item = Mark> {
     marks.map(|mark| (time(&mark["StartPositionTicks"]), text(&mark["Name"], 180)))
 }
 
+pub(super) fn video_stream(streams: &[Value]) -> Option<&Value> {
+    streams
+        .iter()
+        .find(|v| v["Type"] == "Video" && v["IsExternal"] != true && v["IsImage"] != true)
+}
+
 fn details(
     data: &Value,
     prefer: Option<&str>,
@@ -217,10 +237,14 @@ fn details(
             if streams.len() > 128 {
                 return None;
             }
-            let video = streams.iter().find(|v| {
-                v["Type"] == "Video" && v["IsExternal"] != true && v["IsImage"] != true
-            })?;
-            let info = picture(video)?;
+            let video = video_stream(streams)?;
+            let mut info = picture(video)?;
+            if video["Codec"] == "vp9"
+                && !matches!(source["Container"].as_str(), Some("mkv" | "webm"))
+            {
+                // A different container can carry a separate display transform.
+                info.is_original = false;
+            }
             accept(source, streams, &info).then_some((source, streams, info))
         })
         .max_by_key(|(s, _, p)| {
@@ -588,6 +612,33 @@ mod tests {
         v["PixelFormat"] = "yuv444p".into();
         assert!(!direct(&v));
     }
+    #[test]
+    fn vp9_copies_only_known_eight_bit_sdr_at_the_shared_rates() {
+        let film = json!({"Codec":"vp9","Profile":"Profile 0","BitDepth":8,"PixelFormat":"yuv420p",
+            "VideoRange":"SDR","VideoRangeType":"SDR","Width":3840,"Height":2160,"AverageFrameRate":30});
+        let original = |v: &Value| picture(v).unwrap().is_original;
+        assert!(original(&film));
+        for (field, value) in [
+            ("BitDepth", json!(10)),
+            ("Profile", json!("Profile 2")),
+            ("VideoRange", Value::Null),
+            ("VideoRangeType", json!("HLG")),
+            ("ColorTransfer", json!("smpte2084")),
+            ("PixelFormat", json!("yuv420p10le")),
+            ("AverageFrameRate", json!(60)),
+            ("Rotation", json!(90)),
+        ] {
+            let mut v = film.clone();
+            v[field] = value;
+            assert!(!original(&v), "{field}");
+        }
+        let mut smaller = film;
+        smaller["Width"] = 2560.into();
+        smaller["Height"] = 1440.into();
+        smaller["AverageFrameRate"] = 60.into();
+        assert!(original(&smaller));
+    }
+
     #[test]
     fn profile_five_needs_new_pixels_even_at_film_rates() {
         let mut v = json!({
