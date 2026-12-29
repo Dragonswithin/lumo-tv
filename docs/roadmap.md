@@ -692,9 +692,10 @@ Lumo across a restart.
 
 ### AI control for every Lumo app
 
-**Lumo CLI and the emulator have a server. Lumo TV itself gets one with its
-first complete version. That one is not built yet.** An AI assistant should be
-able to use each Lumo app through a built-in
+**Lumo CLI, the emulator and Lumo TV have a server. [The one on the TV](assistants.md)
+is built, with ten tools, and worked in the emulator. No assistant has used it on a TV yet,
+and Lumo CLI does not pass on its tools.** Points 2, 4 and 5 below are done. An AI assistant
+should be able to use each Lumo app through a built-in
 [MCP](https://modelcontextprotocol.io) server.
 The model is the ArtCraft desktop apps, such as
 [PhotoCraft](https://github.com/storytold/photocraft). Every action there is
