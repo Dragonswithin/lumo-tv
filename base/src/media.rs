@@ -1442,7 +1442,9 @@ mod tests {
             sender.send(&message).unwrap();
         }
         player.follow(Some(Input::CAST), None);
-        assert!(sender.take().unwrap().is_none());
+        // One reply lets the player show that picture while the clock still waits.
+        let replies: Vec<_> = std::iter::from_fn(|| sender.take().unwrap()).collect();
+        assert!(matches!(replies.as_slice(), [m] if (m.kind, m.pts) == (Kind::Held, 0)));
         assert!(player.movie.as_ref().is_some_and(|movie| !movie.held()));
         assert_eq!(player.pause_between_looks(HELD), PLAYING);
     }

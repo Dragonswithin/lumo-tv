@@ -27,6 +27,8 @@ const FAILED: &str = "failed";
 const NAME: &str = "etc/version";
 /// A new version until it is complete.
 const DRAFT: &str = "new.part";
+/// An old version until it is deleted.
+const GONE: &str = "gone.part";
 
 /// Whether a new version waits for the next start of Lumo.
 pub fn has_new(folder: &Path) -> bool {
@@ -110,7 +112,7 @@ fn stage(folder: &Path, release: &archive::Release<'_>, first: bool) -> Result<(
     // SAFETY: The call takes nothing and gives nothing.
     unsafe { libc::sync() };
     if !first {
-        remove(&new)?;
+        discard(folder, NEW)?;
     }
     fs::rename(&draft, &new)?;
     keep(folder)
@@ -122,9 +124,9 @@ pub fn settle(folder: &Path, present_works: bool) -> Result<()> {
     let (tree, new, former) = (folder.join(TREE), folder.join(NEW), folder.join(FORMER));
     if has_new(folder) {
         if !present_works && has_former(folder) {
-            remove(&tree)?;
+            discard(folder, TREE)?;
         } else if tree.is_dir() {
-            remove(&former)?;
+            discard(folder, FORMER)?;
             fs::rename(&tree, &former)?;
         }
         fs::rename(&new, &tree)?;
@@ -150,6 +152,18 @@ pub fn go_back(folder: &Path) -> Result<()> {
 pub fn has_gone_back(folder: &Path) -> bool {
     let failed = folder.join(FAILED);
     failed.is_dir() && remove(&failed).is_ok()
+}
+
+/// Delete the version with this name if there is one. It loses the name first, because a power
+/// cut can leave a part of the folder, and the TV must neither start that nor go back to it.
+fn discard(folder: &Path, name: &str) -> Result<()> {
+    let gone = folder.join(GONE);
+    remove(&gone)?;
+    match fs::rename(folder.join(name), &gone) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(()) => remove(&gone),
+    }
 }
 
 /// Delete a folder that may be missing.

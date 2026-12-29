@@ -2,11 +2,15 @@
 //! The TV owns the lifetime of a Player visit. The main loop never waits
 //! for a server call, a full socket queue or a reader thread to stop.
 //! Player and Web have distinct socket paths and process identities.
+//! Films and posters each have a door of their own, open for the visit.
 use super::{Event, web::Door};
 use lumo_base::{parts::connect_guest, tv::Tv};
 use lumo_line::{
     lines::Lines,
-    player::{self, News, Order},
+    player::{
+        self, News, Order,
+        art::{self, Art},
+    },
     server::{self, user_of},
     wait,
 };
@@ -23,10 +27,13 @@ const RUN: &str = "/tmp/lumo-player";
 // An extra can still be starting after someone has turned it on.
 const AGAIN: Duration = Duration::from_millis(80);
 const LONGEST: usize = 4096;
+// Player has the whole picture before it knocks.
+const PICTURE: Duration = Duration::from_secs(3);
 
 pub enum Message {
     Said(u64, News, SyncSender<()>),
     Film(u64, UnixStream, SyncSender<()>),
+    Art(u64, Art, SyncSender<()>),
     Closed(u64),
 }
 
@@ -41,6 +48,10 @@ impl Message {
                 let accept = tv.player_link(ticket);
                 let _ = ack.try_send(());
                 return accept.then_some(film);
+            }
+            Self::Art(ticket, art, ack) => {
+                tv.player_art(ticket, art);
+                let _ = ack.try_send(());
             }
             Self::Closed(ticket) => tv.player_failed(ticket, now),
         }
@@ -57,7 +68,7 @@ fn pass(events: &Sender<Event>, with: impl FnOnce(SyncSender<()>) -> Message) ->
 struct Visit {
     ticket: u64,
     control: UnixStream,
-    _door: Door,
+    _doors: [Door; 2],
 }
 
 impl Visit {
@@ -73,8 +84,20 @@ impl Visit {
             return Err(ErrorKind::PermissionDenied.into());
         }
         let take = events.clone();
-        let door = Door::open(door, uid, move |stream| {
+        let films = Door::open(door, uid, move |stream| {
             pass(&take, |ack| Message::Film(ticket, stream, ack))
+        })?;
+        let take = events.clone();
+        let name = Path::new(art::DOOR).file_name().unwrap_or_default();
+        let posters = Door::open(&door.with_file_name(name), uid, move |stream| {
+            match stream
+                .set_read_timeout(Some(PICTURE))
+                .and_then(|()| Art::read(stream))
+            {
+                Ok(art) => pass(&take, |ack| Message::Art(ticket, art, ack)),
+                // The question stays open until its time is over.
+                Err(_) => true,
+            }
         })?;
         let reader = Lines::new(control.try_clone()?, LONGEST)?;
         writeln!(control, "{}", Order::Visit(ticket).line())?;
@@ -88,11 +111,11 @@ impl Visit {
         Ok(Self {
             ticket,
             control,
-            _door: door,
+            _doors: [films, posters],
         })
     }
-    fn send(&mut self, order: Order) -> Result<()> {
-        writeln!(self.control, "{}", order.line())
+    fn send(&mut self, line: &str) -> Result<()> {
+        writeln!(self.control, "{line}")
     }
 }
 
@@ -182,10 +205,13 @@ impl Player {
                 }
             }
         }
-        if let Some(visit) = &mut self.current
-            && let Some(order) = tv.player_order()
-            && visit.send(order).is_err()
-        {
+        let Some(visit) = &mut self.current else {
+            return;
+        };
+        let order = tv.player_order().map(|order| order.line());
+        let look = tv.player_look(now).map(|name| art::look(&name));
+        let mut lines = order.into_iter().chain(look);
+        if lines.any(|line| visit.send(&line).is_err()) {
             self.current = None;
             tv.player_failed(ticket, now);
         }

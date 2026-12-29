@@ -2,6 +2,7 @@
 //! Player uses Hub's list and keys but never its socket. Only a row
 //! inserted by Base can start a visit, after the app lock if present.
 //! A fresh connection acknowledges it before the first page request.
+//! `movie` has what plays, and `posters` the pictures of the visit.
 use super::{
     Answer, Choice, Key, Move, PLAYER, Page, Pending, Place, Reply, Request, Row, Tv, Value,
 };
@@ -13,10 +14,11 @@ use lumo_line::{
 use std::time::{Duration, Instant};
 
 mod movie;
+mod posters;
 pub use movie::Picture;
 
 pub(super) const LINK: &str = "tv.player";
-const HELP: &str = "Watch films and series from your Jellyfin server.";
+const HELP: &str = "Watch films and series and hear music from your Jellyfin server.";
 const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Apps.";
 // The guest thread waits ten seconds for a remote page. A local
 // connection to a running process should arrive considerably sooner.
@@ -26,6 +28,7 @@ const LOGIN: Duration = Duration::from_secs(2);
 #[derive(Clone, Debug)]
 pub(super) struct Visit {
     movie: movie::Session,
+    posters: posters::Posters,
     pub(super) ticket: u64,
     pub(super) opening: Option<Instant>,
     pub(super) poll: Option<Instant>,
@@ -140,6 +143,7 @@ impl Tv {
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         visit.player = Some(Visit {
             movie: movie::Session::default(),
+            posters: posters::Posters::default(),
             ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
             poll: None,

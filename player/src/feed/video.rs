@@ -14,7 +14,7 @@ use std::io::{Error, ErrorKind, Result};
 // A parsed sequence that the TV cannot decode can be converted by
 // the server. A broken packet or a missing header has no such proof.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct DecoderLimit {
+pub struct DecoderLimit {
     pub at: i64,
     pub previous: Option<[u16; 2]>,
     pub next: [u16; 2],

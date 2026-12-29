@@ -177,11 +177,14 @@ fn the_hub_has_its_own_input_and_leaves_the_hardware_alone() {
     room.socket(2);
     room.keys("home home");
     room.socket(2);
-    // The one real input change was announced. The Hub itself must
+    // The two real input changes were announced. The Hub itself must
     // never send a route, wake a player or forward a navigation key.
     let messages = room.tv.words_for_players();
     assert!(
-        matches!(&messages[..], [(_, Say::Route(_, _))]),
+        matches!(
+            &messages[..],
+            [(_, Say::Route(_, five)), (_, Say::Route(from, _))] if five == from
+        ),
         "{messages:?}"
     );
 }

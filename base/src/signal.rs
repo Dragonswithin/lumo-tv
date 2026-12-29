@@ -59,6 +59,15 @@ pub enum Purpose {
 
 impl Purpose {
     pub const ALL: [Self; 4] = [Self::Any, Self::Film, Self::Game, Self::Computer];
+
+    /// What the same picture is for if it comes from a game console. Only a film shows that it is
+    /// no game. A console in 1440p has the size of a computer.
+    pub fn at_console(self) -> Self {
+        match self {
+            Self::Film => Self::Film,
+            Self::Any | Self::Game | Self::Computer => Self::Game,
+        }
+    }
 }
 
 /// The timing and the kind of a picture that arrives.

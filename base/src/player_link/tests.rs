@@ -62,7 +62,7 @@ fn visit_speaks_both_ways_and_closes_both_sockets() {
         panic!()
     };
     ack.send(()).unwrap();
-    visit.send(Order::Pause).unwrap();
+    visit.send(&Order::Pause.line()).unwrap();
     line.clear();
     control.read_line(&mut line).unwrap();
     assert_eq!(Order::read(&line), Some(Order::Pause));
@@ -75,8 +75,32 @@ fn visit_speaks_both_ways_and_closes_both_sockets() {
     socket.read_exact(&mut data).unwrap();
     assert_eq!(&data, b"picture");
     ack.send(()).unwrap();
+    // Half a poster is nothing, and the next one finds the door open.
+    let posters = root.0.join("posters.sock");
+    let sent = Art {
+        name: "0a1b".into(),
+        size: [2, 1],
+        colors: vec![9; 6],
+    };
+    let bring = |bytes: &[u8]| {
+        let mut peer = UnixStream::connect(&posters).unwrap();
+        peer.write_all(bytes).unwrap();
+    };
+    let mut bytes = Vec::new();
+    sent.write(&mut bytes).unwrap();
+    bring(&bytes[..9]);
+    bring(&bytes);
+    let Message::Art(5, came, ack) = next(&events) else {
+        panic!()
+    };
+    assert_eq!(came, sent);
+    ack.send(()).unwrap();
+    visit.send(&art::look("0a1b")).unwrap();
+    line.clear();
+    control.read_line(&mut line).unwrap();
+    assert_eq!(art::read_look(&line).as_deref(), Some("0a1b"));
     drop(visit);
-    assert!(!door.exists());
+    assert!(!door.exists() && !posters.exists());
     assert!(matches!(next(&events), Message::Closed(5)));
     assert_eq!(control.read_line(&mut line).unwrap(), 0);
 }

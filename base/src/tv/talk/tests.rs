@@ -504,6 +504,30 @@ fn a_program_can_wake_the_tv_and_prepare_it_before() {
 }
 
 #[test]
+fn mute_and_the_sleep_timer_can_be_set_before_the_tv_wakes() {
+    let mut program = Program::new("power_mode = Quick Start\nauto_power_off_timer = Off\n");
+    let values = |program: &mut Program| {
+        ["audio/mute", "timers/sleep_timer"].map(|path| program.value(path))
+    };
+    // Both count for one evening, so switching off ends them.
+    program.set("audio/mute", "On");
+    program.set("timers/sleep_timer", "60 minutes");
+    program.done(json!({"order": "press", "key": "off"}));
+    assert_eq!(values(&mut program), ["Off", "Off"]);
+    program.set("audio/mute", "On");
+    program.set("timers/sleep_timer", "30 minutes");
+    program.now += Duration::from_secs(3600);
+    program.done(json!({"order": "press", "key": "on"}));
+    assert_eq!(values(&mut program), ["On", "30 minutes"]);
+    assert!(program.tv.muted());
+    // The timer begins when the TV does.
+    let woken = program.now;
+    assert_eq!(program.tv.pass(woken + Duration::from_secs(1799)), None);
+    let end = woken + Duration::from_secs(1800);
+    assert_eq!(program.tv.pass(end), Some(Order::Sleep));
+}
+
+#[test]
 fn the_tv_can_be_as_new_even_while_it_is_off() {
     let mut program = Program::new("power_mode = Quick Start\n");
     let reset = json!({"order": "do", "path": RESET_TV});

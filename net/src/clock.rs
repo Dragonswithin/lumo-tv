@@ -26,6 +26,8 @@ const ANSWER: u8 = 4;
 const SECONDS_TO_1970: u64 = 2_208_988_800;
 /// The year 2026. A server with an earlier time does not know it itself.
 const EARLIEST: Duration = Duration::from_secs(1_767_225_600);
+/// The year 2038. The base takes no later time, so another server has to be asked.
+const LATEST: Duration = Duration::from_secs(2_145_916_800);
 
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The base is on the same TV and answers at once.
@@ -59,7 +61,7 @@ fn read(answer: &[u8], mark: [u8; 8], took: Duration) -> Option<Duration> {
     let (arrived, sent) = (since_1970(stamp(32))?, since_1970(stamp(40))?);
     // What is left without the server's own work is the way there and the way back.
     let way = took.saturating_sub(sent.checked_sub(arrived)?) / 2;
-    (sent >= EARLIEST).then_some(sent + way)
+    (EARLIEST..LATEST).contains(&sent).then_some(sent + way)
 }
 
 /// Ask one server.
@@ -369,5 +371,18 @@ mod tests {
             vec![answer]
         }));
         assert!(error.is_err());
+    }
+
+    #[test]
+    fn after_an_impossible_time_the_next_server_is_asked() {
+        let late = |question: &[u8]| {
+            let mut answer = answer(Duration::from_secs(2_200_000_000));
+            answer[24..32].copy_from_slice(&question[40..]);
+            vec![answer.to_vec()]
+        };
+        assert!(ask_any([server(late)].into_iter()).is_err());
+        let servers = [server(late), server(|q| vec![reply(q)])];
+        let time = ask_any(servers.into_iter()).unwrap();
+        assert!(time.abs_diff(TIME) < Duration::from_secs(1));
     }
 }

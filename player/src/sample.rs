@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A library without a server: made-up films and shows for tests, drawn pictures and assistants
-//! that nobody has let in yet.
+//! A library without a server: made-up films, shows, songs and books for tests, drawn pictures and
+//! assistants that nobody has let in yet.
 //!
 //! It has one of everything that a page has to cope with: a film that somebody has begun, one that
-//! the server has to convert, a long name, a folder with many entries and shows with seasons.
+//! the server has to convert, one in three files, a long name, a folder with many entries, shows
+//! with seasons, an album with a guest and a song without one. `sound` has the music and the books.
 //! It keeps what it hears about a film, so a second look finds the new place. There are no films
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
-//! as the stand-in server does (`tests/support/server.rs`).
+//! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
-    Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Range, Result, Server,
-    Title, Track, Wish,
+    Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Pictures, Range, Result,
+    Server, Song, Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
+use std::sync::Arc;
 use std::time::Duration;
+mod art;
+mod sound;
+pub use sound::FOLDER;
 
 pub const SERVER: &str = "Sample Server";
 pub const ADDRESS: &str = "http://192.0.2.7:8096";
@@ -29,7 +34,6 @@ const WORDS: [&str; 26] = [
     "Timber", "Umber", "Valley", "Willow", "Xenon", "Yarrow", "Zinc",
 ];
 const KINDS: [&str; 3] = ["Reel", "Study", "Walk"];
-
 /// A track as a file has it. `Track` is what the player makes of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stream {
@@ -64,6 +68,8 @@ const fn subtitles(language: &'static str) -> Stream {
     }
 }
 
+/// Subtitles as a disc has them. They are pictures, and the file says that they are on.
+pub const DISC: &str = "PGSSUB";
 const COMMENTARY: Stream = Stream {
     name: Some("Commentary"),
     ..sound("aac", "eng", 2)
@@ -73,6 +79,10 @@ const RICH: Streams = &[
     COMMENTARY,
     subtitles("eng"),
     subtitles("deu"),
+    Stream {
+        codec: DISC,
+        ..subtitles("eng")
+    },
 ];
 const CONVERTED: Streams = &[sound("dts", "eng", 6), subtitles("eng")];
 const PLAIN: Streams = &[sound("aac", "eng", 2)];
@@ -81,11 +91,14 @@ const SHOW: Streams = &[sound("ac3", "eng", 6), subtitles("eng"), subtitles("spa
 #[derive(Clone, Debug)]
 struct Entry {
     item: Item,
-    /// The entry that has it in its list.
+    /// The entry that has it in its list, or the first file of its film.
     parent: usize,
     about: &'static str,
     picture: Picture,
     streams: Streams,
+    /// The chapters in a file of a book, and in which place somebody has heard it.
+    marks: &'static [(u64, &'static str)],
+    heard: u32,
 }
 
 pub struct Sample {
@@ -97,7 +110,9 @@ pub struct Sample {
     begun: Vec<usize>,
     /// The next episode of a show.
     next: Vec<usize>,
+    /// What was opened last, and what plays. The next song is open before the last one ends.
     opened: Option<usize>,
+    playing: Option<usize>,
 }
 
 /// As a server names its entries: 32 digits.
@@ -127,6 +142,7 @@ impl Default for Sample {
             begun: Vec::new(),
             next: Vec::new(),
             opened: None,
+            playing: None,
         };
         let root = sample.add(0, Kind::Folder, SERVER);
         let films = sample.add(root, Kind::Folder, "Films");
@@ -142,7 +158,7 @@ impl Default for Sample {
         sample.entries[night].about = "A mail plane, a storm over the pass and a radio that \
             answers in the wrong voice.";
         let long = "The Slow and Careful Repair of Every Clock in the Town";
-        sample.film(films, long, 2023, 141, PLAIN);
+        let clocks = sample.film(films, long, 2023, 47, PLAIN);
         sample.film(films, "Überfahrt nach Süden", 2022, 87, PLAIN);
         for (at, word) in WORDS.iter().enumerate() {
             for kind in KINDS {
@@ -161,6 +177,12 @@ impl Default for Sample {
         let seen = sample.episode(planets, 1, 1);
         sample.entries[seen].item.is_seen = true;
         sample.next = vec![sample.episode(planets, 1, 2)];
+        for minutes in [52, 42] {
+            sample.film(clocks, long, 2023, minutes, PLAIN);
+        }
+        sample.music(root);
+        sample.books(root);
+        sample.hang();
         sample
     }
 }
@@ -183,15 +205,20 @@ impl Sample {
                 show: None,
                 season: None,
                 episode: None,
+                artist: None,
+                album: None,
                 year: None,
                 length: Duration::ZERO,
                 position: Duration::ZERO,
                 is_seen: false,
+                art: None,
             },
             parent,
             about: "",
             picture: picture(1080, Range::Sdr),
             streams: &[],
+            marks: &[],
+            heard: 0,
         });
         self.entries.len() - 1
     }
@@ -255,9 +282,12 @@ impl Sample {
 
     /// Keep the place. Near the end somebody has seen it, as a server also says.
     fn stop_at(&mut self, number: usize, position: Duration) {
+        let latest = self.entries.iter().map(|entry| entry.heard).max();
+        self.entries[number].heard = latest.unwrap_or_default() + 1;
         let item = &mut self.entries[number].item;
-        let is_over = position >= item.length.mul_f32(0.9);
-        item.is_seen |= is_over;
+        // Nobody goes on in the middle of a song.
+        let is_over = item.kind == Kind::Song || position >= item.length.mul_f32(0.9);
+        item.is_seen = is_over || item.is_seen && item.kind != Kind::Book;
         item.position = if is_over { Duration::ZERO } else { position };
         self.begun.retain(|begun| *begun != number);
         if !item.position.is_zero() {
@@ -268,6 +298,12 @@ impl Sample {
     /// The tracks of a film as its file has them, in their order after the pictures.
     pub fn streams(&self, id: &str) -> Result<&'static [Stream]> {
         self.find(id).map(|number| self.entries[number].streams)
+    }
+
+    /// The entry with this name.
+    pub fn item(&self, id: &str) -> Result<Item> {
+        self.find(id)
+            .map(|number| self.entries[number].item.clone())
     }
 
     /// The entry that has this one in its list. `None` at the top.
@@ -286,8 +322,9 @@ fn track(number: usize, stream: &Stream, all: &[Stream]) -> Track {
         language: Some(stream.language.into()),
         name: stream.name.map(Into::into),
         channels: stream.channels,
-        is_original: stream.codec != "dts",
-        is_usual: stream.medium == Medium::Sound && first == Some(number),
+        is_original: !["dts", DISC].contains(&stream.codec),
+        is_usual: stream.codec == DISC || stream.medium == Medium::Sound && first == Some(number),
+        is_drawn: stream.codec == DISC,
     }
 }
 
@@ -334,42 +371,70 @@ impl Library for Sample {
         Ok(())
     }
 
+    fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        matches!(self.account, Account::SignedIn { .. }).then(|| self.drawn())
+    }
+
     fn home(&mut self) -> Result<Home> {
         Ok(Home {
-            begun: self.items(&self.begun),
+            begun: books::merge(self.items(&self.begun)),
             next: self.items(&self.next),
             folders: self.list(&id(0))?,
         })
     }
 
     fn list(&mut self, id: &str) -> Result<Vec<Item>> {
+        let (id, part) = Part::read(id);
         // The top has no page of its own, and it is its own parent.
         let parent = match usize::from_str_radix(id, 16) {
             Ok(0) => 0,
             _ => self.find(id)?,
         };
+        if let Some(part) = part {
+            return self.part(parent, part);
+        }
+        if self.is_music(parent) {
+            return Ok(Part::all(id));
+        }
+        if let Some(chapters) = self.chapters(parent) {
+            return Ok(chapters);
+        }
         let entries = self.entries.iter().skip(1);
         let children = entries.filter(|entry| entry.parent == parent);
         let mut items: Vec<_> = children.map(|entry| entry.item.clone()).collect();
         if items.first().is_some_and(|item| item.kind == Kind::Film) {
             items.sort_by_key(|item| sorted_as(&item.name));
         }
+        if self.entries[parent].item.kind == Kind::Artist {
+            items.push(Part::Songs.item(id));
+        }
         Ok(items)
     }
 
     fn search(&mut self, words: &str) -> Result<Vec<Item>> {
-        let words = words.to_lowercase();
-        let items = self.entries.iter().skip(1).map(|entry| &entry.item);
+        let small = words.to_lowercase();
+        let is_part = |entry: &&Entry| self.entries[entry.parent].item.kind.plays();
+        let entries = self.entries.iter().skip(1);
+        let items = entries
+            .filter(|entry| !is_part(entry))
+            .map(|entry| &entry.item);
         let found = items.filter(|item| {
-            matches!(item.kind, Kind::Film | Kind::Show)
-                && item.name.to_lowercase().contains(&words)
+            !matches!(item.kind, Kind::Folder | Kind::Season)
+                && (item.kind != Kind::Book || item.album.is_none())
+                && item.name.to_lowercase().contains(&small)
         });
-        Ok(found.cloned().collect())
+        Ok(ranked(words, found.cloned().collect()))
     }
 
     fn title(&mut self, id: &str) -> Result<Title> {
-        let entry = &self.entries[self.find(id)?];
-        if !entry.item.kind.plays() {
+        let parts = self.list(id)?;
+        let number = self.find(id)?;
+        let entry = &self.entries[number];
+        // The seasons of a show and their episodes are in order.
+        let mut later = self.entries[number..].iter().map(|entry| &entry.item);
+        let is_next = |item: &&Item| item.kind == Kind::Episode && item.show == entry.item.show;
+        let next = later.by_ref().filter(is_next).nth(1).cloned();
+        if !matches!(entry.item.kind, Kind::Film | Kind::Episode) {
             return Err(GONE);
         }
         let streams = entry.streams.iter().enumerate();
@@ -380,6 +445,8 @@ impl Library for Sample {
             tracks: streams
                 .map(|(number, stream)| track(number, stream, entry.streams))
                 .collect(),
+            parts,
+            next: next.filter(|_| entry.item.kind == Kind::Episode),
         })
     }
 
@@ -396,12 +463,18 @@ impl Library for Sample {
         })
     }
 
+    fn song(&mut self, id: &str, from: Duration) -> Result<Song> {
+        self.sound(id, from)
+    }
+
     /// Every ten seconds there is the time, for four seconds, so that a picture of the screen shows
     /// whether it came when it should.
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
         let title = self.title(id)?;
         let mut tracks = title.tracks.iter();
-        let is_it = |track: &Track| track.number == number && track.medium == Medium::Subtitles;
+        let is_it = |track: &Track| {
+            track.number == number && track.medium == Medium::Subtitles && !track.is_drawn
+        };
         tracks.find(|track| is_it(track)).ok_or(GONE)?;
         let tens = 0..title.item.length.as_secs() / 10;
         let line = |ten: u64| {
@@ -417,10 +490,12 @@ impl Library for Sample {
     }
 
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {
-        let film = self.opened.ok_or(GONE)?;
-        self.stop_at(film, position);
+        if moment == Moment::Begins {
+            self.playing = self.opened.take();
+        }
+        self.stop_at(self.playing.ok_or(GONE)?, position);
         if moment == Moment::Ends {
-            self.opened = None;
+            self.playing = None;
         }
         Ok(())
     }
@@ -445,7 +520,7 @@ mod tests {
         };
         assert_eq!(names(&home.begun), ["Blue Hour", "Part 4"]);
         assert_eq!(names(&home.next), ["Part 2"]);
-        assert_eq!(names(&home.folders), ["Films", "Shows"]);
+        assert_eq!(names(&home.folders), ["Films", "Shows", "Music", "Books"]);
         let films = sample.list(&home.folders[0].id).unwrap();
         assert_eq!(films.len(), 5 + 3 * 26);
         let is_sorted = |pair: &[Item]| sorted_as(&pair[0].name) <= sorted_as(&pair[1].name);
@@ -458,6 +533,10 @@ mod tests {
         assert_eq!(episodes[3], home.begun[1]);
         assert_eq!(episodes[3].show.as_deref(), Some("Low Tide Radio"));
         assert_eq!(names(&sample.search("night").unwrap()), ["Night Flight"]);
+        let clocks = sample.search("clock").unwrap();
+        let parts = sample.title(&clocks[0].id).unwrap().parts;
+        assert_eq!((clocks.len(), parts.len()), (1, 2));
+        assert!(sample.title(&parts[1].id).unwrap().parts.is_empty());
         for wrong in ["", "x", "-1", &id(0), &id(9999)] {
             assert_eq!(sample.title(wrong), Err(GONE), "{wrong}");
         }
@@ -475,6 +554,7 @@ mod tests {
             id: night.id.clone(),
             from: Duration::ZERO,
             sound: None,
+            drawn: None,
         };
         assert!(sample.report(Moment::Begins, Duration::ZERO).is_err());
         sample.open(&wish).unwrap();
@@ -487,6 +567,7 @@ mod tests {
         assert_eq!((begun[0].id.as_str(), begun.len()), (&*night.id, 3));
         assert_eq!(begun[0].position, 10 * MINUTE);
         sample.open(&wish).unwrap();
+        sample.report(Moment::Begins, Duration::ZERO).unwrap();
         sample.report(Moment::Ends, night.length).unwrap();
         assert_eq!(sample.home().unwrap().begun.len(), 2);
         assert!(sample.title(&night.id).unwrap().item.is_seen);

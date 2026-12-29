@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The nonblocking end of the media path. No decoder in this app.
+//! It carries a film or music, see `playback`, and keeps the song that
+//! was opened ahead until the reader has come to the end of the last.
 mod reader;
 use crate::{
-    controller::{Controller, Event},
-    feed::Feed,
+    controller::Controller,
+    feed::{Feed, song::Song},
     library::Result as Outcome,
-    pages::{Selection, Start},
+    music::Music,
+    pages::Selection,
+    playback::{Event, Playback, Program},
     subtitles::Subtitles,
 };
 use lumo_line::{
     cast::media::Link,
     player::{News, Order},
 };
-use reader::Reader;
+use reader::{Reader, Source};
 use std::collections::VecDeque;
 use std::io::{Error, Result};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -23,8 +27,10 @@ const LOST: &str = "Lost the connection to the TV.";
 const DATA: &str = "Cannot read the film at this position.";
 
 struct Playing {
-    controller: Controller,
+    controller: Box<dyn Playback>,
     link: Link,
+    /// The song that comes next, already open.
+    next: Option<Song>,
 }
 
 pub struct Transport {
@@ -62,8 +68,8 @@ impl Transport {
         self.outgoing.pop_front()
     }
 
-    pub fn playing(&self) -> Option<&Controller> {
-        self.current.as_ref().map(|playing| &playing.controller)
+    pub fn playing(&self) -> Option<&dyn Playback> {
+        self.current.as_ref().map(|playing| &*playing.controller)
     }
 
     pub fn leave(&mut self, now: Instant) {
@@ -73,7 +79,12 @@ impl Transport {
         self.taken = 0;
     }
 
-    pub fn start(&mut self, socket: UnixStream, title: Start, now: Instant) -> Result<()> {
+    pub fn start(
+        &mut self,
+        socket: UnixStream,
+        program: impl Into<Program>,
+        now: Instant,
+    ) -> Result<()> {
         if self.current.is_some() {
             return Err(Error::other("a film is already playing"));
         }
@@ -81,9 +92,15 @@ impl Transport {
             .last
             .checked_add(1)
             .ok_or_else(|| Error::other("stream limit"))?;
+        let link = Link::new(socket)?;
+        let taken = self.taken;
         self.current = Some(Playing {
-            controller: Controller::new(title, number, self.taken, now),
-            link: Link::new(socket)?,
+            controller: match program.into() {
+                Program::Film(title) => Box::new(Controller::new(*title, number, taken, now)),
+                Program::Music(queue) => Box::new(Music::new(queue, number, taken, now)),
+            },
+            link,
+            next: None,
         });
         self.events();
         Ok(())
@@ -103,11 +120,37 @@ impl Transport {
             Ok(feed) => {
                 p.controller
                     .opened(number, feed.can_seek(), feed.converted());
-                if self.reader.load(number, feed).is_err() {
+                let film = Source::Film(Box::new(feed));
+                if self.reader.load(number, film).is_err() {
                     p.controller.fail(DATA);
                 }
             }
-            Err(why) => p.controller.fail(why),
+            Err(why) => p.controller.refused(why),
+        }
+        self.events();
+    }
+
+    /// The same for a song.
+    pub fn loaded_song(&mut self, number: u32, song: Outcome<Song>) {
+        let Some(p) = self
+            .current
+            .as_mut()
+            .filter(|p| p.controller.number() == number)
+        else {
+            return;
+        };
+        match song {
+            Ok(song) if p.controller.is_ahead() => {
+                p.next = Some(song);
+                p.controller.ready();
+            }
+            Ok(song) => {
+                let song = Source::Song(Box::new(song));
+                if self.reader.load(number, song).is_err() {
+                    p.controller.fail(DATA);
+                }
+            }
+            Err(why) => p.controller.refused(why),
         }
         self.events();
     }
@@ -125,6 +168,13 @@ impl Transport {
     pub fn select(&mut self, selected: Selection, now: Instant) {
         if let Some(p) = &mut self.current {
             p.controller.select(selected, now);
+            self.events();
+        }
+    }
+
+    pub fn choose(&mut self, song: usize, now: Instant) {
+        if let Some(p) = &mut self.current {
+            p.controller.choose(song, now);
             self.events();
         }
     }
@@ -179,9 +229,19 @@ impl Transport {
                     self.reader.release();
                     return;
                 }
-                Event::Open { .. } => {
+                Event::Open { .. } | Event::Song { ahead: false, .. } => {
+                    p.next = None;
                     self.reader.release();
                     self.outgoing.push_back(event);
+                }
+                Event::Follow { number, at } => {
+                    let song = p.next.take().map(|mut song| {
+                        song.follow(at);
+                        Source::Song(Box::new(song))
+                    });
+                    if song.is_none_or(|song| self.reader.load(number, song).is_err()) {
+                        p.controller.fail(DATA);
+                    }
                 }
                 _ => self.outgoing.push_back(event),
             }
@@ -189,8 +249,15 @@ impl Transport {
     }
 
     pub fn run(&mut self, now: Instant) {
-        if let Err(why) = self.exchange(now) {
-            self.fail(why);
+        match self.exchange(now) {
+            Err(why) if why == DATA => {
+                if let Some(p) = &mut self.current {
+                    p.controller.broken(why, now);
+                    self.events();
+                }
+            }
+            Err(why) => self.fail(why),
+            Ok(()) => {}
         }
     }
 

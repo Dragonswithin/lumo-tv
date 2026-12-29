@@ -412,3 +412,30 @@ fn a_lost_delivery_is_distinct_from_bad_http_and_clean_ends() {
         );
     }
 }
+
+#[test]
+fn a_letter_in_another_encoding_does_not_cost_all_subtitles() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let client = Client::new(&address, "id", Arc::new(RootCertStore::empty())).unwrap();
+    let child = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        head(&stream);
+        let text = b"1\n00:00:01,000 --> 00:00:02,000\ncaf\xe9\n\n2\n00:00:03,000 --> 00:00:04,000\nlast\n";
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+            text.len()
+        )
+        .unwrap();
+        stream.write_all(text).unwrap();
+    });
+    let text = client
+        .text("/Stream.srt", Instant::now() + PATIENCE)
+        .unwrap();
+    child.join().unwrap();
+    let subtitles = crate::subtitles::Subtitles::read(&text);
+    let at = |seconds| subtitles.at(Duration::from_secs(seconds)).0;
+    assert_eq!(at(1), ["caf\u{fffd}"]);
+    assert_eq!(at(3), ["last"]);
+}

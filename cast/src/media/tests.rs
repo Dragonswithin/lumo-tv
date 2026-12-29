@@ -553,6 +553,26 @@ fn after_a_seek_the_base_hears_again_where_the_movie_is() {
 }
 
 #[test]
+fn a_movie_that_ends_right_after_a_seek_leaves_the_pages_their_colors() {
+    let mut t = Trial::new();
+    let mut picture = Packet::new(0, &[0, 0, 0, 1, 101, 12]);
+    assert_eq!(unsafe { push(t.video, ptr(&mut picture)) }, SUCCESS);
+    t.tell(1, Kind::VideoRefused, 0);
+    assert_eq!(unsafe { now(t.backend) }, i64::MIN);
+    assert_eq!(t.output.borrow().composed, 1);
+    unsafe {
+        stop(t.backend);
+        assert!(start(t.backend, 6_000_000));
+        // The controls are still over the movie, but it ends before its next picture has come.
+        assert_eq!(t.output.borrow().composed, 1);
+        stop(t.backend);
+        (BACKEND.calls.free)(t.backend);
+    }
+    t.backend = null_mut();
+    assert_eq!(t.output.borrow().composed, 0);
+}
+
+#[test]
 fn a_sound_that_was_on_its_way_at_a_seek_is_no_error_and_not_heard() {
     let mut t = Trial::new();
     let calls = unsafe { &**t.backend.cast::<*const Backend>() };
@@ -590,6 +610,36 @@ fn a_sound_that_was_on_its_way_at_a_seek_is_no_error_and_not_heard() {
     seek(&mut t, 0);
     assert_eq!(sound(&mut t, 700_000).1, played(700_000).1);
     assert!(t.sound.data.events.is_empty());
+}
+
+#[test]
+fn a_jump_forward_keeps_sound_that_begins_close_to_the_last_one() {
+    let mut t = Trial::new();
+    let calls = unsafe { &**t.backend.cast::<*const Backend>() };
+    let sound = |t: &mut Trial, pts| {
+        let mut packet = Packet::new(pts, &[1; 3840]);
+        unsafe { push(t.audio, ptr(&mut packet)) }
+    };
+    for pts in [0, 20_000, 40_000] {
+        assert_eq!(sound(&mut t, pts), SUCCESS);
+    }
+    unsafe { (calls.stop)(t.backend) };
+    // The latest key picture before that place is in the second that has just played. In a file, the
+    // sound begins there as well, and the receiver waits for an answer to each of its packets.
+    assert!(unsafe { (calls.start)(t.backend, 5_000_000) });
+    while t.base.take().unwrap().is_some() {}
+    for pts in [100_000, 120_000, 140_000] {
+        assert_eq!(sound(&mut t, pts), SUCCESS, "{pts}");
+    }
+    assert!(t.takes_nothing());
+    assert_eq!(sound(&mut t, 5_000_000), SUCCESS);
+    assert_eq!(
+        t.take(),
+        Message {
+            data: vec![1; 3840],
+            ..Message::new(2, Kind::Sound, 5_000_000)
+        }
+    );
 }
 
 #[test]

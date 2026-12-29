@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A slow sum of a short secret: PBKDF2 (RFC 8018) with HMAC (RFC 2104) and SHA-256
-//! (FIPS 180-4).
+//! Sums of a few bytes with a secret: HMAC (RFC 2104) with SHA-256 (FIPS 180-4), and
+//! PBKDF2 (RFC 8018), which makes that slow on purpose.
 //!
-//! `lock` keeps this sum instead of the PIN. The tests hold published examples of all three.
+//! The base keeps the slow sum instead of the PIN. `lumo-net` makes keys with `Seal` for
+//! access points that want SHA-256. The tests hold published examples of all three.
 //! It is for a few bytes at a time, so everything is worked out at once.
 
 /// The length of a sum, in bytes.
@@ -78,13 +79,14 @@ impl State {
 
 /// HMAC with a key that is no longer than a block.
 #[derive(Clone, Copy)]
-struct Seal {
+pub struct Seal {
     inner: State,
     outer: State,
 }
 
 impl Seal {
-    fn new(key: &[u8]) -> Self {
+    /// Take a key of at most 64 bytes. A longer one ends the program.
+    pub fn new(key: &[u8]) -> Self {
         assert!(key.len() <= BLOCK, "a longer key needs a sum of its own");
         let with = |mask: u8| {
             let mut block = [mask; BLOCK];
@@ -102,7 +104,7 @@ impl Seal {
         }
     }
 
-    fn sum(self, data: &[u8]) -> [u8; SUM] {
+    pub fn sum(self, data: &[u8]) -> [u8; SUM] {
         self.outer.finish(BLOCK, &self.inner.finish(BLOCK, data))
     }
 }

@@ -128,6 +128,10 @@ const LOOK: Duration = Duration::from_secs(5);
 /// and what the pages have stored still has to get to the flash memory.
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
+/// How long this has to run before it starts again for a new signer. A chip that fails at every
+/// question must not take the receiver away each time.
+const STEADY: Duration = Duration::from_secs(600);
+
 /// Somebody has asked this program to end.
 static ENDS: AtomicBool = AtomicBool::new(false);
 /// The number of the receiver's process, for `pass_on`.
@@ -349,6 +353,13 @@ fn nothing() -> Result<OwnedFd> {
     Ok(File::open("/dev/null")?.into())
 }
 
+/// Whether to start again for a new signer, because phones refuse a receiver without one. It ends with
+/// 1 if this TV has no key or no library for it, and another would do the same. In any other case it
+/// has worked before: it has crashed, or the receiver has given up a question, see `signature::ask`.
+fn needs_new_signer(ended: ExitStatus, ran: Duration, is_on_screen: bool) -> bool {
+    ended.code() != Some(1) && ran >= STEADY && !is_on_screen
+}
+
 /// Run the receiver until there is a reason to end it.
 fn run(
     folder: &Path,
@@ -446,6 +457,7 @@ fn run(
     let mut first = running?;
 
     on_end(end)?;
+    let started = Instant::now();
     let said = loop {
         if ENDS.load(Ordering::Relaxed) {
             break "somebody has ended it".into();
@@ -457,6 +469,11 @@ fn run(
             && let Some(status) = child.try_wait()?
         {
             break format!("the player ended by itself: {status}");
+        }
+        if let Some(status) = signer.try_wait()?
+            && needs_new_signer(status, started.elapsed(), was_on)
+        {
+            break format!("the signer ended by itself: {status}");
         }
         match look() {
             Next::End(why) => break why.into(),
@@ -897,5 +914,28 @@ mod supervisor_tests {
         drop(parent);
         assert!(supervisor_present(&watch).is_err());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod signer_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_signer_is_only_worth_a_start_if_the_last_one_has_worked() {
+        let ended = |script: &str| {
+            let mut child = Command::new("sh").args(["-c", script]).spawn().unwrap();
+            child.wait().unwrap()
+        };
+        let (given_up, crashed) = (ended("exit 0"), ended("kill -SEGV $$"));
+        assert!(crashed.signal().is_some());
+        for status in [given_up, crashed] {
+            assert!(needs_new_signer(status, STEADY, false));
+            // Not in the middle of a movie, and not again and again.
+            assert!(!needs_new_signer(status, STEADY, true));
+            assert!(!needs_new_signer(status, Duration::from_secs(20), false));
+        }
+        // This TV has nothing to sign with.
+        assert!(!needs_new_signer(ended("exit 1"), STEADY, false));
     }
 }

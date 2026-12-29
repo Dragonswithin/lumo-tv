@@ -41,6 +41,12 @@ impl<T: Clone + PartialEq> Soft<T> {
         self.presence != before
     }
 
+    /// There is nothing to see of the old one, so nobody has to wait until it is gone.
+    pub fn vanish(&mut self) {
+        self.presence = 0.0;
+        self.glide = Glide::new(0.0, FADE);
+    }
+
     /// Change at once, like a number that somebody counts up. Returns whether it looks
     /// different now.
     pub fn set(&mut self, value: &T) -> bool {

@@ -20,7 +20,8 @@
 //! - `{"row":"ID","title":"...","help":"...","obstacle":"..."}` with one of these, see
 //!   `Value`: `"fact":"text"`, `"opens":"ID"` with a `"summary"`, `"switch":true`,
 //!   `"chosen":true` with a `"note"`, `"asks":"title"` with `"text"`, `"shortest"`,
-//!   `"longest"` and `"secret"`, `"leaves":true`, or nothing for an action.
+//!   `"longest"` and `"secret"`, `"leaves":true`, or nothing for an action. An optional `"art"`
+//!   is the name of a picture of what the row is about. Only `player::art` knows how it comes.
 //!
 //! The second one ends when the program has taken it. If the effect takes longer, the page
 //! shows it. `{"go":"ID"}` before the end names the page that has to be on the screen now,
@@ -61,6 +62,8 @@ pub struct Row {
     /// Why it has no effect at the moment, or nothing.
     pub obstacle: String,
     pub value: Value,
+    /// The name of its picture, or nothing.
+    pub art: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,12 +110,20 @@ impl Row {
             help: String::new(),
             obstacle: String::new(),
             value,
+            art: String::new(),
         }
     }
 
     pub fn with_help(self, help: &str) -> Self {
         Self {
             help: help.into(),
+            ..self
+        }
+    }
+
+    pub fn with_art(self, art: Option<&str>) -> Self {
+        Self {
+            art: art.unwrap_or_default().into(),
             ..self
         }
     }
@@ -144,6 +155,9 @@ impl Row {
             ]),
             Value::Action => {}
             Value::Leave => fields.push(("leaves", true.into())),
+        }
+        if !self.art.is_empty() {
+            fields.push(("art", self.art.as_str().into()));
         }
         Json::Object(fields).to_string()
     }
@@ -187,8 +201,15 @@ impl Row {
             help: fields.clean("help", LONGEST_HELP),
             obstacle: fields.clean("obstacle", LONGEST_HELP),
             value,
+            art: art(fields),
         })
     }
+}
+
+/// The name of a picture. Another one than the base could ask for is as good as none.
+pub(crate) fn art(fields: &Fields) -> String {
+    let name = fields.text("art").filter(|name| crate::hub::valid(name));
+    name.unwrap_or_default().into()
 }
 
 impl Page {
@@ -407,7 +428,8 @@ mod tests {
                 Row::new("on", "Wi-Fi", Value::Switch(true)).with_help("For a TV without a cable."),
                 Row::new("home", "Home \"5G\"", home),
                 Row::new("password", "Other Password", Value::Text(password)),
-                Row::new("address", "Address", Value::Fact("192.0.2.7".into())),
+                Row::new("address", "Address", Value::Fact("192.0.2.7".into()))
+                    .with_art(Some("0a1b.2")),
                 Row::new("back", "Cancel", Value::Leave),
                 Row::new("fast", "Fast", pick(true)),
                 Row::new("slow", "Slow", pick(false)),

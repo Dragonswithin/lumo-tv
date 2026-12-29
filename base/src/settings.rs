@@ -162,8 +162,11 @@ pub struct Settings {
     lines: BTreeMap<String, String>,
     /// Whether the values for an HDR picture count now. This is not in the file.
     hdr: bool,
-    /// What the picture is for, which is not in the file either.
+    /// What the picture is for, as far as it shows that. This is not in the file either.
     purpose: Purpose,
+    /// The input that the TV shows, if a game console is there, see `tv::console`. The same is true
+    /// for this.
+    console: Option<Input>,
 }
 
 impl Settings {
@@ -192,6 +195,24 @@ impl Settings {
     pub fn for_movie(&mut self, signal: Signal) {
         self.for_hdr(signal.is_hdr());
         self.purpose = Purpose::Any;
+    }
+
+    /// Remember that a game console is at this input, which the TV shows, or that there is none.
+    pub fn at_console(&mut self, input: Option<Input>) {
+        self.console = input;
+    }
+
+    /// The input of `at_console`.
+    pub fn console(&self) -> Option<Input> {
+        self.console
+    }
+
+    /// What the present picture is for, as far as Lumo knows.
+    fn purpose(&self) -> Purpose {
+        match self.console {
+            Some(_) => self.purpose.at_console(),
+            None => self.purpose,
+        }
     }
 
     /// Let the values for an HDR picture count from now on, or those for all others.
@@ -276,6 +297,14 @@ impl Settings {
         }
     }
 
+    /// The same for an input that the TV does not show. What the present picture is for says nothing
+    /// about that one.
+    pub fn set_elsewhere(&mut self, setting: &Setting, input: Input, value: i16) {
+        let present = (std::mem::take(&mut self.purpose), self.console.take());
+        self.set(setting, input, value);
+        (self.purpose, self.console) = present;
+    }
+
     /// Whether a setting has a line. Except for full color, it has another value than usual then.
     pub fn is_changed(&self, setting: &Setting, input: Input) -> bool {
         if *setting == picture::AUTOMATIC_MODE {
@@ -302,19 +331,23 @@ impl Settings {
     /// How the picture of an input has to look, for every kind of a picture.
     pub fn looks(&self, input: Input) -> Looks {
         let mut own = self.clone();
-        let mut both = |purpose| {
-            own.purpose = purpose;
+        let mut both = |console, purpose| {
+            (own.console, own.purpose) = (console, purpose);
             [false, true].map(|hdr| {
                 own.hdr = hdr;
                 own.look(input)
             })
         };
-        let [usual, hdr] = both(Purpose::Any);
+        // These two are also for a movie that lies over the picture of a console.
+        let [usual, hdr] = both(None, Purpose::Any);
         let by_purpose = self.chooses_mode(input);
+        // The TV can be on its way from the console to this input.
+        let console = self.console.filter(|at| *at == input);
         Looks {
             usual,
             hdr,
-            by_purpose: by_purpose.then(|| Box::new(Purpose::ALL.map(both))),
+            by_purpose: by_purpose
+                .then(|| Box::new(Purpose::ALL.map(|purpose| both(console, purpose)))),
         }
     }
 

@@ -318,3 +318,27 @@ fn half_an_archive_changes_nothing() {
         "#
     ));
 }
+
+#[test]
+fn a_power_cut_while_a_version_is_deleted_harms_no_other() {
+    passes(&format!(
+        r#"{VERSIONS}
+        # What is mounted in a folder ends its deletion on the way, as a power cut does.
+        halfway() {{
+            mkdir "$at/$1/held"; mount -t tmpfs held "$at/$1/held"
+            fails "${{@:2}}"; umount "$at"/*/held
+        }}
+        $start next lumo; version two | $start update; is "$(restart)" two
+        # That one has worked, so the version before it goes for the third one.
+        echo lumo > "$at/plan"; version three | $start update; umount -l "$tv/system"
+        halfway former $start choose; is "$(runs)" original
+        is "$(restart)" three; is "$(cat "$at/former/bin/run_plfapp.sh")" two
+        # A waiting version goes for a newer one. What is left of it never starts.
+        version four | $start update; version five > "$tv/five"
+        halfway new $start update < "$tv/five"
+        is "$(waits)" "no yes "; is "$(restart)" three
+        $start update < "$tv/five"; is "$(restart)" five
+        is "$(ls "$at" | tr '\n' ' ')" "former plan tree "
+        "#
+    ));
+}

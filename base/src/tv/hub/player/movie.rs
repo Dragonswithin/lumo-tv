@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A film occupies an open title, with a short-lived status panel.
 //! Only Player's confirmations advance the picture after a jump.
+//! Music and books start from a list. Their screen stays. For music
+//! the arrows choose the song instead of the place in it.
 use super::{Key, Tv};
-use lumo_line::player::{Film, News, Order, State, TRACKS};
+use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const CONTROLS: Duration = Duration::from_secs(4);
 const SECOND: Duration = Duration::from_secs(1);
-const SKIP: Duration = Duration::from_secs(10);
 // Player times out a stalled stream after 30 s. Leave it time to report
 // its own reason first. A paused film has no progress deadline.
 const TIMEOUT: Duration = Duration::from_secs(35);
@@ -19,6 +21,8 @@ pub struct Picture {
     pub first: bool,
     pub words: Vec<String>,
     pub bar: Option<Film>,
+    /// The cover of what plays, if it is here.
+    pub art: Option<Arc<Art>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,7 +82,8 @@ impl Showing {
 
     fn step(&mut self, now: Instant) {
         self.controls.take_if(|until| *until <= now);
-        if self.controls.is_some() && self.film.state == State::Plays && !self.tracks {
+        let is_seen = self.controls.is_some() || !self.film.has_pictures();
+        if is_seen && self.film.state == State::Plays && !self.tracks {
             let position = self
                 .film
                 .position_after(now.saturating_duration_since(self.when));
@@ -94,7 +99,8 @@ impl Showing {
         if self.tracks {
             return None;
         }
-        let visible = shown && self.film.state != State::Opening;
+        // Behind music there is nothing to see.
+        let visible = shown && self.film.state != State::Opening && self.film.has_pictures();
         let bar =
             (!visible || self.controls.is_some() || self.film.state != State::Plays).then(|| {
                 Film {
@@ -106,6 +112,7 @@ impl Showing {
             visible,
             first: !self.begun,
             bar,
+            art: None,
             words: if visible {
                 self.words.clone()
             } else {
@@ -151,15 +158,26 @@ impl Showing {
                     self.words.clear();
                 }
             }
+            // Another song begins, or this one again. It plays, also after a pause.
+            Order::Next | Order::Previous => {
+                self.paused = false;
+                self.aim(Duration::ZERO);
+            }
             Order::Visit(_) => {}
         }
     }
 }
 
+/// A page from which something can start: the one of a film, or a list that can have songs or chapters.
+fn starts(name: &str) -> bool {
+    let first = name.split('.').next();
+    matches!(first, Some("title" | "list" | "found"))
+}
+
 impl Session {
     pub(super) fn present(&mut self, name: &str) {
         if self.current.is_none() && self.reload.is_none() {
-            self.title = name.starts_with("title.").then(|| name.to_owned());
+            self.title = starts(name).then(|| name.to_owned());
         }
     }
 
@@ -167,6 +185,11 @@ impl Session {
         if self.current.is_none() && self.title.as_deref() != Some(name) {
             self.title = None;
         }
+    }
+
+    /// What plays, or is about to.
+    pub(super) fn film(&self) -> Option<&Film> {
+        self.current.as_ref().map(|current| &current.film)
     }
 
     pub(super) fn reload(&mut self) -> Option<String> {
@@ -323,12 +346,15 @@ impl Tv {
                 if s.offered_captions && film.captions != Some(true) {
                     current.words.clear();
                 }
+                let is_another = current.film.title != film.title;
                 current.film = film;
                 // The confirmation is for an intermediate picture. Keep
                 // the bar at the new target and hide old captions until
                 // the corresponding picture reaches the display.
                 let issued = current.issued_seek.take();
+                // A target in another chapter means nothing in this one.
                 if let Some(to) = current.queued_seek.take()
+                    && !is_another
                     && issued != Some(to)
                     && current.film.position != to
                 {
@@ -337,6 +363,10 @@ impl Tv {
                     current.expect(order, now);
                 }
                 current.step(now);
+                // The list over it marks the song or the chapter that plays.
+                if is_another && current.tracks {
+                    self.ask_player(TRACKS, None, now);
+                }
             }
             News::Notice(text) => {
                 if s.current.as_ref().is_some_and(|c| !c.stopping) {
@@ -394,10 +424,12 @@ impl Tv {
     }
 
     pub fn player_picture(&self) -> Option<Picture> {
-        self.session()?
-            .current
-            .as_ref()?
-            .picture(self.film.is_shown)
+        let visit = self.hub.as_ref()?.player.as_ref()?;
+        let current = visit.movie.current.as_ref()?;
+        Some(Picture {
+            art: visit.posters.get(&current.film.art).cloned(),
+            ..current.picture(self.film.is_shown)?
+        })
     }
 
     pub(in crate::tv) fn movie_key(&mut self, key: Key, now: Instant) -> bool {
@@ -423,11 +455,16 @@ impl Tv {
             return true;
         }
         let position = c.film.position_after(now.saturating_duration_since(c.when));
+        let is_song = c.film.kind == Content::Song;
+        // A held key goes to one song after the other, and never past one that nobody has seen.
+        let is_settled = s.next.is_none() && c.film.taken == s.taken;
         let order = match key {
             Key::Play => Some(Order::Play),
             Key::Pause => Some(Order::Pause),
             Key::Ok | Key::PlayPause => Some(if c.paused { Order::Play } else { Order::Pause }),
             Key::Back | Key::Stop => Some(Order::Stop),
+            Key::Right if is_song => (is_settled && c.film.next.is_some()).then_some(Order::Next),
+            Key::Left if is_song => is_settled.then_some(Order::Previous),
             Key::Right | Key::Forward => {
                 let to = position.saturating_add(SKIP);
                 Some(Order::Seek(

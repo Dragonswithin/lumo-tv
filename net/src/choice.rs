@@ -23,7 +23,7 @@ pub struct Attempt {
 fn fits(network: &Network, known: &Known) -> bool {
     match network.security {
         Security::Open => known.key.is_none(),
-        Security::Passphrase { .. } => known.key.is_some(),
+        Security::Passphrase { .. } | Security::Guarded(_) => known.key.is_some(),
         Security::Other => false,
     }
 }

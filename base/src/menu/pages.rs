@@ -573,7 +573,7 @@ impl Entry {
                         "This is a film, so it has natural colors and no added motion."
                     }
                     Some(Purpose::Game) => {
-                        "Such a picture comes from a game, so it gets to the screen without delay."
+                        "This comes from a game or a console, so it gets to the screen without delay."
                     }
                     Some(Purpose::Computer) => {
                         "Such a picture comes from a computer, so every pixel stays sharp."

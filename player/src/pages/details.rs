@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The same selection serves the title page and the film.
 use super::*;
-use crate::library::{Medium, Track, Wish};
+use crate::library::{Item, Medium, Track, Wish};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,6 +23,7 @@ impl Start {
             id: self.title.item.id.clone(),
             sound: self.selected.sound,
             from: self.from,
+            drawn: self.title.drawn(self.selected.subtitles),
         }
     }
 }
@@ -32,11 +33,15 @@ pub(super) struct Languages {
     sound: Option<String>,
     subtitles: Option<String>,
     off: bool,
+    /// The last ones that somebody has chosen were drawn. Then those of the next film may be, too.
+    drawn: bool,
 }
 
 pub(super) struct Details {
     pub title: Title,
     pub selected: Selection,
+    /// All files of a film that has several, in their order. The server gives them the same name.
+    files: Vec<Item>,
 }
 
 impl Details {
@@ -46,9 +51,13 @@ impl Details {
                 .tracks
                 .iter()
                 .filter(|t| t.medium == medium && words::obstacle(t).is_empty());
-            let preferred = language
-                .as_ref()
-                .and_then(|lang| tracks.clone().find(|t| t.language.as_ref() == Some(lang)));
+            let with = |is_drawn| {
+                let language = language.as_ref()?;
+                let mut tracks = tracks.clone().filter(|t| t.is_drawn == is_drawn);
+                tracks.find(|t| t.language.as_ref() == Some(language))
+            };
+            let preferred = with(false).or_else(|| with(true).filter(|_| languages.drawn));
+            let tracks = tracks.clone().filter(|t| !t.is_drawn);
             preferred
                 .or_else(|| tracks.clone().find(|t| t.is_usual))
                 .or_else(|| {
@@ -66,7 +75,35 @@ impl Details {
                 preferred(Medium::Subtitles, &languages.subtitles)
             },
         };
-        Self { title, selected }
+        let mut files = title.parts.clone();
+        if !files.is_empty() {
+            files.insert(0, title.item.clone());
+        }
+        Self {
+            title,
+            selected,
+            files,
+        }
+    }
+
+    /// The same for the page after this one. Only the first file names the others, so another one
+    /// has them from here.
+    pub fn after(title: Title, languages: &Languages, before: Option<Self>) -> Self {
+        let mut details = Self::new(title, languages);
+        let is_it = |file: &Item| file.id == details.title.item.id;
+        if details.files.is_empty()
+            && let Some(before) = before.filter(|before| before.files.iter().any(is_it))
+        {
+            details.files = before.files;
+        }
+        details
+    }
+
+    /// Which of its files this is, counted from one, and how many there are.
+    fn part(&self) -> Option<(usize, usize)> {
+        let is_it = |file: &Item| file.id == self.title.item.id;
+        let at = self.files.iter().position(is_it)?;
+        Some((at + 1, self.files.len()))
     }
 
     pub fn start(&self, resume: bool) -> Effect {
@@ -93,7 +130,8 @@ impl Details {
     }
 
     pub fn form(&self) -> String {
-        words::form(&self.title, self.lookup(Medium::Sound))
+        let [sound, subtitles] = [Medium::Sound, Medium::Subtitles].map(|of| self.lookup(of));
+        words::form(&self.title, sound, subtitles)
     }
 
     pub fn page(&self, tracks: bool) -> Page {
@@ -111,6 +149,8 @@ impl Details {
                     words::full_number(item),
                     item.year.map(|year| year.to_string()),
                     (!item.length.is_zero()).then(|| words::long(item.length)),
+                    self.part()
+                        .map(|(part, all)| format!("Part {part} of {all}")),
                 ]),
                 64,
             ),
@@ -129,6 +169,22 @@ impl Details {
             };
             page.rows
                 .push(Row::new("play", beginning, Value::Action).with_help(&about));
+            let done = self.part().map_or(0, |(part, _)| part);
+            for (file, number) in self.files.iter().zip(1..).skip(done) {
+                let status = words::status(file).unwrap_or_else(|| words::long(file.length));
+                page.rows.push(link(
+                    &format!("part.{number}"),
+                    &format!("Part {number}"),
+                    &format!("title.{}", file.id),
+                    &status,
+                ));
+            }
+            if let Some(next) = &self.title.next {
+                let page_of = format!("title.{}", next.id);
+                let name = words::numbered(next);
+                page.rows
+                    .push(link("next", "Next Episode", &page_of, &name));
+            }
         }
         for (kind, name, medium) in [
             ("sound", "Sound", Medium::Sound),
@@ -147,6 +203,10 @@ impl Details {
             page.rows.push(
                 Row::new("back", "Back", Value::Leave).with_help("There are no other tracks."),
             );
+        }
+        // The same poster beside all of them.
+        for row in &mut page.rows {
+            row.art = item.art.clone().unwrap_or_default();
         }
         page
     }
@@ -178,7 +238,11 @@ impl Details {
             .take(96)
         {
             let text = words::cut(&words::track(track), 64);
-            let note = words::channels(track);
+            let note = if track.is_drawn {
+                "Pictures".into()
+            } else {
+                words::channels(track)
+            };
             let mut row = Row::new(
                 &format!("pick.{}", track.number),
                 &text,
@@ -189,7 +253,9 @@ impl Details {
             );
             row.obstacle = words::obstacle(track).into();
             if sound {
-                row.help = words::form(&self.title, Some(track));
+                row.help = words::form(&self.title, Some(track), self.lookup(Medium::Subtitles));
+            } else if track.is_drawn {
+                row.help = words::form(&self.title, self.lookup(Medium::Sound), Some(track));
             }
             page.rows.push(row);
         }
@@ -222,6 +288,7 @@ impl Details {
                 self.selected.subtitles = Some(number);
                 prefs.off = false;
                 prefs.subtitles = track.language.clone();
+                prefs.drawn = track.is_drawn;
             }
         }
         Ok(())

@@ -770,6 +770,7 @@ impl Tv {
             clock: self.clock(),
             source,
             signal,
+            art: visit.poster(),
         })
     }
 }

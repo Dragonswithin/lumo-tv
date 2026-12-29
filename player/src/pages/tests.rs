@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use super::*;
+use crate::library::{Moment, Wish};
 use crate::sample::{CODE, LOOKS, Sample, USER};
 use lumo_line::hub;
 use std::time::Duration;
+mod songs;
 
 fn address(name: &str) -> String {
     player::address(8, name)
@@ -177,6 +179,27 @@ fn all_films_and_a_search_hit_are_reachable() {
 }
 
 #[test]
+fn a_list_keeps_its_name_on_the_way_back() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let home = read(&mut v, &mut s, "home");
+    let shows = open(&home, "Shows");
+    let show = open(&read(&mut v, &mut s, &shows), "Low Tide Radio");
+    let season = target(&read(&mut v, &mut s, &show).rows[1]);
+    let episode = target(&read(&mut v, &mut s, &season).rows[3]);
+    read(&mut v, &mut s, &episode);
+    let id = episode.strip_prefix("title.").unwrap();
+    v.stopped(id, Duration::from_secs(63), false);
+    for (list, name) in [
+        (&season, "Season 2"),
+        (&show, "Low Tide Radio"),
+        (&shows, "Shows"),
+    ] {
+        assert_eq!(read(&mut v, &mut s, list).title, name);
+    }
+}
+
+#[test]
 fn resume_restart_track_choice_and_position_after_a_return() {
     let mut v = Visit::new(8);
     let mut s = Sample::default();
@@ -215,6 +238,162 @@ fn resume_restart_track_choice_and_position_after_a_return() {
     assert_eq!(read(&mut v, &mut s, &name).rows[0].title, "Resume at 1:03");
     v.stopped(&start.title.item.id, Duration::ZERO, true);
     assert_eq!(read(&mut v, &mut s, &name).rows[0].id, "play");
+}
+
+#[test]
+fn a_watched_film_that_does_not_start_stays_watched() {
+    use crate::controller::Controller;
+    use crate::playback::{Event, Playback};
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let words = choose("home", "search", Choice::Text("First Light".into()));
+    let (list, _) = ask_page(&mut v, &mut s, &words, false);
+    let Value::Page { summary, .. } = &list.rows[0].value else {
+        panic!()
+    };
+    assert_eq!(summary, "Watched");
+    let name = open(&list, "First Light");
+    read(&mut v, &mut s, &name);
+    let order = choose(&name, "play", Choice::Action);
+    let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
+        panic!()
+    };
+    let mut film = Controller::new(*start, 1, 0, std::time::Instant::now());
+    film.fail("The film did not start.");
+    let mut events = std::iter::from_fn(|| film.next_event());
+    let over = events.find_map(|event| match event {
+        Event::Save(..) => panic!("nothing was shown"),
+        Event::Over {
+            id,
+            position,
+            finished,
+        } => Some((id, position, finished)),
+        _ => None,
+    });
+    let (id, position, finished) = over.unwrap();
+    assert_eq!((position, finished), (Duration::ZERO, false));
+    v.stopped(&id, position, finished);
+    assert_eq!(read(&mut v, &mut s, "found"), list);
+    // Once there was a picture, the new place counts.
+    v.stopped(&id, Duration::from_secs(63), false);
+    assert_ne!(read(&mut v, &mut s, "found"), list);
+}
+
+#[test]
+fn a_finished_film_leaves_continue_watching_with_the_next_home() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let name = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    read(&mut v, &mut s, &name);
+    let wish = Wish {
+        id: name.strip_prefix("title.").unwrap().into(),
+        from: Duration::ZERO,
+        sound: None,
+        drawn: None,
+    };
+    s.open(&wish).unwrap();
+    s.report(Moment::Begins, Duration::ZERO).unwrap();
+    s.report(Moment::Ends, Duration::from_secs(5520)).unwrap();
+    v.stopped(&wish.id, Duration::from_secs(5520), true);
+    // Back first returns to the same row of the same list.
+    assert_eq!(read(&mut v, &mut s, "begun").rows[0].title, "Blue Hour");
+    let home = read(&mut v, &mut s, "home");
+    let Value::Page { summary, .. } = &home.rows[0].value else {
+        panic!()
+    };
+    assert_eq!(summary, "Part 4");
+    let begun = read(&mut v, &mut s, "begun");
+    let titles: Vec<_> = begun.rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles, ["S2 E4 · Part 4"]);
+}
+
+#[test]
+fn a_film_in_three_files_goes_on_with_the_next_one() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let words = choose("home", "search", Choice::Text("Clock".into()));
+    let (list, _) = ask_page(&mut v, &mut s, &words, false);
+    assert_eq!(list.rows.len(), 1);
+    let titles =
+        |page: &Page| -> Vec<String> { page.rows.iter().map(|row| row.title.clone()).collect() };
+    let first = target(&list.rows[0]);
+    let page = read(&mut v, &mut s, &first);
+    assert_eq!(page.about, "2023 · 47 min · Part 1 of 3");
+    assert_eq!(titles(&page), ["Play", "Part 2", "Part 3", "Sound"]);
+    let Value::Page { summary, .. } = &page.rows[1].value else {
+        panic!()
+    };
+    assert_eq!(summary, "52 min");
+    let second = open(&page, "Part 2");
+    let page = read(&mut v, &mut s, &second);
+    assert_eq!(page.about, "2023 · 52 min · Part 2 of 3");
+    assert_eq!(titles(&page), ["Play", "Part 3", "Sound"]);
+    let order = choose(&second, "play", Choice::Action);
+    let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
+        panic!()
+    };
+    assert_eq!(second.strip_prefix("title."), Some(&*start.wish().id));
+    let third = open(&page, "Part 3");
+    let page = read(&mut v, &mut s, &third);
+    assert_eq!(page.about, "2023 · 42 min · Part 3 of 3");
+    assert_eq!(titles(&page), ["Play", "Sound"]);
+    // Back leads through the same pages.
+    for (name, about) in [(&second, "Part 2 of 3"), (&first, "Part 1 of 3")] {
+        assert!(read(&mut v, &mut s, name).about.ends_with(about), "{about}");
+    }
+    // Another film is not a part of this one.
+    read(&mut v, &mut s, "home");
+    let blue = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    assert!(!read(&mut v, &mut s, &blue).about.contains("Part"));
+}
+
+#[test]
+fn subtitles_of_a_disc_are_only_on_after_a_choice() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let id = s.search("Blue").unwrap().remove(0).id;
+    let name = format!("title.{id}");
+    let subs = format!("subtitles.{id}");
+    let off = |page: &Page| {
+        let row = page.rows.iter().find(|row| row.title == "Subtitles");
+        matches!(&row.unwrap().value, Value::Page { summary, .. } if summary == "Off")
+    };
+    read(&mut v, &mut s, "home");
+    read(&mut v, &mut s, "begun");
+    // The file says that they are on.
+    let title = read(&mut v, &mut s, &name);
+    assert!(off(&title) && title.summary.ends_with("Plays as it is"));
+    let page = read(&mut v, &mut s, &subs);
+    let row = page.rows.last().unwrap();
+    assert!(row.help.ends_with("The server converts the picture"));
+    assert!(matches!(&row.value, Value::Pick { chosen: false, note } if note == "Pictures"));
+    let title = action(&mut v, &mut s, "pick.5");
+    assert!(!off(&title) && title.summary.ends_with("The server converts the picture"));
+    let order = choose(&name, "play", Choice::Action);
+    let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
+        panic!()
+    };
+    assert_eq!(start.wish().drawn, Some(5));
+    // The next film of this visit may have them, too. Text in this language still comes first.
+    let mut film = s.title(&id).unwrap();
+    let chosen = |v: &Visit, film: &Title| {
+        details::Details::new(film.clone(), &v.languages)
+            .selected
+            .subtitles
+    };
+    assert_eq!(chosen(&v, &film), Some(3));
+    film.tracks.remove(2);
+    assert_eq!(chosen(&v, &film), Some(5));
+    film.tracks[3].language = Some("spa".into());
+    assert_eq!(chosen(&v, &film), None);
+    // After a choice of text, only text.
+    read(&mut v, &mut s, &subs);
+    action(&mut v, &mut s, "pick.3");
+    film.tracks[3].language = Some("eng".into());
+    assert_eq!(chosen(&v, &film), None);
 }
 
 #[test]
@@ -332,4 +511,38 @@ fn a_lost_login_clears_the_former_visitors_access() {
     assert_eq!(read(&mut visit, &mut s, "home").rows[0].id, "discover");
     assert_eq!(visit.access(), Access::Off);
     assert!(visit.home.is_none());
+}
+
+#[test]
+fn an_episode_leads_to_the_next_one() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let home = read(&mut v, &mut s, "home");
+    let shows = read(&mut v, &mut s, &open(&home, "Shows"));
+    let show = read(&mut v, &mut s, &open(&shows, "Low Tide Radio"));
+    let season = read(&mut v, &mut s, &target(&show.rows[0]));
+    // The seventh of eight, then the first of the next season.
+    let mut name = target(&season.rows[6]);
+    for (about, next) in [
+        ("Season 1, episode 7", Some("S1 E8 · Part 8")),
+        ("Season 1, episode 8", Some("S2 E1 · Part 1")),
+        ("Season 2, episode 1", Some("S2 E2 · Part 2")),
+    ] {
+        let page = read(&mut v, &mut s, &name);
+        assert!(page.about.contains(about), "{}", page.about);
+        let row = page.rows.iter().find(|row| row.title == "Next Episode");
+        let summary = row.map(|row| match &row.value {
+            Value::Page { summary, .. } => summary.as_str(),
+            _ => panic!(),
+        });
+        assert_eq!(summary, next);
+        name = target(row.unwrap());
+    }
+    let season = target(&show.rows[1]);
+    let last = target(read(&mut v, &mut s, &season).rows.last().unwrap());
+    let has_next = |page: Page| page.rows.iter().any(|row| row.id == "next");
+    assert!(!has_next(read(&mut v, &mut s, &last)));
+    read(&mut v, &mut s, "home");
+    let film = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
+    assert!(!has_next(read(&mut v, &mut s, &film)));
 }

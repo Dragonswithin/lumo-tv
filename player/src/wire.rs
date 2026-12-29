@@ -233,8 +233,16 @@ impl Client {
         serde_json::from_slice(&data).map_err(|_| bad())
     }
 
+    /// Subtitles inside a film arrive as they are. Bytes in another encoding
+    /// become replacement characters, and the other lines stay readable.
     pub fn text(&self, path: &str, until: Instant) -> Result<String> {
-        String::from_utf8(self.bytes(path, None, until)?).map_err(|_| bad())
+        let bytes = self.bytes(path, None, until)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// A small file, no longer than the longest answer.
+    pub fn data(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
+        self.bytes(path, None, until)
     }
 
     pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {

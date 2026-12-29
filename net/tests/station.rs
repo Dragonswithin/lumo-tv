@@ -4,9 +4,9 @@
 //! The messages about keys come from a recorded exchange with fixed random numbers, so
 //! the station gets its keys only if every answer has exactly the right bytes. Time is a
 //! number here and passes at once.
-use lumo_net::handshake::{GroupKey, Nonce};
+use lumo_net::handshake::{GroupKey, ManagementKey, Nonce};
 use lumo_net::link::Hardware;
-use lumo_net::network::{Network, Security, wish};
+use lumo_net::network::{Network, Proof, Security, wish};
 use lumo_net::order::{Failure, State};
 use lumo_net::radio::Event;
 use lumo_net::station::{Air, Report, Station};
@@ -22,6 +22,10 @@ const NAME: &str = "SX7A Lab";
 const PASSPHRASE: &str = "a phrase for the lab";
 const FIRST: &str = "0203007502008a00100000000000000001a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000016dd14000fac0477777777777777777777777777777777";
 const THIRD: &str = "020300970213ca00100000000000000002a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf00000000000000000000000000000000090807060504000000000000000000006d2a42ef2c80955f283be55a24ef02ff00382d278d4f3994e4f0451da70c1254991acae347211efac4a0871a7e2858cf5b07c7bbd8a97d4ce191f30fd7a6522ce98b89682c255855fa92";
+
+/// The same two messages from an access point that insists on protected management packets.
+const GUARDED_FIRST: &str = "0203005f02008b00100000000000000001a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+const GUARDED_THIRD: &str = "020300bf0213cb00100000000000000002a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf0000000000000000000000000000000009080706050400000000000000000000aad723052204b8354627571595b167fe0060ddc8300ff635e3f477c73c154e8cbe571134b1fd4f1a6e9d56826cb6b6dfa4e1c74ebada7439434d508bfb25e5b9146ed59c4f6f6e36589711210db320113a3dab7cca7688e81a5b1d27a33c9ebe6eef416b31bae745d8253150302a09715b18";
 
 const OWN: Hardware = [2, 0x57, 7, 0x21, 5, 1];
 /// The access point of the recorded exchange, and another one of the same network.
@@ -47,6 +51,8 @@ fn hex(text: &str) -> Vec<u8> {
 struct Radio {
     networks: Vec<Network>,
     error: Option<i32>,
+    /// Only this order fails.
+    refused: Option<&'static str>,
     calls: Vec<String>,
 }
 
@@ -57,7 +63,10 @@ impl Fake {
     fn call(&self, text: impl Into<String>) -> Result<()> {
         let mut radio = self.0.borrow_mut();
         radio.calls.push(text.into());
-        match radio.error {
+        let refused = radio
+            .refused
+            .filter(|order| radio.calls.ends_with(&[order.to_string()]));
+        match radio.error.or(refused.map(|_| libc::EINVAL)) {
             Some(code) => Err(Error::from_raw_os_error(code)),
             None => Ok(()),
         }
@@ -94,6 +103,9 @@ impl Air for Fake {
     fn set_group_key(&mut self, _: &GroupKey) -> Result<()> {
         self.call("group key")
     }
+    fn set_management_key(&mut self, _: &ManagementKey) -> Result<()> {
+        self.call("management key")
+    }
     fn authorize(&mut self, _: Hardware) {
         self.call("authorize").unwrap();
     }
@@ -114,7 +126,7 @@ fn network(name: &str, point: Hardware, signal: i32, security: Security) -> Netw
         frequency: 2412,
         signal,
         security,
-        protection: (!open).then(|| wish(4)),
+        protection: (!open).then(|| security.wish().unwrap_or_else(|| wish(4))),
     }
 }
 
@@ -225,6 +237,36 @@ fn a_known_network_is_joined() {
     assert_eq!(calls[7..], ["group key", "authorize"]);
     assert!(lab.is_joined());
     assert_eq!(lab.station.next(), None, "it is quiet now");
+}
+
+#[test]
+fn a_network_with_protected_management_gets_its_third_key() {
+    let security = Security::Guarded(Proof::Sha256);
+    let networks = vec![network(NAME, POINT, -50, security)];
+    let mut lab = Lab::new(networks, vec![known(NAME, PASSPHRASE)]);
+    lab.sleep();
+    lab.event(Event::Found);
+    lab.sleep();
+    lab.calls();
+    lab.connected(POINT);
+    lab.message(POINT, GUARDED_FIRST);
+    lab.message(POINT, GUARDED_THIRD);
+    let calls = lab.calls();
+    let keys = ["pair key", "group key", "management key", "authorize"];
+    assert_eq!(calls[calls.len() - 4..], keys);
+    assert!(lab.is_joined());
+    // A radio that cannot take one of the keys is not left half protected.
+    let networks = vec![network(NAME, POINT, -50, security)];
+    let mut lab = Lab::new(networks, vec![known(NAME, PASSPHRASE)]);
+    lab.fake.0.borrow_mut().refused = Some("management key");
+    lab.sleep();
+    lab.event(Event::Found);
+    lab.sleep();
+    lab.connected(POINT);
+    lab.message(POINT, GUARDED_FIRST);
+    lab.message(POINT, GUARDED_THIRD);
+    assert!(!lab.is_joined());
+    assert_eq!(lab.calls().last().unwrap(), "disconnect");
 }
 
 #[test]

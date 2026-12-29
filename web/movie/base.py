@@ -201,6 +201,7 @@ class Base:
             until = pts + (len(body) // 4 * SECOND // 48_000 if kind == SOUND else 0)
             film.supply.add(kind, until, len(body), film.position)
         if kind == PICTURE:
+            assert film.end is None, "the base takes no picture after the end"
             if film.code == VP9:
                 assert body[0] >> 4 == 0b1000, "not a picture of profile 0"
             elif film.code == VP8:

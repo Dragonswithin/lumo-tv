@@ -12,7 +12,7 @@
 //! what needs a PIN is in `locks`, what a sound bar changes is in `bar`, the question whether
 //! another device can play the sound is in `audible`, which keys go to the devices at the sockets
 //! is in `wire`, a film in an app is in `film`, what it does by itself when somebody casts is in
-//! `casting`, and the clock on the screen is in `clock`.
+//! `casting`, a game console at the input is in `console`, and the clock on the screen is in `clock`.
 use crate::edid::{self, Promise};
 use crate::format::{Format, Formats, Heard};
 use crate::guest::{Ask, Reply};
@@ -44,6 +44,7 @@ mod audible;
 mod bar;
 mod casting;
 mod clock;
+mod console;
 mod film;
 mod hub;
 pub use hub::PlayerPicture;
@@ -423,7 +424,12 @@ impl Tv {
             self.input = input;
             self.remember_input();
         }
+        // Both have no line in the settings. Switching off ends them, so whatever is there now
+        // came from a phone meanwhile, and it counts from now on.
+        let (muted, sleep) = (self.muted, self.timers.sleep());
         self.start_again(false, now);
+        self.muted = muted;
+        self.timers.set_sleep(sleep, now);
         if self.input == Input::CAST {
             self.expect_receiver(now);
         }
@@ -728,6 +734,7 @@ impl Tv {
         order
             .or_else(|| self.follow_film(now))
             .or_else(|| self.repeat(now))
+            .or_else(|| self.follow_console())
     }
 
     fn end_choice(&mut self, now: Instant) -> Option<Order> {

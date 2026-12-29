@@ -122,7 +122,9 @@ def blocked():
             live.settimeout(.5)
             send(live, order="alive")
             response(live, fails=True)
-        response(request, fails=True)
+        # The server never answered. The address stays on the page, for another try.
+        setup = response(request)
+        require("reconnect" in setup and setup["address"]["text"] == address, "Missing editable address")
 
 
 def notice(notices, key, value, **expected):
@@ -421,6 +423,8 @@ def play_interrupted(door, control, notices):
         first = active
         ready = False
         held = 0
+        restarted = None
+        resumed = []
         for _ in range(800):
             number, kind, at = media(source)
             if number != active:
@@ -428,7 +432,7 @@ def play_interrupted(door, control, notices):
                 require(1_000_000 <= at <= held < 12_000_000 and held - at <= 500_000,
                         f"Wrong restart position {at} us after {held} us")
                 print(f"Reopened at the last display clock of {at} us.", flush=True)
-                active, ready = number, False
+                active, ready, restarted = number, False, at
                 feedback(base, active, 14)
             if kind != 3:
                 continue
@@ -439,11 +443,25 @@ def play_interrupted(door, control, notices):
                 held = max(held, at // 500_000 * 500_000)
                 feedback(base, active, 7, held)
             else:
+                if not resumed:
+                    require(at <= restarted + 50_000, "Replacement skipped the resume point")
+                    print(f"First replacement picture at {at} us.", flush=True)
+                # Compare presentation times below, since later references
+                # can arrive ahead of earlier pictures in decode order.
+                resumed.append(at)
                 feedback(base, active, 7, min(at, 12_000_000))
                 if at >= 12_000_000:
                     break
         else:
             raise RuntimeError("Replacement did not reach 12 s")
+        # At 24 fps each picture is 41 or 42 ms apart in Matroska.
+        # Stop short of the most recent reference still awaiting B frames.
+        display = sorted(t for t in resumed if restarted <= t <= 11_500_000)
+        require(display and display[0] <= restarted + 42_000 and display[-1] >= 11_458_000,
+                "Missing pictures at the resume point or before the stop")
+        require(all(41_000 <= b - a <= 42_000 for a, b in zip(display, display[1:])),
+                "Gap or repeat in the new delivery")
+        print(f"Continuous replacement pictures from {display[0]} through {display[-1]} us.", flush=True)
         send(control, order="pause")
         notice(notices, "film", "paused", taken=1, position=12000)
         send(control, order="stop")

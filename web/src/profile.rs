@@ -284,14 +284,15 @@ pub(super) fn visit(
         }
         match owner.recv(&mut bytes) {
             Ok(n) => {
-                if let Ok(next) = decode(id, &bytes[..n]) {
-                    if result.is_ok() {
-                        result = login.select(dir, next);
-                    } else if next.is_none() {
-                        // If storage was temporarily unavailable, still try
-                        // a final logout while preserving the first error.
-                        let _ = clear(dir);
-                    }
+                // An account that cannot be kept still replaces the previous one.
+                // The person signs in again in the next visit.
+                let next = decode(id, &bytes[..n]).unwrap_or(None);
+                if result.is_ok() {
+                    result = login.select(dir, next);
+                } else if next.is_none() {
+                    // If storage was temporarily unavailable, still try
+                    // a final logout while preserving the first error.
+                    let _ = clear(dir);
                 }
             }
             Err(e)
@@ -447,6 +448,42 @@ mod tests {
         fs::create_dir(dir.join(NEW)).unwrap();
         assert!(login.flush(dir, Instant::now(), true).is_err());
         assert!(!dir.join(FILE).exists());
+    }
+
+    /// A viewer that reports these selections and closes. It plays no page.
+    fn report(dir: &Path, reports: &[&str]) {
+        let mut launch = Command::new("python3");
+        let code = "import os, socket, sys\n\
+                    ui = socket.socket(fileno=int(os.environ['LUMO_WEB_LOGIN']))\n\
+                    for report in sys.argv[1:]: ui.send(report.encode())";
+        launch.args(["-c", code]).args(reports);
+        let guard = File::open(dir).unwrap();
+        visit(
+            launch,
+            "immich-lite",
+            "https://photos.example.test",
+            dir,
+            guard,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn an_account_that_cannot_be_kept_still_replaces_the_previous_one() {
+        let t = crate::tests::Trial::new();
+        let dir = &t.dir;
+        let long = format!(r#"{{"token":"{}"}}"#, "A".repeat(2222));
+        for next in [r#"{"token":"unwanted whitespace"}"#, &long] {
+            save(dir, &sample("previous-login")).unwrap();
+            report(dir, &[]);
+            assert!(dir.join(FILE).exists());
+            report(dir, &[next]);
+            assert!(!dir.join(FILE).exists() && !dir.join(NEW).exists());
+            // One that is refused does not stay in the way of the next one.
+            report(dir, &[next, r#"{"token":"latest-choice"}"#]);
+            let kept = decode("immich-lite", &fs::read(dir.join(FILE)).unwrap()).unwrap();
+            assert!(kept == sample("latest-choice"));
+        }
     }
 
     #[test]

@@ -2,13 +2,12 @@
 //! One local connection per attached assistant. A plan lives here,
 //! alongside the visit and remote revision it was made against.
 use super::*;
-use crate::controller::Controller;
 use crate::library::Medium;
 use crate::mcp::{
     error,
-    inspect::{identifier, ms, only},
+    inspect::{ms, only, playable},
 };
-use crate::pages::Start;
+use crate::playback::{Playback, Program};
 use lumo_line::player::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -41,9 +40,18 @@ enum Action {
     Play,
     Pause,
     Stop,
-    Seek { position_ms: u64 },
-    Sound { track: u32 },
-    Subtitles { track: u32 },
+    /// The song after this one, and the beginning of this one or the one before it.
+    Next,
+    Previous,
+    Seek {
+        position_ms: u64,
+    },
+    Sound {
+        track: u32,
+    },
+    Subtitles {
+        track: u32,
+    },
     SubtitlesOff,
 }
 
@@ -65,12 +73,20 @@ impl Action {
         }
     }
 
-    fn allowed(self, id: &str, offer: Option<&Start>, playing: Option<&Controller>) -> bool {
+    fn allowed(self, id: &str, offer: Option<&Program>, playing: Option<&dyn Playback>) -> bool {
         let Some(p) = playing else {
-            return offer.is_some_and(|s| {
-                s.title.item.id == id
-                    && (self == Self::Start || self == Self::Resume && !s.from.is_zero())
-            });
+            return match offer {
+                Some(Program::Film(s)) => {
+                    s.title.item.id == id
+                        && (self == Self::Start || self == Self::Resume && !s.from.is_zero())
+                }
+                Some(Program::Music(queue)) => match self {
+                    Self::Start => queue.find(id).is_some(),
+                    Self::Resume => queue.is_begun() && queue.songs[queue.at].id == id,
+                    _ => false,
+                },
+                None => false,
+            };
         };
         if p.id() != id {
             return false;
@@ -82,21 +98,25 @@ impl Action {
             Self::Play => film.state == State::Paused,
             Self::Pause => matches!(film.state, State::Plays | State::Waits),
             _ if film.state == State::Opening => false,
+            Self::Next => film.next.is_some(),
+            Self::Previous => !film.has_pictures(),
             Self::Seek { position_ms } => {
                 film.length.is_some_and(|length| position_ms < ms(length))
             }
             Self::SubtitlesOff => p.selection().subtitles.is_some(),
             _ => self.track().is_some_and(|(medium, number)| {
-                p.title().tracks.iter().any(|t| {
-                    t.medium == medium
-                        && Some(t.number) == number
-                        && crate::words::obstacle(t).is_empty()
+                p.title().is_some_and(|title| {
+                    title.tracks.iter().any(|t| {
+                        t.medium == medium
+                            && Some(t.number) == number
+                            && crate::words::obstacle(t).is_empty()
+                    })
                 })
             }),
         }
     }
 
-    fn verified(self, p: Option<&Controller>, before: u64) -> bool {
+    fn verified(self, p: Option<&dyn Playback>, before: u64) -> bool {
         let Some(p) = p else {
             return self == Self::Stop;
         };
@@ -104,14 +124,15 @@ impl Action {
         let visible = p.film().state != State::Opening;
         match self {
             Self::Start | Self::Resume => visible && clock != 0,
+            Self::Next | Self::Previous => visible && clock > before,
             Self::Play => clock > before && !held && p.film().state == State::Plays,
             Self::Pause => clock > before && held && p.film().state == State::Paused,
             Self::Seek { position_ms } => {
                 visible && clock > before && ms(p.film().position).abs_diff(position_ms) <= 1000
             }
             Self::Sound { track } => visible && p.selection().sound == Some(track),
-            Self::Subtitles { track } => text && p.selection().subtitles == Some(track),
-            Self::SubtitlesOff => p.selection().subtitles.is_none(),
+            Self::Subtitles { track } => visible && text && p.selection().subtitles == Some(track),
+            Self::SubtitlesOff => visible && p.selection().subtitles.is_none(),
             Self::Stop => false,
         }
     }
@@ -141,7 +162,7 @@ pub(super) struct Assistants {
     reading: Option<u64>,
     serial: u64,
     verifying: Option<Verifying>,
-    pub offer: Option<Box<Start>>,
+    pub offer: Option<Program>,
 }
 
 impl Assistants {
@@ -188,39 +209,44 @@ fn answer(socket: &mut Server, client: u64, mut data: Value) {
     socket.say(client, &format!("{result}\n{{\"done\":\"assistant\"}}"));
 }
 
-fn playing(p: Option<&Controller>) -> Value {
+fn playing(p: Option<&dyn Playback>) -> Value {
     let Some(p) = p else {
         return Value::Null;
     };
     let film = p.film();
+    let kind = format!("{:?}", film.kind).to_lowercase();
     json!({
-        "id":p.id(),"title":film.title,"state":format!("{:?}",film.state).to_lowercase(),
+        "id":p.id(),"kind":kind,"title":film.title,"about":film.about,"next":film.next,"state":format!("{:?}",film.state).to_lowercase(),
         "position_ms":ms(film.position),"duration_ms":film.length.map(ms),
         "sound":p.selection().sound,"subtitles":p.selection().subtitles,"dropped_frames":p.dropped()
     })
 }
 
 impl Room {
-    fn status(&self, p: Option<&Controller>) -> Value {
-        let offered = self
-            .assistants
-            .offer
-            .as_deref()
-            .filter(|_| p.is_none())
-            .map(
-                |s| json!({"id":s.title.item.id,"title":s.title.item.name,"resume_ms":ms(s.from)}),
-            );
+    fn status(&self, p: Option<&dyn Playback>) -> Value {
+        let offer = self.assistants.offer.as_ref().filter(|_| p.is_none());
+        let offered = offer.map(|program| match program {
+            Program::Film(film) => {
+                let item = &film.title.item;
+                json!({"id":item.id,"title":item.name,"resume_ms":ms(film.from)})
+            }
+            Program::Music(queue) => {
+                let first = &queue.songs[queue.at];
+                json!({"id":first.id,"title":first.name,"songs":queue.songs.len(),
+                    "resume_ms":ms(queue.from),"can_resume":queue.is_begun()})
+            }
+        });
         json!({"visit":self.ticket,"revision":self.revision,"can_read":true,
             "can_control":self.access==Access::Control,"offline":false,
             "open_title":offered,"playing":playing(p),"connected":self.assistants.count()})
     }
 
-    fn plan(&mut self, client: u64, args: &Value, p: Option<&Controller>) -> Value {
+    fn plan(&mut self, client: u64, args: &Value, p: Option<&dyn Playback>) -> Value {
         self.assistants.plans.remove(&client);
-        let (Some(id), Some(action)) = (identifier(args), Action::read(args)) else {
+        let (Some(id), Some(action)) = (playable(args), Action::read(args)) else {
             return error("invalid_arguments");
         };
-        if !action.allowed(id, self.assistants.offer.as_deref(), p) {
+        if !action.allowed(id, self.assistants.offer.as_ref(), p) {
             return error("not_available");
         }
         let before = self.status(p);
@@ -245,7 +271,7 @@ impl Room {
         &mut self,
         client: u64,
         args: &Value,
-        p: Option<&Controller>,
+        p: Option<&dyn Playback>,
         now: Instant,
     ) -> std::result::Result<Plan, &'static str> {
         if !only(args, &["plan", "confirm"]) || args["confirm"] != true {
@@ -262,7 +288,7 @@ impl Room {
             || plan.stream != p.map(|c| (c.number(), c.film().state))
             || !plan
                 .action
-                .allowed(&plan.id, self.assistants.offer.as_deref(), p)
+                .allowed(&plan.id, self.assistants.offer.as_ref(), p)
         {
             return Err("stale_plan");
         }
@@ -332,17 +358,32 @@ impl Service {
                         let Some(mut offer) = room.assistants.offer.clone() else {
                             return Ok(());
                         };
-                        if action == Action::Start {
-                            offer.from = Duration::ZERO;
+                        match &mut offer {
+                            Program::Film(film) if action == Action::Start => {
+                                film.from = Duration::ZERO;
+                            }
+                            Program::Film(_) => {}
+                            Program::Music(queue) if action == Action::Start => {
+                                queue.at = queue.find(&plan.id).unwrap_or_default();
+                                queue.from = Duration::ZERO;
+                            }
+                            Program::Music(_) => {}
                         }
                         UnixStream::connect(&self.door)
-                            .and_then(|link| self.transport.start(link, *offer, now))
+                            .and_then(|link| self.transport.start(link, offer, now))
                             .is_ok()
                     }
-                    Action::Play | Action::Pause | Action::Seek { .. } | Action::Stop => {
+                    Action::Play
+                    | Action::Pause
+                    | Action::Next
+                    | Action::Previous
+                    | Action::Seek { .. }
+                    | Action::Stop => {
                         let order = match action {
                             Action::Play => Order::Play,
                             Action::Pause => Order::Pause,
+                            Action::Next => Order::Next,
+                            Action::Previous => Order::Previous,
                             Action::Seek { position_ms } => {
                                 Order::Seek(Duration::from_millis(position_ms))
                             }
@@ -355,7 +396,7 @@ impl Service {
                         let Some((medium, track)) = action.track() else {
                             return Ok(());
                         };
-                        let Some(mut selection) = p.map(Controller::selection) else {
+                        let Some(mut selection) = p.map(Playback::selection) else {
                             return Ok(());
                         };
                         match medium {
@@ -423,7 +464,13 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{library::Library, pages::Selection, sample::Sample};
+    use crate::{
+        controller::Controller,
+        library::Library,
+        music::Music,
+        pages::{Queue, Selection, Start},
+        sample::Sample,
+    };
     fn selected() -> Room {
         let mut s = Sample::default();
         let id = s.search("Blue").unwrap().remove(0).id;
@@ -436,21 +483,58 @@ mod tests {
             access: Access::Control,
             assistants: Default::default(),
         };
-        room.assistants.offer = Some(Box::new(Start {
-            from: title.item.position,
+        let from = title.item.position;
+        let selected = Selection::default();
+        let start = Start {
             title,
-            selected: Selection::default(),
-        }));
+            selected,
+            from,
+        };
+        room.assistants.offer = Some(start.into());
         room
+    }
+
+    #[test]
+    fn subtitles_in_the_picture_count_with_the_first_picture() {
+        use lumo_line::cast::media::{Kind, Message};
+        let now = Instant::now();
+        let Some(Program::Film(start)) = selected().assistants.offer else {
+            panic!()
+        };
+        let start = *start;
+        let mut film = Controller::new(start, 2, 0, now);
+        let show = |film: &mut Controller, seconds: i64| {
+            film.packet(Message::new(film.number(), Kind::Start, 0));
+            for (kind, at) in [
+                (Kind::VideoTaken, 0),
+                (Kind::VideoReady, 0),
+                (Kind::Clock, seconds * 1_000_000),
+            ] {
+                film.hear(&Message::new(film.number(), kind, at), now);
+            }
+        };
+        show(&mut film, 2_581);
+        for (action, subtitles, seconds) in [
+            (Action::Subtitles { track: 5 }, Some(5), 2_582),
+            (Action::SubtitlesOff, None, 2_583),
+        ] {
+            let sound = None;
+            film.select(Selection { sound, subtitles }, now);
+            assert!(!action.verified(Some(&film), 0));
+            show(&mut film, seconds);
+            assert!(action.verified(Some(&film), 0));
+        }
     }
 
     #[test]
     fn only_a_measurement_can_report_zero_dropped_frames() {
         use lumo_line::cast::media::{Kind, Message};
         let mut room = selected();
-        let title = *room.assistants.offer.take().unwrap();
+        let Some(Program::Film(title)) = room.assistants.offer.take() else {
+            panic!()
+        };
         let now = Instant::now();
-        let mut p = Controller::new(title, 9, 0, now);
+        let mut p = Controller::new(*title, 9, 0, now);
         p.opened(9, true, false);
         p.packet(Message::new(9, Kind::Start, 0));
         let read = |controller: &Controller| {
@@ -466,8 +550,8 @@ mod tests {
     #[test]
     fn a_plan_is_bound_to_the_current_title_and_one_connection_and_expires() {
         let mut room = selected();
-        let offer = room.assistants.offer.as_ref().unwrap();
-        let args = json!({"id":offer.title.item.id,"action":"resume"});
+        let id = room.status(None)["open_title"]["id"].clone();
+        let args = json!({"id":id,"action":"resume"});
         let key = room.plan(7, &args, None)["plan"].clone();
         assert!(key.is_string());
         assert_eq!(
@@ -503,6 +587,71 @@ mod tests {
         );
         room.assistants.offer = None;
         assert_eq!(room.plan(7, &args, None)["error"], "not_available");
+    }
+
+    #[test]
+    fn a_song_of_the_open_list_can_start_and_lead_to_the_next() {
+        use lumo_line::cast::media::{Kind, Message};
+        let now = Instant::now();
+        let mut s = Sample::default();
+        let album = s.search("Paper Maps").unwrap().remove(0).id;
+        let songs = s.list(&album).unwrap();
+        let queue = Queue::new(&songs, None).unwrap();
+        let mut room = selected();
+        room.assistants.offer = Some(Program::Music(queue.clone()));
+        assert_eq!(room.status(None)["open_title"]["songs"], 2);
+        let mut plan = |action: &str, song: usize, p: Option<&dyn Playback>| {
+            let args = json!({"id":songs[song].id,"action":action});
+            room.plan(7, &args, p)["error"].is_null()
+        };
+        assert!(plan("start", 1, None) && !plan("resume", 1, None));
+        let mut music = Music::new(queue, 3, 0, now);
+        // Nothing can be skipped before it is there.
+        assert!(!plan("next", 0, Some(&music)));
+        let hear = |music: &mut Music, seconds: i64| {
+            music.packet(Message::new(music.number(), Kind::Start, 0));
+            let clock = Message::new(music.number(), Kind::Clock, seconds * 1_000_000);
+            music.hear(&clock, now);
+        };
+        hear(&mut music, 9);
+        assert!(plan("next", 0, Some(&music)) && !plan("sound", 0, Some(&music)));
+        let (before, ..) = music.feedback();
+        music.control_order(Order::Next, now);
+        assert!(!Action::Next.verified(Some(&music), before));
+        hear(&mut music, 1);
+        assert!(Action::Next.verified(Some(&music), before));
+        assert_eq!(playing(Some(&music))["title"], "North of Here");
+        // A plan for the song before is worth nothing now, and there is none after this one.
+        assert!(!plan("previous", 0, Some(&music)) && plan("previous", 1, Some(&music)));
+        assert!(!plan("next", 1, Some(&music)));
+    }
+
+    #[test]
+    fn a_book_resumes_at_its_place_and_starts_at_any_chapter() {
+        let mut s = Sample::default();
+        let book = s.search("Salt Road").unwrap().remove(0).id;
+        let chapters = s.list(&book).unwrap();
+        let mut room = selected();
+        room.assistants.offer = Queue::new(&chapters, None).map(Program::Music);
+        assert_eq!(room.status(None)["open_title"]["can_resume"], false);
+        let begun = Queue {
+            at: 1,
+            from: Duration::from_secs(70),
+            ..Queue::new(&chapters, None).unwrap()
+        };
+        room.assistants.offer = Some(Program::Music(begun));
+        let open = room.status(None)["open_title"].clone();
+        assert_eq!(
+            (&open["title"], &open["resume_ms"]),
+            (&json!("The Narrows"), &json!(70_000))
+        );
+        assert_eq!(open["can_resume"], true);
+        let mut plan = |action: &str, chapter: usize| {
+            let args = json!({"id":chapters[chapter].id,"action":action});
+            room.plan(7, &args, None)["error"].is_null()
+        };
+        assert!(plan("resume", 1) && !plan("resume", 0));
+        assert!(plan("start", 0) && plan("start", 1) && plan("start", 2));
     }
 
     #[test]

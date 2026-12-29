@@ -374,6 +374,19 @@ mod tests {
     }
 
     #[test]
+    fn a_renewal_without_a_time_does_not_ask_again_with_each_answer() {
+        let (mut client, now) = client(None);
+        let step = client.tick(now);
+        let step = client.take(&reply(&step, OFFER, ONE), now);
+        let question = &step.send.as_ref().unwrap().message;
+        let times = [(54, &ONE[..]), TIME, (58, &[0; 4]), (59, &[0; 4])];
+        let step = client.take(&answer(question, GRANTED, ADDRESS, &times), now);
+        assert!(matches!(step.change, Some(Change::Got(_))));
+        assert!(client.tick(now).send.is_none());
+        assert_eq!(client.next(), now + seconds(400));
+    }
+
+    #[test]
     fn without_an_answer_it_asks_everybody_and_then_gives_up() {
         let (mut client, start) = with_address();
         let mut log = Vec::new();

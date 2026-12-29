@@ -219,7 +219,12 @@ impl Visit {
             Account::SignedIn { server, .. } => {
                 if self.home.is_none() {
                     match library.home() {
-                        Ok(home) => self.home = Some(home),
+                        Ok(home) => {
+                            self.home = Some(home);
+                            // These two lists are parts of the home before.
+                            self.shelf
+                                .take_if(|s| matches!(s.name.as_str(), "begun" | "next"));
+                        }
                         Err(why) if !matches!(library.identity(), Account::SignedIn { .. }) => {
                             self.forget();
                             let mut page = self.setup.picker();

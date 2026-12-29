@@ -21,7 +21,8 @@
 //!
 //! A new copy takes the place of the last one in a single step, once all of it is on the flash
 //! memory. So there is always a whole one, whatever ends this program or the TV. Without a copy, or
-//! with a damaged one, the pages begin with nothing, and the receiver starts all the same.
+//! with a damaged one, the pages begin with nothing, and the receiver starts all the same. If the copy
+//! cannot be read at this start, they also begin with nothing, but then it stays for the next one.
 //!
 //! The receiver talks to the whole network, so its folder is not to be trusted. This follows no
 //! link in there, takes only ordinary files, and keeps nothing at all if they are too large.
@@ -97,8 +98,17 @@ impl Pages {
     }
 
     /// Give a new receiver what the last one has stored. Its home folder is there and has no
-    /// `STORAGE` yet. After an error it gets nothing.
+    /// `STORAGE` yet. After an error it gets nothing. Unless the copy is damaged, the next receiver
+    /// may get all of it, so nothing takes its place until then.
     pub fn put_back(&mut self, home: &Path) -> Result<()> {
+        let result = self.give(home);
+        if result.as_ref().is_err_and(|error| !is_damage(error)) {
+            self.folder = None;
+        }
+        result
+    }
+
+    fn give(&mut self, home: &Path) -> Result<()> {
         let Some(folder) = &self.folder else {
             return Ok(());
         };
@@ -331,6 +341,15 @@ fn unpack(from: File, home: &Path) -> Result<()> {
         own(&place)?;
     }
     Ok(())
+}
+
+/// Whether `unpack` could read the copy and found nonsense in it. A name that is there twice, as two
+/// files or as a file and a folder, is only found while the files are made.
+fn is_damage(error: &Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::InvalidData | ErrorKind::AlreadyExists | ErrorKind::NotADirectory
+    )
 }
 
 fn is_in_storage(name: &str) -> bool {
@@ -568,6 +587,24 @@ mod tests {
             let (_, next) = lab.next(&format!("{number}-next"));
             assert_eq!(read(&next, LOG).unwrap(), "again");
         }
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_read_now_is_not_replaced() {
+        let lab = Lab::new("unread");
+        let (mut pages, home) = lab.next("one");
+        write(&home, LOG, "in");
+        pages.finish(&home).unwrap();
+        let allow = |mode| {
+            fs::set_permissions(lab.copy(), PermissionsExt::from_mode(mode)).unwrap();
+        };
+        allow(0);
+        let (mut pages, home) = (Pages::open(&lab.root).unwrap(), lab.home("two"));
+        assert!(pages.put_back(&home).is_err());
+        allow(0o600);
+        write(&home, LOG, "out");
+        pages.finish(&home).unwrap();
+        assert_eq!(read(&lab.next("three").1, LOG).unwrap(), "in");
     }
 
     #[test]

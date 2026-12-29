@@ -14,15 +14,13 @@
 //!
 //! An owner who has forgotten the PIN puts an empty file `forget-pin` into the folder of the
 //! base over the login, and restarts the TV.
+use lumo_line::sum::{self, SUM};
 use std::fmt::{self, Display, Formatter};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Result};
 use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::Duration;
-use sum::SUM;
-
-mod sum;
 
 /// How many digits a PIN has. Fewer are found too soon. More are a password.
 pub const LENGTH: RangeInclusive<usize> = 4..=8;

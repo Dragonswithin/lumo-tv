@@ -4,7 +4,8 @@
 //
 // One media element of the page is one `Film`, with up to two tracks. Its two sinks find it
 // through the pipeline that they are in. Every start and every seek is a new number in the
-// base. All times are microseconds of the film. The functions can be called from any thread.
+// base, and so is a film that gets more pictures after its end. All times are microseconds of
+// the film. The functions can be called from any thread.
 #pragma once
 #include <gst/gst.h>
 
@@ -44,6 +45,8 @@ void film_flushed(Film *film, TrackKind kind, gboolean seeks);
 // before a seek that the other track has already begun, and GST_FLOW_ERROR for a film that the
 // base does not play.
 GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *times);
+// The sink does not take what comes. The film is over until a seek, and another one may begin.
+void film_fail(Film *film);
 // The track has nothing up to this time.
 void film_gap(Film *film, TrackKind kind, gint64 end);
 // No more data comes. Wait until all of it has been played.

@@ -390,7 +390,7 @@ impl Menu {
                         format!("{signal} signal. The TV knows this network."),
                     ),
                     Security::Open => ("No Password", format!("{signal} signal.")),
-                    Security::Passphrase { .. } => {
+                    Security::Passphrase { .. } | Security::Guarded(_) => {
                         ("", format!("{signal} signal. It needs a password."))
                     }
                 }
@@ -436,7 +436,7 @@ impl Menu {
             (None, _) if known => "Saved",
             (None, None) => "Hidden Network",
             (None, Some(Security::Open)) => "No Password",
-            (None, Some(Security::Passphrase { .. })) => "Needs a Password",
+            (None, Some(Security::Passphrase { .. } | Security::Guarded(_))) => "Needs a Password",
             (None, Some(Security::Other)) => "Cannot Be Joined",
         };
         Page {
@@ -478,11 +478,11 @@ fn ways(name: &[u8], near: Option<Security>, known: bool) -> Vec<Row> {
             "This network has no password. Others nearby can join it, too, and may read \
              what the TV sends.",
         )],
-        Some(Security::Passphrase { .. }) if known => vec![
+        Some(Security::Passphrase { .. } | Security::Guarded(_)) if known => vec![
             connect("Connect").with_help("The TV knows the password."),
             password("New Password").with_help("For a password that has changed."),
         ],
-        Some(Security::Passphrase { .. }) => {
+        Some(Security::Passphrase { .. } | Security::Guarded(_)) => {
             vec![password("Connect").with_help("The password is often printed on the router.")]
         }
         None if known => vec![connect("Connect").with_help(COMES_BACK)],

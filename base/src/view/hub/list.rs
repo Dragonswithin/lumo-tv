@@ -3,10 +3,12 @@
 //!
 //! The list is a page of the menu on its panel, see `Sheet`, and moves like one. Beside it
 //! is more room than in the menu for what the row with the focus is about: a drawing, its
-//! name and some sentences. They change when the focus has arrived at another row. If they
+//! name and some sentences. Lumo Player has a poster there instead of the drawing, see `poster`.
+//! They change when the focus has arrived at another row. If they
 //! change while the focus stays, like the score of a game, they do it at once, because that
 //! is the answer to a key. While the menu or the choice of the input is open, the list has no
 //! bar, because those have one of their own.
+use super::poster::{self, Poster};
 use super::soft::{FADE, Soft};
 use super::{HEADER, Hub, grid, name, note};
 use crate::area::Area;
@@ -35,6 +37,12 @@ const PARTS: [Area; 3] = [
     Area::new(DETAIL.x - 12, 230, 120, 120),
     Area::new(DETAIL.x - 12, 352, DETAIL.width + 24, 220),
     Area::new(DETAIL.x - 12, 572, DETAIL.width + 24, 324),
+];
+/// The same below a poster, which is no part of them.
+const BELOW: [Area; 3] = [
+    Area::new(0, 0, 0, 0),
+    Area::new(DETAIL.x - 12, 616, DETAIL.width + 24, 152),
+    Area::new(DETAIL.x - 12, 768, DETAIL.width + 24, 148),
 ];
 const REMARK: Area = Area::new(DETAIL.x - 12, 912, DETAIL.width + 24, 100);
 
@@ -129,6 +137,8 @@ pub(super) struct List {
     /// What `PARTS` should show, and what they do.
     about: [String; 3],
     parts: [Soft<String>; 3],
+    /// If the page has any.
+    poster: Option<Poster>,
 }
 
 impl List {
@@ -145,7 +155,13 @@ impl List {
             bar,
             parts: about.clone().map(Soft::new),
             about,
+            poster: poster::has_room(hub).then(|| Poster::new(hub)),
         }
+    }
+
+    /// Where the parts are on this page.
+    fn places(&self) -> [Area; 3] {
+        if self.poster.is_some() { BELOW } else { PARTS }
     }
 
     /// Take over another state of the same page.
@@ -163,14 +179,24 @@ impl List {
             areas.extend([LINE, REMARK]);
         }
         self.about = about(hub);
-        let change = Setup::read(before) != Setup::read(hub);
+        let had_posters = self.poster.is_some();
+        if poster::has_room(hub) {
+            let poster = self.poster.get_or_insert_with(|| Poster::new(hub));
+            poster.turn_to(hub);
+        } else {
+            self.poster = None;
+        }
+        let change =
+            Setup::read(before) != Setup::read(hub) || had_posters != self.poster.is_some();
         if change {
-            // The step labels extend beyond the ordinary icon. Clear
-            // the old code at once, even if the focus moves too.
-            areas.push(DETAIL);
+            // The step labels extend beyond the ordinary icon, and a poster moves the words.
+            // Clear all of it at once, even if the focus moves too. Letters overhang the edge.
+            let Area { x, width, .. } = PARTS[1];
+            areas.push(Area { x, width, ..DETAIL });
         }
         if change || before.focus == hub.focus {
-            let parts = self.parts.iter_mut().zip(&self.about).zip(PARTS);
+            let places = self.places();
+            let parts = self.parts.iter_mut().zip(&self.about).zip(places);
             let changed = parts.filter_map(|((part, about), area)| part.set(about).then_some(area));
             areas.extend(changed);
         }
@@ -197,7 +223,14 @@ impl List {
         }
         let mut moves = self.sheet.moves(now) || self.fade.moves(now);
         let rests = self.sheet.has_arrived();
-        for ((part, about), area) in self.parts.iter_mut().zip(&self.about).zip(PARTS) {
+        if let Some(poster) = &mut self.poster {
+            if poster.follow(rests, now) {
+                areas.push(poster::ROOM);
+            }
+            moves |= poster.moves(now);
+        }
+        let places = self.places();
+        for ((part, about), area) in self.parts.iter_mut().zip(&self.about).zip(places) {
             if part.follow(about, rests, now) {
                 areas.push(area);
             }
@@ -222,10 +255,16 @@ impl List {
         }
         let [mark, title, words] = &self.parts;
         let sees = |area| !canvas.visible(area).is_empty();
-        let [sees_mark, sees_title, sees_words] = PARTS.map(sees);
+        let [sees_mark, sees_title, sees_words] = self.places().map(sees);
+        let [title_at, words_at, count] = match self.poster {
+            Some(_) => [684, 806, 3],
+            None => [456, 620, 6],
+        };
         let at = |y| Area::new(x, y, DETAIL.width, 0);
         let setup = Setup::read(hub);
-        if let Some(step) = setup {
+        if let Some(poster) = &self.poster {
+            poster.draw(canvas);
+        } else if let Some(step) = setup {
             if !canvas
                 .visible(Area::new(x, 230, DETAIL.width, 120))
                 .is_empty()
@@ -242,14 +281,21 @@ impl List {
             canvas.text(&NUMBER, x, 492, color, first);
             canvas.text(&NUMBER, x + NUMBER.width(first) + 48, 492, color, last);
         } else if sees_title {
-            let is_short = TITLE.width(&title.value) < DETAIL.width;
+            let is_short = self.poster.is_none() && TITLE.width(&title.value) < DETAIL.width;
             let font = if is_short { &TITLE } else { &NAME };
             let color = faded(WHITE, title.presence);
-            wrap(canvas, at(456), font, color, &title.value, 2);
+            wrap(canvas, at(title_at), font, color, &title.value, 2);
         }
         if sees_words {
             let color = faded(SOFT, words.presence);
-            wrap(canvas, at(620), &BODY, color, &words.value, 6);
+            wrap(
+                canvas,
+                at(words_at),
+                &BODY,
+                color,
+                &words.value,
+                count as usize,
+            );
         }
         if let Some(text) = remark(&hub.name) {
             canvas.text(&SMALL, x, 963, MINT, text);
@@ -325,7 +371,7 @@ fn page(hub: &Hub, is_late: bool) -> Page {
 /// The name of the drawing, the title and the sentences beside the list.
 fn about(hub: &Hub) -> [String; 3] {
     let item = hub.item();
-    let mark = if Setup::read(hub).is_some() {
+    let mark = if Setup::read(hub).is_some() || poster::has_room(hub) {
         ""
     } else if hub.name == "store" || hub.name.starts_with("detail.") {
         "store"
@@ -447,6 +493,7 @@ fn setup_is_readable_and_the_code_is_only_a_player_fact() {
         clock: String::new(),
         source: "HDMI-1".into(),
         signal: None,
+        art: None,
     };
     hub.page
         .rows

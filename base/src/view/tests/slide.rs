@@ -126,6 +126,7 @@ fn the_panel_can_never_replace_another_part_or_hub() {
         clock: String::new(),
         source: String::new(),
         signal: None,
+        art: None,
     }));
     tv.now += PICTURE;
     draw(&mut tv, &covered);

@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 
@@ -411,6 +412,34 @@ def a_film_without_a_picture_leaves_the_next_one_alone(files):
         assert base.connections == 1
 
 
+def a_film_that_failed_lets_the_next_one_begin(files):
+    """A page can leave the player of a broken film as it is and open another one. The base says that
+    the film failed, or the sink refuses one of its pictures."""
+    pictures, sound = samples(files / "plain.mp4", "video"), samples(files / "plain.mp4", "audio")
+    for who in ("base", "sink"):
+        with stage(speed=2) as (base, _):
+            tracks, second = Tracks(files), Player(files / "silent.mp4")
+            tracks.push("video", pictures[:40])
+            tracks.push("audio", sound[:75])
+            try:
+                tracks.line.set_state(Gst.State.PLAYING)
+                wait(lambda: base.film and base.film.position > SECOND // 2)
+                second.bin.set_state(Gst.State.PLAYING)
+                time.sleep(0.3)
+                assert len(base.numbers()) == 1 and not second.error()
+                if who == "base":
+                    with base.lock:
+                        base.say(base.peer, FAILED)
+                else:
+                    tracks.push("video", [heavy(pictures[40], MOST_PICTURE)])
+                # The first one is still there, and nobody has paused it.
+                second.expect(Gst.MessageType.EOS)
+                assert len(base.numbers()) == 2 and not base.late
+            finally:
+                second.close()
+                tracks.line.set_state(Gst.State.NULL)
+
+
 def a_turn_is_not_a_change_of_size(files):
     """The decoder cannot turn or mirror the coded pixels. No side-on picture may slip through.
     The same sink must accept an ordinary film immediately after the refusal."""
@@ -792,6 +821,173 @@ def a_track_repeats_itself(files):
         assert abs(sum(len(m.data) for m in base.of(SOUND)) / 192_000 - LENGTH) < 0.1
 
 
+class Source:
+    """The sinks behind pads that go on after their end, like those of a page's media source."""
+
+    def __init__(self, *kinds):
+        self.line = Gst.Pipeline.new(None)
+        self.bus = self.line.get_bus()
+        self.tracks = {}
+        for kind in kinds:
+            sink = Gst.ElementFactory.make(f"rialtomse{kind}sink", None)
+            self.line.add(sink)
+            pad = Gst.Pad.new(kind, Gst.PadDirection.SRC)
+            pad.set_active(True)
+            assert pad.link(sink.get_static_pad("sink")) == Gst.PadLinkReturn.OK
+            self.tracks[kind] = pad, None
+
+    def bring(self, kind, samples, begin=0):
+        """All of them and the end, in a thread of its own. A flush stops it."""
+        pad = self.tracks[kind][0]
+
+        def run():
+            segment = Gst.Segment()
+            segment.init(Gst.Format.TIME)
+            segment.start = segment.time = segment.position = int(begin * Gst.SECOND)
+            pad.push_event(Gst.Event.new_stream_start(kind))
+            if samples:
+                pad.push_event(Gst.Event.new_caps(samples[0].get_caps()))
+            pad.push_event(Gst.Event.new_segment(segment))
+            if all(pad.push(s.get_buffer().copy()) == Gst.FlowReturn.OK for s in samples):
+                pad.push_event(Gst.Event.new_eos())
+
+        thread = threading.Thread(target=run, daemon=True)
+        self.tracks[kind] = pad, thread
+        thread.start()
+
+    def flush(self, kind, seeks=False):
+        pad, thread = self.tracks[kind]
+        assert pad.push_event(Gst.Event.new_flush_start())
+        thread.join(3)
+        assert not thread.is_alive(), "the sink holds its thread in a flush"
+        assert pad.push_event(Gst.Event.new_flush_stop(seeks))
+
+
+def a_seek_after_a_repeat_loses_nothing(files):
+    """The page replaces what was loaded and jumps before any of it has come."""
+    pictures = samples(files / "plain.mp4", "video")
+    with stage() as (base, _):
+        source = Source("video")
+        source.line.set_state(Gst.State.PLAYING)
+        source.bring("video", pictures)
+        wait(lambda: base.film and base.film.position > SECOND // 2)
+        source.flush("video")
+        source.flush("video", seeks=True)
+        # The key frame that this place needs is before it.
+        source.bring("video", pictures[50:100], begin=3)
+        message = source.bus.timed_pop_filtered(
+            9 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+        assert message and message.type == Gst.MessageType.EOS, base.error
+        source.line.set_state(Gst.State.NULL)
+        times = [m.pts for m in base.of(PICTURE, number=base.numbers()[-1])]
+        assert [m.pts for m in base.of(START)] == [0, 3 * SECOND]
+        assert len(times) == 50, (len(times), times[:1])
+
+
+def a_pause_after_one_track_keeps_the_end(files):
+    """The sound or the pictures are over, and the viewer pauses before the rest is."""
+    pictures, sound = samples(files / "plain.mp4", "video"), samples(files / "plain.mp4", "audio")
+    for shown, heard in [(75, 50), (25, 120)]:
+        with stage() as (base, _):
+            source = Source("video", "audio")
+            source.line.set_state(Gst.State.PLAYING)
+            source.bring("video", pictures[:shown])
+            source.bring("audio", sound[:heard])
+            wait(lambda: base.film and base.film.position > 1.5 * SECOND)
+            for state in (Gst.State.PAUSED, Gst.State.PLAYING):
+                source.line.set_state(state)
+                assert source.line.get_state(3 * Gst.SECOND).state == state
+                assert not source.bus.timed_pop_filtered(200 * Gst.MSECOND, Gst.MessageType.EOS)
+            message = source.bus.timed_pop_filtered(
+                5 * Gst.SECOND, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+            assert message and message.type == Gst.MessageType.EOS, (shown, heard, "no end")
+            there = base.film.position / SECOND
+            assert there > 2.4, (shown, heard, there)
+            assert not source.bus.timed_pop_filtered(300 * Gst.MSECOND, Gst.MessageType.EOS)
+            source.line.set_state(Gst.State.NULL)
+
+
+def more_pictures_after_the_end(files):
+    """A page adds to a film whose end is known, and the browser hands over the pictures around this
+    place and the new ones. The base takes none after the end of a stream, so there is a new one."""
+    ends = Gst.MessageType.EOS | Gst.MessageType.ERROR
+    pictures, sound = samples(files / "plain.mp4", "video"), samples(files / "plain.mp4", "audio")
+
+    def until(some, end):
+        return [s for s in some if s.get_buffer().pts < end * Gst.SECOND]
+
+    before, after = until(pictures, 2.4), until(pictures[50:], 4)
+    # The sound can come again, too, or stay. Then its thread waits for its end or is done. A media
+    # element pauses at its end, and has to be played again.
+    for when, again in [("over", "both"), ("over, paused", "pictures"), ("soon", "pictures"),
+                        ("soon, paused", "both")]:
+        with stage(speed=2) as (base, _):
+            source = Source("video", "audio")
+            source.line.set_state(Gst.State.PLAYING)
+            source.bring("video", before)
+            source.bring("audio", until(sound, 2.4))
+            if "over" in when:
+                message = source.bus.timed_pop_filtered(9 * Gst.SECOND, ends)
+                assert message and message.type == Gst.MessageType.EOS
+                # The clock of the base goes on.
+                time.sleep(0.3)
+            else:
+                wait(lambda: base.of(VIDEO_END) and base.of(SOUND_END) and
+                     base.film.position > 2 * SECOND)
+                assert not base.film.drained
+            if "paused" in when:
+                source.line.set_state(Gst.State.PAUSED)
+                source.line.get_state(3 * Gst.SECOND)
+            source.flush("video")
+            if again == "both":
+                source.flush("audio")
+            source.bring("video", after)
+            wait(lambda: len(base.numbers()) == 2, what="no new start")
+            if again == "both":
+                source.bring("audio", until(sound, 4)[90:])
+            if "paused" in when:
+                assert source.line.get_state(3 * Gst.SECOND)[:2] == (
+                    Gst.StateChangeReturn.SUCCESS, Gst.State.PAUSED)
+                assert not base.film.drained
+                source.line.set_state(Gst.State.PLAYING)
+            message = source.bus.timed_pop_filtered(6 * Gst.SECOND, ends)
+            assert message and message.type == Gst.MessageType.EOS, (when, again, base.error)
+            there = base.film.position / SECOND
+            assert not source.bus.timed_pop_filtered(200 * Gst.MSECOND, ends)
+            source.line.set_state(Gst.State.NULL)
+            assert not base.late and there >= 3.96, (when, again, there, base.late[:3])
+            first, second = base.of(START)
+            where = second.pts / SECOND
+            # Where the last picture or the last sound was over, or where the film was held.
+            assert 2.39 < where < 2.43 if "over" in when else 2 < where < 2.43, (when, where)
+            assert [m.number for m in base.of(VIDEO_END)] == [first.number, second.number]
+            times = [m.pts for m in base.of(PICTURE, number=second.number)]
+            assert times == [s.get_buffer().pts // 1000 for s in after], (when, again, times)
+
+
+def the_same_end_comes_again(files):
+    """The page takes away what is behind this place and brings nothing, so the end stays."""
+    pictures = [s for s in samples(files / "plain.mp4", "video") if s.get_buffer().pts < Gst.SECOND]
+    ends = Gst.MessageType.EOS | Gst.MessageType.ERROR
+    for is_over in (False, True):
+        with stage() as (base, _):
+            source = Source("video")
+            source.line.set_state(Gst.State.PLAYING)
+            source.bring("video", pictures)
+            if is_over:
+                message = source.bus.timed_pop_filtered(5 * Gst.SECOND, ends)
+                assert message and message.type == Gst.MessageType.EOS
+            else:
+                wait(lambda: base.of(VIDEO_END) and base.film.position > SECOND // 2)
+            source.flush("video")
+            source.bring("video", [])
+            message = source.bus.timed_pop_filtered(5 * Gst.SECOND, ends)
+            assert message and message.type == Gst.MessageType.EOS, (is_over, base.error)
+            assert base.film.drained and base.film.position / SECOND > 0.95
+            source.line.set_state(Gst.State.NULL)
+            assert len(base.of(VIDEO_END)) == len(base.numbers()) == 1
+
+
 def a_slow_source_holds_the_film(files):
     pictures = samples(files / "plain.mp4", "video")
     with stage() as (base, _):
@@ -1146,10 +1342,13 @@ def main():
                  a_paused_film_has_enough_for_its_first_picture,
                  a_seek_starts_anew, many_seeks_in_a_row, leaves_and_comes_back,
                  only_one_film_plays, a_film_without_a_picture_leaves_the_next_one_alone,
+                 a_film_that_failed_lets_the_next_one_begin,
                  a_turn_is_not_a_change_of_size, a_film_with_too_many_references_ends_at_once,
                  measured_widths_with_the_same_picture_area,
                  the_number_of_references_is_read_right, says_what_fails,
-                 another_size_in_the_middle, a_track_repeats_itself, a_slow_source_holds_the_film,
+                 another_size_in_the_middle, a_track_repeats_itself,
+                 a_seek_after_a_repeat_loses_nothing, a_pause_after_one_track_keeps_the_end,
+                 more_pictures_after_the_end, the_same_end_comes_again, a_slow_source_holds_the_film,
                  loads_while_it_is_paused, the_sound_can_be_longer, the_pictures_can_be_longer,
                  a_gap_in_the_sound, large_pictures_wait_by_their_bytes,
                  the_page_has_its_own_volume, many_channels_become_two,

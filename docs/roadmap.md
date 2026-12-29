@@ -545,7 +545,9 @@ on Jellyfin preserved packet times, saved position and Matroska fallback. The [p
 cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
-return to the same result. Use one TV playback path for films, music
+return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
+play in the lab and are not on the TV yet, and neither are the
+[posters and covers](lumo-player.md#posters-in-development). Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing
@@ -560,7 +562,7 @@ receiver independent of the Web Engine.
 
 | Service | Used by | For | Sign-in |
 | --- | ---: | --- | --- |
-| Jellyfin | 61% | Films, series, music | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
+| Jellyfin | 61% | Films, series, music, audiobooks | [A code](https://jellyfin.org/docs/general/server/quick-connect/) on the TV, confirmed on a phone or computer |
 | Plex | 30% | Films, series, music | [Through plex.tv](https://developer.plex.tv/pms/). Its rules for other players still need a check. |
 | Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
 | Navidrome | 16% | Music | [The Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
@@ -702,6 +704,8 @@ different pairing from an assistant using the TV's MCP service.
 The version-aware connection between them remains open. The design
 follows the shared commands used by the UI, CLI and MCP in the
 ArtCraft applications such as [PhotoCraft](https://github.com/storytold/photocraft).
+The server of Phone Control covers points 2, 4 and 5 below and worked in the
+emulator. No assistant has used it on a TV yet.
 
 1. **Name every action once.** Give each command an ID, a description and
    typed parameters. The screen, scripts and the MCP server use that one
@@ -731,7 +735,8 @@ Lumo Player and the other apps on the TV come next, then the Android client.
 ### Settings that choose themselves
 
 **Begun, and important.** Lumo [chooses the picture mode](../base/README.md#automatic-picture-modes) for
-films with 24 pictures per second, for games with more than 60, and for the sizes of computers. The owner
+films with 24 pictures per second, for games with more than 60, for game consoles by their name, and for the
+sizes of computers. The menu says what it was chosen for. The owner
 decided on December 28, 2026, that this is on from the start. A mode that somebody has chosen stays. The
 rest of this page is planned. Work with a few users showed
 that most people do not know how to set up a display, what its settings do or which
@@ -751,7 +756,9 @@ still be changed.
 
 1. **Find out what the TV can know.** A device tells its size, its rate and HDR, often
    its name and kind, and sometimes whether it shows a film or a game. Write down what
-   of that each socket passes on. HDMI-5 has a chip of its own and may tell less.
+   of that each socket passes on. HDMI-5 has a chip of its own and may tell less. The name comes
+   over CEC, and Lumo uses it for consoles. Whether a device says "film" or "game" is in a packet that only
+   the picture processor reads at HDMI-1 to HDMI-4. Lumo has no way to it yet.
 2. **Follow the content, not only the socket.** One streaming player shows menus, films
    and sports. A change must not turn the screen black or jump in the middle of a
    scene. If Lumo is not sure, it takes the usual picture.
@@ -931,7 +938,7 @@ was tried, how often, and what would lift it.
 | Web pages use neither the GPU nor compiled JavaScript | Faster pages | One library that did not load, and no measurement | **Two answers.** Compiled JavaScript: **real**. WebKit has none for 32-bit processors. The GPU: the reason was **wrong**. The library lacks a marker in its header, and with it a copy loaded on a PC. What is really missing is a [window for WebKit](web-engine-plan.md#why-a-gpu-port-is-separate-work), and the page's process would need access to the GPU, which is a question of safety. Scrolling and fading already use the GPU through a process of their own. Found on the way: WebKit's own cache is off, so posters are loaded again each time. Next: turn that cache on and compare |
 | The clock of Cast cannot be tuned | Other playback speeds, finer sync | The chip's clock has a speed setting | **The chip's clock can, but that does not help**, by reading. Its steps of 0.1 percent are too coarse to stay together with another speaker, and they do not reach the sound that Lumo plays. Other speeds are refused by Lumo's own player, not by the chip. They need sound that is stretched before it goes to the chip, and new times for the pictures. The TV's original offered neither. Next: build that in the player, then 1.5 times in the emulator |
 | Apps cannot stay open | A quick way back to an app | Never tried | **Not a limit of the TV**, by reading. There is room for the last app, see [Keep apps open](#keep-apps-open). Lumo ends the whole browser each time somebody leaves an app, because it was built that way. WebKit can be told that a page is hidden, and Linux can stop its programs. Whether an app goes on cleanly after such a stop has not been tried. Next: stop and continue a web app on the TV, without picture and sound |
-| The radio lacks protected management packets | Wi-Fi networks that require them | Its own driver and firmware name them | **Wrong as written**, by reading. The radio's firmware and its driver both have them. Lumo's own network program does not set them up yet. Few networks need it: WPA2 with this protection required. Networks with WPA2 and WPA3 together already work. WPA3 alone stays out of reach, the driver does not know its way to agree on a key. Next: a test network that requires the protection, on the TV. The emulator's radio cannot answer this |
+| The radio lacks protected management packets | Wi-Fi networks that require them | Its own driver and firmware name them | **Wrong as written.** By reading, the radio's firmware and its driver both have them. `lumo-net` now sets them up for a network that requires them, with either of the two proofs that WPA2 has for this. Networks that only offer them are joined as before. In a virtual machine with a real access point (`hostapd` 2.12) the program before this refused such a network, and this one joined it with both proofs, followed three changes of the keys and accepted a signed goodbye to everybody. If the TV's driver does not name the needed kind of key, the network stays one that cannot be used. WPA3 alone stays out of reach, the driver does not know its way to agree on a key. Next: a test network that requires the protection, on the TV. The emulator's radio cannot answer this |
 | One program cannot use a page of another as a picture for the graphics chip | Controls over a movie without a slow copy | One of two ways was tried | **No longer in the way.** The first way is closed, the driver refuses it each time (68 tries). The second worked in the emulator (108 of 108 pictures) and has not been tried on a TV. Cast needs neither since December 27, because the chip shows the movie below the page. Come back to it only for a movie that the chip cannot play, or if Lumo has to blend pages of two programs itself |
 | The delay between sound and picture | Exact lip sync | Measured only in the emulator | Needs sound on the TV, so the owner decides when |
 

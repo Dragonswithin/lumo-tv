@@ -103,7 +103,7 @@ fn settings(path: &Path, seen: Option<Stamp>) -> Result<Option<(Stamp, Map<Strin
 }
 
 pub struct Identity {
-    /// The way to Lumo's folder, which the receiver's space covers.
+    /// The way to Lumo's folder, which the receiver's space covers. Without it nothing stays.
     folder: Option<File>,
     fields: Map<String, Value>,
     /// When the receiver had last written its settings.
@@ -124,8 +124,10 @@ impl Identity {
             .map(|path| settings(Path::new(&path), None))
         {
             Some(Ok(Some((_, fields)))) => this.fields = fields,
+            // It may be readable at the next start, so nothing takes its place until then.
             Some(Err(error)) => {
-                eprintln!("lumo-cast: phones will see a new device: {error}");
+                this.folder = None;
+                eprintln!("lumo-cast: phones will see a new device this time: {error}");
             }
             _ => {}
         }
@@ -338,6 +340,27 @@ mod tests {
             next.follow(&home).unwrap();
             assert_eq!(Value::Object(Identity::load(&folder).fields()), who);
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_identity_that_cannot_be_read_now_is_not_replaced() {
+        let root = std::env::temp_dir().join(format!("lumo-unread-{}", std::process::id()));
+        let (folder, home) = (root.join("lumo-cast"), root.join("home"));
+        fs::create_dir_all(&folder).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        let who = |id: &str| json!({"ssdp-udn": id, "cloud-device-id": "CD", "pkcs8-rsa-private-key": "a"});
+        let (file, old) = (folder.join(FILE), who("old"));
+        fs::write(&file, old.to_string()).unwrap();
+        let allow = |mode| fs::set_permissions(&file, PermissionsExt::from_mode(mode)).unwrap();
+        allow(0);
+        let mut one = Identity::load(&folder);
+        allow(0o600);
+        assert!(one.fields().is_empty());
+        // The receiver has made up another one for itself.
+        fs::write(home.join(choices::FILE), who("new").to_string()).unwrap();
+        assert!(!one.follow(&home).unwrap());
+        assert_eq!(Value::Object(Identity::load(&folder).fields()), old);
         fs::remove_dir_all(root).unwrap();
     }
 

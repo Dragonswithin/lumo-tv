@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The retained socket is the visit. A page reply alone never grants
 //! permission to show a library, open a film or keep a session alive.
+//! `worker` owns the library, and `easel` brings its pictures beside it.
 mod assistant;
+mod easel;
 mod worker;
-use crate::controller::Event;
 use crate::library::Library;
 use crate::pages::{Access, Effect, Reply};
+use crate::playback::{Event, Program};
 use crate::transport::Transport;
+use easel::{Easel, Source};
 use lumo_line::{
     page::{self, Page, Row, Value},
-    player::{self, News, Order},
+    player::{self, News, Order, art},
     server::Server,
 };
 use std::io::Result;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use worker::{Answer, Job, Worker};
 
@@ -37,6 +40,7 @@ struct Room {
 pub struct Service {
     tv_user: u32,
     worker: Worker,
+    easel: Easel,
     door: PathBuf,
     transport: Transport,
     room: Option<Room>,
@@ -61,9 +65,13 @@ fn settings() -> Page {
 
 impl Service {
     pub fn new(library: Box<dyn Library>, door: PathBuf, tv_user: u32) -> Result<Self> {
+        // The base opens both doors in one folder.
+        let door_of_pictures = Path::new(art::DOOR).file_name().unwrap_or_default();
+        let source = Source::default();
         Ok(Self {
             tv_user,
-            worker: Worker::start(library)?,
+            easel: Easel::start(source.clone(), door.with_file_name(door_of_pictures))?,
+            worker: Worker::start(library, source)?,
             door,
             transport: Transport::new()?,
             room: None,
@@ -112,6 +120,9 @@ impl Service {
                     wish,
                     convert,
                 },
+                Event::Song {
+                    number, id, from, ..
+                } => Job::Song { number, id, from },
                 Event::Save(moment, position) => Job::Report(moment, position),
                 Event::Over {
                     id,
@@ -142,12 +153,22 @@ impl Service {
                     socket.say(room.owner, &news.line());
                     continue;
                 }
-                Event::Wire(_) | Event::Seek { .. } => continue,
+                Event::Wire(_) | Event::Seek { .. } | Event::Follow { .. } => continue,
+            };
+            let song = match work {
+                Job::Song { number, .. } => Some(number),
+                _ => None,
             };
             let opening = matches!(work, Job::Open { .. });
-            if !self.worker.queue(room.owner, work)? && opening {
-                // Reject this delivery only. The Stop and final position
-                // can still be processed, and the visit remains usable.
+            if self.worker.queue(room.owner, work)? {
+                continue;
+            }
+            // Reject this delivery only. The Stop and final position
+            // can still be processed, and the visit remains usable.
+            // Music can go on without the song that comes next.
+            if let Some(number) = song {
+                self.transport.loaded_song(number, Err(FULL));
+            } else if opening {
                 self.transport.fail(FULL);
             }
         }
@@ -218,6 +239,7 @@ impl Service {
                     client,
                     order: order.clone(),
                     watching: self.transport.playing().is_some(),
+                    song: self.transport.playing().and_then(|playing| playing.song()),
                     revision: room.revision + 1,
                 };
                 if !self.worker.queue(room.owner, job)? {
@@ -269,25 +291,32 @@ impl Service {
                         if room.revision == revision {
                             room.assistants.offer = offer;
                         }
-                        match effect {
-                            Effect::None => {}
-                            Effect::Play(title) => {
-                                let socket = UnixStream::connect(&self.door).map_err(|_| LOST)?;
-                                self.transport
-                                    .start(socket, *title, Instant::now())
-                                    .map_err(|_| LOST)?;
-                                room.revision += 1;
-                            }
+                        let now = Instant::now();
+                        let program = match effect {
+                            Effect::None => return Ok(lines),
+                            Effect::Play(title) => Some(Program::Film(title)),
+                            Effect::Music(queue) => Some(Program::Music(queue)),
                             Effect::Select(pick) => {
-                                self.transport.select(pick, Instant::now());
-                                room.revision += 1;
+                                self.transport.select(pick, now);
+                                None
                             }
+                            Effect::Song(number) => {
+                                self.transport.choose(number, now);
+                                None
+                            }
+                        };
+                        if let Some(program) = program {
+                            let socket = UnixStream::connect(&self.door).map_err(|_| LOST)?;
+                            let started = self.transport.start(socket, program, now);
+                            started.map_err(|_| LOST)?;
                         }
+                        room.revision += 1;
                         Ok(lines)
                     });
                     socket.say(client, &order.answer(response).join("\n"));
                 }
                 Answer::Loaded(number, feed) => self.transport.loaded(number, *feed),
+                Answer::Song(number, song) => self.transport.loaded_song(number, *song),
                 Answer::Captions(id, n, text) => self.transport.captions(&id, n, text.ok()),
                 Answer::Revoked => self.transport.fail(ACCOUNT),
             }
@@ -319,6 +348,11 @@ impl Service {
                 self.assistant(socket, client, request)?;
             } else if self.room.as_ref().is_some_and(|r| r.assistants.has(client)) {
                 socket.disconnect(client);
+            } else if let Some(name) = art::read_look(line) {
+                match &self.room {
+                    Some(room) if room.owner == client => self.easel.look(name)?,
+                    _ => socket.disconnect(client),
+                }
             } else if let Some(order) = Order::read(line) {
                 self.remote(socket, client, order)?;
             } else if let Some(order) = page::Order::read(line) {

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Driver for lab/player.py. Only the lab's private namespace.
+mod books;
+mod listen;
+mod music;
+mod pictures;
+
 use lumo_player::jellyfin::Jellyfin;
-use lumo_player::library::{Account, Data, Library, Medium, Moment, Wish};
+use lumo_player::library::{Account, Data, Item, Library, Medium, Moment, Track, Wish};
+use lumo_player::subtitles::Subtitles;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::time::Duration;
@@ -41,6 +47,18 @@ fn main() {
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("portrait") {
         return conversion(&mut library, true);
     }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("library") {
+        return households(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("music") {
+        return music::check(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("books") {
+        return books::check(&mut library);
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("pictures") {
+        return pictures::check(&mut library);
+    }
     let home = library.home().expect("home");
     assert_eq!(home.folders.len(), 1);
     let list = library.list(&home.folders[0].id).expect("movies");
@@ -61,6 +79,7 @@ fn main() {
         id: first.id.clone(),
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     let Data::File {
         mut file,
@@ -99,6 +118,7 @@ fn main() {
         id: second.id,
         from: position,
         sound: None,
+        drawn: None,
     };
     let Data::Stream {
         stream,
@@ -128,6 +148,7 @@ fn uhd(library: &mut Jellyfin) {
         id: library.search("Coast").unwrap().remove(0).id,
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     let mut film = io::BufWriter::new(std::fs::File::create("received.hevc").unwrap());
     let mut times = Vec::new();
@@ -200,6 +221,7 @@ fn mp4(library: &mut Jellyfin) {
         id: id.clone(),
         from,
         sound: None,
+        drawn: None,
     };
     let Data::Mp4(mut file) = library.open(&wish).expect("open MP4") else {
         panic!("expected a direct MP4")
@@ -226,6 +248,7 @@ fn mp4(library: &mut Jellyfin) {
         id,
         from,
         sound: None,
+        drawn: None,
     };
     let Data::Stream {
         stream,
@@ -261,6 +284,7 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
             id: id.clone(),
             from: Duration::ZERO,
             sound: None,
+            drawn: None,
         };
         // Only the Dense sample's extra references are invisible
         // in the catalogue. Both phone samples need conversion upfront.
@@ -304,4 +328,174 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
         library.report(Moment::Ends, finished.unwrap()).unwrap();
     }
     library.sign_out().unwrap();
+}
+
+/// The libraries of lab/player_library.py.
+fn households(library: &mut Jellyfin) {
+    let names = |items: &[Item]| items.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
+    let mut folders = library.home().expect("home").folders;
+    folders.sort_by(|a, b| a.name.cmp(&b.name));
+    assert_eq!(
+        names(&folders),
+        [
+            "Clips",
+            "Collections",
+            "Films",
+            "Generated",
+            "Home",
+            "Mixed",
+            "Music",
+            "Playlists",
+            "Shows"
+        ]
+    );
+    let [
+        clips,
+        collections,
+        films,
+        _,
+        home,
+        mixed,
+        _,
+        playlists,
+        shows,
+    ] = &folders[..]
+    else {
+        unreachable!()
+    };
+    let mut inside = |id: &str| library.list(id).expect("folder");
+    let home = inside(&home.id);
+    assert_eq!(names(&home), ["Garden", "Trip"]);
+    assert_eq!(names(&inside(&home[0].id)), ["Roses"]);
+    let trip = inside(&home[1].id);
+    assert_eq!(names(&trip), ["Z Boat"]);
+    assert_eq!(names(&inside(&clips.id)), ["Some Band - Tide"]);
+    let holiday = inside(&mixed.id);
+    let holiday = inside(&holiday[0].id);
+    assert_eq!(names(&holiday), ["Beach", "Pool", "Sand"]);
+    // A library goes by the name, a collection by the year, and a playlist as somebody has made it.
+    let films = inside(&films.id);
+    assert_eq!(
+        names(&films),
+        ["Amber (2012)", "Birch (2001)", "Signs (1990)"]
+    );
+    let trees = inside(&collections.id);
+    assert_eq!(names(&trees), ["Trees"]);
+    let trees = inside(&trees[0].id);
+    assert_eq!(names(&trees), ["Birch (2001)", "Amber (2012)"]);
+    let evening = inside(&playlists.id);
+    assert_eq!(names(&evening), ["Evening", "Songs"]);
+    assert_eq!(
+        names(&inside(&evening[0].id)),
+        ["Pool", "Amber (2012)", "Birch (2001)"]
+    );
+    let harbor = inside(&shows.id);
+    let seasons = inside(&harbor[0].id);
+    assert_eq!(names(&seasons), ["Season 1", "Season 2"]);
+    let mut episode = inside(&seasons[0].id).first().cloned();
+    for (words, name) in [("Boat", "Z Boat"), ("Tide", "Some Band - Tide")] {
+        assert_eq!(names(&library.search(words).expect("search")), [name]);
+    }
+    // The files of its episodes have the name of the show, and nobody looks for these.
+    for (words, found) in [
+        ("harbor", &["Harbor"][..]),
+        ("s01", &["Harbor S01E01", "Harbor S01E02-E03"]),
+        ("tree", &["Trees"]),
+        ("evening", &["Evening"]),
+        ("Season", &[]),
+    ] {
+        assert_eq!(names(&library.search(words).expect("search")), found);
+    }
+    let trees_again = library.search("tree").expect("search").remove(0).id;
+    assert_eq!(
+        names(&library.list(&trees_again).expect("films")),
+        names(&trees)
+    );
+    let wish = |item: &Item| Wish {
+        id: item.id.clone(),
+        from: Duration::ZERO,
+        sound: None,
+        drawn: None,
+    };
+    // From the first episode on, each one leads to the next, also into another season.
+    let mut seen = Vec::new();
+    while let Some(item) = episode {
+        seen.push((item.season, item.episode));
+        episode = library.title(&item.id).expect("episode").next;
+    }
+    let numbers = [(1, 1), (1, 2), (2, 1)].map(|(s, e)| (Some(s), Some(e)));
+    assert_eq!(seen, numbers);
+    // One of these films is in two files. Each can be opened, and only the first knows the other.
+    let parts = library.title(&trees[0].id).expect("first part").parts;
+    assert_eq!(parts.len(), 1);
+    let second = library.title(&parts[0].id).expect("second part");
+    assert!(second.parts.is_empty() && second.item.length == Duration::from_secs(3));
+    assert!(matches!(library.open(&wish(&parts[0])), Ok(Data::Mp4(_))));
+    let whole = library.title(&trees[1].id).expect("details");
+    assert!(whole.parts.is_empty());
+    let title = library.title(&trip[0].id).expect("details");
+    assert!(title.picture.is_original && title.item.length == Duration::from_secs(3));
+    assert!(matches!(library.open(&wish(&trip[0])), Ok(Data::Mp4(_))));
+    // An .mp4 and an .m4v file, and a .mov file, which begins with the mark of QuickTime. The
+    // player leaves those to the server.
+    let forms = holiday
+        .iter()
+        .map(|video| match library.open(&wish(video)) {
+            Ok(Data::Mp4(_)) => "direct",
+            Ok(Data::Stream {
+                video_converted: false,
+                ..
+            }) => "copied",
+            _ => "neither",
+        });
+    assert_eq!(forms.collect::<Vec<_>>(), ["direct", "direct", "copied"]);
+    // The subtitles of a disc are on in this file. Nobody has chosen them.
+    let signs = library.open(&wish(&films[2]));
+    assert!(matches!(signs, Ok(Data::File { .. })));
+    let tracks = library.title(&films[2].id).expect("details").tracks;
+    for (language, from) in [("eng", 0), ("eng", 2), ("deu", 0), ("ell", 0)] {
+        let is_it = |t: &&Track| t.is_drawn && t.language.as_deref() == Some(language);
+        let track = tracks.iter().find(is_it).expect(language);
+        let wish = Wish {
+            from: Duration::from_secs(from),
+            drawn: Some(track.number),
+            ..wish(&films[2])
+        };
+        drawn(library, &wish, &format!("{language}-{from}"));
+    }
+    let film = library.search("Fog").expect("search").remove(0);
+    let title = library.title(&film.id).expect("details");
+    for (language, lines) in [
+        ("deu", vec!["Salt & Smoke"]),
+        ("spa", vec!["Salt & Smoke"]),
+        ("ita", vec!["Salt &", "Smoke"]),
+        ("fra", vec!["Caf\u{fffd} & Bar"]),
+    ] {
+        let is_it =
+            |t: &&Track| t.medium == Medium::Subtitles && t.language.as_deref() == Some(language);
+        let track = title.tracks.iter().find(is_it).expect(language);
+        let text = library.subtitles(&film.id, track.number).expect(language);
+        let (shown, _) = Subtitles::read(&text).at(Duration::from_secs(2));
+        assert_eq!(shown, lines, "{language}");
+    }
+}
+
+/// Keep the pictures with their times, for a look at what is in them.
+fn drawn(library: &mut Jellyfin, wish: &Wish, name: &str) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+    let mut feed = Feed::open(library, wish, 9).expect(name);
+    assert!(feed.converted());
+    let mut pictures = std::fs::File::create(format!("{name}.h264")).unwrap();
+    let mut times = Vec::new();
+    while let Some(message) = feed.message().expect("read pictures") {
+        if message.kind == Kind::Picture {
+            pictures.write_all(&message.data).unwrap();
+            times.push(message.pts);
+        }
+    }
+    // The decoder gives them back in the order in which they are shown.
+    times.sort();
+    let times: Vec<_> = times.iter().map(i64::to_string).collect();
+    std::fs::write(format!("{name}.times"), times.join("\n")).unwrap();
 }

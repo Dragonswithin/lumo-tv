@@ -4,9 +4,11 @@
 mod account;
 mod details;
 mod shelves;
+mod songs;
 #[cfg(test)]
 mod tests;
 use crate::library::{Account, Home, Library, Medium, Result, Server, Title};
+use crate::playback::Program;
 use crate::words;
 pub use account::Access;
 pub use details::{Selection, Start};
@@ -14,6 +16,7 @@ use lumo_line::{
     page::{self, Choice, Order, Page, Question, Row, Value},
     player,
 };
+pub use songs::Queue;
 
 const STALE: &str = "Open this page again.";
 
@@ -23,6 +26,9 @@ pub enum Effect {
     None,
     Play(Box<Start>),
     Select(Selection),
+    Music(Queue),
+    /// Another song of the music that plays.
+    Song(usize),
 }
 
 pub struct Reply {
@@ -63,8 +69,13 @@ pub struct Visit {
     setup: account::Setup,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
+    /// The names of the lists on the way here, for a return to one of them.
+    trail: Vec<(String, String)>,
     details: Option<details::Details>,
     languages: details::Languages,
+    /// The music that was started last, and which of its songs plays while one does.
+    queue: Option<Queue>,
+    pub(crate) song: Option<usize>,
     search: String,
     visible: Option<(String, Page)>,
 }
@@ -99,9 +110,15 @@ impl Visit {
         }
     }
 
-    /// An assistant may start only a title already open on the TV.
-    pub(crate) fn offer(&self) -> Option<Box<Start>> {
+    /// An assistant may start only a title already open on the TV, or
+    /// a song or a chapter in the list there.
+    pub(crate) fn offer(&self) -> Option<Program> {
         let (name, _) = self.visible.as_ref()?;
+        if let Some(shelf) = self.shelf.as_ref().filter(|shelf| shelf.has(name)) {
+            let queue = Queue::resume(&shelf.items);
+            let queue = queue.or_else(|| Queue::new(&shelf.items, None));
+            return queue.map(Program::Music);
+        }
         let d = self.details.as_ref()?;
         if name.strip_prefix("title.") != Some(&d.title.item.id) {
             return None;
@@ -109,7 +126,7 @@ impl Visit {
         let Effect::Play(start) = d.start(true) else {
             return None;
         };
-        Some(start)
+        Some(Program::Film(start))
     }
 
     pub(crate) fn selected(&mut self, id: &str, medium: Medium, row: &str) {
@@ -197,6 +214,10 @@ impl Visit {
             "settings" => Ok(self.settings(&user, &server)),
             "access" => Ok(self.access_page()),
             "logout" => Ok(self.logout()),
+            player::TRACKS if self.song.is_some() => {
+                let queue = self.queue.as_ref().ok_or(STALE)?;
+                Ok(queue.page(self.song.unwrap_or_default()))
+            }
             player::TRACKS if watching => Ok(self.details.as_ref().ok_or(STALE)?.page(true)),
             _ if name.starts_with("title.") => {
                 let id = name.strip_prefix("title.").ok_or(STALE)?;
@@ -205,7 +226,8 @@ impl Visit {
                     if title.item.id != id || !title.item.kind.plays() {
                         return Err(STALE);
                     }
-                    self.details = Some(details::Details::new(title, &self.languages));
+                    let before = self.details.take();
+                    self.details = Some(details::Details::after(title, &self.languages, before));
                 }
                 Ok(self.details.as_ref().ok_or(STALE)?.page(false))
             }
@@ -283,6 +305,21 @@ impl Visit {
             }
             (_, "resume" | "play", _) if name.starts_with("title.") => {
                 effect = self.details.as_ref().ok_or(STALE)?.start(row == "resume");
+                next = name.into();
+            }
+            (player::TRACKS, row, _) if self.song.is_some() => {
+                let number = row.strip_prefix("song.").and_then(|n| n.parse().ok());
+                let number: usize = number.ok_or(STALE)?;
+                self.song = Some(number);
+                effect = Effect::Song(number);
+                next = name.into();
+            }
+            _ if shelves::is_one(name) => {
+                let shelf = self.shelf.as_ref().filter(|shelf| shelf.has(name));
+                let queue = shelf.and_then(|shelf| songs::chosen(&shelf.items, row));
+                let queue = queue.ok_or(STALE)?;
+                self.queue = Some(queue.clone());
+                effect = Effect::Music(queue);
                 next = name.into();
             }
             _ => {

@@ -16,7 +16,9 @@
 mod list;
 mod picture;
 mod player;
+mod poster;
 mod soft;
+mod song;
 mod watch;
 
 use super::menu;
@@ -31,6 +33,8 @@ use crate::text::{BODY, Font, NAME, SMALL, TITLE};
 use list::List;
 use lumo_line::hub::{NAME as PRODUCT, ROOT};
 use lumo_line::page::{Page as Content, Row as Item, Value as Kind};
+use lumo_line::player::art::Art;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use watch::{Cards, Watch};
 
@@ -55,6 +59,9 @@ pub struct Hub {
     pub clock: String,
     pub source: String,
     pub signal: Option<String>,
+    /// The picture for the row with the focus, if the row names one and it is here. An empty one
+    /// means that there is none.
+    pub art: Option<Arc<Art>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

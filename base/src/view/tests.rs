@@ -13,8 +13,10 @@ mod films;
 mod hub;
 mod languages;
 mod pages;
+mod posters;
 #[cfg(feature = "menu-gpu")]
 mod slide;
+mod songs;
 mod whole;
 
 /// What a TV may cut off at its edges: a twentieth.

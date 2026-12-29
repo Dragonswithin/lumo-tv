@@ -205,6 +205,15 @@ def run(server, library):
     else:
         # A second movie outside the Hub search also checks result filtering.
         original = clip("Rain", "libx265", ".mp4")
+        if mode == "library":
+            import player_library
+            player_library.make(direct)
+        if mode in ("music", "pictures"):
+            import player_music
+            player_music.make()
+        if mode == "books":
+            import player_books
+            player_books.make()
         if mode in ("server", "mp4"):
             # A second, unused media region requires the old preparation
             # path, while retaining exactly the same pictures and clock.
@@ -225,6 +234,16 @@ def run(server, library):
         viewer.request("/System/Configuration", config)
         viewer.guest_password = secrets.token_hex(20)
         viewer.request("/Users/New", {"Name": "Guest", "Password": viewer.guest_password})
+        if mode == "library":
+            player_library.add(viewer)
+        if mode in ("music", "pictures"):
+            player_music.add(viewer)
+        if mode == "books":
+            player_books.add(viewer)
+        if mode in ("pictures", "hub", "captions"):
+            import player_pictures
+            (player_pictures.add if mode == "pictures" else player_pictures.add_poster)(viewer)
+        # From here on an ordinary viewer.
         viewer.open_phone()
         if os.environ["LUMO_PLAYER_CHECK"] == "access":
             import player_access
@@ -249,6 +268,16 @@ def run(server, library):
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+        if mode == "library":
+            player_library.compare()
+            print("Player found home and music videos behind photos, a show, a film in two files, a collection and a playlist, read four kinds of subtitles and had three others drawn.")
+            return
+        if mode == "music":
+            return player_music.compare()
+        if mode == "books":
+            return player_books.compare()
+        if mode == "pictures":
+            return player_pictures.report()
         if mode == "portrait":
             return compare_phone()
         if mode == "uhd":

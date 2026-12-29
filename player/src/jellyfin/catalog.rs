@@ -1,21 +1,52 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Library information, subject to the same video limits as Cast.
+//! `listing` reads a long list in pages, `music` knows where the lists with songs are, and `books` which files are an audiobook.
 //! Keep only fields used by a page or the selected media source.
 use super::*;
+use crate::library::books::{is_one, merge};
+use crate::library::music::Part;
+use crate::library::search::ranked;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
-fn number(n: &Value) -> Option<u32> {
+/// A film in more files than this has only the first of them on its page.
+const PARTS: usize = 24;
+
+pub(super) fn number(n: &Value) -> Option<u32> {
     u32::try_from(n.as_u64()?).ok()
 }
 
-fn item(data: &Value) -> Option<Item> {
+/// All who play in a song, and whose album it is. Compilations have an artist for each song.
+fn artist(data: &Value, kind: Kind) -> Option<String> {
+    let of_album = || text(&data["AlbumArtist"], 120);
+    let all = || {
+        let names = data["Artists"].as_array()?.iter().take(8);
+        let names: Vec<_> = names.filter_map(|name| text(name, 120)).collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    match kind {
+        Kind::Album | Kind::Book => of_album().or_else(all),
+        Kind::Song => all().or_else(of_album),
+        _ => None,
+    }
+}
+
+pub(super) fn item(data: &Value) -> Option<Item> {
     let kind = match data["Type"].as_str()? {
-        "Movie" => Kind::Film,
+        // The same file is one or the other, by the kind of its library.
+        "Movie" | "Video" | "MusicVideo" => Kind::Film,
         "Episode" => Kind::Episode,
         "Series" => Kind::Show,
         "Season" => Kind::Season,
-        "Folder" | "UserView" | "CollectionFolder" | "BoxSet" => Kind::Folder,
+        "MusicArtist" => Kind::Artist,
+        "MusicAlbum" => Kind::Album,
+        "Audio" => Kind::Song,
+        // One file of it. `books` makes a whole one of these.
+        "AudioBook" => Kind::Book,
+        // A folder with a photo in it is an album, also when most of it is videos.
+        "Folder" | "PhotoAlbum" | "UserView" | "CollectionFolder" | "BoxSet" | "Playlist" => {
+            Kind::Folder
+        }
         _ => return None,
     };
     let length = time(&data["RunTimeTicks"]);
@@ -36,6 +67,8 @@ fn item(data: &Value) -> Option<Item> {
         show: text(&data["SeriesName"], 120),
         season,
         episode,
+        artist: artist(data, kind),
+        album: text(&data["Album"], 120).filter(|_| matches!(kind, Kind::Song | Kind::Book)),
         year: number(&data["ProductionYear"]).filter(|n| *n <= 9999),
         length,
         position: if position < length || length.is_zero() {
@@ -44,6 +77,7 @@ fn item(data: &Value) -> Option<Item> {
             Duration::ZERO
         },
         is_seen: user["Played"].as_bool().unwrap_or_default(),
+        art: art::name(data),
     })
 }
 
@@ -104,7 +138,12 @@ fn picture(data: &Value) -> Option<Picture> {
 fn track(data: &Value) -> Option<Track> {
     let number = number(&data["Index"])?;
     let codec = data["Codec"].as_str()?;
+    // Of a Blu-ray disc, a DVD and a broadcast.
+    let is_picture = ["pgssub", "dvdsub", "dvbsub"]
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(codec));
     let medium = match data["Type"].as_str()? {
+        "Subtitle" if is_picture => Medium::Subtitles,
         "Audio" => Medium::Sound,
         "Subtitle"
             if matches!(
@@ -135,12 +174,13 @@ fn track(data: &Value) -> Option<Track> {
         channels,
         is_original: original,
         is_usual: data["IsDefault"] == true,
+        is_drawn: is_picture,
     })
 }
 
 fn details(data: &Value) -> Option<(Value, Title)> {
     let item = item(data)?;
-    if !item.kind.plays() {
+    if !matches!(item.kind, Kind::Film | Kind::Episode) {
         return None;
     }
     let sources = data["MediaSources"].as_array()?;
@@ -173,71 +213,47 @@ fn details(data: &Value) -> Option<(Value, Title)> {
             picture,
             tracks,
             about: text(&data["Overview"], 1024).unwrap_or_default(),
+            parts: Vec::new(),
+            next: None,
         },
     ))
 }
 
-fn pages(max: usize, mut fetch: impl FnMut(usize, usize) -> Result<Value>) -> Result<Vec<Item>> {
-    let mut start = 0;
-    let mut result = Vec::new();
-    let mut seen = HashSet::new();
-    let mut unnumbered = Vec::new();
-    while start < max {
-        let count = (max - start).min(64);
-        let answer = fetch(start, count)?;
-        let list = answer["Items"].as_array().ok_or(BAD)?;
-        if list.is_empty() {
-            break;
+/// Where the server has the list of this entry.
+fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
+    Ok(match kind {
+        Kind::Season => {
+            let series = identifier(&data["SeriesId"])?;
+            format!("/Shows/{series}/Episodes?SeasonId={name}&")
         }
-        // A full page of albums or duplicate films can still be followed
-        // by a movie. Measure progress in server rows, before filtering.
-        match &answer["StartIndex"] {
-            Value::Null => {
-                // Some servers omit the position. Stop if they ignore
-                // StartIndex and return the same page over and over.
-                let ids: Vec<_> = list
-                    .iter()
-                    .take(count)
-                    .map(|v| identifier(&v["Id"]).ok().map(str::to_owned))
-                    .collect();
-                if ids == unnumbered {
-                    break;
-                }
-                unnumbered = ids;
-            }
-            offset if offset.as_u64() == Some(start as u64) => unnumbered.clear(),
-            _ => return Err(BAD),
+        Kind::Show => format!("/Shows/{name}/Seasons?"),
+        // Somebody has put these together. The server knows in which order, mostly by the year for a
+        // collection, and keeps it only if nobody asks for another one.
+        Kind::Folder if matches!(data["Type"].as_str(), Some("BoxSet" | "Playlist")) => {
+            format!("/Items?ParentId={name}&")
         }
-        result.extend(
-            list.iter()
-                .take(max - start)
-                .filter_map(item)
-                .filter(|v| seen.insert(v.id.clone())),
-        );
-        start += list.len();
-        if answer["TotalRecordCount"]
-            .as_u64()
-            .is_none_or(|n| n <= start as u64)
-        {
-            break;
-        }
-    }
-    Ok(result)
+        // Thousands of photos would come before the first video.
+        Kind::Folder => format!(
+            "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
+        ),
+        Kind::Artist | Kind::Album => music::place(kind, name, None)?,
+        Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter => return Err(GONE),
+    })
 }
 
 impl Active {
-    fn entries(&self, api: &str, max: usize, until: Instant) -> Result<Vec<Item>> {
-        pages(max, |start, count| {
-            let path = format!(
-                "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=false&EnableUserData=true",
-                self.user_id
-            );
-            self.client.json(&path, None, until).map_err(error)
-        })
-    }
     pub(super) fn home(&self, until: Instant) -> Result<Home> {
-        let folders = self.entries("/UserViews?", 60, until)?;
-        let begun = self.entries("/UserItems/Resume?MediaTypes=Video&", 12, until)?;
+        let is_of_books = |view: &Value| view["CollectionType"] == "books";
+        let folder = |view: &Value| Some((item(view)?, is_of_books(view)));
+        let folders = self.read("/UserViews?", 60, until, folder)?;
+        // Most libraries with books only have some to read.
+        let is_empty = |(item, is_of_books): &(Item, bool)| {
+            *is_of_books && self.has_sound(&item.id, until) == Ok(false)
+        };
+        let folders = folders.into_iter().filter(|folder| !is_empty(folder));
+        let folders = folders.map(|(item, _)| item).collect();
+        let begun = self.entries("/UserItems/Resume?MediaTypes=Video,Audio&", 24, until)?;
+        let begun = merge(begun);
         let next = self.entries("/Shows/NextUp?", 12, until)?;
         Ok(Home {
             begun,
@@ -255,14 +271,15 @@ impl Active {
         }
         self.entries(
             &format!(
-                "/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm={}&",
+                "/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video,MusicVideo,Episode,BoxSet,Playlist,MusicArtist,MusicAlbum,Audio,AudioBook&SearchTerm={}&",
                 quote(words)
             ),
             MOST_ITEMS,
             until,
         )
+        .map(|found| ranked(words, merge(found)))
     }
-    fn get(&self, name: &str, until: Instant) -> Result<Value> {
+    pub(super) fn get(&self, name: &str, until: Instant) -> Result<Value> {
         let name = id(name)?;
         let path = format!(
             "/Items/{name}?UserId={}&Fields=Overview,MediaSources,MediaStreams",
@@ -275,17 +292,49 @@ impl Active {
         Ok(data)
     }
     pub(super) fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
+        let (name, part) = Part::read(name);
         let data = self.get(name, until)?;
-        let path = match item(&data).ok_or(GONE)?.kind {
-            Kind::Season => {
-                let series = identifier(&data["SeriesId"])?;
-                format!("/Shows/{series}/Episodes?SeasonId={name}&")
-            }
-            Kind::Show => format!("/Shows/{name}/Seasons?"),
-            Kind::Folder => format!("/Items?ParentId={name}&SortBy=SortName&SortOrder=Ascending&"),
-            _ => return Err(GONE),
+        let kind = item(&data).ok_or(GONE)?.kind;
+        if kind == Kind::Book {
+            return self.book(&data, until);
+        }
+        let is_music = data["CollectionType"] == "music";
+        let place = match part {
+            None if is_music => return Ok(Part::all(name)),
+            None => place(&data, kind, name)?,
+            Some(_) if kind == Kind::Folder && !is_music => return Err(GONE),
+            Some(_) => music::place(kind, name, part)?,
         };
-        self.entries(&path, MOST_ITEMS, until)
+        let mut items = self.entries(&place, MOST_ITEMS, until)?;
+        if kind == Kind::Artist && part.is_none() {
+            items.push(Part::Songs.item(name));
+        }
+        if data["Type"] == "Folder" && is_one(&items) {
+            let album = items[0].album.take();
+            let book = album.clone().or_else(|| text(&data["Name"], 180));
+            return self.folder_with_book(name, &book.ok_or(BAD)?, album.as_deref(), until);
+        }
+        Ok(merge(items))
+    }
+    /// The details with what comes after it: the other files of a film, because the server has only
+    /// the first one in its lists, or the next episode. Without them, this one still plays.
+    pub(super) fn title(&self, name: &str, until: Instant) -> Result<Title> {
+        let data = self.get(name, until)?;
+        let (_, mut title) = details(&data).ok_or(GONE)?;
+        if number(&data["PartCount"]).is_some_and(|count| count > 1) {
+            let path = format!("/Videos/{name}/AdditionalParts?");
+            title.parts = self.entries(&path, PARTS, until).unwrap_or_default();
+        }
+        if title.item.kind == Kind::Episode
+            && let Ok(series) = identifier(&data["SeriesId"])
+        {
+            // The one before, this one and the one after it, over all seasons.
+            let path = format!("/Shows/{series}/Episodes?AdjacentTo={name}&");
+            let near = self.entries(&path, 3, until).unwrap_or_default();
+            let mut after = near.into_iter().skip_while(|item| item.id != title.item.id);
+            title.next = after.nth(1);
+        }
+        Ok(title)
     }
     pub(super) fn details(&self, name: &str, until: Instant) -> Result<(Value, Title)> {
         let data = self.get(name, until)?;
@@ -297,7 +346,7 @@ impl Active {
         if !title
             .tracks
             .iter()
-            .any(|t| t.medium == Medium::Subtitles && t.number == number)
+            .any(|t| t.medium == Medium::Subtitles && t.number == number && !t.is_drawn)
         {
             return Err("These subtitles are not available.");
         }
@@ -313,61 +362,6 @@ impl Active {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn a_mixed_library_keeps_films_after_pages_with_no_new_rows() {
-        let mut requests = Vec::new();
-        let result = pages(193, |start, count| {
-            requests.push((start, count));
-            let items: Vec<_> = (start..start + count)
-                .map(|i| {
-                    let kind = if i < 64 { "MusicAlbum" } else { "Movie" };
-                    // An entire page of duplicate titles can also appear while a library changes.
-                    let id = if (128..192).contains(&i) { i - 64 } else { i };
-                    json!({"Id":format!("{id:032x}"),"Type":kind,"Name":format!("Item {id}")})
-                })
-                .collect();
-            Ok(json!({"StartIndex":start,"Items":items,"TotalRecordCount":10000}))
-        })
-        .unwrap();
-        assert_eq!(requests, [(0, 64), (64, 64), (128, 64), (192, 1)]);
-        assert_eq!(result.len(), 65);
-        assert_eq!(result[0].name, "Item 64");
-        assert_eq!(result.last().unwrap().name, "Item 192");
-    }
-
-    #[test]
-    fn missing_offsets_allow_skipped_items_but_a_repeated_page_stops() {
-        let mut requests = Vec::new();
-        let result = pages(MOST_ITEMS, |start, _| {
-            requests.push(start);
-            assert!(requests.len() <= 3);
-            let (kind, id) = if start == 0 {
-                ("MusicAlbum", 1)
-            } else {
-                ("Movie", 2)
-            };
-            Ok(
-                json!({"Items":[{"Id":format!("{id:032x}"),"Type":kind,"Name":"Film"}],
-                       "TotalRecordCount":5000}),
-            )
-        })
-        .unwrap();
-        assert_eq!(requests, [0, 1, 2]);
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].name, "Film");
-    }
-
-    #[test]
-    fn a_wrong_offset_never_labels_one_part_of_a_library_as_another() {
-        for offset in [json!(0), json!(-1), json!("0")] {
-            let result = pages(128, |start, _| {
-                let at = if start == 0 { json!(0) } else { offset.clone() };
-                Ok(json!({"StartIndex":at,"Items":[{"Type":"MusicAlbum"}],"TotalRecordCount":2}))
-            });
-            assert_eq!(result, Err(BAD));
-        }
-    }
-
     #[test]
     fn picture_limits_follow_the_shared_modes() {
         let mut v = json!({"Codec":"hevc","Width":3840,"Height":2160,"AverageFrameRate":59.94,"BitDepth":10});
@@ -402,6 +396,70 @@ mod tests {
         assert!(!picture(&v).unwrap().is_original);
         v["Rotation"] = Value::Null;
         assert!(picture(&v).unwrap().is_original);
+    }
+    #[test]
+    fn a_film_has_another_type_in_each_kind_of_library() {
+        let kind = |data: Value| item(&data).map(|item| item.kind);
+        let of = |name: &str| kind(json!({"Id":"a".repeat(32),"Name":"A","Type":name}));
+        for name in ["Movie", "Video", "MusicVideo"] {
+            assert_eq!(of(name), Some(Kind::Film), "{name}");
+        }
+        // Home videos lie between photos, and that makes their folder an album.
+        assert_eq!(of("PhotoAlbum"), Some(Kind::Folder));
+        for name in ["Photo", "Book"] {
+            assert_eq!(of(name), None, "{name}");
+        }
+        for (name, kind) in [
+            ("MusicArtist", Kind::Artist),
+            ("MusicAlbum", Kind::Album),
+            ("Audio", Kind::Song),
+            ("AudioBook", Kind::Book),
+        ] {
+            assert_eq!(of(name), Some(kind), "{name}");
+        }
+        let library = |of: Value| {
+            kind(
+                json!({"Id":"a".repeat(32),"Name":"A","Type":"CollectionFolder","CollectionType":of}),
+            )
+        };
+        for name in [
+            "movies",
+            "tvshows",
+            "homevideos",
+            "musicvideos",
+            "boxsets",
+            "music",
+            "books",
+        ] {
+            assert_eq!(library(name.into()), Some(Kind::Folder), "{name}");
+        }
+        // One for everything has no name for that.
+        assert_eq!(library(Value::Null), Some(Kind::Folder));
+    }
+    #[test]
+    fn a_song_names_who_plays_in_it_and_an_album_whose_it_is() {
+        let of = |kind: &str| {
+            let data = json!({"Id":"a".repeat(32),"Name":"A","Type":kind,"Album":"Low Water",
+                "AlbumArtist":"The Lanterns","Artists":["The Lanterns","Nora Vale"]});
+            let item = item(&data).unwrap();
+            (item.artist, item.album)
+        };
+        let both = Some("The Lanterns, Nora Vale".to_owned());
+        assert_eq!(of("Audio"), (both, Some("Low Water".into())));
+        assert_eq!(of("MusicAlbum"), (Some("The Lanterns".into()), None));
+        assert_eq!(of("Movie"), (None, None));
+        let alone = json!({"Id":"a".repeat(32),"Name":"A","Type":"Audio","Artists":[]});
+        assert_eq!(item(&alone).unwrap().artist, None);
+    }
+    #[test]
+    fn what_a_person_has_put_together_keeps_its_order() {
+        let sorted = |of: &str| place(&json!({"Type":of}), Kind::Folder, "a").unwrap();
+        for of in ["Folder", "PhotoAlbum", "UserView", "CollectionFolder"] {
+            assert!(sorted(of).contains("SortBy=SortName"), "{of}");
+        }
+        for of in ["BoxSet", "Playlist"] {
+            assert!(!sorted(of).contains("Sort"), "{of}");
+        }
     }
     #[test]
     fn server_text_cannot_choose_a_page_or_expand_a_query() {

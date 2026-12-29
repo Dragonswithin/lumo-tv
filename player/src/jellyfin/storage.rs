@@ -85,7 +85,8 @@ impl Saved {
             user_id: self.user_id.clone(),
             client: client.clone().signed(&self.token)?,
             check: Some((client, self.server.clone())),
-            movie: None,
+            opened: None,
+            playing: None,
         })
     }
 }
@@ -200,4 +201,31 @@ impl Storage {
     pub fn clear(&self) -> Result<()> {
         self.remove(LOGIN)
     }
+}
+
+#[test]
+fn a_saved_name_opens_again_however_the_server_wrote_it() {
+    use std::os::unix::fs::DirBuilderExt;
+    let folder = std::env::temp_dir().join(format!("lumo-player-names-{}", std::process::id()));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&folder)
+        .unwrap();
+    let long = format!("{} at the harbor", "x".repeat(63));
+    for name in [long.as_str(), "Films \u{200b}", "\u{feff} Films"] {
+        let key = "a".repeat(32);
+        let saved = Saved {
+            address: "http://127.0.0.1:8096".into(),
+            server: key.clone(),
+            name: text(&name.into(), 64).unwrap(),
+            device: key.clone(),
+            user_id: key.clone(),
+            user: "Viewer".into(),
+            token: key,
+        };
+        Storage::open(&folder).unwrap().save(&saved).unwrap();
+        let opened = Allowed(()).saved(&folder, RootCertStore::empty().into());
+        assert!(opened.is_ok(), "{name:?}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
 }

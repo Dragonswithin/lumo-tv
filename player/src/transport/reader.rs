@@ -2,7 +2,11 @@
 //! Only this thread waits on film data. Each packet needs one credit
 //! and every credit belongs to a particular generation. A blocked
 //! read cannot create more readers when the owner changes titles.
-use crate::feed::{DecoderLimit, Feed};
+//!
+//! The generations are counted here. The number of a stream would not
+//! do, because songs that follow each other are one stream. The end of
+//! the one before must not end the next.
+use crate::feed::{DecoderLimit, Feed, song::Song};
 use crate::work;
 use lumo_line::{
     cast::media::Message,
@@ -20,13 +24,37 @@ use std::time::Duration;
 // At most two packets in addition to the one waiting for Base.
 const CREDIT: usize = 3;
 
+pub(super) enum Source {
+    Film(Box<Feed>),
+    Song(Box<Song>),
+}
+
+impl Source {
+    fn message(&mut self) -> Result<Option<Message>> {
+        match self {
+            Self::Film(feed) => feed.message(),
+            Self::Song(song) => song.message(),
+        }
+    }
+
+    /// Only the file of a film has other places. A song is opened again.
+    fn seek(&mut self, number: u32, to: Duration) -> Result<()> {
+        match self {
+            Self::Film(feed) => feed.seek(number, to),
+            Self::Song(_) => Err(ErrorKind::Unsupported.into()),
+        }
+    }
+}
+
 enum Task {
-    Load(Box<Feed>),
-    Jump(Duration),
+    Load(Source),
+    /// To this place, as the stream with this number.
+    Jump(u32, Duration),
     Read,
     Close,
 }
 
+/// What to do, and for which generation.
 struct Work(u32, Task);
 enum Answer {
     Data(u32, Result<Option<Message>>),
@@ -40,10 +68,10 @@ pub(super) enum Refusal {
 }
 
 fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU32>) {
-    let mut source: Option<Box<Feed>> = None;
+    let mut source: Option<Source> = None;
     let mut playing = 0;
     let mut done = true;
-    while let Some(Work(number, task)) = jobs.recv() {
+    while let Some(Work(turn, task)) = jobs.recv() {
         // Preserve the file through an intervening jump. A new Load
         // always precedes any credit that can refer to its bytes.
         if matches!(task, Task::Close) {
@@ -54,35 +82,35 @@ fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU
         }
         if let Task::Load(feed) = task {
             source = Some(feed);
-            playing = number;
+            playing = turn;
             done = false;
             continue;
         }
-        if number != wanted.load(Ordering::Acquire) {
+        if turn != wanted.load(Ordering::Acquire) {
             continue;
         }
         let Some(feed) = &mut source else {
             continue;
         };
-        if let Task::Jump(to) = task {
-            playing = number;
+        if let Task::Jump(number, to) = task {
+            playing = turn;
             match feed.seek(number, to) {
                 Ok(()) => done = false,
                 Err(e) => {
                     done = true;
                     // An unsupported seek has its own recovery path.
                     output.put(if e.kind() == ErrorKind::Unsupported {
-                        Answer::UnsupportedJump(number)
+                        Answer::UnsupportedJump(turn)
                     } else {
-                        Answer::Data(number, Err(e))
+                        Answer::Data(turn, Err(e))
                     });
                 }
             }
-        } else if number == playing && !done {
+        } else if turn == playing && !done {
             let result = feed.message();
             done = !matches!(result, Ok(Some(_)));
-            if number == wanted.load(Ordering::Acquire) {
-                output.put(Answer::Data(number, result));
+            if turn == wanted.load(Ordering::Acquire) {
+                output.put(Answer::Data(turn, result));
             }
         }
     }
@@ -93,7 +121,11 @@ pub(super) struct Reader {
     answers: Mailbox<Answer>,
     wanted: Arc<AtomicU32>,
     ready: VecDeque<Message>,
+    /// The stream that is read, or zero.
     number: u32,
+    /// The generation of everything that belongs to it now, or zero, and the last one so far.
+    turn: u32,
+    last_turn: u32,
     done: bool,
 }
 
@@ -118,6 +150,8 @@ impl Reader {
             wanted,
             ready: VecDeque::new(),
             number: 0,
+            turn: 0,
+            last_turn: 0,
             done: true,
         })
     }
@@ -133,34 +167,38 @@ impl Reader {
             });
         }
         self.number = 0;
+        self.turn = 0;
         self.done = true;
     }
 
     fn begin(&mut self, number: u32, task: Task) -> Result<()> {
         self.ready.clear();
         self.number = number;
+        // A turn can only meet itself again after four billion others.
+        self.last_turn = self.last_turn.checked_add(1).unwrap_or(1);
+        self.turn = self.last_turn;
         self.done = false;
-        self.wanted.store(number, Ordering::Release);
+        self.wanted.store(self.turn, Ordering::Release);
         self.jobs.change(|jobs| {
             // A queued Load owns the only copy of the open file. Keep
             // it across jumps but replace all stale reads and targets.
-            if matches!(task, Task::Jump(_)) {
+            if matches!(task, Task::Jump(..)) {
                 jobs.retain(|work| matches!(work.1, Task::Load(_)));
             } else {
                 jobs.clear();
             }
-            jobs.push_back(Work(number, task));
-            jobs.extend((0..CREDIT).map(|_| Work(number, Task::Read)));
+            jobs.push_back(Work(self.turn, task));
+            jobs.extend((0..CREDIT).map(|_| Work(self.turn, Task::Read)));
             Ok(())
         })
     }
 
     pub fn jump(&mut self, number: u32, to: Duration) -> Result<()> {
-        self.begin(number, Task::Jump(to))
+        self.begin(number, Task::Jump(number, to))
     }
 
-    pub fn load(&mut self, number: u32, feed: Feed) -> Result<()> {
-        self.begin(number, Task::Load(Box::new(feed)))
+    pub fn load(&mut self, number: u32, source: Source) -> Result<()> {
+        self.begin(number, Task::Load(source))
     }
 
     /// Return only a current refusal. Ordinary read errors still end
@@ -168,27 +206,27 @@ impl Reader {
     pub(super) fn arrive(&mut self) -> Result<Option<Refusal>> {
         while let Some(answer) = self.answers.take() {
             match answer {
-                Answer::UnsupportedJump(number) if number == self.number => {
+                Answer::UnsupportedJump(turn) if turn == self.turn => {
                     self.done = true;
-                    return Ok(Some(Refusal::Jump(number)));
+                    return Ok(Some(Refusal::Jump(self.number)));
                 }
-                Answer::Data(number, Err(error)) if number == self.number => {
+                Answer::Data(turn, Err(error)) if turn == self.turn => {
                     self.done = true;
                     if let Some(limit) = error
                         .get_ref()
                         .and_then(|e| e.downcast_ref::<DecoderLimit>())
                     {
-                        return Ok(Some(Refusal::Video(number, *limit)));
+                        return Ok(Some(Refusal::Video(self.number, *limit)));
                     }
                     if error
                         .get_ref()
                         .is_some_and(|e| e.is::<crate::wire::StreamLost>())
                     {
-                        return Ok(Some(Refusal::Interrupted(number)));
+                        return Ok(Some(Refusal::Interrupted(self.number)));
                     }
                     return Err(error);
                 }
-                Answer::Data(number, result) if number == self.number => match result? {
+                Answer::Data(turn, result) if turn == self.turn => match result? {
                     Some(msg) if msg.number == self.number && self.ready.len() < CREDIT => {
                         self.ready.push_back(msg)
                     }
@@ -205,7 +243,7 @@ impl Reader {
         if self.ready.front().is_some_and(accept) {
             if !self.done {
                 self.jobs.change(|jobs| {
-                    jobs.push_back(Work(self.number, Task::Read));
+                    jobs.push_back(Work(self.turn, Task::Read));
                     Ok(())
                 })?;
             }

@@ -200,8 +200,26 @@ impl AsFd for Netlink {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    use std::process::Command;
+
+    /// Run the test with this name once more in an empty network of its own, where it has all
+    /// rights and reaches nobody. Whether this is that run.
+    pub fn is_alone(name: &str) -> bool {
+        const MARK: &str = "LUMO_TEST_IS_ALONE";
+        if std::env::var_os(MARK).is_some() {
+            return true;
+        }
+        let mut again = Command::new("unshare");
+        again.args(["--user", "--map-root-user", "--net"]);
+        again.arg(std::env::current_exe().unwrap());
+        again.args(["--exact", name]).env(MARK, "");
+        let output = again.output().unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(said.contains(" 1 passed"), "{said}");
+        false
+    }
 
     #[test]
     fn attributes_survive_the_way_there_and_back() {

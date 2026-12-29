@@ -11,9 +11,11 @@
 //! A thread of its own writes the file once the settings have been calm for a moment. So
 //! a held volume key costs one write and never has to wait for the storage. The new
 //! file replaces the old one only when it is complete. The same thread leaves the word of
-//! `restart`.
+//! `restart`. Only the number of wrong PINs is written at once. Otherwise, whoever guesses one
+//! could take it back by pulling the plug.
 use crate::note;
 use crate::restart::{self, Cause};
+use crate::settings::Settings;
 use std::ffi::CString;
 use std::fs::{self, File, Permissions};
 use std::io::{Error, ErrorKind, Result, Write};
@@ -143,8 +145,15 @@ impl Store {
     /// Keep this text from now on. The same one again costs nothing.
     pub fn keep(&mut self, text: String) {
         if text != self.text {
+            let wrong_pins = |text: &str| Settings::read(text).wrong_pins();
+            let is_urgent = wrong_pins(&text) != wrong_pins(&self.text);
             self.text.clone_from(&text);
             let _ = self.writer.send(Job::Write(text));
+            if is_urgent {
+                // Nobody waits for the answer.
+                let (done, _) = channel();
+                let _ = self.writer.send(Job::Finish(done));
+            }
         }
     }
 
@@ -218,6 +227,7 @@ fn write(folder: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
     /// A folder for one test, which disappears with it.
     struct Folder(PathBuf);
@@ -252,6 +262,23 @@ mod tests {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
         assert!(!folder.0.join(DRAFT).exists());
+    }
+
+    #[test]
+    fn a_wrong_pin_counts_even_if_somebody_pulls_the_plug_at_once() {
+        let folder = Folder::new("wrong");
+        let mut store = Store::open(&folder.0).unwrap();
+        let mut settings = Settings::read("lock.wrong = 2\n");
+        store.keep(settings.text());
+        store.finish();
+        settings.note_pin(false);
+        store.keep(settings.text());
+        let kept = || fs::read_to_string(folder.0.join(FILE)).unwrap();
+        let end = Instant::now() + CALM / 2;
+        while Instant::now() < end && kept() != settings.text() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(kept(), "lock.wrong = 3\n");
     }
 
     #[test]

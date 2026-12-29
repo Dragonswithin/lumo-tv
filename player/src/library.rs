@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the player wants from a server with films.
+//! What the player wants from a server with films, music and audiobooks.
 //!
-//! The pages, the film and the assistants know only the `Library`. It has one owner at a time and
-//! takes one call after the other. Each can last as long as the network does, but not longer than
-//! `PATIENCE`, so the owner is a thread that nobody else has to wait for.
+//! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
+//! time and takes one call after the other. Each can last as long as the network does, but not
+//! longer than `PATIENCE`, so the owner is a thread that nobody else has to wait for. Only its
+//! `Pictures` work beside it.
 //!
 //! A library tells facts, such as a language and a number of channels. The words for the screen
 //! come from the pages. Only a failure is a sentence, and always one of our own: what a server
@@ -12,7 +13,13 @@
 //! Everything from a server is a guess of a stranger. A library cuts texts, leaves out what has no
 //! name or no form, and never takes an `Item::id` that `lumo_line::hub::valid` refuses, because it
 //! becomes a part of the name of a page.
+pub mod books;
+pub mod music;
+pub mod search;
+
+use lumo_line::player::art::Art;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long a call may take. After that it fails.
@@ -55,12 +62,28 @@ pub enum Kind {
     Season,
     Film,
     Episode,
+    Artist,
+    /// Its list has the songs in the order of the record.
+    Album,
+    Song,
+    /// An audiobook. Its list has the chapters, see `books`.
+    Book,
+    Chapter,
 }
 
 impl Kind {
-    /// Whether it is something to look at. Everything else has a list.
+    /// Whether it is something to look at or to listen to. Everything else has a list.
     pub fn plays(self) -> bool {
-        matches!(self, Self::Film | Self::Episode)
+        self.is_heard() || matches!(self, Self::Film | Self::Episode)
+    }
+
+    /// Whether it plays without pictures.
+    pub fn is_heard(self) -> bool {
+        matches!(self, Self::Song | Self::Chapter)
+    }
+
+    pub fn is_music(self) -> bool {
+        matches!(self, Self::Artist | Self::Album | Self::Song)
     }
 }
 
@@ -75,19 +98,25 @@ pub struct Item {
     /// The number of a season, also for its episodes.
     pub season: Option<u32>,
     pub episode: Option<u32>,
+    /// Who made it, for an album, a song and a book.
+    pub artist: Option<String>,
+    /// The name of the album or the book, for a song and a chapter.
+    pub album: Option<String>,
     pub year: Option<u32>,
     /// Zero for everything that does not play, and if the server does not know it.
     pub length: Duration,
     /// Where somebody has stopped. Zero before the first time and after the end.
     pub position: Duration,
-    /// Somebody has seen all of it.
+    /// Somebody has seen or heard all of it.
     pub is_seen: bool,
+    /// The name of its poster or cover, for `Pictures`.
+    pub art: Option<String>,
 }
 
 /// What the first page shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Home {
-    /// What somebody has begun, the last one first.
+    /// The films and books that somebody has begun, the last one first.
     pub begun: Vec<Item>,
     /// The next episodes of the shows that somebody follows.
     pub next: Vec<Item>,
@@ -134,6 +163,9 @@ pub struct Track {
     pub is_original: bool,
     /// It is on if nobody chooses anything else.
     pub is_usual: bool,
+    /// Subtitles that are pictures, as on a disc. The server draws them into the film and has to
+    /// convert it for that, so they are never on before somebody has chosen some.
+    pub is_drawn: bool,
 }
 
 /// Everything about one film or episode.
@@ -144,6 +176,20 @@ pub struct Title {
     pub about: String,
     pub picture: Picture,
     pub tracks: Vec<Track>,
+    /// How it goes on, if it is a film in several files. This one is the first of them, and each
+    /// other one also has a `title` and can be opened. Lists have only the first one.
+    pub parts: Vec<Item>,
+    /// The episode after this one, also if it is in the next season.
+    pub next: Option<Item>,
+}
+
+impl Title {
+    /// These subtitles, if the server has to draw them.
+    pub fn drawn(&self, subtitles: Option<u32>) -> Option<u32> {
+        let is_it = |t: &&Track| t.medium == Medium::Subtitles && Some(t.number) == subtitles;
+        let track = self.tracks.iter().find(is_it)?;
+        track.is_drawn.then_some(track.number)
+    }
 }
 
 /// What somebody wants to see.
@@ -153,6 +199,8 @@ pub struct Wish {
     pub from: Duration,
     /// The number of a track. `None` leaves it to the library.
     pub sound: Option<u32>,
+    /// Subtitles that the server draws into the pictures. All others come as text.
+    pub drawn: Option<u32>,
 }
 
 /// All of a file, at any place.
@@ -195,15 +243,30 @@ impl Data {
     }
 }
 
-/// What the server hears about the film that was opened last.
+/// The sound of a song as frames of AAC with their own heads, one after the other.
+pub struct Song {
+    pub stream: Box<dyn Read + Send>,
+    /// The place in the file of the first frame. It can be before the one that somebody wanted.
+    pub from: Duration,
+}
+
+/// What the server hears about a film or a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
+    /// The one that was opened last can be seen or heard now. All that follows is about this one,
+    /// up to its end, also if the next song is open by then.
     Begins,
     /// It still plays.
     Plays,
     Paused,
-    /// Over, at this place. The next film needs another `open`.
+    /// Over, at this place. The same film needs another `open`.
     Ends,
+}
+
+/// The posters and covers of a library. It works beside it, from another thread.
+pub trait Pictures: Send + Sync {
+    /// `None` if there is none, or none that anybody can read. It is no larger than `art::MOST`.
+    fn picture(&self, name: &str) -> Option<Art>;
 }
 
 pub trait Library: Send {
@@ -220,9 +283,11 @@ pub trait Library: Send {
     fn sign_out(&mut self) -> Result<()>;
 
     fn home(&mut self) -> Result<Home>;
-    /// What is in a folder, a show or a season, in the order of the server.
+    /// What is in a folder, a show, a season, an album, a book or what an artist has made, in the order of
+    /// the server.
     fn list(&mut self, id: &str) -> Result<Vec<Item>>;
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
+    /// Only for a film and an episode. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;
 
     fn open(&mut self, wish: &Wish) -> Result<Data>;
@@ -230,7 +295,14 @@ pub trait Library: Send {
     fn convert(&mut self, _wish: &Wish) -> Result<Data> {
         Err("This server cannot convert the picture.")
     }
+    /// The song or the chapter with this name. Its file begins at this place, which is not before
+    /// the chapter. The one before may still play.
+    fn song(&mut self, id: &str, from: Duration) -> Result<Song>;
     /// The whole text of a track with subtitles, as SubRip. The film goes on meanwhile.
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String>;
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()>;
+    /// For the account that is signed in now. It ends with the account.
+    fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        None
+    }
 }

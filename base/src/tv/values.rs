@@ -65,7 +65,7 @@ impl Tv {
             return self.change(setting, value, now);
         }
         // Nothing of this is on the screen.
-        self.settings.set(setting, input, value);
+        self.settings.set_elsewhere(setting, input, value);
         if *setting == crate::settings::general::HIDE_INPUT {
             self.refresh_hub(now);
         }

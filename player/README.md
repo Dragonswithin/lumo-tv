@@ -1,6 +1,6 @@
 # Lumo Player
 
-Films from a home server, drawn by Lumo TV. The client, pages and playback
+Films, music and audiobooks from a home server, drawn by Lumo TV. The client, pages and playback
 process work in the isolated server lab. The reference TV now has
 the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
 alongside Litefin. See the [integration plan](../docs/lumo-player.md).
@@ -9,17 +9,21 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 
 | File | For |
 | --- | --- |
-| [`line/src/player.rs`](../line/src/player.rs) | The words between the player and the base: pages of a visit, orders for the film, how it goes, subtitles. |
-| [`src/library.rs`](src/library.rs) | The one interface to a server: account, lists, details, a film as a file or a stream, and reports about it. Pages, film and assistants know nothing else. |
+| [`line/src/player.rs`](../line/src/player.rs) | The words between the player and the base: pages of a visit, orders for the film, song or chapter, how it goes, subtitles. |
+| [`src/library.rs`](src/library.rs) | The one interface to a server: account, lists, details, a film as a file or a stream, a song as a stream, and reports about them. Pages, playback and assistants know nothing else. |
 | [`src/sample.rs`](src/sample.rs) | A library without a server, with one of everything that a page has to cope with. |
 | [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
-| [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, search, subtitles, choice of file or running stream, and progress. |
+| [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
+| [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
+| [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
+| [Posters](src/service/easel.rs) | Fetches one picture at a time beside everything else and carries it to the base. [PNG](src/png.rs) unpacks it. |
+| [Search](src/library/search.rs) | The order of what a server has found. |
 | [Words](src/words.rs) and [subtitles](src/subtitles.rs) | Short titles, honest format descriptions and up to three lines of timed SubRip text. |
 
 ## The rules between the parts
 
 - The base draws and knows the keys. The player never hears a key, only an order such as `pause`.
-- A row of a page opens a film. Sound and subtitles are a page, too.
+- A row of a page opens a film or starts a song. Sound and subtitles are a page, too.
 - The connection of a visit is the visit. When it ends, the film ends, and the server hears where that was.
 - A library tells facts, and the pages make the words. A failure is a sentence of ours, never one of the server.
 - Each call of a library may take 8 seconds. So its thread belongs to nobody who draws or feeds a film.
@@ -54,6 +58,73 @@ The same Player client signs in through Quick Connect, navigates,
 reads an external subtitle, seeks in the original file, reports a
 pause and stop, checks the saved position on the title and welcome
 page, requests another film as a running stream and signs out.
+
+`make check-player-library` adds what a household has besides films:
+home videos behind 300 photos, a music video, a folder for everything,
+a music library, a show, a film in two files, a collection and
+a playlist.
+An `.m4v` file plays directly, as an `.mp4` file does. A `.mov` file
+begins with the mark of QuickTime. Player leaves such a file to the
+server, which copies picture and sound into another container.
+Jellyfin names the type of a video after its library, `Movie`, `Video`
+or `MusicVideo`, and Player shows all three. It leaves out photos,
+books to read, and libraries with nothing else.
+A collection and a playlist keep the order that they have on the server.
+A search finds these, too, and episodes. [Search](src/library/search.rs)
+puts an exact name first, then films, shows and lists, and songs last. It
+leaves out the episodes of a show that is found itself, because files
+without a title have the name of the show in their own.
+The check also reads SubRip, WebVTT and ASS files and a subtitle inside
+the film. Names of signs such as `&amp;` become the sign.
+
+One film has the subtitles of a Blu-ray disc, a DVD and a broadcast.
+They are pictures, and the file says that the first ones are on. Without
+a choice in the request, the server would draw them into the film and
+convert it. Player says that it wants none, and the original plays. If
+somebody chooses them, the film opens again at the same place with
+converted pictures. The check decodes these and looks for a white box
+from 1 to 3 s, also after a start at 2 s. Turning them off gives the
+original back.
+
+The title page of an episode leads to the next one, also into the next
+season. The check follows a show from its first to its last episode.
+Player does not start the next one by itself.
+
+The server lists a film in several files once and plays its first file.
+The title page has a row for each part after the one that it shows. Each
+part keeps its own place. Player does not go on to the next one by itself.
+
+`make check-player-music` gives the server an album on two discs as
+FLAC, MP3 and FLAC with six channels at 96 kHz, a second album, a song
+without an album and a playlist. Each song is one tone. After the server
+has read them, one file of the first album loses its content. The check
+goes through artists, albums, songs, the playlist and a search. Then
+it plays the album through the [transport](src/transport.rs) and a
+socket, with a clock that says that everything was heard. FFmpeg decodes
+what has arrived. On December 28, Jellyfin 12.4.0 gave one stream of 24 s
+with the three tones in their order, one frame every 21.3 ms, and
+without the lost song. A jump to 6.5 s in the last song of 9 s began
+within 50 ms before that, although this server begins 5 s before the
+end at the latest. No loudspeaker was used.
+
+`make check-player-books` gives the server a book in one file of 15
+minutes with three marks, one in three files, two loose files without
+tags and a second library with a book to read. Each chapter is one tone.
+The check plays over a mark in the file and over the border of two files,
+stops, asks the server again and resumes. On December 28, Jellyfin 12.4.0
+delivered both without a gap, at the 128 kbit/s that Player had asked for.
+After the stop, the book opened again at its chapter and second.
+
+`make check-player-pictures` gives two films and an album a picture of
+two colors: a JPEG poster, a wide PNG and a square cover. The check looks
+at the size and the colors of what Player makes of each, at a song that
+shows the cover of its album, and at entries without a picture. On
+December 29, Jellyfin 12.4.0 and Player took at most 105 ms for one, in a
+build without optimization. `make check-player-hub` waits for a poster on
+the page of its film, so it covers the whole way from the server through
+both programs. Pictures go to the server after its last scan, because a
+scan with pictures makes it draw one for the library, and in the lab it
+has no letters for that and ends.
 
 Use `make check-player-mp4` for direct delivery and the fallback to
 Matroska in the same server session. The otherwise identical second
@@ -315,7 +386,7 @@ are still due.
 [Visit](src/pages.rs) accepts orders for its own ticket. The home
 page offers a typed address or explicit discovery, followed by Quick
 Connect. Only reading the code page polls that code. A signed-in
-home has Continue Watching, Next Episodes, folders, search and
+home has Continue Watching, Continue Listening, Next Episodes, folders, search and
 settings. If the account loses its connection, the home page keeps a
 retry and the route to sign-out. Losing authorization closes access.
 Each visit starts with assistant access off.
@@ -346,6 +417,68 @@ can differ. A larger discrepancy gets an early-end message. A
 rules have controller tests with synthetic clocks. Actual display
 timing remains a separate check.
 
+### Songs in a row
+
+[Music](src/music.rs) plays a list from the chosen song to its end, or
+all of it in another order. For the TV it is one stream with one
+clock. Only the first song sends a Start message. The server converts
+every song to AAC with two channels at 48 kHz, so nothing changes for the
+decoder at the border of two songs. [Song](src/feed/song.rs) gives each
+frame its time and leaves out what the server sends from before the
+wanted place.
+
+20 seconds before the end of a song, Player opens the next one. It
+follows at the exact time where the last one ended. The clock of the TV
+alone says which song the screen names. A song that cannot be opened is
+left out. After three of them in a row the music ends with a message.
+Left within the first four seconds goes to the song before, and later to
+the beginning of this one. The server hears about every song, as it does
+about a film. It keeps no place in a song.
+
+### Audiobooks
+
+A book is a list of chapters with one place in it. Everything before
+the place counts as heard. A chapter is a file, or a mark in a file, and
+[Music](src/music.rs) plays them like songs. Three things differ. A voice
+comes at 128 kbit/s and music at 320. Left and Right skip ten seconds,
+also over the beginning of a chapter. The server hears nothing at a mark,
+because for it the file goes on.
+
+Jellyfin keeps a place for each file and none for the book.
+[Books](src/library/books.rs) takes the file that was heard last. These
+limits come from the server:
+
+- It keeps no place in the first five minutes of a file, nor in the last
+  five, which count as heard. The book then opens at the beginning of the
+  right file. A book whose files are all shorter than ten minutes never
+  appears in Continue Listening, but its own page still has Resume.
+- Its search finds a book in many files only by the name of a file.
+- Files are one book if their tags name the same album. Without tags, all
+  files of one folder are one book, except at the top of a library.
+
+### Posters and covers
+
+A row of a page and a song can name a picture. Films, shows, albums and
+books mostly have their own. An episode without one shows the poster of
+its show, and a song the cover of its album.
+
+Base asks for a picture with `{"look":"NAME"}` on the connection of the
+visit, first for the row with the focus and then for its neighbors. It
+asks for one at a time and never during a film. The [answer](../line/src/player/art.rs)
+has a socket of its own, `posters.sock`, because the connection of the
+visit waits for Base after each line. An older Player names no pictures,
+so Base never asks it. An older Base ignores the names.
+
+Jellyfin makes a PNG that fits into 784 × 440. Player, which has no rights
+on the TV, unpacks it with [its own reader](src/png.rs). Base only gets
+plain colors of a size that it checks. A missing or damaged picture, or
+one that takes more than five seconds, counts as none, and the row shows the
+usual sign. Base keeps the last [eight pictures](../base/src/tv/hub/player/posters.rs)
+until the visit ends.
+
+A noisy picture takes 5 ms to unpack as a poster and 12 ms as a wide one
+on the development computer. The TV has not been measured.
+
 ### Local media socket
 
 [Transport](src/transport.rs) keeps the media socket nonblocking
@@ -370,7 +503,7 @@ A slow server can finish the open already in progress. The
 [library worker](src/service/worker.rs) keeps just the latest
 waiting open in this visit. Earlier replies cannot restart a
 movie. Stop cancels a waiting open and the next caption download.
-The 24 places include space for the first and last reports, the
+The 26 places include space for the first and last reports, the
 return to the title and leaving the visit. If unrelated requests
 fill the ordinary places, new page and assistant reads receive a
 busy reply. An open that cannot fit ends that playback attempt.

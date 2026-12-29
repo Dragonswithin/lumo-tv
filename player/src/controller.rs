@@ -5,12 +5,13 @@
 mod tests;
 
 use crate::feed::DecoderLimit;
-use crate::library::{Medium, Moment, Wish};
+use crate::library::{Medium, Moment, Title};
 use crate::pages::{Selection, Start};
+use crate::playback::{Event, Playback, instant};
 use crate::subtitles::Subtitles;
 use crate::words;
 use lumo_line::cast::media::{Kind, Message};
-use lumo_line::player::{Film, News, Order, State};
+use lumo_line::player::{Content, Film, News, Order, State};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -23,31 +24,6 @@ const STUCK: Duration = Duration::from_secs(30);
 const FAILED: &str = "The film stopped. Try playing it again.";
 const SHORT: &str = "The film ended early. Try playing it again.";
 const TIMEOUT: &str = "The film stopped responding. Check the server and try again.";
-
-#[derive(Debug)]
-pub enum Event {
-    Open {
-        number: u32,
-        wish: Wish,
-        convert: bool,
-    },
-    Seek {
-        number: u32,
-        to: Duration,
-    },
-    Captions {
-        id: String,
-        track: u32,
-    },
-    Save(Moment, Duration),
-    Wire(Message),
-    Tell(News),
-    Over {
-        id: String,
-        position: Duration,
-        finished: bool,
-    },
-}
 
 struct Refit {
     at: i64,
@@ -141,12 +117,13 @@ impl Controller {
             title.title.tracks.iter().filter(|track| {
                 track.medium == Medium::Subtitles && words::obstacle(track).is_empty()
             });
+        // Those that the server draws come last, because the film starts again for them.
         let caption_track = tracks
             .clone()
             .find(|track| Some(track.number) == title.selected.subtitles)
-            .or_else(|| tracks.clone().find(|track| track.is_usual))
-            .or_else(|| tracks.clone().next())
+            .or_else(|| tracks.min_by_key(|track| (track.is_drawn, !track.is_usual)))
             .map(|track| track.number);
+        let is_drawn = title.title.drawn(title.selected.subtitles).is_some();
         let film = Film {
             state: State::Opening,
             title: words::cut(&item.name, 64),
@@ -158,8 +135,11 @@ impl Controller {
             length: (!item.length.is_zero()).then_some(item.length),
             taken,
             captions: caption_track
-                .filter(|_| title.selected.subtitles.is_none())
-                .map(|_| false),
+                .filter(|_| is_drawn || title.selected.subtitles.is_none())
+                .map(|_| is_drawn),
+            kind: Content::Film,
+            next: None,
+            art: String::new(),
         };
         let mut this = Self {
             film,
@@ -193,37 +173,6 @@ impl Controller {
         this
     }
 
-    pub fn next_event(&mut self) -> Option<Event> {
-        self.events.pop_front()
-    }
-    pub fn number(&self) -> u32 {
-        self.stream.number
-    }
-    pub fn taken(&self) -> u64 {
-        self.taken
-    }
-    /// Cumulative count for this title. A displayed section with no
-    /// measurement makes the total unknown, including after a seek.
-    pub fn dropped(&self) -> Option<u64> {
-        Some(self.dropped?.saturating_add(self.stream.dropped?))
-    }
-    pub fn film(&self) -> &Film {
-        &self.film
-    }
-    pub(crate) fn title(&self) -> &crate::library::Title {
-        &self.title.title
-    }
-    pub(crate) fn feedback(&self) -> (u64, bool, bool) {
-        (self.reads, self.held, self.text_ready)
-    }
-
-    pub fn selection(&self) -> Selection {
-        self.title.selected
-    }
-    pub fn id(&self) -> &str {
-        &self.title.title.item.id
-    }
-
     fn tell(&mut self) {
         self.events
             .push_back(Event::Tell(News::Film(self.film.clone())));
@@ -237,23 +186,19 @@ impl Controller {
         });
     }
 
-    pub fn opened(&mut self, number: u32, direct: bool, converted: bool) {
-        if number == self.number() && !self.done {
-            self.stream.direct = direct;
-            self.stream.converted |= converted;
-        }
-    }
-
     fn request_text(&mut self) {
         self.subtitles = Subtitles::default();
-        self.text_ready = self.title.selected.subtitles.is_none();
+        let drawn = self.title.title.drawn(self.title.selected.subtitles);
+        self.text_ready = drawn.is_some() || self.title.selected.subtitles.is_none();
         self.film.captions = self
             .caption_track
             .filter(|_| self.text_ready)
-            .map(|_| false);
+            .map(|_| drawn.is_some());
         self.clear_text();
-        if let Some(track) = self.title.selected.subtitles {
-            if self.title().tracks.iter().any(|t| {
+        if drawn.is_some() {
+            self.caption_track = drawn;
+        } else if let Some(track) = self.title.selected.subtitles {
+            if self.title.title.tracks.iter().any(|t| {
                 t.number == track && t.medium == Medium::Subtitles && words::obstacle(t).is_empty()
             }) {
                 self.caption_track = Some(track);
@@ -262,39 +207,6 @@ impl Controller {
                 id: self.id().into(),
                 track,
             });
-        }
-    }
-
-    pub fn captions(&mut self, id: &str, track: u32, text: Subtitles) {
-        if !self.done && self.id() == id && self.title.selected.subtitles == Some(track) {
-            if !text.has_words() {
-                self.missing_captions(id, track);
-                return;
-            }
-            self.subtitles = text;
-            self.text_ready = true;
-            if self.caption_track == Some(track) {
-                self.film.captions = Some(true);
-                self.tell();
-            }
-            self.next_caption = Some(Duration::ZERO);
-            self.show_text();
-        }
-    }
-
-    pub(crate) fn missing_captions(&mut self, id: &str, track: u32) {
-        if !self.done
-            && !self.text_ready
-            && self.id() == id
-            && self.title.selected.subtitles == Some(track)
-        {
-            self.events.push_back(Event::Tell(News::Notice(
-                "Subtitles are unavailable.".into(),
-            )));
-            if self.caption_track == Some(track) {
-                self.film.captions = Some(false);
-                self.tell();
-            }
         }
     }
 
@@ -339,10 +251,6 @@ impl Controller {
             self.events
                 .push_back(Event::Wire(Message::new(self.number(), kind, 0)));
         }
-    }
-
-    pub fn fail(&mut self, why: &'static str) {
-        self.finish(false, Some(why));
     }
 
     fn finish(&mut self, finished: bool, why: Option<&str>) {
@@ -404,210 +312,11 @@ impl Controller {
         }
     }
 
-    /// A file can support range reads but lack a usable index.
-    /// Keep the same target, pause and tracks. Only the delivery changes.
-    pub(crate) fn unsupported_jump(&mut self, number: u32, now: Instant) {
-        if self.done || number != self.number() {
-            return;
-        }
-        if self.after_seek && self.stream.direct && !self.stream.sent && !self.stream.converted {
-            self.jump(self.stream.from, true, true, now);
-        } else {
-            self.fail(FAILED);
-        }
-    }
-
     fn restart_from(&self) -> Duration {
         if self.stream.visible {
             self.confirmed
         } else {
             self.stream.from
-        }
-    }
-
-    /// A new remux or conversion has its own headers and keyframes. Ask
-    /// once per film at the display position, never splice bytes from two
-    /// deliveries. File ranges handle their own reconnects in the client.
-    pub(crate) fn interrupted(&mut self, number: u32, now: Instant) {
-        if self.done || number != self.number() {
-            return;
-        }
-        if self.reopened_after_loss || self.stream.direct {
-            self.fail("Lost the film stream. Check the connection and try again.");
-            return;
-        }
-        self.reopened_after_loss = true;
-        self.jump(self.restart_from(), true, false, now);
-    }
-
-    /// A later sequence can exceed the decoder limits after the first
-    /// picture was accepted. Only a displayed position can replace the
-    /// requested start or seek target. Never use the reader's lead.
-    pub(crate) fn unsupported_sequence(&mut self, number: u32, limit: DecoderLimit, now: Instant) {
-        if self.done || number != self.number() {
-            return;
-        }
-        if self.stream.converted {
-            self.fail(FAILED);
-            return;
-        }
-        self.change = Some(limit);
-        self.jump(self.restart_from(), true, true, now);
-    }
-
-    pub fn select(&mut self, selected: Selection, now: Instant) {
-        if self.done {
-            return;
-        }
-        let old = self.selection();
-        self.title.selected = selected;
-        if old.sound != selected.sound {
-            self.jump(self.film.position, true, false, now);
-        }
-        if old.subtitles != selected.subtitles {
-            self.request_text();
-            self.tell();
-        }
-    }
-
-    pub fn order(&mut self, order: Order, now: Instant) {
-        if self.done || matches!(order, Order::Visit(_)) {
-            return;
-        }
-        self.taken = self.taken.saturating_add(1);
-        self.control_order(order, now);
-    }
-
-    /// A local assistant uses the same operations without claiming that
-    /// Base has sent more remote orders than it has actually sent.
-    pub(crate) fn control_order(&mut self, order: Order, now: Instant) {
-        if self.done {
-            return;
-        }
-        match order {
-            Order::Stop => self.finish(false, None),
-            Order::Seek(to) => self.jump(to, false, false, now),
-            Order::Captions(on) => {
-                if let Some(track) = self.caption_track {
-                    let selected = on.then_some(track);
-                    if selected != self.title.selected.subtitles || (on && !self.text_ready) {
-                        self.title.selected.subtitles = selected;
-                        self.request_text();
-                    }
-                }
-                if !self.after_seek {
-                    self.film.taken = self.taken;
-                }
-                self.tell();
-            }
-            Order::Pause | Order::Play => {
-                let hold = order == Order::Pause;
-                if hold != self.paused {
-                    self.paused = hold;
-                    self.progress = now;
-                    self.control(if hold { Kind::Pause } else { Kind::Resume });
-                    if self.stream.visible {
-                        self.film.state = if hold { State::Paused } else { State::Waits };
-                        self.progress(now);
-                    }
-                }
-                // Never acknowledge a jump before its picture arrives.
-                if !self.after_seek {
-                    self.film.taken = self.taken;
-                }
-                self.tell();
-            }
-            Order::Visit(_) => {}
-        }
-    }
-
-    /// Pace the source against the display. Leave room for reordered
-    /// frames, while keeping a Pause from sitting behind a whole movie.
-    pub fn accepts(&self, msg: &Message) -> bool {
-        if self.done || msg.number != self.number() {
-            return true;
-        }
-        !matches!(msg.kind, Kind::Picture | Kind::Frame | Kind::Sound)
-            || instant(msg.pts) <= self.film.position.saturating_add(AHEAD)
-    }
-
-    pub fn packet(&mut self, msg: Message) {
-        if self.done || msg.number != self.number() {
-            return;
-        }
-        let start = msg.kind == Kind::Start;
-        if start {
-            self.stream.sent = true;
-            self.last_sent = Some(msg.number);
-        }
-        if msg.kind == Kind::VideoEnd {
-            self.stream.end = Some(instant(msg.pts));
-        }
-        // Bind the recovered shape to the picture, not the arrival of
-        // the server reply. A seek can begin on either side of the cut.
-        if let Some(change) = self.change {
-            if let Some(shape) = msg.shape() {
-                self.stream.refit = change.refit(shape).map(|size| Refit {
-                    at: change.at,
-                    size,
-                    later: None,
-                });
-            } else if msg.kind == Kind::Picture
-                && let Some(refit) = &mut self.stream.refit
-                && refit.due(msg.pts, self.stream.from)
-            {
-                self.events
-                    .push_back(Event::Wire(Message::of_shape(msg.number, refit.size)));
-                self.stream.refit = None;
-            }
-        }
-        self.events.push_back(Event::Wire(msg));
-        if start && self.paused {
-            self.control(Kind::Pause);
-        }
-    }
-
-    pub fn hear(&mut self, msg: &Message, now: Instant) {
-        if self.done || msg.number != self.number() || !self.stream.sent {
-            return;
-        }
-        match msg.kind {
-            Kind::VideoTaken => {}
-            Kind::VideoReady => self.stream.ready = true,
-            Kind::LeftOut => {
-                if let Ok(count) = u32::try_from(msg.pts) {
-                    self.stream.dropped = self.stream.dropped.max(Some(count.into()));
-                }
-            }
-            Kind::VideoRefused if !self.stream.ready && !self.stream.converted => {
-                self.jump(self.stream.from, true, true, now);
-            }
-            Kind::Failed | Kind::VideoRefused => self.fail(FAILED),
-            Kind::Held | Kind::Clock if msg.pts != i64::MIN => {
-                self.clock(instant(msg.pts), msg.kind == Kind::Held, now);
-            }
-            Kind::VideoDrained => {
-                let Some(end) = self.stream.end else {
-                    self.fail(SHORT);
-                    return;
-                };
-                // A server can close a stream between complete packets.
-                // Allow a little container rounding and a short tail.
-                let short = self
-                    .film
-                    .length
-                    .is_some_and(|length| end.saturating_add(Duration::from_secs(2)) < length);
-                if !self.stream.ready
-                    || !self.stream.visible
-                    || short
-                    || self.confirmed.saturating_add(REVEAL) < end
-                {
-                    self.fail(SHORT);
-                } else {
-                    self.finish(true, None);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -670,16 +379,304 @@ impl Controller {
         }
         self.after_seek = false;
     }
+}
 
-    pub fn tick(&mut self, now: Instant) {
+impl Playback for Controller {
+    fn next_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+
+    fn number(&self) -> u32 {
+        self.stream.number
+    }
+
+    fn taken(&self) -> u64 {
+        self.taken
+    }
+
+    /// Cumulative count for this title. A displayed section with no
+    /// measurement makes the total unknown, including after a seek.
+    fn dropped(&self) -> Option<u64> {
+        Some(self.dropped?.saturating_add(self.stream.dropped?))
+    }
+
+    fn film(&self) -> &Film {
+        &self.film
+    }
+
+    fn title(&self) -> Option<&Title> {
+        Some(&self.title.title)
+    }
+
+    fn feedback(&self) -> (u64, bool, bool) {
+        (self.reads, self.held, self.text_ready)
+    }
+
+    fn selection(&self) -> Selection {
+        self.title.selected
+    }
+
+    fn id(&self) -> &str {
+        &self.title.title.item.id
+    }
+
+    fn opened(&mut self, number: u32, direct: bool, converted: bool) {
+        if number == self.number() && !self.done {
+            self.stream.direct = direct;
+            self.stream.converted |= converted;
+        }
+    }
+
+    fn captions(&mut self, id: &str, track: u32, text: Subtitles) {
+        if !self.done && self.id() == id && self.title.selected.subtitles == Some(track) {
+            if !text.has_words() {
+                self.missing_captions(id, track);
+                return;
+            }
+            self.subtitles = text;
+            self.text_ready = true;
+            if self.caption_track == Some(track) {
+                self.film.captions = Some(true);
+                self.tell();
+            }
+            self.next_caption = Some(Duration::ZERO);
+            self.show_text();
+        }
+    }
+
+    fn missing_captions(&mut self, id: &str, track: u32) {
+        if !self.done
+            && !self.text_ready
+            && self.id() == id
+            && self.title.selected.subtitles == Some(track)
+        {
+            self.events.push_back(Event::Tell(News::Notice(
+                "Subtitles are unavailable.".into(),
+            )));
+            if self.caption_track == Some(track) {
+                self.film.captions = Some(false);
+                self.tell();
+            }
+        }
+    }
+
+    fn fail(&mut self, why: &'static str) {
+        self.finish(false, Some(why));
+    }
+
+    /// A file can support range reads but lack a usable index.
+    /// Keep the same target, pause and tracks. Only the delivery changes.
+    fn unsupported_jump(&mut self, number: u32, now: Instant) {
+        if self.done || number != self.number() {
+            return;
+        }
+        if self.after_seek && self.stream.direct && !self.stream.sent && !self.stream.converted {
+            self.jump(self.stream.from, true, true, now);
+        } else {
+            self.fail(FAILED);
+        }
+    }
+
+    /// A new remux or conversion has its own headers and keyframes. Ask
+    /// once per film at the display position, never splice bytes from two
+    /// deliveries. File ranges handle their own reconnects in the client.
+    fn interrupted(&mut self, number: u32, now: Instant) {
+        if self.done || number != self.number() {
+            return;
+        }
+        if self.reopened_after_loss || self.stream.direct {
+            self.fail("Lost the film stream. Check the connection and try again.");
+            return;
+        }
+        self.reopened_after_loss = true;
+        self.jump(self.restart_from(), true, false, now);
+    }
+
+    /// A later sequence can exceed the decoder limits after the first
+    /// picture was accepted. Only a displayed position can replace the
+    /// requested start or seek target. Never use the reader's lead.
+    fn unsupported_sequence(&mut self, number: u32, limit: DecoderLimit, now: Instant) {
+        if self.done || number != self.number() {
+            return;
+        }
+        if self.stream.converted {
+            self.fail(FAILED);
+            return;
+        }
+        self.change = Some(limit);
+        self.jump(self.restart_from(), true, true, now);
+    }
+
+    fn select(&mut self, selected: Selection, now: Instant) {
+        if self.done {
+            return;
+        }
+        let old = self.selection();
+        let [before, drawn] = [old, selected].map(|s| self.title.title.drawn(s.subtitles));
+        self.title.selected = selected;
+        if old.sound != selected.sound || before != drawn {
+            if before.is_some() && drawn.is_none() {
+                // The server converted the pictures for these subtitles. The original may still do.
+                self.stream.converted = false;
+            }
+            self.jump(self.film.position, true, false, now);
+        }
+        if old.subtitles != selected.subtitles {
+            self.request_text();
+            self.tell();
+        }
+    }
+
+    fn order(&mut self, order: Order, now: Instant) {
+        if self.done || matches!(order, Order::Visit(_)) {
+            return;
+        }
+        self.taken = self.taken.saturating_add(1);
+        self.control_order(order, now);
+    }
+
+    /// A local assistant uses the same operations without claiming that
+    /// Base has sent more remote orders than it has actually sent.
+    fn control_order(&mut self, order: Order, now: Instant) {
+        if self.done {
+            return;
+        }
+        match order {
+            Order::Stop => self.finish(false, None),
+            Order::Seek(to) => self.jump(to, false, false, now),
+            Order::Captions(on) => {
+                if let Some(track) = self.caption_track {
+                    let selected = on.then_some(track);
+                    if selected != self.title.selected.subtitles || (on && !self.text_ready) {
+                        let mut wanted = self.selection();
+                        wanted.subtitles = selected;
+                        if wanted == self.selection() {
+                            self.request_text();
+                        }
+                        self.select(wanted, now);
+                    }
+                }
+                if !self.after_seek {
+                    self.film.taken = self.taken;
+                }
+                self.tell();
+            }
+            Order::Pause | Order::Play => {
+                let hold = order == Order::Pause;
+                if hold != self.paused {
+                    self.paused = hold;
+                    self.progress = now;
+                    self.control(if hold { Kind::Pause } else { Kind::Resume });
+                    if self.stream.visible {
+                        self.film.state = if hold { State::Paused } else { State::Waits };
+                        self.progress(now);
+                    }
+                }
+                // Never acknowledge a jump before its picture arrives.
+                if !self.after_seek {
+                    self.film.taken = self.taken;
+                }
+                self.tell();
+            }
+            Order::Visit(_) | Order::Next | Order::Previous => {}
+        }
+    }
+
+    /// Pace the source against the display. Leave room for reordered
+    /// frames, while keeping a Pause from sitting behind a whole movie.
+    fn accepts(&self, msg: &Message) -> bool {
+        if self.done || msg.number != self.number() {
+            return true;
+        }
+        !matches!(msg.kind, Kind::Picture | Kind::Frame | Kind::Sound)
+            || instant(msg.pts) <= self.film.position.saturating_add(AHEAD)
+    }
+
+    fn packet(&mut self, msg: Message) {
+        if self.done || msg.number != self.number() {
+            return;
+        }
+        let start = msg.kind == Kind::Start;
+        if start {
+            self.stream.sent = true;
+            self.last_sent = Some(msg.number);
+        }
+        if msg.kind == Kind::VideoEnd {
+            self.stream.end = Some(instant(msg.pts));
+        }
+        // Bind the recovered shape to the picture, not the arrival of
+        // the server reply. A seek can begin on either side of the cut.
+        if let Some(change) = self.change {
+            if let Some(shape) = msg.shape() {
+                self.stream.refit = change.refit(shape).map(|size| Refit {
+                    at: change.at,
+                    size,
+                    later: None,
+                });
+            } else if msg.kind == Kind::Picture
+                && let Some(refit) = &mut self.stream.refit
+                && refit.due(msg.pts, self.stream.from)
+            {
+                self.events
+                    .push_back(Event::Wire(Message::of_shape(msg.number, refit.size)));
+                self.stream.refit = None;
+            }
+        }
+        self.events.push_back(Event::Wire(msg));
+        if start && self.paused {
+            self.control(Kind::Pause);
+        }
+    }
+
+    fn hear(&mut self, msg: &Message, now: Instant) {
+        if self.done || msg.number != self.number() || !self.stream.sent {
+            return;
+        }
+        match msg.kind {
+            Kind::VideoTaken => {}
+            Kind::VideoReady => self.stream.ready = true,
+            Kind::LeftOut => {
+                if let Ok(count) = u32::try_from(msg.pts) {
+                    self.stream.dropped = self.stream.dropped.max(Some(count.into()));
+                }
+            }
+            Kind::VideoRefused if !self.stream.ready && !self.stream.converted => {
+                self.jump(self.stream.from, true, true, now);
+            }
+            Kind::Failed | Kind::VideoRefused => self.fail(FAILED),
+            Kind::Held | Kind::Clock if msg.pts != i64::MIN => {
+                self.clock(instant(msg.pts), msg.kind == Kind::Held, now);
+            }
+            Kind::VideoDrained => {
+                let Some(end) = self.stream.end else {
+                    self.fail(SHORT);
+                    return;
+                };
+                // A server can close a stream between complete packets.
+                // Allow a little container rounding and a short tail.
+                let short = self
+                    .film
+                    .length
+                    .is_some_and(|length| end.saturating_add(Duration::from_secs(2)) < length);
+                if !self.stream.ready
+                    || !self.stream.visible
+                    || short
+                    || self.confirmed.saturating_add(REVEAL) < end
+                {
+                    self.fail(SHORT);
+                } else {
+                    self.finish(true, None);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn tick(&mut self, now: Instant) {
         if !(self.done || self.paused && self.stream.visible)
             && now.saturating_duration_since(self.progress) >= STUCK
         {
             self.fail(TIMEOUT);
         }
     }
-}
-
-fn instant(pts: i64) -> Duration {
-    Duration::from_micros(pts.max(0) as u64)
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The hardware picture is behind the layer. Leave it untouched
 //! except for the captions and, briefly, the position and controls.
-use super::{Area, Canvas, INK, MINT, SAFE, SOFT, WHITE};
+//! Music has no picture. `song` draws its screen.
+use super::{Area, Canvas, INK, MINT, SAFE, SOFT, WHITE, song};
 use crate::language;
 use crate::text::{BODY, LABEL, SMALL};
 use crate::tv::PlayerPicture;
@@ -32,6 +33,12 @@ fn captions(picture: &PlayerPicture) -> Area {
 pub(super) fn changes(before: &PlayerPicture, now: &PlayerPicture) -> Option<Area> {
     if before.visible != now.visible {
         return Some(Area::SCREEN);
+    }
+    let arts = [before, now].map(|picture| picture.art.as_deref());
+    if let (Some(before), Some(now)) = (&before.bar, &now.bar)
+        && !(before.has_pictures() && now.has_pictures())
+    {
+        return (before != now || arts[0] != arts[1]).then(|| song::changes(before, now, arts));
     }
     let mut changed = Area::default();
     if before.bar != now.bar {
@@ -103,6 +110,9 @@ fn controls(canvas: &mut Canvas, film: &Film) {
 }
 
 pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
+    if let Some(film) = picture.bar.as_ref().filter(|film| !film.has_pictures()) {
+        return song::draw(canvas, film, picture.art.as_deref(), clock);
+    }
     if picture.visible {
         canvas.clear(Area::SCREEN);
     } else {

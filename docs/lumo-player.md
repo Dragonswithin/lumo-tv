@@ -1,6 +1,6 @@
 # Lumo Player
 
-Lumo Player is an optional application for films on a home server.
+Lumo Player is an optional application for films, music and audiobooks on a home server.
 The TV base draws its pages, handles the remote and owns the hardware
 decoder. The app handles the server. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
@@ -105,16 +105,17 @@ check remain open.
 ## Mixed libraries
 
 Player reads at most 5,000 server entries from a folder, in groups
-of up to 64. An earlier version stopped on the first page with no
-new playable rows. With 64 albums before the films, that left an
-empty folder. The [reader](../player/src/jellyfin/catalog.rs) now
-uses the server position to keep looking. It skips duplicates and
-rejects an incorrect position. When the server omits the position,
-repeating the same page of IDs ends the search.
+of up to 256. An earlier version stopped on the first page with no
+new playable rows. With a group of photos before the films, that left
+an empty folder. The [reader](../player/src/jellyfin/listing.rs) now
+uses the server position to keep looking, for up to 1,024 entries in a
+row that it cannot show. It skips duplicates and rejects an incorrect
+position. When the server omits the position, repeating the same page
+of IDs ends the search.
 
-In a host check with a limit of 193 entries, Player read offsets
-0, 64, 128 and 192. It found 65 distinct movies after skipping the
-albums and a duplicate page. The time limit still applies to the
+In a host check with a limit of 769 entries, Player read offsets
+0, 256, 512 and 768. It found 257 distinct movies after skipping the
+photos and a duplicate page. The time limit still applies to the
 whole request. A very large library can exceed either limit.
 
 ## Evidence on December 28, 2026
@@ -215,6 +216,33 @@ Install matching Base and Player versions. A version 1 pair
 can be restored together. A version 1 client cannot send a
 version 2 file hint.
 
+## Music in development
+
+Music and [audiobooks](../player/README.md#audiobooks) from Jellyfin work in
+[the lab](../player/README.md#songs-in-a-row) and have not been on the TV. An album arrives there as one stream without
+a gap between its songs. Base draws the [screen of a song](../base/src/view/hub/song.rs)
+itself, with no picture in the stream. The picture processor carries that
+screen as it carries every page, so the time after which the TV turns off
+without a picture should not run. That follows from the source and a test
+with the same report. On the TV, check these with a silent file first:
+the sound path without a picture, the change of input, an hour of music
+with the automatic turn-off at its default, and the border of two songs.
+
+Install Base and Player together. An older Base refuses a song, because it
+expects playback only from the page of a title.
+
+## Posters in development
+
+[Posters and covers](../player/README.md#posters-and-covers) work in the lab
+and have not been on the TV. A page with pictures shows the one of the row
+with the focus beside the list, above its title. A song and a book show
+their cover instead of the drawing. On the TV, look at these things: how
+long a poster takes after a step, whether a held key stays smooth, and
+whether the fade of a wide picture keeps one refresh per step.
+
+Base and Player work in any combination of old and new, without pictures
+if one of them is older.
+
 ## Direct MP4 in development
 
 The [MP4 reader](../player/README.md#reading-mp4) sends packets through
@@ -270,11 +298,13 @@ receiver still need independent measurements.
 * Begin with Continue Watching, next episodes and libraries. A list
   has seven visible rows, a details panel and left and right page
   jumps. A title shows the year or episode, length and planned
-  conversion. Offer resume, start from the beginning, sound and
+  conversion. An episode leads to the next one, and a film in several
+  files to its other parts. Offer resume, start from the beginning, sound and
   subtitles. Keep the focused row when returning.
 * Read compatible original Matroska and MP4 files in ranges.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
-  subtitles. Check the actual video headers before sending pictures
+  subtitles. Let it draw the subtitles of a disc into the picture, but only
+  after somebody has chosen them, because the picture loses 4K and HDR. Check the actual video headers before sending pictures
   to the base. The server's reference count is insufficient.
 * Leave details visible during startup. After 150 ms show “Opening…”.
   Back can cancel. Reveal the picture after about 50 ms of progress
@@ -289,6 +319,17 @@ receiver still need independent measurements.
 * Place up to three lines of subtitles above the bar. Hide the bar
   four seconds after the last key unless paused or buffering.
   Report progress every ten seconds, on pause, seek and stop.
+* A music library has artists, albums and songs. An album, a playlist
+  and the songs of an artist begin with Play and Shuffle. OK on a song
+  plays it and all after it. The screen shows the song, the artist, the
+  album, the time and what comes next, and it stays on. Left and Right
+  change the song, Rewind and Forward jump by ten seconds, and Up and
+  Down open the list of songs. Nothing plays behind another page.
+* An audiobook opens on Resume, Play from Beginning and its chapters.
+  OK on a chapter plays from its beginning. The screen is the one of a
+  song, but Left and Right skip ten seconds, and Up and Down open the
+  chapters. A book that somebody has begun is under Continue Listening
+  on the first page.
 * Selecting another input or losing the visit ends playback.
   Reopen Player through Apps and use Resume after the normal
   lock checks. Keeping a paused visit across input changes is
@@ -332,11 +373,12 @@ preroll after a jump. They cannot establish what the panel showed.
 
 ## Later work
 
-After proving rows, add cached posters and shelves. Plan four wide
-resume cards with a progress line and twelve posters per library.
-Keep focus and movement at one refresh per step. Add picture
-subtitles, music and the other [planned servers](roadmap.md#lumo-player)
-individually.
+After the posters beside the list have been on the TV, add shelves.
+Plan four wide resume cards with a progress line and twelve posters per
+library.
+Keep focus and movement at one refresh per step. Add the other
+[planned servers](roadmap.md#lumo-player) individually. Show the
+subtitles of a disc over the original picture, without a conversion.
 
 Litefin is a Web Engine app with its own session, interface and player.
 Test its login, progress, tracks and return to the same row separately.

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A Jellyfin library. A code is polled only while somebody visits
 //! sign-in. The address and device stay the same through a login.
+mod art;
+mod books;
 mod catalog;
 mod delivery;
 mod discovery;
+mod listing;
+mod music;
 mod storage;
 use crate::library::*;
 use crate::wire::{Client, Denial};
@@ -22,6 +26,7 @@ const ADDRESS: &str = "Use a local name or IP, or enter the full HTTPS address."
 const SAVE: &str = "Could not save the sign-in on this TV.";
 const FORGET: &str = "Could not clear the saved sign-in. Remove this device on the server.";
 const CODE: &str = "This code has expired. Ask for another one.";
+const REFUSED: &str = "The server refused this code. Ask for another one.";
 
 fn error(e: io::Error) -> &'static str {
     match e.get_ref().and_then(|cause| cause.downcast_ref::<Denial>()) {
@@ -55,14 +60,16 @@ fn text(value: &Value, limit: usize) -> Option<String> {
         !ch.is_control()
             && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
+    // A second time changes nothing. The saved sign-in is checked that way.
     let s: String = value
         .as_str()?
-        .trim()
         .chars()
         .filter(visible)
+        .skip_while(|ch| ch.is_whitespace())
         .take(limit)
         .collect();
-    (!s.is_empty()).then_some(s)
+    let s = s.trim_end();
+    (!s.is_empty()).then(|| s.to_owned())
 }
 
 fn quote(s: &str) -> String {
@@ -102,7 +109,9 @@ struct Active {
     client: Client,
     // Recheck the public identity before using a saved token, even for logout.
     check: Option<(Client, String)>,
-    movie: Option<delivery::Playing>,
+    /// What was opened last, until it begins. Then it plays, and the next one can be opened.
+    opened: Option<Box<delivery::Playing>>,
+    playing: Option<Box<delivery::Playing>>,
 }
 
 impl Active {
@@ -162,6 +171,18 @@ impl Jellyfin {
         }
     }
 
+    /// A refusal ends the code. After a missed answer it can still be confirmed.
+    fn without_answer(&mut self, e: io::Error) -> &'static str {
+        let is_refusal = e.get_ref().is_some_and(|cause| cause.is::<Denial>());
+        let why = match e.kind() {
+            io::ErrorKind::NotFound => CODE,
+            _ if is_refusal => REFUSED,
+            _ => return error(e),
+        };
+        self.session = Session::None;
+        why
+    }
+
     fn poll(&mut self, until: Instant) -> Result<()> {
         let Session::Pending(p) = &self.session else {
             return Ok(());
@@ -172,23 +193,20 @@ impl Jellyfin {
         }
         let path = format!("/QuickConnect/Connect?secret={}", p.secret);
         let status = match p.client.json(&path, None, until) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                self.session = Session::None;
-                return Err(CODE);
-            }
-            reply => reply.map_err(error)?,
+            Ok(status) => status,
+            Err(e) => return Err(self.without_answer(e)),
         };
         if !status["Authenticated"].as_bool().ok_or(BAD)? {
             return Ok(());
         }
-        let login = p
-            .client
-            .json(
-                "/Users/AuthenticateWithQuickConnect",
-                Some(&json!({"Secret":p.secret})),
-                until,
-            )
-            .map_err(error)?;
+        let login = match p.client.json(
+            "/Users/AuthenticateWithQuickConnect",
+            Some(&json!({"Secret":p.secret})),
+            until,
+        ) {
+            Ok(login) => login,
+            Err(e) => return Err(self.without_answer(e)),
+        };
         if identifier(&login["ServerId"])? != p.server {
             return Err(BAD);
         }
@@ -200,7 +218,8 @@ impl Jellyfin {
             user_id: identifier(&user["Id"])?.to_owned(),
             client: p.client.clone().signed(token).map_err(error)?,
             check: None,
-            movie: None,
+            opened: None,
+            playing: None,
         };
         if let Some(storage) = &self.storage {
             let saved = storage::Saved {
@@ -332,6 +351,12 @@ impl Library for Jellyfin {
         }
         Ok(())
     }
+    fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        let Session::Active(active) = &self.session else {
+            return None;
+        };
+        active.posters().map(|posters| Arc::new(posters) as _)
+    }
     fn home(&mut self) -> Result<Home> {
         self.with(|s, t| s.home(t))
     }
@@ -342,13 +367,16 @@ impl Library for Jellyfin {
         self.with(|s, t| s.search(words, t))
     }
     fn title(&mut self, id: &str) -> Result<Title> {
-        self.with(|s, t| s.details(id, t).map(|(_, info)| info))
+        self.with(|s, t| s.title(id, t))
     }
     fn open(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|s, t| s.open(wish, t, false))
     }
     fn convert(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|s, t| s.open(wish, t, true))
+    }
+    fn song(&mut self, id: &str, from: Duration) -> Result<Song> {
+        self.with(|s, t| s.song(id, from, t))
     }
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
         self.with(|s, t| s.subtitles(id, number, t))

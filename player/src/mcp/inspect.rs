@@ -2,11 +2,13 @@
 //! Reads shared by the sample and a permitted visit. Never inspect an
 //! address, Quick Connect code, credential or media URL here.
 use super::*;
-use crate::library::{self, Account, Item, Kind, Library, Medium};
+use crate::library::{self, Account, Item, Kind, Library, Medium, books, music::Part};
 use crate::words;
 
 pub(super) fn catalog() -> Vec<Value> {
     let item = || json!({"type":"string","pattern":"^[a-f0-9]{32}$"});
+    // A library with music and an artist have lists of their own.
+    let list = || json!({"type":"string","pattern":"^[a-f0-9]{32}(-artists|-albums|-songs)?$"});
     let offset = || json!({"type":"integer","minimum":0,"maximum":5000});
     let limit = || json!({"type":"integer","minimum":1,"maximum":20});
     vec![
@@ -26,8 +28,8 @@ pub(super) fn catalog() -> Vec<Value> {
         ),
         tool(
             "player_list",
-            "List one folder, show or season by the ID from an earlier read.",
-            json!({"id":item(),"offset":offset(),"limit":limit()}),
+            "List one folder, show, season, artist, album or audiobook by the ID from an earlier read.",
+            json!({"id":list(),"offset":offset(),"limit":limit()}),
             &["id"],
             true,
         ),
@@ -87,8 +89,13 @@ fn item(i: &Item) -> Value {
         Kind::Season => "season",
         Kind::Film => "film",
         Kind::Episode => "episode",
+        Kind::Artist => "artist",
+        Kind::Album => "album",
+        Kind::Song => "song",
+        Kind::Book => "book",
+        Kind::Chapter => "chapter",
     };
-    json!({"id":i.id,"kind":kind,"name":i.name,"show":i.show,"year":i.year,
+    json!({"id":i.id,"kind":kind,"name":i.name,"show":i.show,"artist":i.artist,"album":i.album,"year":i.year,
         "season":i.season,"episode":i.episode,"duration_ms":ms(i.length),"resume_ms":ms(i.position),"seen":i.is_seen})
 }
 
@@ -100,21 +107,35 @@ fn title(title: &library::Title) -> Value {
     let tracks:Vec<_>=title.tracks.iter().take(96).map(|t|json!({
         "number":t.number,"type":if t.medium==Medium::Sound {"sound"} else {"subtitles"},
         "name":words::track(t),"language":t.language,"default":t.is_usual,"channels":t.channels,
-        "original":t.is_original,"available":words::obstacle(t).is_empty(),
+        "original":t.is_original,"drawn_by_server":t.is_drawn,"available":words::obstacle(t).is_empty(),
     })).collect();
     json!({"item":item(&title.item),"description":words::cut(&title.about,600),
         "picture":{"width":title.picture.width,"height":title.picture.height,
             "range":format!("{:?}",title.picture.range),"original_expected":title.picture.is_original},
-        "tracks":tracks,"more_tracks":title.tracks.len()>96})
+        "tracks":tracks,"more_tracks":title.tracks.len()>96,
+        "next_parts":title.parts.iter().map(item).collect::<Vec<_>>(),
+        "next_episode":title.next.as_ref().map(item)})
 }
 
 pub(crate) fn identifier(args: &Value) -> Option<&str> {
-    args["id"].as_str().filter(|id| {
-        id.len() == 32
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-    })
+    args["id"].as_str().filter(|id| is_entry(id))
+}
+
+/// The name of something that plays. A chapter has one with its place in the file.
+pub(crate) fn playable(args: &Value) -> Option<&str> {
+    let id = args["id"].as_str()?;
+    is_entry(books::read(id).0).then_some(id)
+}
+
+fn is_entry(id: &str) -> bool {
+    let is_digit = |b: u8| b.is_ascii_hexdigit() && !b.is_ascii_uppercase();
+    id.len() == 32 && id.bytes().all(is_digit)
+}
+
+/// The name of an entry, or of a list that belongs to one.
+fn list(args: &Value) -> Option<&str> {
+    let id = args["id"].as_str()?;
+    is_entry(Part::read(id).0).then_some(id)
 }
 
 pub(crate) fn only(args: &Value, keys: &[&str]) -> bool {
@@ -131,7 +152,7 @@ fn read(
     Some(match operation {
         "player_home" if only(args,&["offset","limit"])=>library.home().map(|home|
             json!({"continue_watching":win.items(&home.begun),"next_episodes":win.items(&home.next),"folders":win.items(&home.folders)})),
-        "player_list" if only(args,&["id","offset","limit"])=>library.list(identifier(args)?)
+        "player_list" if only(args,&["id","offset","limit"])=>library.list(list(args)?)
             .map(|list|win.items(&list)),
         "player_search" if only(args,&["query","offset","limit"])=>{
             let query=args["query"].as_str()?;

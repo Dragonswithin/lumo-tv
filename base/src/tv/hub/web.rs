@@ -200,6 +200,7 @@ impl Tv {
                     id: "tv.web".into(),
                     summary: detail.into(),
                 },
+                art: String::new(),
             });
         };
         add(
@@ -242,6 +243,7 @@ impl Tv {
                 help: "Manage the sign-in saved on this TV. You can forget it even if the server is offline.".into(),
                 obstacle: String::new(),
                 value: Value::Page { id: "tv.account".into(), summary: "Saved".into() },
+                art: String::new(),
             });
         }
         visit.offer_player(enabled);
@@ -283,6 +285,7 @@ impl Tv {
                 id: "tv.account".into(),
                 summary: String::new(),
             },
+            art: String::new(),
         };
         let review = Page {
             title,

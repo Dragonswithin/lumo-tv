@@ -9,9 +9,9 @@
 //! `next` is reached. Everything that the radio does goes through `Air`. An error comes
 //! back only if the radio is gone. Then the caller starts with a new one.
 use crate::choice::{Attempt, choose};
-use crate::handshake::{Action, GroupKey, Handshake, Nonce};
+use crate::handshake::{Action, GroupKey, Handshake, ManagementKey, Nonce};
 use crate::link::Hardware;
-use crate::network::{Network, Security, wish};
+use crate::network::{Network, Security};
 use crate::order::{Failure, Outcome, State};
 use crate::radio::Event;
 use crate::store::{Known, Store};
@@ -53,6 +53,8 @@ pub trait Air {
     fn set_pair_key(&mut self, point: Hardware, key: &[u8; 16]) -> Result<()>;
     /// Open the packets to everybody. The length of the key tells the kind.
     fn set_group_key(&mut self, key: &GroupKey) -> Result<()>;
+    /// Check the management packets to everybody.
+    fn set_management_key(&mut self, key: &ManagementKey) -> Result<()>;
     /// Let all packets pass after the keys are in place.
     fn authorize(&mut self, point: Hardware);
     /// How strong the access point is received now, in dBm.
@@ -535,10 +537,15 @@ impl<A: Air> Station<A> {
             current.network.point = point;
         }
         let network = &current.network;
-        match (current.known.key, network.security, &network.protection) {
-            (None, Security::Open, _) => return self.finish(),
-            (Some(key), Security::Passphrase { group }, Some(announced)) => {
-                let (wish, nonce) = (sent.unwrap_or_else(|| wish(group)), self.air.random()?);
+        let open = network.security == Security::Open;
+        match (
+            current.known.key,
+            network.security.wish(),
+            &network.protection,
+        ) {
+            (None, None, _) if open => return self.finish(),
+            (Some(key), Some(wish), Some(announced)) => {
+                let (wish, nonce) = (sent.unwrap_or(wish), self.air.random()?);
                 let announced = announced.clone();
                 let handshake = Handshake::new(key, self.own, point, wish, announced, nonce);
                 self.handshake = Some(handshake);
@@ -600,6 +607,7 @@ impl<A: Air> Station<A> {
                 Action::Send(answer) => self.air.send(from, &answer),
                 Action::UsePairKey(key) => self.air.set_pair_key(from, &key),
                 Action::UseGroupKey(key) => self.air.set_group_key(&key),
+                Action::UseManagementKey(key) => self.air.set_management_key(&key),
                 Action::Joined => {
                     self.air.authorize(from);
                     if self.phase != Phase::Joined {

@@ -341,7 +341,8 @@ python3 -B web/install.py root@TV "$RELEASE" --update-app "$NEW_PACKAGE" "$OLD_S
 
 Verify the installed inventory after each change. On Linux 3.10 a
 directory replacement needs two renames. An interruption can leave
-that app unavailable until the same transfer is repeated. Complete
+that app unavailable until the same transfer is repeated. Removing
+the app also clears what the update has left. Complete
 the retry before signing in. Reverse one app at a time with the old
 package and swapped hashes. Restore the original packages before
 returning to viewer 0. Disabled apps count too.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! How the pages say what a `library` knows: times, numbers of episodes, languages, tracks, and
 //! whether the TV gets a film as it is.
-use crate::library::{Item, Medium, Picture, Range, Title, Track};
+use crate::library::{Item, Kind, Medium, Picture, Range, Title, Track};
 use std::time::Duration;
 
 /// How long something is, such as `1 h 32 min`. Less than a minute counts as one.
@@ -31,6 +31,11 @@ pub fn number(item: &Item) -> String {
     parts.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
+/// An episode with its number and its name. Anything else has only a name.
+pub fn numbered(item: &Item) -> String {
+    list([Some(number(item)), Some(item.name.clone())])
+}
+
 /// The same for somebody who has time to read.
 pub fn full_number(item: &Item) -> Option<String> {
     match (item.season, item.episode) {
@@ -44,6 +49,16 @@ pub fn full_number(item: &Item) -> Option<String> {
 pub fn left(item: &Item) -> Option<String> {
     let left = item.length.checked_sub(item.position)?;
     (!item.position.is_zero() && !left.is_zero()).then(|| format!("{} left", long(left)))
+}
+
+/// How far somebody has come with it. Nothing before the first time, and nothing for music.
+pub fn status(item: &Item) -> Option<String> {
+    let word = match item.kind {
+        Kind::Book | Kind::Chapter => "Heard",
+        _ => "Watched",
+    };
+    let is_over = item.is_seen && !item.kind.is_music();
+    left(item).or_else(|| is_over.then(|| word.into()))
 }
 
 /// What is known of these, with a point between two of them.
@@ -160,13 +175,18 @@ pub fn obstacle(track: &Track) -> &'static str {
     let code = track.language.as_deref();
     let is_readable = code.and_then(language).is_none_or(|(_, is_latin)| is_latin);
     match track.medium {
-        Medium::Subtitles if !is_readable => "The TV has no letters for this language yet.",
+        Medium::Subtitles if !is_readable && !track.is_drawn => {
+            "The TV has no letters for this language yet."
+        }
         _ => "",
     }
 }
 
 fn picture(picture: &Picture) -> String {
-    let size = match picture.width.max(picture.height.saturating_mul(16) / 9) {
+    // A film from a phone can stand upright.
+    let long = picture.width.max(picture.height);
+    let short = picture.width.min(picture.height);
+    let size = match long.max(short.saturating_mul(16) / 9) {
         3200.. => "4K",
         2240.. => "1440p",
         1600.. => "1080p",
@@ -182,10 +202,11 @@ fn picture(picture: &Picture) -> String {
     format!("{size} {range}")
 }
 
-/// What the TV gets of a film with this sound, in one honest line.
-pub fn form(title: &Title, sound: Option<&Track>) -> String {
+/// What the TV gets of a film with these tracks, in one honest line.
+pub fn form(title: &Title, sound: Option<&Track>, subtitles: Option<&Track>) -> String {
+    let is_drawn = subtitles.is_some_and(|track| track.is_drawn);
     let is_sound_original = sound.is_none_or(|track| track.is_original);
-    let form = match (title.picture.is_original, is_sound_original) {
+    let form = match (title.picture.is_original && !is_drawn, is_sound_original) {
         (true, true) => "Plays as it is",
         (true, false) => "The server converts the sound",
         (false, true) => "The server converts the picture",
@@ -274,6 +295,7 @@ mod tests {
             channels,
             is_original: true,
             is_usual: false,
+            is_drawn: false,
         };
         let sound = |code, name, count| named(code, name, Medium::Sound, count);
         for (track, title, note) in [
@@ -308,10 +330,10 @@ mod tests {
             let id = sample.search(name).unwrap().remove(0).id;
             let mut title = sample.title(&id).unwrap();
             let sound = title.tracks[0].clone();
-            let first = super::form(&title, Some(&sound));
+            let first = super::form(&title, Some(&sound), None);
             title.picture.is_original = false;
             title.picture.range = Range::DolbyVision;
-            [first, super::form(&title, Some(&sound))]
+            [first, super::form(&title, Some(&sound), None)]
         };
         assert_eq!(
             form("Blue Hour"),
@@ -327,6 +349,15 @@ mod tests {
                 "1080p Dolby Vision   ·   The server converts picture and sound",
             ]
         );
+        let blue = sample.search("Blue").unwrap().remove(0).id;
+        let title = sample.title(&blue).unwrap();
+        let of = |track: &Track| super::form(&title, Some(&title.tracks[0]), Some(track));
+        assert_eq!(of(&title.tracks[2]), "4K HDR10   ·   Plays as it is");
+        let mut disc = title.tracks[4].clone();
+        assert_eq!(of(&disc), "4K HDR10   ·   The server converts the picture");
+        // The TV needs no letters for these.
+        disc.language = Some("ell".into());
+        assert_eq!(obstacle(&disc), "");
         let wide = Picture {
             width: 3840,
             height: 1606,
@@ -340,6 +371,27 @@ mod tests {
             ..wide
         };
         assert_eq!(picture(&old), "1080p");
+    }
+
+    #[test]
+    fn a_picture_on_its_side_has_the_same_size() {
+        for (width, height, size) in [
+            (2160, 3840, "4K"),
+            (1080, 1920, "1080p"),
+            (720, 1280, "720p"),
+            (480, 854, "SD"),
+        ] {
+            for (width, height) in [(width, height), (height, width)] {
+                let range = Range::Sdr;
+                let film = Picture {
+                    width,
+                    height,
+                    range,
+                    is_original: true,
+                };
+                assert_eq!(picture(&film), size, "{width}x{height}");
+            }
+        }
     }
 
     #[test]

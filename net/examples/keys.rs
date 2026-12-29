@@ -20,7 +20,7 @@
 //! the radio meanwhile.
 use lumo_line::process::is_root;
 use lumo_line::wait;
-use lumo_net::handshake::{GroupKey, Nonce};
+use lumo_net::handshake::{GroupKey, ManagementKey, Nonce};
 use lumo_net::link::{Hardware, links};
 use lumo_net::netlink::Netlink;
 use lumo_net::network::{AES, Network, Security, wish};
@@ -88,6 +88,10 @@ impl Air for Pretend {
     fn set_group_key(&mut self, key: &GroupKey) -> Result<()> {
         let done = self.0.set_group_key(key);
         self.note(&format!("group key {}", key.number), done)
+    }
+    fn set_management_key(&mut self, key: &ManagementKey) -> Result<()> {
+        let done = self.0.set_management_key(key);
+        self.note(&format!("management key {}", key.number), done)
     }
     fn authorize(&mut self, point: Hardware) {
         self.0.authorize(point);

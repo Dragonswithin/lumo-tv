@@ -109,7 +109,7 @@ fn it_says_the_same_as_the_sample() {
     room.compare("/UserViews?userId=1", &home.folders);
     room.compare("/UserItems/Resume", &home.begun);
     room.compare("/Shows/NextUp", &home.next);
-    let [films, shows] = &home.folders[..] else {
+    let [films, shows, ..] = &home.folders[..] else {
         panic!()
     };
     let films = sample.list(&films.id).unwrap();
@@ -137,7 +137,8 @@ fn it_says_the_same_as_the_sample() {
     );
     let streams = blue["MediaStreams"].as_array().unwrap();
     let codecs: Vec<_> = streams.iter().map(|stream| &stream["Codec"]).collect();
-    assert_eq!(codecs, ["hevc", "eac3", "aac", "subrip", "subrip"]);
+    let expected = ["hevc", "eac3", "aac", "subrip", "subrip", "PGSSUB"];
+    assert_eq!(codecs, expected);
     assert_eq!(
         room.get(&format!("/Items/{}", shows[0].id))["Type"],
         "Series"
@@ -157,11 +158,19 @@ fn a_film_comes_as_the_file_or_as_the_server_makes_it() {
     let room = Room::new("films");
     let mut sample = Sample::default();
     let [blue, night] = ["Blue", "Night"].map(|name| sample.search(name).unwrap().remove(0).id);
-    let profile = json!({"DeviceProfile": {"DirectPlayProfiles": [
-        {"Type": "Video", "Container": "mkv", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"},
-    ]}});
+    let ask = |id: &str, subtitles: Value| {
+        let profile = json!({"SubtitleStreamIndex": subtitles, "DeviceProfile": {"DirectPlayProfiles": [
+            {"Type": "Video", "Container": "mkv", "VideoCodec": "h264,hevc", "AudioCodec": "aac,ac3,eac3"},
+        ]}});
+        room.post(&format!("/Items/{id}/PlaybackInfo"), &profile)
+    };
+    // The subtitles of its disc are on until somebody says something else.
+    for (subtitles, is_file) in [(Value::Null, false), (5.into(), false), (3.into(), true)] {
+        let source = &ask(&blue, subtitles)["MediaSources"][0];
+        assert_eq!(source["SupportsDirectPlay"], is_file);
+    }
     let form = |id: &str| {
-        let source = &room.post(&format!("/Items/{id}/PlaybackInfo"), &profile)["MediaSources"][0];
+        let source = &ask(id, (-1).into())["MediaSources"][0];
         let url = source["TranscodingUrl"].as_str().map(str::to_owned);
         (source["SupportsDirectPlay"] == true, url)
     };
@@ -288,6 +297,61 @@ fn connected(room: &Room) -> lumo_player::jellyfin::Jellyfin {
 }
 
 #[test]
+fn a_missed_answer_keeps_the_code_on_the_screen() {
+    use lumo_line::{
+        page::{Order, Page, Value},
+        player::address,
+    };
+    use lumo_player::{pages::Visit, sample::LOOKS};
+    let room = Room::new("missed");
+    let mut library = lumo_player::jellyfin::Jellyfin::new(
+        "test-device".into(),
+        std::sync::Arc::new(rustls::RootCertStore::empty()),
+    );
+    library.sign_in(&room.address.to_string()).unwrap();
+    let mut visit = Visit::new(6);
+    let root = address(6, "home");
+    let mut look = || {
+        let order = Order::Page(root.clone());
+        let reply = visit.request(&mut library, &order, false).unwrap();
+        Page::read(&reply.lines, &root).unwrap().rows.remove(0)
+    };
+    let flag = room.films.join("starting");
+    std::fs::write(&flag, []).unwrap();
+    let missed = look();
+    // Base asks again only while a row has this name.
+    assert_eq!(missed.id, "code");
+    assert_eq!(missed.value, Value::Fact(CODE.into()));
+    assert!(missed.help.starts_with("The server is not answering."));
+    std::fs::remove_file(flag).unwrap();
+    for _ in 0..LOOKS {
+        assert_eq!(look().id, "code");
+    }
+    assert_eq!(look().id, "refresh");
+}
+
+#[test]
+fn a_refused_code_ends_and_a_missed_answer_does_not() {
+    use lumo_player::library::Account;
+    let room = Room::new("refused");
+    let flag = room.films.join("refuse-code");
+    for status in ["401", "403", "404"] {
+        let mut library = lumo_player::jellyfin::Jellyfin::new(
+            "test-device".into(),
+            std::sync::Arc::new(rustls::RootCertStore::empty()),
+        );
+        library.sign_in(&room.address.to_string()).unwrap();
+        std::fs::write(&flag, "503").unwrap();
+        while library.account().is_ok() {}
+        assert!(matches!(library.identity(), Account::Code { .. }));
+        std::fs::write(&flag, status).unwrap();
+        let why = library.account().unwrap_err();
+        assert_eq!(library.identity(), Account::Nobody, "{status}");
+        assert!(why.ends_with("Ask for another one."), "{why}");
+    }
+}
+
+#[test]
 fn client_matches_every_kind_of_page() {
     let room = Room::new("client-pages");
     let mut library = connected(&room);
@@ -303,17 +367,26 @@ fn client_matches_every_kind_of_page() {
         folders.extend(entries.into_iter().filter(|entry| !entry.kind.plays()));
     }
     assert!(total > 90);
-    for terms in ["Blue", "Überfahrt", "Radio", "Everything & the rest"] {
+    for terms in ["Blue", "Überfahrt", "Radio", "Low", "Everything & the rest"] {
         assert_eq!(
             library.search(terms).unwrap(),
             sample.search(terms).unwrap()
         );
     }
+    // The last episodes of a season and of the show.
+    let radio = sample.search("Radio").unwrap().remove(0).id;
+    let seasons = sample.list(&radio).unwrap();
+    let ends: Vec<_> = seasons
+        .iter()
+        .map(|season| sample.list(&season.id).unwrap().pop().unwrap())
+        .collect();
     for entry in home
         .begun
         .iter()
         .chain(&home.next)
         .chain(&sample.search("Night").unwrap())
+        .chain(&sample.search("Clock").unwrap())
+        .chain(&ends)
     {
         assert_eq!(
             library.title(&entry.id).unwrap(),
@@ -321,14 +394,78 @@ fn client_matches_every_kind_of_page() {
         );
     }
     let blue = &home.begun[0].id;
+    // The covers go another way than all lists.
+    let [mut found, mut bare] = [0; 2];
+    let [theirs, ours] = [library.pictures().unwrap(), sample.pictures().unwrap()];
+    for name in ["Blue", "Low Water", "Radio", "Upstairs", "Street Recording"] {
+        match sample.search(name).unwrap().remove(0).art {
+            Some(art) => {
+                let picture = theirs.picture(&art);
+                assert!(picture.is_some() && picture == ours.picture(&art), "{name}");
+                found += 1;
+            }
+            None => bare += 1,
+        }
+    }
+    assert_eq!((found, bare), (4, 1));
+    assert!(theirs.picture(&"f".repeat(32)).is_none() && theirs.picture("..").is_none());
     assert_eq!(
         library.subtitles(blue, 3).unwrap(),
         sample.subtitles(blue, 3).unwrap()
     );
+    // The server draws these. It has no text for them.
+    assert!(library.subtitles(blue, 5).is_err());
     assert!(library.title("..").is_err());
     library.sign_out().unwrap();
     assert!(library.list(blue).is_err());
     assert!(library.search("Night").is_err());
+}
+
+#[test]
+fn client_hears_a_song_while_the_next_one_opens() {
+    use lumo_player::library::Moment;
+    use std::time::Duration;
+    let room = Room::new("client-songs");
+    let mut library = connected(&room);
+    let mut sample = Sample::default();
+    let mut find = |name| library.search(name).unwrap().remove(0).id;
+    let [first, second, film] = ["Unfolded", "North of Here", "Blue Hour"].map(&mut find);
+    for from in [0, 100, 232].map(Duration::from_secs) {
+        let mut song = library.song(&first, from).unwrap();
+        // The real one does not begin in the last five seconds.
+        let start = from.min(Duration::from_secs(233 - 5));
+        assert_eq!(song.from, start);
+        let mut data = [Vec::new(), Vec::new()];
+        song.stream.read_to_end(&mut data[0]).unwrap();
+        let mut expected = sample.song(&first, start).unwrap();
+        expected.stream.read_to_end(&mut data[1]).unwrap();
+        assert!(!data[0].is_empty() && data[0] == data[1]);
+    }
+    assert!(library.song(&film, Duration::ZERO).is_err());
+    let at = Duration::from_secs(60);
+    assert!(library.report(Moment::Plays, at).is_err());
+    library.report(Moment::Begins, Duration::ZERO).unwrap();
+    library.song(&second, Duration::ZERO).unwrap();
+    library.report(Moment::Plays, at).unwrap();
+    library.report(Moment::Ends, at).unwrap();
+    library.report(Moment::Begins, Duration::ZERO).unwrap();
+    let reports = room.get("/lab/reports");
+    let reports: Vec<_> = reports.as_array().unwrap().iter().collect();
+    let events: Vec<_> = reports
+        .iter()
+        .map(|report| (&report["event"], &report["body"]["ItemId"]))
+        .collect();
+    let [first, second] = [first, second].map(Value::from);
+    let [playing, progress, stopped] = ["playing", "progress", "stopped"].map(Value::from);
+    assert_eq!(
+        events,
+        [
+            (&playing, &first),
+            (&progress, &first),
+            (&stopped, &first),
+            (&playing, &second)
+        ]
+    );
 }
 
 #[test]
@@ -345,6 +482,7 @@ fn client_selects_ranges_remux_and_resume() {
         id: id.clone(),
         from: Duration::ZERO,
         sound: None,
+        drawn: None,
     };
     let Data::File { mut file, .. } = library.open(&wish).unwrap() else {
         panic!("expected an unchanged file")
@@ -491,6 +629,20 @@ mod saved {
         drop(library);
         assert!(!test.file.exists());
         assert_eq!(test.open().unwrap().account().unwrap(), Account::Nobody);
+    }
+
+    #[test]
+    fn an_address_with_a_capital_scheme_opens_again() {
+        let test = Test::new("capital");
+        let mut library = test.open().unwrap();
+        let address = format!("Http://{}", test.room.address);
+        library.sign_in(&address).unwrap();
+        while matches!(library.account().unwrap(), Account::Code { .. }) {}
+        drop(library);
+        let saved: Value = serde_json::from_slice(&fs::read(&test.file).unwrap()).unwrap();
+        assert_eq!(saved["address"], address.to_lowercase());
+        let account = test.open().unwrap().account().unwrap();
+        assert!(matches!(account, Account::SignedIn { .. }));
     }
 
     #[test]
@@ -651,4 +803,39 @@ mod saved {
         assert_eq!(app.identity(), Account::Nobody);
         assert!(!test.file.exists());
     }
+}
+
+#[test]
+fn client_lets_the_server_draw_the_subtitles_of_a_disc() {
+    use lumo_player::library::{Data, Wish};
+    use std::time::Duration;
+    let room = Room::new("client-drawn");
+    let mut library = connected(&room);
+    let id = library.search("Blue").unwrap().remove(0).id;
+    std::fs::write(room.films.join(format!("{id}.mkv")), "the file").unwrap();
+    std::fs::write(room.films.join(format!("{id}-0.mkv")), "converted").unwrap();
+    let mut wish = Wish {
+        id,
+        from: Duration::ZERO,
+        sound: None,
+        drawn: Some(5),
+    };
+    let Data::Stream {
+        mut stream,
+        video_converted: true,
+        ..
+    } = library.open(&wish).unwrap()
+    else {
+        panic!("expected converted pictures")
+    };
+    let mut all = String::new();
+    stream.read_to_string(&mut all).unwrap();
+    assert_eq!(all, "converted");
+    // Text, sound and nothing at all are not for the server to draw.
+    for other in [3, 1, 9] {
+        wish.drawn = Some(other);
+        assert!(library.open(&wish).is_err(), "{other}");
+    }
+    wish.drawn = None;
+    assert!(matches!(library.open(&wish), Ok(Data::File { .. })));
 }

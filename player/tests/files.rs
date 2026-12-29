@@ -89,7 +89,10 @@ fn make_file(
     filename: &str,
     options: &[&str],
 ) -> (Film, std::path::PathBuf) {
-    let root = std::env::temp_dir().join(format!("player-{}-{name}", std::process::id()));
+    // Two tests can want the same name at the same time.
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("player-{}-{next}-{name}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let room = Film(root);
     let source = room.0.join(filename);
@@ -401,10 +404,10 @@ mod transport {
         wait,
     };
     use lumo_player::{
-        controller::Event,
         feed::Feed,
         library::Library,
         pages::{Selection, Start},
+        playback::Event,
         sample::Sample,
         transport::Transport,
     };

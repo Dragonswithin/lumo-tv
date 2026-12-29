@@ -2,6 +2,8 @@
 //! A film in the message format of Base. The instance owns its bytes
 //! and does no rendering. Call it from the reader thread, never from
 //! the page loop. A separate connection guard owns Pause and Stop.
+//! `song` is the same for sound without a film.
+pub mod song;
 mod sound;
 mod video;
 use crate::library::{self, Data, Library, Wish};
@@ -10,7 +12,7 @@ use lumo_line::cast::media::{Kind, Message};
 use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Result};
 use std::time::{Duration, Instant};
-pub(crate) use video::DecoderLimit;
+pub use video::DecoderLimit;
 
 const BAD: &str = "The film could not be read.";
 const REFUSED: &str = "Neither the file nor the server stream fits this TV.";

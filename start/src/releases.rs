@@ -9,11 +9,11 @@
 //! | `next` | a link to one that the TV starts a single time, instead |
 //! | `access` | the owner's keys and the key of the TV, see `login` |
 //!
-//! `offer` writes a new release beside the running one. `begin` starts it once: the link goes
-//! before the release runs, so the start after that has the old one again. Only `settle`, which
-//! somebody calls who has seen the new one work, makes it the one that starts. It deletes all others, so the
-//! TV never keeps a former version. `replace` is for restore mode, where the present release
-//! does not work anyway.
+//! `offer` writes a new release beside the running one, and first deletes any that neither runs
+//! nor has a link. `begin` starts it once: the link goes before the release runs, so the start
+//! after that has the old one again. Only `settle`, which somebody calls who has seen the new one
+//! work, makes it the one that starts. It deletes all others, so the TV never keeps a former
+//! version. `replace` is for restore mode, where the present release does not work anyway.
 //!
 //! A release is written under a name that nobody starts, read back from the card and compared
 //! before it gets its own. All links change in one step. So the TV has a whole release after a
@@ -181,6 +181,16 @@ fn write(folder: &Path, archive: &archive::Release<'_>, running: Option<&Path>) 
     archive::check_folder(folder)?;
     let draft = folder.join(DRAFT);
     remove(&draft)?;
+    // One that ran a single time and that nobody has kept still takes room, and no link names it.
+    // As long as nobody knows which one starts, all of them stay.
+    if let Ok(current) = named(folder, CURRENT) {
+        let next = named(folder, NEXT).ok();
+        for other in releases(folder)? {
+            if other != current && Some(&other) != next.as_ref() && running != Some(&other) {
+                remove(&other)?;
+            }
+        }
+    }
     let whole = archive
         .unpack(&draft)
         .and_then(|()| cover::check(&draft))

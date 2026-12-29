@@ -15,6 +15,8 @@
 //! and `language` has the words for the other languages of the screen. The optional player
 //! keeps an extra connection open for the duration of a visit.
 //!
+//! `sum` is the one SHA-256 of all programs, for a few bytes at a time.
+//!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
 pub mod cast;
@@ -32,6 +34,7 @@ pub mod player;
 pub mod process;
 pub mod reset;
 pub mod server;
+pub mod sum;
 mod wait;
 pub mod web;
 

@@ -26,6 +26,9 @@ pub struct State {
     pub keys: Vec<Key>,
     /// Whether another login answers, most likely the owner's own.
     pub has_other: bool,
+    /// Whether the running release has keys that the next start brings back if none is left.
+    /// Only the switch keeps everybody out then.
+    pub brings_keys: bool,
 }
 
 /// What comes of a choice.
@@ -44,7 +47,7 @@ pub fn page(state: &State, id: &str) -> Option<Page> {
         return find(id).map(about);
     }
     if let Some(id) = id.strip_prefix(REMOVE) {
-        return find(id).map(|key| remove(key, state.keys.len() == 1));
+        return find(id).map(|key| remove(key, state));
     }
     match id {
         "" => Some(first(state)),
@@ -125,8 +128,13 @@ fn about(key: &Key) -> Page {
     }
 }
 
-fn remove(key: &Key, is_last: bool) -> Page {
+fn remove(key: &Key, state: &State) -> Page {
+    let is_last = state.keys.len() == 1;
     let help = match is_last {
+        true if state.brings_keys => {
+            "It is the last key, but the one from the installer comes back at the next start. \
+             Turn off Login to keep everybody out."
+        }
         true => {
             "It is the last key, so nobody can use Lumo's login after this. Only the installer \
              on a computer brings a new one."
@@ -175,6 +183,7 @@ mod tests {
             is_on: true,
             keys: keys::list(text),
             has_other: true,
+            brings_keys: false,
         }
     }
 
@@ -225,6 +234,22 @@ mod tests {
         assert_eq!(sure, Ok(Step::Switch(false)));
         state.keys.clear();
         assert_eq!(off(&state), Ok(Step::Switch(false)));
+    }
+
+    #[test]
+    fn a_last_key_that_comes_back_is_not_said_to_be_gone() {
+        let help = |state: &State| {
+            let id = format!("{REMOVE}{}", state.keys[0].id());
+            assert_eq!(titles(state, &id), ["Cancel", "Remove"]);
+            page(state, &id).unwrap().rows.remove(1).help
+        };
+        let mut one = state("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB owner@desk\n");
+        assert!(help(&one).contains("nobody can use Lumo's login"));
+        one.brings_keys = true;
+        assert!(help(&one).contains("comes back at the next start"));
+        let mut two = state(TWO);
+        two.brings_keys = true;
+        assert!(help(&two).starts_with("It cannot be used here any more."));
     }
 
     #[test]
