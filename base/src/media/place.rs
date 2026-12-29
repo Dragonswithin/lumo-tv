@@ -9,6 +9,9 @@
 //! meanwhile. So a page is not followed blindly:
 //!
 //! - A hole that is only a pixel or two from the usual place is that place.
+//! - The qualities of one film are rounded to whole pixels, each for itself. So a film with black bars
+//!   can be a row higher in one than in the other. That is no other place, and it stays in the one
+//!   that it has.
 //! - While a page moves its movie, the pictures stay where they are.
 //! - The base knows the shape of a new movie before the page does. Until then the hole is that of the
 //!   movie before, which would squeeze the new pictures. So a hole of another shape than theirs only
@@ -37,6 +40,8 @@ pub(super) struct Place {
     shape: f32,
     /// Since when pictures of that shape come out of the decoder.
     since: Option<Instant>,
+    /// What `frame` has said last.
+    given: Option<Frame>,
 }
 
 impl Place {
@@ -56,7 +61,10 @@ impl Place {
         self.follow(f32::from(width) / f32::from(height), now);
         let usual = Fit::USUAL.frame(self.shape).snapped();
         let own = self.area.map(|area| Frame::at(area).snapped());
-        own.filter(|own| !own.is_near(&usual)).unwrap_or(usual)
+        let wanted = own.filter(|own| !own.is_near(&usual)).unwrap_or(usual);
+        // Always from the place that the pictures really have, so small steps cannot add up.
+        let same = self.given.filter(|given| given.is_near(&wanted));
+        *self.given.insert(same.unwrap_or(wanted))
     }
 
     fn follow(&mut self, shape: f32, now: Instant) {
@@ -202,6 +210,27 @@ mod tests {
         for ms in [0, 5_000] {
             assert_eq!(trial.at([3840, 1714], ms), usual);
         }
+    }
+
+    #[test]
+    fn a_new_quality_of_a_wide_film_keeps_its_place() {
+        // The sizes of one film in two qualities, 855 and 856 rows high on this screen.
+        let [small, large] = [[1280, 570], [1920, 856]];
+        let mut trial = Trial::new(None);
+        let first = trial.at(small, 0);
+        assert_ne!(first, Fit::USUAL.frame(1920.0 / 856.0));
+        for ms in 1..=4 {
+            assert_eq!(trial.at(large, 6_000 * ms), first);
+            assert_eq!(trial.at(small, 6_000 * ms + 3_000), first);
+        }
+        // Small steps count together as soon as somebody could see them.
+        assert_eq!(trial.at([1920, 858], 60_000), first);
+        let moved = trial.at([1920, 860], 61_000);
+        assert_eq!(moved, Fit::USUAL.frame(1920.0 / 860.0));
+        assert_eq!(trial.at([1920, 858], 62_000), moved);
+        // The same with a page that says where it has the film.
+        let mut trial = Trial::new(Some([0, 112, 1920, 857]));
+        assert_eq!(trial.at(small, 0), trial.at(large, 6_000));
     }
 
     #[test]
