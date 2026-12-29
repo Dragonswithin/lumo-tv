@@ -203,6 +203,22 @@ mod tests {
     }
 
     #[test]
+    fn another_input_keeps_a_mode_of_its_own() {
+        let (mut tv, now) = tv();
+        tv.name_input(tv.input(), "Xbox");
+        tv.pass(now);
+        let next = Input::hdmi(2).unwrap();
+        for (rate, mode) in [(60, "Game"), (24, "Calibrated")] {
+            tv.picture(Some(signal(1080, rate)), now);
+            // A phone keeps the mode there. Nobody has seen another one than Standard.
+            assert_eq!(tv.change_of(&AUTOMATIC_MODE, next, 0, now), None);
+            assert_eq!(tv.settings().mode_title(next), "Standard");
+            assert_eq!(tv.settings().mode_title(tv.input()), mode);
+            tv.change_of(&AUTOMATIC_MODE, next, 1, now);
+        }
+    }
+
+    #[test]
     fn a_movie_from_the_net_is_no_game() {
         let (mut tv, now) = tv();
         tv.name_input(tv.input(), "Console");

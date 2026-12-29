@@ -297,6 +297,14 @@ impl Settings {
         }
     }
 
+    /// The same for an input that the TV does not show. What the present picture is for says nothing
+    /// about that one.
+    pub fn set_elsewhere(&mut self, setting: &Setting, input: Input, value: i16) {
+        let present = (std::mem::take(&mut self.purpose), self.console.take());
+        self.set(setting, input, value);
+        (self.purpose, self.console) = present;
+    }
+
     /// Whether a setting has a line. Except for full color, it has another value than usual then.
     pub fn is_changed(&self, setting: &Setting, input: Input) -> bool {
         if *setting == picture::AUTOMATIC_MODE {
