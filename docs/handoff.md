@@ -5,7 +5,14 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `8f89b7892d3d` from `85f9066`. The new
+**Installed release** `b8738c5a531c` from `6b30f17`. Only the
+Web controller changed. [Litefin was then updated](changes/web.md#updating-litefin-on-the-existing-web-engine)
+with the existing engine, server and login policy. Verified
+all three Web apps and the paired list of four apps. Litefin
+and native Lumo Player are both enabled. HDMI-5 1080p120 SDR,
+low latency on. No pending update. No account or playback test.
+
+**Previous release** `8f89b7892d3d` from `85f9066`. The new
 [Player catalog checks](changes/player-install.md#choosing-the-jellyfin-picture-before-requesting-it)
 can skip an unsuitable edition before the first stream request.
 Base uses the earlier menu writer with the fast Settings opening.
@@ -178,15 +185,15 @@ can clear a suggested address before a paste.
 [Original VP9 pictures in Player](changes/player-install.md#original-vp9-in-player)
 passed file and server checks. Verify playback on the TV.
 
-**Litefin in development** has browser checks for
+**Litefin** has browser checks for
 [Back through track menus](changes/web.md#back-from-a-litefin-track-menu),
 [Pause during audio changes](changes/web.md#keeping-pause-when-switching-litefin-audio),
 [caption changes on a held picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
 and [converting Dolby Vision](changes/web.md#dolby-vision-in-litefin).
 [Earlier AVC conversion](changes/web.md#checking-the-avc-listing-in-litefin)
 passed an isolated server test with accurate reference counts.
-Back needs a later viewer. The other changes need a new TV
-package of Litefin. These changes are outside the installed system update.
+Back needs a later viewer. The other changes are in the installed
+app and still need playback checks on the set.
 The [native Player completion check](changes/player-install.md#finishing-a-film-after-a-jump)
 uses a separate Jellyfin client and a test display clock.
 

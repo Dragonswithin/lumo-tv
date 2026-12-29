@@ -97,7 +97,10 @@ and the earlier manager comparison have different scope.
   the host. [Changing audio while paused](changes/web.md#keeping-pause-when-switching-litefin-audio)
   now keeps Pause and saves the position in the browser. [Text on a
   paused picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
-  changed languages and survived both soundtrack changes. Verify
+  changed languages and survived both soundtrack changes. The [Litefin
+  package on the TV](changes/web.md#updating-litefin-on-the-existing-web-engine)
+  now includes those Pause and conversion changes. Back through track
+  choices still needs a newer viewer. Verify
   sign-in, navigation, subtitles, tracks, seeking, resume and row
   restoration with the remote and on the panel.
   The [Web movie sink](changes/web.md#picture-counts-from-base) now

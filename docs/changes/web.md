@@ -999,3 +999,41 @@ All fourteen replies passed through the packaged playback check.
 This was a host test of the request and reply code. It used no
 household login or TV. Removing the table and restoring the previous
 automatic flags returns to the earlier behavior.
+
+### Updating Litefin on the existing Web Engine
+
+On December 29 the builder at `1fbf9f2` produced a Litefin TV
+package with three changed files out of 155. In a host test
+the previous controller refused the two module changes. With `55a7046` they can change together
+between [two reviewed pairs](../../web/src/app_update.rs). The
+other changes allowed by earlier controllers stay the same.
+A mixed pair, an unreviewed module, a different saved server
+or a saved or pending sign-in still blocks this update.
+
+The old app installer required a rollback directory even to
+send an app after a one-way system update. With `6b30f17`
+the [app transfer](../../web/README.md#updating-the-controller-without-moving-the-engine)
+can check the starting archive and component manifest. Wrong
+starting archives, changed manifests, changed Web receipts and
+unrelated program changes all failed before transfer.
+
+The [single-part build](../alone.md#changing-one-part) reproduced
+the controller twice. Only `lumo-web` and the system version
+changed between `8f89b7892d3d` and `b8738c5a531c`. One closed
+guest kept the update and checked all twelve programs and libraries.
+Using a test address, it added the earlier configured Litefin
+and then installed the new package. Both passed file readback.
+
+The M60-D1 kept the system update, with unchanged Cast identity
+and Web Engine. The previous Litefin package rebuilt byte for
+byte. We then updated just Litefin, keeping its server and login
+policy. The TV confirmed the new package digest and verified
+all three Web apps. The paired remote interface listed four
+apps, including Litefin and Lumo Player. HDMI-5 stayed at
+1080p120 SDR with low latency on. No pending trial.
+
+The app now includes the paused sound and caption changes and
+the conversion checks above. Back through track menus still
+needs the viewer change. No launch, sign-in, playback or panel
+observation during this install. The earlier app can be restored
+with the same transfer procedure while signed out.
