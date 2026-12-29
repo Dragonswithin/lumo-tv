@@ -588,3 +588,21 @@ Both counted 1,440/1,440 and finished. The guard rose by one
 on the empty Cast page and held during both films. No camera.
 The independent inverse restored `d429e9fe61ab`, HDMI-5 at
 1080p120 SDR, login, processing, low latency and sound settings.
+
+## Picture tips for the current input
+
+The original name check could send a second picture mode right after
+an input switch. Build `b0bacd3bd9fa` applies [the device name](../../base/README.md#tips-for-the-device)
+before that first switch. Only Base and the release number changed
+from `4736a8cc1c27`. A saved mode still wins. Tests cover film cadence,
+1080p120, and the English, Spanish and French tips. No tips appear
+above 60 Hz. The HDR tip describes what the inputs advertise.
+
+In one ARM guest start a virtual phone selected HDMI-1, named HDMI-5
+“PC” and returned to its 1080p60 source. The phone read Computer.
+In Picture, Up from the first row selected the last row, number 17.
+OK opened a read-only page. A second OK stayed there. Back returned
+to the last row, then the Picture entry. Exit restored the picture.
+The phone still read Computer. The reference image stayed unchanged.
+This measures menu behavior. The real panel, HDMI-5 HDR and device
+names from a physical console still need independent checks.

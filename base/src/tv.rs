@@ -12,7 +12,8 @@
 //! what needs a PIN is in `locks`, what a sound bar changes is in `bar`, the question whether
 //! another device can play the sound is in `audible`, which keys go to the devices at the sockets
 //! is in `wire`, a film in an app is in `film`, what it does by itself when somebody casts is in
-//! `casting`, a game console at the input is in `console`, and the clock on the screen is in `clock`.
+//! `casting`, a console or a computer at the input is in `source`, what would look better with another device is in
+//! `advice`, and the clock on the screen is in `clock`.
 use crate::edid::{self, Promise};
 use crate::format::{Format, Formats, Heard};
 use crate::guest::{Ask, Reply};
@@ -39,12 +40,12 @@ pub use talk::{only_asks, order_of};
 use timers::Timers;
 pub(crate) use values::mode_word;
 
+pub(crate) mod advice;
 pub(crate) mod apps;
 mod audible;
 mod bar;
 mod casting;
 mod clock;
-mod console;
 mod film;
 mod hub;
 pub use hub::{PhotoWords, PlayerPhoto, PlayerPicture};
@@ -52,6 +53,7 @@ pub(crate) mod locks;
 mod missing;
 mod receiver;
 mod report;
+mod source;
 mod talk;
 mod timers;
 mod values;
@@ -209,7 +211,7 @@ impl Tv {
         settings.for_picture(None);
         let input = locks::first_input(&mut settings);
         let pin_pause = locks::first_pause(&settings, now);
-        Self {
+        let mut tv = Self {
             timing: Default::default(),
             asleep: false,
             input,
@@ -246,7 +248,9 @@ impl Tv {
             casting: Default::default(),
             has_original: false,
             pin_pause,
-        }
+        };
+        tv.name_source();
+        tv
     }
 
     /// Which of the switches in `parts` have a program. The TV may have begun with Chromecast,
@@ -423,6 +427,7 @@ impl Tv {
         if let Some(input) = open {
             self.input = input;
             self.remember_input();
+            self.name_source();
         }
         // Both have no line in the settings. Switching off ends them, so whatever is there now
         // came from a phone meanwhile, and it counts from now on.
@@ -735,7 +740,7 @@ impl Tv {
         order
             .or_else(|| self.follow_film(now))
             .or_else(|| self.repeat(now))
-            .or_else(|| self.follow_console())
+            .or_else(|| self.follow_source())
     }
 
     fn end_choice(&mut self, now: Instant) -> Option<Order> {
@@ -1148,6 +1153,7 @@ impl Tv {
     fn leave_picture(&mut self, now: Instant) {
         (self.signal, self.sound) = (None, None);
         self.settings.for_picture(None);
+        self.name_source();
         self.expect_picture(now);
     }
 

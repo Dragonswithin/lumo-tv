@@ -49,6 +49,26 @@ the song played continuously on both paths. The speaker path matched
 37–2,972 ms of the source. The socket matched 62–2,979 ms. Both films
 completed with 120/120 and 100/100 pictures respectively.
 
+### Switching between a film and a song in Player
+
+On `6aa07bd81664` in the ARM guest, Jellyfin 12.4 played a 24 fps
+movie with a 1,600 Hz tone, an album, then the movie again. The
+first song swept from 320 to 1,120 Hz over eight seconds. Its
+successor after an unreadable file used a separate 2,150 Hz tone.
+An earlier comparison accidentally included that next song at
+660 Hz, so its counts cannot establish continuity.
+
+The virtual speaker and digital outputs each had 365 consecutive
+20 ms blocks in the interior of the sweep. None was silent or
+missing. The largest difference from the expected pitch progression,
+expressed as time, was 1.5 ms and 1.3 ms respectively. These are
+measurements of a single track. They say nothing about absolute
+delay, lip sync, the first and last samples, or the gap between
+tracks. Both outputs carried the film on both sides of the album.
+The virtual phone paused the next playable song and returned to the
+album. The test viewer signed out and HDMI-5 returned. No listening
+test took place.
+
 ## After a change of HDMI sound
 
 The protection against sending compressed HDMI data straight to the
@@ -59,6 +79,23 @@ the handover. Both paths played the subsequent two-second track after
 the player acknowledged the alarm with HDMI closed. The host test
 requires continued protection on a format change and on returning
 to HDMI.
+
+### Repeated HDMI format changes
+
+In a host test, five consecutive refusals on a stereo path turned
+the compressed data check off for the rest of the process. Even
+after selecting Player and then going back to HDMI, the check
+accepted a DTS indication with no decoder. This is a state machine
+result. No such signal was sent to physical outputs.
+
+The new code checks every attempt. It refused 512 consecutive
+indications each for Dolby, DTS and a stuck all-ones status. An
+ordinary stereo signal was allowed after acknowledgement. A switch
+to the internal player cleared the previous input's alarm only
+after its outputs closed. Back on HDMI, DTS was refused again.
+An input that disagrees indefinitely about the format can stay
+silent. Keep the stereo output closed until a plain signal arrives
+or the TV has selected the appropriate decoder.
 
 ## Start and stop while muted
 

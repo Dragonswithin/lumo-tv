@@ -426,6 +426,29 @@ mod tests {
     }
 
     #[test]
+    fn a_supervisor_error_still_finishes_only_the_storage_the_owner_chose() {
+        for remember in [false, true] {
+            let lab = Lab::new(if remember { "last" } else { "forget" });
+            let home = lab.home("one");
+            let mut pages = if remember {
+                Pages::open(&lab.root).unwrap()
+            } else {
+                Pages::default()
+            };
+            pages.put_back(&home).unwrap();
+            write(&home, LOG, "last edit");
+            write(&home, "Cookies", "private");
+            let mut first = std::process::Command::new("true").spawn().unwrap();
+            let error = Err(std::io::Error::other("failed to refresh the list"));
+            crate::finish_receiver(&mut first, &mut pages, &home, &error).unwrap();
+            assert!(first.try_wait().unwrap().is_some());
+            let (_, next) = lab.next("two");
+            assert_eq!(read(&next, LOG).as_deref(), remember.then_some("last edit"));
+            assert_eq!(read(&next, "Cookies"), None);
+        }
+    }
+
+    #[test]
     fn a_new_receiver_finds_what_pages_have_stored_and_nothing_else() {
         let lab = Lab::new("next");
         let (mut pages, home) = lab.next("one");

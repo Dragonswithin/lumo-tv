@@ -60,14 +60,23 @@ pub enum Purpose {
 impl Purpose {
     pub const ALL: [Self; 4] = [Self::Any, Self::Film, Self::Game, Self::Computer];
 
-    /// What the same picture is for if it comes from a game console. Only a film shows that it is
-    /// no game. A console in 1440p has the size of a computer.
-    pub fn at_console(self) -> Self {
-        match self {
-            Self::Film => Self::Film,
-            Self::Any | Self::Game | Self::Computer => Self::Game,
+    /// What the same picture is for if it comes from this device. Only a film shows that it is no
+    /// game. A console in 1440p has the size of a computer, and a computer in 4K the one of
+    /// television. With more than 60 pictures per second the time counts at a computer, too.
+    pub fn from(self, source: Source) -> Self {
+        match (source, self) {
+            (_, Self::Film) => Self::Film,
+            (Source::Console, _) | (_, Self::Game) => Self::Game,
+            (Source::Computer, _) => Self::Computer,
         }
     }
+}
+
+/// A device whose name says more than its picture, see `tv::source`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Console,
+    Computer,
 }
 
 /// The timing and the kind of a picture that arrives.

@@ -61,13 +61,26 @@ profile => {
             {token: current.accessToken, user, device: currentDevice} : null;
     }
 
+    // Match the controller's portable session fields before crossing
+    // the WebKit boundary. A complete but unsavable choice displaces
+    // the old account. It stays usable in this page's own storage.
+    const identifier = /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+    function report() {
+        const next = selected();
+        if (!next || typeof next.token !== 'string' ||
+            !/^[a-zA-Z0-9+/=._~-]{12,2048}$/.test(next.token)) return 'null';
+        if (litefin && (!identifier.test(next.user) || !identifier.test(next.device))) return 'null';
+        // All permitted fields are ASCII and together fit one 4096-byte datagram.
+        return JSON.stringify(next);
+    }
+
     // A later document has no launch session. Its first report must
     // include an empty selection if the previous page cleared it.
     let last = restore ? JSON.stringify(session) : undefined;
     function save() {
         try {
-            const next = JSON.stringify(selected());
-            if (next !== last && next.length <= 4096) {
+            const next = report();
+            if (next !== last) {
                 channel.postMessage(next);
                 last = next;
             }

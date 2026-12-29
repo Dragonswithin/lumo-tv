@@ -10,11 +10,24 @@ paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Prepared for a later update** `258c1e982f72` adds the [Resume
+**Prepared for a later update** `6aa07bd81664` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
 address review, mixed folders, rear Input dismissal, Cast timings
 and [conversion during a film](changes/player-install.md#a-larger-sequence-after-playback-begins).
-The isolated guest passed. The reference TV remains on the installed release above.
+The ARM guest [recovered a converted film, skipped an unreadable song
+and resumed a book](changes/player-install.md#interrupted-films-albums-and-audiobooks).
+This build also includes posters, automatic picture selection on
+inputs without a saved mode and TV settings repairs. It includes [picture tips for the current input](changes/menu-rows.md#picture-tips-for-the-current-input)
+and [Cast audio after quick seeks](changes/cast.md#arm-check-of-cast-audio-after-seeking).
+[Phone Control](phone-api.md#a-temporary-error-reading-paired-devices)
+now retries a temporary failure to read the saved phones. It also
+refreshes discovery when the subnet changes. Base includes [Set Up a
+Phone](phone-api.md#pairing-a-phone) and keeps [HDMI format checks](changes/film-sound.md#repeated-hdmi-format-changes)
+active on return from Player. The [music test](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
+checked both virtual outputs. The one update from
+`141d1880ebd3` changes Base, Player, Phone Control and the Cast
+launcher and library. Web Engine and the installer stay in place.
+Physical checks remain open.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.
@@ -25,7 +38,8 @@ Earlier release pairs below are historical measurements.
 Only the outside Cast supervisor still runs as root. Base manages
 [the Cast visit](changes/cast.md#a-failed-cast-title-and-back).
 The [draw timing trial](changes/cast-portrait.md#measuring-a-new-picture-with-and-without-controls)
-is in the prepared update. It has no physical playback result.
+is in the prepared update along with Cast app storage and supervisor
+repairs. It has no physical playback result.
 
 The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
 is a known issue. The viewer found both playback orders in sync
@@ -300,7 +314,7 @@ The rules are `Signal::purpose` and `Mode::for_purpose`, and `Looks` has the loo
 comparison of pictures needs a chosen mode,** or `Automatic Mode` turned off. In a guest beside the
 installed release, all changes took as long as before but one: from a computer's picture to a film in 4K
 took 4.2 s instead of 3.4 s, in one run. The TV received the switch on December 28, 2026. The owner's
-new default is pending separate qualification.
+new default is in the prepared update. The physical result is pending.
 
 `lumo-base` now ends `lumo-net` or `lumo-phone` [when one hangs](../base/README.md#how-the-tv-stays-on), and
 neither can have more than 64 MB. That is in `base/src/parts.rs` and `base/src/parts/hearing.rs`. In closed

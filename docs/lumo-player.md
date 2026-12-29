@@ -9,7 +9,12 @@ Hub. See the [client and tests](../player/README.md).
 The reference TV runs [Litefin in the Web Engine](changes/web.md)
 and the [native Lumo Player](changes/player-install.md#installing-base-and-player-separately).
 The two apps have separate sign-ins. Open Home → Apps → Lumo
-Player for the native client.
+Player for the native client. In Lumo Remote, open
+**Shortcuts → Add shortcut → Installed apps** on the paired TV.
+Tap **Lumo Player** to open it or **Pin** to keep it on the remote.
+[Find Servers](changes/player-install.md#signing-in-from-the-sofa)
+searches the home network. Move down once to enter a server
+address instead.
 
 ## Native Jellyfin on the M60-D1
 
@@ -228,8 +233,11 @@ with the same report. On the TV, check these with a silent file first:
 the sound path without a picture, the change of input, an hour of music
 with the automatic turn-off at its default, and the border of two songs.
 
-Install Base and Player together. An older Base refuses a song, because it
-expects playback only from the page of a title.
+Install Base and Player together. An older Base expects playback only
+from the page of a title. In the [ARM guest](changes/player-install.md#interrupted-films-albums-and-audiobooks),
+Back returned to Play after an album started there. After starting a
+book, Back selected the new Resume row. OK resumed chapter two.
+An explicit choice of a chapter stays on that row.
 
 ## A music server in development
 

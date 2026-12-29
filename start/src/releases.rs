@@ -9,11 +9,12 @@
 //! | `next` | a link to one that the TV starts a single time, instead |
 //! | `access` | the owner's keys and the key of the TV, see `login` |
 //!
-//! `offer` writes a new release beside the running one, and first deletes any that neither runs
-//! nor has a link. `begin` starts it once: the link goes before the release runs, so the start
+//! `offer` writes a new release beside the running one. It can make space first by reclaiming
+//! known releases outside the current, running and pending selections. `begin` removes the trial
+//! link before running that release once, so the start
 //! after that has the old one again. Only `settle`, which somebody calls who has seen the new one
-//! work, makes it the one that starts. It deletes all others, so the TV never keeps a former
-//! version. `replace` is for restore mode, where the present release does not work anyway.
+//! work, makes it the one that starts. It deletes other recognized releases. `replace` is for
+//! first installation and restore, when no standalone release is running.
 //!
 //! A release is written under a name that nobody starts, read back from the card and compared
 //! before it gets its own. All links change in one step. So the TV has a whole release after a
@@ -34,7 +35,7 @@ const DRAFT: &str = "new.part";
 const LINK: &str = "link.part";
 /// In a release: its name, see `tree.sh`.
 const NAME: &str = "etc/version";
-/// One release can start each time and another one run, so a third name is always free.
+/// Allow the same version beside two selected copies. Never reuse an occupied slot.
 const AGAIN: [&str; 3] = ["", "-2", "-3"];
 
 fn bad(what: impl Into<String>) -> Error {
@@ -136,11 +137,78 @@ fn releases(folder: &Path) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for file in fs::read_dir(folder)? {
         let file = file?;
-        if is_name(Path::new(&file.file_name())) {
+        if is_name(Path::new(&file.file_name())) && file.file_type()?.is_dir() {
             found.push(file.path());
         }
     }
     Ok(found)
+}
+
+/// The first program accepts older names too. Automatic cleanup is narrower.
+/// An archive writes its 12 digit name and a trailing newline to etc/version.
+/// Check the name, the private directories and ordinary files before moving
+/// anything. A partial or unfamiliar tree is left to its owner.
+fn installed_slot(path: &Path) -> bool {
+    let Some(name) = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(BEGIN))
+    else {
+        return false;
+    };
+    let id = name
+        .strip_suffix("-2")
+        .or_else(|| name.strip_suffix("-3"))
+        .unwrap_or(name);
+    let receipt = path.join(NAME);
+    id.len() == 12
+        && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && [path, &path.join("etc"), &path.join("bin")]
+            .into_iter()
+            .all(|dir| archive::check_folder(dir).is_ok())
+        && path
+            .join("bin/lumo-base")
+            .symlink_metadata()
+            .is_ok_and(|file| file.is_file())
+        && receipt
+            .symlink_metadata()
+            .is_ok_and(|file| file.is_file() && file.len() == 13)
+        && fs::read_to_string(receipt).is_ok_and(|text| text == format!("{id}\n"))
+}
+
+/// Only an absent link means no trial. A malformed or unreadable one is
+/// never permission to clear space for a live update.
+fn pending(folder: &Path) -> Result<Option<PathBuf>> {
+    match named(folder, NEXT) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        result => result.map(Some),
+    }
+}
+
+/// Only the releases outside this list may go. If the list cannot
+/// be established, a live update must stop before touching any tree.
+fn selected(folder: &Path, running: Option<&Path>) -> Result<Vec<PathBuf>> {
+    let mut keep = vec![named(folder, CURRENT)?];
+    keep.extend(pending(folder)?);
+    keep.extend(running.map(Path::to_path_buf));
+    for path in &keep {
+        archive::check_folder(path)?;
+    }
+    Ok(keep)
+}
+
+/// Move a known stale release to the reserved draft name before removing
+/// its first file. A cut during deletion then leaves an identifiable draft.
+fn reclaim(folder: &Path, protected: &[PathBuf]) -> Result<()> {
+    let draft = folder.join(DRAFT);
+    remove(&draft)?;
+    for other in releases(folder)? {
+        if !protected.contains(&other) && installed_slot(&other) {
+            fs::rename(&other, &draft)?;
+            remove(&draft)?;
+        }
+    }
+    Ok(())
 }
 
 /// Write the release of an archive beside the one that runs, and start it a single time. The
@@ -180,17 +248,22 @@ fn write(folder: &Path, archive: &archive::Release<'_>, running: Option<&Path>) 
     }
     archive::check_folder(folder)?;
     let draft = folder.join(DRAFT);
-    remove(&draft)?;
-    // One that ran a single time and that nobody has kept still takes room, and no link names it.
-    // As long as nobody knows which one starts, all of them stay.
-    if let Ok(current) = named(folder, CURRENT) {
-        let next = named(folder, NEXT).ok();
-        for other in releases(folder)? {
-            if other != current && Some(&other) != next.as_ref() && running != Some(&other) {
-                remove(&other)?;
-            }
-        }
+    match selected(folder, running) {
+        Ok(keep) => reclaim(folder, &keep)?,
+        Err(error) if running.is_some() => return Err(error),
+        // First install and restore can lack a usable current selection.
+        // Keep all existing releases until the replacement is complete.
+        Err(_) => remove(&draft)?,
     }
+    let release = AGAIN
+        .map(|end| folder.join(format!("{BEGIN}{}{end}", archive.version)))
+        .into_iter()
+        .find(|place| {
+            place
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == ErrorKind::NotFound)
+        })
+        .ok_or_else(|| bad("no name is free"))?;
     let whole = archive
         .unpack(&draft)
         .and_then(|()| cover::check(&draft))
@@ -200,24 +273,11 @@ fn write(folder: &Path, archive: &archive::Release<'_>, running: Option<&Path>) 
             // Without this the comparison is still one with the kernel's memory.
             install::forget();
             archive.compare(&draft)
-        })
-        .and_then(|()| version(&draft).ok_or_else(|| bad("the release has no name")));
-    let version = match whole {
-        Ok(version) => version,
-        Err(error) => {
-            remove(&draft)?;
-            return Err(error);
-        }
-    };
-    // One with the same name can run, or be the damaged one that this one is for.
-    let kept = named(folder, CURRENT).ok();
-    let is_free = |place: &PathBuf| kept.as_ref() != Some(place) && running != Some(place);
-    let release = AGAIN
-        .map(|end| folder.join(format!("{BEGIN}{version}{end}")))
-        .into_iter()
-        .find(is_free)
-        .ok_or_else(|| bad("no name is free"))?;
-    remove(&release)?;
+        });
+    if let Err(error) = whole {
+        remove(&draft)?;
+        return Err(error);
+    }
     fs::rename(&draft, &release)?;
     keep(folder)?;
     Ok(release)
@@ -311,7 +371,7 @@ fn approval(system: &Path, release: &Path, remove_player: bool) -> Result<()> {
     Ok(())
 }
 
-/// Start this release from now on, and delete everything of all others.
+/// Start this release from now on and clear other recognized releases.
 /// Restore uses this after it has already installed a current release.
 /// There is no implicit permission to erase an account.
 pub fn settle(system: &Path, release: &Path) -> Result<()> {
@@ -325,6 +385,7 @@ pub fn settle(system: &Path, release: &Path) -> Result<()> {
 pub fn settle_update(system: &Path, release: &Path, erase: Option<&Path>) -> Result<()> {
     let folder = system.join(FOLDER);
     install::writable(system, || {
+        archive::check_folder(&folder)?;
         approval(system, release, erase.is_some())?;
         if let Some(data) = erase {
             forget_player(data, lumo_line::player::USER)?;
@@ -332,15 +393,14 @@ pub fn settle_update(system: &Path, release: &Path, erase: Option<&Path>) -> Res
         if !is_kept(system, release) {
             point(&folder, CURRENT, release)?;
         }
-        for link in [NEXT, LINK] {
-            let _ = fs::remove_file(folder.join(link));
+        // Keeping a release or discarding a trial deliberately clears next.
+        // Never reclaim its target if removing that link failed.
+        match fs::remove_file(folder.join(NEXT)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
         }
-        remove(&folder.join(DRAFT))?;
-        for other in releases(&folder)? {
-            if other != release {
-                remove(&other)?;
-            }
-        }
+        let _ = fs::remove_file(folder.join(LINK));
+        reclaim(&folder, &[release.to_path_buf()])?;
         keep(&folder)
     })
 }

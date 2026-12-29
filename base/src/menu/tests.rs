@@ -16,6 +16,7 @@ use crate::signal::{Hdr, Signal};
 use crate::tone::Speakers;
 use crate::view::{Row, Value};
 
+mod advice;
 mod calibration;
 mod date;
 mod guests;

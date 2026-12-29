@@ -655,3 +655,32 @@ requires the next fragment before the buffer empties. Even the
 25 s control had a 16.01 s stall. A lower-rate offer met both
 requirements in the 4K trial. A third-party page controls its own
 timeouts and available variants.
+
+## Separating download size from the compressed pictures
+
+The next hardware check changes the sixth HLS response. Keep the
+low-rate 4K HDR10 pictures from a fresh encode and insert a top-level
+MP4 `free` box between `styp` and `sidx`. Leave the index and all
+following data in their original order, so the offsets still match.
+Offer only this HLS variant and declare its actual peak and average.
+The receiver must fetch the larger response to finish. No larger
+coded picture or additional sample is sent to the decoder.
+
+The local check preserved the configuration, all 960 packet hashes
+and timestamps and 40 random access points across padding. The new
+encode averaged 11,449,911 bps before padding, slightly different
+from the earlier 11,450,156 bps TV control. Its sixth response grew
+from 11,695,286 to 71,595,075 bytes. The other six lengths stayed
+fixed. FFmpeg decoded 40 s through the resulting HLS master at 24 fps,
+960 frames, no duplicates or drops. This has no TV result yet.
+
+During the TV check, record the sender's queue and request boundaries,
+status replies every five seconds at most, first stall, retries and
+final totals. No live TV logging. A slow transfer and full retry like
+the high-rate case would show that the extra coded data is unnecessary
+to reproduce the stall. A prompt transfer followed by delayed playback
+would point to work after receipt. A prompt transfer and normal finish
+would shift attention to how the earlier segments fill the buffer and
+how the player handles real samples. If the receiver rejects the
+padding, the comparison is inconclusive. No repeat of the direct MP4
+comparison is needed.

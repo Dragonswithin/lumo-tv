@@ -82,8 +82,8 @@ pub struct Looks {
     pub usual: Look,
     pub hdr: Look,
     /// The same two for each purpose, in the order of `Purpose::ALL`, if Lumo chooses the mode.
-    /// Those above are the ones for `Purpose::Any` then. At a game console, it is another mode
-    /// here, see `Purpose::at_console`.
+    /// Those above are the ones for `Purpose::Any` then. At a device that Lumo knows by its
+    /// name, it is another mode here, see `Purpose::from`.
     pub by_purpose: Option<Box<[[Look; 2]; Purpose::ALL.len()]>>,
 }
 

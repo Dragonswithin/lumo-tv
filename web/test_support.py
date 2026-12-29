@@ -258,12 +258,16 @@ class PairedSupport(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "Unverified Base"):
                         baseline.check(self.root, saved)
 
-    def test_draw_counts_allow_only_the_checked_pair(self):
+    def test_draw_counts_allow_only_the_checked_pairs(self):
         launcher = baseline.DRAW_COUNTS
         self.assertEqual(launcher[1:], baseline.TOGETHER[1:])
         self.assertNotEqual(baseline.RECEIVERS[launcher][0], baseline.RECEIVERS[baseline.TOGETHER][0])
         self.assertEqual([worker for worker, allowed in baseline.WORKERS.items() if launcher in allowed],
-                         [baseline.DRAW_BASE])
+                         [baseline.DRAW_BASE, *baseline.DRAW_WORKERS])
+        for worker, source in baseline.DRAW_WORKERS.items():
+            expected = (launcher, baseline.SEEK_AUDIO) if worker == baseline.SEEK_BASE else (launcher,)
+            self.assertEqual(baseline.WORKERS[worker], expected)
+            self.assertEqual(baseline.MEDIA_SOURCES[worker], source)
         # The same library and an earlier paired Base are insufficient.
         components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, launcher)}
         components["bin/lumo-base"] = baseline.TOGETHER_BASE
@@ -273,6 +277,37 @@ class PairedSupport(unittest.TestCase):
             with patch.object(baseline, "receiver", return_value=launcher):
                 with self.assertRaisesRegex(SystemExit, "Unverified Base"):
                     baseline.check(self.undo, self.undo / "release.tar")
+
+    def test_seek_audio_requires_the_complete_receiver_and_the_checked_base(self):
+        seek = baseline.SEEK_AUDIO
+        previous = baseline.DRAW_COUNTS
+        self.assertEqual([k for k, allowed in baseline.WORKERS.items() if seek in allowed],
+                         [baseline.SEEK_BASE, *baseline.SEEK_WORKERS])
+        self.assertTrue(baseline.SEEK_WORKERS)
+        for worker, source in baseline.SEEK_WORKERS.items():
+            self.assertEqual(baseline.WORKERS[worker], (seek,))
+            self.assertEqual(baseline.MEDIA_SOURCES[worker], source)
+            self.assertNotIn(worker, baseline.DRAW_WORKERS)
+        self.assertEqual(baseline.RECEIVERS[seek][1], baseline.MEDIA_SOURCES[baseline.SEEK_BASE])
+        saved = self.undo / "release.tar"
+        for launcher, library, worker in (
+            (seek[0], previous[1], baseline.SEEK_BASE),
+            (previous[0], seek[1], baseline.SEEK_BASE),
+            (seek[0], seek[1], baseline.DRAW_BASE),
+            *((previous[0], previous[1], base) for base in baseline.SEEK_WORKERS),
+        ):
+            files = launcher, library, seek[2]
+            components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, files)}
+            components["bin/lumo-base"] = worker
+            with patch.object(baseline.release, "inventory", return_value=({"components": components}, {})):
+                with self.assertRaisesRegex(ValueError, "unverified Base"):
+                    baseline.runtime(saved)
+                if files not in (seek, previous):
+                    self.assertNotIn(files, baseline.RECEIVERS)
+                else:
+                    with patch.object(baseline, "receiver", return_value=files):
+                        with self.assertRaisesRegex(SystemExit, "Unverified Base"):
+                            baseline.check(self.root, saved)
 
     def test_menu_builds_use_their_measured_receiver(self):
         saved = self.undo / "release.tar"

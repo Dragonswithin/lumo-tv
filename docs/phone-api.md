@@ -52,6 +52,21 @@ change between two similar screens. Update both parts together.
 The [pairing checks](changes/player-install.md#confirming-the-active-phone-prompt)
 cover a dismissed request and a new phone in the isolated guest.
 
+### A temporary error reading paired devices
+
+With the updated Phone Control service, a failed read at startup
+leaves the stored list alone. A request with a key receives `BUSY`
+while the TV cannot check the list. It gets no private data or
+control. The next request can retry the read, at most once in five
+seconds. There is no idle polling. An unreadable or malformed
+assistant switch keeps assistants out.
+
+A successful read restores the stored phones without another PIN.
+The service leaves the list fixed during a PIN prompt. If a new
+pairing is confirmed while the list is unavailable, the new pairing
+works for that run only. It cannot erase or merge with the stored
+list. The stored list returns at the next successful start.
+
 ### Replacing a lost phone
 
 In **Menu → System → Phone Control → Paired Devices**, select the

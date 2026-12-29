@@ -393,3 +393,47 @@ work, the [Cast timing change](cast-portrait.md#measuring-a-new-picture-with-and
 and this Player build. Base, Cast and Player match the checked
 components. The additions checksum and release version are the only
 other differences. The TV still runs `141d1880ebd3`.
+
+## Interrupted films, albums and audiobooks
+
+The earlier film stream closed on a broken conversion. In
+`make check-player-interruption`, cutting the first response at
+150,000 bytes now prompted one new delivery at the last confirmed
+display time. The first replacement picture was at 3.500 s.
+Pictures through 11.500 s followed at intervals of 41 or
+42 ms. Pause and Stop saved 12 s. This was the Player executable
+with a display clock and a disposable Jellyfin 12.4 server.
+
+The previous ARM package `258c1e982f72` could play films. For
+albums and books, Base must also accept playback from a list.
+The new build combines those pages with posters, music, books,
+picture subtitles and the film repair. Base also includes changes
+to picture selection, HDMI device activity behind Hub, waking
+with a timer or mute, and saving a wrong PIN attempt. Six initial
+checks caught the old default for untouched inputs. Including the
+reviewed Automatic Mode default fixed all six. The checks also
+covered preserving an explicit mode, including Standard.
+
+In a closed ARM guest `1fb045c7428a` opened an album, skipped an
+unreadable second song and played the third. The virtual remote
+paused it at 591 ms. Back restored Play. The experiment incorrectly
+expected the third song. Play was the selected row before the
+album started. A separate test now checks the next OK on that row.
+In the same visit, cutting the film transfer let playback continue
+through 7,965 ms. Jellyfin saved 7,965 ms. The viewer signed out and
+HDMI returned. The test reported the row mismatch at the end.
+
+A book added Resume above Play from Beginning after a stop, but
+OK still started the book over. The Base fix gives the new Resume
+row priority when returning from Play. A choice of an individual
+chapter stays on it. In a new guest `4736a8cc1c27`, chapter two
+began 310 s into a generated book. Pause at 2,613 ms in that chapter
+saved 312,613 ms for the book. Back selected Resume. One OK resumed
+chapter two and the first playing status read 2,828 ms. The viewer
+signed out and the original HDMI input returned.
+
+One forward package from `141d1880ebd3` contains the updated Base,
+Player and the [Cast draw measurements](cast-portrait.md#measuring-a-new-picture-with-and-without-controls).
+Only the version and additions checksum also changed. The Web
+Engine stayed the same. The fixed fallback remains `2f4561eaaa97`.
+No physical TV, picture or sound result for these changes.

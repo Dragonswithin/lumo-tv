@@ -1154,3 +1154,63 @@ SDR, low latency, processing and the original sound settings
 were verified afterwards. Selection times include the wait for
 a status reply. The focus flag cannot identify the words on
 the panel.
+
+## Audio after closely spaced jumps
+
+A file can start the sound at a key picture several seconds before
+the requested time. The receiver waits for each of those packets even
+when the player discards all its samples. The earlier 100 ms test for
+late audio could leave the first new packet waiting forever. The
+handoff narrowed it to 10 ms and kept the previous protection for a
+packet still being decoded when the receiver stops.
+
+Two additional cases failed with the narrower test. Jumping to 3 s
+before the first samples had arrived could mistake a new packet at
+zero for an old one. Jumping twice with no samples in between could
+also lose the time of a packet from before both jumps. Keep a pending
+timestamp only from a real delivery. An empty decoder result consumes
+that outstanding delivery too. A stopped stream receives no completion.
+
+In the isolated protocol test, the first jump accepts preroll at zero.
+The next two jumps to 6 s and 1 s discard the late sound at 3.020 s
+and deliver the first sound at 1 s. Empty packets before and after a
+restart both leave the new samples free to follow. The tests use
+synthetic samples. If new preroll exactly coincides with the expected
+old packet, timestamps alone cannot identify the stream. Keep that
+case open for a short forward seek on a real receiver. Check audible
+continuity and completion separately.
+
+## Finishing after a receiver error
+
+An error checking a child or copying a changed name server list
+used to skip the last save of the receiver's local page storage.
+Retain the error, ask the receiver to stop, wait for its last writer
+and finish the same opt-in save as for a normal exit. A failed wait
+does not save a possibly inconsistent copy. The launcher still reports
+the original failure after reaping its helpers.
+
+In an isolated test with a supervisor error, a synthetic last edit
+survived with storage enabled. It disappeared with storage disabled.
+Neither case included cookies. A transient failure to read an existing
+copy disables writes for the visit, so it cannot replace that copy.
+
+## ARM check of Cast audio after seeking
+
+Trial `ac6a257751e1` replaces only the Cast library and launcher from
+the [picture trial](menu-rows.md#picture-tips-for-the-current-input)
+and updates the release number. In one isolated guest, a synthetic
+sender used the actual library and player over private sockets.
+It asked for 0, 3, 6, 1, 5, 7 and 9 seconds, stopping between them.
+No samples came before the first jump or at 6 s. Each of the other
+five positions supplied a different 20 ms block of stereo PCM at
+48 kHz. The read end checked the stream number, time, length and
+every byte. All seven starts and stops and the five expected blocks
+arrived in order. Neither preroll nor an old packet reached output.
+Empty decoder results arrived both during a stop and after a start.
+
+All 12 program and library digests matched. The reference image
+stayed unchanged. The receiver sources and both Cast binaries are
+paired with the checked Base in the Web builder. A mixed library
+and launcher or an earlier Base is rejected. No sound device,
+panel or real sender was part of this trial. Check short forward and
+successive jumps, then audible completion, on the TV.

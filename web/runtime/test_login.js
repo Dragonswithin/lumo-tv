@@ -133,4 +133,46 @@ for (const app of ['litefin', 'immich-lite']) {
     assert.equal(calls, 5);
 }
 
+// The viewer restores only the last completed selection. A replacement
+// too large to report must retire the old account, including on pagehide.
+for (const app of ['litefin', 'immich-lite']) {
+    for (const invalid of ['x'.repeat(4097), '€'.repeat(1450), 'x'.repeat(2049), 'too-short']) {
+        const v = visit(app);
+        const first = v.open();
+        function replace(value) {
+            if (app === 'litefin') {
+                v.localStorage.setItem('litefin:serverSessions', JSON.stringify({
+                    [site]: [{userId: user, accessToken: value}]
+                }));
+            } else {
+                v.localStorage.setItem('immichlite.token', value);
+            }
+        }
+        replace(invalid);
+        first.pagehide();
+        assert.equal(v.posts.length, 1, app + ' should displace the old login');
+        assert(v.posts[0] === null, app + ' should report sign-out');
+        assert(v.saved() === invalid, 'Keep the current in-page login untouched');
+        first.interval();
+        assert.equal(v.posts.length, 1);
+        const resumed = 'R'.repeat(2048);
+        replace(resumed);
+        first['lumo-login-update']();
+        assert.equal(v.posts.length, 2);
+        assert(v.posts[1].token === resumed);
+    }
+}
+
+{
+    const v = visit('litefin');
+    const first = v.open();
+    const id = 'a'.repeat(4097);
+    v.localStorage.setItem('litefin:deviceId', id);
+    first.interval();
+    assert.deepEqual(v.posts, [null]);
+    v.localStorage.setItem('litefin:deviceId', '01234567-89ab-cdef-0123-456789abcdef');
+    first.interval();
+    assert.equal(v.posts.at(-1).device, '01234567-89ab-cdef-0123-456789abcdef');
+}
+
 console.log('Both Web logins passed reload, sign-out and replacement. Immich retained its login through an outage.');
