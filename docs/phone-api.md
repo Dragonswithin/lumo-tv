@@ -14,7 +14,7 @@ the implementation. The emulator comparison below predates this service.
 | Settings and keys | A paired remote can use the settings and key interfaces. Only available [live values](../phone/src/settings/values.rs) appear. Invalid or stale changes are refused. |
 | Closed Captions | During a supported Lumo Player film, `closed_captions/closed_captions_enabled` follows its text track. CC opens the same track list as Up. Other sources keep their own caption controls. |
 | Inputs | [Input Control](../phone/src/inputs.rs) lists the physical sources and available optional inputs. Hub uses `lumohub` and the receiver uses `chromecast`. Opening Hub waits for its first page. |
-| Apps | `GET /app/current` identifies the presented app. `PUT /app/launch` opens an installed app by ID on a compatible Base. Neither path accepts an arbitrary URL. |
+| Apps | `GET /app/list` reads installed apps. `GET /app/current` identifies the presented app. `PUT /app/launch` opens an installed app by ID on a compatible Base. Neither path accepts an arbitrary URL. |
 
 ### Pairing a phone
 
@@ -100,6 +100,21 @@ A stale or inconsistent source cannot confirm another app.
 In the isolated [Android contract](../phone/tests/LumoPhoneContractTest.kt),
 the v1.7.0 client selected HDMI-5, Hub and HDMI-1 over paired HTTPS
 and read the expected identity each time.
+
+A paired controller can read `GET /app/list` without leaving HDMI
+or opening the Hub. Each entry in `ITEMS` carries `NAME`, `TYPE`
+(`T_APP_V1`), `ENABLED`, `LOCKED` and the same `VALUE` object used for
+a launch. Native Player, local Hub packages and installed Web apps
+appear even before their first launch. A disabled app or one behind
+a PIN stays visible but cannot be opened by shortcut. Hub and Cast
+are inputs. Store offers, diagnostics, logins, pins, keyboard text and
+the active library are outside this list.
+
+`COMPLETE` is false when an installation record could not be read
+reliably. Keep partial results separate from an authoritative empty
+list. Older builds return `URI_NOT_FOUND`. Every request checks the
+current local installation. A subsequent launch still requires a
+fresh, unlocked Apps row. There is no installation or write method.
 
 A successful `GET /app/current` only proves that Base can report
 the current app. Some versions lack the command for opening one.

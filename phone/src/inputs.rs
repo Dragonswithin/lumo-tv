@@ -4,6 +4,7 @@
 //! Programs use the short one, such as `hdmi1`. The one that is printed on the TV, such as
 //! `HDMI-1`, stands where the present input is told. A person can give an input a name of
 //! its own. Without one, the printed name takes its place.
+use crate::program::Program;
 use crate::reply::{Fields, Refusal};
 use crate::settings::table::{ROOT, table};
 use crate::state::State;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 
 const CURRENT: &str = "devices/current_input";
 pub const APP: &str = "/app/current";
+pub const APPS: &str = "/app/list";
 
 /// Current-app namespaces of the remote protocol. A receiver input
 /// makes no assertion about which Google app is running inside it.
@@ -170,4 +172,91 @@ pub fn devices(tv: &State) -> Value {
         }))
     };
     tv.devices().filter_map(row).collect()
+}
+
+/// Limit the result to the same IDs the launch route can understand.
+/// A failed or older Base is different from an empty installation.
+pub(crate) fn installed(base: &mut dyn Program) -> Result<Fields, Refusal> {
+    let replies = base
+        .ask(&json!({"order":"apps"}))
+        .map_err(|failure| match failure {
+            crate::program::Failure::Refused(_) => Refusal::URI_NOT_FOUND,
+            other => other.into(),
+        })?;
+    let [reply] = replies.as_slice() else {
+        return Err(Refusal::FAILURE);
+    };
+    inventory(&reply["apps"])
+}
+
+fn inventory(report: &Value) -> Result<Fields, Refusal> {
+    let source = report["items"]
+        .as_array()
+        .filter(|v| v.len() <= 1 + 12 + lumo_line::web::LIMIT)
+        .ok_or(Refusal::FAILURE)?;
+    let complete = report["complete"].as_bool().ok_or(Refusal::FAILURE)?;
+    let mut seen = std::collections::BTreeSet::new();
+    let mut items = Vec::with_capacity(source.len());
+    for row in source {
+        let id = row["id"]
+            .as_str()
+            .filter(|id| hub::program(id) && *id != hub::ID && seen.insert(*id))
+            .ok_or(Refusal::FAILURE)?;
+        let title = row["name"].as_str().ok_or(Refusal::FAILURE)?;
+        let named = if id == lumo_line::player::ID {
+            title == lumo_line::player::NAME
+        } else if id.starts_with("web.") {
+            lumo_line::web::valid_title(title)
+        } else {
+            !title.is_empty()
+                && title.trim() == title
+                && title.len() <= 24
+                && title.bytes().all(|b| (32..=126).contains(&b))
+        };
+        if !named {
+            return Err(Refusal::FAILURE);
+        }
+        let enabled = row["enabled"].as_bool().ok_or(Refusal::FAILURE)?;
+        let locked = row["locked"].as_bool().ok_or(Refusal::FAILURE)?;
+        items.push(json!({
+            "NAME":title,"TYPE":"T_APP_V1","ENABLED":enabled,"LOCKED":locked,
+            "VALUE":{"NAME_SPACE":app_namespace(id),"APP_ID":id,"MESSAGE":null}
+        }));
+    }
+    Ok(Fields::from_iter([
+        ("ITEMS".into(), Value::Array(items)),
+        ("COMPLETE".into(), json!(complete)),
+    ]))
+}
+
+#[test]
+fn installed_entries_allow_no_catalog_actions_urls_or_duplicate_ids() {
+    let web = json!({"name":"Photos", "id":"web.photos", "enabled":true, "locked":true, "login":"hidden"});
+    let local =
+        json!({"name":"Score", "id":"app.score", "enabled":false, "locked":false,"pins":[]});
+    let list = inventory(&json!({"items":[web,local],"complete":false})).unwrap();
+    assert_eq!(list["COMPLETE"], false);
+    assert_eq!(
+        list["ITEMS"][0],
+        json!({"NAME":"Photos","TYPE":"T_APP_V1","LOCKED":true,"ENABLED":true,
+        "VALUE":{"NAME_SPACE":4,"APP_ID":"web.photos","MESSAGE":null}})
+    );
+    assert_eq!(list["ITEMS"][1]["VALUE"]["NAME_SPACE"], 3);
+    assert_eq!(list["ITEMS"][1]["ENABLED"], false);
+    assert!(inventory(&json!({"complete":true,"items":[local,local]})).is_err());
+    for id in [
+        "lumohub",
+        "web.screen",
+        "app.",
+        "tv.player",
+        "https://example.org",
+        "app.score.1",
+        "hdmi5",
+        "chromecast",
+    ] {
+        let mut row = web.clone();
+        row["id"] = json!(id);
+        assert!(inventory(&json!({"complete":true,"items":[row]})).is_err());
+    }
+    assert!(inventory(&json!({"items":[web]})).is_err());
 }

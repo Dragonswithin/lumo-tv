@@ -354,3 +354,41 @@ fn a_change_needs_json() {
     let reply = lab.get("/pairing/start");
     assert_eq!(reply["STATUS"]["RESULT"], "NOT_SUPPORTED");
 }
+
+#[test]
+fn only_a_paired_controller_can_read_installed_apps_and_a_read_never_launches() {
+    use lumo_base::settings::general::{HUB, NETWORK, PLAYER};
+    let mut lab = Lab::new("installed");
+    let assistant = lab
+        .interface
+        .phones
+        .add_assistant("assistant", "Reader")
+        .unwrap();
+    for key in [None, Some("unpaired"), Some(assistant.as_str())] {
+        assert_eq!(lab.ask_with(key, "GET", inputs::APPS, "").code, 403);
+    }
+    assert_eq!(
+        lab.ask("PUT", inputs::APPS, "{}").body["STATUS"]["RESULT"],
+        "READ_ONLY_ERROR"
+    );
+    assert!(lab.base.borrow().orders.is_empty());
+    assert_eq!(lab.get(inputs::APPS)["ITEMS"], json!([]));
+    lab.base
+        .borrow_mut()
+        .tv
+        .found(vec![&HUB, &PLAYER, &NETWORK]);
+    let list = lab.get(inputs::APPS);
+    assert_eq!(list["COMPLETE"], true);
+    assert_eq!(
+        list["ITEMS"],
+        json!([{
+            "TYPE":"T_APP_V1","NAME":"Lumo Player","ENABLED":true,"LOCKED":false,
+            "VALUE":{"NAME_SPACE":3,"APP_ID":"lumoplayer","MESSAGE":null}
+        }])
+    );
+    lab.base.borrow_mut().tv.found(vec![&HUB, &NETWORK]);
+    assert_eq!(lab.get(inputs::APPS)["ITEMS"], json!([]));
+    let base = lab.base.borrow();
+    assert_eq!(base.orders, vec![json!({"order":"apps"}); 3]);
+    assert!(base.tv.player_visit().is_none());
+}
