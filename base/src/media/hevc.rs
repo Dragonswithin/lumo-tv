@@ -40,6 +40,12 @@ impl Entry {
     }
 }
 
+/// A message containing only parameters does not establish a change
+/// in the kind of image that the decoder will have to display.
+pub(super) fn has_slice(picture: &[u8]) -> bool {
+    kind(picture).is_some()
+}
+
 /// The kind of a picture is that of its slices, which all have the same one.
 fn kind(picture: &[u8]) -> Option<u8> {
     picture

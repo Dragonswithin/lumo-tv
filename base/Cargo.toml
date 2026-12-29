@@ -17,6 +17,7 @@ avc-timestamps = []
 phone-lab = []
 
 [dependencies]
+memchr = "2"
 serde_json = "1"
 libc = "0.2"
 lumo-line = { path = "../line" }

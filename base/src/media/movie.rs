@@ -132,6 +132,9 @@ pub(super) struct Movie {
     presentations: Presentations,
     cover: Cover,
     vision_rate: description::Rate,
+    /// The picture at the front of its lane may wait for room. Its
+    /// description can already be in the other queue on the next try.
+    hevc_checked: bool,
     preroll: Preroll,
     track: VideoTrack,
     /// The display has had time to hear about the pictures.
@@ -451,6 +454,7 @@ impl Movie {
             presentations: Presentations::default(),
             cover: Cover::default(),
             vision_rate: description::Rate::default(),
+            hevc_checked: false,
             preroll: Preroll::default(),
             track: VideoTrack::Absent,
             is_announced: false,
@@ -759,8 +763,14 @@ impl Movie {
                 turn.check()?;
                 // Check before sending the picture to either chip queue.
                 // The same packet may return if the decoder has no room.
-                if self.video.as_ref().is_some_and(Video::is_described)
-                    && !self.accepts_vision_picture(&m.data, m.pts, turn)?
+                if self.code == Code::Hevc
+                    && !self.hevc_checked
+                    && !self.accepts_hevc_picture(
+                        self.video.as_ref().is_some_and(Video::is_described),
+                        &m.data,
+                        m.pts,
+                        turn,
+                    )?
                 {
                     return Ok(true);
                 }
@@ -777,8 +787,10 @@ impl Movie {
                         self.hand_over(Instant::now(), turn)?;
                     }
                 } else if !self.give(m.pts, 0, &mut m.data, turn)? {
+                    self.hevc_checked = self.code == Code::Hevc;
                     return Ok(false);
                 }
+                self.hevc_checked = false;
                 self.supply
                     .picture(m.pts, bytes, self.position, Instant::now());
                 self.shapes.note(m.pts);
@@ -952,9 +964,26 @@ impl Movie {
 
     /// The sender can try another decoder until it has received
     /// VideoReady. After that, an unsupported change ends this title.
-    fn accepts_vision_picture(&mut self, data: &[u8], pts: i64, turn: Turn) -> Result<bool> {
-        let rate = description::check_headers(data).and_then(|()| self.vision_rate.note(pts));
-        if let Err(error) = rate {
+    fn accepts_hevc_picture(
+        &mut self,
+        described: bool,
+        data: &[u8],
+        pts: i64,
+        turn: Turn,
+    ) -> Result<bool> {
+        // Only opening the decoder selects the color processing. An
+        // adaptive stream can cross that boundary without changing size.
+        let result = if description::is_needed(data) != described && super::hevc::has_slice(data) {
+            Err(Error::new(
+                ErrorKind::Unsupported,
+                "the HEVC stream changed Dolby Vision requirements",
+            ))
+        } else if described {
+            description::check_headers(data).and_then(|()| self.vision_rate.note(pts))
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
             if self.is_ready {
                 return Err(error);
             }

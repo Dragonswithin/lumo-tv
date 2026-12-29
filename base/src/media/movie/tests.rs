@@ -436,17 +436,62 @@ fn a_movie_that_means_nothing_without_dolby_vision_does_not_start_without_it() {
 }
 
 #[test]
+fn a_switch_to_or_from_profile_five_needs_a_different_decoder_setup() {
+    let hdr = [0, 0, 1, 0x26, 1, 0xaf];
+    let with_light = |profile| [&hdr[..], &[0, 0, 1, 0x7c, 1, 0x19, 8, 9, profile, 0x80]].concat();
+    let vision = with_light(0);
+    let compatible = with_light(8);
+    for (described, next) in [
+        (false, &vision[..]),
+        (true, &hdr[..]),
+        (true, &compatible[..]),
+    ] {
+        for ready in [false, true] {
+            let mut movie = Movie::new(1, 0, false);
+            movie.code = Code::Hevc;
+            let turn = Turn::start();
+            let first = if described { &vision[..] } else { &hdr[..] };
+            assert!(
+                movie
+                    .accepts_hevc_picture(described, first, 0, turn)
+                    .unwrap()
+            );
+            movie.is_ready = ready;
+            let result = movie.accepts_hevc_picture(described, next, 41_667, turn);
+            if ready {
+                assert_eq!(result.unwrap_err().kind(), ErrorKind::Unsupported);
+                assert!(!movie.refused);
+            } else {
+                assert!(!result.unwrap());
+                assert_eq!(movie.answer, Some(Kind::VideoRefused));
+            }
+        }
+    }
+    let mut next = Movie::new(2, 0, false);
+    for data in [&hdr[..], &compatible[..], &hdr[..]] {
+        assert!(
+            next.accepts_hevc_picture(false, data, 0, Turn::start())
+                .unwrap()
+        );
+    }
+}
+
+#[test]
 fn vision_rate_refuses_before_ready_and_stops_a_later_switch() {
     for ready in [false, true] {
         let mut movie = Movie::new(7, 0, false);
         movie.is_ready = ready;
         let turn = Turn::start();
         for i in 0..90 {
-            assert!(movie.accepts_vision_picture(&[], i * 33_333, turn).unwrap());
+            assert!(
+                movie
+                    .accepts_hevc_picture(true, &[], i * 33_333, turn)
+                    .unwrap()
+            );
         }
         let mut result = Ok(true);
         for i in 0..8 {
-            result = movie.accepts_vision_picture(&[], 3_000_000 + i * 16_667, turn);
+            result = movie.accepts_hevc_picture(true, &[], 3_000_000 + i * 16_667, turn);
             if result.is_err() || movie.refused {
                 break;
             }
@@ -461,7 +506,10 @@ fn vision_rate_refuses_before_ready_and_stops_a_later_switch() {
         }
         // A new stream after a seek or a new title has no earlier timestamps.
         let mut next = Movie::new(8, 0, false);
-        assert!(next.accepts_vision_picture(&[], 3_120_000, turn).unwrap());
+        assert!(
+            next.accepts_hevc_picture(true, &[], 3_120_000, turn)
+                .unwrap()
+        );
         assert!(!next.refused);
     }
 }

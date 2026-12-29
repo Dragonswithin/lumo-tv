@@ -837,3 +837,43 @@ FFmpeg decoded the original final image in all six cases from
 the retained packets. These are host results. The paused image
 on the panel remains unverified. Undo by restoring the earlier
 opening counters in Base.
+
+## HEVC color processing across a format change
+
+**December 29, source after `3940ece`.** The opening picture selects
+whether the decoder must use a second queue for Dolby Vision light
+information. A change of streams can keep the same size and timing.
+Only an opening in profile 5 had further Dolby Vision checks. A
+later profile 5 picture in a normal HEVC film could therefore reach
+the decoder without its color processing.
+
+Check before either queue accepts a new HEVC picture. A change into
+or out of profile 5 needs another decoder setup. Before the first
+picture is ready, tell the sender it may try another form. After that,
+stop the incompatible film. Keep a normal HEVC film playing across
+HDR10, HLG and compatible profile 8.1 pictures. A packet with only
+parameters has no image to check. A retry at the head of the picture
+queue retains its decision because its light information may already
+have left the packet.
+
+The host reader agreed with the previous metadata ranges and the
+original MP4 unit headers for 1,830 pictures. Both profile 5 films
+needed the extra processing for all 676 pictures. None of the other
+1,154 pictures needed it. Searching 86,479,948 bytes for every picture
+took 3.13 ms at the median of seven optimized runs on the host.
+Applying the previous search to all pictures would take 11.50 ms.
+The previous release checked only the opening in ordinary HEVC.
+The comparison measures search cost alone. CPU cost on the TV is
+unknown.
+
+An ARM test used the first real 4K packet of each film. It refused
+HDR10 and 8.1 switching to profile 5, profile 5 switching to HDR10,
+and the change in profile 5 from 24 to 60 fps. HLG to 8.1, 8.1 to
+HDR10 and 24 fps profile 5 continuing at 24 passed. A profile 5
+description at the end of a 6,287,360 byte picture caused a refusal
+before playback. A following HDR10 picture passed in a new stream.
+
+No panel or decoder trial. The [first-use memory warning](#both-halves-at-24-and-30-fps)
+remains unresolved. The HDMI path and the advertised rate limits
+are unchanged. Undo by reverting the Base checks and their build
+dependency together.

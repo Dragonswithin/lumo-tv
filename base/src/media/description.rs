@@ -8,7 +8,7 @@
 //!
 //! There are two sorts. In one, the values of the pictures mean nothing without the description. The
 //! other has an ordinary HDR picture, and the description only refines that. `is_needed` tells the
-//! first one from the others by the first picture. `Descriptions` takes the units out of all
+//! first one from the others on each picture. `Descriptions` takes the units out of all
 //! pictures and puts them into that queue. The decoder only looks there in a way of working that
 //! `video` has to choose before the start. It leaves out each picture then whose description is not
 //! there or not to its liking. So only a movie that needs them gets it, and the others play as what
@@ -44,26 +44,6 @@ const SPARE: u32 = 4;
 /// The decoder has room for so many bytes of one packet. Descriptions have some hundred.
 const LONGEST: usize = 4096;
 
-/// Where the units of a picture in Annex B begin, each with its start code and the zeros before
-/// that.
-fn begins(data: &[u8]) -> Vec<usize> {
-    let mut found = Vec::new();
-    let mut at = 2;
-    while let Some(&byte) = data.get(at) {
-        // Any other byte is in no start code, so none can end at the next two places either.
-        at += match byte {
-            0 => 1,
-            1 if data[at - 2..at] == [0, 0] => {
-                let zeros = data[..at].iter().rev().take_while(|&&byte| byte == 0);
-                found.push(at - zeros.count());
-                3
-            }
-            _ => 3,
-        };
-    }
-    found
-}
-
 /// The unit in this part of a picture, without its start code.
 fn unit(part: &[u8]) -> &[u8] {
     let code = part.iter().position(|&byte| byte == 1);
@@ -75,26 +55,31 @@ fn kind(unit: &[u8]) -> Option<u8> {
 }
 
 /// The parts of a picture that the core for HEVC does not know, each with the kind of its unit.
-fn unknown(data: &[u8]) -> Vec<(u8, Range<usize>)> {
-    let begins = begins(data);
-    let ends = begins.iter().skip(1).copied().chain([data.len()]);
-    let parts = begins.iter().copied().zip(ends).map(|(from, to)| from..to);
-    parts
-        .filter_map(|part| Some((kind(unit(&data[part.clone()]))?, part)))
-        .filter(|(kind, _)| matches!(*kind, DESCRIPTION | SECOND_LAYER))
-        .collect()
+fn unknown(data: &[u8]) -> impl Iterator<Item = (u8, Range<usize>)> + '_ {
+    // A description can follow the final slice. Search for start codes
+    // without allocating an index on every ordinary HEVC picture.
+    let mut starts = memchr::memmem::find_iter(data, &[0, 0, 1])
+        .map(|i| i - data[..i].iter().rev().take_while(|&&b| b == 0).count())
+        .chain([data.len()]);
+    let mut from = starts.next().unwrap();
+    starts.filter_map(move |end| {
+        let part = from..end;
+        from = end;
+        let code = kind(unit(&data[part.clone()]))?;
+        matches!(code, DESCRIPTION | SECOND_LAYER).then_some((code, part))
+    })
 }
 
 /// The description among these parts, without the head of its unit.
-fn description<'a>(data: &'a [u8], parts: &[(u8, Range<usize>)]) -> Option<&'a [u8]> {
-    let (_, part) = parts.iter().find(|(kind, _)| *kind == DESCRIPTION)?;
-    unit(&data[part.clone()]).get(HEAD..)
+fn description(data: &[u8], mut parts: impl Iterator<Item = (u8, Range<usize>)>) -> Option<&[u8]> {
+    let (_, part) = parts.find(|(kind, _)| *kind == DESCRIPTION)?;
+    unit(&data[part]).get(HEAD..)
 }
 
 /// Whether this picture has a description and means nothing without it. Four bits say which sort of
 /// movie it is, and 0 stands for this one. Apps call it profile 5.
 pub(super) fn is_needed(data: &[u8]) -> bool {
-    description(data, &unknown(data)).is_some_and(requires_vision)
+    description(data, unknown(data)).is_some_and(requires_vision)
 }
 
 /// Whether the picture processor can work out the light of so many pictures per second, if anybody
@@ -248,9 +233,10 @@ impl Descriptions {
     /// the core. The answer is false if the picture has to wait: there is no room for its description
     /// now, or the decoder does not read the first one yet. It can come again in both cases.
     pub fn take(&mut self, data: &mut Vec<u8>, ticks: u64) -> Result<bool> {
-        let parts = unknown(data);
+        let parts: Vec<_> = unknown(data).collect();
         // The time has to be the one of the picture, and `Pictures` never says zero.
-        let packet = description(data, &parts).and_then(|it| packet(it, ticks.max(1)));
+        let packet =
+            description(data, parts.iter().cloned()).and_then(|it| packet(it, ticks.max(1)));
         if let Some(packet) = packet {
             let Some(end) = self.store.write(self.store.head.read(), &packet)? else {
                 return Ok(false);
@@ -413,7 +399,10 @@ mod tests {
                 let mut data = [&[0, 0, 1, 0x26][..], &vec![0x55; before]].concat();
                 let at = data.len();
                 data.extend([&vec![0; zeros][..], &[1], &LIGHT].concat());
-                assert_eq!(unknown(&data), [(DESCRIPTION, at..data.len())]);
+                assert_eq!(
+                    unknown(&data).collect::<Vec<_>>(),
+                    [(DESCRIPTION, at..data.len())]
+                );
             }
         }
     }

@@ -54,6 +54,7 @@ dependencies = [
  "libc",
  "lumo-line",
  "lumo-start",
+ "memchr",
  "serde_json",
 ]
 
