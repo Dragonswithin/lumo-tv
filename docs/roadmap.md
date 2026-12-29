@@ -694,22 +694,21 @@ Lumo across a restart.
 
 ### AI control for every Lumo app
 
-**Lumo CLI and the emulator have a server. Lumo TV itself gets one with its
-first complete version. That one is not built yet.** An AI assistant should be
-able to use each Lumo app through a built-in
-[MCP](https://modelcontextprotocol.io) server.
-The model is the ArtCraft desktop apps, such as
-[PhotoCraft](https://github.com/storytold/photocraft). Every action there is
-a named command, and the app, its command line and its MCP server all run
-the same commands.
+[Phone Control](assistants.md) serves MCP on its existing encrypted
+connection. [Hub](../hub/src/mcp.rs), [Web Engine](../web/src/mcp.rs)
+and [Player](../player/src/mcp.rs) have local tools. The emulator and
+Lumo CLI have their own servers. A PC using the remote API has a
+different pairing from an assistant using the TV's MCP service.
+The version-aware connection between them remains open. The design
+follows the shared commands used by the UI, CLI and MCP in the
+ArtCraft applications such as [PhotoCraft](https://github.com/storytold/photocraft).
 
 1. **Name every action once.** Give each command an ID, a description and
    typed parameters. The screen, scripts and the MCP server use that one
    list, so an assistant can do what a person can and nothing hidden.
-2. **Put a server on the TV.** It belongs to the phone control and uses the same
-   encrypted connection and port, so Lumo TV opens no new one. An assistant is
-   paired with the number on the screen, like a phone. The TV lists it and can
-   remove it.
+2. **Use a separate pairing.** The TV displays the number for the
+   new assistant, lists it and lets the owner remove it. Keep that
+   identity separate from a remote control.
 3. **Connect it from a computer.** [`lumo-cli mcp`](https://github.com/Dragonswithin/lumo-cli#use-lumo-cli-from-an-ai-agent)
    runs there over standard input and output, which every MCP client can use.
    Today it has tools of its own for status, inputs, keys, apps, volume and

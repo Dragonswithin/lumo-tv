@@ -1,11 +1,14 @@
 # How an AI assistant uses the TV
 
-**M60-D1 · Lumo's own base · emulator only**
+**M60-D1 · Phone Control · separate assistant pairing**
 
 An AI assistant can look at the TV and, if the owner allows it, change something.
 This page says what it can do, what stays with the owner, and how a program
 connects. [`mcp`](../phone/src/mcp.rs) and [its tools](../phone/src/mcp/tools.rs) are the
-code. Nothing here is installed on a TV.
+implementation. The [reference TV](handoff.md) has Phone Control.
+The checks on its ordinary remote interface use a phone pairing.
+A separate assistant connection through the local client still needs
+verification on that TV.
 
 ## What stays with the owner
 
@@ -68,7 +71,7 @@ port. The TV knows the versions `2026-07-28`, `2025-11-25`, `2025-06-18` and `20
 answers each request with one JSON body and remembers nothing between two of them.
 
 1. `PUT /pairing/start` with `DEVICE_ID`, `DEVICE_NAME` and `"DEVICE_KIND": "assistant"`.
-   The rest is [the same as for a phone](phone-api.md#pairing).
+   The rest is [the same as for a phone](phone-api.md#pairing-a-phone).
 2. Send the key with each request, as `Authorization: Bearer KEY` or as `AUTH: KEY`. It is good
    for `/mcp` alone. The key of a phone does not work there.
 

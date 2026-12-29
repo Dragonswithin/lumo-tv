@@ -144,23 +144,24 @@ Before it starts the other programs, the base switches on
 then see no addresses of the kernel and cannot read its log. If one fails, the log names it
 and the TV starts all the same.
 
-The other programs start again when they end. `lumo-net` and `lumo-phone`, which strangers can reach,
-also do so when they hang: the base [asks them](src/parts/hearing.rs) every 30 seconds whether they still
-hear anybody, and ends one that is silent for a minute. In the emulator both were back about 90 seconds
-after they had been frozen. Without that they stayed away for the whole trial. Neither can have
-more than 64 MB of memory. In the emulator neither needed more than about 5 MB, also with as many
-connections as `lumo-phone` takes, and on the TV neither more than 7 MB. Hub and Chromecast do longer
-work, so they are not asked.
+At startup `init` runs `/system/bin/run_plfapp.sh` once. On Lumo this is the entry point for `lumo-base`.
 
-`init` starts `/system/bin/run_plfapp.sh` once. In Lumo's system that is the place of
-`lumo-base`.
+Base restarts an enabled program if it exits. It also
+[checks for a reply](src/parts/hearing.rs) from Network, Phone
+Control, Hub and Player every 30 seconds. A missing socket and an
+unanswered request both count toward a minute of silence. Base
+then stops that process and starts it again. Each has an address
+space limit of 64 MiB. Cast has [separate supervision](../docs/changes/cast.md#graphics-supervision-after-startup).
 
-The other programs start again when they end. `lumo-net` and `lumo-phone`, which strangers can reach,
-also do so when they hang: the base [asks them](src/parts/hearing.rs) every 30 seconds whether they still
-hear anybody, and ends one that is silent for a minute. In the emulator both were back about 90 seconds
-after they had been frozen. Without that they stayed away for the whole trial. Neither can have
-more than 64 MB of memory. In the emulator neither needed more than about 5 MB, also with as many
-connections as `lumo-phone` takes. Hub and Chromecast do longer work, so they are not asked.
+Earlier Network and Phone Control measurements each peaked at
+about 5 MB of address space in the guest and under 7 MB on the TV.
+The guest included a full set of 24 phone connections.
+
+In the emulator a frozen Network or Phone Control returned in
+about 90 seconds. A Hub with a missing socket returned in 93.66 s.
+The [Hub check on the TV](../docs/changes/player-install.md#isolating-the-hub-program)
+confirmed the address space limit and network isolation. No live
+service was deliberately stalled on the TV.
 
 ## Beside the original
 
