@@ -1003,3 +1003,38 @@ Only focus labels were read. Exit returned to HDMI-5 at 1080p120
 with low latency on. No code requested, no Player sign-in and no
 memory guard event. The test did not check the address, connection
 or sign-in with a household server.
+
+## Choosing the Jellyfin picture before requesting it
+
+Player can now use a server's warning that an AVC picture needs
+too many earlier pictures in memory. Check the catalog size and
+reference count against [the same table](../../line/src/cast/h264/limits.json)
+used for [actual video headers](../../line/src/cast/h264/sequence.rs).
+If even the visible size cannot fit, prefer a playable edition,
+or ask for conversion from the first request. Some servers
+report one reference regardless of the file. A low or missing
+number never replaces the checks on the coded picture.
+
+Like Litefin, Player asks for new pixels for `DOVIInvalid` as
+well as `DOVI` when no profile or compatible base is listed.
+Profile 5 always needs conversion. The existing [packet check](#a-missing-dolby-vision-label)
+still applies when the listing omits the color information.
+
+Before this change, three catalog tests failed. One asked for the
+invalid original, another accepted too many references and the
+third preferred a 1080p picture with 16 references over a playable
+720p version. All three passed after the change. Checks on either
+side of six measured boundaries included 1920 × 800 and 1920 × 801.
+The taller picture can use ten references, the shorter one sixteen.
+
+On a loopback server, give both the original and converted addresses
+different contents. Check the first playback request, the bytes
+received and the number of requests. Only the catalog entries
+changed. No household account, playback or panel check involved.
+
+| Listing | Requested picture | Playback requests |
+| --- | --- | ---: |
+| HEVC, invalid Dolby Vision without a base | Converted | 1 |
+| HEVC, profile 8 with HDR10 base | Original | 1 |
+| 1920 × 1080 AVC, ten references | Converted | 1 |
+| 1920 × 1080 AVC, eight references | Original | 1 |

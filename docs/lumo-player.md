@@ -379,10 +379,14 @@ receiver still need independent measurements.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
   subtitles. Let it draw the subtitles of a disc into the picture, but only
   after somebody has chosen them, because the picture loses 4K and HDR. Check the actual video headers before sending pictures
-  to the base. The server's reference count is insufficient.
+  to the base. A [high reference count](changes/player-install.md#choosing-the-jellyfin-picture-before-requesting-it)
+  can rule out an AVC edition at listing time. A low count cannot
+  prove it will play.
   For [Dolby Vision profile 5](changes/player-install.md#dolby-vision-through-jellyfin)
   prefer a compatible edition. Otherwise the native client asks Jellyfin
-  for 1080p SDR or smaller. Conversion needs server support.
+  for 1080p SDR or smaller. An invalid Dolby Vision listing without
+  a profile or compatible base receives the same treatment.
+  Conversion needs server support.
   If the first packets show profile 5 in a file listed as SDR,
   try [one matching version](changes/player-install.md#reopening-a-compatible-version)
   with the same runtime and track choices. Continue Watching

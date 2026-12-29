@@ -6,6 +6,7 @@ use super::*;
 use crate::library::books::{is_one, merge};
 use crate::library::music::Part;
 use crate::library::search::ranked;
+use lumo_line::cast::h264::Sequence;
 use lumo_line::cast::video::{Code, DOLBY_VISION};
 use std::collections::HashSet;
 
@@ -93,18 +94,20 @@ fn picture(data: &Value) -> Option<Picture> {
     // Profile 5 has no ordinary HDR picture. A container change
     // keeps those pixels and can fail before playback. Let the server
     // map the colors until the TV's first-use memory fault is resolved.
-    // Older listings may give only DOVI with no compatible base layer.
+    // As in Litefin, a DOVI or DOVIInvalid listing without a
+    // profile needs evidence of a usable base layer.
     let kind = data["VideoRangeType"].as_str();
     let profile = number(&data["DvProfile"]);
     let map_colors = profile == Some(5)
-        || kind == Some("DOVI")
-            && profile.is_none()
+        || kind.is_some_and(|s| {
+            s.eq_ignore_ascii_case("DOVI") || s.eq_ignore_ascii_case("DOVIInvalid")
+        }) && profile.is_none()
             && number(&data["DvBlSignalCompatibilityId"]).unwrap_or(0) == 0;
     let range = match kind {
         _ if map_colors => Range::DolbyVision,
         Some("HDR10" | "HDR10Plus") => Range::Hdr10,
         Some("HLG") => Range::Hlg,
-        Some(s) if s.starts_with("DOVI") => Range::DolbyVision,
+        Some(s) if s.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("DOVI")) => Range::DolbyVision,
         _ => Range::Sdr,
     };
     let rate = data["AverageFrameRate"]
@@ -131,7 +134,15 @@ fn picture(data: &Value) -> Option<Picture> {
         _ => None,
     };
     let max = code.and_then(|c| {
-        let rate = c.rate([width.try_into().ok()?, height.try_into().ok()?])?;
+        let size = [width.try_into().ok()?, height.try_into().ok()?];
+        // A low or missing estimate says nothing about the packets.
+        // A high one can save a failed request or select a better edition.
+        if c == Code::H264
+            && number(&data["RefFrames"]).is_some_and(|n| !Sequence::can_store(size, n))
+        {
+            return None;
+        }
+        let rate = c.rate(size)?;
         Some(if range == Range::DolbyVision {
             rate.min(DOLBY_VISION)
         } else {
@@ -679,6 +690,68 @@ mod tests {
         smaller["Height"] = 1440.into();
         smaller["AverageFrameRate"] = 60.into();
         assert!(original(&smaller));
+    }
+
+    #[test]
+    fn a_dolby_vision_listing_without_a_usable_base_needs_conversion() {
+        let mut video = json!({
+            "Codec":"hevc", "Width":1920, "Height":1080, "AverageFrameRate":24, "BitDepth":10
+        });
+        for kind in ["DOVIInvalid", "doviinvalid", "dovi", "DOVI"] {
+            video["VideoRangeType"] = kind.into();
+            video["DvBlSignalCompatibilityId"] = Value::Null;
+            let film = picture(&video).unwrap();
+            assert_eq!(film.range, Range::DolbyVision, "{kind}");
+            assert!(!film.is_original, "{kind}");
+            video["DvBlSignalCompatibilityId"] = 1.into();
+            assert!(picture(&video).unwrap().is_original, "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_known_avc_reference_excess_skips_the_original_request() {
+        let mut video = json!({
+            "Codec":"h264", "BitDepth":8, "AverageFrameRate":24, "Height":1080, "Width":1920
+        });
+        // An absent or low estimate never replaces the check of the actual headers.
+        assert!(picture(&video).unwrap().is_original);
+        for (width, height, maximum) in [
+            (1920, 1080, 8),
+            (1440, 1080, 9),
+            (1920, 800, 16),
+            (1920, 801, 10),
+            (1536, 960, 16),
+            (1552, 960, 12),
+        ] {
+            video["Width"] = width.into();
+            video["Height"] = height.into();
+            video["RefFrames"] = maximum.into();
+            assert!(picture(&video).unwrap().is_original, "{width}x{height}");
+            video["RefFrames"] = (maximum + 1).into();
+            assert!(!picture(&video).unwrap().is_original, "{width}x{height}");
+        }
+        video["Codec"] = "hevc".into();
+        assert!(picture(&video).unwrap().is_original);
+    }
+
+    #[test]
+    fn prefer_a_playable_edition_over_avc_that_exceeds_the_reference_limit() {
+        let data = json!({
+            "Id":"a".repeat(32), "Name":"Coast", "Type":"Movie",
+            "MediaSources":[
+                {"Id":"b".repeat(32),"MediaStreams":[{
+                    "Type":"Video","Codec":"h264","Width":1920,"Height":1080,
+                    "BitDepth":8,"AverageFrameRate":24,"RefFrames":16
+                }]},
+                {"Id":"c".repeat(32),"MediaStreams":[{
+                    "Type":"Video","Codec":"h264","Width":1280,"Height":720,
+                    "BitDepth":8,"AverageFrameRate":24,"RefFrames":4
+                }]}
+            ]
+        });
+        let (source, title) = details(&data, None, |_, _, _| true).unwrap();
+        assert_eq!(source["Id"], "c".repeat(32));
+        assert!(title.picture.is_original);
     }
 
     #[test]

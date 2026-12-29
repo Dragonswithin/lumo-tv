@@ -21,14 +21,21 @@ impl Sequence {
     /// played 1920×800 but showed 232 of 240 frames at 1600×960.
     /// Crop and pixel aspect do not change the decoder's input.
     pub fn fits(self) -> bool {
+        Self::can_store(self.coded, self.references)
+    }
+
+    /// A catalog may report only the visible size. If even that size
+    /// cannot fit, skip the original. Admission still checks the coded
+    /// size and reference count of every sequence before playback.
+    pub fn can_store(size: [u16; 2], references: u32) -> bool {
         const LIMITS: &[[u16; 3]] = &include!("limits.json");
-        let [width, height] = self.coded;
+        let [width, height] = size;
         width > 0
             && height > 0
-            && Code::H264.attempt(self.coded).is_some()
-            && LIMITS.iter().any(|&[w, h, count]| {
-                width <= w && height <= h && self.references <= u32::from(count)
-            })
+            && Code::H264.attempt(size).is_some()
+            && LIMITS
+                .iter()
+                .any(|&[w, h, count]| width <= w && height <= h && references <= u32::from(count))
     }
 }
 
