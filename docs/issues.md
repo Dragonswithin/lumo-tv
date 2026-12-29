@@ -126,7 +126,9 @@ and the earlier manager comparison have different scope.
   listed the four installed programs and the phone opened Player.
   The [prepared update](changes/player-install.md#resume-on-return-to-a-title)
   passed address review, mixed folders and one-press Resume in the
-  guest. Check home network discovery, Resume on the panel and physical
+  guest. [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
+  the ARM guest paused beyond the cut and saved 5,907 ms on the server.
+  Check home network discovery, Resume, the picture at the cut and physical
   removal separately.
 
 ## Release blockers and hardware limits

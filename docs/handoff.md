@@ -10,10 +10,11 @@ paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Prepared for a later update** `769becf40d99` adds the [Resume
+**Prepared for a later update** `258c1e982f72` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
-address review, mixed folders and rear Input dismissal. The isolated
-guest passed. The reference TV remains on the installed release above.
+address review, mixed folders, rear Input dismissal, Cast timings
+and [conversion during a film](changes/player-install.md#a-larger-sequence-after-playback-begins).
+The isolated guest passed. The reference TV remains on the installed release above.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.
@@ -23,8 +24,8 @@ Earlier release pairs below are historical measurements.
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
 [the Cast visit](changes/cast.md#a-failed-cast-title-and-back).
-The separate [draw timing trial](changes/cast-portrait.md#measuring-a-new-picture-with-and-without-controls)
-passed startup in the guest. It has no physical playback result.
+The [draw timing trial](changes/cast-portrait.md#measuring-a-new-picture-with-and-without-controls)
+is in the prepared update. It has no physical playback result.
 
 The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
 is a known issue. The viewer found both playback orders in sync

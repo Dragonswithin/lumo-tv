@@ -370,3 +370,26 @@ One forward package is ready from `141d1880ebd3`. Only Base, Player,
 the additions checksum and the release number differ. Both Web
 compatibility checks accepted the unchanged receiver and media sources.
 The TV has not received this update.
+
+## A larger sequence after playback begins
+
+A film can outgrow the decoder after opening successfully. In the
+[ten-second Jellyfin test](../../player/README.md#when-the-picture-changes-during-a-film)
+Player withheld the oversized sequence, asked once for conversion and
+restored the upright shape on the 4.000 s picture. The display clock
+in that test came from a local peer.
+
+The same silent film ran with the real ARM programs in the closed
+guest on `258c1e982f72`. A virtual phone opened Player from Apps.
+A disposable Jellyfin 12.4 account approved Quick Connect. The
+clock was moving at 5,751 ms, beyond the change. Pause held at
+5,907 ms. Back returned to Resume, Jellyfin saved 5,907 ms and
+Back again returned to the same search row. Sign-out and return to
+HDMI-5 passed. The guest cannot establish smooth motion or verify
+the physical panel.
+
+A forward update from `141d1880ebd3` now includes the preceding Player
+work, the [Cast timing change](cast-portrait.md#measuring-a-new-picture-with-and-without-controls)
+and this Player build. Base, Cast and Player match the checked
+components. The additions checksum and release version are the only
+other differences. The TV still runs `141d1880ebd3`.
