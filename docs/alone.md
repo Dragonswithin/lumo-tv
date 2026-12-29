@@ -105,6 +105,23 @@ version without a picture or without working keys goes by itself.
 The TV refuses a package with another signature and the version that it has already. It cannot know whether a version is
 older or was withdrawn. `alone.sh` refuses to sign one that is marked `SUPERSEDED`.
 
+### Space for a trial
+
+The updated installer can reclaim space left by an earlier unconfirmed
+trial. It first identifies the running version and both startup selections.
+If it cannot read a selection, the update stops before cleanup. Only a
+missing `next` link means that no trial is pending. A repeated offer uses
+an empty slot, so the previous selection remains usable until the new
+link is in place.
+
+Cleanup recognizes a release directory by its exact version name,
+matching version file and Base program. It moves it to the reserved
+draft name before deletion so another update can finish interrupted
+cleanup. Other directories and links stay in place. An unknown running
+system cannot select first installation. These checks passed on a
+disposable filesystem, including simulated interruptions and low space.
+The reference TV is still on the earlier installer.
+
 ### Removing Lumo Player
 
 Turning Player off keeps its local login. To end the session on

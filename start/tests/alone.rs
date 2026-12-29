@@ -135,3 +135,86 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
     assert_eq!(fs::read_dir(system).unwrap().count(), 2);
     assert_eq!(tv.start().unwrap(), "2");
 }
+
+#[test]
+fn only_known_unused_releases_are_reclaimed() {
+    use std::os::unix::fs::symlink;
+
+    let Some(tv) = support::inside("only_known_unused_releases_are_reclaimed") else {
+        return;
+    };
+    let system = &tv.system;
+    let original = releases::replace(system, &tv.archive("1", "A")).unwrap();
+    let two = tv.archive("2", "A");
+    let version = releases::version_in(&two).unwrap();
+    let folder = system.join("lumo");
+
+    // An unrelated directory may even happen to have the new release's name.
+    let collision = folder.join(format!("r-{version}"));
+    let notes = folder.join("r-notes");
+    let alias = folder.join("r-aabbccddeeff");
+    lumo_start::install::writable(system, || {
+        fs::create_dir(&collision)?;
+        fs::write(collision.join("keep"), "owner")?;
+        fs::create_dir(&notes)?;
+        fs::write(notes.join("keep"), "notes")?;
+        symlink(&notes, &alias)
+    })
+    .unwrap();
+    let pending = releases::offer(system, &two, &original).unwrap();
+    assert_eq!(pending, folder.join(format!("r-{version}-2")));
+    // Repeating an offer must not replace the bytes behind a live link.
+    let again = releases::offer(system, &two, &original).unwrap();
+    assert_eq!(again, folder.join(format!("r-{version}-3")));
+    assert_eq!(releases::next(system), Some(again.clone()));
+    assert!(pending.join("bin/lumo-base").is_file());
+    // A subsequent offer may remove the older trial, but not the selection.
+    let last = releases::offer(system, &tv.archive("3", "A"), &original).unwrap();
+    assert!(!pending.exists());
+    assert!(again.join("bin/lumo-base").is_file());
+    assert_eq!(releases::next(system), Some(last.clone()));
+    // Discard the pending update.
+    releases::settle(system, &original).unwrap();
+    assert!(original.exists() && !again.exists() && !last.exists());
+    assert_eq!(fs::read(collision.join("keep")).unwrap(), b"owner");
+    assert_eq!(fs::read(notes.join("keep")).unwrap(), b"notes");
+    assert_eq!(fs::read_link(alias).unwrap(), notes);
+}
+
+#[test]
+fn an_unknown_selection_stops_the_offer_before_cleanup() {
+    use std::os::unix::fs::symlink;
+
+    let Some(tv) = support::inside("an_unknown_selection_stops_the_offer_before_cleanup") else {
+        return;
+    };
+    let system = &tv.system;
+    let original = releases::replace(system, &tv.archive("1", "A")).unwrap();
+    let old = releases::offer(system, &tv.archive("2", "A"), &original).unwrap();
+    let three = tv.archive("3", "A");
+    let folder = system.join("lumo");
+    let next = folder.join("next");
+    lumo_start::install::writable(system, || {
+        fs::remove_file(&next)?;
+        symlink("../somewhere", &next)
+    })
+    .unwrap();
+    let before = tv.folder();
+    assert!(releases::offer(system, &three, &original).is_err());
+    assert_eq!(tv.folder(), before);
+    assert_eq!(
+        fs::read_link(&next).unwrap(),
+        std::path::Path::new("../somewhere")
+    );
+    assert!(old.join("bin/lumo-base").is_file());
+    lumo_start::install::writable(system, || {
+        fs::remove_file(&next)?;
+        fs::remove_file(folder.join("current"))?;
+        fs::write(folder.join("current"), "incomplete")
+    })
+    .unwrap();
+    let before = tv.folder();
+    assert!(releases::offer(system, &three, &original).is_err());
+    assert_eq!(tv.folder(), before);
+    assert!(old.join("bin/lumo-base").is_file());
+}

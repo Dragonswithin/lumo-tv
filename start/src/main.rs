@@ -267,14 +267,25 @@ fn read(largest: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Match the running system before choosing how to stage an archive.
+/// Only the unmodified partition and a known reversible installation
+/// allow first installation. An unknown live tree must never turn a
+/// normal trial into a replacement.
+fn running_release(system: &Path, seen: &Path, reversible: &Path) -> Result<Option<PathBuf>> {
+    if is_same(system, seen) || is_same(reversible, seen) {
+        return Ok(None);
+    }
+    releases::running(system, seen).map(Some)
+}
+
 fn release(places: &Places) -> Result<()> {
     model::check(&places.root)?;
     let archive = read(LARGEST)?;
     cover::lift(&places.system)?;
     let system = &places.system;
-    let release = match releases::running(system, &places.seen) {
-        Ok(running) => releases::offer(system, &archive, &running)?,
-        Err(_) => releases::replace(system, &archive)?,
+    let release = match running_release(system, &places.seen, &places.folder.join(TREE))? {
+        Some(running) => releases::offer(system, &archive, &running)?,
+        None => releases::replace(system, &archive)?,
     };
     let version = releases::version(&release);
     println!("version {}", version.as_deref().unwrap_or("unknown"));
@@ -585,4 +596,23 @@ fn note(text: &str) {
     if let Ok(mut log) = log {
         let _ = log.write_all(format!("<6>lumo: start: {text}\n").as_bytes());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_missing_or_unidentified_live_mount_cannot_select_first_installation() {
+    let root = env::temp_dir().join(format!("lumo-choice-{}", std::process::id()));
+    let reversible = root.join("data/tree");
+    let system = root.join("system");
+    let live = system.join("lumo/r-1234567890ab");
+    let choose = |seen: &Path| running_release(&system, seen, &reversible);
+    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(&reversible).unwrap();
+    fs::create_dir_all(&live).unwrap();
+    assert_eq!(choose(&system).unwrap(), None);
+    assert_eq!(choose(&reversible).unwrap(), None);
+    assert_eq!(choose(&live).unwrap(), Some(live.clone()));
+    assert!(choose(&root.join("absent")).is_err());
+    assert!(choose(&root).is_err());
+    fs::remove_dir_all(root).unwrap();
 }
