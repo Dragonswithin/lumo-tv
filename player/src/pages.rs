@@ -63,6 +63,8 @@ pub struct Visit {
     servers: Vec<Server>,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
+    /// The names of the lists on the way here, for a return to one of them.
+    trail: Vec<(String, String)>,
     details: Option<details::Details>,
     languages: details::Languages,
     search: String,

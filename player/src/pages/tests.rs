@@ -171,6 +171,27 @@ fn all_films_and_a_search_hit_are_reachable() {
 }
 
 #[test]
+fn a_list_keeps_its_name_on_the_way_back() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    let home = read(&mut v, &mut s, "home");
+    let shows = open(&home, "Shows");
+    let show = open(&read(&mut v, &mut s, &shows), "Low Tide Radio");
+    let season = target(&read(&mut v, &mut s, &show).rows[1]);
+    let episode = target(&read(&mut v, &mut s, &season).rows[3]);
+    read(&mut v, &mut s, &episode);
+    let id = episode.strip_prefix("title.").unwrap();
+    v.stopped(id, Duration::from_secs(63), false);
+    for (list, name) in [
+        (&season, "Season 2"),
+        (&show, "Low Tide Radio"),
+        (&shows, "Shows"),
+    ] {
+        assert_eq!(read(&mut v, &mut s, list).title, name);
+    }
+}
+
+#[test]
 fn resume_restart_track_choice_and_position_after_a_return() {
     let mut v = Visit::new(8);
     let mut s = Sample::default();

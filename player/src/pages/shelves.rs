@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! One list kept through a visit to a title. Bound the row count on
-//! the wire even for a full 5,000-item library.
+//! One list kept through a visit to a title, with the names of those
+//! before it. Bound the row count on the wire even for a full
+//! 5,000-item library.
 use super::*;
 use crate::library::{Home, Item};
 use std::time::Duration;
 
 const ROWS: usize = 56; // eight groups of seven visible rows
+const TRAIL: usize = 24; // as many pages as Base can go back
 
 pub(super) struct Shelf {
     pub name: String,
@@ -100,6 +102,7 @@ impl Visit {
     pub(super) fn clear_shelves(&mut self) {
         self.home = None;
         self.shelf = None;
+        self.trail.clear();
         self.details = None;
         self.search.clear();
         self.languages = Default::default();
@@ -160,10 +163,19 @@ impl Visit {
                     .chain(self.shelf.iter().flat_map(|s| &s.items))
                     .find(|item| item.id == id)
                     .map(|item| item.name.clone())
+                    .or_else(|| {
+                        let mut trail = self.trail.iter();
+                        trail.find(|(list, _)| list == name).map(|(_, t)| t.clone())
+                    })
                     .unwrap_or_else(|| "Library".into());
                 (label, library.list(id)?)
             }
         };
+        self.trail.retain(|(list, _)| list != name);
+        if self.trail.len() == TRAIL {
+            self.trail.remove(0);
+        }
+        self.trail.push((name.into(), title.clone()));
         let shelf = Shelf {
             name: name.into(),
             title,
