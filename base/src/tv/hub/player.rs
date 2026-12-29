@@ -18,8 +18,11 @@ mod movie;
 mod photo;
 mod posters;
 mod skip;
+mod unfinished;
 pub use movie::Picture;
 pub use photo::{Photo, Words as PhotoWords};
+
+pub(in crate::tv) use unfinished::Unfinished;
 
 pub(super) const LINK: &str = "tv.player";
 const HELP: &str = "Films, series and music from your Jellyfin server, music from Navidrome and photos from Immich.";
@@ -34,6 +37,8 @@ pub(super) struct Visit {
     movie: movie::Session,
     posters: posters::Posters,
     photo: Option<photo::Show>,
+    /// The page of a film that was cut off. It comes after the first page.
+    unfinished: Option<String>,
     /// The page that comes next is another part of this list and takes its place.
     beside: bool,
     pub(super) ticket: u64,
@@ -168,6 +173,7 @@ impl Tv {
             movie: movie::Session::default(),
             posters: posters::Posters::default(),
             photo: None,
+            unfinished: self.unfinished.take().and_then(|film| film.page(now)),
             beside: false,
             ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
@@ -341,8 +347,13 @@ impl Tv {
             self.player_failed(ticket, now);
             return true;
         };
+        let is_signed_in = page.rows.iter().any(|row| row.id == "search");
         visit.accept_player_page(name, page, now);
+        let unfinished = visit.player.as_mut().and_then(|p| p.unfinished.take());
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        if let Some(page) = unfinished.filter(|_| is_signed_in) {
+            self.ask_player(&page, None, now);
+        }
         true
     }
 

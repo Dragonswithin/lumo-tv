@@ -392,9 +392,12 @@ receiver still need independent measurements.
   chapters. A book that somebody has begun is under Continue Listening
   on the first page.
 * Selecting another input or losing the visit ends playback.
-  Reopen Player through Apps and use Resume after the normal
-  lock checks. Keeping a paused visit across input changes is
-  still planned.
+  Reopen Player through Apps after the normal lock checks. For four
+  hours it goes on to the page of a film that was cut off, with
+  Resume selected, and Back leads to the first page. Music and books
+  open on the first page. Switching the TV off forgets the film.
+  Its place stays on the server. Keeping the picture itself paused
+  across input changes is still planned.
 
 ## Interfaces and installation
 

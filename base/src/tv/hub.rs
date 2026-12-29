@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 mod locks;
 mod player;
 mod shortcut;
+pub(in crate::tv) use player::Unfinished;
 pub use player::{Photo as PlayerPhoto, PhotoWords, Picture as PlayerPicture};
 mod web;
 
