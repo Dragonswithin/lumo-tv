@@ -90,6 +90,60 @@ fn the_display_decides_the_first_picture_and_what_to_save() {
 }
 
 #[test]
+fn a_pause_updates_the_title_and_server_when_the_clock_finally_holds() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    let ms = Duration::from_millis;
+    c.hear(&Message::new(7, Kind::VideoReady, 0), now);
+    c.hear(&Message::new(7, Kind::Clock, 7_210_000), now);
+    c.order(Order::Pause, now);
+    assert_eq!(
+        saves(&mut c),
+        [(Moment::Begins, ms(7210)), (Moment::Paused, ms(7210))]
+    );
+    // A clock already in flight can say the same as the first Held.
+    // Neither this reply nor a repeated Held warrants an extra report.
+    c.hear(&Message::new(7, Kind::Clock, 7_342_000), now + ms(132));
+    assert!(saves(&mut c).is_empty());
+    for delay in [133, 233, 333] {
+        c.hear(&Message::new(7, Kind::Held, 7_342_000), now + ms(delay));
+    }
+    let held: Vec<_> = c
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Tell(News::Film(film)) if film.state == State::Paused => Some(film.position),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(held, [ms(7342)]);
+    c.order(Order::Stop, now + sec(1));
+    assert_eq!(
+        saves(&mut c),
+        [(Moment::Paused, ms(7342)), (Moment::Ends, ms(7342))]
+    );
+}
+
+#[test]
+fn pause_without_clock_movement_and_a_late_hold_after_play_are_quiet() {
+    let now = Instant::now();
+    let mut c = film(now, true);
+    ready(&mut c, now, 4);
+    c.order(Order::Pause, now);
+    c.hear(&Message::new(7, Kind::Held, 4_000_000), now);
+    c.order(Order::Play, now);
+    c.hear(&Message::new(7, Kind::Held, 4_040_000), now);
+    assert_eq!(
+        saves(&mut c),
+        [
+            (Moment::Begins, sec(4)),
+            (Moment::Paused, sec(4)),
+            (Moment::Plays, sec(4)),
+        ]
+    );
+}
+
+#[test]
 fn a_paused_jump_waits_for_its_own_picture_and_disregards_the_previous_end() {
     let now = Instant::now();
     let mut c = film(now, true);
