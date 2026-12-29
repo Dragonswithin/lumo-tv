@@ -710,3 +710,35 @@ checked the address editor, a moving keyboard, menus, volume, notices
 and partial repaints over changing pages. The render verifies
 composition. Measure response and movement separately on the TV.
 Reverting the Base change restores the earlier see-through overlay.
+
+## Fading only the letters in Settings help
+
+The [first Down press](#first-settings-opening-with-the-idle-clear)
+on `3b77b8530a63` missed a refresh at every step. On the host,
+1.46 million of the 2.05 million pixels marked during this move
+were in the help area. Each step repainted room for four lines,
+even with a short caption.
+
+Base now keeps the bounds of the letters when it wraps the help.
+The bounds follow the same kerning, rounding, accents and overhang
+as drawing. The last step of the fade clears the old bounds before
+the new words can replace them. An empty line has no pixels to mark.
+The timing of the focus, fade and scroll stays the same.
+
+On the host, sample 20 draws after each key, starting with Settings
+at rest. The hashes of all 180 images agreed with the old version.
+Count the pixels marked for repainting over each group of steps.
+
+| Keys | Previous | With letter bounds |
+| --- | ---: | ---: |
+| First Down | 2,053,744 | 1,664,684 |
+| Second Down | 2,053,744 | 1,030,561 |
+| OK | 642,432 | 642,432 |
+| Three moves in Picture | 6,053,040 | 4,755,394 |
+| Three moves with scrolling | 13,974,240 | 11,284,175 |
+
+Giving each line a separate rectangle cost more time on the host.
+Keep one rectangle. Compare the first two moves and video counters
+on the same 4K60 fixture. Host redraw counts alone cannot show the
+cadence of the TV. Reverting this Base change restores the full
+four-line rectangle without changing any settings.

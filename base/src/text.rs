@@ -59,6 +59,13 @@ struct Letter {
 }
 
 impl Letter {
+    /// The rectangle occupied by the letter, including any overhang.
+    fn area(&self, x: i32, y: i32, place: i32) -> Area {
+        let [width, height] = self.size.map(i32::from);
+        let left = x + (place + 32) / 64 + i32::from(self.corner[0]);
+        Area::new(left, y + i32::from(self.corner[1]), width, height)
+    }
+
     const fn new(code: u16, mask: u32, size: [u8; 2], corner: [i8; 2], advance: u16) -> Self {
         Self {
             mask,
@@ -120,6 +127,19 @@ impl Font {
             before = Some(letter);
         }
         place
+    }
+
+    /// Bounds of the letter masks, before clipping. A space can move
+    /// the pen without adding any ink to the line.
+    pub(crate) fn bounds(&self, x: i32, y: i32, text: &str) -> Area {
+        let mut bounds = Area::default();
+        self.line(text, |place, letter| {
+            let area = letter.area(x, y, place);
+            if !area.is_empty() {
+                bounds = bounds.around(area);
+            }
+        });
+        bounds
     }
 
     /// How wide a text is, in pixels.
@@ -195,9 +215,7 @@ impl Canvas {
         }
         let mut drawn = Area::default();
         font.line(text, |place, letter| {
-            let [width, height] = letter.size.map(i32::from);
-            let x = x + (place + 32) / 64 + i32::from(letter.corner[0]);
-            let area = self.placed(Area::new(x, y + i32::from(letter.corner[1]), width, height));
+            let area = self.placed(letter.area(x, y, place));
             let seen = self.on_canvas(area);
             if !seen.is_empty() {
                 self.letter(area, seen, &font.masks[letter.mask as usize..], color);
@@ -309,6 +327,15 @@ mod tests {
             Area::new(columns.start as i32, y as i32, width, 1)
         });
         rows.fold(Area::default(), Area::around)
+    }
+
+    #[test]
+    fn line_bounds_match_the_masks_on_the_canvas() {
+        for font in FONTS {
+            for text in ["", "   ", " jÅg ", "VÁ Tÿ", "42…", "漢?"] {
+                assert_eq!(font.bounds(100, 300, text), covered(font, text), "{text:?}");
+            }
+        }
     }
 
     #[test]

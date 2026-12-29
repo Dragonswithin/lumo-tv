@@ -457,6 +457,35 @@ fn the_help_waits_until_the_focus_rests() {
 }
 
 #[test]
+fn fading_help_clears_old_lines_and_repaints_only_the_new_words() {
+    let with_help = |help: &str| {
+        let mut next = page(6, 2);
+        next.help = help.into();
+        scene(next)
+    };
+    let mut tv = Tv::new();
+    let short = with_help("jÅg");
+    tv.rest(&with_help(
+        &"Several lines of help for the current row. ".repeat(5),
+    ));
+    // Each redraw starts with the pixels left by the previous one.
+    for next in [&short, &with_help(""), &short] {
+        tv.rest(next);
+        let mut fresh = Tv::new();
+        fresh.rest(next);
+        assert!(tv.canvas.pixels() == fresh.canvas.pixels());
+    }
+    tv.changed();
+    let empty = with_help("");
+    tv.draw(&empty);
+    tv.now += PICTURE;
+    tv.draw(&empty);
+    let area = tv.changed();
+    assert!(!area.is_empty());
+    assert!(area.width < PANEL.width / 4 && area.height < 60, "{area:?}");
+}
+
+#[test]
 fn nothing_stands_still_between_the_bar_and_the_help() {
     // Two rows without anything that moves for longer than the bar.
     let mut names = page(12, 4);

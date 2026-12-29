@@ -53,14 +53,6 @@ const LINE: i32 = 42;
 pub const LINES: usize = 4;
 /// The first line of the help stands on this row.
 const FIRST: i32 = LIST.bottom() + 58;
-/// The help with all parts of its letters, and nothing else.
-const HELP: Area = Area::new(
-    PANEL.x + WORDS - 4,
-    FIRST - 38,
-    WIDTH + 8,
-    38 + LINE * (LINES as i32 - 1) + 12,
-);
-
 const MOVE: Duration = Duration::from_millis(160);
 const HELP_FADE: Duration = Duration::from_millis(110);
 
@@ -99,6 +91,7 @@ pub struct Sheet {
     /// The help on the screen, and its lines.
     help: String,
     lines: Vec<String>,
+    help_area: Area,
     /// The ways to the values in `now`, in their order.
     glides: [Glide; 7],
     now: Now,
@@ -135,9 +128,14 @@ fn knob(page: &Page) -> f32 {
     row.map_or(0.0, |row| row.value.knob())
 }
 
-fn wrapped(help: &str) -> Vec<String> {
+fn wrapped(help: &str) -> (Vec<String>, Area) {
     let lines = SMALL.lines(help, WIDTH, LINES);
-    lines.into_iter().map(Into::into).collect()
+    let area = lines
+        .iter()
+        .zip((FIRST..).step_by(LINE as usize))
+        .map(|(line, y)| SMALL.bounds(PANEL.x + WORDS, y, line))
+        .fold(Area::default(), Area::around);
+    (lines.into_iter().map(Into::into).collect(), area)
 }
 
 impl Sheet {
@@ -145,12 +143,14 @@ impl Sheet {
     pub fn new(page: &Page) -> Self {
         let [bar, scrolled, from, to, knob, works] = targets(page);
         let glide = |value| Glide::new(value, MOVE);
+        let (lines, help_area) = wrapped(&page.help);
         Self {
             page: page.clone(),
             list: cache::List::default(),
             scrolling: false,
             help: page.help.clone(),
-            lines: wrapped(&page.help),
+            lines,
+            help_area,
             glides: [
                 glide(bar),
                 glide(scrolled),
@@ -215,7 +215,7 @@ impl Sheet {
         let is_old = self.help != self.page.help;
         if is_old && is_gone {
             self.help.clone_from(&self.page.help);
-            self.lines = wrapped(&self.help);
+            (self.lines, self.help_area) = wrapped(&self.help);
         }
         let help = if is_old && !is_gone { 0.0 } else { 1.0 };
         let help = self.glides[6].toward(help, now);
@@ -226,8 +226,10 @@ impl Sheet {
             help,
             ..self.now
         };
-        if help != before.help {
-            changes.areas.push(HELP);
+        if help != before.help && !self.help_area.is_empty() {
+            // Replace the text only once its old masks have faded out.
+            // Repaint those masks without touching unused help lines.
+            changes.areas.push(self.help_area);
         }
         let scrolls = self.now.scrolled != before.scrolled;
         self.scrolling = scrolls;
