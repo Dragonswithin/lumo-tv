@@ -5,10 +5,16 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `1e5b2454a487` from `8eadb1e` kept movies
+**Installed release** `eb5d6195f17a` from `a1a020e` keeps the
+last accepted movie position during small page movements.
+[Four resolution switches](changes/cast-presentation.md#the-page-and-the-decoder-change-size-at-different-times)
+on the TV needed no placement calls. Both clips finished with 432
+decoded and 430 shown, no reported omissions. Two pictures per
+clip remain unaccounted for.
+
+**Previous release** `1e5b2454a487` from `8eadb1e` kept movies
 in place across small changes in the fitted picture. On the TV
 [the page moved earlier](changes/cast-presentation.md#the-page-and-the-decoder-change-size-at-different-times).
-The next comparison keeps the last accepted page position too.
 The [shorter buffer test](changes/cast-streaming.md#a-shorter-forward-buffer-on-our-own-page)
 removed two repeat downloads in the guest. Playback still stalled.
 

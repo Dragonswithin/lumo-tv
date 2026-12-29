@@ -4,7 +4,7 @@
 //! The TV has four processors. One of them alone takes too long to write a large picture
 //! into the screen memory, because it waits for every write. `share` hands out the parts of
 //! such work: the calling thread and the helpers each take the next one until none is left.
-//! So a helper that comes late costs no time, and without any the caller does everything.
+//! A helper that comes late takes no rows from the caller, but still has to answer.
 //!
 //! The helpers start with the first work and then sleep until there is more. To wake them
 //! takes a fifth of the time that new threads take, but still about a tenth of a
@@ -21,8 +21,14 @@ use std::thread::Builder;
 /// One for each processor of the TV, without the one of the caller.
 const HELPERS: usize = 3;
 
-/// Less than this many pixels, like a step in the menu, is done in time without help.
+/// Small changes to the canvas in ordinary memory are quicker without help.
 const LARGE: usize = WIDTH * HEIGHT / 10;
+
+/// The hidden frame is slower to write. Moving the selection in Settings marks about
+/// 117,000 to 171,000 pixels there, with missed refreshes during a 4K movie. Start at
+/// half the canvas threshold so the helpers take those rows but leave a help fade
+/// of up to 80,000 pixels to the caller.
+const LARGE_WRITE: usize = LARGE / 2;
 
 /// The place of a thread that draws, where 0 is usual and -20 the very first. If it shares a
 /// processor with a usual one, this gives it nine tenths of the time, and it need not wait
@@ -53,7 +59,20 @@ static CREW: LazyLock<Mutex<Crew>> = LazyLock::new(|| Mutex::new(Crew::start()))
 /// Call `each` with every one of the parts, which have so many pixels together. If there
 /// are many, several threads do that, in any order. Returns when all parts are done.
 pub fn share<T>(pixels: usize, parts: impl Iterator<Item = T> + Send, each: impl Fn(T) + Sync) {
-    if pixels < LARGE {
+    share_if(pixels >= LARGE, parts, each);
+}
+
+/// Write disjoint rows to screen memory, where even a partial update can take a refresh.
+pub fn write_rows<T>(
+    pixels: usize,
+    rows: impl Iterator<Item = T> + Send,
+    write: impl Fn(T) + Sync,
+) {
+    share_if(pixels >= LARGE_WRITE, rows, write);
+}
+
+fn share_if<T>(many: bool, parts: impl Iterator<Item = T> + Send, each: impl Fn(T) + Sync) {
+    if !many {
         return parts.for_each(each);
     }
     match CREW.try_lock() {

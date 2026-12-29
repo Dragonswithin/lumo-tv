@@ -803,3 +803,54 @@ writing it. On the seven single steps of that move, writing averaged
 This puts the slower steps early in the first visit. The later
 visit also had a previous menu opening and no file transfer left.
 Compare those factors independently before choosing a fix.
+
+## The first opening and the first seconds of playback
+
+On `eb5d6195f17a` try the same four keys in the opposite order
+of visits. Start with the first visit to Settings on this boot,
+15 s into the film. On the second visit open at 4 s. For the last
+test keep the same timing and stop writing the file on the PC from
+29,360,128 bytes until the menu closes. All times below are from
+the first PLAYING report. The Cast receiver and TV were unchanged
+throughout. No live logging or status requests during playback.
+
+| Visit | Open at | Last write | Open | First Down | Next Down | Exit | Slowest reply |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 15 s | 8.84 s | 15/15 | 13/13 | 9/9 | 15/15 | 13.4 ms |
+| Second | 4 s | 8.65 s | 15/15 | 5/9 | 3/6 | 15/15 | 14.7 ms |
+| With a transfer gap | 4 s | 11.99 s | 15/15 | 5/9 | 1/5 | 15/15 | 10.7 ms |
+
+Each fraction counts single refreshes out of all intervals. During
+the last visit the PC stopped writing at 3.197 s with 3,840,256
+bytes outstanding. The queue drained by 3.724 s and stayed empty
+until 7.600 s. No further buffering was reported. The TV may still
+have been working through bytes it had already received.
+
+| Two Down movements | Count | Paint | Wait for frame | Write | Samples on CPU 0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 22 | 1.754 ms | 8.835 ms | 4.804 ms | 22 |
+| Second | 15 | 3.549 ms | 4.437 ms | 12.268 ms | 0 |
+| Transfer gap | 14 | 3.351 ms | 8.823 ms | 11.798 ms | 0 |
+
+These are means per interval. Writes on the missed singles took
+15.002 ms on the second visit and 17.469 ms with the gap. A single
+processor sample per interval cannot explain that difference.
+All three films reached 1,440 shown, zero omitted. All four keys
+worked each time. HDMI-5, latency, processing and mute returned.
+
+### Sharing the writes of a moving selection
+
+On the host, count the area marked for each hidden frame as
+Settings receives Down twice, at single refreshes. The moving
+selection marked about 117,000 to 171,000 pixels, with a maximum
+of about 102,000 pixels actually written through the file. Later
+help fades marked 54,000 to 80,000. All fell below the 207,360
+pixels required to use the existing helpers.
+
+Use those helpers from 103,680 pixels for writes to screen memory.
+Keep the existing threshold for drawing into ordinary memory. The
+test for a reversing selection checks both ways of writing, against
+the full canvas and the untouched visible frame. Compare the same
+early visit on the TV. Require fewer missed steps while preserving
+the film, keys and slides. Reverting the changes in `crew.rs` and
+`frames.rs` restores the original thresholds.

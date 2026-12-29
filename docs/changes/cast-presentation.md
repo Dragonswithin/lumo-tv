@@ -1364,7 +1364,8 @@ This renderer remains separate from the installed release.
 
 Compare three six-second H.264 parts at 24 fps. Keep the same
 timestamps, new headers and discontinuities. The control stays
-1280 × 570. The middle part of the other film is 1920 × 856.
+1920 × 856. The other film starts at 1280 × 570, switches to
+1920 × 856 for its middle part and returns to 1280 × 570.
 There are 432 pictures. For the last case add a track of digital
 silence, checked sample by sample. Read the log only after each
 film. No licensed media or listening is needed for this test.
@@ -1376,12 +1377,15 @@ film. No licensed media or listening is needed for this test.
 | `8debfe12f36f` | Change, silent AAC | 432 / 432 / 430 / 0 | 41.373, 315.277, 333.180 |
 | `1e5b2454a487` | Change, video | 432 / 432 / 430 / 0 | 14.971, 28.270, 323.636 |
 | `1e5b2454a487` | Change, silent AAC | 432 / 432 / 424 / 6 | 13.085, 53.686 |
+| `eb5d6195f17a` | Change, video | 432 / 432 / 430 / 0 | 20.283 |
+| `eb5d6195f17a` | Change, silent AAC | 432 / 432 / 430 / 0 | None |
 
 Both size changes were visible immediately by the processor's
 report. No clock wait or Base skip was logged. Two pictures are
 unaccounted for on each changing-size run, separate from the six
-omissions on the last run. The counters cannot establish what was
-visible on the panel.
+omissions on the first revision with silent AAC. That run still had
+zero omitted at 1,002 and 3,023 ms. The counters cannot establish
+what was visible on the panel.
 
 The first change retained the last output rectangle when every
 edge was within two pixels. The receiver gave a top of 112.5,
@@ -1395,3 +1399,32 @@ before comparing it to the fit. Measure from the retained position
 so that several small steps can still produce a real move. Keep
 the latest request for any change of shape. HDMI placement remains
 exact. The recorded sequence failed a unit test before this fix.
+
+On the TV with `eb5d6195f17a`, the page still changed its request
+927 to 1,031 ms before each change of decoder size. The processor
+kept the same placement throughout all four switches. Even the
+second film could reuse it. The six reported omissions did not
+recur. There were also no omissions during two placement calls
+of over 300 ms on the original release, so their cause is still
+open. Keep the clock running across these size changes.
+
+### Which size is on screen before a seek
+
+Keep the same resolution changes and use video alone on
+`eb5d6195f17a`. Ask once for the position on each side of the
+jump and read the log after FINISHED. These two runs used new
+encodes of the same test pattern, lengths and timestamps.
+
+| Jump | Position before | Playing after | Placement at seek | Taken / decoded / shown / omitted after |
+| --- | ---: | ---: | ---: | --- |
+| Back to 2 s | 8.584 s | 2.319 s | None | 384 / 384 / 382 / 0 |
+| Forward to 8 s | 2.792 s | 8.319 s | 174.594 ms | 240 / 240 / 239 / 0 |
+
+In the first case the higher resolution had kept the position
+from the low opening. Seeking back simply asked for that position
+again. In the second, the first high picture arrived on the other
+side of the seek. Base created a new movie and forgot the old
+position. Keep the last frame rectangle once in the player across
+movie changes, still using the two-pixel limit. A genuine aspect
+change must still take its new position. Compare the forward jump
+with the same files and undo the change if real moves are lost.

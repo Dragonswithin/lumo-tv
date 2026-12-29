@@ -26,7 +26,7 @@
 //! what is different.
 use crate::area::Rows;
 use crate::canvas::Canvas;
-use crate::crew::share;
+use crate::crew::write_rows;
 use crate::note;
 use crate::raster::{BLOCK, Raster, Row};
 use crate::slide::Side;
@@ -317,7 +317,7 @@ impl Frames {
         let rows = rows.zip(&mut self.mapping.rows()[to.first..]).enumerate();
         let rows = rows.filter(|(y, _)| !missing.columns(*y).is_empty());
         let failed = Mutex::new(None);
-        share(missing.size(), rows, |(y, (copy, pairs))| {
+        write_rows(missing.size(), rows, |(y, (copy, pairs))| {
             if let Err(error) = to.write(y, missing.columns(y), copy, pairs, picture) {
                 *failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
             }
@@ -519,6 +519,29 @@ pub(crate) mod tests {
             assert!(!shows(1 - frames.shown, &canvas));
             assert_eq!(frames.prepare(&mut canvas), None);
             assert!(shows(1 - frames.shown, &canvas));
+        }
+    }
+
+    #[test]
+    fn the_selection_can_reverse_without_touching_the_visible_frame() {
+        for (memory, mut frames) in both() {
+            let mut canvas = Canvas::new();
+            frames.shown = frames.prepare(&mut canvas).unwrap();
+            assert_eq!(frames.prepare(&mut canvas), None);
+            // The moving bar and two rows of labels cover an area between the
+            // thresholds for screen memory and the canvas. Neither edge is aligned.
+            let mut old = Area::default();
+            for y in [190, 231, 190] {
+                let before = pixels(&memory, frames.shown);
+                canvas.clear(old);
+                old = Area::new(97, y, 638, 179);
+                canvas.rounded(old, 9, 0xff12_3456);
+                let hidden = frames.prepare(&mut canvas).unwrap();
+                assert_ne!(hidden, frames.shown);
+                assert!(pixels(&memory, frames.shown) == before);
+                assert!(pixels(&memory, hidden) == canvas.pixels());
+                frames.shown = hidden;
+            }
         }
     }
 
