@@ -307,6 +307,21 @@ A focused host check verified that status reads hide the code
 and address. Five sample screens were checked at 1920 × 1080 in
 the host renderer. Physical setup and readability are still open.
 
+### When Jellyfin advertises a different host
+
+The first search would discard an answer with a hostname or an
+address inside a container. The [server list](../../player/README.md#finding-a-server)
+now offers the numeric sender for review. It keeps the advertised
+port, scheme and base path. Direct answers come first and replace
+duplicate drafts. A draft leaves the retry in place.
+
+In the isolated lab, Jellyfin 12.4 advertised an unreachable name.
+Player offered the local sender in 2.105 s. Submitting that address
+reached Quick Connect, then approval opened the library. Sign-out
+cleared the session. A loopback check sent a container reply first,
+then a matching address on the retry. Only the matching answer got
+a one-step action. Neither check used the owner's server.
+
 ## Opening Player from Installed apps
 
 On December 29, 2026 UTC the reference TV moved from `2f4561eaaa97`

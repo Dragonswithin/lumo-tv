@@ -42,8 +42,10 @@ pub enum Account {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Server {
     pub name: String,
-    /// With its scheme and port, such as `https://films.example:8920`.
+    /// Only the sender's own address, including scheme, port and any base path.
     pub address: String,
+    /// The advertised host differed. Open the address editor before any request.
+    pub review: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

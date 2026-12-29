@@ -313,6 +313,7 @@ impl Library for Sample {
         Ok(vec![Server {
             name: SERVER.into(),
             address: ADDRESS.into(),
+            review: false,
         }])
     }
 

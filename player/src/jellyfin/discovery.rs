@@ -25,12 +25,23 @@ fn suggestion(packet: &[u8], from: IpAddr) -> Result<Option<Server>> {
     // Parse without building a client. In particular, a discovery socket
     // has no certificate store. The real client checks TLS on selection.
     let origin = Origin::read(address).map_err(|_| DIFFERENT)?;
-    if origin.host.parse::<IpAddr>().ok() != Some(from) {
+    let review = match origin.host.parse::<IpAddr>() {
+        Ok(host) if host == from => false,
+        Ok(IpAddr::V4(other)) if other.is_private() => true,
+        Err(_) if origin.host.bytes().any(|b| b.is_ascii_alphabetic()) => true,
+        _ => return Err(DIFFERENT),
+    };
+    // Never offer the other host. A separate, editable suggestion can
+    // use the sender's IP when the host in the reply is a container or
+    // a name. Keep HTTPS and the normal certificate check.
+    let address = origin.at_sender(ip);
+    if review && address.len() > 128 {
         return Err(DIFFERENT);
     }
     Ok(Some(Server {
         name,
-        address: origin.address(),
+        address,
+        review,
     }))
 }
 
@@ -96,7 +107,8 @@ fn search(local: &[Ipv4Addr], fallback: Ipv4Addr, port: u16) -> Result<Vec<Serve
     socket
         .set_write_timeout(Some(Duration::from_millis(100)))
         .map_err(|_| NETWORK)?;
-    let mut found = Vec::new();
+    let mut found = Vec::<Server>::new();
+    let mut drafts = Vec::<Server>::new();
     let mut different = false;
     let mut sent = false;
     let mut data = [0; 2048];
@@ -124,10 +136,11 @@ fn search(local: &[Ipv4Addr], fallback: Ipv4Addr, port: u16) -> Result<Vec<Serve
                 .map_err(|_| NETWORK)?;
             match socket.recv_from(&mut data) {
                 Ok((n, peer)) if n < data.len() => match suggestion(&data[..n], peer.ip()) {
-                    Ok(Some(item))
-                        if !found.iter().any(|old: &Server| old.address == item.address) =>
-                    {
-                        found.push(item);
+                    Ok(Some(item)) => {
+                        let rows = if item.review { &mut drafts } else { &mut found };
+                        if rows.len() < 24 && !rows.iter().any(|old| old.address == item.address) {
+                            rows.push(item);
+                        }
                     }
                     Err(_) => different = true,
                     _ => {}
@@ -142,16 +155,24 @@ fn search(local: &[Ipv4Addr], fallback: Ipv4Addr, port: u16) -> Result<Vec<Serve
                     break;
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) if !found.is_empty() => break,
+                Err(_) if !found.is_empty() || !drafts.is_empty() => break,
                 Err(_) => return Err(NETWORK),
             }
         }
+        // A draft alone must not prevent a retry for direct answers.
         if !found.is_empty() {
-            found.sort_by(|a, b| a.name.cmp(&b.name).then(a.address.cmp(&b.address)));
-            return Ok(found);
+            break;
         }
     }
-    if different { Err(DIFFERENT) } else { Ok(found) }
+    drafts.retain(|draft| !found.iter().any(|item| item.address == draft.address));
+    if different && found.is_empty() && drafts.is_empty() {
+        return Err(DIFFERENT);
+    }
+    for rows in [&mut found, &mut drafts] {
+        rows.sort_by(|a, b| a.name.cmp(&b.name).then(a.address.cmp(&b.address)));
+    }
+    found.extend(drafts.into_iter().take(24 - found.len()));
+    Ok(found)
 }
 
 pub(super) fn servers() -> Result<Vec<Server>> {
@@ -170,13 +191,21 @@ mod tests {
             let server = suggestion(info.as_bytes(), peer).unwrap().unwrap();
             assert_eq!(server.name, "Local");
             assert_eq!(server.address, url);
-            assert_eq!(
-                suggestion(info.as_bytes(), "192.168.8.3".parse().unwrap()),
-                Err(DIFFERENT)
-            );
+            assert!(!server.review);
+        }
+        for (advertised, draft) in [
+            ("http://172.17.0.3:8096", "http://192.168.8.2:8096"),
+            ("http://library:9096/media", "http://192.168.8.2:9096/media"),
+            ("https://other.example/TV", "https://192.168.8.2:443/TV"),
+        ] {
+            let info = json!({"Name":"Local", "Address":advertised}).to_string();
+            let server = suggestion(info.as_bytes(), peer).unwrap().unwrap();
+            assert!(server.review);
+            assert_eq!(server.address, draft);
         }
         for url in [
-            "https://other.example",
+            "https://192.0.2.1",
+            "https://[::1]:8096",
             "http://127.0.0.1:8096",
             "http://name@192.168.8.2",
             "http://192.168.8.2/a?x=1",
@@ -186,6 +215,40 @@ mod tests {
         }
         assert_eq!(suggestion(b"?", peer), Ok(None));
         assert_eq!(suggestion(b"{}", peer), Ok(None));
+    }
+
+    #[test]
+    fn direct_answers_survive_an_early_container_reply() {
+        let local = Ipv4Addr::LOCALHOST;
+        let responder = UdpSocket::bind((local, 0)).unwrap();
+        let port = responder.local_addr().unwrap().port();
+        responder
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let worker = std::thread::spawn(move || {
+            let mut data = [0; 128];
+            let (_, from) = responder.recv_from(&mut data).unwrap();
+            for _ in 0..2 {
+                for response in [
+                    br#"{"Name":"A","Address":"http://inside:8096"}"#.as_slice(),
+                    br#"{"Name":"B","Address":"http://172.17.0.2:8097/films"}"#,
+                ] {
+                    responder.send_to(response, from).unwrap();
+                }
+            }
+            // Only a direct answer may shorten the wait or end retries.
+            assert_eq!(responder.recv_from(&mut data).unwrap().1, from);
+            responder
+                .send_to(br#"{"Name":"Z","Address":"http://127.0.0.1:8096"}"#, from)
+                .unwrap();
+        });
+        let found = search(&[], local, port).unwrap();
+        worker.join().unwrap();
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].name, "Z");
+        assert!(!found[0].review);
+        assert_eq!(found[1].address, "http://127.0.0.1:8097/films");
+        assert!(found[1].review);
     }
 
     #[test]
