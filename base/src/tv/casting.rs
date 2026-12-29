@@ -203,7 +203,9 @@ impl Tv {
             return None;
         }
         if started {
-            self.new_cast_title();
+            // The media worker can report a queued Start after the
+            // receiver exited. Only receiver activity cancels its timer.
+            self.clear_movie_error();
         } else if self.casting.failure.is_none() {
             let message = match &mut self.casting.before {
                 Some(before) if !self.casting.has_woken => {
@@ -215,11 +217,6 @@ impl Tv {
             self.say_through_change(message, now);
         }
         None
-    }
-
-    fn new_cast_title(&mut self) {
-        self.receiver_ready();
-        self.clear_movie_error();
     }
 
     fn clear_movie_error(&mut self) {
@@ -275,7 +272,7 @@ impl Tv {
         }
         // This app may still be loading when the last film's
         // deadline arrives. Identity alone is not a new app.
-        self.new_cast_title();
+        self.clear_movie_error();
         let before = Before {
             input: self.input,
             in_hub: self.hub.is_some(),

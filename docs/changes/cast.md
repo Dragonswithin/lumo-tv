@@ -1214,3 +1214,18 @@ paired with the checked Base in the Web builder. A mixed library
 and launcher or an earlier Base is rejected. No sound device,
 panel or real sender was part of this trial. Check short forward and
 successive jumps, then audible completion, on the TV.
+
+## A delayed Start after the receiver exits
+
+Base previously treated the media worker's Start as another sign
+that the receiver was running. On a manually selected Chromecast
+input this could cancel the return after an exit. A movie start
+now clears only the movie error. Only the receiver's own activity
+can signal a restart.
+
+In the [host check](../../base/src/tv/casting/tests.rs) a delayed
+Start arrived four seconds after the receiver ended. Base selected
+HDMI at the original five-second deadline. When a receiver opened
+its own idle app in time, the input stayed on Chromecast. A slow
+movie retry in a running app still stayed there. Revert the change
+to the movie-start handler to restore the earlier behavior.

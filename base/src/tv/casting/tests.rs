@@ -830,6 +830,32 @@ fn a_saved_number_does_not_rescue_a_blocked_receiver_or_a_crash_loop() {
 }
 
 #[test]
+fn a_queued_movie_start_cannot_rescue_a_receiver_that_has_exited() {
+    for restarted in [false, true] {
+        let mut e = Evening::accepted();
+        e.tv.monitor_receiver(e.now);
+        assert_eq!(e.press(Key::Socket(Input::CAST)), CAST);
+        assert_eq!(e.begins(), None);
+        e.tv.receiver_ended(e.now);
+        let deadline = e.tv.casting.failure;
+        assert!(deadline.is_some());
+        assert_eq!(e.wait(4.), []);
+        e.tv.cast_movie(true, e.now);
+        assert!(!e.tv.casting.ready);
+        assert_eq!(e.tv.casting.failure, deadline);
+        if restarted {
+            e.ends(); // The receiver itself opened its idle page.
+            assert!(e.tv.receiver_available());
+            assert_eq!(e.wait(2.), []);
+            assert_eq!(e.tv.input(), Input::CAST);
+        } else {
+            assert_eq!(e.wait(1.), [Order::Show(hdmi(1))]);
+            assert_eq!(e.tv.notice(), Some(RECEIVER));
+        }
+    }
+}
+
+#[test]
 fn a_receiver_restart_has_time_for_its_own_first_app() {
     let mut e = Evening::accepted();
     e.tv.monitor_receiver(e.now);
