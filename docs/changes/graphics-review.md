@@ -440,7 +440,8 @@ renderer has to be kept warm for the first key. That would cost 27.5 MB.
 page Sound (4 of 9 steps in one of two runs), and Settings over Lumo Hub.
 The last one has [a change of its own](hub.md#the-menu-over-hub).
 
-**Undo.** Install the archive in the `rollback/` folder of the release.
+That release included the earlier archive under `rollback/`. Use the
+[fixed fallback](../alone.md#one-update-for-the-ready-changes) for current updates.
 
 ### The keyboard as a page, and fewer pauses
 

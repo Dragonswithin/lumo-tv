@@ -57,3 +57,11 @@ if write_drive >report 2>&1; then exit 1; fi
 cmp saved expected
 [[ -L drive/lumo-restore.bin ]]
 echo 'Refused the wrong reader, altered files, wrong signature, withdrawal, oversize and a linked destination.'
+
+mkdir next batch
+TEST_ADDITIONS=yes bash "$here/tests/release.sh" next updated dummy >next/release.tar
+python3 -BI "$here/release.py" next/release.tar --installed owner/release.tar --stage-update candidate >/dev/null
+bash "$here/alone.sh" root@tv.invalid drive batch candidate --from owner/release.tar
+cmp next/release.tar <(tail -c +81 batch/lumo-restore.bin)
+cmp saved expected
+echo 'Signed the forward package with the saved reader and left the previous drive alone.'

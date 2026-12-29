@@ -112,7 +112,9 @@ the server too, sign out in Player before you remove it.
 
 For an update or rollback that drops Player, use **Keep and
 Remove Player** on the USB trial or
-`./alone.sh root@TV update FOLDER --remove-player` from the computer.
+`./alone.sh root@TV update FOLDER --from "$saved" --remove-player` from the computer.
+Here `saved` names the archive currently installed. For an older paired
+folder, omit `--from "$saved"`.
 The computer checks both versions before starting the trial.
 The ordinary Keep action cannot approve this removal. Leaving
 the trial unconfirmed keeps the old version and its login.
@@ -136,13 +138,13 @@ PROGRAMS=FOLDER ./alone.sh root@TV prepare
 |---|---|---|
 | `prepare` | nothing | |
 | `drive FOLDER` | nothing. It writes the restore package onto a mounted USB drive | |
-| `drive FOLDER RELEASE` | nothing. The same with a [prepared package](#preparing-an-update-with-lumo-hub), which it signs | |
+| `drive FOLDER RELEASE --from ARCHIVE` | nothing. Signs a [prepared update](#preparing-an-update-with-lumo-hub) after checking the installed archive | |
 | `release` | a new folder and a link in `/system/lumo` | delete them |
 | `first` | `partition_mount.sh` becomes `lumo-first`, and the TV restarts. The login moves to port 22 and takes the keys of the owner's own server over | `back` puts the original file back |
 | `clean` | nothing. It names what would go | |
 | `clean now` | everything goes that is not in the table above | none on the TV |
 | `update` | a new release starts once. After a minute of work it becomes the only one | the next start has the old one |
-| `update FOLDER` | same update, using the exact [prepared package](#preparing-an-update-with-lumo-hub) | the same as `update` |
+| `update FOLDER --from ARCHIVE` | update using the exact [prepared package](#preparing-an-update-with-lumo-hub) and installed archive | the same trial protection as `update` |
 
 Try restore mode and a start after the plug was out, both after `first` and before `clean now`.
 
@@ -179,10 +181,43 @@ It checks for a changed file. Only use a package you built and reviewed.
 No private signing key goes into the update. The local USB files are
 untouched.
 
-For an approved update, `start/alone.sh` takes the TV address, the word
-`update` and the prepared folder. The folder argument matters. Without
-it the existing command prepares a regular base from `PROGRAMS`.
-With it, the command checks the archive before connecting. The builder
+### One update for the ready changes
+
+Keep one [fixed fallback](handoff.md) separate from the running release.
+The normal app builder writes only a forward update. For a single
+build, use its folder as `ready` below. Set `saved` to the exact
+`release.tar` currently installed. Each later build can use the previous
+build's archive as its input without installing that intermediate version.
+
+To deliver several checked changes together, set `final` to the last
+build's `release.tar` and `ready` to a new private directory path. Run
+this command once to bind that archive directly to the running release.
+
+```sh
+python3 -BI start/release.py "$final" --installed "$saved" --stage-update "$ready"
+```
+
+Send the update in one restart with the normal updater.
+
+```sh
+bash start/alone.sh root@TV update "$ready" --from "$saved"
+```
+
+For a USB package use `drive FOLDER "$ready" --from "$saved"` instead.
+The saved USB reader still checks the package. Preparation and signing
+do not replace that reader. The forward path checks both archives, the
+component manifest, owner login keys, radio files and unchanged Web
+Engine receipt. Full engine migrations use their separate Web bundle.
+Older paired folders still use `update FOLDER` or `drive FOLDER RELEASE`
+without `--from`.
+
+If an update fails, check what the trial kept. If the TV is already at
+the fixed fallback, fix the problem before retrying. Otherwise, use the
+same two commands with the running release as `saved` and the unchanged
+fallback archive as `final`. This applies to a working TV that accepts
+the normal updater. It does not establish device recovery.
+
+The command checks the archive before connecting. The builder
 and updater both reject releases marked `SUPERSEDED`, including through
 file links. They also reject the older Cast player layout with a bridge
 but no software decoder notice. The updater reads the TV's current
@@ -222,7 +257,7 @@ make build-part-update PART=network HUB_BASE="$saved" OUT="$new"
 | `build-part-update PART=updater` | `lumo-start` and `lumo-update`, for the [update from the menu](#an-update-from-the-menu). Its page also needs a `lumo-base` that knows it. |
 
 `saved` is the `release.tar` that the TV runs, and `new` a new private folder. Install it with
-`alone.sh ... update FOLDER`, as above. The `release.tar` in it is the start for the next part.
+`alone.sh ... update FOLDER --from "$saved"`, as above. The `release.tar` in it is the start for the next part.
 
 ## Chromecast
 
@@ -331,21 +366,23 @@ For a change confined to the receiver and its launcher, add
 the optional renderer below. This requires an installed software
 player with its decoder notice. Verify the base protocol has not
 changed. This scope retains the saved base byte for byte. Compare
-the files in the resulting archive with the saved release, and check
-that playback and undo work with that exact base in a paired guest.
+the files in the resulting archive with the saved release. Check the
+changed playback path on that exact Base at the candidate's one guest
+start. Keep the [fixed fallback](handoff.md) unchanged.
 
 For a change confined to one part, use `CAST_SCOPE=library` for
 the receiver library or `CAST_SCOPE=launcher` for the launcher.
 Both builds still check the launcher, library and decoder notice.
 Only the selected file and version enter the update. The existing
 notice must match. Verify that the private interfaces to the other
-component and Base are unchanged. Check this exact combination
-and its inverse in the guest.
+component and Base are unchanged. Check this combination once in
+the guest. Use the [same update procedure](#one-update-for-the-ready-changes)
+for all three scopes.
 
 The launcher mounts Lumo's library read-only over `/cast/oem/libcast_lumo.so`
 and over Google's empty `/cast/chrome/lib/libcast_avsettings_1.0.so` in the
 receiver's private mount namespace. The receiver image stays intact.
-Reinstalling the preceding release restores its launcher and library together.
+The fixed fallback restores its own launcher and library together.
 Future Hub and Web builds must start with the latest installed archive to
 retain the matching launcher and bridge. No Google receiver or private
 link-time dependency goes in the new library. Keep the entire prepared

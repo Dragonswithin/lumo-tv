@@ -5,8 +5,10 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `2f4561eaaa97` confirms the [active phone prompt](changes/player-install.md#confirming-the-active-phone-prompt)
-before saving a pairing. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `141d1880ebd3` includes the [Player setup and
+paired app list](changes/player-install.md#opening-player-from-installed-apps).
+The reference phone opened Player from Installed apps on the TV. Web
+Engine `ccfba74798db` remains enabled.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

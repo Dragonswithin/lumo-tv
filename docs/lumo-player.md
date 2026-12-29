@@ -312,13 +312,20 @@ the same library. For control, require the owner's choice on the TV,
 a reviewed plan, the same visit and readback. No assistant command
 signs in, signs out or removes content.
 
-The [owner-only package](../player/README.md#owner-update-pairs)
+The [owner-only package](../player/README.md#owner-updates)
 installs the client separately from the base. Turning Player off
 stops the service and keeps the sign-in. Use Player → Settings →
 Sign Out to end the server session. [Confirmed removal](alone.md#removing-lumo-player)
 also clears the saved login on the TV, even when the server is offline.
 The TV retains its app lock. Factory reset includes the client
-folder. Check discovery through the TV firewall.
+folder.
+
+**Local discovery.** Player binds a temporary UDP port and asks on
+port 7359. The [TV firewall](../net/src/firewall.rs) accepts replies
+from home networks to the port assigned by the kernel. It needs no
+new listening exception. The [isolated search](changes/player-install.md#signing-in-from-the-sofa)
+verified that Jellyfin answered there. Discovery on the owner's network
+remains unverified.
 
 Player shares the Hub input with Web apps. Only the private
 Player connection on that input receives the Player loss message.
