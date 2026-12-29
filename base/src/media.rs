@@ -180,6 +180,9 @@ pub(crate) struct Player {
     blank: Option<Blank>,
     /// Whether the display shows the movie from the TV's decoder.
     on_display: bool,
+    /// Where the last pictures belonged, see `frame`. A seek is another `Movie`, and its pictures
+    /// should not move by a row only because they come in another quality.
+    placed: Option<Frame>,
     /// When the last movie ended, as long as its outputs are on, see `rest`.
     ended: Option<Instant>,
     /// When the last movie for the decoder ended.
@@ -210,6 +213,7 @@ impl Player {
             film: None,
             blank: None,
             on_display: false,
+            placed: None,
             ended: None,
             last: None,
             is_large: false,
@@ -451,7 +455,9 @@ impl Player {
 
     /// Where the picture on the screen belongs. The picture processor has to bring it there.
     pub fn frame(&mut self, now: Instant) -> Option<Frame> {
-        self.movie.as_mut()?.frame(now)
+        let frame = self.movie.as_mut()?.frame(self.placed, now)?;
+        self.placed = Some(frame);
+        Some(frame)
     }
 
     /// What the TV's decoder has to do for the movie. The black picture is no work.

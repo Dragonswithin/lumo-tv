@@ -40,8 +40,6 @@ pub(super) struct Place {
     shape: f32,
     /// Since when pictures of that shape come out of the decoder.
     since: Option<Instant>,
-    /// What `frame` has said last.
-    given: Option<Frame>,
 }
 
 impl Place {
@@ -56,15 +54,15 @@ impl Place {
         self.since = Some(now);
     }
 
-    /// Where pictures of this width and height go now.
-    pub fn frame(&mut self, [width, height]: [u16; 2], now: Instant) -> Frame {
+    /// Where pictures of this width and height go now. `last` is what this has said before, also in the
+    /// stream before a seek, which can begin again in another quality.
+    pub fn frame(&mut self, [width, height]: [u16; 2], last: Option<Frame>, now: Instant) -> Frame {
         self.follow(f32::from(width) / f32::from(height), now);
         let usual = Fit::USUAL.frame(self.shape).snapped();
         let own = self.area.map(|area| Frame::at(area).snapped());
         let wanted = own.filter(|own| !own.is_near(&usual)).unwrap_or(usual);
         // Always from the place that the pictures really have, so small steps cannot add up.
-        let same = self.given.filter(|given| given.is_near(&wanted));
-        *self.given.insert(same.unwrap_or(wanted))
+        last.filter(|last| last.is_near(&wanted)).unwrap_or(wanted)
     }
 
     fn follow(&mut self, shape: f32, now: Instant) {
@@ -115,8 +113,9 @@ mod tests {
     const OLD_HOLE: [i16; 4] = [240, 0, 1440, 1080];
     const SMALL: [i16; 4] = [192, 216, 768, 432];
 
-    /// A movie that has begun at the time zero, and what `frame` says so many milliseconds later.
-    struct Trial(Place, Instant);
+    /// A movie that has begun at the time zero, and what `frame` says so many milliseconds later. The
+    /// last one is what it has said before.
+    struct Trial(Place, Instant, Option<Frame>);
 
     impl Trial {
         fn new(wish: Option<[i16; 4]>) -> Self {
@@ -125,11 +124,12 @@ mod tests {
                 place.move_to(area, now);
             }
             place.begin(now);
-            Self(place, now)
+            Self(place, now, None)
         }
 
         fn at(&mut self, shape: [u16; 2], ms: u64) -> Frame {
-            self.0.frame(shape, self.1 + Duration::from_millis(ms))
+            let now = self.1 + Duration::from_millis(ms);
+            *self.2.insert(self.0.frame(shape, self.2, now))
         }
 
         fn move_to(&mut self, area: [i16; 4], ms: u64) {
@@ -155,11 +155,11 @@ mod tests {
     fn a_seek_goes_on_in_the_place_of_the_movie() {
         // The receiver says it again before the first picture.
         let (mut place, now) = (Place::default(), Instant::now());
-        assert_eq!(place.frame(WIDE, now), at(ALL));
+        assert_eq!(place.frame(WIDE, None, now), at(ALL));
         place.move_to(SMALL, now);
-        assert_eq!(place.frame(WIDE, now), at(SMALL));
+        assert_eq!(place.frame(WIDE, None, now), at(SMALL));
         place.begin(now);
-        assert_eq!(place.frame(WIDE, now), at(SMALL));
+        assert_eq!(place.frame(WIDE, None, now), at(SMALL));
     }
 
     #[test]
@@ -203,9 +203,9 @@ mod tests {
         let (mut place, now) = (Place::default(), Instant::now());
         place.move_to(ALL, now);
         let begun = now + Duration::from_secs(4);
-        assert_eq!(place.frame(OLD, begun), at(OLD_HOLE));
+        assert_eq!(place.frame(OLD, None, begun), at(OLD_HOLE));
         place.begin(begun);
-        let mut trial = Trial(place, begun);
+        let mut trial = Trial(place, begun, None);
         assert_eq!(trial.at(OLD, 999), at(OLD_HOLE));
         assert_eq!(trial.at(OLD, 1_000), at(ALL));
         // Another size of the same shape changes nothing.
@@ -241,6 +241,19 @@ mod tests {
         // The same with a page that says where it has the film.
         let mut trial = Trial::new(Some([0, 112, 1920, 857]));
         assert_eq!(trial.at(small, 0), trial.at(large, 6_000));
+    }
+
+    #[test]
+    fn a_seek_into_another_quality_does_not_move_a_wide_film() {
+        let [small, large] = [[1280, 570], [1920, 856]];
+        for hole in [None, Some([0, 113, 1920, 857])] {
+            let last = Trial::new(hole).at(large, 0);
+            // The stream after a seek knows nothing of the one before.
+            let after = |shape| Trial(Trial::new(hole).0, Instant::now(), Some(last)).at(shape, 0);
+            assert_eq!([after(small), after(large)], [last; 2]);
+            // An advertisement has a place of its own, and the film comes back to its own one.
+            assert_eq!(after(WIDE), at(ALL));
+        }
     }
 
     #[test]

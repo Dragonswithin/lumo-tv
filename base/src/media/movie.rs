@@ -549,13 +549,14 @@ impl Movie {
     }
 
     /// Where the picture on the screen belongs, if the TV's decoder has the movie. That can be one of
-    /// the movie before until the first one is out. The position can be as old as the last report.
-    pub fn frame(&mut self, now: Instant) -> Option<Frame> {
+    /// the movie before until the first one is out. The position can be as old as the last report. `last`
+    /// is the answer before this one, also of another movie.
+    pub fn frame(&mut self, last: Option<Frame>, now: Instant) -> Option<Frame> {
         let position = self.position.saturating_add(REPORT.as_micros() as i64);
         let is_out = self.is_ready;
         let video = self.video.as_ref();
         video.filter(|video| is_out || !video.had_another())?;
-        Some(self.place.frame(self.shapes.at(position), now))
+        Some(self.place.frame(self.shapes.at(position), last, now))
     }
 
     /// Whether the TV's decoder has this movie now.
