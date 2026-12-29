@@ -3,15 +3,19 @@
 //!
 //! The emulator has no sealed side, and nobody has the keys of a real movie. So `Safe::lock` spoils the
 //! pictures of an ordinary one, keeps the right bytes, and gives a `Seal` for each, as the receiver
-//! does. `Side` takes the place of `lumo-cast-seal` with everything behind that: it hears the questions
-//! of the base, finds its orders in the ring, and puts the right bytes into the queue of the decoder,
-//! one picture after the other. The base cannot tell the difference. No program but the sealed side can
+//! does. `Safe::lock_frame` does the same with its sound. `Side` takes the place of `lumo-cast-seal` with everything behind that: it hears the questions
+//! of the base, finds its orders in the ring, and puts the right bytes into the queue of each decoder,
+//! one piece after the other. The base cannot tell the difference. No program but the sealed side can
 //! read that queue, on the TV and in the emulator, so nothing here looks at what the base has written.
 //!
 //! It also looks for two faults that nobody may ever see on a TV: that the decoder knows about a
 //! picture before it is clear, and that an order says something else than the seal. `Count` has the
 //! number of the first, and says how much a run has tried. The second ends the run. With a `Fault`, the
-//! key of one picture comes late or never, or this side ends or does not answer.
+//! key of one piece comes late or never, or this side ends or does not answer.
+//!
+//! The firmware chooses the place where the decoder of the sound reads how far it may go, so nobody here
+//! can watch that one. A late key shows the same fault: its decoder has read far beyond the frame by
+//! then, and what comes out differs from the clear movie.
 use lumo_line::cast::seal::{Open, Opened, Part, Seal};
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
@@ -31,6 +35,11 @@ const CLEAR: u32 = 96;
 /// film.
 const RUN: u32 = 256;
 const MOST: u32 = 400;
+/// A frame of sound can come again after another input was chosen, so the last ones stay here. The base
+/// keeps no more of them than that.
+const FRAMES: usize = 600;
+/// The head of the packet that the base puts in front of each frame has at least so many bytes.
+const PACKET: u32 = 14;
 const KEY: [u8; 16] = *b"the key of a lab";
 
 /// The two kinds of orders, and the parts of the ring, as `base/src/media/orders.rs` has them.
@@ -43,9 +52,9 @@ const PARTS: u32 = 29;
 const HEADER: u32 = 0x0e88_0000;
 const DECODER: u32 = 0x3000_0000;
 
-/// One picture that is locked.
+/// One picture or one frame of sound that is locked.
 struct Locked {
-    /// Its number in the movie.
+    /// Its number in its track.
     number: u32,
     /// Its seal, as the order has to repeat it.
     order: Seal,
@@ -58,9 +67,31 @@ struct Store {
     /// So many have been locked. Each seal begins with that, so no two are the same.
     count: u32,
     pictures: VecDeque<Locked>,
+    frames: VecDeque<Locked>,
 }
 
-/// What `Side` needs for the pictures that have been locked.
+impl Store {
+    fn start(&mut self) -> [u8; 16] {
+        self.count += 1;
+        let mut start = *b"0123lab counter.";
+        start[..4].copy_from_slice(&self.count.to_le_bytes());
+        start
+    }
+}
+
+/// Bytes like those of a cipher, which can also have a start code in them.
+struct Noise(u32);
+
+impl Noise {
+    fn spoil(&mut self, byte: &mut u8) {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        *byte ^= self.0 as u8;
+    }
+}
+
+/// What `Side` needs for the pieces that have been locked.
 #[derive(Clone, Default)]
 pub struct Safe(Arc<Mutex<Store>>);
 
@@ -68,11 +99,8 @@ impl Safe {
     /// Spoil the picture with this number in the movie. It keeps its length.
     pub fn lock(&self, data: &mut [u8], number: u32) -> Seal {
         let mut store = self.0.lock().unwrap();
-        store.count += 1;
-        let mut start = *b"0123lab counter.";
-        start[..4].copy_from_slice(&store.count.to_le_bytes());
-        // The bytes have to look like those of a cipher, which can also have a start code in them.
-        let mut noise = store.count;
+        let start = store.start();
+        let mut noise = Noise(store.count);
         let run = RUN.max(data.len() as u32 / MOST);
         let codes: Vec<bool> = data.windows(3).map(|bytes| bytes == [0, 0, 1]).collect();
         let (mut parts, mut clear) = (Vec::new(), Vec::new());
@@ -89,10 +117,7 @@ impl Safe {
                 left = left.saturating_sub(1);
             } else {
                 clear.push(*byte);
-                noise ^= noise << 13;
-                noise ^= noise >> 17;
-                noise ^= noise << 5;
-                *byte ^= noise as u8;
+                noise.spoil(byte);
                 part.sealed += 1;
             }
         }
@@ -110,6 +135,50 @@ impl Safe {
             clear,
         });
         seal
+    }
+
+    /// Spoil the frame with this number in the sound, all but so many bytes at its begin.
+    pub fn lock_frame(&self, data: &mut [u8], number: u32, clear: usize) -> Seal {
+        let mut store = self.0.lock().unwrap();
+        let start = store.start();
+        let mut noise = Noise(store.count);
+        let part = Part {
+            clear: clear as u32,
+            sealed: (data.len() - clear) as u32,
+        };
+        let right = data[clear..].to_vec();
+        data[clear..].iter_mut().for_each(|byte| noise.spoil(byte));
+        let seal = Seal::new(&KEY, &start, vec![part], data.len()).expect("an ordinary frame");
+        if store.frames.len() == FRAMES {
+            store.frames.pop_front();
+        }
+        store.frames.push_back(Locked {
+            number,
+            order: seal.clone(),
+            clear: right,
+        });
+        seal
+    }
+
+    /// The number and the right bytes of the frame of sound that an order is about, or nothing if it is
+    /// about a picture. The order also counts what the base has put in front of the frame.
+    fn frame(&self, name: &[u8], start: &[u8], parts: &[Part]) -> Result<Option<(u32, Vec<u8>)>> {
+        let store = self.0.lock().unwrap();
+        let Some(locked) = store.frames.iter().find(|it| it.order.start() == start) else {
+            return Ok(None);
+        };
+        let same = match (parts, locked.order.parts()) {
+            ([ordered], [part]) => {
+                ordered.sealed == part.sealed
+                    && ordered.clear >= part.clear + PACKET
+                    && (ordered.clear + ordered.sealed).is_multiple_of(4)
+            }
+            _ => false,
+        };
+        if !same || locked.order.name().as_bytes() != name {
+            return Err(Error::other("an order that fits no frame of sound"));
+        }
+        Ok(Some((locked.number, locked.clear.clone())))
     }
 
     /// The number in the movie of the picture that an order is about. All before it are not wanted any
@@ -134,9 +203,10 @@ impl Safe {
     }
 }
 
-/// What goes wrong at the picture with this number.
+/// What goes wrong at the picture or the frame of sound with this number.
 #[derive(Clone, Copy, Debug)]
 pub struct Fault {
+    pub is_sound: bool,
     pub number: u32,
     pub what: What,
 }
@@ -154,11 +224,14 @@ pub enum What {
 /// What this side has done so far.
 #[derive(Default)]
 pub struct Count {
+    /// Pictures.
     pub unlocked: AtomicU32,
+    /// Frames of sound. One that comes again counts again.
+    pub frames: AtomicU32,
     /// Orders that only took their turn.
     pub skipped: AtomicU32,
     pub refused: AtomicU32,
-    /// How many orders and pictures went around the end of the ring and of the queue.
+    /// How many orders and pieces went around the end of the ring and of a queue.
     pub around: [AtomicU32; 2],
     /// Pictures that the decoder could have read too early. There may never be one.
     pub early: AtomicU32,
@@ -175,12 +248,13 @@ impl std::fmt::Display for Count {
         let [unlocked, skipped, refused, early] =
             [&self.unlocked, &self.skipped, &self.refused, &self.early]
                 .map(|count| count.load(Ordering::Relaxed));
+        let frames = self.frames.load(Ordering::Relaxed);
         let [ring, queue] = [0, 1].map(|i| self.around[i].load(Ordering::Relaxed));
         let [all, longest] = [0, 1].map(|i| self.busy[i].load(Ordering::Relaxed) / 1000);
         write!(
             f,
-            "{unlocked} unlocked, {skipped} skipped, {refused} refused, around the ring {ring}, \
-             around the queue {queue}, TOO EARLY {early}, busy for {all} ms, at most {longest} ms at once"
+            "{unlocked} pictures and {frames} frames of sound unlocked, {skipped} skipped, \
+             {refused} refused, around the ring {ring}, around a queue {queue}, TOO EARLY {early}, busy for {all} ms, at most {longest} ms at once"
         )
     }
 }
@@ -259,9 +333,10 @@ pub struct Side {
     safe: Safe,
     header: Memory,
     ring: Option<Memory>,
-    queue: Option<Memory>,
+    /// Those of the pictures and of the sound.
+    queues: Vec<Memory>,
     pub fault: Arc<Mutex<Option<Fault>>>,
-    /// Since when the key of that picture is late.
+    /// Since when that key is late.
     since: Option<Instant>,
     pub count: Arc<Count>,
 }
@@ -272,7 +347,7 @@ impl Side {
             safe,
             header: Memory::open(HEADER, 4096)?,
             ring: None,
-            queue: None,
+            queues: Vec::new(),
             fault: Arc::default(),
             since: None,
             count: Arc::default(),
@@ -328,9 +403,15 @@ impl Side {
                 let parts: Vec<_> = (0..word(14)).map(part).collect();
                 let queue = [word(11), word(12)];
                 let place = word(13);
-                let number = self.safe.find(&key, &start, &parts)?;
+                let sound = self.safe.frame(&key, &start, &parts)?;
+                let is_sound = sound.is_some();
+                let number = match &sound {
+                    Some((number, _)) => *number,
+                    None => self.safe.find(&key, &start, &parts)?,
+                };
                 let fault = *self.fault.lock().unwrap();
-                if let Some(fault) = fault.filter(|fault| fault.number == number) {
+                let is_here = |fault: &Fault| (fault.is_sound, fault.number) == (is_sound, number);
+                if let Some(fault) = fault.filter(is_here) {
                     match fault.what {
                         What::Late(time)
                             if self.since.get_or_insert_with(Instant::now).elapsed() < time =>
@@ -345,9 +426,15 @@ impl Side {
                         },
                     }
                 }
-                let clear = self.safe.take().unwrap();
-                self.unlock(queue, place, &clear, &parts)?;
-                add(&self.count.unlocked);
+                if let Some((_, clear)) = sound {
+                    self.unlock(queue, place, &clear, &parts)?;
+                    add(&self.count.frames);
+                } else {
+                    self.watch(queue, place);
+                    let clear = self.safe.take().unwrap();
+                    self.unlock(queue, place, &clear, &parts)?;
+                    add(&self.count.unlocked);
+                }
             } else if kind == NOTHING {
                 add(&self.count.skipped);
             } else {
@@ -361,6 +448,16 @@ impl Side {
         }
     }
 
+    /// The decoder of the pictures reads from the one address up to the other one, at any time.
+    fn watch(&self, [first, last]: [u32; 2], place: u32) {
+        let size = last - first + 1;
+        let [write, read] = [8, 12].map(|at| self.header.get(HEADER + at).wrapping_sub(DECODER));
+        let behind_read = |address: u32| address.wrapping_sub(read).wrapping_add(size) % size;
+        if behind_read(write) > behind_read(place) {
+            add(&self.count.early);
+        }
+    }
+
     fn unlock(
         &mut self,
         [first, last]: [u32; 2],
@@ -369,16 +466,11 @@ impl Side {
         parts: &[Part],
     ) -> Result<()> {
         let size = last - first + 1;
-        if self.queue.is_none() {
-            self.queue = Some(Memory::open(first, size)?);
+        let known = |queue: &Memory| (queue.first, queue.bytes) == (first, size);
+        if !self.queues.iter().any(known) {
+            self.queues.push(Memory::open(first, size)?);
         }
-        let queue = self.queue.as_ref().unwrap();
-        // The decoder reads from the one address up to the other one, at any time.
-        let [write, read] = [8, 12].map(|at| self.header.get(HEADER + at).wrapping_sub(DECODER));
-        let behind_read = |address: u32| address.wrapping_sub(read).wrapping_add(size) % size;
-        if behind_read(write) > behind_read(place) {
-            add(&self.count.early);
-        }
+        let queue = self.queues.iter().find(|queue| known(queue)).unwrap();
         let mut offset = place - first;
         for part in parts {
             offset += part.clear;
@@ -435,6 +527,35 @@ mod tests {
             }
             assert!(data == before && from == kept.len());
         }
+    }
+
+    #[test]
+    fn a_locked_frame_of_sound_can_be_asked_for_again_after_another_input() {
+        let safe = Safe::default();
+        // An order for a picture says nothing about the sound.
+        let picture = safe.lock(&mut picture(900), 0);
+        let find = |seal: &Seal, parts: &[Part]| safe.frame(&KEY, seal.start(), parts);
+        assert!(find(&picture, picture.parts()).unwrap().is_none());
+        let before: Vec<u8> = (0..=255).collect();
+        let mut data = before.clone();
+        let seal = safe.lock_frame(&mut data, 3, 7);
+        assert!(data[..7] == before[..7] && data[7..] != before[7..]);
+        let ordered = |more: u32| Part {
+            clear: 7 + more,
+            sealed: 249,
+        };
+        for _ in 0..2 {
+            let (number, right) = find(&seal, &[ordered(16)]).unwrap().unwrap();
+            assert_eq!((number, &right[..]), (3, &before[7..]));
+        }
+        // The head of the packet is missing, it is no whole word, or the frame has another length.
+        for wrong in [ordered(0), ordered(17), Part::default()] {
+            assert!(find(&seal, &[wrong]).is_err());
+        }
+        for number in 0..FRAMES as u32 {
+            safe.lock_frame(&mut before.clone(), number, 0);
+        }
+        assert!(find(&seal, &[ordered(16)]).unwrap().is_none());
     }
 
     #[test]

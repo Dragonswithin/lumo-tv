@@ -7,7 +7,7 @@
 //!
 //!   CODE SIZES FILE [from=SECONDS] [until=SECONDS] [sound[=FILE]] [slow=MS] [rate=PERCENT]
 //!       [gap=SECONDS,MS] [live=MS] [still=SECONDS,SECONDS] [endless] [ahead=MS,MS] [again]
-//!       [sealed=SECONDS] [late=SECONDS,MS] [ends=SECONDS] [sticks=SECONDS]
+//!       [sealed=SECONDS] [sealed-sound=SECONDS] [late=SECONDS,MS] [ends=SECONDS] [sticks=SECONDS]
 //!
 //! - `CODE`: `h264`, `hevc`, `vp9` or `vp8`, or `none` for sound alone. Then `SIZES` and `FILE` are `-`.
 //! - `SIZES`: `1280x720`, with further ones as `1280x720,90:1920x1080` from the picture 90 on.
@@ -29,9 +29,11 @@
 //! - `ahead` is a sender with other leads than the receiver's, first that of the sound.
 //! - `again` is a seek in the movie before. Without it, this is another movie.
 //! - `sealed` is a protected movie: from there on its pictures are locked, see `locked`, which also takes
-//!   the place of the sealed side of the processor. The other three are what goes wrong there at one
+//!   the place of the sealed side of the processor. `sealed-sound` locks the frames of its sound, with or
+//!   without the pictures. Plain samples stay as they are. The other three are what goes wrong there at one
 //!   time of the movie: the key comes so much too late, the program with the keys ends, or it never
-//!   answers again. A line with the counts of `locked` follows each movie.
+//!   answers again. That is the key of a picture, or of the sound if only that is locked. A line with
+//!   the counts of `locked` follows each movie.
 //!
 //! The lines `pause`, `go` and `volume QUARTERS` count for the movie that runs, and any new movie ends
 //! it. The volume is so many quarter decibels below the full one, for frames. As in the receiver, a
@@ -42,7 +44,7 @@ mod locked;
 use locked::{Fault, Safe, Side, What};
 use lumo_line::cast::media::{Kind, Link, Message, PICTURE};
 use lumo_line::cast::seal::{OPENER, adopt};
-use lumo_line::cast::sound::Frame;
+use lumo_line::cast::sound::{self, Frame, pack};
 use lumo_line::cast::video::Code;
 use std::error::Error;
 use std::os::fd::AsFd;
@@ -58,6 +60,8 @@ const LEAST_PICTURES: usize = 18;
 /// Large pictures count by their bytes, but the decoder gets so many in any case.
 const LEAST_OF_4K: usize = 10;
 const SOUND_AHEAD: i64 = 350_000;
+/// The bytes of a frame of AAC that everybody can read in a protected movie: its head.
+const AAC_HEAD: usize = 7;
 /// Stereo of 20 ms.
 const PACKET: (i64, usize) = (20_000, 3840);
 
@@ -87,6 +91,8 @@ struct Movie {
     again: bool,
     /// From where on its pictures are locked, if they are, and what goes wrong with the keys.
     sealed: Option<i64>,
+    /// The same for its sound.
+    sealed_sound: Option<i64>,
     fault: Option<(i64, What)>,
 }
 
@@ -231,6 +237,7 @@ impl Movie {
             ahead: None,
             again: false,
             sealed: None,
+            sealed_sound: None,
             fault: None,
         };
         if let Some(code) = code {
@@ -261,6 +268,7 @@ impl Movie {
                 }
                 ("again", _) => movie.again = true,
                 ("sealed", time) => movie.sealed = Some(seconds(time)?),
+                ("sealed-sound", time) => movie.sealed_sound = Some(seconds(time)?),
                 ("late", late) => {
                     let (at, ms) = late.split_once(',').ok_or("late is SECONDS,MS")?;
                     let late = Duration::from_millis(ms.parse()?);
@@ -282,11 +290,19 @@ impl Movie {
         self.pictures.drain(first..next.max(first));
     }
 
-    /// What goes wrong with the keys, by the number of the picture.
+    /// What goes wrong with the keys, by the number of the picture or of the piece of sound.
     fn fault(&self) -> Option<Fault> {
         let (time, what) = self.fault?;
-        let number = self.pictures.iter().position(|p| p.pts >= time)? as u32;
-        Some(Fault { number, what })
+        let is_sound = self.sealed.is_none();
+        let number = match is_sound {
+            true => self.track().position(|(pts, _)| pts >= time)?,
+            false => self.pictures.iter().position(|p| p.pts >= time)?,
+        };
+        Some(Fault {
+            is_sound,
+            number: number as u32,
+            what,
+        })
     }
 
     fn size(&self, picture: usize) -> [u16; 2] {
@@ -344,7 +360,7 @@ fn play(
     let mut next = first;
     let mut size = None;
     let (mut clock, mut heard) = (movie.from, None);
-    let mut track = movie.track().peekable();
+    let mut track = movie.track().enumerate().peekable();
     let [mut ended, mut silent] = [movie.code.is_none(), track.peek().is_none()];
     let last = movie.end();
     let sound_ahead = movie.ahead.map_or(SOUND_AHEAD, |[sound, _]| sound);
@@ -411,10 +427,22 @@ fn play(
             ended = true;
         }
         while !link.has_pending()
-            && let Some(piece) = track.next_if(|(pts, _)| *pts <= (clock + sound_ahead).min(reach))
+            && let Some((at, piece)) =
+                track.next_if(|(_, (pts, _))| *pts <= (clock + sound_ahead).min(reach))
         {
             let mut message = Message::new(number, sound(&piece).0, piece.0);
             message.data = piece.1;
+            if movie.sealed_sound.is_some_and(|from| message.pts >= from)
+                && let Some(frame) = Frame::read(&message.data)
+            {
+                let clear = match frame.code {
+                    sound::Code::Aac => AAC_HEAD,
+                    _ => 0,
+                };
+                let seal = safe.lock_frame(&mut message.data, at as u32, clear);
+                message.data = pack(frame.code, &message.data, &seal).ok_or("a long frame")?;
+                message = message.sealed();
+            }
             link.send(&message)?;
         }
         if track.peek().is_none() && !silent && !movie.is_endless {
@@ -474,7 +502,7 @@ fn main() -> Result<()> {
             }
             *fault.lock().unwrap() = movie.fault();
             let next = play(&mut link, &safe, number, begun, &movie, &mut orders);
-            if movie.sealed.is_some() {
+            if movie.sealed.or(movie.sealed_sound).is_some() {
                 eprintln!("{number}: {count}");
             }
             next
