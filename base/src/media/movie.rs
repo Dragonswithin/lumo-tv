@@ -108,6 +108,8 @@ pub(super) struct Movie {
     clock: Option<Clock>,
     audio: Option<Audio>,
     video: Option<Video>,
+    #[cfg(test)]
+    output: Option<tests::TestOutput>,
     unheard: Unheard,
     /// Quarter decibels by which frames of sound have to be quieter than they are.
     quieter: u32,
@@ -438,6 +440,8 @@ impl Movie {
             clock: None,
             audio: None,
             video: None,
+            #[cfg(test)]
+            output: None,
             unheard: Unheard::default(),
             quieter: 0,
             pcm_progress: None,
@@ -728,11 +732,14 @@ impl Movie {
             self.refuse(&error, turn)?;
             return Ok(true);
         }
+        let described = self.video.as_ref().map(Video::is_described);
+        #[cfg(test)]
+        let described = described.or_else(|| self.output.as_ref().map(|out| out.described));
         match m.kind {
             Kind::VideoReady => self.software_ready(m.pts),
             // The player has them, too.
             Kind::Picture | Kind::VideoEnd if self.refused => return Ok(true),
-            Kind::Picture if self.video.is_none() => {
+            Kind::Picture if described.is_none() => {
                 match self.open_video(&m.data, decoder, sound.as_deref(), turn) {
                     Ok(video) => {
                         self.video = Some(video);
@@ -766,7 +773,7 @@ impl Movie {
                 if self.code == Code::Hevc
                     && !self.hevc_checked
                     && !self.accepts_hevc_picture(
-                        self.video.as_ref().is_some_and(Video::is_described),
+                        described.unwrap_or(false),
                         &m.data,
                         m.pts,
                         turn,
@@ -855,6 +862,10 @@ impl Movie {
     /// there is no room for it now.
     fn give(&mut self, pts: i64, early: i64, data: &mut Vec<u8>, turn: Turn) -> Result<bool> {
         let ticks = self.time_of_picture(pts - early)?;
+        #[cfg(test)]
+        if let Some(out) = &mut self.output {
+            return Ok(out.put(data));
+        }
         let video = self.video.as_mut().ok_or(ErrorKind::InvalidData)?;
         if !video.put(data, ticks)? {
             return Ok(false);
@@ -1531,6 +1542,11 @@ impl Movie {
             is_empty: old.is_none(),
             is_visible: self.on_display,
         };
+        #[cfg(test)]
+        if let Some(out) = &mut self.output {
+            out.beginning = Some(beginning);
+            return Ok(());
+        }
         let (Some(video), Some(clock)) = (&mut self.video, &mut self.clock) else {
             return Err(ErrorKind::InvalidData.into());
         };

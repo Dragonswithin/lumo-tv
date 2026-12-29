@@ -240,7 +240,8 @@ impl Player {
     fn outcome(&mut self, sender: Input, started: bool) {
         // The worker can still be on HDMI after the TV accepted a
         // retry. A refusal must supersede Start even in that interval.
-        // The TV owns the choice of input and ignores hidden failures.
+        // The TV checks the selected input. A Hub page can still cover
+        // that input when the TV announces a Cast failure.
         if sender == Input::CAST {
             self.cast_event = Some(started);
         }

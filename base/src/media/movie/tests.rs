@@ -979,3 +979,106 @@ fn hidden_or_skipped_inputs_cannot_turn_preroll_into_a_visible_picture() {
     fresh.note(1, false);
     assert_eq!(fresh.before_first(true), Some(0));
 }
+
+/// Stand in only for the chip's two queues and the input of Opening::follow.
+/// Every call still crosses Movie::put or Movie::follow_opening.
+#[derive(Default)]
+pub(super) struct TestOutput {
+    pub(super) described: bool,
+    full: bool,
+    writes: usize,
+    pub(super) beginning: Option<Beginning>,
+}
+
+impl TestOutput {
+    pub(super) fn put(&mut self, data: &mut Vec<u8>) -> bool {
+        self.writes += 1;
+        if std::mem::take(&mut self.full) {
+            // The other queue already took the light description. Only
+            // the slice comes back when the picture queue has room.
+            data.truncate(SLICE.len());
+            return false;
+        }
+        true
+    }
+}
+
+const SLICE: &[u8] = &[0, 0, 1, 0x26, 1, 0xaf];
+const LIGHT: &[u8] = &[0, 0, 1, 0x7c, 1, 0x19, 8, 9, 0, 0x80];
+
+#[test]
+fn picture_delivery_stops_a_change_of_light_before_the_queue() {
+    let mut decoder = Decoder::new(None);
+    let mut movie = Movie::new(1, 0, false);
+    movie.expect_pictures(Code::Hevc, None, &mut decoder);
+    movie.output = Some(TestOutput::default());
+    movie.is_ready = true;
+    let mut packet = Message::new(1, Kind::Picture, 0);
+    packet.data = SLICE.to_vec();
+    assert!(
+        movie
+            .put(&mut packet, &mut decoder, None, Turn::start())
+            .unwrap()
+    );
+    packet.pts = 41_667;
+    packet.data = [SLICE, LIGHT].concat();
+    let error = movie
+        .put(&mut packet, &mut decoder, None, Turn::start())
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert_eq!(movie.output.unwrap().writes, 1);
+}
+
+#[test]
+fn picture_delivery_retries_only_the_slice_and_checks_the_next_picture() {
+    let mut decoder = Decoder::new(None);
+    let mut movie = Movie::new(1, 0, false);
+    movie.expect_pictures(Code::Hevc, None, &mut decoder);
+    movie.output = Some(TestOutput {
+        described: true,
+        full: true,
+        ..TestOutput::default()
+    });
+    movie.is_ready = true;
+    let mut packet = Message::new(1, Kind::Picture, 0);
+    packet.data = [SLICE, LIGHT].concat();
+    assert!(
+        !movie
+            .put(&mut packet, &mut decoder, None, Turn::start())
+            .unwrap()
+    );
+    assert_eq!(packet.data, SLICE);
+    assert!(
+        movie
+            .put(&mut packet, &mut decoder, None, Turn::start())
+            .unwrap()
+    );
+    packet.pts = 41_667;
+    packet.data = SLICE.to_vec();
+    let error = movie
+        .put(&mut packet, &mut decoder, None, Turn::start())
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    assert_eq!(movie.output.unwrap().writes, 2);
+}
+
+#[test]
+fn picture_delivery_counts_a_reordered_picture_at_the_end_of_a_seek() {
+    let mut decoder = Decoder::new(None);
+    let mut movie = Movie::new(1, 9_950_000, false);
+    movie.output = Some(TestOutput::default());
+    movie.paused = true;
+    movie.preroll.note(23, true);
+    movie.preroll.note(24, false);
+    movie.preroll.note(25, true);
+    for (complete, old) in [(false, 25), (true, 24)] {
+        movie.is_complete = complete;
+        let now = Instant::now();
+        movie
+            .follow_opening(Opening::new(now), &mut decoder, None, now, Turn::start())
+            .unwrap();
+        let start = movie.output.as_mut().unwrap().beginning.take().unwrap();
+        assert_eq!(start.old, old);
+        assert!(!start.is_empty);
+    }
+}
