@@ -731,13 +731,7 @@ impl Video {
         let [written, mut done] = self.counts();
         if let (Some(Feed::Stream(stream)), Some(status)) = (&self.feed, &self.status) {
             let reported = status.shown().saturating_add(status.left_out());
-            done = stream.end_count(done, reported, || {
-                if status.waiting() == 0 {
-                    status.last()
-                } else {
-                    None
-                }
-            });
+            done = stream.end_count(done, reported, || (status.waiting(), status.last()));
         }
         [written, done]
     }

@@ -643,18 +643,26 @@ of committed VP9 pictures meant for display. Hidden frames, omitted
 repeats and partial writes cannot inflate that count. Start fresh on
 a new stream.
 
-The [end check](../../base/src/media/stream.rs) can now close this
-gap only after all pictures decode, the gap fits within that prefix,
-the display queue is empty and the last displayed timestamp matches
-the final submission in milliseconds. Keep the actual numbers in
-the log. The existing small allowance after a full second without
-progress stays unchanged. Count the normal display delay before
-completion. No change to the playback clock.
+The first repair on `95079e2568e0` required an empty display queue.
+Another paused jump, this time to 12,536 ms, ended with the same
+counts. The display reported the expected final time of 6,454 ms
+and one waiting even at the timeout. Player again offered Resume.
+That counter alone cannot tell us what remained on screen.
 
-Both new cases failed under the previous calculation. After the
-change the host accepted 131 and 133 handoffs in this example.
-It kept waiting at 130, with 143 decoded, or when the last timestamp
-was absent or early. Verify the same jump on the TV.
+The [end check](../../base/src/media/stream.rs) requires all pictures
+to decode, the gap to fit within the prefix and the display to confirm
+the highest submitted timestamp in milliseconds. With one still
+waiting, the last visible input must also have that time to itself
+and follow every other visible input in time. Two waiting or an
+ambiguous last handoff get no such credit. Keep the original counts,
+the normal display delay, the small allowance after one second
+without progress and the playback clock unchanged.
+
+The host accepted 131 and 133 handoffs for 144 pictures with 13
+before the target. It kept waiting at 130, with 143 decoded, or
+when the last timestamp was absent or early. The second case checks
+the TV's 6,454 ms reading, an earlier handoff, two waiting and tied
+or out-of-order final pictures. Verify the jump on the TV.
 
 ## Writing a large VP9 picture once
 
