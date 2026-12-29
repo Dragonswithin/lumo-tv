@@ -204,7 +204,13 @@ Choose a server you recognize. In a Jellyfin app already signed in
 to that server, open your profile and choose [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/).
 Enter the TV's six digits there. The library opens automatically.
 
-For manual setup, press **Down** once to **Server Address**. Type a
+If your server is missing, look for **Use Litefin Address**.
+It appears after a search when an enabled, unlocked Litefin
+installation has a compatible HTTPS server address. Check or edit
+the address, then press **OK** on **Done** to connect. Player
+gets its own Quick Connect code. Litefin keeps its own sign-in.
+
+For manual setup, select **Server Address**. Type a
 local name, a private IP, a name with a port or an HTTPS URL. A
 typed Jellyfin Web link ending in `/web/` or `/web/index.html`
 can include a browser fragment. Player removes that client suffix
@@ -785,6 +791,13 @@ Back returned to the title with Resume and then to the selected search
 result. Exit closed the sockets. A new visit resumed the same film
 at the exact position reported by the first visit. The two visits
 had distinct media stream numbers. The test uses silent video.
+
+Run `make check-player-hub PLAYER_HUB=litefin` with OpenSSL 3
+to check [setup behind an HTTPS proxy](../docs/changes/player-install.md#finding-a-server-behind-a-proxy).
+The namespace uses a temporary certificate for a loopback proxy,
+a fresh Player and only the installation metadata for
+a sample Litefin package. It checks address review, Quick Connect,
+the signed-in library and a title with its poster.
 
 Run `make check-player-hub PLAYER_HUB=return` to leave the paused
 film directly for HDMI. The next visit must open the same title,

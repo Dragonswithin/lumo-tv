@@ -114,6 +114,8 @@ def hub(viewer, *, captions=False):
                 require(select.select([shelf.stderr], [], [], 5)[0], "Hub did not start")
                 require(shelf.stderr.readline(256).strip() == b"Lumo Hub ready", "Hub failed to start")
                 case = "switch_paused_captions" if captions else "from_home_to_the_same_title"
+                if os.environ.get("LUMO_PLAYER_LITEFIN") == "1":
+                    case = "review_the_litefin_server"
                 if os.environ.get("LUMO_PLAYER_RETURN") == "1":
                     case = "return_from_hdmi_to_resume"
                 if os.environ.get("LUMO_PLAYER_FINISH") == "1":

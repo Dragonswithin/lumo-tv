@@ -198,7 +198,7 @@ impl Screen {
 }
 
 /// Only the frontmost control can acknowledge a successful draw.
-pub(crate) fn acknowledge(tv: &mut Tv, view: &View, scene: &Scene, keyboard: Option<&Keyboard>) {
+pub fn acknowledge(tv: &mut Tv, view: &View, scene: &Scene, keyboard: Option<&Keyboard>) {
     if let Some(keyboard) = keyboard {
         if view.hub_keyboard_shown() {
             tv.player_editor_shown(scene, keyboard);

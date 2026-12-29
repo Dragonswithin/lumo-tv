@@ -277,10 +277,13 @@ impl Tv {
         match self.foreground().as_deref() {
             Some(lumo_line::player::ID) if self.player_has_media() => ("movie", None, None),
             Some(lumo_line::player::ID) => {
-                let action = visit
-                    .focus
-                    .zip(row)
-                    .map(|(i, row)| super::report::player_row(i, &row.id));
+                let action = visit.focus.zip(row).map(|(i, row)| {
+                    if visit.offers_address() {
+                        "review-address".into()
+                    } else {
+                        super::report::player_row(i, &row.id)
+                    }
+                });
                 ("player", visit.focus, action)
             }
             Some(hub::ID) => {

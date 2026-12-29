@@ -36,7 +36,18 @@ elif [[ ${3:-} == player ]]; then
             visit) ;;
             return) options+=(--setenv LUMO_PLAYER_RETURN 1) ;;
             finish) options+=(--setenv LUMO_PLAYER_FINISH 1) ;;
-            *) echo 'Choose PLAYER_HUB=visit, return or finish' >&2; exit 2 ;;
+            litefin)
+                # Installation metadata alone. No Web runtime or login.
+                appdir=$work/extra/web-apps/litefin
+                mkdir -p "$work/extra/web" "$appdir/assets"
+                printf '%064d' 1 > "$work/extra/web/installed"
+                printf '%064d' 2 > "$appdir/digest"
+                printf '%s' Litefin > "$appdir/title"
+                touch "$appdir/online" "$work/marker"
+                printf '{"format":1,"id":"litefin","title":"Litefin","online":true,"files":[["index.html",1,false,"%064d"]],"remember":"https://127.0.0.1:8920"}' 3 > "$appdir/receipt"
+                options+=(--ro-bind "$work/extra" /data/lumo-extras --ro-bind "$work/marker" /system/bin/lumo-web
+                    --setenv LUMO_PLAYER_LITEFIN 1) ;;
+            *) echo 'Choose PLAYER_HUB=visit, return, litefin or finish' >&2; exit 2 ;;
         esac
     fi
     if [[ ${4:-} == discovery ]]; then

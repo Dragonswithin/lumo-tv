@@ -21,38 +21,7 @@ const MAX: usize = lumo_line::web::LOGIN_LIMIT;
 const TICK: Duration = Duration::from_millis(100);
 static STOP: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn approved(app: &str, site: &str) -> bool {
-    if !matches!(app, "litefin" | "immich-lite") || site.len() > 240 {
-        return false;
-    }
-    let Some(rest) = site.strip_prefix("https://") else {
-        return false;
-    };
-    let mut address = rest.split('/');
-    let host = address.next().unwrap_or_default();
-    let name = match host.split_once(':') {
-        None => host,
-        Some((n, p))
-            if p.len() <= 5
-                && p.bytes().all(|b| b.is_ascii_digit())
-                && p.parse::<u16>().is_ok_and(|n| n > 0) =>
-        {
-            n
-        }
-        _ => return false,
-    };
-    name.split('.').all(|part| {
-        (1..=63).contains(&part.len())
-            && !part.starts_with('-')
-            && !part.ends_with('-')
-            && part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-    }) && address.all(|part| {
-        !matches!(part, "" | "." | "..")
-            && part
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._~-".contains(&c))
-    })
-}
+pub(super) use lumo_line::web::approved_site as approved;
 
 pub(super) fn owned_file(name: &str, m: &fs::Metadata, dir: &Path) -> Result<bool> {
     if !matches!(name, FILE | NEW) {

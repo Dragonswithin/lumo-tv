@@ -68,6 +68,7 @@ impl Set {
         if self.tv.needs_web_offers() {
             self.tv.web_offers(None);
         }
+        self.tv.check_player_server();
         self.client.connect(
             &mut self.tv,
             now,
@@ -242,7 +243,36 @@ fn signed_in_at_title() -> Set {
     assert_eq!(std::env::current_dir().unwrap(), Path::new("/work"));
     let mut set = Set::new();
     set.open();
-    set.enter("address", "127.0.0.1:8096");
+    if std::env::var("LUMO_PLAYER_LITEFIN").as_deref() == Ok("1") {
+        set.choose("discover");
+        set.page("player.servers");
+        assert_eq!(set.focus(), "tv.litefin");
+        set.press(Key::Ok);
+        let frame = scene(&set.tv, false);
+        let keyboard = set.tv.keyboard().unwrap().clone();
+        assert_eq!(
+            keyboard.text().iter().collect::<String>(),
+            "https://127.0.0.1:8920"
+        );
+        let mut canvas = lumo_base::canvas::Canvas::new();
+        let mut view = lumo_base::view::View::new();
+        let now = Instant::now();
+        view.draw(&mut canvas, &frame, now);
+        view.draw(&mut canvas, &frame, now + Duration::from_secs(1));
+        for seconds in [1, 2] {
+            view.draw_with(
+                &mut canvas,
+                &frame,
+                Some(&keyboard),
+                now + Duration::from_secs(seconds),
+            );
+        }
+        lumo_base::screen::acknowledge(&mut set.tv, &view, &frame, Some(&keyboard));
+        set.press(Key::Ok);
+        assert!(set.tv.keyboard().is_none());
+    } else {
+        set.enter("address", "127.0.0.1:8096");
+    }
     set.page("player.home");
     let frame = set.frame();
     let Value::Fact(code) = &frame.page.rows[0].value else {
@@ -259,6 +289,14 @@ fn signed_in_at_title() -> Set {
     });
     set.title();
     set
+}
+
+#[test]
+#[ignore = "run with make check-player-hub PLAYER_HUB=litefin"]
+fn review_the_litefin_server() {
+    assert_eq!(std::env::var("LUMO_PLAYER_LITEFIN").as_deref(), Ok("1"));
+    let mut set = signed_in_at_title();
+    set.exit();
 }
 
 #[test]

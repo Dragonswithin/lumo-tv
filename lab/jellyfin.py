@@ -423,16 +423,31 @@ def main():
             "Use make check-jellyfin in a private network namespace")
     if sys.argv[1:] == ["--player"]:
         import player_client
-        if os.getenv("LUMO_PLAYER_CHECK") == "interruption":
-            with socketserver.ThreadingTCPServer(("127.0.0.1", 8097), Relay) as bridge:
+        litefin = os.getenv("LUMO_PLAYER_LITEFIN") == "1"
+        if litefin or os.getenv("LUMO_PLAYER_CHECK") == "interruption":
+            with socketserver.ThreadingTCPServer(("127.0.0.1", 8920 if litefin else 8097), Relay) as bridge:
                 bridge.delivery = threading.Event()
                 bridge.delivery.set()
-                bridge.cut = 150_000
+                if litefin:
+                    # Only Player in this namespace trusts this temporary certificate.
+                    import ssl
+                    subprocess.run(["openssl", "req", "-config", "/dev/null", "-new",
+                                    "-x509", "-newkey", "ec",
+                                    "-pkeyopt", "ec_paramgen_curve:P-256", "-noenc", "-days", "1",
+                                    "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                                    "-addext", "basicConstraints=critical,CA:FALSE",
+                                    "-keyout", "lab.key", "-out", "lab.pem"], check=True, timeout=10)
+                    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                    context.load_cert_chain("lab.pem", "lab.key")
+                    bridge.socket = context.wrap_socket(bridge.socket, server_side=True)
+                else:
+                    bridge.cut = 150_000
                 thread = threading.Thread(target=bridge.serve_forever)
                 thread.start()
                 try:
                     player_client.run(server, Library)
-                    require(bridge.cut is None, "Test did not interrupt a stream")
+                    if not litefin:
+                        require(bridge.cut is None, "Test did not interrupt a stream")
                 finally:
                     bridge.shutdown()
                     thread.join()

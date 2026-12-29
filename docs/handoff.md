@@ -5,11 +5,20 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `b23a9ba462ec` from `3a0729d` kept the
+**Installed release** `d659bb402b6c` from `6d24113` used normal
+AVC reporting. The [menu comparison](changes/menu-rows.md#first-4k-visit-with-whole-block-comparisons)
+counted all 18 keys and 1,440 pictures. The first two movements
+remained slow. The next build returns to one comparison path.
+[Find Servers](changes/player-install.md#finding-a-server-behind-a-proxy)
+received a local reply with a test responder. Without it the TV
+found no local servers. Review of a Litefin address passed the
+isolated library visit. Check the new offer on the TV next.
+
+**Previous release** `b23a9ba462ec` from `3a0729d` kept the
 picture in place through the [seek and return](changes/cast-presentation.md#a-single-placement-through-the-seek-and-return).
 The one unaccounted picture out of 240 spanned the 12 s quality
 change. Zero marked omitted. The regular menu write threshold is
-back. Leave `LUMO_AVC_TIMESTAMPS` unset in the next normal build.
+back. The private timing option was removed in `d659bb402b6c`.
 HDMI-5 restored at 1080p120 SDR, low latency on.
 
 **Previous release** `ef73e1adf61a` from `f750810` removed a

@@ -14,6 +14,7 @@ use lumo_line::{
 };
 use std::time::{Duration, Instant};
 
+mod litefin;
 mod movie;
 mod photo;
 mod posters;
@@ -49,6 +50,7 @@ pub(super) struct Visit {
     pub(super) name: String,
     pub(super) history: Vec<Place>,
     typing: Option<Editor>,
+    litefin: litefin::Offer,
 }
 
 #[derive(Clone, Debug)]
@@ -65,6 +67,14 @@ impl Visit {
 }
 
 impl super::Visit {
+    /// The local panel check can distinguish a review from a discovered server.
+    pub(super) fn offers_address(&self) -> bool {
+        self.player
+            .as_ref()
+            .is_some_and(|p| p.litefin == litefin::Offer::Shown)
+            && self.row().is_some_and(|r| r.id == litefin::ROW)
+    }
+
     pub(super) fn offer_player(&mut self, enabled: bool) {
         self.page.rows.retain(|r| r.id != LINK);
         if enabled {
@@ -157,6 +167,7 @@ impl super::Visit {
                     .position(|r| matches!(r.value, Value::Pick { chosen: true, .. }))
             });
         self.focus = Some(at.unwrap_or(0));
+        p.litefin = litefin::Offer::for_page(name, &page);
         p.name = name.into();
         p.movie.page(name);
         p.poll = if name == ROOT && page.rows.iter().any(|r| r.id == "code") {
@@ -205,6 +216,7 @@ impl Tv {
             name: String::new(),
             history: vec![],
             typing: None,
+            litefin: litefin::Offer::None,
         });
         visit.presented = false;
     }
@@ -467,6 +479,15 @@ impl Tv {
             return;
         }
         let Some(p) = &mut visit.player else { return };
+        if row.id == litefin::ROW {
+            // The program cannot request a review by putting this ID on its own row.
+            if p.litefin == litefin::Offer::Shown {
+                p.litefin = litefin::Offer::Review;
+                visit.presented = false;
+                self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            }
+            return;
+        }
         match row.value {
             _ if [player::NEXT, player::BEFORE].contains(&&*row.id) => {
                 self.open_part(row.id == player::BEFORE, now);

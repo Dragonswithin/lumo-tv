@@ -942,3 +942,47 @@ update from `6c2cc6636c3c`. A paired read in 56 ms returned enabled
 and unlocked Player and three Web apps. The test used no owner
 login. Verify the owner's server separately. Use the [fixed fallback](../handoff.md)
 if the installed software fails.
+
+## Finding a server behind a proxy
+
+On `d659bb402b6c` the actual TV reported only **Search Again**
+and **Server Address** after Find Servers. In a second visit,
+a temporary responder answered just this TV's first subnet
+question with one example library. The first read with a result
+came about 1.32 s after the press including transport. Down
+reached Search Again. No selection of a server in either visit.
+Exit restored HDMI-5. There is no HTTP server behind that example.
+
+A server accessible over HTTPS can have discovery disabled or
+publish only TCP through a proxy. A TV listening longer will
+still miss it. When Litefin has an HTTPS server configured in
+its installation, let the viewer review it in Player. Keep the
+actual discovery results first. With none, start on **Use Litefin
+Address**. Keep Search Again and manual entry. No automatic
+connection. The server address is a suggestion, never a sign-in.
+
+Base owns this row. It considers it only after a completed search
+with the expected address field. On OK it checks the locks and
+installation again, under the Web installer's shared lock. It
+reads installation metadata, never login data. Only a new OK on
+the visible editor can submit the suggestion to Player. A missing,
+busy or disabled installation, a PIN lock or an invalid preset
+leaves the original setup available. No change to the running
+Web Engine, app package format or Player protocol.
+
+Six focused checks covered the server order, entering a different
+address, skipping the lookup behind locks, package changes,
+an invented row from the application, and rapid remote input.
+In `make check-player-hub PLAYER_HUB=litefin`, the isolated lab
+offered no local discovery replies. Base opened Player through
+Hub, showed the prefilled address, accepted a new OK and reached
+Quick Connect through a temporary HTTPS proxy. After the lab
+approved the code, the test found a film and received the poster.
+It used an isolated Jellyfin account, a temporary trust store
+and no network route to a real server.
+
+Compare against the first TV visit above. Require the local
+review action ahead of Search Again and Server Address. Do not
+open any address or request a code on the household server. Undo
+by removing the Base offer and returning the address validation
+helper to Web. The stored accounts need no migration.

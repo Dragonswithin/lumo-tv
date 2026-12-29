@@ -162,6 +162,7 @@ impl Player {
         self.retry
     }
     pub fn follow(&mut self, tv: &mut Tv) {
+        tv.check_player_server();
         self.connect(
             tv,
             Instant::now(),
