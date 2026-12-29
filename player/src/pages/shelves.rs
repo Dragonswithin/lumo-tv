@@ -113,8 +113,10 @@ impl Visit {
         self.home = None;
         let set = |item: &mut Item| {
             if item.id == id {
+                // A film that did not start comes back with its old place.
+                // Nothing was reported, so it stays as watched as it was.
+                item.is_seen = finished || item.is_seen && position == item.position;
                 item.position = if finished { Duration::ZERO } else { position };
-                item.is_seen = finished;
             }
         };
         if let Some(chosen) = &mut self.details {

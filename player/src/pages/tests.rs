@@ -233,6 +233,45 @@ fn resume_restart_track_choice_and_position_after_a_return() {
 }
 
 #[test]
+fn a_watched_film_that_does_not_start_stays_watched() {
+    use crate::controller::{Controller, Event};
+    let mut v = Visit::new(8);
+    let mut s = Sample::default();
+    read(&mut v, &mut s, "home");
+    let words = choose("home", "search", Choice::Text("First Light".into()));
+    let (list, _) = ask_page(&mut v, &mut s, &words, false);
+    let Value::Page { summary, .. } = &list.rows[0].value else {
+        panic!()
+    };
+    assert_eq!(summary, "Watched");
+    let name = open(&list, "First Light");
+    read(&mut v, &mut s, &name);
+    let order = choose(&name, "play", Choice::Action);
+    let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
+        panic!()
+    };
+    let mut film = Controller::new(*start, 1, 0, std::time::Instant::now());
+    film.fail("The film did not start.");
+    let mut events = std::iter::from_fn(|| film.next_event());
+    let over = events.find_map(|event| match event {
+        Event::Save(..) => panic!("nothing was shown"),
+        Event::Over {
+            id,
+            position,
+            finished,
+        } => Some((id, position, finished)),
+        _ => None,
+    });
+    let (id, position, finished) = over.unwrap();
+    assert_eq!((position, finished), (Duration::ZERO, false));
+    v.stopped(&id, position, finished);
+    assert_eq!(read(&mut v, &mut s, "found"), list);
+    // Once there was a picture, the new place counts.
+    v.stopped(&id, Duration::from_secs(63), false);
+    assert_ne!(read(&mut v, &mut s, "found"), list);
+}
+
+#[test]
 fn a_finished_film_leaves_continue_watching_with_the_next_home() {
     let mut v = Visit::new(8);
     let mut s = Sample::default();
