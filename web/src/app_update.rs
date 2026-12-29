@@ -281,7 +281,7 @@ impl Store<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{
         package::{Receipt, VERSION},
@@ -292,7 +292,7 @@ mod tests {
 
     // These tiny local packages contain only fixture bytes. No publisher
     // assets, real origin, login or browser are needed for a transfer.
-    fn package(id: &str, remember: bool, fixed: &[u8]) -> Vec<u8> {
+    pub(crate) fn package(id: &str, remember: bool, fixed: &[u8]) -> Vec<u8> {
         if remember {
             variant(id, Some("https://fixture.invalid"), b"adapted", fixed)
         } else {

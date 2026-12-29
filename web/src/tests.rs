@@ -13,6 +13,7 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+mod interrupted;
 mod upgrade;
 
 pub(crate) struct Trial {
