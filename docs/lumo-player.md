@@ -98,6 +98,21 @@ the server, the local account was gone and HDMI-5 and sound settings
 were restored. A correctly declared 24 fps file, MP4 and a panel
 check remain open.
 
+## Mixed libraries
+
+Player reads at most 5,000 server entries from a folder, in groups
+of up to 64. An earlier version stopped on the first page with no
+new playable rows. With 64 albums before the films, that left an
+empty folder. The [reader](../player/src/jellyfin/catalog.rs) now
+uses the server position to keep looking. It skips duplicates and
+rejects an incorrect position. When the server omits the position,
+repeating the same page of IDs ends the search.
+
+In a host check with a limit of 193 entries, Player read offsets
+0, 64, 128 and 192. It found 65 distinct movies after skipping the
+albums and a duplicate page. The time limit still applies to the
+whole request. A very large library can exceed either limit.
+
 ## Evidence on December 28, 2026
 
 The [Jellyfin client](../player/src/jellyfin.rs) ran against a disposable

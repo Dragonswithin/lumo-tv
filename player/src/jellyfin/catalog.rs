@@ -177,46 +177,63 @@ fn details(data: &Value) -> Option<(Value, Title)> {
     ))
 }
 
+fn pages(max: usize, mut fetch: impl FnMut(usize, usize) -> Result<Value>) -> Result<Vec<Item>> {
+    let mut start = 0;
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    let mut unnumbered = Vec::new();
+    while start < max {
+        let count = (max - start).min(64);
+        let answer = fetch(start, count)?;
+        let list = answer["Items"].as_array().ok_or(BAD)?;
+        if list.is_empty() {
+            break;
+        }
+        // A full page of albums or duplicate films can still be followed
+        // by a movie. Measure progress in server rows, before filtering.
+        match &answer["StartIndex"] {
+            Value::Null => {
+                // Some servers omit the position. Stop if they ignore
+                // StartIndex and return the same page over and over.
+                let ids: Vec<_> = list
+                    .iter()
+                    .take(count)
+                    .map(|v| identifier(&v["Id"]).ok().map(str::to_owned))
+                    .collect();
+                if ids == unnumbered {
+                    break;
+                }
+                unnumbered = ids;
+            }
+            offset if offset.as_u64() == Some(start as u64) => unnumbered.clear(),
+            _ => return Err(BAD),
+        }
+        result.extend(
+            list.iter()
+                .take(max - start)
+                .filter_map(item)
+                .filter(|v| seen.insert(v.id.clone())),
+        );
+        start += list.len();
+        if answer["TotalRecordCount"]
+            .as_u64()
+            .is_none_or(|n| n <= start as u64)
+        {
+            break;
+        }
+    }
+    Ok(result)
+}
+
 impl Active {
     fn entries(&self, api: &str, max: usize, until: Instant) -> Result<Vec<Item>> {
-        let mut start = 0;
-        let mut result = Vec::new();
-        let mut seen = HashSet::new();
-        while start < max {
-            let count = (max - start).min(64);
+        pages(max, |start, count| {
             let path = format!(
                 "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=false&EnableUserData=true",
                 self.user_id
             );
-            let answer = self.client.json(&path, None, until).map_err(error)?;
-            let list = answer["Items"].as_array().ok_or(BAD)?;
-            if list.is_empty() {
-                break;
-            }
-            if start != 0
-                && answer["StartIndex"]
-                    .as_u64()
-                    .is_some_and(|n| n != start as u64)
-            {
-                return Err(BAD);
-            }
-            let before = result.len();
-            result.extend(
-                list.iter()
-                    .take(max - start)
-                    .filter_map(item)
-                    .filter(|v| seen.insert(v.id.clone())),
-            );
-            start += list.len();
-            if answer["TotalRecordCount"]
-                .as_u64()
-                .is_none_or(|n| n <= start as u64)
-                || before == result.len()
-            {
-                break;
-            }
-        }
-        Ok(result)
+            self.client.json(&path, None, until).map_err(error)
+        })
     }
     pub(super) fn home(&self, until: Instant) -> Result<Home> {
         let folders = self.entries("/UserViews?", 60, until)?;
@@ -296,6 +313,61 @@ impl Active {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_mixed_library_keeps_films_after_pages_with_no_new_rows() {
+        let mut requests = Vec::new();
+        let result = pages(193, |start, count| {
+            requests.push((start, count));
+            let items: Vec<_> = (start..start + count)
+                .map(|i| {
+                    let kind = if i < 64 { "MusicAlbum" } else { "Movie" };
+                    // An entire page of duplicate titles can also appear while a library changes.
+                    let id = if (128..192).contains(&i) { i - 64 } else { i };
+                    json!({"Id":format!("{id:032x}"),"Type":kind,"Name":format!("Item {id}")})
+                })
+                .collect();
+            Ok(json!({"StartIndex":start,"Items":items,"TotalRecordCount":10000}))
+        })
+        .unwrap();
+        assert_eq!(requests, [(0, 64), (64, 64), (128, 64), (192, 1)]);
+        assert_eq!(result.len(), 65);
+        assert_eq!(result[0].name, "Item 64");
+        assert_eq!(result.last().unwrap().name, "Item 192");
+    }
+
+    #[test]
+    fn missing_offsets_allow_skipped_items_but_a_repeated_page_stops() {
+        let mut requests = Vec::new();
+        let result = pages(MOST_ITEMS, |start, _| {
+            requests.push(start);
+            assert!(requests.len() <= 3);
+            let (kind, id) = if start == 0 {
+                ("MusicAlbum", 1)
+            } else {
+                ("Movie", 2)
+            };
+            Ok(
+                json!({"Items":[{"Id":format!("{id:032x}"),"Type":kind,"Name":"Film"}],
+                       "TotalRecordCount":5000}),
+            )
+        })
+        .unwrap();
+        assert_eq!(requests, [0, 1, 2]);
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].name, "Film");
+    }
+
+    #[test]
+    fn a_wrong_offset_never_labels_one_part_of_a_library_as_another() {
+        for offset in [json!(0), json!(-1), json!("0")] {
+            let result = pages(128, |start, _| {
+                let at = if start == 0 { json!(0) } else { offset.clone() };
+                Ok(json!({"StartIndex":at,"Items":[{"Type":"MusicAlbum"}],"TotalRecordCount":2}))
+            });
+            assert_eq!(result, Err(BAD));
+        }
+    }
+
     #[test]
     fn picture_limits_follow_the_shared_modes() {
         let mut v = json!({"Codec":"hevc","Width":3840,"Height":2160,"AverageFrameRate":59.94,"BitDepth":10});
