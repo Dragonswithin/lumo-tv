@@ -1125,3 +1125,29 @@ archive. On HDMI-5 the paired phone interface listed all four
 apps and reported Lumo Player enabled and unlocked. No sign-in
 or playback on the set for this check. The request results above
 come from the isolated client test.
+
+## Signing in away from the TV
+
+Player opens Jellyfin's own Quick Connect page. The six digits
+there let a user signed in elsewhere approve the TV. A TV owner
+using the local shell can run `lumo-base quick-connect` while
+that page is visible. Enter those digits in the signed-in
+[Jellyfin client's Quick Connect page](https://jellyfin.org/docs/general/server/quick-connect/).
+Keep them out of logs. The secret used to finish the sign-in
+stays inside Player.
+
+The command returns a null code on another page, while a menu
+covers the page or if Hub or Player is locked. It accepts only
+the two expected rows on the current, presented approval page.
+The phone and network programs have no permission to request
+this order. Screen, focus and general status still omit the code.
+
+For photos, the owner's `lumo-base focus` distinguishes a row
+that opens a photo from one that opens another list or title.
+In the viewer, Play or Pause means that the selected image is
+available. Waiting can mean the previous image is still visible.
+The read omits image names, paths and titles. It cannot measure
+when the panel showed a picture or whether it looked right.
+
+These reads change no accounts or permissions. Remove the
+commands and the local photo indication to undo the change.

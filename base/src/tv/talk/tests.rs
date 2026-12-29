@@ -89,7 +89,14 @@ impl Program {
 fn only_orders_that_change_nothing_leave_the_screen_alone() {
     let asks = |order: &str| only_asks(&json!({"order": order}).to_string());
     for order in [
-        "state", "settings", "screen", "web", "graphics", "focus", "input",
+        "state",
+        "settings",
+        "screen",
+        "web",
+        "graphics",
+        "focus",
+        "quick-connect",
+        "input",
     ] {
         assert!(asks(order), "{order}");
         let mut program = Program::new("");

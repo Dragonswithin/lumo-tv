@@ -170,7 +170,9 @@ and the earlier manager comparison have different scope.
   [VP9 in Player](changes/player-install.md#original-vp9-in-player)
   preserved packets on the host and ARM CPU. On `d64ff51d8f74` a
   paused ten-second jump worked but the [VP9 end check](changes/movie-completion.md#vp9-pictures-before-the-seek-target)
-  timed out. Verify the repair, panel and a converted soundtrack.
+  timed out. On `d3581bef086b` the reported last timestamp was
+  one millisecond short and Resume still appeared. Check the
+  timestamp, the panel and a converted soundtrack separately.
   [Last Search](changes/player-install.md#returning-to-the-last-server-search)
   recovered from a wrong port in the isolated Jellyfin lab.
   After [Quick Connect was enabled](changes/player-install.md#a-server-with-quick-connect-turned-off)

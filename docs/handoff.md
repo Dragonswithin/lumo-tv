@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `d64ff51d8f74` from `6f961f1`. Only Player changed.
+**Installed release** `d3581bef086b` from `00f4d15`. Base changed.
+On the [VP9 seek](changes/movie-completion.md#vp9-pictures-before-the-seek-target),
+the display reported one waiting and the last timestamp one
+millisecond below the submitted time. The title still offers
+Resume after the end. The previous `95079e2568e0` required
+zero waiting. The Web Engine remains `ccfba74798db`. HDMI-5
+1080p120 SDR low latency on. No pending trial.
+
+**Previous release** `d64ff51d8f74` from `6f961f1`. Only Player changed.
 The [last position on the TV](changes/player-install.md#saving-the-last-media-time)
 is now 18.000 s on an 18 s movie. The previous release reported
 18.233 s. Chapters and HDMI returned to the requested position.

@@ -395,3 +395,42 @@ fn back_ends_the_wait_for_the_next_part() {
     bring(&mut tv, now);
     assert_eq!(shown(&tv), is("whole3", "Photo 3", 3));
 }
+
+#[test]
+fn local_focus_distinguishes_a_photo_from_a_link_and_a_previous_picture() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    album(&mut tv, now);
+    let read = |tv: &mut Tv| {
+        tv.presented(&scene(tv, false));
+        let status = tv.focus().to_string();
+        for hidden in ["whole", "small", "Photo ", "photo1", "list.album"] {
+            assert!(!status.contains(hidden));
+        }
+        let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+        (status["page"].clone(), status["opens"].clone())
+    };
+    let is = |page, action| {
+        (
+            serde_json::Value::from(page),
+            serde_json::Value::from(action),
+        )
+    };
+    assert_eq!(read(&mut tv), is("player", "row.0"));
+    press(&mut tv, Key::Down, now);
+    assert_eq!(read(&mut tv), is("player", "photo"));
+    bring(&mut tv, now);
+    press(&mut tv, Key::Ok, now);
+    assert_eq!(tv.hub.as_ref().unwrap().photo_action(), Some("waiting"));
+    bring(&mut tv, now);
+    assert_eq!(read(&mut tv), is("photo", "play"));
+    press(&mut tv, Key::Ok, now);
+    assert_eq!(read(&mut tv), is("photo", "pause"));
+    press(&mut tv, Key::Right, now);
+    press(&mut tv, Key::Right, now);
+    assert_eq!(read(&mut tv), is("photo", "waiting"));
+    bring(&mut tv, now);
+    assert_eq!(read(&mut tv), is("photo", "pause"));
+    press(&mut tv, Key::Back, now);
+    assert_eq!(read(&mut tv), is("player", "photo"));
+}

@@ -277,9 +277,14 @@ impl Tv {
         match self.foreground().as_deref() {
             Some(lumo_line::player::ID) if self.player_has_media() => ("movie", None, None),
             Some(lumo_line::player::ID) => {
+                if let Some(action) = visit.photo_action() {
+                    return ("photo", visit.focus, Some(action.into()));
+                }
                 let action = visit.focus.zip(row).map(|(i, row)| {
                     if visit.offers_address() {
                         "review-address".into()
+                    } else if matches!(row.value, Value::Photo(_)) {
+                        "photo".into()
                     } else {
                         super::report::player_row(i, &row.id)
                     }

@@ -46,8 +46,26 @@ mod tests {
 
     fn orders(user: u32) -> Vec<&'static str> {
         let all = [
-            "state", "settings", "screen", "apps", "web", "graphics", "focus", "input", "app",
-            "set", "do", "time", "press", "hold", "release", "pin", "type", "say", "receiver",
+            "state",
+            "settings",
+            "screen",
+            "apps",
+            "web",
+            "graphics",
+            "focus",
+            "quick-connect",
+            "input",
+            "app",
+            "set",
+            "do",
+            "time",
+            "press",
+            "hold",
+            "release",
+            "pin",
+            "type",
+            "say",
+            "receiver",
             "casting",
         ];
         let line = |order: &&str| format!("{{\"order\":\"{order}\"}}");
@@ -57,11 +75,11 @@ mod tests {
 
     #[test]
     fn each_program_has_only_its_own_orders() {
-        assert_eq!(orders(ROOT).len(), 20);
+        assert_eq!(orders(ROOT).len(), 21);
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
         assert_eq!(phone.len(), FOR_PHONES.len());
-        for other in ["time", "receiver", "casting"] {
+        for other in ["time", "receiver", "casting", "quick-connect"] {
             assert!(!phone.contains(&other), "{other}");
         }
         // Hub, the receiver of Google and everybody else.

@@ -1181,3 +1181,56 @@ fn confirm_a_suggested_address_with_one_new_ok_after_seeing_it() {
         draft
     );
 }
+
+#[test]
+fn the_local_owner_can_link_only_the_presented_jellyfin_page() {
+    let now = Instant::now();
+    let digits = "003509";
+    let show = |page: &str, code: &str| {
+        let mut tv = open(now);
+        answer(
+            &mut tv,
+            page,
+            vec![
+                Row::new("code", "Your code", Value::Fact(code.into())),
+                Row::new("cancel", "Change Server", Value::Action),
+            ],
+            now,
+        );
+        assert_eq!(tv.quick_connect_code(), None);
+        tv.presented(&scene(&tv, false));
+        tv
+    };
+    let mut tv = show(ROOT, digits);
+    let ask = |tv: &mut Tv| {
+        let (rows, action) = tv.answer(r#"{"order":"quick-connect"}"#, now);
+        assert!(action.is_none());
+        assert_eq!(rows.len(), 2);
+        let reply: serde_json::Value = serde_json::from_str(&rows[0]).unwrap();
+        reply["quick-connect"]["code"].clone()
+    };
+    assert_eq!(ask(&mut tv), digits);
+    for read in ["screen", "focus", "state"] {
+        let (rows, _) = tv.answer(&format!(r#"{{"order":"{read}"}}"#), now);
+        assert!(!rows.join("").contains(digits));
+    }
+    tv.set_pin(Some("4711")).unwrap();
+    for lock in ["player", "hub"] {
+        tv.settings.lock_app(lock, true);
+        assert!(ask(&mut tv).is_null());
+        tv.settings.lock_app(lock, false);
+    }
+    press(&mut tv, Key::Back, now);
+    assert!(ask(&mut tv).is_null());
+    let mut tv = show(ROOT, digits);
+    press(&mut tv, Key::Menu, now);
+    assert!(ask(&mut tv).is_null());
+    for (page, value) in [
+        ("settings", digits),
+        (ROOT, "00350"),
+        (ROOT, "0035ab"),
+        (ROOT, "0035092"),
+    ] {
+        assert!(ask(&mut show(page, value)).is_null());
+    }
+}

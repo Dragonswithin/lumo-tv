@@ -86,6 +86,7 @@ const GONE_BACK: &str = "The new version of Lumo TV did not start, so the former
 const HELP: &str = "usage: lumo-base [settings=FOLDER]
        lumo-base graphics   read the running TV's display counters
        lumo-base focus      read the menu location without its text
+       lumo-base quick-connect   show the Jellyfin code displayed in Player
     settings=FOLDER  for what the TV remembers. Without this it is a folder on the data
                      partition, and lumo-base mounts that partition first.";
 
@@ -135,10 +136,10 @@ fn settings(arguments: &[String]) -> std::result::Result<Option<&Path>, ()> {
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    // Only these two local reads. Never forward a caller's line to
+    // Only these local reads. Never forward a caller's line to
     // the running TV, and never start another supervisor on failure.
     if let [one] = arguments.as_slice()
-        && matches!(one.as_str(), "graphics" | "focus")
+        && matches!(one.as_str(), "graphics" | "focus" | "quick-connect")
     {
         let request = format!(r#"{{"order":"{one}"}}"#);
         let reply = lumo_line::client::Client::open(Path::new(clients::FOLDER), SIGN)

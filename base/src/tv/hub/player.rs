@@ -184,6 +184,33 @@ impl super::Visit {
 }
 
 impl Tv {
+    /// A local owner can finish linking Jellyfin away from the panel.
+    /// Return only the public digits on the current approval page. The
+    /// separate sign-in secret stays in Player. Never add this to a
+    /// general display report or a network order.
+    pub(in crate::tv) fn quick_connect_code(&self) -> Option<&str> {
+        if self.foreground().as_deref() != Some(player::ID)
+            || self.player_has_media()
+            || self.hub_locked()
+            || self.settings.app_locked("player")
+            || self.notice().is_some()
+            || self.shows_volume()
+        {
+            return None;
+        }
+        let visit = self.hub.as_ref()?;
+        let [first, leave] = visit.page.rows.as_slice() else {
+            return None;
+        };
+        if !visit.code_page() || first.id != "code" || leave.id != "cancel" {
+            return None;
+        }
+        let Value::Fact(digits) = &first.value else {
+            return None;
+        };
+        (digits.len() == 6 && digits.bytes().all(|c| c.is_ascii_digit())).then_some(digits)
+    }
+
     pub fn player_visit(&self) -> Option<u64> {
         Some(self.hub.as_ref()?.player.as_ref()?.ticket)
     }

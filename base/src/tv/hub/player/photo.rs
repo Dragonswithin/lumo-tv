@@ -111,6 +111,22 @@ impl Visit {
             .collect()
     }
 
+    /// What OK does on a full-screen photo. Never infer that the new
+    /// one has arrived from a previous picture that is still visible.
+    pub(in crate::tv::hub) fn photo_action(&self) -> Option<&'static str> {
+        let player = self.player.as_ref()?;
+        let show = player.photo.as_ref()?;
+        let current = self.focus.and_then(|i| self.photo_at(i));
+        let art = current.and_then(|name| player.posters.get(name));
+        Some(match art {
+            _ if show.turns => "waiting",
+            None => "waiting",
+            Some(image) if image.is_none() => "unavailable",
+            Some(_) if show.plays => "pause",
+            Some(_) => "play",
+        })
+    }
+
     /// `None` until the first one is here.
     pub(in crate::tv::hub) fn photo(&self) -> Option<Photo> {
         let p = self.player.as_ref()?;

@@ -662,7 +662,14 @@ The host accepted 131 and 133 handoffs for 144 pictures with 13
 before the target. It kept waiting at 130, with 143 decoded, or
 when the last timestamp was absent or early. The second case checks
 the TV's 6,454 ms reading, an earlier handoff, two waiting and tied
-or out-of-order final pictures. Verify the jump on the TV.
+or out-of-order final pictures.
+
+On `d3581bef086b` the same paused jump landed at 12,517 ms. All
+144 decoded. There were 133 handoffs, no marked omissions, 13
+pictures before the target and one waiting. The last time read
+6,472 ms against 6,473 ms submitted. The exact match failed and
+Player offered Resume again. Resolve this millisecond difference
+without crediting the preceding picture. No panel observation.
 
 ## Writing a large VP9 picture once
 

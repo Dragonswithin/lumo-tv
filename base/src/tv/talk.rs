@@ -177,7 +177,15 @@ pub fn order_of(line: &str) -> Option<String> {
 pub fn only_asks(line: &str) -> bool {
     let order = order_of(line).unwrap_or_default();
     [
-        "state", "settings", "screen", "web", "graphics", "focus", "input", "apps",
+        "state",
+        "settings",
+        "screen",
+        "web",
+        "graphics",
+        "focus",
+        "quick-connect",
+        "input",
+        "apps",
     ]
     .contains(&order.as_str())
 }
@@ -207,6 +215,10 @@ impl Tv {
             "web" => Some(("web", self.web_display())),
             "graphics" => Some(("graphics", self.timing.report())),
             "focus" => Some(("focus", self.focus())),
+            "quick-connect" => Some((
+                "quick-connect",
+                Value::Object(vec![("code", self.quick_connect_code().into())]),
+            )),
             "input" => Some(("input", self.shown_input().into())),
             _ => None,
         };
@@ -266,9 +278,8 @@ impl Tv {
         let key = || Key::named(fields.text("key")?);
         let key = || key().ok_or("no such key");
         match order {
-            "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus" | "apps" => {
-                Ok(None)
-            }
+            "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
+            | "quick-connect" | "apps" => Ok(None),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
                 let accepted = match fields.get("ticket") {
