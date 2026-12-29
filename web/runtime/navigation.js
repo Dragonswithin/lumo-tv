@@ -28,8 +28,14 @@
         // in the parent distinguishes it without reading a single label.
         if (document.querySelector('.player-page .modal-overlay.visible')) return 'dialog';
         const menu = document.querySelector('.track-menu-overlay.visible');
-        if (menu)
+        if (menu) {
+            // Primary and secondary subtitles use identical markup.
+            // The mode button survives focus changes and is replaced
+            // on changing lists. Its identity stays inside this world.
+            const mode = menu.querySelector('.track-mode-switch');
+            if (mode) return mode;
             return menu.querySelector('[data-id="playbackSpeed"]') ? 'settings' : 'choices';
+        }
         return document.querySelector('.player-page.osd-active') ? 'controls' : location.hash;
     }
     let last;

@@ -58,6 +58,15 @@ keeps Jellyfin results after a failed connection.
 [Original VP9 pictures in Player](changes/player-install.md#original-vp9-in-player)
 passed file and server checks. Both changes need a later update.
 
+**Litefin in development** has browser checks for
+[Back through track menus](changes/web.md#back-from-a-litefin-track-menu),
+[Pause during audio changes](changes/web.md#keeping-pause-when-switching-litefin-audio)
+and [caption changes on a held picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin).
+Back needs a later viewer. The other two changes need a new TV
+package of Litefin. Neither is in the prepared system update.
+The [native Player completion check](changes/player-install.md#finishing-a-film-after-a-jump)
+uses a separate Jellyfin client and a test display clock.
+
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.
 Use the [project rule](../AGENTS.md#one-guest-start-and-one-fixed-fallback).

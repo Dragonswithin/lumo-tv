@@ -682,6 +682,23 @@ build also found that changing sound could release Pause and that
 a new subtitle could wait for motion. Track handling is separate.
 
 
+#### Secondary subtitle choices
+
+The secondary list revealed one more level. In `89f5c63`, Back
+returned to the primary list on the same overlay. The observer
+did not see a transition. The two lists have identical controls.
+Litefin keeps the mode button as focus moves and replaces it when
+switching lists. The observer now checks the button's identity
+locally, without reading its label.
+
+With the same server and test browser, moving to the secondary
+option and highlighting a different language each produced no
+additional message. Each Back could then return one level, to
+primary subtitles, controls, the film and the title. Revert the
+mode button check to restore the earlier result. Check these
+steps with the remote on the TV.
+
+
 ### Keeping Pause when switching Litefin audio
 
 Litefin 2.12.0 can ask Jellyfin for a new delivery to play a

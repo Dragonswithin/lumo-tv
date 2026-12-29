@@ -118,7 +118,16 @@ function watch(host) {
     const selector = '.track-menu-overlay.visible';
     const menu = node(selector);
     let settings = false;
-    menu.querySelector = name => settings && name === '[data-id="playbackSpeed"]';
+    let mode = {};
+    menu.querySelector = name => name === '.track-mode-switch' ? mode :
+        settings && name === '[data-id="playbackSpeed"]';
+    expect(true);
+    // The same overlay and options remain on both subtitle lists.
+    // Only the mode button is new when switching lists and going back.
+    mode = {};
+    expect(true);
+    expect();
+    mode = {};
     expect(true);
     // Moving focus in a picker or the controls hiding behind it must
     // not rearm Back. Only closing it exposes the underlying level.
@@ -129,6 +138,7 @@ function watch(host) {
     nodes.delete(selector);
     expect(true);
     nodes.set(selector, menu);
+    mode = null;
     settings = true;
     expect(true);
     settings = false;
