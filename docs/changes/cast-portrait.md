@@ -527,7 +527,7 @@ to the separate repeat count. Ignore the mean for an empty group.
 Three host tests covered rounding, paused redraw, removal, refitting
 and reuse. The ARM package started in the offline guest. The renderer
 and its window, the receiver library, Base and Player were unchanged.
-No TV playback result for this trial yet.
+The [hardware measurement](#timing-on-the-reference-tv) follows below.
 
 On the TV, start with the same eight-second upright film, no live
 status requests. A slow plain draw would justify examining the
@@ -536,3 +536,32 @@ blended group is slow, compare the same frames with and without the
 overlay before changing its renderer. The two groups can come from
 different moments in a film. Compare motion, distinct pictures and
 gaps over 50 ms with the retained 16.667 ms results.
+
+## Timing on the reference TV
+
+December 29 on `6c2cc6636c3c`. The first film used the 240 original
+AVC pictures at 720 × 1280 and 30 fps with the audio removed. The
+second used two complete copies plus the first four seconds, ending
+at the next closed group. Packet hashes, timestamps and frame types
+were checked on the PC. Both finished. The sender made no status
+requests and read the TV log only after stopping playback.
+
+| Length | New pictures | Omitted before decode | Retired after decode | Gaps over 50 ms | Longest gap | Mean draw with controls |
+|---|---:|---:|---:|---:|---:|---:|
+| 8 s | 226/240 | 8 | 6 | 46 | 250.8 ms | 12.76 ms |
+| 20 s | 561/600 | 26 | 13 | 85 | 250.0 ms | 11.07 ms |
+
+The renderer classified all 787 new pictures as blended. It drew
+the old picture another five and eight times respectively. It
+recorded no plain frames even in the longer film. This counts the
+renderer state. It does not tell us whether a viewer saw any
+controls by the end. Both starts reported a further half second of
+buffering after the first PLAYING notification. No camera timing
+was taken. The eight-second result missed the 230-picture target.
+
+The longer film averaged 21.16 ms to decode, 6.68 ms to upload the
+planes and 11.07 ms to draw. Different frames can overlap these
+stages. Adding their means would overstate the cost of each frame.
+The next check is whether the last control update leaves a visible
+rectangle or only a transparent one. Classify it without polling or
+adding any work to the active display path.

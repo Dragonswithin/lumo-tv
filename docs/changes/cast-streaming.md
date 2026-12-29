@@ -658,7 +658,7 @@ timeouts and available variants.
 
 ## Separating download size from the compressed pictures
 
-The next hardware check changes the sixth HLS response. Keep the
+This check changes the sixth HLS response. Keep the
 low-rate 4K HDR10 pictures from a fresh encode and insert a top-level
 MP4 `free` box between `styp` and `sidx`. Leave the index and all
 following data in their original order, so the offsets still match.
@@ -672,7 +672,7 @@ encode averaged 11,449,911 bps before padding, slightly different
 from the earlier 11,450,156 bps TV control. Its sixth response grew
 from 11,695,286 to 71,595,075 bytes. The other six lengths stayed
 fixed. FFmpeg decoded 40 s through the resulting HLS master at 24 fps,
-960 frames, no duplicates or drops. This has no TV result yet.
+960 frames, no duplicates or drops. The TV run below used another encode.
 
 During the TV check, record the sender's queue and request boundaries,
 status replies every five seconds at most, first stall, retries and
@@ -684,3 +684,37 @@ would shift attention to how the earlier segments fill the buffer and
 how the player handles real samples. If the receiver rejects the
 padding, the comparison is inconclusive. No repeat of the direct MP4
 comparison is needed.
+
+### A large sixth transfer with the lower-rate pictures
+
+On December 29 the TV ran `6c2cc6636c3c`. In a fresh silent encode
+the sixth part grew from 11,698,707 to 71,595,075 bytes. The picture
+packets, timestamps and 40 random access points matched before and
+after padding. The true advertised peak was 95,460,100 bps. No live
+log reader ran on the TV. The sender requested status no more often
+than every five seconds, with at most one unanswered request.
+
+The first five queues emptied in 0.50–0.91 s per part. The sixth GET
+started 25.01 s after LOAD. On the PC the last write finished after
+28.891 s and the send queue reached zero after 32.195 s. The receiver
+reported buffering at 30.145 s of film time and twice requested the
+entire part again. It never requested the seventh. The longest status
+reply took 22.922 s. The sender stopped the test at 170 s after LOAD.
+At stop, Base had seen 720 pictures, taken 717, decoded 717 and shown
+717. There was no FINISHED report.
+
+The problem can occur without expensive pictures in that part.
+The sender queue measures delivery to the receiving network stack.
+It cannot say how fast the app consumes data or whether it accepts
+the padding after download. No successful parse of this part was
+observed. Request size, buffering and parsing still need separating.
+
+For sources we control, prefer the verified seekable MP4 path or
+offer an aligned lower-rate rendition with smaller peak transfers.
+Simply cutting the original into one-second parts left long pauses.
+For third-party HLS, use an offered lower rendition where the sender
+can choose one. A high-only playlist remains an open failure. The next
+comparison should hold picture bytes, advertised rate and request
+length constant and move the padding after the media. Timing before
+and after the first decoded picture from part six would distinguish
+waiting for a whole part from consuming its samples progressively.
