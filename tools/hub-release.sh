@@ -171,12 +171,20 @@ after=$(<"$work/tree/etc/version")
 [[ $before != "$after" ]] || stop 'The saved release already has this build.'
 [[ $(cd "$work" && "${RELEASE_READER:?}") == "$after" ]] ||
     stop 'The TV archive reader could not verify the new release.'
-sum=$(sha256sum < "$work/release.tar")
-printf '%s %s %s\n' "$before" "$after" "${sum%% *}" > "$work/release.txt"
 check_release_files "$saved" "$source_archive"
 mkdir -p -- "$(dirname -- "$out")"
-# Build both directions before exposing either. The inverse uses the exact
-# saved bytes, including owner files. Never rebuild them from this checkout.
+# Normal TV builds keep the same known-good fallback. Full Web Engine
+# bundles still need both controllers for the separate runtime migration.
+[[ ${LUMO_RELEASE_PAIR:-0} == [01] ]] || stop 'Choose 0 or 1 for LUMO_RELEASE_PAIR.'
+if [[ $mode != --web && $mode != --hub-web && ${LUMO_RELEASE_PAIR:-0} == 0 ]]; then
+    cmp "$source_archive" "$work/saved.tar"
+    python3 -BI start/release.py "$work/release.tar" --installed "$source_archive" --stage-update "$out" >/dev/null
+    echo "Lumo TV $before to $after (${mode#--}). Private update in $out. Use --from with the installed release.tar."
+    exit 0
+fi
+# Legacy delivery format for engine migration and compatibility fixtures.
+sum=$(sha256sum < "$work/release.tar")
+printf '%s %s %s\n' "$before" "$after" "${sum%% *}" > "$work/release.txt"
 publish=$(mktemp -d "$(dirname -- "$out")/.lumo-release.XXXXXXXX")
 mkdir -m 700 "$publish/rollback"
 install -m 600 "$work/release.tar" "$publish/release.tar"

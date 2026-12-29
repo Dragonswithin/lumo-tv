@@ -3,6 +3,8 @@
 # Generated owner archive, dummy bytes. No devices, signing or external data.
 set -euo pipefail
 umask 077
+# This fixture exercises the older two-directory installer format.
+export LUMO_RELEASE_PAIR=1
 root=$1
 bin=$1/packages parts=$1/parts
 mkdir -p "$parts/wifi" "$bin/catalog"

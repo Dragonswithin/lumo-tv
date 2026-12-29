@@ -23,6 +23,7 @@ usage: PROGRAMS=FOLDER ./alone.sh root@TV COMMAND
   drive FOLDER   copy the restore package onto a USB drive that is mounted here. The TV takes it
                  in restore mode, and in its menu under System, Software Update
   drive FOLDER RELEASE   the same with an already prepared private release, which this signs
+                         use --from ARCHIVE to identify the source of a forward update
   release        write the release onto the TV's system partition, beside its own system
   first          let the TV start this release without its own system, and restart it
   back           undo `first`, and restart. Only as long as nothing is cleaned
@@ -32,6 +33,7 @@ usage: PROGRAMS=FOLDER ./alone.sh root@TV COMMAND
                  TV has the old one again after its next start
   update FOLDER  send an already prepared private release to its matching Lumo TV. The
                  programs and the saved files on this computer stay as they are
+                 --from ARCHIVE checks the forward update against the installed release.tar
                  --remove-player confirms removal of Player and its saved sign-in
   cast FILE      bring Google's Cast receiver, a squashfs image that is not part of Lumo. The TV
                  has it as an input after its next start
@@ -166,7 +168,8 @@ check_trial() {
 # Keep the exact bytes reviewed on this PC. Do not regenerate a release
 # from a newer checkout or overwrite the owner's local restore files.
 take_prepared() {
-    local to expected checked
+    local to expected checked source=()
+    if [[ $# == 2 ]]; then source=(--installed "$2"); fi
     [[ -d $1 && -f $1/release.txt && -f $1/release.tar ]] || usage
     receipt=$(realpath -e -- "$1/release.txt")
     saved=$(realpath -e -- "$1/release.tar")
@@ -177,7 +180,7 @@ take_prepared() {
     [[ $(stat -c %s -- "$saved") -le 67108864 ]] || stop 'Oversized release.'
     # Limit the private copy too, in case the source grows after stat.
     head -c 67108865 -- "$saved" > "$archive"
-    checked=$(python3 -BI "$here/release.py" "$archive" --plan-update "$receipt")
+    checked=$(python3 -BI "$here/release.py" "$archive" --plan-update "$receipt" "${source[@]}")
     read -r previous to expected change <<< "$checked"
     [[ $change == keep || $change == remove-player ]] || stop 'No update plan.'
     [[ -n $previous && -n $to && -n $expected ]] || stop 'Missing receipt.'
@@ -185,7 +188,7 @@ take_prepared() {
 
 prepared() {
     local status receipt saved
-    take_prepared "$1"
+    take_prepared "$@"
     if [[ $change == remove-player ]]; then
         echo 'This update removes Player. Keeping it clears the saved sign-in on supported versions.' >&2
         [[ $consent == --remove-player ]] || stop 'Sign out to end the server session. Confirm with update FOLDER --remove-player.'
@@ -251,7 +254,7 @@ settlement() {
 case $command in
     prepare) prepare ;;
     drive)
-        [[ -d $argument && $# -le 4 ]] || usage
+        [[ -d $argument && ( $# == 3 || $# == 4 || $# == 6 && $5 == --from && -f $6 ) ]] || usage
         lock_owner
         [[ ! -e $pending && ! -L $pending ]] ||
             stop 'Reader installation was not confirmed. Keep the previous drive.'
@@ -261,8 +264,8 @@ case $command in
             echo 'Checking the planned reader before the first installation.' >&2
         fi
         from=$owner/$package
-        if [[ $# == 4 ]]; then
-            take_prepared "$4"
+        if [[ $# -ge 4 ]]; then
+            if [[ $# == 6 ]]; then take_prepared "$4" "$6"; else take_prepared "$4"; fi
             [[ -f $owner/owner.pem ]] || stop "The key that signs is missing in $owner."
             seal "$archive"
             from=$work/$package
@@ -334,10 +337,16 @@ case $command in
         case $# in
             2) status=$(on_tv "$own status")
                 if grep -qxF 'player installed yes' <<< "$status"; then
-                    stop 'Use a prepared update with an exact rollback for an installation with Player.'
+                    stop 'Use a prepared update for an installation with Player.'
                 fi
                 prepare ;;
             3) prepared "$argument" ;;
+            5|6) [[ $4 == --from && -f $5 ]] || usage
+                if [[ $# == 6 ]]; then
+                    [[ $6 == --remove-player ]] || usage
+                    consent=$6
+                fi
+                prepared "$argument" "$5" ;;
             4) [[ $4 == --remove-player ]] || usage
                 consent=$4
                 prepared "$argument" ;;

@@ -306,3 +306,26 @@ large number font. Back on the waiting page cancels the code.
 A focused host check verified that status reads hide the code
 and address. Five sample screens were checked at 1920 × 1080 in
 the host renderer. Physical setup and readability are still open.
+
+## Opening Player from Installed apps
+
+On December 29, 2026 UTC the reference TV moved from `2f4561eaaa97`
+to `141d1880ebd3` in [one update](../alone.md#one-update-for-the-ready-changes).
+The final archive contained the checked changes to Player, Base and
+Phone Control. The fixed fallback remains `2f4561eaaa97`.
+
+A paired read on HDMI-5 listed all four installed programs, including
+three Web apps. Lumo Player was enabled and unlocked. Every message
+was null. On the Android 17 phone, **Shortcuts → Add shortcut →
+Installed apps** showed Player with both Open and Pin. A tap on Open
+was followed by the TV's presented-app report for `3/lumoplayer`
+within 840 ms. The interval includes the phone tool's delay. The check
+left the pins alone and returned to 1080p120 SDR on HDMI-5, with the
+same latency and sound settings. It did not use the owner's account
+to test discovery or playback.
+
+On stock SmartCast, the list requests tested on this model did not
+return an inventory. The remote can use app inputs and native apps
+observed running on SmartCast. Unconfirmed suggestions have a separate
+heading. The stock paths were checked against simulated replies on the
+host. The reference TV stayed on Lumo.

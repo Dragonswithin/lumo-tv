@@ -172,6 +172,7 @@ PY
     check-hub-release)
         prepare_catalog hub/catalog
         release_reader
+        bash start/tests/forward.sh "$work/forward"
         bash hub/tests/release.sh "$work" ;;
     build-hub-catalog)
         prepare_catalog "${HUB_CATALOG:-hub/catalog}"

@@ -4,6 +4,8 @@
 # reaches a device. tools/base.sh owns the scratch directory and catalog.
 set -euo pipefail
 umask 077
+# This fixture exercises the older two-directory installer format.
+export LUMO_RELEASE_PAIR=1
 work=$1
 export OWNER="$work/owner" SSH="$work/recorder"
 parts=$OWNER/parts

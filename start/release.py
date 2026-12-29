@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import stat
 import tarfile
+from tempfile import TemporaryDirectory
 
 
 # Some earlier test kits predate the withdrawal marker. Check the content
@@ -261,16 +262,20 @@ def contents(raw, *, reversible=False, reference=False):
     return info, files
 
 
-def receipt(path, archive, previous=None, *, reference=False):
+def checked_release(path, archive, previous=None, *, reference=False):
     line = read(path, 128, reference=reference)
     match = re.fullmatch(rb"([0-9a-f]{12}) ([0-9a-f]{12}) ([0-9a-f]{64})\n", line)
     require(match, "invalid release receipt")
     source, target, digest = (s.decode("ascii") for s in match.groups())
     raw = read(archive, MAX_RELEASE, reference=reference)
-    data, _ = contents(raw, reference=reference)
+    data, files = contents(raw, reference=reference)
     require(source != target and (previous is None or source == previous)
             and (target, digest) == (data["version"], data["sha256"]), "release receipt mismatch")
-    return source, data
+    return source, data, files
+
+
+def receipt(path, archive, previous=None, *, reference=False):
+    return checked_release(path, archive, previous, reference=reference)[:2]
 
 
 def describe(before, after):
@@ -293,6 +298,70 @@ def payload(path, expected, *, reference=False):
         require(not stream.read(1) and digest.hexdigest() == expected, "wrong engine payload")
 
 
+def manifest(path, old, new, *, reference=False):
+    expected = {"format": 1, "from": old, "to": new}
+    raw = (json.dumps(expected, indent=2, sort_keys=True) + "\n").encode("ascii")
+    require(read(path, 192 << 10, reference=reference) == raw, "incompatible component manifest")
+    header = path.with_name("engine.json")
+    body = path.with_name("engine.bin")
+    if "web" in new:
+        require(sha256(read(header, 192 << 10, reference=reference)).hexdigest() == new["web"]["receipt"],
+                "incorrect Web Engine receipt")
+        if old.get("web", {}).get("payload") != new["web"]["payload"] or os.path.lexists(body):
+            payload(body, new["web"]["payload"], reference=reference)
+    else:
+        require(not os.path.lexists(header) and not os.path.lexists(body), "unexpected Web Engine files")
+
+
+def installed_system(path):
+    # An update can leave a withdrawn release. This archive is only
+    # evidence of the starting version and is never staged for transfer.
+    return contents(read(path, MAX_RELEASE, reference=True), reference=True)
+
+
+def same_system(old, saved, new, files):
+    require(all(saved[k] == files[k] for k in PRIVATE), "different owner or radio files")
+    require(old.get("web") == new.get("web"), "use a Web release to change the engine")
+
+
+def forward(path, archive, installed):
+    """Verify one direction against the actual source archive, without creating a reverse package."""
+    source, target, files = checked_release(path, archive)
+    prior, saved = installed_system(installed)
+    require(prior["version"] == source, "different installed release")
+    same_system(prior, saved, target, files)
+    manifest(path.resolve(strict=True).with_name("components.json"), prior, target)
+    return prior, target
+
+
+def stage_update(folder, archive, installed):
+    """Bind the final, already checked bytes directly to the running build, in one direction."""
+    require(not os.path.lexists(folder), "use a new private directory")
+    old, saved = installed_system(installed)
+    raw = read(archive, MAX_RELEASE)
+    new, files = contents(raw)
+    require(old["version"] != new["version"], "unchanged release")
+    same_system(old, saved, new, files)
+    # Never modify the installed release, the candidate or the fixed fallback.
+    # An interrupted assembly leaves no installable folder.
+    with TemporaryDirectory(dir=folder.parent, prefix=".lumo-stage-") as scratch:
+        out = Path(scratch) / "ready"
+        out.mkdir(mode=0o700)
+        (out / "release.tar").write_bytes(raw)
+        (out / "release.txt").write_text(
+            f'{old["version"]} {new["version"]} {new["sha256"]}\n', encoding="ascii")
+        info = {"format": 1, "from": old, "to": new}
+        (out / "components.json").write_text(json.dumps(info, indent=2, sort_keys=True) + "\n", encoding="ascii")
+        if "web" in new:
+            (out / "engine.json").write_bytes(active_engine(files["bin/lumo-web"]))
+        for file in out.iterdir():
+            file.chmod(0o600)
+        forward(out / "release.txt", out / "release.tar", installed)
+        require(not os.path.lexists(folder), "release destination appeared")
+        out.rename(folder)
+    return new["version"]
+
+
 def paired(path, archive):
     """Bind both directions, and any accompanying files, to the bytes to send."""
     source, target = receipt(path, archive)
@@ -310,22 +379,8 @@ def paired(path, archive):
     tagged = any(key is not None and key not in LEGACY and "web" in info
                  for key, info in zip(current, (target, prior)))
     if tagged or "player" in target or "player" in prior or os.path.lexists(left) or os.path.lexists(right):
-        for manifest, old, new in ((left, prior, target), (right, target, prior)):
-            expected = {"format": 1, "from": old, "to": new}
-            raw = (json.dumps(expected, indent=2, sort_keys=True) + "\n").encode("ascii")
-            reference = manifest == right
-            require(read(manifest, 192 << 10, reference=reference) == raw,
-                    "incompatible component manifest")
-            header = manifest.with_name("engine.json")
-            body = manifest.with_name("engine.bin")
-            if "web" in new:
-                require(sha256(read(header, 192 << 10, reference=reference)).hexdigest() == new["web"]["receipt"],
-                        "incorrect Web Engine receipt")
-                if old.get("web", {}).get("payload") != new["web"]["payload"] or os.path.lexists(body):
-                    payload(body, new["web"]["payload"], reference=reference)
-            else:
-                require(not os.path.lexists(header) and not os.path.lexists(body),
-                        "unexpected Web Engine files")
+        manifest(left, prior, target)
+        manifest(right, target, prior, reference=True)
     return prior, target
 
 
@@ -341,13 +396,24 @@ def main():
     action.add_argument("--receipt", type=Path)
     action.add_argument("--prepared", type=Path)
     action.add_argument("--plan-update", type=Path)
+    action.add_argument("--stage-update", type=Path, help="prepare a single update in a new folder")
+    parser.add_argument("--installed", type=Path, help="current release archive for a forward update")
     action.add_argument("--before", type=Path)
     action.add_argument("--save-engine", type=Path)
     action.add_argument("--save-additions", type=Path)
     args = parser.parse_args()
+    if args.installed and not (args.plan_update or args.stage_update):
+        parser.error("--installed requires --plan-update or --stage-update")
+    if args.stage_update and not args.installed:
+        parser.error("--stage-update needs --installed")
     try:
-        if args.plan_update:
-            before, after = paired(args.plan_update, args.archive)
+        if args.stage_update:
+            print(stage_update(args.stage_update, args.archive, args.installed))
+        elif args.plan_update:
+            if args.installed:
+                before, after = forward(args.plan_update, args.archive, args.installed)
+            else:
+                before, after = paired(args.plan_update, args.archive)
             remove = "player" in before and "player" not in after
             action = "remove-player" if remove else "keep"
             print(before["version"], after["version"], after["sha256"], action)

@@ -153,8 +153,10 @@ a second request and returned to Apps and the original HDMI input.
 On the [M60-D1](changes/player-install.md#phone-control-on-the-tv)
 the paired client opened Player with an empty account in 397 ms.
 The keyboard hid the foreground ID. The second launch preserved
-the selected row. Check real Web startup, Android display timing
-and discovery of the installed app list in Home Assistant.
+the selected row. With the [app list](changes/player-install.md#opening-player-from-installed-apps)
+the Android 17 remote also offered a pin before launching Player
+and the TV reported Player within 840 ms of a test tap. Check Web
+startup and Home Assistant's handling of the list separately.
 
 [Lumo Remote](remote.md#lumo-hub-on-the-base) can choose Hub as an
 input and operate its pages. The earlier stock shortcut check only
