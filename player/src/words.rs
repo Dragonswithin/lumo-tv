@@ -38,6 +38,41 @@ pub fn place(position: Duration) -> String {
     }
 }
 
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// Such as `June 2024`.
+pub fn month(year: u32, month: u8) -> Option<String> {
+    let name = MONTHS.get(usize::from(month).checked_sub(1)?)?;
+    Some(format!("{name} {year}"))
+}
+
+/// When a photo was taken, such as `June 2, 2024, 10:05`, from a time as `2024-06-02T10:05:00`.
+pub fn time(date: &str) -> Option<String> {
+    let (day, time) = date.split_once('T')?;
+    let mut day = day.splitn(3, '-').map(|part| part.parse::<u32>().ok());
+    let (year, month, day) = (day.next()??, day.next()??, day.next()??);
+    let mut time = time.splitn(3, ':').map(|part| part.parse::<u32>().ok());
+    let (hour, minute) = (time.next()??, time.next()??);
+    if !(1..=31).contains(&day) || year == 0 || hour > 23 || minute > 59 {
+        return None;
+    }
+    let name = MONTHS.get(usize::try_from(month).ok()?.checked_sub(1)?)?;
+    Some(format!("{name} {day}, {year}, {hour}:{minute:02}"))
+}
+
 /// `S2 E4`, as far as the numbers are known.
 pub fn number(item: &Item) -> String {
     let part = |letter: &str, number: Option<u32>| number.map(|number| format!("{letter}{number}"));
@@ -259,6 +294,25 @@ mod tests {
     use crate::sample::Sample;
 
     const MINUTE: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn a_photo_has_the_time_of_its_place() {
+        let photo = "2024-06-02T09:05:59.000Z";
+        assert_eq!(time(photo).as_deref(), Some("June 2, 2024, 9:05"));
+        assert_eq!(month(1999, 12).as_deref(), Some("December 1999"));
+        for wrong in [
+            "",
+            "2024-06-02",
+            "2024-13-02T10:00",
+            "2024-06-00T10:00",
+            "2024-06-02T24:00",
+            "x-06-02T1:1",
+            "2024-06-02T10",
+        ] {
+            assert_eq!(time(wrong), None, "{wrong}");
+        }
+        assert_eq!((month(2024, 0), month(2024, 13)), (None, None));
+    }
 
     #[test]
     fn times_are_as_long_as_they_have_to_be() {

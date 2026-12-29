@@ -10,7 +10,6 @@
 //! a word behind it, such as `0123…-albums`. `lumo_line::hub::valid` allows that, and no name of
 //! an entry can have it. The chapters of `books` have names of the same kind.
 use super::{Item, Kind};
-use std::time::Duration;
 
 /// A list that belongs to an entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,21 +36,7 @@ impl Part {
     /// The same as an entry of a page.
     pub fn item(self, of: &str) -> Item {
         let (_, end, name) = Self::ALL[self as usize];
-        Item {
-            id: format!("{of}{end}"),
-            kind: Kind::Folder,
-            name: name.into(),
-            show: None,
-            season: None,
-            episode: None,
-            artist: None,
-            album: None,
-            year: None,
-            length: Duration::ZERO,
-            position: Duration::ZERO,
-            is_seen: false,
-            art: None,
-        }
+        Item::new(format!("{of}{end}"), Kind::Folder, name.into())
     }
 
     /// What the page of a library with music has.

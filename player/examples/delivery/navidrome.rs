@@ -5,8 +5,9 @@
 //! The password comes in a pipe. lab/navidrome.py listens to the files that `listen::play` leaves.
 use super::listen::{names, play};
 use lumo_player::{
+    immich::Immich,
     jellyfin::Jellyfin,
-    library::{Account, Item, Kind, Library, Login},
+    library::{Account, Item, Kind, Library, Login, Special},
     pages::Queue,
     servers::Servers,
     subsonic::Subsonic,
@@ -39,22 +40,24 @@ pub fn check() {
     std::io::stdin().read_line(&mut password).expect("password");
     let roots = Arc::new(rustls::RootCertStore::empty());
     let jellyfin = Jellyfin::new("lumo-test".into(), roots.clone());
-    let mut library = Servers::new(jellyfin, Subsonic::new(roots));
+    let mut library = Servers::new(jellyfin, Subsonic::new(roots.clone()), Immich::new(roots));
     let mut login = Login {
         address: "127.0.0.1".into(),
         name: "admin".into(),
         password: "wrong".into(),
     };
-    let refused = library.sign_in_music(&login).unwrap_err();
+    let refused = library.sign_in_special(Special::Music, &login).unwrap_err();
     assert_eq!(refused, "The server refused this name or password.");
     login.password = password.trim_end_matches('\n').into();
     let other = Login {
         address: "127.0.0.1:8096".into(),
         ..login.clone()
     };
-    let refused = library.sign_in_music(&other).unwrap_err();
+    let refused = library.sign_in_special(Special::Music, &other).unwrap_err();
     assert!(refused.contains("opens Navidrome"), "{refused}");
-    library.sign_in_music(&login).expect("sign in");
+    library
+        .sign_in_special(Special::Music, &login)
+        .expect("sign in");
     let server = Account::SignedIn {
         server: "Navidrome".into(),
         user: "admin".into(),
@@ -145,7 +148,7 @@ fn beside_jellyfin(library: &mut Servers, tides: &[Item]) {
     assert!(
         matches!(library.identity(), Account::SignedIn { server, .. } if server == "Navidrome")
     );
-    library.sign_out_music().expect("navidrome");
+    library.sign_out_special(Special::Music).expect("navidrome");
     assert_eq!(library.identity(), Account::Nobody);
     assert!(library.pictures().is_none());
 }

@@ -38,6 +38,9 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     if item.kind.is_heard() {
         return songs::song(item);
     }
+    if item.kind == Kind::Photo {
+        return photo(item, is_mixed);
+    }
     let page = if item.kind.plays() { "title" } else { "list" };
     let name = words::numbered(item);
     let status = words::status(item);
@@ -63,6 +66,18 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
         &name,
         &format!("{page}.{}", item.id),
         status.as_deref().unwrap_or(&about),
+    )
+    .with_help(&words::cut(&about, 240))
+    .with_art(item.art.as_deref())
+}
+
+/// The base shows it on the whole screen, and Player hears nothing of that.
+fn photo(item: &Item, is_mixed: bool) -> Row {
+    let about = words::list([is_mixed.then(|| "Photo".into()), item.note.clone()]);
+    Row::new(
+        &item.id,
+        &words::cut(&item.name, 64),
+        Value::Photo(item.id.clone()),
     )
     .with_help(&words::cut(&about, 240))
     .with_art(item.art.as_deref())

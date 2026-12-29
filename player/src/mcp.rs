@@ -28,13 +28,13 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str], rea
 }
 
 pub enum Target {
-    Sample(Sample),
+    Sample(Box<Sample>),
     Local(Connection),
 }
 
 impl Target {
     pub fn sample() -> Self {
-        Self::Sample(Sample::default())
+        Self::Sample(Box::default())
     }
 
     fn tools(&mut self) -> Vec<Value> {
@@ -55,7 +55,7 @@ impl Target {
                         "next":"Use player_home or player_search for fictional titles."
                     }),
                     "player_home" | "player_list" | "player_search" | "player_title" => {
-                        inspect::inspect(library, name, args)
+                        inspect::inspect(library.as_mut(), name, args)
                     }
                     "player_status" => error("invalid_arguments"),
                     _ => error("unknown_tool"),

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The library of the program: Jellyfin, a music server, or both as one.
+//! The library of the program: Jellyfin, a music server and a photo server, as many as there are.
 //!
-//! Each has its own sign-in and neither knows of the other. The name of an entry says whose it is, see
-//! `subsonic::is_own`. What concerns both, the first page and a search, is asked at the same time, so
-//! that one server that does not answer costs no more than one `library::PATIENCE`. Its part is
-//! missing then, and the first page says so.
+//! Each has its own sign-in and none knows of the others. The name of an entry says whose it is, see
+//! `subsonic::is_own` and `immich::is_own`. What concerns all, the first page and a search, is asked at
+//! the same time, so that servers that do not answer cost no more than one `library::PATIENCE`. Their
+//! part is missing then, and the first page says so.
 //!
-//! A song can follow one of the other server, for example in what a search has found. A report belongs
+//! A song can follow one of another server, for example in what a search has found. A report belongs
 //! to the server of the song that plays, and that is not always the one that was opened last.
+use crate::immich::{self, Immich};
 use crate::jellyfin::Jellyfin;
 use crate::library::*;
 use crate::subsonic::{self, Subsonic};
+use crate::wire;
 use lumo_line::player::art::Art;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -20,14 +22,20 @@ use std::time::Duration;
 enum Side {
     #[default]
     Main,
-    Music,
+    Special(Special),
 }
+
+const MUSIC: Side = Side::Special(Special::Music);
+const PHOTOS: Side = Side::Special(Special::Photos);
 
 impl Side {
     fn of(name: &str) -> Self {
-        match subsonic::is_own(name) {
-            true => Self::Music,
-            false => Self::Main,
+        if subsonic::is_own(name) {
+            MUSIC
+        } else if immich::is_own(name) {
+            PHOTOS
+        } else {
+            Self::Main
         }
     }
 }
@@ -35,48 +43,53 @@ impl Side {
 pub struct Servers {
     main: Jellyfin,
     music: Subsonic,
+    photos: Immich,
     /// Of what was opened last, and of what plays.
     opened: Side,
     playing: Side,
 }
 
-/// The covers of both.
+/// The pictures of all.
 struct Covers {
     main: Option<Arc<dyn Pictures>>,
     music: Option<Arc<dyn Pictures>>,
+    photos: Option<Arc<dyn Pictures>>,
 }
 
 impl Pictures for Covers {
     fn picture(&self, name: &str) -> Option<Art> {
         let side = match Side::of(name) {
             Side::Main => &self.main,
-            Side::Music => &self.music,
+            MUSIC => &self.music,
+            PHOTOS => &self.photos,
         };
         side.as_ref()?.picture(name)
     }
 }
 
-/// The first page. An error only if there is nothing to show.
-fn together(main: Result<Home>, music: Result<Home>, names: [String; 2]) -> Result<Home> {
-    let [main_name, music_name] = names;
-    match (main, music) {
-        (Ok(mut home), Ok(music)) => {
-            home.folders.extend(music.folders);
-            Ok(home)
+/// The first page of all servers with their names. An error only if there is nothing to show.
+fn together(homes: Vec<(String, Result<Home>)>) -> Result<Home> {
+    let mut all: Option<Home> = None;
+    let mut silent: Option<(String, &'static str)> = None;
+    for (name, home) in homes {
+        match (home, &mut all) {
+            (Ok(home), None) => all = Some(home),
+            // Only Jellyfin has more than folders, and it is the first one.
+            (Ok(home), Some(all)) => all.folders.extend(home.folders),
+            (Err(why), _) => match &mut silent {
+                None => silent = Some((name, why)),
+                Some((names, _)) => *names += &format!(" and {name}"),
+            },
         }
-        (Ok(home), Err(why)) => Ok(Home {
-            silent: Some((music_name, why)),
-            ..home
-        }),
-        (Err(why), Ok(home)) => Ok(Home {
-            silent: Some((main_name, why)),
-            ..home
-        }),
-        (Err(why), Err(_)) => Err(why),
+    }
+    match (all, silent) {
+        (Some(home), silent) => Ok(Home { silent, ..home }),
+        (None, Some((_, why))) => Err(why),
+        (None, None) => Ok(Home::default()),
     }
 }
 
-/// Both can have the same files. What looks the same in a list is there once, and the one of the
+/// Two servers can have the same files. What looks the same in a list is there once, and the one of the
 /// music server stays.
 fn without_twins(main: Vec<Item>, music: Vec<Item>) -> Vec<Item> {
     let key = |item: &Item| {
@@ -106,48 +119,78 @@ fn server(account: Account) -> String {
     }
 }
 
+/// Ask on another thread, so that all are asked at the same time.
+fn aside<'scope, 'env, T: Send + 'scope>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    is_there: bool,
+    ask: impl FnOnce() -> T + Send + 'scope,
+) -> Option<std::thread::ScopedJoinHandle<'scope, T>> {
+    is_there.then(|| scope.spawn(ask))
+}
+
 impl Servers {
-    pub fn new(main: Jellyfin, music: Subsonic) -> Self {
+    pub fn new(main: Jellyfin, music: Subsonic, photos: Immich) -> Self {
         Self {
             main,
             music,
+            photos,
             opened: Side::default(),
             playing: Side::default(),
         }
     }
 
-    /// Ask both at the same time. Only for two that are signed in.
-    fn both<T: Send>(
+    /// In the order of the first page.
+    fn accounts(&self) -> [Account; 3] {
+        [
+            self.main.identity(),
+            self.music.account(),
+            self.photos.account(),
+        ]
+    }
+
+    /// Ask everyone who is signed in, and return the answers with the names of the servers.
+    fn all<T: Send>(
         &mut self,
         main: impl FnOnce(&mut Jellyfin) -> Result<T>,
         music: impl FnOnce(&mut Subsonic) -> Result<T> + Send,
-    ) -> [Result<T>; 2] {
-        let other = &mut self.music;
-        std::thread::scope(|scope| {
-            let music = scope.spawn(move || music(other));
-            let main = main(&mut self.main);
+        photos: impl FnOnce(&mut Immich) -> Result<T> + Send,
+    ) -> Vec<(String, Result<T>)> {
+        const PANIC: &str = "a server is asked without a panic";
+        let accounts = self.accounts();
+        let [has_main, has_music, has_photos] = accounts.each_ref().map(is_there);
+        let (second, third) = (&mut self.music, &mut self.photos);
+        let answers = std::thread::scope(|scope| {
+            let music = aside(scope, has_music, move || music(second));
+            let photos = aside(scope, has_photos, move || photos(third));
+            let main = has_main.then(|| main(&mut self.main));
             [
                 main,
-                music.join().expect("a server is asked without a panic"),
+                music.map(|answer| answer.join().expect(PANIC)),
+                photos.map(|answer| answer.join().expect(PANIC)),
             ]
-        })
+        });
+        let all = accounts.into_iter().zip(answers);
+        all.filter_map(|(account, answer)| Some((server(account), answer?)))
+            .collect()
     }
 }
 
 impl Library for Servers {
     fn identity(&self) -> Account {
-        match self.main.identity() {
-            Account::Nobody => self.music.account(),
-            main => main,
-        }
+        let accounts = self.accounts();
+        let first = accounts.iter().find(|account| **account != Account::Nobody);
+        first.cloned().unwrap_or(Account::Nobody)
     }
 
     fn main_account(&self) -> Account {
         self.main.identity()
     }
 
-    fn music_account(&self) -> Option<Account> {
-        Some(self.music.account())
+    fn special_account(&self, which: Special) -> Option<Account> {
+        Some(match which {
+            Special::Music => self.music.account(),
+            Special::Photos => self.photos.account(),
+        })
     }
 
     fn account(&mut self) -> Result<Account> {
@@ -167,53 +210,73 @@ impl Library for Servers {
         self.main.sign_out()
     }
 
-    fn music_nearby(&self) -> Option<String> {
-        subsonic::neighbor(&self.main.address()?)
+    fn special_nearby(&self, which: Special) -> Option<String> {
+        let port = match which {
+            Special::Music => subsonic::PORT,
+            Special::Photos => immich::PORT,
+        };
+        wire::neighbor(&self.main.address()?, port)
     }
 
-    fn sign_in_music(&mut self, login: &Login) -> Result<()> {
-        self.music.sign_in(login)
+    fn sign_in_special(&mut self, which: Special, login: &Login) -> Result<()> {
+        match which {
+            Special::Music => self.music.sign_in(login),
+            Special::Photos => self.photos.sign_in(login),
+        }
     }
 
-    fn sign_out_music(&mut self) -> Result<()> {
-        self.music.sign_out()
+    fn sign_out_special(&mut self, which: Special) -> Result<()> {
+        match which {
+            Special::Music => self.music.sign_out(),
+            Special::Photos => self.photos.sign_out(),
+        }
     }
 
     fn home(&mut self) -> Result<Home> {
-        let accounts = [self.main.identity(), self.music.account()];
-        match [&accounts[0], &accounts[1]].map(is_there) {
-            [_, false] => self.main.home(),
-            [false, true] => self.music.home(true),
-            [true, true] => {
-                let [main, music] = self.both(|main| main.home(), |music| music.home(false));
-                together(main, music, accounts.map(server))
-            }
+        let count = self.accounts().iter().filter(|one| is_there(one)).count();
+        if count == 0 {
+            // It knows why there is nothing.
+            return self.main.home();
         }
+        let is_alone = count == 1;
+        together(self.all(
+            |main| main.home(),
+            |music| music.home(is_alone),
+            |photos| photos.home(is_alone),
+        ))
     }
 
     fn list(&mut self, id: &str) -> Result<Vec<Item>> {
         match Side::of(id) {
             Side::Main => self.main.list(id),
-            Side::Music => self.music.list(id),
+            MUSIC => self.music.list(id),
+            PHOTOS => self.photos.list(id),
         }
     }
 
     fn search(&mut self, words: &str) -> Result<Vec<Item>> {
-        let accounts = [self.main.identity(), self.music.account()];
-        let found = match accounts.each_ref().map(is_there) {
-            [_, false] => return self.main.search(words),
-            [false, true] => self.music.search(words)?,
-            [true, true] => {
-                let both = self.both(|main| main.search(words), |music| music.search(words));
-                match both {
-                    [Ok(main), Ok(music)] => without_twins(main, music),
-                    // Half of an answer is better than none.
-                    [Ok(found), Err(_)] | [Err(_), Ok(found)] => found,
-                    [Err(why), Err(_)] => return Err(why),
-                }
+        if self.accounts().iter().skip(1).all(|one| !is_there(one)) {
+            return self.main.search(words);
+        }
+        let mut answers = self.all(
+            |main| main.search(words),
+            |music| music.search(words),
+            |photos| photos.search(words),
+        );
+        // A part of an answer is better than none.
+        let mut found = Vec::new();
+        let mut failed = None;
+        for (_, answer) in answers.drain(..) {
+            match answer {
+                Ok(items) => found = without_twins(found, items),
+                Err(why) if failed.is_none() => failed = Some(why),
+                Err(_) => {}
             }
-        };
-        Ok(search::ranked(words, found))
+        }
+        match failed {
+            Some(why) if found.is_empty() => Err(why),
+            _ => Ok(search::ranked(words, found)),
+        }
     }
 
     fn title(&mut self, id: &str) -> Result<Title> {
@@ -234,7 +297,8 @@ impl Library for Servers {
         self.opened = Side::of(id);
         match self.opened {
             Side::Main => self.main.song(id, from),
-            Side::Music => self.music.song(id, from),
+            MUSIC => self.music.song(id, from),
+            PHOTOS => Err("There is nothing to hear on a photo server."),
         }
     }
 
@@ -248,13 +312,24 @@ impl Library for Servers {
         }
         match self.playing {
             Side::Main => self.main.report(moment, position),
-            Side::Music => self.music.report(moment, position),
+            MUSIC => self.music.report(moment, position),
+            PHOTOS => Ok(()),
         }
     }
 
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
-        let (main, music) = (self.main.pictures(), self.music.pictures());
-        (main.is_some() || music.is_some()).then(|| Arc::new(Covers { main, music }) as _)
+        let (main, music, photos) = (
+            self.main.pictures(),
+            self.music.pictures(),
+            self.photos.pictures(),
+        );
+        let is_there = [&main, &music, &photos].iter().any(|one| one.is_some());
+        let covers = || Covers {
+            main,
+            music,
+            photos,
+        };
+        is_there.then(|| Arc::new(covers()) as _)
     }
 }
 
@@ -264,48 +339,47 @@ mod tests {
 
     fn item(id: &str, kind: Kind, name: &str, artist: Option<&str>) -> Item {
         Item {
-            id: id.into(),
-            kind,
-            name: name.into(),
-            show: None,
-            season: None,
-            episode: None,
             artist: artist.map(Into::into),
-            album: None,
-            year: None,
-            length: Duration::ZERO,
-            position: Duration::ZERO,
-            is_seen: false,
-            art: None,
+            ..Item::new(id.into(), kind, name.into())
         }
     }
 
     #[test]
-    fn one_server_without_an_answer_does_not_hide_the_other() {
+    fn servers_without_an_answer_do_not_hide_the_others() {
         let home = |name: &str| {
             Ok(Home {
                 folders: vec![item(name, Kind::Folder, name, None)],
                 ..Home::default()
             })
         };
-        let names = || ["Films".to_string(), "Navidrome".to_string()];
-        let folders = |home: &Home| -> Vec<_> {
-            home.folders
-                .iter()
-                .map(|folder| folder.id.clone())
-                .collect()
+        let all = |homes: [Result<Home>; 3]| {
+            let names = ["Films", "Navidrome", "Immich"].map(String::from);
+            let home = together(names.into_iter().zip(homes).collect())?;
+            let folders = home.folders.into_iter().map(|folder| folder.id);
+            Ok((folders.collect::<Vec<_>>().join(" "), home.silent))
         };
-        let all = together(home("a"), home("sm"), names()).unwrap();
+        let silent = |names: &str| Some((names.to_string(), "Why."));
         assert_eq!(
-            (folders(&all), all.silent),
-            (vec!["a".into(), "sm".into()], None)
+            all([home("a"), home("sm"), home("pm")]),
+            Ok(("a sm pm".into(), None))
         );
-        let main = together(home("a"), Err("Why."), names()).unwrap();
-        assert_eq!(folders(&main), ["a"]);
-        assert_eq!(main.silent, Some(("Navidrome".into(), "Why.")));
-        let music = together(Err("Why."), home("sm"), names()).unwrap();
-        assert_eq!(music.silent, Some(("Films".into(), "Why.")));
-        assert_eq!(together(Err("One."), Err("Two."), names()), Err("One."));
+        assert_eq!(
+            all([home("a"), Err("Why."), home("pm")]),
+            Ok(("a pm".into(), silent("Navidrome")))
+        );
+        assert_eq!(
+            all([Err("Why."), home("sm"), Err("Other.")]),
+            Ok(("sm".into(), silent("Films and Immich")))
+        );
+        assert_eq!(all([Err("One."), Err("Two."), Err("Three.")]), Err("One."));
+    }
+
+    #[test]
+    fn a_name_says_whose_it_is() {
+        let id = "0c9d1c70e0f34b5d831ba5725ef81b12";
+        assert_eq!(Side::of(id), Side::Main);
+        assert_eq!(Side::of("sm-albums"), MUSIC);
+        assert_eq!(Side::of("pm-albums"), PHOTOS);
     }
 
     #[test]

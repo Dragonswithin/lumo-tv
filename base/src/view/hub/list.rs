@@ -79,7 +79,8 @@ impl Setup {
             (Self::Code, "cancel", false) => "OK cancels this code. Up shows the instructions.",
             (Self::Code, _, _) => "Waiting for approval. Keep this screen open.",
             (Self::Server, "music", _) => "OK opens the sign-in of a music server.",
-            (Self::Server, "refresh", _) => "OK shows your music.",
+            (Self::Server, "photos", _) => "OK opens the sign-in of a photo server.",
+            (Self::Server, "refresh", _) => "OK goes on without Jellyfin.",
             (Self::Server, "discover", true) => "Looking for Jellyfin on your network…",
             (Self::Server, _, true) => "Connecting to Jellyfin…",
             (Self::Server, "address", false) => {

@@ -5,12 +5,13 @@
 //! It has one of everything that a page has to cope with: a film that somebody has begun, one that
 //! the server has to convert, one in three files, a long name, a folder with many entries, shows
 //! with seasons, an album with a guest and a song without one. `sound` has the music and the books.
+//! Whoever signs in to its photo server also gets an album.
 //! It keeps what it hears about a film, so a second look finds the new place. There are no films
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
     Account, Data, Home, Item, Kind, Library, Login, Medium, Moment, Picture, Pictures, Range,
-    Result, Server, Song, Title, Track, Wish, books, music::Part, search::ranked,
+    Result, Server, Song, Special, Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
 use std::sync::Arc;
@@ -22,9 +23,12 @@ pub use sound::FOLDER;
 pub const SERVER: &str = "Sample Server";
 pub const ADDRESS: &str = "http://192.0.2.7:8096";
 pub const USER: &str = "Viewer";
-/// Of the music server, together with `USER`.
+/// Of the music and the photo server, together with `USER`.
 pub const PASSWORD: &str = "lantern";
 pub const MUSIC: &str = "Sample Music";
+pub const PHOTOS: &str = "Sample Photos";
+/// As many as its album has.
+pub const COUNT: usize = 60;
 pub const CODE: &str = "482915";
 /// So often somebody has to look at the code before it is confirmed.
 pub const LOOKS: u32 = 3;
@@ -106,8 +110,8 @@ struct Entry {
 
 pub struct Sample {
     account: Account,
-    /// `None` without a place for a music server.
-    music: Option<Account>,
+    /// `None` without a place for such a server, in the order of `Special::ALL`.
+    special: [Option<Account>; 2],
     looks: u32,
     /// The number of an entry is its place here. The first one is the server itself.
     entries: Vec<Entry>,
@@ -138,7 +142,7 @@ impl Default for Sample {
     /// Somebody is signed in and has begun a few things.
     fn default() -> Self {
         let mut sample = Self {
-            music: None,
+            special: [None, None],
             account: Account::SignedIn {
                 server: SERVER.into(),
                 user: USER.into(),
@@ -206,28 +210,35 @@ impl Sample {
     /// account and no songs of its own.
     pub fn with_music(self) -> Self {
         Self {
-            music: Some(Account::Nobody),
+            special: [Some(Account::Nobody), None],
             ..self
+        }
+    }
+
+    /// The same with a place for both. The photo server also has an album for somebody who signs in.
+    pub fn with_photos(self) -> Self {
+        Self {
+            special: [Some(Account::Nobody), Some(Account::Nobody)],
+            ..self
+        }
+    }
+
+    /// An album with one photo for each minute, and a video that nobody finds.
+    fn photos(&mut self) {
+        let root = self.add(0, Kind::Folder, PHOTOS);
+        let album = self.add(root, Kind::Folder, "Harbor");
+        self.entries[album].item.year = Some(2024);
+        for number in 0..COUNT {
+            let photo = self.add(album, Kind::Photo, &format!("June 2, 2024, 10:{number:02}"));
+            let item = &mut self.entries[photo].item;
+            item.art = Some(format!("{}-small", item.id));
+            item.note = (number % 3 == 0).then(|| "At the pier · Lisbon, Portugal".into());
         }
     }
 
     fn add(&mut self, parent: usize, kind: Kind, name: &str) -> usize {
         self.entries.push(Entry {
-            item: Item {
-                id: id(self.entries.len()),
-                kind,
-                name: name.into(),
-                show: None,
-                season: None,
-                episode: None,
-                artist: None,
-                album: None,
-                year: None,
-                length: Duration::ZERO,
-                position: Duration::ZERO,
-                is_seen: false,
-                art: None,
-            },
+            item: Item::new(id(self.entries.len()), kind, name.into()),
             parent,
             about: "",
             picture: picture(1080, Range::Sdr),
@@ -345,36 +356,56 @@ fn track(number: usize, stream: &Stream, all: &[Stream]) -> Track {
 
 impl Library for Sample {
     fn identity(&self) -> Account {
-        match (&self.account, &self.music) {
-            (Account::Nobody, Some(music)) => music.clone(),
-            (main, _) => main.clone(),
-        }
+        let all = [
+            Some(&self.account),
+            self.special[0].as_ref(),
+            self.special[1].as_ref(),
+        ];
+        let mut all = all.into_iter().flatten();
+        let first = all.find(|account| **account != Account::Nobody);
+        first.cloned().unwrap_or(Account::Nobody)
     }
 
     fn main_account(&self) -> Account {
         self.account.clone()
     }
 
-    fn music_account(&self) -> Option<Account> {
-        self.music.clone()
+    fn special_account(&self, which: Special) -> Option<Account> {
+        self.special[which as usize].clone()
     }
 
-    fn sign_in_music(&mut self, login: &Login) -> Result<()> {
+    fn sign_in_special(&mut self, which: Special, login: &Login) -> Result<()> {
         if !ADDRESS.ends_with(&login.address) {
             return Err("No server answers at this address.");
         }
         if (&*login.name, &*login.password) != (USER, PASSWORD) {
-            return Err(crate::subsonic::WRONG);
+            return Err(match which {
+                Special::Music => crate::subsonic::WRONG,
+                Special::Photos => crate::immich::WRONG,
+            });
         }
-        self.music = Some(Account::SignedIn {
-            server: MUSIC.into(),
+        let server = match which {
+            Special::Music => MUSIC,
+            Special::Photos => {
+                self.photos();
+                PHOTOS
+            }
+        };
+        self.special[which as usize] = Some(Account::SignedIn {
+            server: server.into(),
             user: USER.into(),
         });
         Ok(())
     }
 
-    fn sign_out_music(&mut self) -> Result<()> {
-        self.music = Some(Account::Nobody);
+    fn sign_out_special(&mut self, which: Special) -> Result<()> {
+        // Nothing is ever added after the photos.
+        if which == Special::Photos
+            && let Some(at) = self.entries.iter().position(|one| one.item.name == PHOTOS)
+        {
+            self.entries.truncate(at);
+        }
+        self.special[which as usize] = Some(Account::Nobody);
         Ok(())
     }
 
@@ -417,7 +448,7 @@ impl Library for Sample {
     }
 
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
-        matches!(self.account, Account::SignedIn { .. }).then(|| self.drawn())
+        matches!(self.identity(), Account::SignedIn { .. }).then(|| self.drawn())
     }
 
     fn home(&mut self) -> Result<Home> {

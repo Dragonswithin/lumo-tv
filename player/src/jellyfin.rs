@@ -138,7 +138,10 @@ impl Jellyfin {
 
     /// A refusal ends the code. After a missed answer it can still be confirmed.
     fn without_answer(&mut self, e: io::Error) -> &'static str {
-        let is_refusal = e.get_ref().is_some_and(|cause| cause.is::<Denial>());
+        let is_refusal = matches!(
+            Denial::of(&e),
+            Some(Denial::Unauthorized | Denial::Forbidden)
+        );
         let why = match e.kind() {
             io::ErrorKind::NotFound => CODE,
             _ if is_refusal => REFUSED,

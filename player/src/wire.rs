@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The HTTP client of both servers. The same origin supplies lists, remuxed
-//! streams, subtitle text and seekable files. No cookies or redirects.
-//! Jellyfin wants to know in a field of each request who asks. A music
-//! server finds that in the path, so its client has no such field.
+//! The HTTP client of all servers. The same origin supplies lists, remuxed
+//! streams, subtitle text, pictures and seekable files. No cookies or redirects.
+//! Jellyfin and Immich want to know in a field of each request who asks. A
+//! music server finds that in the path, so its client has no such field.
 mod endpoint;
 mod http;
 #[cfg(test)]
 mod tests;
 use crate::library::PATIENCE;
-pub(crate) use endpoint::{Origin, quote};
+pub(crate) use endpoint::{Origin, neighbor, quote};
 pub(crate) use http::Denial;
 use http::{Body, response};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
@@ -122,7 +122,7 @@ impl Read for Stream {
 pub struct Client {
     origin: Origin,
     tls: Option<Arc<ClientConfig>>,
-    /// Who asks, for Jellyfin.
+    /// Who asks, for Jellyfin and Immich.
     auth: Option<String>,
 }
 
@@ -193,6 +193,17 @@ impl Client {
         }
         *auth += &format!(", Token=\"{token}\"");
         Ok(self)
+    }
+
+    /// With a key that the server has made.
+    pub(crate) fn bearer(self, key: &str) -> Result<Self> {
+        if !safe(key) {
+            return Err(bad());
+        }
+        Ok(Self {
+            auth: Some(format!("Bearer {key}")),
+            ..self
+        })
     }
 
     fn request(
@@ -270,6 +281,17 @@ impl Client {
         serde_json::from_slice(&data).map_err(|_| bad())
     }
 
+    /// The same for a question that does not fit into a path.
+    pub(crate) fn find<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        wish: &Value,
+        until: Instant,
+    ) -> Result<T> {
+        let data = self.bytes(path, Some(wish), MAX_LIST, until)?;
+        serde_json::from_slice(&data).map_err(|_| bad())
+    }
+
     /// Subtitles inside a film arrive as they are. Bytes in another encoding
     /// become replacement characters, and the other lines stay readable.
     pub fn text(&self, path: &str, until: Instant) -> Result<String> {
@@ -280,6 +302,11 @@ impl Client {
     /// A small file, no longer than the longest answer.
     pub fn data(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
         self.bytes(path, None, MAX_JSON, until)
+    }
+
+    /// A photo of many millions of points takes more.
+    pub(crate) fn photo(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
+        self.bytes(path, None, MAX_LIST, until)
     }
 
     pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {

@@ -17,9 +17,10 @@ pub(crate) const SAVE: &str = "Could not save the sign-in on this TV.";
 /// The sentence for a request that has failed. Only an answer of the server can end a sign-in, never
 /// a missing permission on the TV.
 pub(crate) fn error(e: Error) -> &'static str {
-    match e.get_ref().and_then(|cause| cause.downcast_ref::<Denial>()) {
+    match Denial::of(&e) {
         Some(Denial::Unauthorized) => return EXPIRED,
         Some(Denial::Forbidden) => return FORBIDDEN,
+        Some(Denial::Rejected) => return BAD,
         None => {}
     }
     match e.kind() {

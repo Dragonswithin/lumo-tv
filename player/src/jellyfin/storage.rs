@@ -75,7 +75,7 @@ fn a_saved_name_opens_again_however_the_server_wrote_it() {
             user: "Viewer".into(),
             token: key,
         };
-        let [place, _] = room.places();
+        let [place, ..] = room.places();
         place.save(&saved).unwrap();
         let opened = Jellyfin::saved(place, RootCertStore::empty().into());
         assert!(opened.is_ok(), "{name:?}");

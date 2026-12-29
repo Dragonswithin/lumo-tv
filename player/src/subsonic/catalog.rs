@@ -17,21 +17,7 @@ const SOME: usize = 100;
 const FOUND: usize = 200;
 
 fn item(kind: Kind, id: Option<String>, name: &str) -> Option<Item> {
-    Some(Item {
-        id: id?,
-        kind,
-        name: words::clean(name, 180)?,
-        show: None,
-        season: None,
-        episode: None,
-        artist: None,
-        album: None,
-        year: None,
-        length: Duration::ZERO,
-        position: Duration::ZERO,
-        is_seen: false,
-        art: None,
-    })
+    Some(Item::new(id?, kind, words::clean(name, 180)?))
 }
 
 fn text(text: &Option<String>) -> Option<String> {

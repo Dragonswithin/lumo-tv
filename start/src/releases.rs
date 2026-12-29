@@ -278,7 +278,14 @@ fn forget_player(data: &Path, user: u32) -> Result<()> {
         let meta = entry.metadata()?;
         if !matches!(
             entry.file_name().to_str(),
-            Some("session.json" | "session.new" | "music.json" | "music.new")
+            Some(
+                "session.json"
+                    | "session.new"
+                    | "music.json"
+                    | "music.new"
+                    | "photos.json"
+                    | "photos.new"
+            )
         ) || !meta.is_file()
             || meta.uid() != user
             || meta.nlink() != 1
@@ -417,7 +424,7 @@ mod tests {
         assert!(forget_player(&data, user).is_err());
         fs::remove_file(&pending).unwrap();
         fs::write(&pending, "interrupted").unwrap();
-        for name in ["music.json", "music.new"] {
+        for name in ["music.json", "music.new", "photos.json", "photos.new"] {
             fs::write(app.join(name), "sample").unwrap();
         }
         assert_eq!(fs::read(&file).unwrap(), b"sample");

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Posters and covers for the sample library, worked out from the number of the entry.
+//! Posters, covers and photos for the sample library, worked out from the number of the entry.
 //!
 //! Films, shows, albums and books have one, and a few films have none, as in a real library. Songs
 //! show the cover of their album, and seasons and episodes the poster of their show. Each is a sky in
 //! two colors with a sun, so two of them never look alike and no artist has to be asked.
 use super::*;
 use crate::library::Pictures;
-use lumo_line::player::art::{Art, MOST};
+use lumo_line::player::art::{Art, MOST, WHOLE};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The width of every picture that somebody can ask for.
-struct Drawn(HashMap<String, u16>);
+/// The size of every picture that somebody can ask for.
+struct Drawn(HashMap<String, [u16; 2]>);
 
 impl Sample {
     /// Give all entries their picture. Every entry comes after the one that it is in.
@@ -23,6 +23,8 @@ impl Sample {
                 Kind::Film | Kind::Show | Kind::Album | Kind::Book => Some(item.id.clone()),
                 Kind::Season | Kind::Episode | Kind::Song => self.entries[*parent].item.art.clone(),
                 Kind::Folder | Kind::Artist | Kind::Chapter => None,
+                // They come later, with a name for the small one.
+                Kind::Photo => None,
             };
             self.entries[number].item.art = art;
         }
@@ -30,14 +32,26 @@ impl Sample {
 
     pub(super) fn drawn(&self) -> Arc<dyn Pictures> {
         let items = self.entries.iter().map(|entry| &entry.item);
-        let own = items.filter(|item| item.art.as_ref() == Some(&item.id));
-        let width = |item: &Item| match item.kind {
-            Kind::Album | Kind::Book => MOST[1],
-            _ => MOST[1] * 2 / 3,
+        let own = items
+            .clone()
+            .filter(|item| item.art.as_ref() == Some(&item.id));
+        let size = |item: &Item| match item.kind {
+            Kind::Album | Kind::Book => [MOST[1]; 2],
+            _ => [MOST[1] * 2 / 3, MOST[1]],
         };
-        Arc::new(Drawn(
-            own.map(|item| (item.id.clone(), width(item))).collect(),
-        ))
+        let own = own.map(|item| (item.id.clone(), size(item)));
+        // Every fourth one is upright.
+        let photos = items.filter(|item| item.kind == Kind::Photo).enumerate();
+        let photos = photos.flat_map(|(number, item)| {
+            let is_upright = number % 4 == 3;
+            let size = |[width, height]: [u16; 2]| match is_upright {
+                true => [height * 3 / 4, height],
+                false => [height * 3 / 2, height].map(|way| way.min(width)),
+            };
+            let small = item.art.clone().unwrap_or_default();
+            [(item.id.clone(), size(WHOLE)), (small, size(MOST))]
+        });
+        Arc::new(Drawn(own.chain(photos).collect()))
     }
 }
 
@@ -52,8 +66,8 @@ fn color(number: u32) -> [f32; 3] {
 
 impl Pictures for Drawn {
     fn picture(&self, name: &str) -> Option<Art> {
-        let size = [*self.0.get(name)?, MOST[1]];
-        let number = u32::from_str_radix(name, 16).ok()?;
+        let size = *self.0.get(name)?;
+        let number = u32::from_str_radix(name.split('-').next()?, 16).ok()?;
         let [top, bottom] = [number, number + 1].map(color);
         let [width, height] = size.map(f32::from);
         let place = |by: u32| 0.25 + (number * by % 11) as f32 / 20.0;

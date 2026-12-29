@@ -113,6 +113,9 @@ case "${1:-}" in
         python3 -BI tools/sources.py "$LUMO_SOURCES" "$work" --navidrome
         cargo build "${flags[@]}" --manifest-path player/Cargo.toml --example delivery --example server
         bash tools/navidrome.sh "$work" "$LUMO_SOURCES" ;;
+    check-player-immich)
+        cargo build "${flags[@]}" --manifest-path player/Cargo.toml --example delivery
+        python3 -sB lab/immich.py "$work" "$work/target/debug/examples/delivery" ;;
     check-player-files)
         cargo test "${flags[@]}" --manifest-path player/Cargo.toml --test files -- --ignored --nocapture ;;
     check-player-server|check-player-mp4|check-player-uhd|check-player-conversion|check-player-portrait|check-player-discovery|check-player-service|check-player-change|check-player-interruption|check-player-seek|check-player-access|check-player-hub|check-player-captions|check-player-library|check-player-music|check-player-books|check-player-pictures)

@@ -475,6 +475,7 @@ fn entry(item: &Item) -> Value {
         Kind::Album => "MusicAlbum",
         Kind::Song => "Audio",
         Kind::Book | Kind::Chapter => "AudioBook",
+        Kind::Photo => "Photo",
     };
     let mut json = json!({
         "Id": item.id, "ServerId": SERVER_ID, "Name": item.name, "Type": kind,

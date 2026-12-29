@@ -45,6 +45,17 @@ pub(crate) fn quote(text: &str) -> String {
     encoded
 }
 
+/// Where another server is if it runs on the same computer as this one. A server behind a name with
+/// HTTPS says nothing about its neighbors.
+pub(crate) fn neighbor(address: &str, port: u16) -> Option<String> {
+    let origin = Origin::read(address, port).ok().filter(|o| !o.tls)?;
+    let host = match origin.host.contains(':') {
+        true => format!("[{}]", origin.host),
+        false => origin.host,
+    };
+    Some(format!("{host}:{port}"))
+}
+
 impl Origin {
     /// `usual` is the port of a local server without one in its address.
     pub(crate) fn read(address: &str, usual: u16) -> Result<Self> {

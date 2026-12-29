@@ -4,8 +4,8 @@ use crate::library::{Moment, Wish};
 use crate::sample::{CODE, LOOKS, Sample, USER};
 use lumo_line::hub;
 use std::time::Duration;
-mod music_server;
 mod songs;
+mod special;
 
 fn address(name: &str) -> String {
     player::address(8, name)

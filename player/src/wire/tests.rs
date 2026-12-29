@@ -443,3 +443,28 @@ fn a_letter_in_another_encoding_does_not_cost_all_subtitles() {
     assert_eq!(at(1), ["caf\u{fffd}"]);
     assert_eq!(at(3), ["last"]);
 }
+
+#[test]
+fn a_neighbor_has_another_port_on_the_same_computer() {
+    for (one, other) in [
+        ("http://192.168.1.4:8096", Some("192.168.1.4:4533")),
+        ("http://media.lan/jellyfin", Some("media.lan:4533")),
+        ("http://[fd00::1]:8096", Some("[fd00::1]:4533")),
+        ("https://films.example.org", None),
+    ] {
+        assert_eq!(neighbor(one, 4533).as_deref(), other);
+    }
+}
+
+#[test]
+fn a_rejected_question_is_no_refusal_of_the_person() {
+    let read = |status: &str| {
+        let text = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n");
+        parse(&text, None).map_err(|e| (e.kind(), Denial::of(&e)))
+    };
+    assert!(read("201 Created").is_ok());
+    let rejected = Err((ErrorKind::InvalidData, Some(Denial::Rejected)));
+    assert_eq!(read("400 Bad Request"), rejected);
+    let refused = Err((ErrorKind::PermissionDenied, Some(Denial::Unauthorized)));
+    assert_eq!(read("401 Unauthorized"), refused);
+}

@@ -169,19 +169,9 @@ mod tests {
     fn file(id: char, name: &str, seconds: u64) -> File {
         File {
             item: Item {
-                id: id.to_string().repeat(32),
-                kind: Kind::Book,
-                name: name.into(),
-                show: None,
-                season: None,
-                episode: None,
                 artist: Some("Ada Reed".into()),
-                album: None,
-                year: None,
                 length: Duration::from_secs(seconds),
-                position: Duration::ZERO,
-                is_seen: false,
-                art: None,
+                ..Item::new(id.to_string().repeat(32), Kind::Book, name.into())
             },
             number: None,
             marks: Vec::new(),

@@ -21,6 +21,7 @@ pub fn ranked(words: &str, mut items: Vec<Item>) -> Vec<Item> {
         Kind::Episode => 2,
         Kind::Artist | Kind::Album | Kind::Book => 3,
         Kind::Song | Kind::Chapter => 4,
+        Kind::Photo => 5,
     });
     items
 }
@@ -28,24 +29,12 @@ pub fn ranked(words: &str, mut items: Vec<Item>) -> Vec<Item> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     #[test]
     fn a_film_comes_before_songs_and_the_exact_name_before_all() {
         let item = |name: &str, kind: Kind, show: Option<&str>| Item {
-            id: name.into(),
-            kind,
-            name: name.into(),
             show: show.map(Into::into),
-            season: None,
-            episode: None,
-            artist: None,
-            album: None,
-            year: None,
-            length: Duration::ZERO,
-            position: Duration::ZERO,
-            is_seen: false,
-            art: None,
+            ..Item::new(name.into(), kind, name.into())
         };
         let found = vec![
             item("Harbor Wall", Kind::Song, None),

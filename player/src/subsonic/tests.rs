@@ -82,7 +82,7 @@ fn the_login_stays_without_the_password() {
     let room = Room::new("music-login");
     let file = room.0.join("music.json");
     let open = || {
-        let [_, place] = room.places();
+        let [_, place, _] = room.places();
         Subsonic::saved(place, roots())
     };
     // As the server checks it.
@@ -254,17 +254,5 @@ fn a_refusal_is_a_sentence_and_ends_no_login() {
         assert!(matches!(music.account(), Account::SignedIn { .. }));
         // The page has room for so much.
         assert!(why.chars().count() <= 80, "{why}");
-    }
-}
-
-#[test]
-fn the_music_server_is_expected_beside_jellyfin() {
-    for (main, music) in [
-        ("http://192.168.1.4:8096", Some("192.168.1.4:4533")),
-        ("http://media.lan/jellyfin", Some("media.lan:4533")),
-        ("http://[fd00::1]:8096", Some("[fd00::1]:4533")),
-        ("https://films.example.org", None),
-    ] {
-        assert_eq!(neighbor(main).as_deref(), music);
     }
 }

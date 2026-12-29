@@ -23,7 +23,7 @@ use crate::failure::{ADDRESS, BAD, FORBIDDEN, GONE, OFFLINE, SAVE, error};
 use crate::library::{Account, Login, Moment, PATIENCE, Pictures, Result, Song};
 use crate::logins::{Place, denied, random_id};
 use crate::png;
-use crate::wire::{Client, Origin, quote};
+use crate::wire::{Client, quote};
 use crate::words;
 use answers::{Answer, Reply};
 use lumo_line::player::art::{Art, MOST};
@@ -340,15 +340,4 @@ impl Subsonic {
             path: active.path("getCoverArt", "id="),
         }))
     }
-}
-
-/// Where the music server is if it runs on the same computer as this one. A server behind a name with
-/// HTTPS says nothing about its neighbors.
-pub(crate) fn neighbor(address: &str) -> Option<String> {
-    let origin = Origin::read(address, PORT).ok().filter(|o| !o.tls)?;
-    let host = match origin.host.contains(':') {
-        true => format!("[{}]", origin.host),
-        false => origin.host,
-    };
-    Some(format!("{host}:{PORT}"))
 }

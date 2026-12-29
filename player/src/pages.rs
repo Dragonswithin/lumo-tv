@@ -3,9 +3,9 @@
 //! Back and focus belong to Base. Actions apply to the last page sent.
 mod account;
 mod details;
-mod music_server;
 mod shelves;
 mod songs;
+mod special;
 #[cfg(test)]
 mod tests;
 use crate::library::{Account, Home, Library, Medium, Result, Server, Title};
@@ -68,7 +68,7 @@ pub struct Visit {
     pub(crate) clients: usize,
     access: Access,
     setup: account::Setup,
-    login: music_server::Form,
+    logins: special::Forms,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
     /// The names of the lists on the way here, for a return to one of them.
@@ -205,13 +205,15 @@ impl Visit {
         if name == player::ROOT {
             return Ok(self.root(library, poll));
         }
+        if let Some(which) = special::page(name) {
+            return self.logins.page(library, which);
+        }
         match name {
-            music_server::PAGE => return self.login.page(library),
             // Whoever has no Jellyfin can look for one, with or without music.
             "servers" | account::SETUP if library.main_account() == Account::Nobody => {
                 return Ok(match name {
                     "servers" => self.setup.found(),
-                    _ => self.setup.picker(None),
+                    _ => self.setup.picker(Vec::new()),
                 });
             }
             _ => {}
@@ -219,9 +221,11 @@ impl Visit {
         if !matches!(library.identity(), Account::SignedIn { .. }) {
             return Err(STALE);
         }
+        if let Some(which) = special::logout_page(name) {
+            return special::logout(library, which);
+        }
         match name {
             "settings" => Ok(self.settings(library)),
-            music_server::LOGOUT => music_server::logout(library),
             "access" => Ok(self.access_page()),
             "logout" => Ok(self.logout()),
             player::TRACKS if self.song.is_some() => {
@@ -252,7 +256,7 @@ impl Visit {
         }
     }
 
-    /// The first page has the code. It also says why there is none, but not if it has music.
+    /// The first page has the code. It also says why there is none, but not if it has another library.
     fn after_connecting(&self, library: &dyn Library) -> String {
         let is_hidden = matches!(library.identity(), Account::SignedIn { .. });
         let stays = is_hidden && self.setup.has_failed();
@@ -298,8 +302,8 @@ impl Visit {
                 self.setup.connect(library, &address);
                 next = self.after_connecting(library);
             }
-            (music_server::PAGE, _, _) => {
-                if !self.login.choose(library, row, choice) {
+            _ if let Some(which) = special::page(name) => {
+                if !self.logins.choose(library, which, row, choice) {
                     next = name.into();
                 } else {
                     self.forget();
@@ -321,9 +325,9 @@ impl Visit {
                 self.forget();
                 library.sign_out()?;
             }
-            (music_server::LOGOUT, "confirm", _) => {
+            (_, "confirm", _) if let Some(which) = special::logout_page(name) => {
                 self.forget();
-                library.sign_out_music()?;
+                library.sign_out_special(which)?;
             }
             ("access", id, _) => {
                 self.access = match id {

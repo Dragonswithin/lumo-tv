@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Driver for lab/player.py and lab/navidrome.py. Only the lab's private namespace.
+//! Driver for lab/player.py, lab/navidrome.py and lab/immich.py. Only the lab's private namespace.
 mod books;
+mod immich;
 mod listen;
 mod music;
 mod navidrome;
@@ -24,6 +25,9 @@ fn main() {
     );
     if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("navidrome") {
         return navidrome::check();
+    }
+    if std::env::var("LUMO_PLAYER_CHECK").as_deref() == Ok("immich") {
+        return immich::check();
     }
     let mut library = Jellyfin::new("lumo-test".into(), Arc::new(rustls::RootCertStore::empty()));
     library.sign_in("127.0.0.1:8096").expect("initiate");

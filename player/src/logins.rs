@@ -6,10 +6,11 @@
 //! program runs, and belongs to it alone. In it, each server has a `Place` with one file. A code that
 //! waits for somebody and a password are never in one.
 //!
-//! The file of Jellyfin is as old as Player. If it is damaged, Player does not start. The one of the
-//! music server came later. An older Player leaves it alone, and one that cannot be read counts as
-//! signed out, because it must not keep anybody from the films. The names of both are also in
+//! The file of Jellyfin is as old as Player. If it is damaged, Player does not start. Those of the
+//! music and the photo server came later. An older Player leaves them alone, and one that cannot be read
+//! counts as signed out, because it must not keep anybody from the films. The names of all are also in
 //! `start/src/releases.rs`, which removes them together with the program.
+use crate::immich::Immich;
 use crate::jellyfin::Jellyfin;
 use crate::servers::Servers;
 use crate::subsonic::Subsonic;
@@ -26,6 +27,7 @@ use std::sync::Arc;
 
 const MAIN: [&CStr; 2] = [c"session.json", c"session.new"];
 const MUSIC: [&CStr; 2] = [c"music.json", c"music.new"];
+const PHOTOS: [&CStr; 2] = [c"photos.json", c"photos.new"];
 const LIMIT: u64 = 4096;
 
 pub(crate) fn denied() -> Error {
@@ -48,9 +50,11 @@ impl Allowed {
         let folder = Arc::new(Folder::open(folder)?);
         let main = Place::new(&folder, MAIN)?;
         let music = Place::new(&folder, MUSIC)?;
+        let photos = Place::new(&folder, PHOTOS)?;
         Ok(Servers::new(
             Jellyfin::saved(main, roots.clone())?,
-            Subsonic::saved(music, roots),
+            Subsonic::saved(music, roots.clone()),
+            Immich::saved(photos, roots),
         ))
     }
 }
@@ -209,9 +213,9 @@ pub(crate) mod tests {
         }
 
         /// Opened again each time, as by a new start of the program.
-        pub fn places(&self) -> [Place; 2] {
+        pub fn places(&self) -> [Place; 3] {
             let folder = Arc::new(Folder::open(&self.0).unwrap());
-            [MAIN, MUSIC].map(|names| Place::new(&folder, names).unwrap())
+            [MAIN, MUSIC, PHOTOS].map(|names| Place::new(&folder, names).unwrap())
         }
     }
 
@@ -222,20 +226,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn two_logins_do_not_know_of_each_other() {
-        let room = Room::new("two-logins");
-        let [main, music] = room.places();
+    fn the_logins_do_not_know_of_each_other() {
+        let room = Room::new("logins");
+        let [main, music, photos] = room.places();
         main.save(&"films").unwrap();
         music.save(&"songs").unwrap();
         // Something is left of a crash.
         std::fs::write(room.0.join("music.new"), "half").unwrap();
-        drop((main, music));
-        let [main, music] = room.places();
+        photos.save(&"photos").unwrap();
+        drop((main, music, photos));
+        let [main, music, photos] = room.places();
         assert!(!room.0.join("music.new").exists());
         assert_eq!(main.read::<String>().unwrap().unwrap(), "films");
         main.clear().unwrap();
         assert_eq!(main.read::<String>().unwrap(), None);
         assert_eq!(music.read::<String>().unwrap().unwrap(), "songs");
+        assert_eq!(photos.read::<String>().unwrap().unwrap(), "photos");
         assert!(music.save(&"x".repeat(LIMIT as usize)).is_err());
         assert_eq!(music.read::<String>().unwrap().unwrap(), "songs");
     }

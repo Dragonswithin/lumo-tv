@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the player wants from a server with films, music and audiobooks.
+//! What the player wants from a server with films, music, audiobooks and photos.
 //!
-//! A library can also have two of them: one with everything, and beside it or alone one with nothing
-//! but music. The lists and the songs of both come from the same functions, and only the sign-in
-//! tells them apart.
+//! A library can also have several of them: one with everything, and beside it or alone those that are
+//! `Special`, with nothing but music or photos. The lists of all come from the same functions, and only
+//! the sign-in tells them apart.
 //!
 //! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
 //! time and takes one call after the other. Each can last as long as the network does, but not
@@ -50,11 +50,23 @@ pub enum Account {
     },
 }
 
-/// What a music server wants to know. It has no `Debug`, so nothing can write down the password.
+/// A server with one kind of thing. Jellyfin has all the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Special {
+    Music,
+    Photos,
+}
+
+impl Special {
+    pub const ALL: [Self; 2] = [Self::Music, Self::Photos];
+}
+
+/// What a `Special` server wants to know. It has no `Debug`, so nothing can write down the password.
 #[derive(Clone, Default)]
 pub struct Login {
     /// Somebody can have typed it, without the scheme.
     pub address: String,
+    /// An e-mail address for a photo server.
     pub name: String,
     pub password: String,
 }
@@ -82,10 +94,12 @@ pub enum Kind {
     /// An audiobook. Its list has the chapters, see `books`.
     Book,
     Chapter,
+    /// Its `Item::id` is also the name of its picture for the whole screen.
+    Photo,
 }
 
 impl Kind {
-    /// Whether it is something to look at or to listen to. Everything else has a list.
+    /// Whether it is a film or something to listen to. Everything else has a list, except for a photo.
     pub fn plays(self) -> bool {
         self.is_heard() || matches!(self, Self::Film | Self::Episode)
     }
@@ -116,6 +130,8 @@ pub struct Item {
     /// The name of the album or the book, for a song and a chapter.
     pub album: Option<String>,
     pub year: Option<u32>,
+    /// The description of a photo and the place where it was taken.
+    pub note: Option<String>,
     /// Zero for everything that does not play, and if the server does not know it.
     pub length: Duration,
     /// Where somebody has stopped. Zero before the first time and after the end.
@@ -126,6 +142,28 @@ pub struct Item {
     pub art: Option<String>,
 }
 
+impl Item {
+    /// Something of which only this is known.
+    pub fn new(id: String, kind: Kind, name: String) -> Self {
+        Self {
+            id,
+            kind,
+            name,
+            show: None,
+            season: None,
+            episode: None,
+            artist: None,
+            album: None,
+            year: None,
+            note: None,
+            length: Duration::ZERO,
+            position: Duration::ZERO,
+            is_seen: false,
+            art: None,
+        }
+    }
+}
+
 /// What the first page shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Home {
@@ -134,7 +172,7 @@ pub struct Home {
     /// The next episodes of the shows that somebody follows.
     pub next: Vec<Item>,
     pub folders: Vec<Item>,
-    /// If one of two servers does not answer: its name and why. The rest is of the other one.
+    /// If some of several servers do not answer: their names and why. The rest is of the others.
     pub silent: Option<(String, &'static str)>,
 }
 
@@ -278,22 +316,23 @@ pub enum Moment {
     Ends,
 }
 
-/// The posters and covers of a library. It works beside it, from another thread.
+/// The posters, covers and photos of a library. It works beside it, from another thread.
 pub trait Pictures: Send + Sync {
-    /// `None` if there is none, or none that anybody can read. It is no larger than `art::MOST`.
+    /// `None` if there is none, or none that anybody can read. It is no larger than `art::MOST`, or than
+    /// `art::WHOLE` for the name of a photo.
     fn picture(&self, name: &str) -> Option<Art>;
 }
 
 pub trait Library: Send {
-    /// Local status. Never sends a request, including when a code is visible. While a music server is
-    /// all there is, it is the one of that.
+    /// Local status. Never sends a request, including when a code is visible. Without the server with
+    /// everything, it is the one of the first `Special` server that somebody has signed in to.
     fn identity(&self) -> Account;
     /// The same of the server with everything alone.
     fn main_account(&self) -> Account {
         self.identity()
     }
-    /// The same of the music server. `None` if this library cannot have one.
-    fn music_account(&self) -> Option<Account> {
+    /// The same of such a server. `None` if this library cannot have one.
+    fn special_account(&self, _which: Special) -> Option<Account> {
         None
     }
     /// While a code waits for somebody, this also asks the server whether it was confirmed. So
@@ -303,17 +342,17 @@ pub trait Library: Send {
     fn servers(&mut self) -> Result<Vec<Server>>;
     /// Ask the server at this address for a code. Somebody can have typed it, without the scheme.
     fn sign_in(&mut self, address: &str) -> Result<()>;
-    /// Forget the server and the key. The key ends there, too, if the server answers. A music server
-    /// stays.
+    /// Forget the server and the key. The key ends there, too, if the server answers. The `Special`
+    /// ones stay.
     fn sign_out(&mut self) -> Result<()>;
-    /// Where the music server could be. A guess for the person.
-    fn music_nearby(&self) -> Option<String> {
+    /// Where such a server could be. A guess for the person.
+    fn special_nearby(&self, _which: Special) -> Option<String> {
         None
     }
-    fn sign_in_music(&mut self, _login: &Login) -> Result<()> {
-        Err("This library has no place for a music server.")
+    fn sign_in_special(&mut self, _which: Special, _login: &Login) -> Result<()> {
+        Err("This library has no place for such a server.")
     }
-    fn sign_out_music(&mut self) -> Result<()> {
+    fn sign_out_special(&mut self, _which: Special) -> Result<()> {
         Ok(())
     }
 

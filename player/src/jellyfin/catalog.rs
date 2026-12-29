@@ -70,6 +70,7 @@ pub(super) fn item(data: &Value) -> Option<Item> {
         artist: artist(data, kind),
         album: text(&data["Album"], 120).filter(|_| matches!(kind, Kind::Song | Kind::Book)),
         year: number(&data["ProductionYear"]).filter(|n| *n <= 9999),
+        note: None,
         length,
         position: if position < length || length.is_zero() {
             position
@@ -237,7 +238,9 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
             "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
         ),
         Kind::Artist | Kind::Album => music::place(kind, name, None)?,
-        Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter => return Err(GONE),
+        Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter | Kind::Photo => {
+            return Err(GONE);
+        }
     })
 }
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Signing in to a music server, with and without Jellyfin.
+//! Signing in to a music and a photo server, with and without Jellyfin, and the rows of photos.
 use super::*;
-use crate::library::Home;
-use crate::sample::{ADDRESS, MUSIC, PASSWORD};
+use crate::library::{Home, Special};
+use crate::sample::{ADDRESS, COUNT, MUSIC, PASSWORD, PHOTOS};
 
 fn type_in(visit: &mut Visit, sample: &mut Sample, row: &str, text: &str) -> Page {
     let name = visit.visible.as_ref().unwrap().0.clone();
@@ -11,7 +11,10 @@ fn type_in(visit: &mut Visit, sample: &mut Sample, row: &str, text: &str) -> Pag
 }
 
 fn is_signed_in(sample: &Sample) -> bool {
-    matches!(sample.music_account(), Some(Account::SignedIn { .. }))
+    matches!(
+        sample.special_account(Special::Music),
+        Some(Account::SignedIn { .. })
+    )
 }
 
 fn row<'a>(page: &'a Page, id: &str) -> &'a Row {
@@ -45,10 +48,10 @@ fn three_texts_open_the_music_without_jellyfin() {
     assert_eq!(page.title, "Could Not Sign In");
     assert_eq!(page.rows[0].id, "password");
     assert_eq!(page.rows[0].help, crate::subsonic::WRONG);
-    assert!(visit.login.is_forgotten() && !is_signed_in(&s));
+    assert!(visit.logins.are_forgotten() && !is_signed_in(&s));
 
     type_in(&mut visit, &mut s, "password", PASSWORD);
-    assert!(is_signed_in(&s) && visit.login.is_forgotten());
+    assert!(is_signed_in(&s) && visit.logins.are_forgotten());
     let settings = read(&mut visit, &mut s, "settings");
     assert_eq!(row(&settings, "main").title, "Jellyfin");
     assert!(settings.rows.iter().all(|row| row.id != "logout"));
@@ -74,7 +77,7 @@ fn a_wrong_address_keeps_the_password_for_another_try_and_shows_it_nowhere() {
     assert!(is_signed_in(&s));
     assert_eq!(home.rows[0].id, "begun");
     // Another visit knows nothing of it.
-    s.sign_out_music().unwrap();
+    s.sign_out_special(Special::Music).unwrap();
     let page = read(&mut Visit::new(8), &mut s, "music");
     assert!(!row(&page, "password").obstacle.is_empty());
 }
@@ -88,7 +91,7 @@ fn somebody_with_music_can_add_jellyfin_and_change_their_mind() {
         name: USER.into(),
         password: PASSWORD.into(),
     };
-    s.sign_in_music(&login).unwrap();
+    s.sign_in_special(Special::Music, &login).unwrap();
     let home = read(&mut visit, &mut s, "home");
     let settings = read(&mut visit, &mut s, "settings");
     let setup = read(&mut visit, &mut s, &open(&settings, "Jellyfin"));
@@ -125,4 +128,80 @@ fn a_silent_server_has_a_row_on_the_first_page() {
     let silent = row(&page, "retry");
     assert_eq!(silent.title, "Connect to Navidrome Again");
     assert_eq!(silent.help, "Why.");
+}
+
+/// Signed in with three texts, from the page before.
+fn sign_in_to_photos(visit: &mut Visit, s: &mut Sample) -> Page {
+    let page = read(visit, s, "photos");
+    assert_eq!((&*page.title, &*page.about), ("Photo Server", "Immich"));
+    // From the address line of a browser.
+    type_in(
+        visit,
+        s,
+        "address",
+        &format!("{ADDRESS}/auth/login?continue=%2Fphotos"),
+    );
+    let page = type_in(visit, s, "name", USER);
+    assert!(
+        row(&page, "address")
+            .help
+            .starts_with(&format!("{ADDRESS}  "))
+    );
+    assert_eq!(row(&page, "name").title, "Edit E-Mail Address");
+    type_in(visit, s, "password", PASSWORD)
+}
+
+#[test]
+fn an_album_has_rows_that_only_the_base_opens() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::without_account().with_photos();
+    let setup = read(&mut visit, &mut s, "home");
+    let ids: Vec<_> = setup.rows.iter().map(|row| row.id.as_str()).collect();
+    assert_eq!(ids, ["discover", "address", "music", "photos"]);
+    let home = sign_in_to_photos(&mut visit, &mut s);
+    assert_eq!(home.about, PHOTOS);
+    let folder = read(&mut visit, &mut s, &open(&home, PHOTOS));
+    assert_eq!(folder.rows[0].help, "2024");
+    let album = open(&folder, "Harbor");
+    let groups = read(&mut visit, &mut s, &album);
+    assert_eq!(groups.rows.len(), COUNT.div_ceil(56));
+    let photos = read(&mut visit, &mut s, &target(&groups.rows[0]));
+    let first = &photos.rows[0];
+    let Value::Photo(whole) = &first.value else {
+        panic!("{first:?}")
+    };
+    assert_eq!(first.help, "At the pier · Lisbon, Portugal");
+    assert!(photos.rows[1].help.is_empty());
+    // One name for the place beside the list and one for the whole screen.
+    let pictures = s.pictures().unwrap();
+    let size = |name: &String| pictures.picture(name).unwrap().size;
+    assert_eq!(size(whole), [1620, 1080]);
+    assert_eq!(size(&first.art), [660, 440]);
+    // Nothing on the TV asks for that.
+    let name = visit.visible.as_ref().unwrap().0.clone();
+    let order = choose(&name, &first.id, Choice::Action);
+    assert!(visit.request(&mut s, &order, false).is_err());
+    assert!(visit.offer().is_none());
+}
+
+#[test]
+fn each_special_server_leaves_alone() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::default().with_photos();
+    let home = sign_in_to_photos(&mut visit, &mut s);
+    assert_eq!(home.rows[0].id, "begun");
+    let settings = read(&mut visit, &mut s, "settings");
+    assert_eq!(target(row(&settings, "music")), "music");
+    let Value::Page { summary, .. } = &row(&settings, "photos").value else {
+        panic!()
+    };
+    assert_eq!(summary, PHOTOS);
+    let photos = read(&mut visit, &mut s, &open(&settings, "Photo Server"));
+    let question = read(&mut visit, &mut s, &open(&photos, "Sign Out"));
+    assert_eq!(question.title, "Sign out of Sample Photos?");
+    assert!(row(&question, "confirm").help.contains("photos stay"));
+    action(&mut visit, &mut s, "confirm");
+    assert_eq!(s.special_account(Special::Photos), Some(Account::Nobody));
+    assert!(matches!(s.main_account(), Account::SignedIn { .. }));
+    assert!(s.search("June 2").unwrap().is_empty());
 }
