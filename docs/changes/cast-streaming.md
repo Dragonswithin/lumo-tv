@@ -544,3 +544,39 @@ off and soundbar muted. These are delivery and timing measurements.
 The panel, sound and total memory use on the TV were unobserved.
 A quick retry on this 3.1 Mbps presentation leaves the large
 high-rate segment failure open.
+
+## Dividing only the busiest six seconds
+
+On `b07ca8829d2a` with the same Cast software, split only
+seconds 30 through 36 on the existing one-second HEVC keyframes.
+Keep the initial five HLS fragments byte for byte. On the last
+four-second fragment change only the sequence number. Check
+the HDR10 configuration, all 960 packets, durations and both
+sets of timestamps. Keep the same 170 s cutoff, original
+single rendition and five-second status interval. Use the
+earlier measurements for the other layouts. The newer Base
+bounds the picture history without changing the wait thresholds.
+
+| Measure | One 6 s fragment | Two 3 s fragments | Six 1 s fragments |
+| --- | ---: | ---: | ---: |
+| First PLAYING from LOAD | 24.13 s | 22.60 s | 21.70 s |
+| FINISHED from LOAD | No end by 170.20 s | 132.23 s | 118.78 s |
+| Median status response | 3,818 ms | 2,722 ms | 1,597.5 ms |
+| Slowest completed response | 17,008 ms | 10,812 ms | 9,797 ms |
+| Pictures shown | 566 | 941 | 951 |
+
+All twelve segments arrived once in the last run. The six new
+files were 8.49 to 15.29 MB each. From the first of their requests
+until the PC send queue emptied on the sixth took 13.48 s.
+The unchanged final segment alone took 17.02 s by that measure.
+All 20 status requests answered. No log reader ran during playback.
+
+After playback started, BUFFERING took 19.12 s at 12.307 s,
+20.11 s across two waits near 23.6 s and 7.88 s across two waits
+near 35.7 s. Base decoded all 960 pictures and counted nine omitted.
+The receiver briefly reported PLAYING twice without corresponding
+progress at the next stop. Cutting the peak avoided the full retry
+in this run. Stalls and slow controls persist beyond that fragment.
+HDMI-5, 1080p120 SDR, processing and low latency returned, mute
+was confirmed and the memory guard stayed unchanged. The picture
+remains unobserved.
