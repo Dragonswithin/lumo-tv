@@ -1038,3 +1038,18 @@ changed. No household account, playback or panel check involved.
 | HEVC, profile 8 with HDR10 base | Original | 1 |
 | 1920 × 1080 AVC, ten references | Converted | 1 |
 | 1920 × 1080 AVC, eight references | Original | 1 |
+
+### Installed with the previous menu writer
+
+The December 29 package `8f89b7892d3d` from `85f9066` replaced
+Player and Base on `41dabb806673`. It also [restored the menu
+writer](menu-rows.md#result-with-packed-driver-calls). Cast and
+Web stayed identical. All three new catalog cases passed on ARM
+in the disconnected guest. The guest kept the trial and matched
+all twelve program and library files.
+
+The M60-D1 kept the update. Both changed executables matched the
+archive. On HDMI-5 the paired phone interface listed all four
+apps and reported Lumo Player enabled and unlocked. No sign-in
+or playback on the set for this check. The request results above
+come from the isolated client test.

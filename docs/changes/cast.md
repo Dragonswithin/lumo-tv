@@ -1404,3 +1404,10 @@ but a different binary and is outside this set. Changing the Cast
 code, AVC limits or Base media code separately failed the source
 check. No engine installed. Removing these entries restores the
 earlier refusal.
+
+The [combined Player update](player-install.md#installed-with-the-previous-menu-writer)
+`8f89b7892d3d` retained the same receiver. The shared AVC table
+reader changed. Bind the new Base digest to its own media source
+fingerprint. The saved package passed both checks and matched the
+existing engine. Using the new source with the previous Base
+failed. No engine update was needed.

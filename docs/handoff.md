@@ -5,11 +5,19 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `41dabb806673` from `9a7e72b`. The
+**Installed release** `8f89b7892d3d` from `85f9066`. The new
+[Player catalog checks](changes/player-install.md#choosing-the-jellyfin-picture-before-requesting-it)
+can skip an unsuitable edition before the first stream request.
+Base uses the earlier menu writer with the fast Settings opening.
+The installed list reported all four apps. Player is enabled
+and unlocked. HDMI-5 1080p120 SDR, low latency
+on. No pending update. Cast and Web stayed the same.
+
+**Previous release** `41dabb806673` from `9a7e72b`. The
 [packed writes](changes/menu-rows.md#result-with-packed-driver-calls)
 had three long intervals on the second Down. All targets and
-1,440 movie frames counted. Source restored the previous writer
-for the next update. HDMI-5 1080p120 SDR low latency on,
+1,440 movie frames counted. The next update restored the previous
+writer. HDMI-5 1080p120 SDR low latency on,
 no pending trial. No change to the Web controller.
 
 **Previous release** `92df3b35e5df` from `3463f74`. [First Settings

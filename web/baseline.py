@@ -215,8 +215,8 @@ SEEK_WORKERS = {
     "a56775bcc406fc58792e954ba90a1833b5852448498450664655691c2e53ddd3":
         "34d009d78c68c64c46d3cb278e1588fdc262a4fc7ac32d5cb07633700bcc9580",
 }
-# These three ARM packages have the same media sources. Each has its
-# own Base executable. A build with extra AVC timing is not one of them.
+# The first three ARM packages share their media sources. Keep each
+# Base executable separate, excluding builds with extra AVC timing.
 LICENSED_WORKER = "da2ebebdeec5302811e96fe8318f10488e4fc70a23459d354d4350d018386331"
 LICENSED_WORKERS = {
     # bf8762814b4a, Player can review the configured address.
@@ -225,6 +225,9 @@ LICENSED_WORKERS = {
     "e47c7640c4cf211edebc7b34f6a6a7ab1d4cea947136374baddb040734099bc2": LICENSED_WORKER,
     # 41dabb806673, preparing the next small driver write.
     "bcef10d115c6073b2126055eaf1e769b5ac6185ab85f2db70de8ba45ae6be346": LICENSED_WORKER,
+    # 8f89b7892d3d, Player now uses the same AVC limits as the header reader.
+    "0d421fa7849648a858eb3fc959aec2757769765c798a61700de3b804f3a2f4ea":
+        "cfaa281c47dfdf375e3b7413d83544381b9bb67e28654522074079cc11ada590",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
