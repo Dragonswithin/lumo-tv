@@ -95,7 +95,6 @@ struct Stream {
     number: u32,
     first: u32,
     from: i64,
-    held_picture: Option<i64>,
     video: video::Video,
     sound: Option<sound::Sound>,
     done: bool,
@@ -178,6 +177,7 @@ impl Feed {
     pub fn message(&mut self) -> Result<Option<Message>> {
         let until = Instant::now() + library::PATIENCE;
         loop {
+            self.stream.hold_last(&mut self.movie, until)?;
             if let Some(msg) = self.stream.ready.pop_front() {
                 return Ok(Some(msg));
             }
@@ -213,10 +213,6 @@ impl Stream {
             number,
             first,
             from,
-            held_picture: match movie {
-                Movie::Mp4(file) => file.held_picture(from)?,
-                Movie::Matroska(_) => None,
-            },
             video,
             sound,
             ready,
@@ -239,13 +235,87 @@ impl Stream {
         Err(unsupported())
     }
 
+    // A seek can be inside the last picture or the sound after it.
+    // MP4 identifies the final picture up front. Matroska cues only
+    // locate a keyframe, so look past each newest preroll picture
+    // until one overtakes it. Preserve decode order, including B frames.
+    fn hold_last(&mut self, movie: &mut Movie, until: Instant) -> Result<()> {
+        let Some(front) = self.ready.front() else {
+            return Ok(());
+        };
+        let pts = front.pts;
+        if self.from == 0
+            || front.kind != Kind::Picture
+            || pts >= self.from
+            || self.video.newest != Some(pts)
+            || matches!(movie, Movie::Mp4(file) if pts != file.last_picture())
+        {
+            return Ok(());
+        }
+        // Bound tiny sound packets (about ten seconds of AAC) and
+        // large reorder groups (one extra maximum picture, plus the
+        // packet crossing the limit). Never scan an unbounded stream.
+        let mut bytes = self
+            .ready
+            .iter()
+            .skip(1)
+            .map(|m| m.data.len())
+            .sum::<usize>();
+        while !self.done && self.video.newest == Some(pts) {
+            if self.ready.len() >= 512 || bytes >= lumo_line::cast::media::PICTURE {
+                // Keep the newest picture visible over a sustained gap,
+                // but never signal a decoder drain on this evidence alone.
+                if self
+                    .sound
+                    .as_ref()
+                    .and_then(|s| s.end)
+                    .is_some_and(|end| end.saturating_sub(self.from) >= 1_000_000)
+                {
+                    self.ready[0].pts = self.from;
+                }
+                return Ok(());
+            }
+            if Instant::now() >= until {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            let previous = self.ready.len();
+            self.read(movie)?;
+            bytes += self
+                .ready
+                .range(previous..)
+                .map(|m| m.data.len())
+                .sum::<usize>();
+        }
+        if self.video.newest == Some(pts)
+            && self.done
+            && self
+                .ready
+                .back()
+                .is_some_and(|end| end.kind == Kind::VideoEnd && end.pts > self.from)
+        {
+            self.ready[0].pts = self.from;
+            // A decoder can need the end marker to release the last
+            // picture. It cannot wait behind sound paced by a clock
+            // that has yet to start. Base waits for the movie end time.
+            let end = self.ready.pop_back().ok_or_else(bad)?;
+            let last = self
+                .ready
+                .iter()
+                .rposition(|m| m.kind == Kind::Picture)
+                .ok_or_else(bad)?;
+            self.ready.insert(last + 1, end);
+        }
+        Ok(())
+    }
+
     fn read(&mut self, movie: &mut Movie) -> Result<()> {
         let number = self.number;
         let Some(packet) = movie.packet()? else {
             if !self.video.started() {
                 return Err(unsupported());
             }
-            if let Some(end) = self.sound.as_ref().and_then(|s| s.end) {
+            let sound = self.sound.as_ref().and_then(|s| s.end);
+            if let Some(end) = sound {
                 self.ready
                     .push_back(Message::new(number, Kind::SoundEnd, end));
             }
@@ -253,6 +323,9 @@ impl Stream {
                 Movie::Mp4(file) => file.video_end()?,
                 Movie::Matroska(_) => self.video.end()?,
             };
+            // Base drains the decoder and then waits until this
+            // clock time. Only count sound frames actually delivered.
+            let end = end.max(sound.unwrap_or(end));
             if end < self.from {
                 return Err(bad());
             }
@@ -273,14 +346,7 @@ impl Stream {
                 }
             }
             Format::Video(..) => {
-                let pts = packet.pts;
-                if let Some((shape, mut picture)) = self.video.picture(number, packet)? {
-                    // Base hides pictures older than the seek. Let the
-                    // last one out for the rest of its display interval.
-                    if self.held_picture == Some(pts) {
-                        picture.pts = self.from;
-                        self.held_picture = None;
-                    }
+                if let Some((shape, picture)) = self.video.picture(number, packet)? {
                     self.ready.extend(shape);
                     self.ready.push_back(picture);
                 }

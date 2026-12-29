@@ -144,7 +144,12 @@ impl Movie {
             }
             end = at;
             through[which] = through[which].max(time);
-            if paired && through[0].abs_diff(through[1]) > 2 * SECOND as u64 {
+            // Once every picture has been delivered, sound no longer
+            // has to leave room for another picture in the input queue.
+            if paired
+                && !(which == 1 && video.position().is_none())
+                && through[0].abs_diff(through[1]) > 2 * SECOND as u64
+            {
                 return Err(unsupported());
             }
         }
@@ -169,12 +174,10 @@ impl Movie {
         Ok(self.video.end()? / 1000)
     }
 
-    /// A seek past the last picture's start can still land inside
-    /// its display interval. Return the original nanosecond timestamp
-    /// so the sender can identify it even among reordered packets.
-    pub(crate) fn held_picture(&self, from_us: i64) -> Result<Option<i64>> {
-        let last = self.video.last_pts;
-        Ok((last / 1000 < from_us && from_us < self.video_end()?).then_some(last))
+    /// Microseconds on Base's clock. Read this from the full index
+    /// because a later B frame can have an earlier display time.
+    pub(crate) fn last_picture(&self) -> i64 {
+        self.video.last_pts / 1000
     }
 
     /// The decoder receives the preceding sync sample and the

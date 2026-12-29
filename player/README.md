@@ -397,7 +397,7 @@ confirmed display position. Until the first picture of a jump,
 it keeps the jump target instead. It preserves pause, the tracks
 and any conversion already in use. A second loss stops the film.
 A server may also close cleanly between packets. Player waits for
-Base to finish the last picture. If both the picture end and the
+Base to finish the last picture. If both the last media end and the
 display clock fall more than two seconds short of a known runtime,
 it uses the same retry. Without a runtime, a clean close between
 packets can still look like a complete film. A damaged packet, a
@@ -454,11 +454,13 @@ for contiguous media and gaps up to 64 KiB.
 
 For each picture the reader adds the sample duration to its
 presentation time in track ticks. It keeps the greatest end time
-across the whole index. Only that result is scaled to the clock in
-the end message. A seek uses the same end time. The last packet in
+across the whole index, then scales that result to the movie clock.
+A seek uses the same picture end time. The last packet in
 decode order can precede another picture on screen. If Resume lands
 inside the final picture, the sender [starts that picture there](../docs/changes/player-install.md#seeking-inside-the-last-image)
-so Base keeps it visible for the remaining time.
+so Base keeps it visible for the remaining time. The two-second
+interleave limit between active tracks ends for sound once the last
+picture has arrived.
 
 The file test compares a progressive HEVC file, an AVC file with
 the index first and a second AVC file with signed composition offsets
@@ -638,10 +640,12 @@ The same clock triggers caption changes and progress reports. A
 streamed jump asks for another delivery. A direct one can keep the
 file and its decoder identity. One refusal can request conversion.
 
-A clean finish requires the last picture to drain, time within
-50 ms of the picture end and no more than two seconds missing from
-a known catalog length. Container rounding or a longer sound tail
-can differ. If a larger discrepancy remains after any eligible
+A clean finish requires the last picture to drain, a clock within
+50 ms of the later of the picture and sound ends and no more than
+two seconds missing from a known catalog length. Player counts only
+sound frames read from the file. A [seek into trailing sound](../docs/changes/player-install.md#sound-after-the-final-picture)
+can show the last picture through the rest of the film.
+If a larger discrepancy remains after any eligible
 retry, Player reports the early end. A 30-second lack of progress while playing ends the attempt. These
 rules have controller tests with synthetic clocks. Actual display
 timing remains a separate check.

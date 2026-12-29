@@ -60,7 +60,7 @@ pub(super) struct Video {
     shape: Option<[u16; 2]>,
     // Latest two presentation times in display order. File order
     // is insufficient when the last pictures are B frames.
-    newest: Option<i64>,
+    pub(super) newest: Option<i64>,
     previous: Option<i64>,
     step: Option<i64>,
     film: Option<FilmRate>,

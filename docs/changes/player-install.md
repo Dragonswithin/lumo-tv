@@ -861,3 +861,27 @@ nothing. Reopening showed the original address. The English, Spanish
 and French labels fit at 1920×1080. A [later drawing change](menu-rows.md#a-keyboard-over-an-app-page)
 keeps the page text from showing through the keys. Check the actual phone and panel
 on a later update. Reverting the Base change restores the old layout.
+
+## Sound after the final picture
+
+With ten seconds of AVC and fourteen of AAC, the earlier MP4 reader
+refused the interleave after the pictures ended. Matroska reported
+9.999666 s to Base after reading sound through 14.015999 s.
+That discrepancy could restart a stream or leave out the next episode.
+
+The [reader](../../player/src/feed.rs) now waits for the later track.
+On a seek, the MP4 index identifies the last picture. For Matroska we
+keep the newest earlier picture until another overtakes it or the
+file ends. Both preserve the order of the decoder's references. A
+confirmed end lets Base release the picture before the clock starts
+pacing the remaining sound. Lookahead stops at 512 messages or after
+crossing one extra maximum picture of compressed data. Beyond that,
+a second of sound can keep a picture visible over a gap but cannot
+prove the decoder can drain. A much longer tail still needs a TV test.
+
+The two `audio_tail` tests in [files.rs](../../player/tests/files.rs)
+reached a clean finish over the Player socket with a test clock.
+Seeks to 11.5 and 13 s returned one visible picture with the original
+last frame's hash, including B frames in the source. Cutting the file
+in half after opening still produced an error. Revert the feed and
+MP4 reader together to restore the earlier behavior.

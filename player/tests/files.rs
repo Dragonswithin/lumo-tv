@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Real silent files, independent packet boundaries and presentation
+//! Generated files, independent packet boundaries and presentation
 //! times. Run separately with make check-player-files.
 use lumo_player::library::Data;
 use lumo_player::matroska::Movie;
@@ -463,6 +463,47 @@ mod transport {
         let files: Vec<_> = t.files().chain([peer.as_fd()]).collect();
         wait(&files, Duration::from_millis(2)).unwrap();
         t.run(Instant::now());
+    }
+
+    // Exercise the real finish decision as well as the timestamps.
+    // Advance on delivered sound after the final compressed picture.
+    pub(super) fn finish_tail(feed: Feed) {
+        let mut t = Transport::new().unwrap();
+        let (mut peer, n) = begin_for(&mut t, Duration::from_secs(14));
+        assert_eq!(n, 1);
+        t.loaded(n, Ok(feed));
+        let limit = Instant::now() + Duration::from_secs(5);
+        let mut visible = false;
+        let mut drained = false;
+        while t.playing().is_some() {
+            turn(&mut t, &peer, limit);
+            if t.playing().is_none() {
+                break;
+            }
+            while let Some(m) = peer.take().unwrap() {
+                match m.kind {
+                    Kind::VideoShape if m.code().is_some() => {
+                        say(&mut peer, n, Kind::VideoTaken, 0)
+                    }
+                    Kind::Picture if !visible => {
+                        say(&mut peer, n, Kind::VideoReady, 0);
+                        visible = true;
+                    }
+                    Kind::Frame if visible => say(&mut peer, n, Kind::Clock, m.pts),
+                    Kind::VideoEnd => {
+                        say(&mut peer, n, Kind::Clock, m.pts);
+                        say(&mut peer, n, Kind::VideoDrained, 0);
+                        drained = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(drained);
+        assert!(
+            std::iter::from_fn(|| t.next_event())
+                .any(|e| matches!(e, Event::Over { finished: true, .. }))
+        );
     }
 
     #[test]
@@ -932,5 +973,127 @@ fn held_last_picture(b_frames: &str, expected_end: i64) {
             assert!(visible.is_empty());
         }
         assert_eq!(end, Some(expected_end));
+    }
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn mp4_audio_tail() {
+    audio_tail("mp4");
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn matroska_audio_tail() {
+    audio_tail("mkv");
+}
+
+fn audio_tail(extension: &str) {
+    use lumo_line::cast::media::Kind;
+    use lumo_player::feed::Feed;
+    let (room, video) = make_file(
+        "sound-tail",
+        "libx264",
+        "source.mp4",
+        &["-bf", "3", "-x264-params", "b-adapt=0"],
+    );
+    let file = room.0.join(format!("movie.{extension}"));
+    let mut make = Command::new("ffmpeg");
+    make.args(["-nostdin", "-v", "error", "-i"])
+        .arg(video)
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo:d=14",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-threads",
+            "1",
+        ]);
+    if extension == "mp4" {
+        make.args(["-movflags", "+faststart"]);
+    }
+    assert!(make.arg(&file).status().unwrap().success());
+    let open = || {
+        let input = fs::File::open(&file).unwrap();
+        let len = input.metadata().unwrap().len();
+        let data = if extension == "mp4" {
+            Data::Mp4(Box::new(
+                lumo_player::mp4::Movie::open(Box::new(input), len, Some(1)).unwrap(),
+            ))
+        } else {
+            Data::File {
+                file: Box::new(input),
+                sound: Some(1),
+            }
+        };
+        Feed::new(data, Duration::ZERO, 1).unwrap()
+    };
+    let mut feed = open();
+    let mut last = None;
+    // A normal seek, the start of the audio tail, and Forward's final second.
+    for (n, from) in [(1, 0), (2, 8_500_000), (3, 11_500_000), (4, 13_000_000)] {
+        if n != 1 {
+            feed.seek(n, Duration::from_micros(from as u64)).unwrap();
+        }
+        let mut visible = Vec::new();
+        let mut sound = None;
+        let mut end = None;
+        let mut frames = 0;
+        while let Some(m) = feed.message().unwrap() {
+            match m.kind {
+                Kind::Picture => {
+                    assert!(end.is_none());
+                    if m.pts >= from {
+                        visible.push((m.pts, packet_hash(&m.data)));
+                    }
+                }
+                Kind::Frame => {
+                    if n >= 3 && m.pts > from + 1_000_000 {
+                        assert!(end.is_some(), "the last picture must be free to drain");
+                    }
+                    frames += 1;
+                }
+                Kind::SoundEnd => sound = Some(m.pts),
+                Kind::VideoEnd => end = Some(m.pts),
+                Kind::Start => assert_eq!(m.pts, from),
+                _ => {}
+            }
+        }
+        assert!(frames >= 46);
+        assert!(sound.unwrap().abs_diff(14_000_000) < 50_000);
+        assert_eq!(end, sound, "movie clock must cover the delivered sound");
+        visible.sort_unstable();
+        if n == 1 {
+            assert_eq!(visible.len(), 240);
+            last = Some(visible.last().unwrap().1.clone());
+        } else if n == 2 {
+            assert!(visible.len() >= 35);
+            assert_eq!(&visible.last().unwrap().1, last.as_ref().unwrap());
+        } else {
+            assert_eq!(visible, [(from, last.clone().unwrap())]);
+        }
+    }
+
+    transport::finish_tail(open());
+
+    // A real I/O failure still cannot turn a cutoff into a complete film.
+    let mut broken = open();
+    let len = file.metadata().unwrap().len();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_len(len / 2)
+        .unwrap();
+    loop {
+        match broken.message() {
+            Ok(Some(m)) => assert_ne!(m.kind, Kind::VideoEnd),
+            Ok(None) => panic!("accepted a truncated {extension}"),
+            Err(_) => break,
+        }
     }
 }
