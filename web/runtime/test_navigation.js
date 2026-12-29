@@ -50,7 +50,7 @@ function watch(host) {
         if (on) node(selector);
         else nodes.delete(selector);
     };
-    return {location, controls, rail, browse, viewer, title, crumb, search, events, expect};
+    return {location, controls, rail, browse, viewer, title, crumb, search, events, expect, node, nodes};
 }
 
 {
@@ -102,4 +102,46 @@ function watch(host) {
     expect(false);
 }
 
-console.log('Back follows movie controls, photos, collections and sections. A stalled screen gets no new grant.');
+{
+    const {location, controls, expect, node, nodes} = watch('app-litefin');
+    location.hash = '#/details/item';
+    const tracks = node('details-track-menu');
+    expect(true);
+    tracks.classList.add('visible');
+    expect(true);
+    expect();
+    tracks.classList.delete('visible');
+    expect(true);
+    location.hash = '#/player/current';
+    controls(true);
+    expect(true);
+    const selector = '.track-menu-overlay.visible';
+    const menu = node(selector);
+    let settings = false;
+    menu.querySelector = name => settings && name === '[data-id="playbackSpeed"]';
+    expect(true);
+    // Moving focus in a picker or the controls hiding behind it must
+    // not rearm Back. Only closing it exposes the underlying level.
+    controls(false);
+    expect();
+    controls(true);
+    expect();
+    nodes.delete(selector);
+    expect(true);
+    nodes.set(selector, menu);
+    settings = true;
+    expect(true);
+    settings = false;
+    expect(true);
+    settings = true;
+    expect(true);
+    nodes.delete(selector);
+    const info = '.player-page .modal-overlay.visible';
+    node(info);
+    expect(true);
+    nodes.delete(info);
+    expect(true);
+    expect();
+}
+
+console.log('Back follows track pickers, movie settings, controls, photos and sections. A stalled screen gets no new grant.');

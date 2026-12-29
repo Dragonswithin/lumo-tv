@@ -648,6 +648,40 @@ in the host browser. Check the actual remote, panel, subtitles,
 sound and timing on the M60-D1 separately.
 
 
+### Back from a Litefin track menu
+
+On `6285a18` the subtitle menu closed, but the player controls
+stayed up and the [observer](../../web/runtime/navigation.js)
+reported nothing. The same happened with the track choices on the
+title page. [Base](../../base/src/tv/hub/web.rs) spends one Back
+press on a screen inside the app. It would have closed Litefin on
+the next press.
+
+In the December 29 development source the observer also recognizes
+the title's track menu, the open player menu, its settings list
+and its information dialog. Closed menus can stay in the document.
+Only visible ones count. The playback speed action distinguishes
+the settings list from a list of speeds in the same menu. As
+before, only a boolean crosses to the TV. A stalled screen still
+has one chance to act on Back.
+
+Litefin 2.12.0 and an isolated Jellyfin 12.4.0 hosted two generated
+films with two AAC tracks and two subtitle files each. A headless
+browser delivered keys and checked that each Back had a fresh
+grant from the observer. From the second title, both pickers came
+back to the title. During playback each returned to controls.
+Changing the highlighted track gave no extra grant. Back returned
+from playback speed to Settings and from Media Info to controls.
+Three more presses hid controls, returned to the title and restored
+the same card on Home. Home reported false.
+
+The host used a loopback origin and a test channel. The WebKit
+message channel and panel remain to check. Reverting the observer
+restores the earlier behavior. The same visit to the earlier
+build also found that changing sound could release Pause and that
+a new subtitle could wait for motion. Track handling is separate.
+
+
 ### Navigation while a worker is busy
 
 The Base channel and viewer queue each stopped accepting arrows

@@ -22,6 +22,16 @@
             return 'section';
         return '';
     }
+    function movie() {
+        // Litefin keeps closed menus in the document. The settings
+        // list and its choices reuse the same overlay. A stable action
+        // in the parent distinguishes it without reading a single label.
+        if (document.querySelector('.player-page .modal-overlay.visible')) return 'dialog';
+        const menu = document.querySelector('.track-menu-overlay.visible');
+        if (menu)
+            return menu.querySelector('[data-id="playbackSpeed"]') ? 'settings' : 'choices';
+        return document.querySelector('.player-page.osd-active') ? 'controls' : location.hash;
+    }
     let last;
     function report() {
         let state = '';
@@ -32,7 +42,10 @@
             // Back hides the controls first. Once they disappear, a
             // second Back must still be able to return to the title.
             if (/^#\/player(?:[/?]|$)/.test(hash))
-                state = document.querySelector('.player-page.osd-active') ? 'controls' : hash;
+                state = movie();
+            else if (/^#\/details(?:[/?]|$)/.test(hash) &&
+                     document.getElementById('details-track-menu')?.classList.contains('visible'))
+                state = 'tracks';
             else if (/^#\/(?:details|library|search|settings|favorites|person|discover|genres|livetv)(?:[/?]|$)/.test(hash))
                 state = hash;
             else if (document.querySelector('.login-page [data-section="quick-connect"]:not(.hidden)'))
