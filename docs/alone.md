@@ -54,6 +54,30 @@ file leaves the previous drive package intact. The writer checks the
 bytes again after replacement. Keep the saved reader with the owner's
 private backup. This check cannot establish that the TV can recover.
 
+Keep the reader and signing key for each TV in its own owner folder.
+`prepare` writes the next reader to `lumo-first.next`. The ordinary
+`update` command does this too. Both leave `lumo-first` alone.
+For a new owner, the initial `prepare` marks the planned installation
+so that a drive can be checked before `first`. In an existing
+installation, a missing saved reader stops the check even when a
+new build is available. The PC uses `flock` on the owner directory
+to exclude simultaneous preparation, installation and drive checks.
+
+When installing a new reader, `first` keeps the exact file being sent
+as `lumo-first.pending`. Only a successful reply to the installation
+command promotes it to `lumo-first`. If the reply was lost, keep
+the previous drive and both records. The drive writer refuses to
+guess which reader was installed. A confirmed installation resolves
+that state. A successful file transfer alone does not prove that
+the program can start the TV.
+
+Older owner folders with only `lumo-first` still work. An earlier
+version of `prepare` could already have overwritten that copy.
+If it did, use a verified backup from the last reader installation.
+A newer build cannot reconstruct that history. The [offline
+test](../start/tests/owner_reader.sh) uses both ARM readers, an
+isolated signing key and a simulated TV.
+
 The format permits extra programs in `bin` and notices in `etc/licenses`.
 The builder accepts eligible regular files in `PROGRAMS/additions`.
 Their names and hashes must match the sorted `etc/additions.sha256`

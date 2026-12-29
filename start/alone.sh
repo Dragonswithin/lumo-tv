@@ -49,6 +49,10 @@ tv=$1 command=$2 argument=${3:-}
 here=$(cd "$(dirname "$0")" && pwd)
 owner=${OWNER:-${XDG_DATA_HOME:-$HOME/.local/share}/lumo-tv/owner}
 archive=$owner/release.tar
+installed=$owner/lumo-first
+staged=$owner/lumo-first.next
+pending=$owner/lumo-first.pending
+initial=$owner/parts/awaiting-first
 brought=/tmp/lumo-start
 own=/system/bin/lumo-start
 # How long the TV may take to start, in rounds of three seconds.
@@ -69,9 +73,24 @@ programs() {
     [[ -x ${PROGRAMS:-}/lumo-first ]] || stop 'PROGRAMS must be a folder from `make build-base`.'
 }
 
+# Keep a drive check and a first installation from racing a new build.
+# Lock the owner directory, not a file that is replaced during the operation.
+lock_owner() {
+    exec {owner_lock}<"$owner"
+    flock -n "$owner_lock" || stop 'Another operation is using the owner folder.'
+}
+
 prepare() {
     programs
     mkdir -p "$owner/parts/wifi"
+    lock_owner
+    # Only an initial prepare may validate a drive against a planned
+    # installation. Losing an installed reader never makes a new owner.
+    if [[ $command == prepare && ! -e $owner/owner.pem && ! -L $owner/owner.pem &&
+          ! -e $owner/parts/complete && ! -e $archive && ! -e $installed && ! -L $installed &&
+          ! -e $pending && ! -L $pending ]]; then
+        touch "$initial"
+    fi
     [[ -f $owner/owner.pem ]] || openssl genpkey -algorithm ed25519 -out "$owner/owner.pem"
     local wifi file
     # A TV that has nothing but Lumo cannot send them any more, and they never change.
@@ -100,7 +119,8 @@ prepare() {
         openssl pkey -in "$owner/owner.pem" -pubout -outform DER | tail -c 32
     } > "$work/lumo-first"
     seal "$work/release.tar"
-    mv "$work"/{release.tar,lumo-first,$package} "$owner/"
+    mv "$work"/{release.tar,$package} "$owner/"
+    mv -T -- "$work/lumo-first" "$staged"
     echo "Release $(name) is ready in $owner."
 }
 
@@ -232,6 +252,14 @@ case $command in
     prepare) prepare ;;
     drive)
         [[ -d $argument && $# -le 4 ]] || usage
+        lock_owner
+        [[ ! -e $pending && ! -L $pending ]] ||
+            stop 'Reader installation was not confirmed. Keep the previous drive.'
+        reader=$installed
+        if [[ ! -e $installed && ! -L $installed && -f $initial && ! -L $initial ]]; then
+            reader=$staged
+            echo 'Checking the planned reader before the first installation.' >&2
+        fi
         from=$owner/$package
         if [[ $# == 4 ]]; then
             take_prepared "$4"
@@ -240,12 +268,22 @@ case $command in
             from=$work/$package
         fi
         [[ -f $from ]] || usage
-        python3 -BI "$here/restore.py" "$owner/lumo-first" "$archive" "$from" "$argument" ;;
+        python3 -BI "$here/restore.py" "$reader" "$archive" "$from" "$argument" ;;
     release)
         python3 -BI "$here/release.py" "$archive" >/dev/null
         bring
         on_tv "$brought release" "$owner/release.tar" ;;
     first)
+        lock_owner
+        # With a legacy owner folder there is only one reader. If the
+        # reply was lost, retain the exact file sent until acknowledged.
+        reader=$installed
+        if [[ -e $staged || -L $staged ]]; then
+            reader=$staged
+        elif [[ -e $pending || -L $pending ]]; then
+            reader=$pending
+        fi
+        [[ -s $reader && -f $reader && ! -L $reader ]] || stop 'Missing prepared reader.'
         # A TV that has nothing but Lumo gets a newer first program from its own lumo-start.
         run=$own
         if ! on_tv "$own status" 2> /dev/null | grep -qx 'only system yes'; then
@@ -255,9 +293,26 @@ case $command in
             on_tv "keys=/system/etc/dropbear_keys; test ! -f \$keys/ssh_host_ed25519_key ||
                 { $run allow < \$keys/authorized_keys && $run hostkey < \$keys/ssh_host_ed25519_key; }"
             # Nothing else starts the TV, so this one shows first that the TV can run it.
-            on_tv 'cat > /tmp/lumo-first && chmod 700 /tmp/lumo-first && /tmp/lumo-first check' "$owner/lumo-first"
+            on_tv 'cat > /tmp/lumo-first && chmod 700 /tmp/lumo-first && /tmp/lumo-first check' "$reader"
         fi
-        on_tv "$run first" "$owner/lumo-first"
+        if [[ $reader == "$staged" ]]; then
+            mv -T -- "$staged" "$pending"
+            reader=$pending
+        fi
+        # Preserve the old record even when the connection fails after
+        # the TV has received the whole program. Never guess in drive.
+        if [[ $reader == "$pending" ]]; then
+            sync "$pending" "$owner"
+        fi
+        on_tv "$run first" "$reader"
+        if [[ $reader == "$pending" ]]; then
+            if [[ -e $initial ]]; then
+                rm -- "$initial"
+                sync "$owner/parts"
+            fi
+            mv -T -- "$pending" "$installed"
+            sync "$owner"
+        fi
         restart "$run" "version $(name)" ;;
     back)
         run=$own
