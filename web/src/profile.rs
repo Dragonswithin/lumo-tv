@@ -347,6 +347,12 @@ mod tests {
     }
     #[test]
     fn sessions_reject_form_fields_keys_and_unexpected_values() {
+        let largest = serde_json::json!({"token":"a".repeat(2048)});
+        assert!(
+            decode("immich-lite", largest.to_string().as_bytes())
+                .unwrap()
+                .is_some()
+        );
         let valid = br#"{"token":"A0123456789_=-"}"#;
         assert!(decode("immich-lite", valid).unwrap().is_some());
         assert!(decode("litefin", valid).is_err());
@@ -473,7 +479,15 @@ mod tests {
         let t = crate::tests::Trial::new();
         let dir = &t.dir;
         let long = format!(r#"{{"token":"{}"}}"#, "A".repeat(2222));
-        for next in [r#"{"token":"unwanted whitespace"}"#, &long] {
+        let oversized = format!(r#"{{"token":"{}"}}"#, "X".repeat(MAX + 1));
+        // The viewer reports null for values it cannot forward. A
+        // controller still treats an oversized datagram as a logout.
+        for next in [
+            r#"{"token":"unwanted whitespace"}"#,
+            &long,
+            &oversized,
+            "null",
+        ] {
             save(dir, &sample("previous-login")).unwrap();
             report(dir, &[]);
             assert!(dir.join(FILE).exists());

@@ -258,6 +258,12 @@ per second during a visit and flushes a pending choice on exit.
 Sign-out takes effect immediately. If the TV cannot write the
 replacement you may have to sign in again.
 
+The development viewer sends a sign-out if a replacement exceeds
+the saved account limits. This leaves the new account active in
+the page for this visit, and prevents reopening the earlier one
+on the next launch. Both apps can save a later valid selection.
+The controller still checks all fields and rejects oversized messages.
+
 The TV stores a private session record outside the browser mount. A
 valid record grants access to that service, so anyone using the TV
 can open the account. Use **Apps → Litefin sign-in** or **Apps → Immich

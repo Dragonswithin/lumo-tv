@@ -501,10 +501,15 @@ static void save_login(WebKitUserContentManager *manager, JSCValue *value, gpoin
     if (!jsc_value_is_string(value))
         return;
     char *data = jsc_value_to_string(value);
-    size_t len = strlen(data);
-    if (len && len <= 4096 && send(3, data, len, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)len)
+    size_t len = data ? strlen(data) : 0;
+    // The socket limit is in bytes. Never drop an oversized change
+    // silently, since that would restore the previous account later.
+    const char *report = len && len <= 4096 ? data : "null";
+    size_t size = report == data ? len : sizeof("null") - 1;
+    if (send(3, report, size, MSG_NOSIGNAL | MSG_DONTWAIT) != (ssize_t)size)
         g_main_loop_quit(loop);
-    explicit_bzero(data, len);
+    if (data)
+        explicit_bzero(data, len);
     g_free(data);
 }
 
