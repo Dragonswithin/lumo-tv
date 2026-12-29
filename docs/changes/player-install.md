@@ -112,3 +112,41 @@ With recording exposure set for the panel, a later visit reached
 [the generated Jellyfin film](../lumo-player.md#native-jellyfin-on-the-m60-d1)
 and returned to the same result. The server, login and library
 were temporary. No assistant permissions changed.
+
+## The final paused position
+
+On `c10389d46862` [the first pause report](../lumo-player.md#resume-with-the-test-server)
+was 7,210 ms and Back saved 7,342 ms. The remote can pause a film
+between two clock messages. Player acknowledged the key at the
+previous position. A later clock updated its internal position,
+but the new time could be missing from the controls and the server
+until Stop.
+
+Player now remembers the position it sent at Pause. When the decoder
+reports a different held position, Player sends that to the controls
+and the server. An intervening moving clock can give the same time
+as the final hold. Repeated holds at the same position send no extra
+progress. A delayed hold after Play cannot send a paused update.
+
+A controller test reproduced the missing correction at 7,342 ms
+before the change. All 15 controller tests passed afterwards.
+The two ARM builds agreed. The only changed files in
+`bea61c6d1fd9` were Player, the additions inventory and the version.
+The ARM guest and Jellyfin 12.4 reported 2,005 ms on pause and
+the server saved that same position after Back. The updater
+restored all 12 programs and libraries to the previous release.
+The guest kept its phone pairing, administrative login and HDMI-5.
+
+The reference TV kept `bea61c6d1fd9` over `c10389d46862`. With
+the same [sample server](../lumo-player.md#resume-with-the-test-server),
+a silent AAC track and a 24 fps H.264 film, Player sent 7,223 ms,
+then corrected it once to 7,334 ms. There were no duplicates
+while paused. Back saved 7,334 ms. The difference was zero.
+Both client and sample server confirmed sign-out.
+
+The guard again went from zero to one on the first visit with a
+movie after restart. It stayed at one on HDMI-5 with no matching
+kernel error. The cause is open. Login, receiver identity, Web
+Engine, HDMI-5 at 1080p120 SDR, low latency and sound settings
+survived. The ordinary rollback retains the earlier Player.
+This test did not check the panel, sound or a permanent library.

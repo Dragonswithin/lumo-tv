@@ -5,9 +5,9 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `c10389d46862` keeps native Lumo Player and adds the
-[local app selection check](changes/player-install.md#checking-a-selection-before-ok). External rollback
-restores `73f6fbab390f`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `bea61c6d1fd9` updates only the native Player's
+[paused position](changes/player-install.md#the-final-paused-position). External rollback
+restores `c10389d46862`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
@@ -16,7 +16,10 @@ Only the outside Cast supervisor still runs as root. Base manages
 The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
 is a known issue. The viewer found both playback orders in sync
 and deferred the pause. The signed first installer remains off the TV.
-The TV kept `912e792d46c0` at 06:08 UTC. Its exact rollback is `d19c101b0936`.
+
+## Earlier playback control on December 28
+
+The TV kept `912e792d46c0` at 06:08 UTC. Its exact rollback was `d19c101b0936`.
 Only Cast changed. Sharing the controls buffer reduced time on the
 socket to 32 microseconds. The TV drew 201 distinct pictures out of
 240 on the upright film with AAC, up from 188 and short of the 230

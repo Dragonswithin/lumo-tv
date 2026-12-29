@@ -105,8 +105,10 @@ and the earlier manager comparison have different scope.
   completed a silent 24 s H.264 film. The panel check reached the
   final mark on both sides. The first half-second remains open.
   Both paused jumps reached the expected server times. Resume
-  worked with the test server. The initial pause report was 132 ms
-  behind the saved position. Check resume with Jellyfin on the TV.
+  worked with the test server. The [final pause report](changes/player-install.md#the-final-paused-position)
+  matched the position saved on Back, previously 132 ms apart.
+  The memory guard rose by one on both first movie visits after
+  restart. Check the cause and resume with Jellyfin on the TV.
   Physical removal and home network discovery still need proof.
 
 ## Release blockers and hardware limits

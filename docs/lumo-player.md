@@ -55,8 +55,9 @@ Paused jumps went from 9.027 s to 19.027 s and back. The film
 finished and returned to the same row. The guard stayed at one.
 
 The initial pause report was 7.210 s, 132 ms behind the saved
-position. Check the last held clock against both the title and
-the server. This trial measured the TV controls and server reports
+position. With the [pause correction](changes/player-install.md#the-final-paused-position)
+on `bea61c6d1fd9`, the final paused time and saved position
+both read 7.334 s. These trials measured TV controls and server reports
 without a camera. It leaves visible captions, sound and resume
 with the real server open.
 
