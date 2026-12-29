@@ -70,7 +70,11 @@ and the earlier manager comparison have different scope.
   [Paired control on the TV](changes/player-install.md#phone-control-on-the-tv)
   identified HDMI-5, Hub and Player, hid the identity under the
   keyboard and opened Player in 397 ms. The [Android 17 remote](changes/player-install.md#opening-player-from-installed-apps)
-  showed all four programs and opened Player. Check Web launch,
+  showed all four programs and opened Player. [App changes](changes/hub.md#recognizing-an-installed-package-and-its-update)
+  reached the phone inventory in an isolated test with the ARM Hub.
+  Stock SmartCast reports app inputs and some foreground programs.
+  A complete list of unopened stock apps is unavailable on the
+  reference firmware. Check Web launch,
   other Android versions and input capabilities. In a separate [Jellyfin lab](../player/README.md#changing-captions-while-paused)
   one picture stayed paused at 1.5 s while Base received the cue,
   cleared it and restored it. [On the TV](changes/player-install.md#captions-from-a-paired-remote)
@@ -99,7 +103,9 @@ and the earlier manager comparison have different scope.
   [fresh session](changes/web.md#reopening-a-photo-library).
   Verify those actions and online server revocation on the TV. Measure Web
   response against 150 ms median and 300 ms at the 95th percentile.
-* Check optional apps through install, permissions, PIN, launch, suspension,
+* [Hub identifies the bundled apps](changes/hub.md#recognizing-an-installed-package-and-its-update).
+  Independent publishers and approval of catalog delivery remain open.
+  Check optional apps through install, permissions, PIN, launch, suspension,
   resume, close, disable and removal. Release audio and video immediately.
   Require reliable, opted-in resume before showing titles in Hub.
   In the [ARM guest](lumo-player.md#arm-package-in-the-closed-guest),
@@ -133,7 +139,9 @@ and the earlier manager comparison have different scope.
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
   covered a lost conversion, skipping a broken song and resuming a
-  book in chapter two. A [film, song and film again](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
+  book in chapter two. A [clean but short conversion](changes/player-install.md#a-conversion-that-ends-cleanly-but-too-soon)
+  resumed at the previous display clock and saved 8,038 ms in the guest.
+  A [film, song and film again](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
   reached both virtual outputs. The [stereo guard](changes/film-sound.md#repeated-hdmi-format-changes)
   kept working after repeated refusals on the host. On the TV
   check discovery on the owner's

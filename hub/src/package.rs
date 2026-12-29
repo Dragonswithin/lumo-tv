@@ -90,6 +90,20 @@ impl Position {
 }
 
 impl Package {
+    /// The release contains the full definitions of these local apps.
+    /// Compare parsed fields, since catalog export removes formatting.
+    /// There is no publisher field that an outside package can claim.
+    pub fn publisher(&self) -> Option<&'static str> {
+        let original: &[u8] = match self.id.as_str() {
+            "lanternbay" => include_bytes!("../catalog/lanternbay.lumo"),
+            "quickcount" => include_bytes!("../catalog/quickcount.lumo"),
+            "scoreboard" => include_bytes!("../catalog/scoreboard.lumo"),
+            _ => return None,
+        };
+        let expected = serde_json::from_slice::<Self>(original).ok()?;
+        (self == &expected).then_some("Lumo TV")
+    }
+
     pub fn bytes(&self) -> usize {
         serde_json::to_vec(self).map_or(usize::MAX, |data| data.len())
     }

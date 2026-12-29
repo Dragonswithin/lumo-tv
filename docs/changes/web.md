@@ -725,3 +725,39 @@ This checks the sink up to the stats property. WPE caches values at
 the end. Compare the page's last reading before and after the end
 with Base on the TV. Start a second title with no drops and check for
 a stale value. Keep separate evidence of the picture on the panel.
+
+### A key or a sign-in crosses a reload
+
+An OK asks the page which field has focus. Loading another page
+during that question used to clear the key queue but leave the
+viewer waiting. With the old callback held, the first arrow to the
+new document produced zero navigation requests. It now produces one.
+Tag the keyboard request and the answer from WebKit with the OK
+number. Ignore the old navigation and focus callbacks. If a keyboard
+is already visible, consume its text through the newline or take its
+cancellation before asking about a new field. Keep the counter through
+reloads. A cancelled load after the viewer has shown a page can stay
+open. An initial failure or a different error still ends the visit.
+
+The [remote checks](../../web/runtime/test_remote.c) include two
+document changes and keys that complete out of order. The
+[keyboard checks](../../web/runtime/test_keyboard.js) exercise the
+same isolated script as the viewer, including a field losing focus,
+being detached or changing type while the keyboard is open.
+
+In a local x86-64 build of the viewer with WPE WebKit 2.54.6, the
+network was isolated and the app pages synthetic. The first page
+asked for text. Part of the answer arrived before two page changes,
+the rest with Right afterward. The second destination painted the
+expected color for Right with an empty field. Its password request
+then accepted a fresh answer. Another visit stopped a load, cancelled
+the previous keyboard and painted the expected color for Left.
+
+The same browser ran the login observer at both app origins with
+a disposable account. A replacement of 4097 characters remained on
+the page and sent `null` on the profile socket. A later replacement
+of 2048 characters sent the complete session. This prevents the old
+account from returning when the new one cannot be saved.
+
+The ARM viewer compiled. These are host results. Repeat on the next
+accepted Web Engine with a full app before claiming TV behavior.

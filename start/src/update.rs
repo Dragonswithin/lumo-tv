@@ -243,7 +243,7 @@ fn page(state: &State) -> Page {
         Stage::Waits(next) => rows.extend([
             fact("next", "New Version", next),
             action(RESTART, "Restart Now").with_help(if state.removes_player {
-                "Try without Lumo Player. Keeping this version deletes Player and its saved sign-in."
+                "Try without Lumo Player. Keeping this version deletes Player and all its saved sign-ins."
             } else {
                 "Starts the new version once. If it does not work, the next start has the present one again."
             }),
@@ -252,7 +252,7 @@ fn page(state: &State) -> Page {
         Stage::Trial(left) => {
             let mut keep=if state.removes_player {
                 action(REMOVE_PLAYER,"Keep and Remove Player")
-                    .with_help("Deletes the former version, Lumo Player and its saved sign-in. Go Back keeps them.")
+                    .with_help("Deletes the old version, Player and all its saved sign-ins. Go Back keeps them.")
             } else {
                 action(KEEP, "Keep This Version")
                     .with_help("Deletes the former version. Do this if everything works.")
@@ -427,7 +427,7 @@ mod tests {
             page(&test)
                 .rows
                 .iter()
-                .any(|r| r.help.contains("saved sign-in"))
+                .any(|r| r.help.contains("all its saved sign-ins"))
         );
     }
 

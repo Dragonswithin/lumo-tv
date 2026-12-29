@@ -175,7 +175,7 @@ def changing_movie():
 
 def run(server, library):
     mode = os.environ["LUMO_PLAYER_CHECK"]
-    if mode not in ("mp4", "portrait", "change", "interruption"):
+    if mode not in ("mp4", "portrait", "change", "interruption", "short"):
         direct = clip("Fog", "libx264", ".mkv", 36 if mode == "seek" else 10)
         if mode == "seek":
             remove_index(direct)
@@ -183,10 +183,14 @@ def run(server, library):
             add_chapters(direct, ("Harbor", "Mist", "Landfall"), 3)
         direct.with_suffix(".en.srt").write_text("1\n00:00:01,000 --> 00:00:03,000\nFollow the coast.\n")
     convert = mode == "conversion"
-    if mode == "interruption":
+    if mode in ("interruption", "short"):
         # MPEG-4 Part 2 requires Jellyfin to produce a new video stream.
         clip("Fog", "mpeg4", ".mkv", 20)
         clip("Rain", "libx264", ".mkv", 2)
+        if mode == "short":
+            # Keep the five-second substitute outside the library at scan time.
+            clip("Opening", "mpeg4", ".mkv", 5).rename("short.mkv")
+            Path("media/Opening").rmdir()
     elif mode == "change":
         changing_movie()
     elif mode == "portrait":
@@ -253,7 +257,7 @@ def run(server, library):
         if mode in ("hub", "captions"):
             import player_service
             return player_service.hub(viewer, captions=mode == "captions")
-        if mode in ("service", "seek", "change", "interruption"):
+        if mode in ("service", "seek", "change", "interruption", "short"):
             import player_service
             return player_service.run(viewer, mode)
         command = ["prlimit", "--as=67108864", "--", "/player"] if mode == "uhd" else ["/player"]

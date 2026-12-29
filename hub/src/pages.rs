@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One vocabulary for the TV, the test remote and the read-only inspector.
 use super::Hub;
-use crate::package::{MAX_APPS, Position};
+use crate::package::{MAX_APPS, Package, Position};
 use lumo_line::hub::{ACTIONS, PINS, ROOT, Sockets};
 use lumo_line::page::{Page, Row, Value};
 use std::collections::BTreeSet;
+
+fn publisher(app: &Package) -> &'static str {
+    app.publisher().unwrap_or("Publisher unverified")
+}
 
 fn link(id: &str, title: &str, to: &str, note: &str, help: &str) -> Row {
     Row::new(
@@ -302,13 +306,14 @@ impl Hub {
         let app = installed.or(offer)?;
         let mut rows = Vec::new();
         if let Some(item) = item {
+            let installed_size = format!("{} bytes", app.bytes());
             if item.enabled {
                 rows.push(link(
                     "open",
                     "Open",
                     &Position::default().id(id),
-                    "",
-                    &app.summary,
+                    &installed_size,
+                    &format!("{}  ·  {installed_size}. {}", app.title, app.summary),
                 ));
             }
             let (verb, title, help) = if item.enabled {
@@ -320,7 +325,8 @@ impl Hub {
             } else {
                 ("enable", "Turn on", "Show the app in Apps again.")
             };
-            rows.push(self.action(verb, title, &format!("{verb}.{id}"), "", help));
+            let details = format!("{}  ·  {installed_size}. {help}", app.title);
+            rows.push(self.action(verb, title, &format!("{verb}.{id}"), "", &details));
         }
         if let Some(new) = offer.filter(|new| installed.is_none_or(|old| old.version < new.version))
         {
@@ -330,10 +336,14 @@ impl Hub {
                 ("install", "Install")
             };
             let size = format!("{} bytes", new.bytes());
-            let help = format!(
-                "{} Version {}. Local only. No permissions or background work.",
-                new.summary, new.version
+            // Identify this offer separately from the installed app above it.
+            // Keep the publisher and access before any text from the package.
+            let mut help = format!(
+                "{}  ·  Version {}, {size}. No network, device permissions or background work.",
+                publisher(new),
+                new.version
             );
+            help.push_str(&format!(" {}. {}", new.title, new.summary));
             let mut row = self.action(verb, title, &format!("{verb}.{id}"), &size, &help);
             if installed.is_none() && self.library.apps.len() >= MAX_APPS {
                 row.obstacle = "Remove an app to make room.".into();
@@ -351,7 +361,7 @@ impl Hub {
         }
         Some(page(
             &app.title,
-            &format!("Version {}  ·  {} bytes", app.version, app.bytes()),
+            &format!("{} · v{}", publisher(app), app.version),
             rows,
         ))
     }

@@ -62,10 +62,18 @@ writes the compact packages to `FOLDER/catalog`, and reads them back.
 A previously exported set with different contents is left alone.
 `make build-hub OUT=FOLDER` adds the separate static ARMv7 program.
 
-Review the source of every package. The format checks content and limits,
-without proving who wrote it. A higher version with an existing ID can
-replace the owner's installed app if they select **Update**. Keep the ID
-for that app alone and review old and new versions side by side.
+Review the source of every package. Hub recognizes the three original
+apps by comparing all the parsed fields with the definitions included
+when Hub was built. JSON indentation can change during export. A
+change to any field, including a counter action or version, removes
+the Lumo TV attribution. There is no publisher claim in format 1.
+
+A higher version with an existing ID can replace an installed app
+when the owner chooses **Update**. The header describes the installed
+copy and the Update row describes the offer. Keep the ID for that
+app alone. **Publisher unverified** includes other catalogs, even
+when a name matches. Independent publishers still need a trust
+mechanism before public distribution.
 
 In the disposable guest, supply only the reviewed catalog directory at
 `/system/share/lumo-hub` when starting the optional program. Keep the

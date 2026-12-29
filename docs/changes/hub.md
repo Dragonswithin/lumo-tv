@@ -560,3 +560,46 @@ The reference card matched its original digest. All configuration,
 credentials, panel captures and the card copy were discarded. This
 run covered neither power nor sound controls. Physical discovery and
 control on a home network remain open.
+
+## Recognizing an installed package and its update
+
+The first format describes local screens and choices. It grants no
+permissions. In the original store a new catalog could offer a higher
+version with the same ID, with no way to tell who made it. Hub now
+checks the complete [package](../../hub/catalog.md) against the
+definitions built into this Hub. The heading identifies the installed
+copy. The Update row identifies the offer separately before approval.
+Only a complete match earns the Lumo TV name. This does not establish
+the sender of a catalog or validate an outside publisher.
+
+On the host a change to what a button did removed the attribution,
+even with the same ID, title and version. A renamed offer showed its
+new name, size, version, unverified status and lack of permissions.
+The installed copy retained its own label until Update. The first
+render cut off the version. With the size moved to the action, the
+widest version in the test fit in 572 of 584 pixels at 1920 × 1080.
+The catalog and app tools reported the publisher and permissions too.
+
+In the closed M60 guest, `17e3075d138e` started with the same catalog
+as `6aa07bd81664`. The paired phone saw Player before installation of
+a local app. That guest lacked the helper to read the next page.
+To complete the check, the packaged ARM Hub ran on its own with the
+packaged catalog and a temporary library. After each action, the
+host Base inventory reader and Phone Control serializer read that
+library. The list reported complete each time.
+
+| Action | Lantern Bay | Lumo Player |
+| --- | --- | --- |
+| Before Install | Absent | Enabled |
+| Install | Enabled | Enabled |
+| Turn off | Disabled | Enabled |
+| Turn on | Enabled | Enabled |
+| Remove | Absent | Enabled |
+
+A later [Player check](player-install.md#a-conversion-that-ends-cleanly-but-too-soon)
+in `61c0752c425d` included the screen reader and the same Hub.
+With one paired virtual phone, the lab opened the store from Watch,
+selected Lantern Bay and made all four changes through the TV menus.
+The five HTTPS reads of `/app/list` matched every row above, each with
+`COMPLETE` true. Exit restored HDMI. The real phone already opened
+Player. Following all four store changes on that phone remains open.

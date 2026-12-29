@@ -766,3 +766,72 @@ fn a_lost_delivery_before_a_jump_is_visible_preserves_the_target_and_conversion_
         if *position == sec(3))
     );
 }
+
+#[test]
+fn an_early_clean_stream_end_reopens_only_after_its_last_picture() {
+    let now = Instant::now();
+    for converted in [false, true] {
+        let mut c = film(now, false);
+        c.opened(7, false, converted);
+        ready(&mut c, now, 4);
+        c.events.clear();
+        c.packet(Message::new(7, Kind::VideoEnd, 5_000_000));
+        assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+        c.hear(&Message::new(7, Kind::Clock, 4_975_000), now);
+        c.hear(&Message::new(7, Kind::VideoDrained, 0), now);
+        assert!(
+            matches!(c.events.back(), Some(Event::Open { number: 8, wish, convert })
+            if wish.from == Duration::from_millis(4975) && *convert == converted)
+        );
+        assert_eq!(saves(&mut c), [(Moment::Ends, Duration::from_millis(4975))]);
+        c.hear(&Message::new(7, Kind::VideoDrained, 0), now);
+        c.packet(Message::new(8, Kind::Start, 4_975_000));
+        ready(&mut c, now, 9);
+        c.packet(Message::new(8, Kind::VideoEnd, 9_000_000));
+        c.hear(&Message::new(8, Kind::VideoDrained, 0), now);
+        assert!(
+            matches!(c.events.back(), Some(Event::Over{finished:false,position,..}) if *position==sec(9))
+        );
+        assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+    }
+}
+
+#[test]
+fn a_clean_short_stream_and_a_read_failure_share_the_same_retry() {
+    let now = Instant::now();
+    let mut c = film(now, false);
+    ready(&mut c, now, 3);
+    c.interrupted(7, now);
+    assert_eq!(c.number(), 8);
+    c.opened(8, false, true);
+    c.packet(Message::new(8, Kind::Start, 3_000_000));
+    ready(&mut c, now, 7);
+    c.events.clear();
+    c.packet(Message::new(8, Kind::VideoEnd, 7_000_000));
+    c.hear(&Message::new(8, Kind::VideoDrained, 0), now);
+    assert!(
+        matches!(c.events.back(), Some(Event::Over{finished:false,position,..}) if *position==sec(7))
+    );
+    assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+}
+
+#[test]
+fn a_stream_drain_does_not_guess_about_length_or_a_stalled_decoder() {
+    let now = Instant::now();
+    for (length, clock, end, complete) in [
+        (None, 8, 8, true),
+        (Some(sec(24)), 22, 22, true),
+        (Some(sec(24)), 24, 24, true),
+        (Some(sec(24)), 4, 8, false),
+        (Some(sec(24)), 23, 7, false),
+    ] {
+        let mut c = film(now, false);
+        c.film.length = length;
+        ready(&mut c, now, clock);
+        c.events.clear();
+        c.packet(Message::new(7, Kind::VideoEnd, end * 1_000_000));
+        c.hear(&Message::new(7, Kind::VideoDrained, 0), now);
+        assert!(matches!(c.events.back(), Some(Event::Over{finished,..}) if *finished==complete));
+        assert!(!c.events.iter().any(|e| matches!(e, Event::Open { .. })));
+    }
+}

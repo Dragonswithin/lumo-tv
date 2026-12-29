@@ -124,8 +124,16 @@ The reference TV is still on the earlier installer.
 
 ### Removing Lumo Player
 
-Turning Player off keeps its local login. To end the session on
-the server too, sign out in Player before you remove it.
+Turning Player off keeps the accounts on the TV. To end the
+sessions on the servers too, sign out of each one in Player
+before removing it.
+
+The newer installer checks that the starter can clear every account
+the app can save, including unfinished writes. For a removal, it
+checks the Player in the version being replaced. For an installation
+or update, it checks the new Player. The check needs only the programs.
+It never opens a saved sign-in. When adding support for more accounts,
+include the matching starter in the same update.
 
 For an update or rollback that drops Player, use **Keep and
 Remove Player** on the USB trial or
@@ -134,12 +142,12 @@ Here `saved` names the archive currently installed. For an older paired
 folder, omit `--from "$saved"`.
 The computer checks both versions before starting the trial.
 The ordinary Keep action cannot approve this removal. Leaving
-the trial unconfirmed keeps the old version and its login.
+the trial unconfirmed keeps the old version and its sign-ins.
 
-Confirming removal clears the local login before the new version
+Confirming removal clears all local Player sign-ins before the new version
 becomes permanent. If power fails then, you may need to sign in
 again on the old version. Reinstalling the app does not restore
-the login. The TV keeps the app lock and PIN. Older development
+those sign-ins. The TV keeps the app lock and PIN. Older development
 versions may lack this cleanup. Sign out before returning to one
 of those versions, even when using a recent computer tool.
 

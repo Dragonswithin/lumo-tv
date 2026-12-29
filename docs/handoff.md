@@ -10,7 +10,7 @@ paired app list](changes/player-install.md#opening-player-from-installed-apps).
 The reference phone opened Player from Installed apps on the TV. Web
 Engine `ccfba74798db` remains enabled.
 
-**Prepared for a later update** `6aa07bd81664` adds the [Resume
+**Prepared for a later update** `61c0752c425d` adds the [Resume
 selection](changes/player-install.md#resume-on-return-to-a-title),
 address review, mixed folders, rear Input dismissal, Cast timings
 and [conversion during a film](changes/player-install.md#a-larger-sequence-after-playback-begins).
@@ -24,10 +24,15 @@ now retries a temporary failure to read the saved phones. It also
 refreshes discovery when the subnet changes. Base includes [Set Up a
 Phone](phone-api.md#pairing-a-phone) and keeps [HDMI format checks](changes/film-sound.md#repeated-hdmi-format-changes)
 active on return from Player. The [music test](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
-checked both virtual outputs. The one update from
-`141d1880ebd3` changes Base, Player, Phone Control and the Cast
-launcher and library. Web Engine and the installer stay in place.
-Physical checks remain open.
+checked both virtual outputs. [Hub](changes/hub.md#recognizing-an-installed-package-and-its-update)
+identifies the installed app and the offered update separately.
+A paired virtual phone saw all five app states across installation
+and removal. Player [reopened a shortened conversion](changes/player-install.md#a-conversion-that-ends-cleanly-but-too-soon)
+and saved the display time after the interruption. The
+single update from `141d1880ebd3` changes Base, Player, Hub, Phone
+Control and the Cast launcher and library. Web Engine and the
+installer stay in place. The [Web viewer changes](changes/web.md#a-key-or-a-sign-in-crosses-a-reload)
+have host evidence only. Physical checks remain open.
 
 **Fixed fallback** `2f4561eaaa97` is the known-good release for the
 reference TV. Keep it across updates until the owner names another.

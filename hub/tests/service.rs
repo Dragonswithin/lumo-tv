@@ -204,20 +204,25 @@ fn sample_mcp_inspects_and_plays_data_without_installing_anything() {
     assert_eq!(status["can_edit_favorites"], false);
     assert_eq!(status["layout"], "watch");
     assert_eq!(status["defaults"], json!(["store", "guide", "assistant"]));
-    assert_eq!(
-        mcp.tool("hub_catalog", json!({}))["apps"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
+    let list = mcp.tool("hub_catalog", json!({}));
+    let packages = list["apps"].as_array().unwrap();
+    assert_eq!(packages.len(), 3);
+    for package in packages {
+        assert_eq!(package["available_publisher"], "Lumo TV");
+        assert_eq!(package["available_title"], package["title"]);
+        assert_eq!(package["available_bytes"], package["bytes"]);
+        assert!(package["installed_publisher"].is_null());
+        assert_eq!(package["permissions"], json!([]));
+    }
     let app = mcp.tool("hub_app", json!({"id":"scoreboard"}));
+    assert_eq!(app["publisher"], "Lumo TV");
     assert_eq!(app["permissions"], json!([]));
     assert_eq!(app["title"], "Scoreboard");
     let preview = mcp.tool(
         "hub_preview",
         json!({"id":"scoreboard","choices":[1,1,2,3,2,1]}),
     );
+    assert_eq!(preview["publisher"], "Lumo TV");
     assert!(preview["heading"].as_str().unwrap().contains("1   :   1"));
     let quiz = mcp.tool(
         "hub_preview",

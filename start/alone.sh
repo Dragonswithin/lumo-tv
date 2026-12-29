@@ -34,7 +34,7 @@ usage: PROGRAMS=FOLDER ./alone.sh root@TV COMMAND
   update FOLDER  send an already prepared private release to its matching Lumo TV. The
                  programs and the saved files on this computer stay as they are
                  --from ARCHIVE checks the forward update against the installed release.tar
-                 --remove-player confirms removal of Player and its saved sign-in
+                 --remove-player confirms removal of Player and all its saved sign-ins
   cast FILE      bring Google's Cast receiver, a squashfs image that is not part of Lumo. The TV
                  has it as an input after its next start
   cast remove    take it away again, also after the next start
@@ -190,8 +190,8 @@ prepared() {
     local status receipt saved
     take_prepared "$@"
     if [[ $change == remove-player ]]; then
-        echo 'This update removes Player. Keeping it clears the saved sign-in on supported versions.' >&2
-        [[ $consent == --remove-player ]] || stop 'Sign out to end the server session. Confirm with update FOLDER --remove-player.'
+        echo 'This update removes Player. Keeping it clears all saved Player sign-ins on supported versions.' >&2
+        [[ $consent == --remove-player ]] || stop 'Sign out of each server to end its session. Confirm with update FOLDER --remove-player.'
     elif [[ -n $consent ]]; then
         stop 'This update does not remove Player.'
     fi

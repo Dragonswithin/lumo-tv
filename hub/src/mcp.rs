@@ -38,7 +38,7 @@ fn tools(editable: bool) -> Value {
         ),
         item(
             "hub_catalog",
-            "List installed apps, compatible local offers and package sizes in bytes.",
+            "List installed apps and local offers with publishers and sizes. A null publisher is unverified.",
             json!({}),
             vec![],
             true,
@@ -124,7 +124,13 @@ impl Hub {
                     let pkg = offer.or_else(||installed.map(|item| &item.app));
                     json!({"id":id,"title":pkg.map(|app|&app.title),"available_version":offer.map(|p|p.version),
                         "bytes":pkg.map(|app|app.bytes()),"enabled":installed.is_some_and(|item|item.enabled),
-                        "installed_version":installed.map(|item|item.app.version)})
+                        "installed_version":installed.map(|item|item.app.version),
+                        "installed_title":installed.map(|item|&item.app.title),
+                        "installed_bytes":installed.map(|item|item.app.bytes()),
+                        "installed_publisher":installed.and_then(|item|item.app.publisher()),
+                        "available_title":offer.map(|app|&app.title),
+                        "available_bytes":offer.map(|app|app.bytes()),
+                        "available_publisher":offer.and_then(|app|app.publisher()),"permissions":[]})
                 }).collect();
                 json!({"revision":self.revision,"apps":rows,"skipped":self.catalog.rejected})
             }
@@ -167,13 +173,14 @@ impl Hub {
                         json!({"number":i+1,"label":position.fill(&button.label)})
                     }).collect();
                     return json!({
-                        "id":id,"version":app.version,"preview":true,
+                        "id":id,"version":app.version,"publisher":app.publisher(),"preview":true,
                         "heading":position.fill(&screen.heading),"body":position.fill(&screen.body),
                         "choices":buttons
                     });
                 }
                 json!({"id":id,"title":app.title,"summary":app.summary,"version":app.version,
-                    "first_screen":app.screens.first(),"screens":app.screens.len(),"permissions":[],"bytes":app.bytes()})
+                    "first_screen":app.screens.first(),"screens":app.screens.len(),"publisher":app.publisher(),
+                    "permissions":[],"bytes":app.bytes()})
             }
             "plan_favorites" | "commit" => {
                 if !editable {

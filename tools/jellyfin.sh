@@ -24,6 +24,13 @@ elif [[ ${3:-} == player ]]; then
         --ro-bind "$PWD/lab/player_pictures.py" /player_pictures.py
         --ro-bind "$PWD/lab/player.py" /player_client.py --setenv LUMO_TEST_LIBRARY isolated
         --setenv LUMO_PLAYER_CHECK "${4:-server}")
+    if [[ ${4:-} == interruption ]]; then
+        case ${PLAYER_INTERRUPTION:-disconnect} in
+            disconnect) ;;
+            short) options+=(--setenv LUMO_PLAYER_CHECK short) ;;
+            *) echo 'Choose PLAYER_INTERRUPTION=disconnect or short' >&2; exit 2 ;;
+        esac
+    fi
     if [[ ${4:-} == discovery && ${PLAYER_DISCOVERY:-direct} == alias ]]; then
         options+=(--setenv LUMO_DISCOVERY_ALIAS 1)
     fi

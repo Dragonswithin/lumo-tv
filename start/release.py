@@ -161,6 +161,16 @@ def player_protocol(program):
     return versions.pop()
 
 
+def check_player_logins(before, files):
+    # A removal uses the incoming starter with the previous Player.
+    # For an addition or update, check the Player that will write the files.
+    player = files.get(PLAYER, before.get(PLAYER, b""))
+    if b"music.json\0" in player or b"photos.json\0" in player:
+        names = b"session.json session.new music.json music.new photos.json photos.new"
+        require(names in files["bin/lumo-start"],
+                "the starter cannot remove all Player accounts. Update the starter with Player")
+
+
 def inventory(archive):
     return contents(read(archive, MAX_RELEASE))
 
@@ -232,6 +242,8 @@ def contents(raw, *, reversible=False, reference=False):
         protocol = player_protocol(files[PLAYER])
         require(hub and player_protocol(files["bin/lumo-base"]) == protocol,
                 "Player needs Hub and a compatible Base")
+        if not reference:
+            check_player_logins({}, files)
     # The version is computed exactly as in tree.sh, without the version file.
     h = sha256()
     digests = {k: sha256(v).hexdigest() for k, v in files.items()}
@@ -320,6 +332,7 @@ def installed_system(path):
 
 
 def same_system(old, saved, new, files):
+    check_player_logins(saved, files)
     require(all(saved[k] == files[k] for k in PRIVATE), "different owner or radio files")
     require(old.get("web") == new.get("web"), "use a Web release to change the engine")
 
@@ -364,13 +377,14 @@ def stage_update(folder, archive, installed):
 
 def paired(path, archive):
     """Bind both directions, and any accompanying files, to the bytes to send."""
-    source, target = receipt(path, archive)
+    source, target, files = checked_release(path, archive)
     path = path.resolve(strict=True)
     folder = path.parent
     inverse = folder.parent if folder.name == "rollback" else folder / "rollback"
     require(not inverse.is_symlink(), "linked inverse release")
-    _, prior = receipt(inverse / "release.txt", inverse / "release.tar", target["version"],
-                       reference=True)
+    _, prior, saved = checked_release(inverse / "release.txt", inverse / "release.tar",
+                                     target["version"], reference=True)
+    check_player_logins(saved, files)
     require(prior["version"] == source, "wrong inverse release")
     # The last installed packages predate component manifests. They still
     # require a complete, mutually checked inverse. Never accept half a pair.

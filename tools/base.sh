@@ -146,6 +146,7 @@ PY
             node web/runtime/test_login.js
             node --check web/runtime/navigation.js
             node web/runtime/test_navigation.js
+            node web/runtime/test_keyboard.js
             node --check web/runtime/motion.js
             node web/runtime/test_motion.js
             node web/gpu/tests/litefin/observer.mjs

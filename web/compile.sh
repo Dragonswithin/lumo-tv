@@ -16,7 +16,7 @@ src=$here/runtime
 # Embed the isolated-world script in the verified viewer, outside the app.
 python3 -B - "$src" <<'PY'
 import json, pathlib, sys
-for name in ("login", "navigation", "motion"):
+for name in ("login", "navigation", "motion", "keyboard"):
     content = (pathlib.Path(sys.argv[1]) / (name + ".js")).read_text(encoding="utf-8")
     pathlib.Path(name + ".h").write_text(json.dumps(content) + "\n", encoding="ascii")
 PY

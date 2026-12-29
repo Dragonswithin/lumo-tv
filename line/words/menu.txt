@@ -2676,6 +2676,10 @@ Deletes the new version. The present one stays.
 Borra la versión nueva. La actual se conserva.
 Supprime la nouvelle version. L’actuelle reste.
 
+Try without Lumo Player. Keeping this version deletes Player and all its saved sign-ins.
+Pruebe sin Lumo Player. Si conserva esta versión, se borrarán Player y todas sus sesiones guardadas.
+Essayez sans Lumo Player. Garder cette version supprime Player et toutes ses connexions enregistrées.
+
 Try without Lumo Player. Keeping this version deletes Player and its saved sign-in.
 Pruebe sin Lumo Player. Si conserva esta versión, se borrarán Player y la sesión guardada.
 Essayez sans Lumo Player. Garder cette version supprime Player et sa connexion enregistrée.
@@ -2683,6 +2687,10 @@ Essayez sans Lumo Player. Garder cette version supprime Player et sa connexion e
 Keep and Remove Player
 Conservar y quitar Player
 Garder et retirer Player
+
+Deletes the old version, Player and all its saved sign-ins. Go Back keeps them.
+Borra la versión anterior, Player y todas sus sesiones guardadas. Volver las conserva.
+Supprime l’ancienne version, Player et toutes ses connexions enregistrées. Retour les conserve.
 
 Deletes the former version, Lumo Player and its saved sign-in. Go Back keeps them.
 Borra la versión anterior, Lumo Player y la sesión guardada. Volver los conserva.
