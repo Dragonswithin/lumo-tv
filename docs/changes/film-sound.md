@@ -1,4 +1,4 @@
-# Movie and music timing on December 28
+# Movie and music timing
 
 The guest and the [physical TV](#real-tv-with-an-optical-soundbar)
 have different measurements here. Speaker, ARC and analog listening
@@ -269,3 +269,32 @@ The mic cannot measure picture sync. The guest held the 24 fps path
 at 246 ms. The TV can still adjust while the first word is playing.
 The delay reading combines two components. Check the processor again
 when the cover lifts and keep the converter's normal settling period.
+
+## Optical startup pause on the TV
+
+**Known issue, deferred at the viewer's request.** Release
+`995ac55aab36`, December 29 UTC. On the first cold 24 fps
+start the TV adjusted its delay from 250 to 213 ms. The
+playback clock waited 42.68 ms at 594 ms. The earlier 41.33 ms
+measurement concerned the sound alone. No listening verdict
+on that exact pause. No active adjustment appeared on the next
+two starts. The viewer found both later pairs in sync and did
+not see or hear a startup problem. No timing change installed.
+
+Each pair played two eight-second 960×540 AVC films with stereo
+AAC at 48 kHz over Cast. A colored field and a chime shared
+each of eight timestamps per film. Both orders completed with
+192/192 and 200/200 pictures at 24 and 25 fps. No live polling
+or log collection. The first recording had no usable visual
+match. At the viewer's new listening level all 16 chimes matched
+in the first order. In a 30 Hz recording, median sound minus
+picture was about −28 ms at 24 fps and +88 ms at 25 fps using
+the green and blue channels. In reverse order 25 fps gave about
++46 ms. Reject the reverse 24 fps result because the sound
+matcher chose the neighboring chime.
+
+An offline 84 ms offset measured 84 ms at both rates. The camera,
+microphone, soundbar and room have no independent calibration.
+These readings leave a possible offset at 25 fps. They do not
+justify setting a fixed correction. Keep first-start timing
+and sustained sync separate. All recordings were deleted.
