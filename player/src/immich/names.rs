@@ -13,6 +13,7 @@ const ALBUM: &str = "pa-";
 const PERSON: &str = "pp-";
 const FACE: &str = "pf-";
 const PHOTO: &str = "pi-";
+const VIDEO: &str = "pv-";
 const SMALL: &str = "ps-";
 const MONTH: &str = "pt-";
 
@@ -48,7 +49,8 @@ pub(super) enum Name<'a> {
     Face(&'a str),
     /// A photo, and at the same time its picture for the whole screen.
     Photo(&'a str),
-    /// Its picture beside a list.
+    Video(&'a str),
+    /// The picture of a photo or a video beside a list.
     Small(&'a str),
     /// Such as 2024 and 6.
     Month(u16, u8),
@@ -94,6 +96,7 @@ impl<'a> Name<'a> {
             PERSON => Self::Person(id),
             FACE => Self::Face(id),
             PHOTO => Self::Photo(id),
+            VIDEO => Self::Video(id),
             SMALL => Self::Small(id),
             _ => return None,
         })
@@ -109,6 +112,7 @@ impl<'a> Name<'a> {
             Self::Person(id) => (PERSON, id),
             Self::Face(id) => (FACE, id),
             Self::Photo(id) => (PHOTO, id),
+            Self::Video(id) => (VIDEO, id),
             Self::Small(id) => (SMALL, id),
         };
         is_uuid(id).then(|| format!("{start}{id}"))
@@ -135,6 +139,7 @@ mod tests {
             Name::Person(ID),
             Name::Face(ID),
             Name::Photo(ID),
+            Name::Video(ID),
             Name::Small(ID),
         ]);
         for name in names {

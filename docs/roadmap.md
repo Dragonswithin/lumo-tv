@@ -571,7 +571,7 @@ receiver independent of the Web Engine.
 | Audiobookshelf | 21% | Audiobooks, podcasts | [Name and password](https://api.audiobookshelf.org/). The server keeps the position. |
 | Navidrome | 16% | Music | Name and password with [the Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/), which other music servers share |
 | Emby | 4% | Films, series, music | [Name and password](https://dev.emby.media/doc/restapi/User-Authentication.html) |
-| Immich | | Photos | [E-mail address and password](https://api.immich.app/), and the server makes a key for the TV |
+| Immich | | Photos, videos | [E-mail address and password](https://api.immich.app/), and the server makes a key for the TV |
 
 The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 4,081 people who run their own servers. They could name more than one.

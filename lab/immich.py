@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Photos from a temporary Immich, for `make check-player-immich`.
+"""Photos and videos from a temporary Immich, for `make check-player-immich`.
 
 Usage: immich.py WORK CLIENT. WORK is a private scratch folder of the caller, CLIENT the built example
 `delivery`. Immich, its database and its queue run in three containers that share one network with nothing
@@ -51,8 +51,25 @@ def paint(folder):
                        ("small.png", (300, 200)), ("hidden.jpg", (640, 480)), ("gone.jpg", (640, 482))):
         player_pictures.paint(str(folder / name), size, "yellow", "black")
     turned(folder / "turned.jpg")
-    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=320x240:d=1", "-pix_fmt", "yuv420p",
-                    str(folder / "film.mp4")], check=True)
+    film(folder)
+
+
+def film(folder):
+    """Four videos of three seconds, as phones and cameras write them."""
+    def make(name, *options):
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", *options, str(folder / name)], check=True)
+
+    picture = ("-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=3")
+    tone = ("-f", "lavfi", "-i", "sine=f=440:r=48000:d=3")
+    h264 = ("-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "25")
+    # The sound is the first track.
+    make("film.mp4", *picture, *tone, "-map", "1:a", "-map", "0:v", *h264, "-c:a", "aac")
+    make("other.mkv", *picture, *h264)
+    # Two phones that somebody has held upright. A browser needs a copy only of the first one.
+    make("lying.mp4", *picture, "-pix_fmt", "yuv420p", "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1")
+    make("hevc.mp4", "-display_rotation", "90", "-i", str(folder / "lying.mp4"), "-c", "copy")
+    make("h264.mp4", "-display_rotation", "90", "-i", str(folder / "film.mp4"), "-c", "copy")
+    (folder / "lying.mp4").unlink()
 
 
 def run(work, client):

@@ -2,9 +2,9 @@
 //! The lists of a photo server, and which question each of them takes.
 //!
 //! The page of the server has the lists of `Top`. Every list of photos is one search with a filter, in as
-//! many steps as it needs. Videos are left out, because Player shows only the photos.
+//! many steps as it needs. The videos are among them, at their place in time.
 //!
-//! A photo has no name, so its row says when it was taken. The place and the description are beside it.
+//! Neither has a name, so a row says when it was taken. The place and the description are beside it.
 use super::answers::{Album, Asset, Bucket, Found, People, Person};
 use super::names::{Name, Top, month};
 use super::*;
@@ -42,10 +42,13 @@ fn person(data: &Person) -> Option<Item> {
     })
 }
 
-fn photo(data: &Asset) -> Option<Item> {
-    if data.kind != "IMAGE" {
-        return None;
-    }
+/// A photo or a video.
+pub(super) fn taken(data: &Asset) -> Option<Item> {
+    let (kind, own) = match data.kind.as_str() {
+        "IMAGE" => (Kind::Photo, Name::Photo(&data.id)),
+        "VIDEO" => (Kind::Video, Name::Video(&data.id)),
+        _ => return None,
+    };
     let time = words::time(&data.local_date_time);
     let name = time.unwrap_or_else(|| data.original_file_name.clone());
     let exif = data.exif_info.as_ref();
@@ -55,8 +58,13 @@ fn photo(data: &Asset) -> Option<Item> {
     let note = words::list([text(|exif| &exif.description), Some(place)]);
     Some(Item {
         note: (!note.is_empty()).then_some(note),
+        length: match kind {
+            Kind::Video => Duration::from_millis(data.duration.unwrap_or(0).into()),
+            // One that moves can have a length, too.
+            _ => Duration::ZERO,
+        },
         art: Name::Small(&data.id).write(),
-        ..item(Kind::Photo, Name::Photo(&data.id), &name)?
+        ..item(kind, own, &name)?
     })
 }
 
@@ -71,7 +79,7 @@ fn tops() -> Vec<Item> {
 /// also finds what is in the trash if nobody says otherwise.
 fn filter(more: Value) -> Value {
     let mut filter = json!({
-        "type":{"eq":"IMAGE"}, "visibility":{"eq":"timeline"}, "trashedAt":{"eq":null},
+        "type":{"in":["IMAGE","VIDEO"]}, "visibility":{"eq":"timeline"}, "trashedAt":{"eq":null},
     });
     if let (Value::Object(filter), Value::Object(more)) = (&mut filter, more) {
         filter.extend(more);
@@ -79,7 +87,7 @@ fn filter(more: Value) -> Value {
     filter
 }
 
-/// The photos of a month by the clock where they were taken. The server knows only the time in UTC, so
+/// What was taken in a month by the clock where they were taken. The server knows only the time in UTC, so
 /// it gets asked for a few days more.
 fn around(year: u16, month: u8) -> Value {
     let (before, after) = (
@@ -100,7 +108,7 @@ fn around(year: u16, month: u8) -> Value {
 }
 
 impl Active {
-    /// Up to so many photos, the last one first or the other way around.
+    /// Up to so many photos and videos, the last one first or the other way around.
     fn photos(
         &self,
         filter: Value,
@@ -178,12 +186,12 @@ impl Active {
                 only = Some((year, month));
                 filter(around(year, month))
             }
-            Name::Photo(_) | Name::Small(_) | Name::Face(_) => return Err(GONE),
+            Name::Photo(_) | Name::Video(_) | Name::Small(_) | Name::Face(_) => return Err(GONE),
         };
         let photos = self.photos(filter, is_rising, most, until)?;
         let photos = photos.iter();
         let photos = photos.filter(|photo| only.is_none() || month(&photo.local_date_time) == only);
-        Ok(photos.filter_map(photo).collect())
+        Ok(photos.filter_map(taken).collect())
     }
 
     /// Albums and people with these words in their name, and photos that show it. A server without its
@@ -197,7 +205,7 @@ impl Active {
         let wish = json!({"query":words,"filter":filter(json!({})),"size":FOUND,"withExif":true});
         let until = until.min(Instant::now() + SMART);
         if let Ok(Found { assets }) = self.find("/search/smart", &wish, until) {
-            found.extend(assets.items.iter().filter_map(photo));
+            found.extend(assets.items.iter().filter_map(taken));
         }
         Ok(found)
     }

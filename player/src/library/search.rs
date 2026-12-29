@@ -21,7 +21,7 @@ pub fn ranked(words: &str, mut items: Vec<Item>) -> Vec<Item> {
         Kind::Episode => 2,
         Kind::Artist | Kind::Album | Kind::Book => 3,
         Kind::Song | Kind::Chapter => 4,
-        Kind::Photo => 5,
+        Kind::Photo | Kind::Video => 5,
     });
     items
 }

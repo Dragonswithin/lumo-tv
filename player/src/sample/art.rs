@@ -24,7 +24,7 @@ impl Sample {
                 Kind::Season | Kind::Episode | Kind::Song => self.entries[*parent].item.art.clone(),
                 Kind::Folder | Kind::Artist | Kind::Chapter => None,
                 // They come later, with a name for the small one.
-                Kind::Photo => None,
+                Kind::Photo | Kind::Video => None,
             };
             self.entries[number].item.art = art;
         }

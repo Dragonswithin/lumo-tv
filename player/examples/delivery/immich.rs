@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The photos of lab/immich.py: the sign-in, every list, the pictures in both sizes and the end of the key.
+//! The photos and videos of lab/immich.py: the sign-in, every list, the pictures in both sizes, the
+//! videos that can play and those that cannot, and the end of the key.
 //!
 //! The password comes in a pipe. Each picture is yellow above and black below, so its colors show whether
 //! it is upright.
 use super::listen::names;
+use lumo_line::cast::media;
 use lumo_player::{
+    feed::Feed,
     immich::Immich,
     jellyfin::Jellyfin,
-    library::{Account, Item, Kind, Library, Login, Special},
+    library::{Account, Item, Kind, Library, Login, Moment, Special, Wish},
     servers::Servers,
     subsonic::Subsonic,
 };
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const YELLOW: [u8; 3] = [255, 255, 0];
 const BLACK: [u8; 3] = [0; 3];
@@ -37,6 +40,42 @@ fn is_painted(
         let found = &art.colors[at..at + 3];
         assert!(found.iter().zip(&color).all(near), "{name}: {found:?}");
     }
+}
+
+/// All pictures and frames of sound that the TV gets from now on.
+fn heard_and_seen(feed: &mut Feed) -> [usize; 2] {
+    let mut count = [0; 2];
+    while let Some(message) = feed.message().expect("read") {
+        match message.kind {
+            media::Kind::Frame => count[0] += 1,
+            media::Kind::Picture => count[1] += 1,
+            _ => {}
+        }
+    }
+    count
+}
+
+/// Play all of it, and then its last second. That takes so many pictures from the last key picture on.
+fn plays(library: &mut Servers, item: &Item, size: [u32; 2], has_sound: bool, last: usize) {
+    let title = library.title(&item.id).expect("a page");
+    assert_eq!([title.picture.width, title.picture.height], size);
+    assert_eq!(title.item, *item);
+    let wish = Wish {
+        id: item.id.clone(),
+        from: Duration::ZERO,
+        sound: None,
+        drawn: None,
+    };
+    let mut feed = Feed::open(library, &wish, 3).expect("a video");
+    assert!(feed.can_seek() && !feed.converted());
+    library.report(Moment::Begins, Duration::ZERO).unwrap();
+    let [sound, pictures] = heard_and_seen(&mut feed);
+    println!("{sound} frames of sound, {pictures} pictures");
+    assert_eq!((sound > 100, pictures), (has_sound, 75));
+    feed.seek(4, Duration::from_secs(2)).expect("seek");
+    let [_, pictures] = heard_and_seen(&mut feed);
+    assert_eq!(pictures, last);
+    library.report(Moment::Ends, Duration::ZERO).unwrap();
 }
 
 pub fn check() {
@@ -79,31 +118,51 @@ pub fn check() {
         library.list(&item.id).expect(name)
     };
     let all = [
+        "June 5, 2024, 10:00",
         "June 2, 2024, 10:05",
         "June 1, 2024, 10:00",
         "May 31, 2024, 12:00",
         "December 29, 2022, 8:30",
+        "February 3, 2021, 10:00",
+        "February 2, 2021, 10:00",
+        "February 1, 2021, 10:00",
     ];
     assert_eq!(names(&top("Recent Photos")), all);
-    assert_eq!(names(&top("Favorites")), all[..1]);
+    assert_eq!(names(&top("Favorites")), all[1..2]);
     assert!(top("People").is_empty());
     let months = top("All Photos by Month");
-    assert_eq!(names(&months), ["June 2024", "May 2024", "December 2022"]);
+    let names_of_months = ["June 2024", "May 2024", "December 2022", "February 2021"];
+    assert_eq!(names(&months), names_of_months);
     let albums = top("Albums");
     assert_eq!(names(&albums), ["Harbor", "Winter"]);
     assert_eq!((albums[0].year, albums[1].year), (Some(2024), Some(2022)));
 
-    // The first one first, with what is in the archive and without the film and the trash.
+    // The first one first, with what is in the archive and without the trash.
     let harbor = library.list(&albums[0].id).expect("album");
     assert_eq!(
         names(&harbor),
-        [all[2], all[1], all[0], "June 3, 2024, 10:00"]
+        [all[3], all[2], all[1], "June 3, 2024, 10:00", all[0]]
     );
     let is_photo = |item: &Item| item.kind == Kind::Photo && item.art.is_some();
-    assert!(harbor.iter().all(is_photo));
+    assert!(harbor[..4].iter().all(is_photo));
+    let film = &harbor[4];
+    assert_eq!(film.kind, Kind::Video);
+    // The sound can be a little longer than the pictures.
+    assert_eq!(film.length.as_millis() / 100, 30);
     assert_eq!(harbor[1].note.as_deref(), Some("At the pier"));
     let june = library.list(&months[0].id).expect("month");
-    assert_eq!(names(&june), [all[1], all[0]]);
+    assert_eq!(names(&june), [all[2], all[1], all[0]]);
+    let phones = library.list(&months[3].id).expect("month");
+    let [other, h264, hevc] = &phones[..] else {
+        panic!("{phones:?}")
+    };
+    plays(&mut library, film, [640, 360], true, 25);
+    // The server has turned it. Its copy has one key picture in ten seconds.
+    plays(&mut library, hevc, [360, 640], false, 75);
+    let turn = "This TV cannot turn videos. Set Immich to transcode all of them.";
+    assert_eq!(library.title(&h264.id), Err(turn));
+    let form = "This TV cannot play the form in which the server has this video.";
+    assert_eq!(library.title(&other.id), Err(form));
 
     let [long, wide, turned] = [&harbor[0], &harbor[1], &harbor[2]];
     let (above, below) = ([50, 20], [50, 80]);
@@ -132,6 +191,6 @@ pub fn check() {
     // Another photo than those that are still here. The key is worth nothing any more.
     assert!(old.picture(&small(&harbor[3])).is_none());
     println!(
-        "Player signed in to Immich, found every list and showed five photos upright, and its key ended with the sign-out."
+        "Player signed in to Immich, found every list, showed five photos upright and played two videos, and its key ended with the sign-out."
     );
 }

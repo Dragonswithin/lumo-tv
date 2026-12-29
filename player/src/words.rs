@@ -28,6 +28,16 @@ pub fn long(time: Duration) -> String {
     }
 }
 
+/// How long something plays, if the server knows it. Many videos have only some seconds.
+pub fn length(item: &Item) -> Option<String> {
+    let words = if item.kind == Kind::Video {
+        place
+    } else {
+        long
+    };
+    (!item.length.is_zero()).then(|| words(item.length))
+}
+
 /// A place in a film, such as `1:02:05`.
 pub fn place(position: Duration) -> String {
     let seconds = position.as_secs();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The photo server's side in a few lines. The real one runs in `make check-player-immich`.
 use super::*;
-use crate::library::{Item, Kind};
+use crate::library::{Item, Kind, Wish};
 use crate::logins::tests::Room;
 use std::fs::Permissions;
 use std::io::{Read, Write};
@@ -216,7 +216,7 @@ fn every_failed_sign_in_says_what_to_do() {
 }
 
 #[test]
-fn an_album_comes_in_its_own_order_and_without_videos() {
+fn an_album_comes_in_its_own_order_with_its_videos() {
     let host = Host::new(|path, wish| match path {
         "/albums" => (
             200,
@@ -235,10 +235,14 @@ fn an_album_comes_in_its_own_order_and_without_videos() {
             let mut one = taken(A, "2024-06-01T09:05:00.000Z", "IMAGE");
             one["exifInfo"] =
                 json!({"description":"At the pier","city":"Lisbon","country":"Portugal"});
-            let two = taken(B, "2024-06-01T09:06:00.000Z", "VIDEO");
+            // It moves for a moment.
+            one["duration"] = 2900.into();
+            let mut two = taken(B, "2024-06-01T09:06:00.000Z", "VIDEO");
+            two["duration"] = 72_500.into();
+            let sound = taken(B, "2024-06-01T09:06:30.000Z", "AUDIO");
             (
                 200,
-                json!({"assets":{"items":[one,two],"nextCursor":"more"}}),
+                json!({"assets":{"items":[one,two,sound],"nextCursor":"more"}}),
             )
         }
         "/search/metadata" => {
@@ -269,12 +273,20 @@ fn an_album_comes_in_its_own_order_and_without_videos() {
         rows(&found),
         [
             ("June 1, 2024, 9:05", Some("At the pier · Lisbon, Portugal")),
+            ("June 1, 2024, 9:06", None),
             ("one.jpg", Some("Portugal"))
         ]
     );
     assert_eq!(found[0].kind, Kind::Photo);
     assert_eq!(found[0].id, format!("pi-{A}"));
     assert_eq!(found[0].art, Some(format!("ps-{A}")));
+    assert_eq!(found[0].length, Duration::ZERO);
+    assert_eq!(
+        (found[1].kind, &*found[1].id),
+        (Kind::Video, &*format!("pv-{B}"))
+    );
+    assert_eq!(found[1].art, Some(format!("ps-{B}")));
+    assert_eq!(found[1].length, Duration::from_millis(72_500));
     let asked = host.asked();
     assert_eq!(asked.len(), 3);
     assert!(asked[1].contains("\"direction\":\"asc\"") && asked[1].contains("archive"));
@@ -282,6 +294,36 @@ fn an_album_comes_in_its_own_order_and_without_videos() {
     assert!(asked[2].contains(&format!("\"albumIds\":{{\"any\":[\"{A}\"]}}")));
     // Somebody has deleted it.
     assert_eq!(photos.list(&format!("pa-{B}")), Err(GONE));
+}
+
+#[test]
+fn only_a_video_has_a_page_and_plays() {
+    let host = Host::new(|path, _| match path {
+        _ if path == format!("/assets/{A}") => (200, taken(A, "", "IMAGE")),
+        _ if path == format!("/assets/{B}") => (200, taken(B, "", "VIDEO")),
+        // No range, and no video either.
+        _ if path.ends_with("/video/playback") => (200, json!({})),
+        _ => usual(path),
+    });
+    let mut photos = host.signed_in();
+    let wish = |id: String| Wish {
+        id,
+        from: Duration::ZERO,
+        sound: None,
+        drawn: None,
+    };
+    for id in [format!("pi-{A}"), format!("pa-{A}"), "pm".into()] {
+        assert_eq!(photos.title(&id), Err(GONE));
+        assert_eq!(photos.open(&wish(id)).err(), Some(GONE));
+    }
+    assert!(host.asked().is_empty());
+    // Its name says video, and the server says photo.
+    assert_eq!(photos.title(&format!("pv-{A}")), Err(GONE));
+    assert_eq!(host.asked().len(), 1);
+    assert_eq!(photos.title(&format!("pv-{B}")), Err(BAD));
+    for why in [videos::TURNED, UNFIT] {
+        assert!(why.chars().count() <= 80, "{why}");
+    }
 }
 
 #[test]

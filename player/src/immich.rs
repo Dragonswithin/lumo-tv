@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Photos from Immich.
+//! Photos and videos from Immich.
 //!
 //! Somebody signs in once with an e-mail address and a password. The server makes a key for this TV, and
 //! Player forgets the password. The key is in a private file, and it ends on the server when somebody
 //! signs out. In Immich it is one of the devices of the account, where it can be ended, too.
 //!
-//! `servers` puts this library beside the others. So it is no `Library` itself: nothing in it plays.
-//! `names` has the names of its entries, `catalog` its lists and `prints` the pictures. An answer that
+//! `servers` puts this library beside the others, so it is no `Library` itself. `names` has the names of
+//! its entries, `catalog` its lists, `prints` the pictures and `videos` what plays. An answer that
 //! refuses the key ends nothing here. The person decides about that.
 //!
 //! The search with `filter` came with Immich 3.2, so an older server is refused at the sign-in. The
@@ -17,6 +17,7 @@ mod names;
 mod prints;
 #[cfg(test)]
 mod tests;
+mod videos;
 
 use crate::failure::{self, ADDRESS, BAD, GONE, OFFLINE, SAVE};
 use crate::library::{Account, Login, PATIENCE, Pictures, Result};
@@ -32,6 +33,7 @@ use serde_json::{Value, json};
 use std::io::{self, ErrorKind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+pub(crate) use videos::UNFIT;
 
 /// Where Immich is on a computer of its own.
 pub(crate) const PORT: u16 = 2283;

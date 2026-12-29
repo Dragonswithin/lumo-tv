@@ -42,6 +42,8 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     let name = words::numbered(item);
     let status = words::status(item);
     let kind = match item.kind {
+        // It is among photos in every list.
+        Kind::Video => Some("Video".into()),
         _ if !is_mixed => None,
         Kind::Show => Some("Show".into()),
         // Somebody has put it together, as a collection or a playlist.
@@ -56,7 +58,8 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
         item.show.clone(),
         item.artist.clone(),
         item.year.map(|year| year.to_string()),
-        (!item.length.is_zero()).then(|| words::long(item.length)),
+        words::length(item),
+        item.note.clone(),
     ]);
     link(
         &item.id,

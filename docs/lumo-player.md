@@ -248,7 +248,8 @@ know the file of this sign-in and refuses to remove Player.
 [Immich](../player/README.md#a-photo-server) works in the lab, alone and
 beside the other servers, and has not been on the TV. A photo there is a
 picture in the graphics layer of Base, in 1080p like every page. Nothing
-of the video path is involved. On the TV, look at these things first:
+of the video path is involved. A video takes the same way as an MP4 file
+from Jellyfin. On the TV, look at these things first:
 
 * how long a photo takes after OK and after an arrow. The processor of
   the TV has to unpack a JPEG of about three million points, and nobody has
@@ -256,7 +257,9 @@ of the video path is involved. On the TV, look at these things first:
 * the memory of Base with three photos of the whole screen, about 20 MB, and
   that of Player while it unpacks one,
 * a slide show of more than ten minutes over an input without a picture,
-* whether the words are easy to read over a bright photo.
+* whether the words are easy to read over a bright photo,
+* a video from a phone and one that Immich has converted. In a copy of Immich the
+  key pictures can be ten seconds apart, so a jump can take longer than in a film.
 
 Install Base, Player and the starter together. An older Base takes the row of
 a photo for an action and says to open the page again. An older starter does

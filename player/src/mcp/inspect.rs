@@ -98,6 +98,7 @@ fn item(i: &Item) -> Value {
         Kind::Book => "book",
         Kind::Chapter => "chapter",
         Kind::Photo => "photo",
+        Kind::Video => "video",
     };
     json!({"id":i.id,"kind":kind,"name":i.name,"show":i.show,"artist":i.artist,"album":i.album,"year":i.year,"note":i.note,
         "season":i.season,"episode":i.episode,"duration_ms":ms(i.length),"resume_ms":ms(i.position),"seen":i.is_seen})

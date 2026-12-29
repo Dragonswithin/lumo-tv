@@ -17,7 +17,7 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [`tests/support/server.rs`](tests/support/server.rs) | A stand-in for Jellyfin with the titles of the sample. |
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
-| [Photo server](src/immich.rs) | The sign-in, albums, people, months and pictures of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
+| [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
 | [Servers](src/servers.rs) | Jellyfin, the music server and the photo server as one library, with one first page and one search. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
@@ -115,7 +115,7 @@ end at the latest. No loudspeaker was used.
 
 `make check-player-navidrome` does the same with a fresh Navidrome, see
 [a music server](#a-music-server), and `make check-player-immich` shows photos
-of a fresh Immich, see [a photo server](#a-photo-server).
+and plays videos of a fresh Immich, see [a photo server](#a-photo-server).
 
 `make check-player-books` gives the server a book in one file of 15
 minutes with three marks, one in three files, two loose files without
@@ -256,7 +256,7 @@ clock of that place. Its description, city and country are beside it.
 An album has the order that was chosen in Immich and also shows what is
 in the archive. A search finds albums and people by their name, and
 photos by what they show if the machine learning of the server is on.
-Videos are left out, so an album can have fewer photos than Immich counts.
+Videos are among the photos, at their place in time.
 
 OK shows a photo on the whole screen. Left and Right, or Up and Down, go to the
 one before and after it, over the parts of a long list. OK starts a slide
@@ -272,16 +272,36 @@ pictures here. The reader takes baseline and progressive files and scales
 while it reads. It has to hold a progressive file as a whole, and one that
 needs too much memory has no picture. Colors in Display P3, as from an iPhone, become sRGB.
 
+A video has a page with **Play**, and a slide show passes over it. Immich sends
+one file: its own copy if it has made one, or else the original. By
+default it makes a copy of everything that is not H.264 in 8 bits, in 720p.
+Player reads the index of that file before it shows the page, so the
+size there is the one that the TV gets. The jumps, the clock and
+the end are those of every other film. Three things are different from Jellyfin:
+
+* The TV cannot turn a picture. Immich turns it in every copy, but it leaves an
+  upright H.264 video of a phone as it is. Player says so instead of opening the
+  page. It helps to let Immich transcode all videos, in its settings
+  for the administrator, and to run that job once for the old ones.
+* A file in another form than MP4 or MOV, or with sound other than AAC and Dolby
+  Digital, does not play. There is no conversion on demand. The
+  live conversion of Immich is off by default and called an alpha version, so
+  Player does not use it.
+* Nobody remembers where somebody has stopped.
+
 `make check-player-immich` needs Docker and the images of Immich, its
 database and its queue. It downloads nothing and says which one is missing. The
 containers share a network that has only its own loopback, and they are
 removed at the end. `LUMO_IMMICH=v3` takes another version. On December 29,
 Immich 4.0.1 and 3.4.3 refused a wrong password, showed every list without the
-video and the trash, and gave five photos in the right size and upright,
-one of them turned by its EXIF note. After the sign-out the old key opened
+trash, and gave five photos in the right size and upright,
+one of them turned by its EXIF note. A video with its sound as the first track
+and the copy of an upright HEVC video came with all pictures, also after a jump.
+An upright H.264 video and a Matroska file were refused with their reason.
+All of these files were made by FFmpeg, none by a phone. After the sign-out the old key opened
 nothing. This server had no machine learning and no people, so
 the search by content and the portraits have only been tried with
-answers of our own. No photo has been on the TV yet.
+answers of our own. No photo and no video has been on the TV yet.
 
 ## One Jellyfin server per session
 

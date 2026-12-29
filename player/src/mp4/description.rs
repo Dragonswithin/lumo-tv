@@ -248,6 +248,11 @@ pub(super) struct Description<'a> {
     pub(super) samples: Boxes<'a>,
 }
 
+pub(super) fn is_sound(data: &[u8]) -> Result<bool> {
+    let media = Boxes::read(Boxes::read(data)?.need(b"mdia")?)?;
+    Ok(&bytes::<4>(media.need(b"hdlr")?, 8)? == b"soun")
+}
+
 impl<'a> Description<'a> {
     pub(super) fn read(
         data: &'a [u8],

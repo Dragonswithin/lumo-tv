@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Signing in to a music and a photo server, with and without Jellyfin, and the rows of photos.
 use super::*;
-use crate::library::{Home, Special};
+use crate::library::{Home, Item, Kind, Special};
 use crate::sample::{ADDRESS, COUNT, MUSIC, PASSWORD, PHOTOS};
 
 fn type_in(visit: &mut Visit, sample: &mut Sample, row: &str, text: &str) -> Page {
@@ -128,6 +128,23 @@ fn a_silent_server_has_a_row_on_the_first_page() {
     let silent = row(&page, "retry");
     assert_eq!(silent.title, "Connect to Navidrome Again");
     assert_eq!(silent.help, "Why.");
+}
+
+#[test]
+fn a_video_says_what_it_is_among_photos() {
+    let video = Item {
+        length: Duration::from_millis(72_500),
+        note: Some("At the pier".into()),
+        ..Item::new("pv-1".into(), Kind::Video, "June 2, 2024, 10:05".into())
+    };
+    let home = Home {
+        folders: vec![video],
+        ..Home::default()
+    };
+    let page = shelves::home(&home, "Immich");
+    let video = row(&page, "pv-1");
+    assert_eq!(target(video), "title.pv-1");
+    assert_eq!(video.help, "Video · 1:12 · At the pier");
 }
 
 /// Signed in with three texts, from the page before.

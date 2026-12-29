@@ -148,7 +148,7 @@ impl Details {
                     item.show.clone(),
                     words::full_number(item),
                     item.year.map(|year| year.to_string()),
-                    (!item.length.is_zero()).then(|| words::long(item.length)),
+                    words::length(item),
                     self.part()
                         .map(|(part, all)| format!("Part {part} of {all}")),
                 ]),

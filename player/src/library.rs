@@ -96,12 +96,14 @@ pub enum Kind {
     Chapter,
     /// Its `Item::id` is also the name of its picture for the whole screen.
     Photo,
+    /// Somebody has taken it, so it is among the photos and its name is a time.
+    Video,
 }
 
 impl Kind {
     /// Whether it is a film or something to listen to. Everything else has a list, except for a photo.
     pub fn plays(self) -> bool {
-        self.is_heard() || matches!(self, Self::Film | Self::Episode)
+        self.is_heard() || matches!(self, Self::Film | Self::Episode | Self::Video)
     }
 
     /// Whether it plays without pictures.
@@ -130,7 +132,7 @@ pub struct Item {
     /// The name of the album or the book, for a song and a chapter.
     pub album: Option<String>,
     pub year: Option<u32>,
-    /// The description of a photo and the place where it was taken.
+    /// The description of a photo or a video and the place where it was taken.
     pub note: Option<String>,
     /// Zero for everything that does not play, and if the server does not know it.
     pub length: Duration,
@@ -361,7 +363,7 @@ pub trait Library: Send {
     /// the server.
     fn list(&mut self, id: &str) -> Result<Vec<Item>>;
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
-    /// Only for a film and an episode. All that is known of a song or a chapter is in its `Item`.
+    /// Only for a film, an episode and a video. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;
 
     fn open(&mut self, wish: &Wish) -> Result<Data>;

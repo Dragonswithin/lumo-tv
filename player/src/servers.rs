@@ -280,17 +280,27 @@ impl Library for Servers {
     }
 
     fn title(&mut self, id: &str) -> Result<Title> {
-        self.main.title(id)
+        match Side::of(id) {
+            PHOTOS => self.photos.title(id),
+            _ => self.main.title(id),
+        }
     }
 
     fn open(&mut self, wish: &Wish) -> Result<Data> {
-        self.opened = Side::Main;
-        self.main.open(wish)
+        self.opened = Side::of(&wish.id);
+        match self.opened {
+            PHOTOS => self.photos.open(wish),
+            _ => self.main.open(wish),
+        }
     }
 
     fn convert(&mut self, wish: &Wish) -> Result<Data> {
-        self.opened = Side::Main;
-        self.main.convert(wish)
+        self.opened = Side::of(&wish.id);
+        match self.opened {
+            // It has sent the best that it has.
+            PHOTOS => Err(immich::UNFIT),
+            _ => self.main.convert(wish),
+        }
     }
 
     fn song(&mut self, id: &str, from: Duration) -> Result<Song> {
@@ -298,7 +308,7 @@ impl Library for Servers {
         match self.opened {
             Side::Main => self.main.song(id, from),
             MUSIC => self.music.song(id, from),
-            PHOTOS => Err("There is nothing to hear on a photo server."),
+            PHOTOS => Err("There is no music on a photo server."),
         }
     }
 
@@ -313,6 +323,7 @@ impl Library for Servers {
         match self.playing {
             Side::Main => self.main.report(moment, position),
             MUSIC => self.music.report(moment, position),
+            // It does not want to know.
             PHOTOS => Ok(()),
         }
     }

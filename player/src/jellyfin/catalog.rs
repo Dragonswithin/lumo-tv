@@ -238,9 +238,9 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
             "/Items?ParentId={name}&ExcludeItemTypes=Photo&SortBy=SortName&SortOrder=Ascending&"
         ),
         Kind::Artist | Kind::Album => music::place(kind, name, None)?,
-        Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter | Kind::Photo => {
-            return Err(GONE);
-        }
+        Kind::Film | Kind::Episode | Kind::Song | Kind::Book | Kind::Chapter => return Err(GONE),
+        // Only a photo server has them.
+        Kind::Photo | Kind::Video => return Err(GONE),
     })
 }
 

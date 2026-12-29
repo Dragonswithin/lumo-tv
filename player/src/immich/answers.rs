@@ -95,6 +95,8 @@ pub(super) struct Asset {
     /// The time on the clock where the photo was taken, although it ends with a `Z`.
     #[serde(deserialize_with = "text")]
     pub local_date_time: String,
+    /// Of a video, in milliseconds.
+    pub duration: Option<u32>,
     pub exif_info: Option<Exif>,
 }
 

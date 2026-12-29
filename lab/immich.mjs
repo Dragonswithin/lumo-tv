@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Fills the temporary Immich of lab/immich.py. It runs in the container of the server and speaks to it by
 // the public interface. The password comes in the environment. It ends when every picture that Player
-// asks for is ready, and it checks the one thing that Player does only with thousands of photos: the
+// asks for and the copy of a video are ready, and it checks the one thing that Player does only with thousands of photos: the
 // second step of a list.
 import { readFile } from "node:fs/promises";
 
@@ -42,6 +42,9 @@ for (const [name, time] of [
   ["hidden.jpg", "2024-06-03T10:00:00.000Z"],
   ["gone.jpg", "2024-06-04T10:00:00.000Z"],
   ["film.mp4", "2024-06-05T10:00:00.000Z"],
+  ["hevc.mp4", "2021-02-03T10:00:00.000Z"],
+  ["h264.mp4", "2021-02-02T10:00:00.000Z"],
+  ["other.mkv", "2021-02-01T10:00:00.000Z"],
 ]) {
   const form = new FormData();
   form.set("assetData", new Blob([await readFile(`/pictures/${name}`)]), name);
@@ -54,6 +57,14 @@ const all = Object.values(ids);
 const preview = async (id) =>
   (await fetch(`${base}/assets/${id}/thumbnail?size=preview`, { headers: { authorization: `Bearer ${key}` } })).ok;
 await wait("the pictures", async () => (await Promise.all(all.map(preview))).every(Boolean));
+
+const original = (await readFile("/pictures/hevc.mp4")).length;
+await wait("the copy of a video", async () => {
+  const headers = { authorization: `Bearer ${key}`, range: "bytes=0-0" };
+  const reply = await fetch(`${base}/assets/${ids["hevc.mp4"]}/video/playback`, { headers });
+  await reply.arrayBuffer();
+  return reply.status === 206 && !reply.headers.get("content-range").endsWith(`/${original}`);
+});
 
 await ask("PUT", `/assets/${ids["turned.jpg"]}`, { isFavorite: true });
 await ask("PUT", `/assets/${ids["wide.jpg"]}`, { description: "At the pier" });
@@ -68,11 +79,11 @@ await ask("DELETE", "/assets", { ids: of("gone.jpg") });
 
 // The same question as in player/src/immich/catalog.rs, only with fewer photos at once.
 const wish = {
-  filter: { type: { eq: "IMAGE" }, visibility: { eq: "timeline" }, trashedAt: { eq: null } },
-  orderBy: { field: "localDateTime", direction: "desc" }, withExif: true, size: 3,
+  filter: { type: { in: ["IMAGE", "VIDEO"] }, visibility: { eq: "timeline" }, trashedAt: { eq: null } },
+  orderBy: { field: "localDateTime", direction: "desc" }, withExif: true, size: 5,
 };
 const first = (await ask("POST", "/search/metadata", wish)).assets;
 const second = (await ask("POST", "/search/metadata", { ...wish, cursor: first.nextCursor })).assets;
 const names = [...first.items, ...second.items].map((photo) => photo.originalFileName).join(" ");
-if (names !== "turned.jpg wide.jpg long.jpg small.png" || second.nextCursor) throw new Error(`Two steps: ${names}`);
+if (names !== "film.mp4 turned.jpg wide.jpg long.jpg small.png hevc.mp4 h264.mp4 other.mkv" || second.nextCursor) throw new Error(`Two steps: ${names}`);
 console.log("ready");
