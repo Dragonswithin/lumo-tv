@@ -8,9 +8,11 @@
 //!
 //! What comes next, and in which order, is in `docs/lumo-player.md`.
 pub mod controller;
+mod failure;
 pub mod feed;
 pub mod jellyfin;
 pub mod library;
+pub mod logins;
 pub mod matroska;
 pub mod mcp;
 pub mod mp4;
@@ -19,7 +21,9 @@ pub mod pages;
 pub mod playback;
 mod png;
 pub mod sample;
+pub mod servers;
 pub mod service;
+pub mod subsonic;
 pub mod subtitles;
 pub mod transport;
 pub mod wire;

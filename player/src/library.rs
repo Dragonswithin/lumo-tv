@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What the player wants from a server with films, music and audiobooks.
 //!
+//! A library can also have two of them: one with everything, and beside it or alone one with nothing
+//! but music. The lists and the songs of both come from the same functions, and only the sign-in
+//! tells them apart.
+//!
 //! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
 //! time and takes one call after the other. Each can last as long as the network does, but not
 //! longer than `PATIENCE`, so the owner is a thread that nobody else has to wait for. Only its
@@ -44,6 +48,15 @@ pub enum Account {
         server: String,
         user: String,
     },
+}
+
+/// What a music server wants to know. It has no `Debug`, so nothing can write down the password.
+#[derive(Clone, Default)]
+pub struct Login {
+    /// Somebody can have typed it, without the scheme.
+    pub address: String,
+    pub name: String,
+    pub password: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +134,8 @@ pub struct Home {
     /// The next episodes of the shows that somebody follows.
     pub next: Vec<Item>,
     pub folders: Vec<Item>,
+    /// If one of two servers does not answer: its name and why. The rest is of the other one.
+    pub silent: Option<(String, &'static str)>,
 }
 
 /// What a picture is made for.
@@ -270,8 +285,17 @@ pub trait Pictures: Send + Sync {
 }
 
 pub trait Library: Send {
-    /// Local status. Never sends a request, including when a code is visible.
+    /// Local status. Never sends a request, including when a code is visible. While a music server is
+    /// all there is, it is the one of that.
     fn identity(&self) -> Account;
+    /// The same of the server with everything alone.
+    fn main_account(&self) -> Account {
+        self.identity()
+    }
+    /// The same of the music server. `None` if this library cannot have one.
+    fn music_account(&self) -> Option<Account> {
+        None
+    }
     /// While a code waits for somebody, this also asks the server whether it was confirmed. So
     /// that happens only as long as somebody looks at it.
     fn account(&mut self) -> Result<Account>;
@@ -279,8 +303,19 @@ pub trait Library: Send {
     fn servers(&mut self) -> Result<Vec<Server>>;
     /// Ask the server at this address for a code. Somebody can have typed it, without the scheme.
     fn sign_in(&mut self, address: &str) -> Result<()>;
-    /// Forget the server and the key. The key ends there, too, if the server answers.
+    /// Forget the server and the key. The key ends there, too, if the server answers. A music server
+    /// stays.
     fn sign_out(&mut self) -> Result<()>;
+    /// Where the music server could be. A guess for the person.
+    fn music_nearby(&self) -> Option<String> {
+        None
+    }
+    fn sign_in_music(&mut self, _login: &Login) -> Result<()> {
+        Err("This library has no place for a music server.")
+    }
+    fn sign_out_music(&mut self) -> Result<()> {
+        Ok(())
+    }
 
     fn home(&mut self) -> Result<Home>;
     /// What is in a folder, a show, a season, an album, a book or what an artist has made, in the order of

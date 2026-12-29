@@ -259,6 +259,7 @@ impl Active {
             begun,
             next,
             folders,
+            silent: None,
         })
     }
     pub(super) fn search(&self, words: &str, until: Instant) -> Result<Vec<Item>> {

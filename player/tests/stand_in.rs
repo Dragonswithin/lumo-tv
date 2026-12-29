@@ -537,9 +537,10 @@ fn a_revoked_viewer_cannot_return_to_the_library() {
 
 mod saved {
     use super::*;
-    use lumo_player::jellyfin::{Allowed, Jellyfin};
     use lumo_player::library::Account;
+    use lumo_player::logins::Allowed;
     use lumo_player::sample::LOOKS;
+    use lumo_player::servers::Servers;
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 
@@ -566,11 +567,11 @@ mod saved {
                 file,
             }
         }
-        fn open(&self) -> std::io::Result<Jellyfin> {
+        fn open(&self) -> std::io::Result<Servers> {
             Allowed::after_reset(&self.base)?
                 .saved(&self.folder, rustls::RootCertStore::empty().into())
         }
-        fn login(&self) -> Jellyfin {
+        fn login(&self) -> Servers {
             let mut library = self.open().unwrap();
             assert_eq!(library.account().unwrap(), Account::Nobody);
             library.sign_in(&self.room.address.to_string()).unwrap();

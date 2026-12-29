@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The TV for `music` and `books`: it takes the frames of a list as fast as they come and says with its
+//! The TV for `music`, `books` and `navidrome`: it takes the frames of a list as fast as they come and says with its
 //! clock that all of them were heard.
 use lumo_line::cast::media::{Kind, Link, Message};
 use lumo_line::player::{Film, News, Order};
 use lumo_player::{
     feed::song::Song,
-    jellyfin::Jellyfin,
     library::{Item, Library},
     pages::Queue,
     playback::{Event, Program},
@@ -25,7 +24,7 @@ pub fn names(items: &[Item]) -> Vec<&str> {
 /// sound of the last stream is in `NAME.aac` then, and its times in `NAME.times`. The answer is what
 /// the screen has shown.
 pub fn play(
-    library: &mut Jellyfin,
+    library: &mut dyn Library,
     queue: Queue,
     to: Duration,
     name: &str,

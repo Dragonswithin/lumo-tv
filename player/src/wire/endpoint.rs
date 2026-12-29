@@ -31,8 +31,23 @@ fn valid_host(host: &str) -> bool {
         })
 }
 
+/// A text as a value in the query of a path.
+pub(crate) fn quote(text: &str) -> String {
+    let mut encoded = String::new();
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
 impl Origin {
-    pub(crate) fn read(address: &str) -> Result<Self> {
+    /// `usual` is the port of a local server without one in its address.
+    pub(crate) fn read(address: &str, usual: u16) -> Result<Self> {
         let address = address.trim();
         if address.len() > 512 {
             return Err(bad());
@@ -48,8 +63,7 @@ impl Origin {
         } else if let Some(rest) = scheme("http://") {
             (false, rest, 80)
         } else {
-            // A bare address is Jellyfin's local server.
-            (false, address, 8096)
+            (false, address, usual)
         };
         let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
         let prefix = path.trim_end_matches('/');

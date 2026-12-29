@@ -18,7 +18,8 @@ mod posters;
 pub use movie::Picture;
 
 pub(super) const LINK: &str = "tv.player";
-const HELP: &str = "Watch films and series and hear music from your Jellyfin server.";
+const HELP: &str =
+    "Watch films and series from your Jellyfin server and hear music from it or from Navidrome.";
 const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Apps.";
 // The guest thread waits ten seconds for a remote page. A local
 // connection to a running process should arrive considerably sooner.
@@ -55,7 +56,7 @@ impl super::Visit {
                     player::NAME,
                     Value::Page {
                         id: LINK.into(),
-                        summary: "Jellyfin".into(),
+                        summary: "Films and music".into(),
                     },
                 )
                 .with_help(HELP),

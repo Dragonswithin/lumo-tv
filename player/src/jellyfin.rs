@@ -9,37 +9,20 @@ mod discovery;
 mod listing;
 mod music;
 mod storage;
+use crate::failure::{ADDRESS, BAD, EXPIRED, GONE, OFFLINE, SAVE, error};
 use crate::library::*;
-use crate::wire::{Client, Denial};
+use crate::logins::{Place, random_id};
+use crate::wire::{Client, Denial, quote};
+use crate::words;
 use rustls::RootCertStore;
 use serde_json::{Value, json};
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-pub use storage::Allowed;
 
-const BAD: &str = "The server sent an unreadable reply.";
-const GONE: &str = "This item is no longer available.";
-const EXPIRED: &str = "Sign in again to see this library.";
-const OFFLINE: &str = "The server is not answering. Check the connection and try again.";
-const ADDRESS: &str = "Use a local name or IP, or enter the full HTTPS address.";
-const SAVE: &str = "Could not save the sign-in on this TV.";
 const FORGET: &str = "Could not clear the saved sign-in. Remove this device on the server.";
 const CODE: &str = "This code has expired. Ask for another one.";
 const REFUSED: &str = "The server refused this code. Ask for another one.";
-
-fn error(e: io::Error) -> &'static str {
-    match e.get_ref().and_then(|cause| cause.downcast_ref::<Denial>()) {
-        Some(Denial::Unauthorized) => return EXPIRED,
-        Some(Denial::Forbidden) => return "This account cannot access that item.",
-        None => {}
-    }
-    match e.kind() {
-        io::ErrorKind::NotFound => GONE,
-        io::ErrorKind::InvalidData => BAD,
-        _ => OFFLINE,
-    }
-}
 
 fn end() -> Instant {
     Instant::now() + PATIENCE
@@ -56,33 +39,7 @@ fn identifier(value: &Value) -> Result<&str> {
 }
 
 fn text(value: &Value, limit: usize) -> Option<String> {
-    let visible = |ch: &char| {
-        !ch.is_control()
-            && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
-    // A second time changes nothing. The saved sign-in is checked that way.
-    let s: String = value
-        .as_str()?
-        .chars()
-        .filter(visible)
-        .skip_while(|ch| ch.is_whitespace())
-        .take(limit)
-        .collect();
-    let s = s.trim_end();
-    (!s.is_empty()).then(|| s.to_owned())
-}
-
-fn quote(s: &str) -> String {
-    let mut encoded = String::new();
-    for byte in s.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            use std::fmt::Write;
-            let _ = write!(encoded, "%{byte:02X}");
-        }
-    }
-    encoded
+    words::clean(value.as_str()?, limit)
 }
 
 fn time(ticks: &Value) -> Duration {
@@ -158,7 +115,7 @@ pub struct Jellyfin {
     device: String,
     roots: Arc<RootCertStore>,
     session: Session,
-    storage: Option<storage::Storage>,
+    storage: Option<Place>,
 }
 
 impl Jellyfin {
@@ -168,6 +125,14 @@ impl Jellyfin {
             roots,
             session: Session::None,
             storage: None,
+        }
+    }
+
+    /// The address of the server that somebody has signed in to.
+    pub(crate) fn address(&self) -> Option<String> {
+        match &self.session {
+            Session::Active(active) => Some(active.client.address()),
+            _ => None,
         }
     }
 
@@ -288,7 +253,7 @@ impl Library for Jellyfin {
         self.session = Session::None;
         let until = end();
         if self.storage.is_some() {
-            self.device = storage::random_id().map_err(|_| SAVE)?;
+            self.device = random_id().map_err(|_| SAVE)?;
         }
         let client = Client::new(address, &self.device, self.roots.clone()).map_err(|_| ADDRESS)?;
         let info = client
@@ -383,16 +348,5 @@ impl Library for Jellyfin {
     }
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {
         self.with(|s, t| s.report(moment, position, t))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn local_permissions_never_revoke_the_login() {
-        assert_ne!(error(io::ErrorKind::PermissionDenied.into()), EXPIRED);
-        assert_ne!(error(io::Error::from_raw_os_error(libc::EACCES)), EXPIRED);
     }
 }

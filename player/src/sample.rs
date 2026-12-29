@@ -9,8 +9,8 @@
 //! behind the names. `Sample::open` gives an empty file, and whoever wants more puts files beside it,
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
-    Account, Data, Home, Item, Kind, Library, Medium, Moment, Picture, Pictures, Range, Result,
-    Server, Song, Title, Track, Wish, books, music::Part, search::ranked,
+    Account, Data, Home, Item, Kind, Library, Login, Medium, Moment, Picture, Pictures, Range,
+    Result, Server, Song, Title, Track, Wish, books, music::Part, search::ranked,
 };
 use std::io::Cursor;
 use std::sync::Arc;
@@ -22,6 +22,9 @@ pub use sound::FOLDER;
 pub const SERVER: &str = "Sample Server";
 pub const ADDRESS: &str = "http://192.0.2.7:8096";
 pub const USER: &str = "Viewer";
+/// Of the music server, together with `USER`.
+pub const PASSWORD: &str = "lantern";
+pub const MUSIC: &str = "Sample Music";
 pub const CODE: &str = "482915";
 /// So often somebody has to look at the code before it is confirmed.
 pub const LOOKS: u32 = 3;
@@ -103,6 +106,8 @@ struct Entry {
 
 pub struct Sample {
     account: Account,
+    /// `None` without a place for a music server.
+    music: Option<Account>,
     looks: u32,
     /// The number of an entry is its place here. The first one is the server itself.
     entries: Vec<Entry>,
@@ -133,6 +138,7 @@ impl Default for Sample {
     /// Somebody is signed in and has begun a few things.
     fn default() -> Self {
         let mut sample = Self {
+            music: None,
             account: Account::SignedIn {
                 server: SERVER.into(),
                 user: USER.into(),
@@ -193,6 +199,15 @@ impl Sample {
         Self {
             account: Account::Nobody,
             ..Self::default()
+        }
+    }
+
+    /// The same with a place for a music server, which takes `USER` and `PASSWORD`. It only has an
+    /// account and no songs of its own.
+    pub fn with_music(self) -> Self {
+        Self {
+            music: Some(Account::Nobody),
+            ..self
         }
     }
 
@@ -330,7 +345,37 @@ fn track(number: usize, stream: &Stream, all: &[Stream]) -> Track {
 
 impl Library for Sample {
     fn identity(&self) -> Account {
+        match (&self.account, &self.music) {
+            (Account::Nobody, Some(music)) => music.clone(),
+            (main, _) => main.clone(),
+        }
+    }
+
+    fn main_account(&self) -> Account {
         self.account.clone()
+    }
+
+    fn music_account(&self) -> Option<Account> {
+        self.music.clone()
+    }
+
+    fn sign_in_music(&mut self, login: &Login) -> Result<()> {
+        if !ADDRESS.ends_with(&login.address) {
+            return Err("No server answers at this address.");
+        }
+        if (&*login.name, &*login.password) != (USER, PASSWORD) {
+            return Err(crate::subsonic::WRONG);
+        }
+        self.music = Some(Account::SignedIn {
+            server: MUSIC.into(),
+            user: USER.into(),
+        });
+        Ok(())
+    }
+
+    fn sign_out_music(&mut self) -> Result<()> {
+        self.music = Some(Account::Nobody);
+        Ok(())
     }
 
     fn account(&mut self) -> Result<Account> {
@@ -380,6 +425,7 @@ impl Library for Sample {
             begun: books::merge(self.items(&self.begun)),
             next: self.items(&self.next),
             folders: self.list(&id(0))?,
+            silent: None,
         })
     }
 

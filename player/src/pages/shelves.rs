@@ -95,6 +95,11 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
     }
     let folders = home.folders.iter().take(60);
     page.rows.extend(folders.map(|item| item_row(item, false)));
+    if let Some((server, why)) = &home.silent {
+        let title = format!("Connect to {} Again", words::cut(server, 40));
+        page.rows
+            .push(Row::new("retry", &title, Value::Action).with_help(why));
+    }
     if page.rows.is_empty() {
         page.rows.push(
             Row::new("retry", "Try Again", Value::Action).with_help("There is nothing here yet."),

@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The music server's side in a few lines. The real one runs in `make check-player-navidrome`.
+use super::names::Top;
+use super::*;
+use crate::logins::tests::Room;
+use serde_json::{Value, json};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener};
+use std::sync::Mutex;
+
+/// It answers each question by its name and its query, and remembers both.
+struct Host {
+    address: SocketAddr,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl Host {
+    fn new(answer: impl Fn(&str, &str) -> Value + Send + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let all = asked.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut head = [0; 4096];
+                let count = stream.read(&mut head).unwrap();
+                let head = String::from_utf8(head[..count].to_vec()).unwrap();
+                assert!(!head.contains("Authorization"));
+                let target = head.split(' ').nth(1).unwrap();
+                let (call, query) = target.split_once('?').unwrap();
+                let call = call.strip_prefix("/rest/").unwrap();
+                let (_, fields) = query.split_once("&f=json").unwrap();
+                all.lock().unwrap().push(format!("{call}{fields}"));
+                let mut reply = answer(call, query);
+                reply["type"] = "navidrome".into();
+                if reply["status"].is_null() {
+                    reply["status"] = "ok".into();
+                }
+                let body = json!({"subsonic-response":reply}).to_string();
+                let length = body.len();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
+                )
+                .unwrap();
+            }
+        });
+        Self { address, asked }
+    }
+
+    fn login(&self) -> Login {
+        Login {
+            address: self.address.to_string(),
+            name: "Nora & Vale".into(),
+            password: "lantern ü".into(),
+        }
+    }
+
+    fn signed_in(&self) -> Subsonic {
+        let mut music = Subsonic::new(roots());
+        music.sign_in(&self.login()).unwrap();
+        self.asked();
+        music
+    }
+
+    /// Since the last time.
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.asked.lock().unwrap())
+    }
+}
+
+fn roots() -> Arc<RootCertStore> {
+    RootCertStore::empty().into()
+}
+
+fn failed(code: i64) -> Value {
+    json!({"status":"failed","error":{"code":code,"message":"Its own words"}})
+}
+
+#[test]
+fn the_login_stays_without_the_password() {
+    let room = Room::new("music-login");
+    let file = room.0.join("music.json");
+    let open = || {
+        let [_, place] = room.places();
+        Subsonic::saved(place, roots())
+    };
+    // As the server checks it.
+    let host = Host::new(|_, query| {
+        let field = |name: &str| {
+            let mut all = query.split('&').filter_map(|field| field.split_once('='));
+            all.find(|(key, _)| *key == name).unwrap().1.to_owned()
+        };
+        assert_eq!(field("u"), "Nora%20%26%20Vale");
+        let is_right = md5::md5(&("lantern ü".to_owned() + &field("s"))) == field("t");
+        if is_right { json!({}) } else { failed(40) }
+    });
+    let mut music = open();
+    let mut login = host.login();
+    login.password.push(' ');
+    assert_eq!(music.sign_in(&login), Err(WRONG));
+    assert!(!file.exists());
+    music.sign_in(&host.login()).unwrap();
+    let account = music.account();
+    let expected = Account::SignedIn {
+        server: "Navidrome".into(),
+        user: "Nora & Vale".into(),
+    };
+    assert_eq!(account, expected);
+    assert!(music.sign_in(&host.login()).is_err());
+    drop(music);
+
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(!saved.contains("lantern"));
+    let mut music = open();
+    assert_eq!(music.account(), account);
+    assert_eq!(music.home(true).unwrap().folders.len(), Top::ALL.len());
+    drop(music);
+    // Another version of Player can have written something else. Films go on without it.
+    for other in ["{}", "nothing", &saved.replace("http://", "http:/")] {
+        std::fs::write(&file, other).unwrap();
+        assert_eq!(open().account(), Account::Nobody, "{other}");
+    }
+    std::fs::write(&file, &saved).unwrap();
+    let mut music = open();
+    music.sign_out().unwrap();
+    assert_eq!(music.account(), Account::Nobody);
+    assert!(!file.exists());
+}
+
+#[test]
+fn entries_keep_what_a_page_needs_and_leave_out_what_has_no_name() {
+    let host = Host::new(|call, _| match call {
+        "getAlbum" => json!({"album":{"id":"Al1","name":"The Tides","song":[
+            {"id":"S1","title":" Low\n","artist":"One","displayArtist":"One & Two","album":"The Tides",
+             "coverArt":"dc-Al1:1","duration":61,"year":2023,"samplingRate":96000,"genres":[{"name":"x"}]},
+            {"id":"S2","title":"\u{200b}","duration":5},
+            {"id":"S3","title":"A film","isVideo":true},
+            {"id":"","title":"No id"},
+            {"id":"S4","title":"High","artist":"One","duration":-1,"year":0},
+        ]}}),
+        "getArtist" => json!({"artist":{"id":"Ar1","name":"One","album":[
+            {"id":"Al2","name":"Later","year":2024},{"id":"Al1","name":"First","artistId":"Ar1"}]}}),
+        "getPlaylist" | "ping" => json!({}),
+        _ => failed(70),
+    });
+    let mut music = host.signed_in();
+    let songs = music.list("sb--al1").unwrap();
+    assert_eq!(host.asked(), ["getAlbum&id=Al1"]);
+    let [low, high] = &songs[..] else {
+        panic!("{songs:?}")
+    };
+    assert_eq!((&*low.id, &*low.name), ("st--s1", "Low"));
+    assert_eq!(low.artist.as_deref(), Some("One & Two"));
+    assert_eq!(
+        (low.length, low.year),
+        (Duration::from_secs(61), Some(2023))
+    );
+    assert_eq!(low.art.as_deref(), Some("sc-dc-2d-al1-3a1"));
+    assert_eq!((high.length, high.year), (Duration::ZERO, None));
+
+    let albums = music.list("sa--ar1").unwrap();
+    let names: Vec<_> = albums.iter().map(|item| item.name.as_str()).collect();
+    assert_eq!(names, ["First", "Later", "Songs"]);
+    // The second album belongs to somebody else, and nothing says that this artist plays in it.
+    let all = music.list(&albums[2].id).unwrap();
+    assert_eq!(all, songs);
+    assert_eq!(music.list("sp-1"), Err(BAD));
+    assert_eq!(music.list("sm-recent"), Err(GONE));
+    assert_eq!(music.list("st--s1"), Err(GONE));
+}
+
+#[test]
+fn a_long_list_comes_in_steps_and_ends_with_a_server_that_repeats_itself() {
+    let album = |number: usize| json!({"id":number.to_string(),"name":format!("Album {number}")});
+    let host = Host::new(move |_, query| {
+        let (_, from) = query.split_once("offset=").unwrap_or(("", "0"));
+        let from: usize = from.parse().unwrap();
+        let list: Vec<_> = (from..1200).take(500).map(album).collect();
+        json!({"albumList2":{"album":list}})
+    });
+    assert_eq!(host.signed_in().list("sm-albums").unwrap().len(), 1200);
+    assert_eq!(host.asked().len(), 3);
+    let list: Vec<_> = (0..500).map(album).collect();
+    let host = Host::new(move |_, _| json!({"albumList2":{"album":list}}));
+    assert_eq!(host.signed_in().list("sm-albums").unwrap().len(), 500);
+}
+
+#[test]
+fn a_song_begins_where_the_server_can() {
+    for can_jump in [true, false] {
+        let host = Host::new(move |call, _| match call {
+            "getSong" => json!({"song":{"id":"S1","title":"Low","duration":10}}),
+            "getOpenSubsonicExtensions" if can_jump => {
+                json!({"openSubsonicExtensions":[{"name":"transcodeOffset","versions":[1]}]})
+            }
+            "getOpenSubsonicExtensions" => failed(0),
+            _ => json!({}),
+        });
+        let mut music = host.signed_in();
+        let mut song = |from: u64| {
+            let song = music.song("st--s1", Duration::from_millis(from)).unwrap();
+            let asked = host.asked();
+            (song.from.as_millis(), asked.last().unwrap().clone())
+        };
+        let plain = "stream&id=S1&format=aac&maxBitRate=320".to_string();
+        assert_eq!(song(0), (0, plain.clone()));
+        if can_jump {
+            assert_eq!(song(3900), (3000, plain.clone() + "&timeOffset=3"));
+            // There would be nothing left at the very end.
+            assert_eq!(song(9990), (8000, plain + "&timeOffset=8"));
+        } else {
+            assert_eq!(song(3900), (0, plain));
+        }
+    }
+}
+
+#[test]
+fn a_song_counts_after_half_of_it_also_while_the_next_one_is_open() {
+    let host = Host::new(|call, query| match call {
+        "getSong" => {
+            let seconds = if query.contains("id=S1") { 100 } else { 3600 };
+            json!({"song":{"id":"S","title":"Low","duration":seconds}})
+        }
+        _ => json!({}),
+    });
+    let mut music = host.signed_in();
+    let seconds = Duration::from_secs;
+    let mut play = |name: &str, heard: u64| {
+        music.song(name, Duration::ZERO).unwrap();
+        music.report(Moment::Begins, Duration::ZERO).unwrap();
+        // The next one is ready by now.
+        music.song("st-9", Duration::ZERO).unwrap();
+        host.asked();
+        music.report(Moment::Plays, seconds(heard)).unwrap();
+        music.report(Moment::Ends, seconds(heard)).unwrap();
+        host.asked()
+    };
+    assert_eq!(play("st--s1", 49), [""; 0]);
+    assert_eq!(play("st--s1", 50), ["scrobble&id=S1&submission=true"]);
+    assert_eq!(play("st--s2", 239), [""; 0]);
+    assert_eq!(play("st--s2", 240), ["scrobble&id=S2&submission=true"]);
+}
+
+#[test]
+fn a_refusal_is_a_sentence_and_ends_no_login() {
+    for (code, why) in [(40, PASSWORD), (50, FORBIDDEN), (70, GONE), (0, BAD)] {
+        let host = Host::new(move |call, _| match call {
+            "ping" => json!({}),
+            _ => failed(code),
+        });
+        let mut music = host.signed_in();
+        assert_eq!(music.list("sm-artists"), Err(why));
+        assert!(matches!(music.account(), Account::SignedIn { .. }));
+        // The page has room for so much.
+        assert!(why.chars().count() <= 80, "{why}");
+    }
+}
+
+#[test]
+fn the_music_server_is_expected_beside_jellyfin() {
+    for (main, music) in [
+        ("http://192.168.1.4:8096", Some("192.168.1.4:4533")),
+        ("http://media.lan/jellyfin", Some("media.lan:4533")),
+        ("http://[fd00::1]:8096", Some("[fd00::1]:4533")),
+        ("https://films.example.org", None),
+    ] {
+        assert_eq!(neighbor(main).as_deref(), music);
+    }
+}

@@ -51,7 +51,7 @@ impl Connection {
             "Preview a playback change. Start only the title open on the TV, or a song or chapter in the list open there. Resume is for a film or the chapter that player_status offers. For other actions use the current ID. Next and previous are for songs and chapters. Seek in milliseconds, or choose a track number from player_title.",
             json!({
                 "action":{"type":"string","enum":["start","resume","pause","play","next","previous","seek","stop","sound","subtitles","subtitles_off"]},
-                "id":{"type":"string","pattern":"^[a-f0-9]{32}(-[0-9]{1,12})?$"},
+                "id":{"type":"string","pattern":"^([a-f0-9]{32}(-[0-9]{1,12})?|st-[a-z0-9-]{1,72})$"},
                 "position_ms":{"type":"integer","minimum":0},
                 "track":{"type":"integer","minimum":0,"maximum":4294967295_u64},
             }),&["id","action"],true));

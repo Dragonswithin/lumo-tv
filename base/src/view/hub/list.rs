@@ -78,6 +78,8 @@ impl Setup {
         match (self, row, busy) {
             (Self::Code, "cancel", false) => "OK cancels this code. Up shows the instructions.",
             (Self::Code, _, _) => "Waiting for approval. Keep this screen open.",
+            (Self::Server, "music", _) => "OK opens the sign-in of a music server.",
+            (Self::Server, "refresh", _) => "OK shows your music.",
             (Self::Server, "discover", true) => "Looking for Jellyfin on your network…",
             (Self::Server, _, true) => "Connecting to Jellyfin…",
             (Self::Server, "address", false) => {

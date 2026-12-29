@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Jellyfin's HTTP client. The same origin supplies lists, remuxed
+//! The HTTP client of both servers. The same origin supplies lists, remuxed
 //! streams, subtitle text and seekable files. No cookies or redirects.
+//! Jellyfin wants to know in a field of each request who asks. A music
+//! server finds that in the path, so its client has no such field.
 mod endpoint;
 mod http;
 #[cfg(test)]
 mod tests;
 use crate::library::PATIENCE;
-pub(crate) use endpoint::Origin;
+pub(crate) use endpoint::{Origin, quote};
 pub(crate) use http::Denial;
 use http::{Body, response};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::io::{self, BufReader, Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::net::TcpStream;
@@ -17,6 +20,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const MAX_JSON: u64 = 2 * 1024 * 1024;
+/// A list that a server gives only as a whole. All artists of a large library are one.
+const MAX_LIST: u64 = 8 * 1024 * 1024;
+/// Where Jellyfin is on a computer of its own.
+pub(crate) const JELLYFIN: u16 = 8096;
 
 fn bad() -> Error {
     ErrorKind::InvalidData.into()
@@ -115,7 +122,8 @@ impl Read for Stream {
 pub struct Client {
     origin: Origin,
     tls: Option<Arc<ClientConfig>>,
-    auth: String,
+    /// Who asks, for Jellyfin.
+    auth: Option<String>,
 }
 
 // Same ARMv7 provider as the existing phone service.
@@ -137,10 +145,23 @@ impl Client {
     /// Create a session for one owner-selected server. The caller
     /// provides the public trust store and a local application ID.
     pub fn new(address: &str, device: &str, roots: Arc<RootCertStore>) -> Result<Self> {
-        let origin = Origin::read(address)?;
         if !safe(device) {
             return Err(bad());
         }
+        let auth = format!(
+            "MediaBrowser Client=\"Lumo Player\", Device=\"Lumo TV\", DeviceId=\"{device}\", Version=\"{}\"",
+            env!("CARGO_PKG_VERSION")
+        );
+        let plain = Self::plain(address, JELLYFIN, roots)?;
+        Ok(Self {
+            auth: Some(auth),
+            ..plain
+        })
+    }
+
+    /// The same without a word about who asks.
+    pub(crate) fn plain(address: &str, port: u16, roots: Arc<RootCertStore>) -> Result<Self> {
+        let origin = Origin::read(address, port)?;
         let tls = if origin.tls {
             if roots.is_empty() {
                 return Err(ErrorKind::PermissionDenied.into());
@@ -154,11 +175,11 @@ impl Client {
         } else {
             None
         };
-        let auth = format!(
-            "MediaBrowser Client=\"Lumo Player\", Device=\"Lumo TV\", DeviceId=\"{device}\", Version=\"{}\"",
-            env!("CARGO_PKG_VERSION")
-        );
-        Ok(Self { origin, tls, auth })
+        Ok(Self {
+            origin,
+            tls,
+            auth: None,
+        })
     }
 
     pub fn address(&self) -> String {
@@ -166,10 +187,11 @@ impl Client {
     }
 
     pub fn signed(mut self, token: &str) -> Result<Self> {
-        if !safe(token) || self.auth.contains("Token=") {
+        let auth = self.auth.as_mut().ok_or_else(bad)?;
+        if !safe(token) || auth.contains("Token=") {
             return Err(bad());
         }
-        self.auth += &format!(", Token=\"{token}\"");
+        *auth += &format!(", Token=\"{token}\"");
         Ok(self)
     }
 
@@ -183,9 +205,12 @@ impl Client {
         let target = self.origin.path(path)?;
         let method = if post.is_some() { "POST" } else { "GET" };
         let mut head = format!(
-            "{method} {target} HTTP/1.1\r\nHost: {}\r\nAuthorization: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
-            self.origin.authority, self.auth
+            "{method} {target} HTTP/1.1\r\nHost: {}\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
+            self.origin.authority
         );
+        if let Some(auth) = &self.auth {
+            head += &format!("Authorization: {auth}\r\n");
+        }
         let body = if let Some(value) = post {
             let body = serde_json::to_vec(value).map_err(|_| bad())?;
             head += &format!(
@@ -214,11 +239,17 @@ impl Client {
         response(BufReader::with_capacity(32 * 1024, channel), at)
     }
 
-    fn bytes(&self, path: &str, post: Option<&Value>, until: Instant) -> Result<Vec<u8>> {
+    fn bytes(
+        &self,
+        path: &str,
+        post: Option<&Value>,
+        most: u64,
+        until: Instant,
+    ) -> Result<Vec<u8>> {
         let response = self.request(path, post, None, until)?;
         let mut data = Vec::new();
-        response.take(MAX_JSON + 1).read_to_end(&mut data)?;
-        if data.len() as u64 > MAX_JSON {
+        response.take(most + 1).read_to_end(&mut data)?;
+        if data.len() as u64 > most {
             return Err(bad());
         }
         remaining(until)?;
@@ -226,23 +257,29 @@ impl Client {
     }
 
     pub fn json(&self, path: &str, post: Option<&Value>, until: Instant) -> Result<Value> {
-        let data = self.bytes(path, post, until)?;
+        let data = self.bytes(path, post, MAX_JSON, until)?;
         if data.is_empty() {
             return Ok(Value::Null);
         }
         serde_json::from_slice(&data).map_err(|_| bad())
     }
 
+    /// Only what `T` has a field for. The rest of a long list takes no memory.
+    pub(crate) fn read<T: DeserializeOwned>(&self, path: &str, until: Instant) -> Result<T> {
+        let data = self.bytes(path, None, MAX_LIST, until)?;
+        serde_json::from_slice(&data).map_err(|_| bad())
+    }
+
     /// Subtitles inside a film arrive as they are. Bytes in another encoding
     /// become replacement characters, and the other lines stay readable.
     pub fn text(&self, path: &str, until: Instant) -> Result<String> {
-        let bytes = self.bytes(path, None, until)?;
+        let bytes = self.bytes(path, None, MAX_JSON, until)?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// A small file, no longer than the longest answer.
     pub fn data(&self, path: &str, until: Instant) -> Result<Vec<u8>> {
-        self.bytes(path, None, until)
+        self.bytes(path, None, MAX_JSON, until)
     }
 
     pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {

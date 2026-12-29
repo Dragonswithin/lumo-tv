@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Server selection and Quick Connect live behind the visit's lock.
 //! Opening a page never broadcasts on the network.
+//!
+//! These are the pages for Jellyfin and the settings. A music server has its own sign-in in
+//! `music_server`. Without Jellyfin, `ROOT` is either its setup or, with a music server, the first
+//! page of that. Then the setup is the page `SETUP`.
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -21,6 +25,9 @@ pub(super) struct Setup {
     failed: Option<&'static str>,
 }
 
+/// The setup of Jellyfin for somebody who already has music.
+pub(super) const SETUP: &str = "setup";
+
 const SEARCH: &str = "Press OK to look for Jellyfin on this network. Choose your server, then approve the TV in a signed-in Jellyfin app.";
 const MANUAL: &str = "Type a local name or IP with Lumo Remote. Port 8096 is automatic. For HTTPS, use the full URL. Use HTTP only on a trusted network.";
 const QUICK: &str = "On a phone or computer signed in to this server, open your Jellyfin profile and choose Quick Connect. Enter the code there. The TV will open your library.";
@@ -38,7 +45,8 @@ impl Setup {
         row
     }
 
-    fn picker(&self) -> Page {
+    /// `offer` leads to the other kind of server.
+    pub(super) fn picker(&self, offer: Option<Row>) -> Page {
         let mut page = Page {
             title: "Set Up Jellyfin".into(),
             about: "Step 1 of 2  ·  Choose a server".into(),
@@ -62,7 +70,13 @@ impl Setup {
             page.rows.push(find("Find Servers", SEARCH));
             page.rows.push(self.entry());
         }
+        page.rows.extend(offer);
         page
+    }
+
+    /// Whether the last attempt has failed, so that its page stays.
+    pub(super) fn has_failed(&self) -> bool {
+        self.failed.is_some()
     }
 
     pub(super) fn search(&mut self, library: &mut dyn Library) {
@@ -123,7 +137,8 @@ impl Setup {
 
     pub(super) fn connect(&mut self, library: &mut dyn Library, address: &str) {
         self.address.clear();
-        if address.len() <= 128 && crate::wire::Origin::read(address).is_ok() {
+        if address.len() <= 128 && crate::wire::Origin::read(address, crate::wire::JELLYFIN).is_ok()
+        {
             self.address.push_str(address);
         }
         self.failed = library.sign_in(address).err();
@@ -184,25 +199,28 @@ fn try_again(why: &str) -> Page {
 impl Visit {
     pub(super) fn root(&mut self, library: &mut dyn Library, poll: bool) -> Page {
         let status = library.identity();
+        let offer = || music_server::offer(library.music_account().as_ref());
+        let offer = offer().filter(|_| !matches!(status, Account::SignedIn { .. }));
         if poll && matches!(status, Account::Code { .. }) {
             return match library.account() {
                 Ok(Account::Code { server, code }) => waiting(server, code, None),
                 // A second library call gets its own time allowance.
                 Ok(Account::SignedIn { .. }) => {
                     self.setup = Setup::default();
+                    self.home = None;
                     Page {
                         title: player::NAME.into(),
                         rows: vec![Row::new("refresh", "Opening…", Value::Action)],
                         ..Page::default()
                     }
                 }
-                Ok(Account::Nobody) => self.setup.picker(),
+                Ok(Account::Nobody) => self.setup.picker(offer),
                 Err(why) => {
                     if let Account::Code { server, code } = library.identity() {
                         waiting(server, code, Some(why))
                     } else {
                         self.setup.failed = Some(why);
-                        self.setup.picker()
+                        self.setup.picker(offer)
                     }
                 }
             };
@@ -213,7 +231,7 @@ impl Visit {
                 // old library and its permissions before showing setup.
                 self.clear_shelves();
                 self.access = Access::Off;
-                self.setup.picker()
+                self.setup.picker(offer)
             }
             Account::Code { server, code } => waiting(server, code, None),
             Account::SignedIn { server, .. } => {
@@ -227,7 +245,7 @@ impl Visit {
                         }
                         Err(why) if !matches!(library.identity(), Account::SignedIn { .. }) => {
                             self.forget();
-                            let mut page = self.setup.picker();
+                            let mut page = self.setup.picker(offer);
                             page.rows.insert(
                                 0,
                                 Row::new("retry", "Try Again", Value::Action).with_help(why),
@@ -242,26 +260,38 @@ impl Visit {
         }
     }
 
-    pub(super) fn settings(&self, user: &str, server: &str) -> Page {
-        Page {
+    pub(super) fn settings(&self, library: &dyn Library) -> Page {
+        let mut page = Page {
             title: "Settings".into(),
-            about: words::cut(server, 64),
-            rows: vec![
-                Row::new("account", "Signed in as", Value::Fact(words::cut(user, 64))),
-                link(
-                    "access",
-                    "Assistant Access",
-                    "access",
-                    match self.access {
-                        Access::Off => "Off",
-                        Access::Read => "Library",
-                        Access::Control => "Playback",
-                    },
-                ),
-                link("logout", "Sign Out", "logout", ""),
-            ],
             ..Page::default()
+        };
+        let main = library.main_account();
+        let is_there = matches!(main, Account::SignedIn { .. });
+        if let Account::SignedIn { server, user } = main {
+            page.about = words::cut(&server, 64);
+            let user = Value::Fact(words::cut(&user, 64));
+            page.rows.push(Row::new("account", "Signed in as", user));
+        } else {
+            page.rows.push(
+                link("main", "Jellyfin", SETUP, "Not set up")
+                    .with_help("Add films, series and books from your Jellyfin server."),
+            );
         }
+        page.rows.extend(music_server::entry(library));
+        page.rows.push(link(
+            "access",
+            "Assistant Access",
+            "access",
+            match self.access {
+                Access::Off => "Off",
+                Access::Read => "Library",
+                Access::Control => "Playback",
+            },
+        ));
+        if is_there {
+            page.rows.push(link("logout", "Sign Out", "logout", ""));
+        }
+        page
     }
 
     pub(super) fn access_page(&self) -> Page {
@@ -326,6 +356,7 @@ impl Visit {
     pub(super) fn forget(&mut self) {
         self.clear_shelves();
         self.setup = Setup::default();
+        self.login = music_server::Form::default();
         self.access = Access::Off;
         self.visible = None;
     }

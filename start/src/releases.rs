@@ -254,8 +254,8 @@ pub fn removes_player(system: &Path, release: &Path) -> Result<bool> {
     Ok(current != release && has_player(&current)? && !has_player(release)?)
 }
 
-/// The previous Player has stopped. Remove just its two known files
-/// and the empty folder. Reject unexpected contents before deleting
+/// The previous Player has stopped. Remove just its known files, a login
+/// and its unfinished successor for each of two servers, and the empty folder. Reject unexpected contents before deleting
 /// anything. Parental controls belong to the TV and survive removal.
 fn forget_player(data: &Path, user: u32) -> Result<()> {
     let folder = data.join("lumo-player");
@@ -278,7 +278,7 @@ fn forget_player(data: &Path, user: u32) -> Result<()> {
         let meta = entry.metadata()?;
         if !matches!(
             entry.file_name().to_str(),
-            Some("session.json" | "session.new")
+            Some("session.json" | "session.new" | "music.json" | "music.new")
         ) || !meta.is_file()
             || meta.uid() != user
             || meta.nlink() != 1
@@ -387,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn player_removal_clears_only_the_two_private_leaf_files() {
+    fn player_removal_clears_only_its_private_leaf_files() {
         let data = std::env::temp_dir().join(format!("lumo-player-data-{}", std::process::id()));
         fs::create_dir(&data).unwrap();
         let user = data.metadata().unwrap().uid();
@@ -417,6 +417,9 @@ mod tests {
         assert!(forget_player(&data, user).is_err());
         fs::remove_file(&pending).unwrap();
         fs::write(&pending, "interrupted").unwrap();
+        for name in ["music.json", "music.new"] {
+            fs::write(app.join(name), "sample").unwrap();
+        }
         assert_eq!(fs::read(&file).unwrap(), b"sample");
         forget_player(&data, user).unwrap();
         forget_player(&data, user).unwrap();

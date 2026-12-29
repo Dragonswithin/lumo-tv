@@ -3,6 +3,7 @@
 //! Back and focus belong to Base. Actions apply to the last page sent.
 mod account;
 mod details;
+mod music_server;
 mod shelves;
 mod songs;
 #[cfg(test)]
@@ -67,6 +68,7 @@ pub struct Visit {
     pub(crate) clients: usize,
     access: Access,
     setup: account::Setup,
+    login: music_server::Form,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
     /// The names of the lists on the way here, for a return to one of them.
@@ -203,15 +205,23 @@ impl Visit {
         if name == player::ROOT {
             return Ok(self.root(library, poll));
         }
-        let status = library.identity();
-        let Account::SignedIn { server, user } = status else {
-            if name == "servers" && matches!(status, Account::Nobody) {
-                return Ok(self.setup.found());
-            }
-            return Err(STALE);
-        };
         match name {
-            "settings" => Ok(self.settings(&user, &server)),
+            music_server::PAGE => return self.login.page(library),
+            // Whoever has no Jellyfin can look for one, with or without music.
+            "servers" | account::SETUP if library.main_account() == Account::Nobody => {
+                return Ok(match name {
+                    "servers" => self.setup.found(),
+                    _ => self.setup.picker(None),
+                });
+            }
+            _ => {}
+        }
+        if !matches!(library.identity(), Account::SignedIn { .. }) {
+            return Err(STALE);
+        }
+        match name {
+            "settings" => Ok(self.settings(library)),
+            music_server::LOGOUT => music_server::logout(library),
             "access" => Ok(self.access_page()),
             "logout" => Ok(self.logout()),
             player::TRACKS if self.song.is_some() => {
@@ -242,6 +252,13 @@ impl Visit {
         }
     }
 
+    /// The first page has the code. It also says why there is none, but not if it has music.
+    fn after_connecting(&self, library: &dyn Library) -> String {
+        let is_hidden = matches!(library.identity(), Account::SignedIn { .. });
+        let stays = is_hidden && self.setup.has_failed();
+        if stays { account::SETUP } else { player::ROOT }.into()
+    }
+
     fn choose(
         &mut self,
         library: &mut dyn Library,
@@ -257,18 +274,20 @@ impl Visit {
                 self.home = None;
                 self.shelf = None;
             }
-            (player::ROOT | "servers", "discover", _) => {
+            (player::ROOT | "servers" | account::SETUP, "discover", _) => {
                 self.setup.search(library);
                 next = "servers".into();
             }
             // Only a visible text row can submit an edited address.
-            (player::ROOT, "address", Choice::Text(address))
+            (player::ROOT | account::SETUP, "address", Choice::Text(address))
             | ("servers", _, Choice::Text(address)) => {
                 self.setup
                     .connect(library, account::server_address(address));
+                next = self.after_connecting(library);
             }
-            (player::ROOT, "reconnect", _) => {
+            (player::ROOT | account::SETUP, "reconnect", _) => {
                 self.setup.retry(library)?;
+                next = self.after_connecting(library);
             }
             ("servers", _, Choice::Action) => {
                 let i: usize = row
@@ -277,6 +296,14 @@ impl Visit {
                     .ok_or(STALE)?;
                 let address = self.setup.servers.get(i).ok_or(STALE)?.address.clone();
                 self.setup.connect(library, &address);
+                next = self.after_connecting(library);
+            }
+            (music_server::PAGE, _, _) => {
+                if !self.login.choose(library, row, choice) {
+                    next = name.into();
+                } else {
+                    self.forget();
+                }
             }
             (player::ROOT, "cancel", _)
                 if !matches!(library.identity(), Account::SignedIn { .. }) =>
@@ -293,6 +320,10 @@ impl Visit {
             ("logout", "confirm", _) => {
                 self.forget();
                 library.sign_out()?;
+            }
+            (music_server::LOGOUT, "confirm", _) => {
+                self.forget();
+                library.sign_out_music()?;
             }
             ("access", id, _) => {
                 self.access = match id {

@@ -4,6 +4,20 @@
 use crate::library::{Item, Kind, Medium, Picture, Range, Title, Track};
 use std::time::Duration;
 
+/// A text of a server as one line of at most `limit` letters. `None` if nothing can be seen of it.
+pub(crate) fn clean(text: &str, limit: usize) -> Option<String> {
+    let visible = |ch: &char| {
+        !ch.is_control()
+            && !matches!(ch, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    // A second time changes nothing. The saved sign-in is checked that way.
+    let letters = text.chars().filter(visible);
+    let letters = letters.skip_while(|ch| ch.is_whitespace());
+    let line: String = letters.take(limit).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_owned())
+}
+
 /// How long something is, such as `1 h 32 min`. Less than a minute counts as one.
 pub fn long(time: Duration) -> String {
     let minutes = time.as_secs().div_ceil(60);
