@@ -418,4 +418,81 @@ on `7d82fd6c703e`. The 1040-row film decoded 235 pictures in
 both runs. Stale pictures increased from three to 14 and those
 passed over on display from 30 to 39. Counting only gaps would
 have concealed that loss. The owner did not observe the panel.
-Restore the shorter lead.
+We restored the shorter lead pending a comparison in alternating order.
+
+## What six upright runs tell us
+
+Counts vary from one play to the next. To check the earlier
+decisions, take the difference between two six-play sums, keep
+its absolute value and count ties. There are 924 ways to assign
+six of the twelve readings to the first group. These are the
+results for distinct pictures. The first comparison uses the
+earlier launcher. The next three use shared redraws as the
+control.
+
+| Change | Pictures out of 1440 | Assignments at least as far apart | Two-sided fraction |
+| --- | ---: | ---: | ---: |
+| Share a redraw | 1333 → 1367 | 60 | 0.065 |
+| Increase packet lead | 1367 → 1350 | 372 | 0.403 |
+| Limit early discards | 1367 → 1381 | 410 | 0.444 |
+| Start preparing at 25 ms | 1367 → 1362 | 674 | 0.729 |
+
+These fractions assume interchangeable plays. The TV ran four
+plays in one visit and two in another. The versions ran at
+different times. With only two visits per version, treating
+each run as independent can exaggerate the evidence. None of
+the four comparisons establishes a repeatable change in the
+number of distinct pictures. The shared redraw still saved
+80 repeated draws in these runs.
+
+Gaps over 50 ms tell a different story. With shared redraws,
+the first visit averaged 37.75 gaps per play and the second
+38.5. With 25 ms preparation these fell to 24 and 23.5. The
+two visits averaged 226 and 229 distinct pictures, close to
+the control's 226.5 and 230.5. The earlier decision to stay
+at 16.667 ms relied on a single 1040-row run and a single
+longest upright gap. Both warrant a comparison in alternating
+order before drawing a conclusion about motion.
+
+## Alternating the preparation time on the TV
+
+We compared the two launchers again on December 29 UTC. Base,
+the receiver library, graphics and Web Engine stayed the same.
+A used the installed 16.667 ms on `995ac55aab36`. B used the
+same 25 ms launcher as the earlier test, paired with this Base
+in `7822efe468b5`. The guest proved the pair and inverse. The
+TV ran A, B, B, A with the normal update and rollback. Each
+visit started Cast from HDMI-5 and alternated the two silent
+films three times. The first comparison began with the wide
+film, the second with the upright one. No status polls or live
+log reads during playback. All 24 plays finished.
+
+These films exercise software decoding. The 1920×1040 sample
+at 24 fps has 16 references and declares H.264 High level 5.1.
+At eight references the same size previously [delivered all 240
+in hardware](movie-completion.md#reference-checks-before-the-decoder).
+The 720×1280 sample at 30 fps declares High 3.1. Its coded
+height exceeds 1088 rows. Neither result describes ordinary
+landscape 720p or a comparison with playback under stock software.
+
+| Visit | Wide pictures / 720 | Wide gaps >50 ms | Upright pictures / 720 | Upright gaps >50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 589 | 267 | 697 | 98 |
+| B1 | 572 | 265 | 691 | 92 |
+| B2 | 596 | 259 | 680 | 94 |
+| A2 | 585 | 311 | 690 | 117 |
+
+The wide film lost 17 distinct pictures in the first comparison
+and gained 11 in the second. The earlier 20-picture loss did
+not repeat consistently. Gaps fell by two and 52. The upright
+film lost six and ten pictures while gaps fell by six and 23.
+Four of six upright plays on A reached the 230-picture target.
+Three of six did on B. The viewer saw choppy motion during B1,
+with no apparent image corruption.
+
+We kept the installed 16.667 ms. The 25 ms setting reduced
+long gaps in both comparisons, with a small loss of distinct
+pictures in both upright sessions. Two visits per version do
+not settle the size of either effect. Next isolate the cost
+of drawing the decoded picture. Check what the viewer sees
+alongside both counters. No decision depends on one longest gap.
