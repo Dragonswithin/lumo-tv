@@ -456,7 +456,8 @@ volume steps or texts, is Lumo's own, with the reason beside it.
 ## Build and test
 
 ```sh
-make test-base                 # all checks of the five crates on a PC
+make check-line-users          # after a shared line change, compile each direct user's tests
+make test-base                 # host checks for the core crates
 make build-base OUT=FOLDER     # the programs for the TV, and lumo-system.tar with all of them
 make check-base-remote         # Lumo Remote's own tests against lumo-phone
 ```

@@ -303,6 +303,14 @@ VIEW
             install -D -m 644 "$work/one/$name" "$out/libcast_lumo.so"
         fi
         echo 'The two builds of libcast_lumo.so match.' ;;
+    check-line-users)
+        # Shared enum or message changes can leave test-only matches
+        # incomplete. Reuse one build directory without running the suites.
+        for manifest in */Cargo.toml; do
+            grep -qE '^[[:space:]]*lumo-line[[:space:]]*=' "$manifest" || continue
+            echo "== ${manifest%/*}"
+            cargo test "${flags[@]}" --manifest-path "$manifest" --no-run
+        done ;;
     test-cast-player)
         cargo fmt --manifest-path cast/Cargo.toml --check
         cc -std=gnu11 -O2 -Wall -Wextra -Werror cast/tests/reader.c -o "$work/reader"
