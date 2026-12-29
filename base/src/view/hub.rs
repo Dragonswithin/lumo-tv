@@ -118,6 +118,12 @@ impl Hub {
         }
         if self.name != ROOT || self.page.about != self.source {
             let source = format!("From {}", self.source);
+            let source = if self.name.starts_with("player.") {
+                let left = list::player_heading_end();
+                SMALL.fit(&source, (end - left - 32).max(0))
+            } else {
+                source.as_str().into()
+            };
             right(canvas, &SMALL, end, 127, SOFT, &source);
         }
     }

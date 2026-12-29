@@ -284,3 +284,25 @@ Cast identity, Web Engine and optional Player all checked out.
 HDMI-5 returned at 1080p120 SDR with low latency on and the same
 audio settings. No new handset was paired on the reference set.
 The exact undo package restores `32b464723f99`.
+
+## Signing in from the sofa
+
+The original Player tried a single limited broadcast and waited
+one second. A disposable network without a default route reproduced
+a failure before Jellyfin even saw it. The new
+[local search](../../player/README.md#finding-a-server) asks on the
+connected subnet and retries if necessary. A matching HTTPS reply
+is eligible without weakening the certificate check on selection.
+
+With the revised setup pages, the isolated server check corrected
+a mixed-case Jellyfin Web address, canceled an unapproved code,
+found Jellyfin 12.4 in 612 ms, signed in and signed out. The TV's
+local network may have different discovery settings or filtering.
+
+The Base layout keeps the two steps visible. A viewer can move down
+once to type instead. A second search puts the first answer in focus.
+The confirmation code is also drawn in two groups of three in the
+large number font. Back on the waiting page cancels the code.
+A focused host check verified that status reads hide the code
+and address. Five sample screens were checked at 1920 × 1080 in
+the host renderer. Physical setup and readability are still open.

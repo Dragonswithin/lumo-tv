@@ -119,7 +119,10 @@ and the earlier manager comparison have different scope.
   through sign-in, then rose between Play and the first pause. On
   another it stayed zero until at least the early read after Play.
   Check the cause and resume with Jellyfin on the TV.
-  Physical removal and home network discovery still need proof.
+  [Server discovery and setup](changes/player-install.md#signing-in-from-the-sofa)
+  passed with a disposable local Jellyfin server. The owner saw no
+  servers on the prior TV build. Home network discovery on the new
+  build and physical removal still need proof.
 
 ## Release blockers and hardware limits
 

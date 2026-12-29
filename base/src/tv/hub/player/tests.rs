@@ -758,3 +758,65 @@ fn local_focus_waits_for_the_presented_visit_and_never_returns_its_text() {
     tv.presented(&scene(&tv, false));
     assert_eq!(read(&tv), (json!("movie"), json!(null), json!(null)));
 }
+
+#[test]
+fn setup_focuses_the_answer_and_back_cancels_only_the_pending_code() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let focus = |tv: &Tv| tv.hub.as_ref().unwrap().row().unwrap().id.clone();
+    let action = |id: &str| Row::new(id, id, Value::Action);
+    let address = || {
+        Row::new(
+            "address",
+            "Server Address",
+            Value::Text(Question {
+                title: "Server Address".into(),
+                text: String::new(),
+                shortest: 1,
+                longest: 128,
+                secret: false,
+            }),
+        )
+    };
+    let picker = || vec![action("discover"), address()];
+    answer(&mut tv, ROOT, picker(), now);
+    assert_eq!(focus(&tv), "discover");
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, "servers", picker(), now);
+    press(&mut tv, Key::Ok, now);
+    let mut results = picker();
+    results.insert(0, action("server.0"));
+    answer(&mut tv, "servers", results, now);
+    assert_eq!(focus(&tv), "server.0");
+    press(&mut tv, Key::Ok, now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![
+            Row::new("code", "Your code", Value::Fact("001209".into())),
+            action("cancel"),
+        ],
+        now,
+    );
+    assert_eq!(focus(&tv), "code");
+    press(&mut tv, Key::Back, now);
+    let ask = tv.ask_hub().unwrap();
+    assert!(matches!(&ask.order, Request::Choose{row,choice:Choice::Action,..} if row=="cancel"));
+    send(&mut tv, ask, ROOT, picker(), now);
+    tv.pass(now + LOGIN);
+    assert!(tv.ask_hub().is_none());
+    assert_eq!(focus(&tv), "discover");
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Ok, now);
+    tv.answer(r#"{"order":"type","text":"cinema.invalid"}"#, now);
+    press(&mut tv, Key::Ok, now);
+    answer(
+        &mut tv,
+        ROOT,
+        vec![action("reconnect"), address(), action("discover")],
+        now,
+    );
+    assert_eq!(focus(&tv), "reconnect");
+    press(&mut tv, Key::Back, now);
+    assert!(tv.player_visit().is_none());
+}
