@@ -142,6 +142,20 @@ fn a_tv_with_nothing_but_lumo_has_one_release() {
     assert!(!releases::has_next(&system.join("original")));
     assert_eq!(tv.start().unwrap(), "1");
 
+    // It leaves no trace once another one comes, or each try would take more of the partition.
+    let other = tv.archive("4", "A");
+    tv.below(|system| {
+        let running = system.join(format!("lumo/r-{a}"));
+        let release = releases::offer(system, &other, &running)?;
+        assert!(!system.join(format!("lumo/r-{b}")).exists());
+        assert!(running.exists() && releases::is_kept(system, &running));
+        assert_eq!(releases::next(system), Some(release));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(tv.start().unwrap(), "4");
+    assert_eq!(tv.start().unwrap(), "1");
+
     // One that somebody keeps is the only one afterwards.
     tv.below(|system| releases::offer(system, &two, &system.join(format!("lumo/r-{a}"))))
         .unwrap();
