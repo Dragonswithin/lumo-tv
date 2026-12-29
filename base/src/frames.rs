@@ -356,7 +356,7 @@ impl Target<'_> {
                 done = call(self.driver, self.first + y, picture, y, part);
             }
         };
-        copy.follow_blocks(picture, y, columns, write);
+        copy.follow(picture, y, columns, &mut [(); WIDTH / 2], |(), _| (), write);
         done
     }
 }

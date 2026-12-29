@@ -905,3 +905,35 @@ The totals for updates, calls and pixels matched. Compare the
 on the TV. Check the two movements, slide, film and key replies
 separately. Reverting the changes to `frames.rs` and `raster.rs`
 returns driver calls to pair comparisons.
+
+### First 4K visit with whole-block comparisons
+
+On `d659bb402b6c` the TV chose calls again, 24 ns per pair against
+125 ns for stores. Use the same video-only 4K60 HDR10 clip as the
+[first visit with letter bounds](#first-4k60-visit-with-letter-bounds).
+Open Settings at +4 s from PLAYING, 840 ms between keys. Read
+focus and counts between presses. No streaming log or Cast status
+polls during the walk.
+
+| Move | Single | Double | Longer |
+| --- | ---: | ---: | ---: |
+| Open Settings | 2 | 0 | 2 |
+| Down twice | 3 | 11 | 0 |
+| Picture down | 68 | 6 | 0 |
+| Picture up | 70 | 4 | 0 |
+| Enter, Back, Exit | 45 | 0 | 0 |
+| Total | 188 | 21 | 2 |
+
+The earlier walk had 197/219 single steps and four longer than
+two refreshes. The first two moves gave 3/13 single steps then
+and 3/14 here. Here they averaged 4.142 ms painting, 9.626 ms
+waiting for the buffer and 13.114 ms writing. Preparing the
+opening took 10.661 ms and three waits for rows totaled 235.138 ms.
+All 18 targets reached. Slowest key reply 26.5 ms. All 1,440
+pictures shown by the counters. No observer. HDMI-5 restored.
+
+There is no measured improvement to those first two moves on
+the TV. Return to one comparison path for both writers. The host
+saving of about 14 microseconds per Settings update does not
+justify maintaining two paths. Investigate what makes the first
+slide wait for rows while the movie is arriving.
