@@ -66,6 +66,38 @@ with the test server already offline. The local login was absent.
 HDMI-5 returned at 1080p120 SDR with low latency on and the same
 sound settings. Test recordings were analyzed locally and deleted.
 
+### Matroska timing on the TV
+
+On `2f4561eaaa97` the native app opened two 12-second Matroska
+files from the [test server](#resume-with-the-test-server). Both
+used 960×540 H.264 with three reference pictures, one keyframe a
+second and a silent AAC track. Both had a picture every 40 ms.
+The encoder's sequence timing was removed from every header.
+All 300 decoded pictures in each file matched the original on the
+host. Only the Matroska frame duration disagreed in the second
+case. The server still described both as 25 fps.
+
+| Default duration | First rate reported by the TV | Counted as shown | Media clock waits |
+| --- | ---: | ---: | --- |
+| 40,000,000 ns (25 fps) | 25 | 300/300 | 11 ms at 78 ms |
+| 41,666,667 ns (24 fps) | 60 | 300/300 | 355 ms at zero, 11 ms at 26 ms |
+
+The different opening rates show that Base used the file declaration
+together with the timestamps. On disagreement it kept the higher
+decoder limit. The second film still ran for about twelve seconds.
+Neither total proves the cadence on the panel. There was one guard
+read during the first start and no TV polling during the second film.
+The first was also the first film after a restart. The difference in
+startup waits cannot be assigned to the file declaration alone.
+
+The guard stayed at zero through selection and the early read,
+before the server reported playback. It reached one by the end of
+the first film and stayed there. No corresponding warning was logged.
+Both films returned to the same search result. Both sign-outs reached
+the server, the local account was gone and HDMI-5 and sound settings
+were restored. A correctly declared 24 fps file, MP4 and a panel
+check remain open.
+
 ## Evidence on December 28, 2026
 
 The [Jellyfin client](../player/src/jellyfin.rs) ran against a disposable
@@ -157,8 +189,8 @@ the measured opening and raise the limit for a faster section.
 A conflicting file declaration still selects the decoder ceiling.
 [Physical Cast results](changes/movie-completion.md#following-faster-sections-on-83b97f471aa0)
 show the cost of a switch. A flat 24 or 25 fps test film kept
-its even line. The separate Player file hint still needs a TV
-trial. Check panel motion separately.
+its even line. The [Player trial on the TV](#matroska-timing-on-the-tv)
+checked a match and a conflict. Check panel motion separately.
 
 Install matching Base and Player versions. A version 1 pair
 can be restored together. A version 1 client cannot send a

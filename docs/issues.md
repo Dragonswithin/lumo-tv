@@ -111,10 +111,14 @@ and the earlier manager comparison have different scope.
   Both paused jumps reached the expected server times. Resume
   worked with the test server. The [final pause report](changes/player-install.md#the-final-paused-position)
   matched the position saved on Back, previously 132 ms apart.
-  The memory guard rose by one on three first movie visits after
-  restart. On the third it stayed zero through sign-in, then rose
-  between Play and the first pause. Check the cause and resume
-  with Jellyfin on the TV.
+  [Untimed AVC](lumo-player.md#matroska-timing-on-the-tv) with 25 fps
+  timestamps started at 25 with the matching Matroska declaration
+  and 60 when the file said 24. Both reached 300/300. Check MP4,
+  motion and the first visible picture. The memory guard rose by
+  one on four first movie visits after restart. In one it stayed zero
+  through sign-in, then rose between Play and the first pause. On
+  another it stayed zero until at least the early read after Play.
+  Check the cause and resume with Jellyfin on the TV.
   Physical removal and home network discovery still need proof.
 
 ## Release blockers and hardware limits
