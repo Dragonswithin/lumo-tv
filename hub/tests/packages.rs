@@ -185,6 +185,52 @@ fn validate_the_entire_graph_before_offer_or_install() {
 }
 
 #[test]
+fn publisher_follows_the_complete_offer_and_installed_copy_separately() {
+    let shelf = Scratch::new("source");
+    let data = Scratch::new("identity");
+    for (_, app) in Catalog::load(&catalog()).offers {
+        assert_eq!(app.publisher(), Some("Lumo TV"));
+    }
+    let mut app = example();
+    offer(&shelf.0, &app);
+    let mut hub = Hub::open(&data.0, &shelf.0).unwrap();
+    let page = hub.page("detail.scoreboard", INPUTS).unwrap();
+    assert!(page.about.starts_with("Lumo TV"));
+    assert!(page.rows[0].help.starts_with("Lumo TV"));
+    assert!(page.rows[0].help.contains("No network"));
+    select(&mut hub, "detail.scoreboard", "install");
+
+    // This catalog still offers the same title and ID, but a press of
+    // Blue no longer adds a point. An ID or version alone cannot tell.
+    app.screens[0].choices[0].count = None;
+    assert!(app.valid());
+    assert_eq!(app.publisher(), None);
+    app.version = u32::MAX;
+    app.title = "Name on the new package".into();
+    offer(&shelf.0, &app);
+    let mut hub = Hub::open(&data.0, &shelf.0).unwrap();
+    let page = hub.page("detail.scoreboard", INPUTS).unwrap();
+    assert!(page.about.starts_with("Lumo TV"));
+    let upgrade = page.rows.iter().find(|row| row.id == "update").unwrap();
+    assert!(upgrade.help.starts_with("Publisher unverified"));
+    assert!(upgrade.help.contains(&format!("Version {}", app.version)));
+    assert!(upgrade.help.contains("No network"));
+    assert!(upgrade.help.contains(&app.title));
+    assert!(upgrade.help.contains(&format!("{} bytes", app.bytes())));
+    select(&mut hub, "detail.scoreboard", "update");
+    let hub = Hub::open(&data.0, &shelf.0).unwrap();
+    let page = hub.page("detail.scoreboard", INPUTS).unwrap();
+    assert!(page.about.starts_with("Publisher unverified"));
+    // Base reserves 44 pixels on either side of a 672-pixel panel.
+    assert!(lumo_base::text::SMALL.width(&page.about) <= 672 - 2 * 44);
+    assert!(
+        page.rows[0]
+            .help
+            .contains(&format!("{} bytes", app.bytes()))
+    );
+}
+
+#[test]
 fn a_changed_offer_or_a_stale_key_never_installs_the_wrong_revision() {
     let shelf = Scratch::new("offers");
     let data = Scratch::new("upgrade");

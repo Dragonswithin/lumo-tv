@@ -83,8 +83,10 @@ The store accepts small applications made for this remote. The sample
 | [Quick Count](catalog/quickcount.lumo) | Five questions, a score, answers and replay | Current question and score |
 | [Lantern Bay](catalog/lanternbay.lumo) | Choose a path through a lighthouse mystery with three endings | Current scene |
 
-Select an offer to see its purpose, version, **installed package bytes**
-and permissions. Install writes a verified copy. Open starts the first
+Select an offer to see its publisher, purpose, version, size in bytes
+and permissions. The heading describes the installed copy when there
+is one. Highlight **Update** to review the new package separately,
+including a change of name. Install writes a verified copy. Open starts the first
 screen. Each remote choice advances the app. Leaving ends that play
 session. A higher offered version can replace an installed copy. Turn off
 hides an app and removes its pin. Remove asks separately with **Keep app**
@@ -108,8 +110,12 @@ has a versioned graph of at most 32 screens, up to four choices per screen
 and two optional counters. Each transition needs a remote press. There
 is no access to files, network, shell, credentials, TV commands or other
 apps. Hub checks names, fields, lengths, destinations, duplicate choices
-and reachability before accepting an offer. Local validation does not
-authenticate a publisher. Use a known catalog. Android, browser, streaming
+and reachability before accepting an offer. The publisher is **Lumo TV**
+only for a complete match with one of the three apps built into this
+version of Hub. A new version with the same ID, a changed choice or a
+different title shows **Publisher unverified**. This tells you who
+made the app as defined here. It cannot tell who delivered the file.
+Use a known catalog. Android, browser, streaming
 and arbitrary Linux binaries are outside this format. None of those is
 presented as working here.
 
@@ -216,8 +222,8 @@ are absolute. There is no new network listener.
 | Tool | Result |
 | --- | --- |
 | `hub_status` | Check the connection, sample or local scope, layout, default shortcuts, permissions, saved favorites and revision. |
-| `hub_catalog` | Installed and available versions, bytes and skipped packages. |
-| `hub_app` | Inspect a package by ID, including its first screen. |
+| `hub_catalog` | Separate titles, versions, publishers and sizes for installed copies and offers. A null publisher for a listed version means unverified. Also reports permissions and skipped packages. |
+| `hub_app` | Inspect a package by ID, including its publisher, permissions and first screen. |
 | `hub_preview` | Follow numbered choices in a fresh, isolated session. Try `{"id":"quickcount","choices":[2,1,3,2,1]}`. |
 | `plan_favorites` | Review one ordered replacement with its undo and a ten-minute lifetime. A null list restores the defaults. |
 | `apply_favorites` | Requires the latest plan, unchanged state and `confirm: true`. A successful plan is used once. |
