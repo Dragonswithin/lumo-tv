@@ -42,6 +42,7 @@ pub use hearing::connect as connect_guest;
 
 /// The phone service creates its own identity here on its first start.
 pub const PHONE_FOLDER: &str = "/data/lumo-phone";
+pub(crate) const HUB_FOLDER: &str = "/data/lumo-hub";
 
 struct Program {
     path: &'static str,
@@ -112,7 +113,7 @@ const PROGRAMS: [Program; 5] = [
         path: "/system/bin/lumo-hub",
         needs_file: "/system/bin/lumo-hub",
         folder: "/tmp/lumo-hub",
-        settings: "/data/lumo-hub",
+        settings: HUB_FOLDER,
         switch: &HUB,
         needs: &HUB,
         limit: Some(LIMIT),

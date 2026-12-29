@@ -45,6 +45,7 @@
 //!   program in the same network has done so for certain. This also comes from `lumo-cast`.
 //! - `{"order":"settings"}` and `{"order":"screen"}` describe the TV for somebody who
 //!   cannot see it, see `report`.
+//! - `{"order":"apps"}` lists installed app IDs, names, availability and locks.
 //! - `{"order":"graphics"}` reads the base's cumulative local display counters.
 //! - `{"order":"focus"}` reads a fixed location and row for local menu measurements.
 //!
@@ -176,7 +177,7 @@ pub fn order_of(line: &str) -> Option<String> {
 pub fn only_asks(line: &str) -> bool {
     let order = order_of(line).unwrap_or_default();
     [
-        "state", "settings", "screen", "web", "graphics", "focus", "input",
+        "state", "settings", "screen", "web", "graphics", "focus", "input", "apps",
     ]
     .contains(&order.as_str())
 }
@@ -184,6 +185,15 @@ pub fn only_asks(line: &str) -> bool {
 impl Tv {
     /// Answer a line of another program, and do what it asks for.
     pub fn answer(&mut self, line: &str, now: Instant) -> (Vec<String>, Option<Order>) {
+        self.answer_with(line, now, None)
+    }
+
+    pub(crate) fn answer_with(
+        &mut self,
+        line: &str,
+        now: Instant,
+        apps: Option<&super::apps::Inventory>,
+    ) -> (Vec<String>, Option<Order>) {
         // The main loop does nothing else for a pure question, see `only_asks`.
         self.time.pass(now);
         let fields = Fields(read(line).unwrap_or_default());
@@ -191,6 +201,7 @@ impl Tv {
         let mut answer = Vec::new();
         let words = match order {
             "state" => Some(("state", self.state())),
+            "apps" => Some(("apps", self.app_list(apps.unwrap_or(&Default::default())))),
             "settings" => Some(("settings", self.describe_settings())),
             "screen" => Some(("screen", self.describe_screen())),
             "web" => Some(("web", self.web_display())),
@@ -255,7 +266,9 @@ impl Tv {
         let key = || Key::named(fields.text("key")?);
         let key = || key().ok_or("no such key");
         match order {
-            "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus" => Ok(None),
+            "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus" | "apps" => {
+                Ok(None)
+            }
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
                 let accepted = match fields.get("ticket") {

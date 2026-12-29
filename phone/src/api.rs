@@ -102,6 +102,7 @@ impl Interface {
         match path {
             about::DEVICE => Ok(about::device(&self.device)),
             about::POWER => about::power(&mut *self.base),
+            inputs::APPS => inputs::installed(&mut *self.base),
             inputs::APP => inputs::current_app(&State::ask(&mut *self.base)?),
             launch::PATH | keys::PATH | pairing::START | pairing::PAIR | pairing::CANCEL => {
                 Err(Refusal::NOT_SUPPORTED)
@@ -123,7 +124,7 @@ impl Interface {
         let base = &mut *self.base;
         match path {
             keys::PATH => keys::press(base, body),
-            inputs::APP => Err(Refusal::READ_ONLY_ERROR),
+            inputs::APP | inputs::APPS => Err(Refusal::READ_ONLY_ERROR),
             pairing::START | pairing::PAIR | pairing::CANCEL => {
                 let pairing = &mut self.pairing;
                 let item = pairing.answer(base, &mut self.phones, now, (path, body))?;

@@ -455,8 +455,7 @@ fn stay(
         // due. The screen has this state already.
         if is_same && Instant::now() < other {
             if let Ok(Event::Question(question)) = event {
-                let (answer, _) = tv.answer(&question.line, Instant::now());
-                question.answer(answer);
+                question.respond(&mut tv, Instant::now());
             }
             continue;
         }
@@ -529,11 +528,7 @@ fn stay(
                 tv.takes_movies(has_decoder);
                 None
             }
-            Ok(Event::Question(question)) => {
-                let (answer, order) = tv.answer(&question.line, Instant::now());
-                question.answer(answer);
-                order
-            }
+            Ok(Event::Question(question)) => question.respond(&mut tv, Instant::now()),
             Ok(Event::Guest(reply)) => {
                 tv.hear_guest(&reply, Instant::now());
                 None

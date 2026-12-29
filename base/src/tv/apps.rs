@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Local app inventory for paired phones. The socket thread reads
+//! committed manifests on demand. No Hub visit, launch or write.
+//! Only public app identities reach the TV loop, never pins, screen
+//! contents, session data, paths or catalog offers.
+use super::Tv;
+use crate::parts::HUB_FOLDER;
+use crate::settings::general::{HUB, PLAYER};
+use lumo_line::{hub, json::Value, player, web};
+use std::collections::BTreeSet;
+use std::fs::OpenOptions;
+use std::io::{self, ErrorKind, Read};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::Path;
+
+struct App {
+    id: String,
+    name: String,
+    enabled: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Inventory {
+    apps: Vec<App>,
+    incomplete: bool,
+}
+
+// Bound the read to Hub's twelve installed packages and their metadata.
+// Hub alone may touch its staging file, even during a concurrent install.
+const LIMIT: usize = 12 * 16 * 1024 + 4096;
+
+fn packages(folder: &Path, owner: u32) -> io::Result<Vec<App>> {
+    let dir = folder.symlink_metadata()?;
+    if !dir.is_dir() || dir.uid() != owner || dir.mode() & 0o077 != 0 {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(folder.join("library.json"))?;
+    let meta = file.metadata()?;
+    if !meta.is_file()
+        || meta.uid() != owner
+        || meta.nlink() != 1
+        || meta.mode() & 0o077 != 0
+        || meta.len() > LIMIT as u64
+    {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut data = Vec::new();
+    file.take(LIMIT as u64 + 1).read_to_end(&mut data)?;
+    if data.len() > LIMIT {
+        return Err(ErrorKind::FileTooLarge.into());
+    }
+    let library: serde_json::Value = serde_json::from_slice(&data)?;
+    let items = library["apps"]
+        .as_array()
+        .filter(|v| v.len() <= 12)
+        .ok_or(ErrorKind::InvalidData)?;
+    let mut seen = BTreeSet::new();
+    let mut apps = Vec::new();
+    for item in items {
+        let package = &item["app"];
+        let id = package["id"]
+            .as_str()
+            .filter(|s| hub::valid_package(s))
+            .ok_or(ErrorKind::InvalidData)?;
+        let title = package["title"].as_str().ok_or(ErrorKind::InvalidData)?;
+        if !seen.insert(id)
+            || package["format"] != 1
+            || title.trim().is_empty()
+            || title.len() > 24
+            || !title.bytes().all(|b| (32..=126).contains(&b))
+        {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        apps.push(App {
+            id: format!("app.{id}"),
+            name: title.trim().into(),
+            enabled: item["enabled"].as_bool().ok_or(ErrorKind::InvalidData)?,
+        });
+    }
+    Ok(apps)
+}
+
+impl Inventory {
+    pub(crate) fn read() -> Self {
+        Self::at(
+            Path::new(HUB_FOLDER),
+            7346,
+            Path::new(web::EXTRAS),
+            Path::new(web::PROGRAM).is_file(),
+        )
+    }
+
+    fn at(folder: &Path, owner: u32, extras: &Path, browser: bool) -> Self {
+        let mut found = Self::default();
+        match packages(folder, owner) {
+            Ok(apps) => found.apps = apps,
+            Err(e) => found.incomplete = e.kind() != ErrorKind::NotFound,
+        }
+        let ready = browser && web::ready(extras);
+        match web::apps(extras) {
+            Ok(apps) => {
+                let mut seen = BTreeSet::new();
+                for item in apps {
+                    if !seen.insert(item.id.clone()) {
+                        found.incomplete = true;
+                        found.apps.retain(|a| a.id != format!("web.{}", item.id));
+                        continue;
+                    }
+                    found.apps.push(App {
+                        id: format!("web.{}", item.id),
+                        name: item.name,
+                        enabled: ready && item.enabled,
+                    });
+                }
+            }
+            Err(_) => found.incomplete = true,
+        }
+        found
+    }
+}
+
+impl Tv {
+    pub(super) fn app_list(&self, inventory: &Inventory) -> Value {
+        let mut apps = Vec::new();
+        let mut add = |id: &str, name: &str, enabled: bool, lock: &str| {
+            apps.push(Value::Object(vec![
+                ("id", id.into()),
+                ("name", name.into()),
+                ("enabled", (enabled && self.has_hub()).into()),
+                (
+                    "locked",
+                    (self.hub_locked() || self.settings.app_locked(lock)).into(),
+                ),
+            ]));
+        };
+        if self.parts.contains(&&PLAYER) {
+            add(player::ID, player::NAME, self.player_enabled(), "player");
+        }
+        for app in &inventory.apps {
+            if app.id.starts_with("web.") || self.parts.contains(&&HUB) {
+                add(&app.id, &app.name, app.enabled, &app.id);
+            }
+        }
+        Value::Object(vec![
+            ("items", apps.into()),
+            ("complete", (!inventory.incomplete).into()),
+        ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{Settings, general::NETWORK};
+    use serde_json::{Value as Json, json};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+    use std::{fs, path::PathBuf, time::Instant};
+
+    struct Room(PathBuf);
+    impl Drop for Room {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    fn read(tv: &mut Tv, source: &Inventory) -> Json {
+        let query = r#"{"order":"apps"}"#;
+        assert!(crate::tv::only_asks(query));
+        let (lines, order) = tv.answer_with(query, Instant::now(), Some(source));
+        assert!(order.is_none());
+        assert_eq!(lines[1], r#"{"done":"apps"}"#);
+        let reply: Json = serde_json::from_str(&lines[0]).unwrap();
+        reply["apps"].clone()
+    }
+
+    #[test]
+    fn inventory_includes_unopened_disabled_and_locked_apps_without_visiting() {
+        let now = Instant::now();
+        let mut tv = Tv::new(Settings::default(), now);
+        tv.found(vec![&HUB, &NETWORK, &PLAYER]);
+        tv.set_pin(Some("1919")).unwrap();
+        tv.settings.lock_app("web.photos", true);
+        let source = Inventory {
+            apps: vec![
+                App {
+                    id: "web.photos".into(),
+                    name: "Photos".into(),
+                    enabled: true,
+                },
+                App {
+                    id: "app.score".into(),
+                    name: "Score".into(),
+                    enabled: false,
+                },
+            ],
+            incomplete: false,
+        };
+        let before = tv.input;
+        assert_eq!(
+            read(&mut tv, &source),
+            json!({"complete":true,"items":[
+                {"id":"lumoplayer","name":"Lumo Player","enabled":true,"locked":false},
+                {"id":"web.photos","name":"Photos","enabled":true,"locked":true},
+                {"id":"app.score","name":"Score","enabled":false,"locked":false},
+            ]})
+        );
+        tv.settings.lock_app("player", true);
+        assert_eq!(read(&mut tv, &source)["items"][0]["locked"], true);
+        tv.lock_hub(true);
+        assert_eq!(read(&mut tv, &source)["items"][2]["locked"], true);
+        assert!(tv.hub.is_none() && tv.player_visit().is_none() && tv.input == before);
+        tv.found(vec![&HUB]);
+        assert_eq!(read(&mut tv, &source)["items"].as_array().unwrap().len(), 2);
+        let mut off = Tv::new(Settings::read("player = Off"), now);
+        off.found(vec![&HUB, &NETWORK, &PLAYER]);
+        assert_eq!(read(&mut off, &source)["items"][0]["enabled"], false);
+    }
+
+    #[test]
+    fn inventory_reads_the_committed_list_only_and_refuses_bad_metadata() {
+        let path = std::env::temp_dir().join(format!("lumo-installed-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let room = Room(path);
+        let dir = &room.0;
+        let owner = dir.metadata().unwrap().uid();
+        let installed = dir.join("library.json");
+        let write = |file: &Path, data: &[u8]| {
+            fs::write(file, data).unwrap();
+            fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+        };
+        let load = || Inventory::at(dir, owner, dir, true);
+        assert!(load().apps.is_empty() && !load().incomplete);
+        write(&dir.join("library.new"), b"pending");
+        let data = json!({"apps":[{"enabled":true,"app":{"id":"score","title":"Score","format":1,
+            "screens":[{"body":"private content"}]}}],"pins":["private pin"],"assistant":true});
+        write(&installed, data.to_string().as_bytes());
+        fs::create_dir(dir.join(web::ENGINE)).unwrap();
+        write(&dir.join(web::ENGINE).join("installed"), &[1; 64]);
+        for id in ["photos", ".off-books", "screen"] {
+            let d = dir.join(web::APPS).join(id);
+            fs::create_dir_all(&d).unwrap();
+            write(&d.join("title"), b"Web app");
+            write(&d.join("login"), b"private session");
+        }
+        let mut tv = Tv::new(Settings::default(), Instant::now());
+        tv.found(vec![&HUB, &NETWORK]);
+        let view = read(&mut tv, &load());
+        assert_eq!(view["items"].as_array().unwrap().len(), 3);
+        assert_eq!(view["items"][0]["id"], "app.score");
+        assert_eq!(view["items"][1]["id"], "web.books");
+        assert_eq!(view["items"][1]["enabled"], false);
+        assert_eq!(view["items"][2]["id"], "web.photos");
+        assert_eq!(view["items"][2]["enabled"], true);
+        assert!(!view.to_string().contains("private"));
+        assert_eq!(fs::read(dir.join("library.new")).unwrap(), b"pending");
+        fs::remove_dir_all(dir.join(web::APPS).join("photos")).unwrap();
+        assert_eq!(load().apps.len(), 2);
+        write(&installed, b"{");
+        assert!(load().incomplete && load().apps.len() == 1);
+        write(&installed, &vec![0; LIMIT + 1]);
+        assert!(load().incomplete);
+        fs::remove_file(&installed).unwrap();
+        symlink(dir.join("library.new"), &installed).unwrap();
+        assert!(load().incomplete);
+        fs::remove_file(&installed).unwrap();
+        assert!(!load().incomplete && load().apps.len() == 1);
+    }
+}

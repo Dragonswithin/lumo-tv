@@ -157,6 +157,7 @@ dependencies = [
  "libc",
  "lumo-line",
  "lumo-start",
+ "serde_json",
 ]
 
 [[package]]

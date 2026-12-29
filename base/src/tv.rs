@@ -39,6 +39,7 @@ pub use talk::{only_asks, order_of};
 use timers::Timers;
 pub(crate) use values::mode_word;
 
+pub(crate) mod apps;
 mod audible;
 mod bar;
 mod casting;
