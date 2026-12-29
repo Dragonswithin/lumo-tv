@@ -65,6 +65,47 @@ def kit(folder, runtime, previous=None, *, fixed=None):
     return info["to"]["version"]
 
 
+class LicensedAudio(unittest.TestCase):
+    def test_only_the_measured_receiver_and_base_can_update_web(self):
+        current, old = baseline.LICENSED_AUDIO, baseline.SEEK_AUDIO
+        self.assertNotEqual(current[0], old[0])
+        self.assertNotEqual(current[1], old[1])
+        self.assertEqual({worker for worker, allowed in baseline.WORKERS.items() if current in allowed},
+                         set(baseline.LICENSED_WORKERS))
+        self.assertTrue(baseline.LICENSED_WORKERS)
+        # Use just the runtime inventory and a controller receipt. No build or device.
+        saved = Path("test-package")
+        for worker, source in baseline.LICENSED_WORKERS.items():
+            self.assertEqual(baseline.WORKERS[worker], (current,))
+            self.assertEqual(baseline.MEDIA_SOURCES[worker], source)
+            for base, files in (
+                (worker, current),
+                (worker, (current[0], *old[1:])),
+                (worker, (old[0], *current[1:])),
+                (worker, (*current[:2], None)),
+                (worker, old),
+                (baseline.SEEK_BASE, current),
+                ("0" * 64, current),
+            ):
+                components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, files)}
+                components["bin/lumo-base"] = base
+                with self.subTest(base=base[:12], cast=files[0][:12]), patch.object(
+                    release, "inventory", return_value=({"components": components}, {}),
+                ), patch.object(release, "active_engine", return_value=b"receipt") as read:
+                    if (base, files) == (worker, current):
+                        self.assertEqual(baseline.runtime(saved), b"receipt")
+                        continue
+                    with self.assertRaisesRegex(ValueError, "unverified Base"):
+                        baseline.runtime(saved)
+                    read.assert_not_called()
+                    if files in (current, old):
+                        with patch.object(baseline, "receiver", return_value=files):
+                            with self.assertRaisesRegex(SystemExit, "Unverified Base"):
+                                baseline.check(Path("."), saved)
+                    else:
+                        self.assertNotIn(files, baseline.RECEIVERS)
+
+
 class PairedSupport(unittest.TestCase):
     def setUp(self):
         scratch = TemporaryDirectory()

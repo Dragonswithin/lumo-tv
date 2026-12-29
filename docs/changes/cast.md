@@ -1380,3 +1380,27 @@ listening quality, lip sync and subscriber playback still need their
 own evidence. No recording. Both visits stopped on a timer.
 HDMI-5, the previous receiver level and the muted outputs were
 verified after the test. No change to the output protection policy.
+
+## Matching Web to Cast with licensed audio
+
+The Web builder knew the earlier launcher and library used for
+[Cast seeks](#arm-check-of-cast-audio-after-seeking). It refused
+`92df3b35e5df` even for a controller-only update. The receiver
+had changed when Cast gained [licensed audio](#first-licensed-test-with-an-aac-track).
+
+Use the exact launcher, library and license notice from that
+receiver. Pair them with each qualified Base binary separately.
+A controller-only build checks that pairing in the starting
+archive and reads the installed Web Engine receipt. Rebuilding
+Base also checks the matching receiver and media worker sources.
+
+On December 29 both checks accepted the saved archives for
+`bf8762814b4a`, `92df3b35e5df` and `41dabb806673` with their
+matching sources. Each receipt matched. Controller preparation
+found the existing Web Engine for the last build. Mixed receivers,
+a missing notice and other Base versions failed. In particular,
+the private timing build `b23a9ba462ec` has the same media source
+but a different binary and is outside this set. Changing the Cast
+code, AVC limits or Base media code separately failed the source
+check. No engine installed. Removing these entries restores the
+earlier refusal.

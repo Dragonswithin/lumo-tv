@@ -101,6 +101,9 @@ DRAW_COUNTS = ("027c84f745c744763b70535fbd93eaa33c1bddbd3f5e48c0505b01d4a05847d5
 # Seek receipts and supervisor cleanup were checked together.
 SEEK_AUDIO = ("c1dd378ad3638239934099378813954d28294764dfa53958eec2a015df556c80",
               "b53f96195fa8b99118a624c4b0edfff80854356a10e945347eaee5f20a692e94", FFMPEG_NOTICE)
+# Library and launcher in the qualified Cast build with licensed audio.
+LICENSED_AUDIO = ("e09cdd6761c8333ecd689133aa94e772557832dc0e5899430a835e2733778686",
+                  "1606c0c0f8e9c61bc6d4037a2e1c37ec05434eb2d72b7e8e5f59de6f4daa1617", FFMPEG_NOTICE)
 SEEK_BASE = "fc3318fc94ebfc28916aa1a0d7e3559fc2fa19e047985ffb2360e30c1b5c7530"
 DRAW_BASE = "0b5497ebd9841d88bdd0aeec1835e155a3b628f9d91d9aff4fcc82fcd0dc6068"
 TOGETHER_BASE = "7ac8818c5a2d1519c779a7aaa5d46169e748f2dbcc3b17bef4932fa8d5fed3e2"
@@ -212,8 +215,19 @@ SEEK_WORKERS = {
     "a56775bcc406fc58792e954ba90a1833b5852448498450664655691c2e53ddd3":
         "34d009d78c68c64c46d3cb278e1588fdc262a4fc7ac32d5cb07633700bcc9580",
 }
+# These three ARM packages have the same media sources. Each has its
+# own Base executable. A build with extra AVC timing is not one of them.
+LICENSED_WORKER = "da2ebebdeec5302811e96fe8318f10488e4fc70a23459d354d4350d018386331"
+LICENSED_WORKERS = {
+    # bf8762814b4a, Player can review the configured address.
+    "cfd1b212eb62ce2082be42ae42051b0504be614fd8acddebc1121d592596ff0c": LICENSED_WORKER,
+    # 92df3b35e5df, first Settings slide.
+    "e47c7640c4cf211edebc7b34f6a6a7ab1d4cea947136374baddb040734099bc2": LICENSED_WORKER,
+    # 41dabb806673, preparing the next small driver write.
+    "bcef10d115c6073b2126055eaf1e769b5ac6185ab85f2db70de8ba45ae6be346": LICENSED_WORKER,
+}
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
-                 **DRAW_WORKERS, **SEEK_WORKERS}
+                 **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
 WORKERS = {
     **dict.fromkeys(REJECTION_WORKERS, (REJECTION,)),
     TOGETHER_BASE: (REJECTION, TOGETHER),
@@ -222,6 +236,7 @@ WORKERS = {
     **dict.fromkeys(DRAW_WORKERS, (DRAW_COUNTS,)),
     SEEK_BASE: (DRAW_COUNTS, SEEK_AUDIO),
     **dict.fromkeys(SEEK_WORKERS, (SEEK_AUDIO,)),
+    **dict.fromkeys(LICENSED_WORKERS, (LICENSED_AUDIO,)),
     **dict.fromkeys(HOLDER_WORKERS, (HOLDER,)),
     **dict.fromkeys(SLOT_WORKERS, (SLOT,)),
     FILM_DELAY: (SLOT, SETTINGS, CHILD, PRIVATE_FILES, STRIPS, ROWS, HOLDER),
@@ -232,6 +247,8 @@ WORKERS = {
     "c28a9b9c50f98e5fea25974b55c4a55caf36a7dfce97fa19e09bcbc2ec7a81fc": (PICTURE, OVERLAY, BUFFER, SCAN, SLOT),
 }
 RECEIVERS = {
+    LICENSED_AUDIO: ("40a6ef8d3f3a7378142291a42fe967cc128000e82e27594a3a00cb0610d4b0c7",
+                     LICENSED_WORKER),
     # 52b9ec5eabc8.
     TOGETHER: ("e06fb28be13dbaa47374e5066d25b01a9fb1620913e016f9d97305a6d177593f",
               MEDIA_SOURCES[TOGETHER_BASE]),
@@ -349,7 +366,8 @@ def check(root, saved, rebuilt=None):
         required = (("base/src/lib.rs", "mod media;"), ("line/src/lib.rs", "pub mod cast;"),
                     ("base/src/main.rs", "worker::report_media_delay(now);"))
         expected = RECEIVERS[files]
-        if files in (REJECTION, TOGETHER, DRAW_COUNTS, SEEK_AUDIO) or files in WORKERS[FILM_DELAY]:
+        if (files in (REJECTION, TOGETHER, DRAW_COUNTS, SEEK_AUDIO, LICENSED_AUDIO)
+                or files in WORKERS[FILM_DELAY]):
             info, _ = release.inventory(saved)
             base = info["components"]["bin/lumo-base"]
             if files not in WORKERS.get(base, ()):
