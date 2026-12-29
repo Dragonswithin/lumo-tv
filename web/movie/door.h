@@ -44,6 +44,8 @@ void film_flushed(Film *film, TrackKind kind, gboolean seeks);
 // before a seek that the other track has already begun, and GST_FLOW_ERROR for a film that the
 // base does not play.
 GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *times);
+// The sink does not take what comes. The film is over until a seek, and another one may begin.
+void film_fail(Film *film);
 // The track has nothing up to this time.
 void film_gap(Film *film, TrackKind kind, gint64 end);
 // No more data comes. Wait until all of it has been played.

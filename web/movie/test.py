@@ -411,6 +411,34 @@ def a_film_without_a_picture_leaves_the_next_one_alone(files):
         assert base.connections == 1
 
 
+def a_film_that_failed_lets_the_next_one_begin(files):
+    """A page can leave the player of a broken film as it is and open another one. The base says that
+    the film failed, or the sink refuses one of its pictures."""
+    pictures, sound = samples(files / "plain.mp4", "video"), samples(files / "plain.mp4", "audio")
+    for who in ("base", "sink"):
+        with stage(speed=2) as (base, _):
+            tracks, second = Tracks(files), Player(files / "silent.mp4")
+            tracks.push("video", pictures[:40])
+            tracks.push("audio", sound[:75])
+            try:
+                tracks.line.set_state(Gst.State.PLAYING)
+                wait(lambda: base.film and base.film.position > SECOND // 2)
+                second.bin.set_state(Gst.State.PLAYING)
+                time.sleep(0.3)
+                assert len(base.numbers()) == 1 and not second.error()
+                if who == "base":
+                    with base.lock:
+                        base.say(base.peer, FAILED)
+                else:
+                    tracks.push("video", [heavy(pictures[40], MOST_PICTURE)])
+                # The first one is still there, and nobody has paused it.
+                second.expect(Gst.MessageType.EOS)
+                assert len(base.numbers()) == 2 and not base.late
+            finally:
+                second.close()
+                tracks.line.set_state(Gst.State.NULL)
+
+
 def a_turn_is_not_a_change_of_size(files):
     """The decoder cannot turn or mirror the coded pixels. No side-on picture may slip through.
     The same sink must accept an ordinary film immediately after the refusal."""
@@ -1146,6 +1174,7 @@ def main():
                  a_paused_film_has_enough_for_its_first_picture,
                  a_seek_starts_anew, many_seeks_in_a_row, leaves_and_comes_back,
                  only_one_film_plays, a_film_without_a_picture_leaves_the_next_one_alone,
+                 a_film_that_failed_lets_the_next_one_begin,
                  a_turn_is_not_a_change_of_size, a_film_with_too_many_references_ends_at_once,
                  measured_widths_with_the_same_picture_area,
                  the_number_of_references_is_read_right, says_what_fails,

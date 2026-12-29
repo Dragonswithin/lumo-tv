@@ -243,6 +243,7 @@ static GstFlowReturn take(GstPad *pad, GstObject *parent, GstBuffer *buffer) {
             flow = put_sound(self, &map, times);
         } else if (self->needs_transform || map.size < 4 || map.size > MOST_PICTURE ||
                    (self->code == H264 && times.is_key && !references_fit(map.data, map.size))) {
+            film_fail(self->film);
             flow = GST_FLOW_ERROR;
         } else {
             Packet *packet = packet_new(map.size);

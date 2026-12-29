@@ -435,8 +435,9 @@ GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *
             break;
         }
         if (track->seek > film->seek) {
-            // One that only loads ahead must not take the decoder from the one that plays.
-            if (door.film && door.film != film && door.film->playing)
+            // One that only loads ahead must not take the decoder from the one that plays. A page
+            // can leave a broken one as it is, and nothing else would tell that it is over.
+            if (door.film && door.film != film && door.film->playing && !door.film->has_failed)
                 continue;
             start(film, track->seek, times->origin);
         }
@@ -488,6 +489,13 @@ GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *
     g_mutex_unlock(&door.lock);
     g_free(packet);
     return flow;
+}
+
+void film_fail(Film *film) {
+    g_mutex_lock(&door.lock);
+    film->has_failed = TRUE;
+    g_cond_broadcast(&door.change);
+    g_mutex_unlock(&door.lock);
 }
 
 void film_gap(Film *film, TrackKind kind, gint64 end) {
