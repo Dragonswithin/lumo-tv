@@ -900,3 +900,34 @@ fn a_paused_seek_or_replay_has_its_own_origin_and_never_wraps() {
     assert_eq!(replay.position, 0);
     assert_eq!(replay.stage, Stage::Empty);
 }
+
+#[test]
+fn reorder_at_the_end_of_a_paused_seek_still_needs_a_picture() {
+    let mut preroll = Preroll::default();
+    // Last group of an AVC film. The second of the three B pictures
+    // also serves as a reference. The other two are skipped.
+    preroll.note(23, true);
+    preroll.note(24, false); // 9.958 s, after the seek to 9.950 s
+    preroll.note(25, true); // 9.875 s
+    assert_eq!(preroll.before_first(false), Some(25));
+    assert_eq!(preroll.before_first(true), Some(24));
+
+    // A later picture in decode order goes through unchanged.
+    preroll.note(26, false);
+    assert_eq!(preroll.before_first(true), Some(25));
+}
+
+#[test]
+fn hidden_or_skipped_inputs_cannot_turn_preroll_into_a_visible_picture() {
+    let mut preroll = Preroll::default();
+    assert_eq!(preroll.before_first(false), Some(0));
+    assert_eq!(preroll.before_first(true), None);
+    preroll.note(12, true);
+    preroll.note(12, false);
+    assert_eq!(preroll.before_first(true), None);
+    preroll.note(13, false);
+    assert_eq!(preroll.before_first(true), Some(12));
+    let mut fresh = Preroll::default();
+    fresh.note(1, false);
+    assert_eq!(fresh.before_first(true), Some(0));
+}

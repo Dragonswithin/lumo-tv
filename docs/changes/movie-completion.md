@@ -808,3 +808,32 @@ with the playback interval. They give no evidence of a cause for
 dropped pictures, stalls or panel judder. This change leaves the
 AVC switch policy and the optional timestamp sampler alone. The
 physical baseline remains [playback without the sampler](#playback-with-internal-sampling-disabled).
+
+## A seek into reordered pictures
+
+On a paused seek to 9.950 s in a ten-second AVC film, the last
+picture to display was due at 9.958333 s. The decoder also needed
+an earlier picture at 9.875 s, sent after it in file order.
+Of 48 submitted by Player, Base needed 25 for this seek. It saw
+the last reference as old and treated the whole group as having
+nothing left to show.
+
+Base now remembers if any picture sent to the decoder can appear
+at the chosen time or later. Only a group made entirely of earlier
+pictures can skip the wait for a first picture. When the input is
+closed, finishing the last decode can release a picture that came
+before it. The test for a group still receiving pictures is the
+same as before.
+
+**December 29, host check against `68f52c4`.** We used six 24 fps
+films with limits of 0, 1, 2, 3, 4 and 6 consecutive B pictures.
+For each we checked the opening decision at every millisecond
+from zero through ten seconds. The old decision missed 42 targets
+each with the limits of 3 and 6. The new decision missed none in
+60,006 comparisons against the timestamps of retained pictures.
+The threshold while still receiving pictures matched at every
+step. After a real seek through the Player reader to 9.950 s,
+FFmpeg decoded the original final image in all six cases from
+the retained packets. These are host results. The paused image
+on the panel remains unverified. Undo by restoring the earlier
+opening counters in Base.

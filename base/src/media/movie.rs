@@ -132,10 +132,7 @@ pub(super) struct Movie {
     presentations: Presentations,
     cover: Cover,
     vision_rate: description::Rate,
-    /// How many have gone into the decoder, and how many of them up to the last one that is older
-    /// than the place where the movie begins.
-    pictures: u32,
-    old: u32,
+    preroll: Preroll,
     track: VideoTrack,
     /// The display has had time to hear about the pictures.
     is_announced: bool,
@@ -325,6 +322,40 @@ impl Presentations {
     }
 }
 
+/// Input order can put a reference for an earlier time after the
+/// picture that should appear when a seek finishes.
+#[derive(Default)]
+struct Preroll {
+    written: u32,
+    last_old: u32,
+    has_picture: bool,
+}
+
+impl Preroll {
+    fn note(&mut self, written: u32, old: bool) {
+        if written == self.written {
+            return;
+        }
+        self.written = written;
+        if old {
+            self.last_old = written;
+        } else {
+            self.has_picture = true;
+        }
+    }
+
+    /// The decoder must get strictly past this count. At end of input
+    /// the last decode can release a picture submitted earlier. Only
+    /// a sequence made entirely of preroll can skip that wait.
+    fn before_first(&self, complete: bool) -> Option<u32> {
+        if !complete {
+            return Some(self.last_old);
+        }
+        self.has_picture
+            .then(|| self.last_old.min(self.written.saturating_sub(1)))
+    }
+}
+
 impl Ending {
     fn reset(&mut self) {
         self.progress = None;
@@ -420,8 +451,7 @@ impl Movie {
             presentations: Presentations::default(),
             cover: Cover::default(),
             vision_rate: description::Rate::default(),
-            pictures: 0,
-            old: 0,
+            preroll: Preroll::default(),
             track: VideoTrack::Absent,
             is_announced: false,
             answer: None,
@@ -720,7 +750,8 @@ impl Movie {
                 self.pace.note(m.pts);
             }
             Kind::Picture
-                if self.code == Code::Hevc && self.entry.misses(&m.data, self.pictures == 0) =>
+                if self.code == Code::Hevc
+                    && self.entry.misses(&m.data, self.preroll.written == 0) =>
             {
                 self.pace.note(m.pts);
             }
@@ -817,10 +848,7 @@ impl Movie {
             return Ok(false);
         }
         // A hidden one does not count. The decoder does not count it either.
-        [self.pictures, _] = video.counts();
-        if pts < self.position {
-            self.old = self.pictures;
-        }
+        self.preroll.note(video.counts()[0], pts < self.position);
         self.pace.note(pts);
         if self.code == Code::H264 {
             if let Some(rate) = self.avc.note(pts)
@@ -1466,11 +1494,12 @@ impl Movie {
         let at = self.clock_now()?;
         let first = self.begins_at.map(|pts| self.on_clock(pts) / 1000);
         let first = first.and_then(|ms| u32::try_from(ms).ok());
+        let old = self.preroll.before_first(self.is_complete);
         let beginning = Beginning {
             at,
             first: first.unwrap_or(at).max(at),
-            old: self.old,
-            is_empty: self.is_complete && self.old == self.pictures,
+            old: old.unwrap_or_default(),
+            is_empty: old.is_none(),
             is_visible: self.on_display,
         };
         let (Some(video), Some(clock)) = (&mut self.video, &mut self.clock) else {
