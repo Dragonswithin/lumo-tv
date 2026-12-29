@@ -344,8 +344,7 @@ VIEW
         case ${LUMO_AVC_TIMESTAMPS:-0} in
             0) ;;
             1)
-                [[ $1 == build-base-update ]] || stop 'AVC measurements require a Base-only update.'
-                flags+=(--features avc-timestamps) ;;
+                [[ $1 == build-base-update ]] || stop 'AVC measurements require a Base-only update.' ;;
             *) stop 'LUMO_AVC_TIMESTAMPS must be 0 or 1.' ;;
         esac
         case ${LUMO_MENU_GPU:-off} in
@@ -516,6 +515,9 @@ for crate in $6; do
     features=()
     if [[ $crate == base && ${LUMO_MENU_GPU:-off} == window ]]; then
         features=(--features menu-gpu)
+    fi
+    if [[ $crate == base && ${LUMO_AVC_TIMESTAMPS:-0} == 1 ]]; then
+        features+=(--features avc-timestamps)
     fi
     if [[ $crate == cast && -f /mnt/media/libcast_lumo.so ]]; then
         # The player is part of this optional release only. Build the ARM
