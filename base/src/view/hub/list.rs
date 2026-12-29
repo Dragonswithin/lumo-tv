@@ -80,6 +80,14 @@ impl Setup {
             (Self::Code, _, _) => "Waiting for approval. Keep this screen open.",
             (Self::Server, "discover", true) => "Looking for Jellyfin on your network…",
             (Self::Server, _, true) => "Connecting to Jellyfin…",
+            (Self::Server, id, false)
+                if id.starts_with("server.")
+                    && hub
+                        .item()
+                        .is_some_and(|row| matches!(row.value, Kind::Text(_))) =>
+            {
+                "OK opens the address. Check it before choosing Done."
+            }
             (Self::Server, "address", false) => {
                 "OK opens the keyboard. You can type with Lumo Remote."
             }
@@ -508,4 +516,20 @@ fn setup_is_readable_and_the_code_is_only_a_player_fact() {
     hub.name = "player.home".into();
     hub.page.rows[0].value = Kind::Fact("12a456".into());
     assert!(Setup::read(&hub).is_none());
+
+    hub.name = "player.servers".into();
+    let text = Kind::Text(lumo_line::page::Question {
+        title: "Check Server Address".into(),
+        text: "example.invalid".into(),
+        shortest: 1,
+        longest: 128,
+        secret: false,
+    });
+    hub.page.rows = vec![
+        Item::new("server.0", "Review", text.clone()),
+        Item::new("address", "Manual", text),
+    ];
+    assert!(page(&hub, false).help.contains("Done"));
+    hub.page.rows[0].value = Kind::Action;
+    assert!(page(&hub, false).help.contains("chooses this server"));
 }

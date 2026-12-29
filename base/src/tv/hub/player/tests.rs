@@ -876,3 +876,60 @@ fn setup_focuses_the_answer_and_back_cancels_only_the_pending_code() {
     press(&mut tv, Key::Back, now);
     assert!(tv.player_visit().is_none());
 }
+
+#[test]
+fn confirm_a_suggested_address_with_one_new_ok_after_seeing_it() {
+    let now = Instant::now();
+    let draft = "http://192.168.8.4:8096";
+    let review = || {
+        let mut tv = open(now);
+        answer(
+            &mut tv,
+            ROOT,
+            vec![Row::new("discover", "Find Servers", Value::Action)],
+            now,
+        );
+        press(&mut tv, Key::Ok, now);
+        answer(
+            &mut tv,
+            "servers",
+            vec![Row::new(
+                "server.0",
+                "Check address",
+                Value::Text(Question {
+                    title: "Check Server Address".into(),
+                    text: draft.into(),
+                    shortest: 1,
+                    longest: 128,
+                    secret: false,
+                }),
+            )],
+            now,
+        );
+        press(&mut tv, Key::Ok, now);
+        tv
+    };
+    let mut tv = review();
+    assert!(tv.keyboard().is_some() && tv.ask_hub().is_none());
+    // A second command in the same batch cannot submit an unseen address.
+    tv.press(Key::Ok, now);
+    tv.release();
+    assert_eq!(
+        tv.keyboard().unwrap().text().iter().collect::<String>(),
+        draft
+    );
+    tv.presented(&scene(&tv, false));
+    assert!(tv.player_typing_key(Key::Ok, Some(Duration::from_millis(600)), now));
+    assert!(tv.keyboard().is_some() && tv.ask_hub().is_none());
+    press(&mut tv, Key::Ok, now);
+    assert!(
+        matches!(tv.ask_hub().map(|ask| ask.order),Some(Request::Choose{row,choice:Choice::Text(address),..}) if row=="server.0" && address==draft)
+    );
+    let mut tv = review();
+    press(&mut tv, Key::Back, now);
+    tv.answer(r#"{"order":"type","text":"7"}"#, now);
+    press(&mut tv, Key::Ok, now);
+    assert!(
+        matches!(tv.ask_hub().map(|ask| ask.order),Some(Request::Choose{row,choice:Choice::Text(address),..}) if row=="server.0" && address.ends_with(":8097"))
+    );
+}

@@ -7,6 +7,7 @@ use super::{
     Answer, Choice, Key, Move, PLAYER, Page, Pending, Place, Reply, Request, Row, Tv, Value,
 };
 use crate::keyboard::{Keyboard, Typed};
+use crate::keys::Button;
 use lumo_line::{
     hub,
     player::{self, ROOT},
@@ -397,10 +398,19 @@ impl Tv {
             Value::Page { id, .. } if p.history.len() < 24 => self.ask_player(&id, None, now),
             Value::Page { .. } => self.say("Go back before opening another page.", now),
             Value::Text(q) => {
-                p.typing = Some((
-                    row.id,
-                    Keyboard::new(&q.title, q.secret, q.shortest..=q.longest).with(&q.text),
-                ));
+                let mut keyboard =
+                    Keyboard::new(&q.title, q.secret, q.shortest..=q.longest).with(&q.text);
+                // This row offers a local address for review. A second OK
+                // should accept it, without inserting a letter.
+                if p.name == "servers"
+                    && row.id.starts_with("server.")
+                    && !q.secret
+                    && !q.text.is_empty()
+                    && keyboard.is_enough()
+                {
+                    keyboard.focus_done();
+                }
+                p.typing = Some((row.id, keyboard));
                 visit.presented = false;
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
             }
@@ -459,6 +469,15 @@ impl Tv {
         let Some((row, k)) = &mut p.typing else {
             return false;
         };
+        // A held key or another OK in the batch that opened review must
+        // never submit the address before the viewer has seen it.
+        if p.name == "servers"
+            && row.starts_with("server.")
+            && matches!(key, Key::Ok | Key::Button(Button::Input))
+            && (!visit.presented || held.is_some())
+        {
+            return true;
+        }
         if let Some(done) = k.press(key, held, now) {
             let id = row.clone();
             p.typing = None;

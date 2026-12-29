@@ -324,6 +324,11 @@ impl Keyboard {
                 _ => {}
             }
         }
+        self.focus_done();
+    }
+
+    /// A complete suggestion is ready to confirm or edit.
+    pub(crate) fn focus_done(&mut self) {
         self.go_to(self.keys().len() - 1);
     }
 
