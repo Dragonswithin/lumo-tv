@@ -606,3 +606,52 @@ For a controlled HLS origin this gives one working option at the
 same resolution. There was no switch during playback. This run
 cannot establish visual quality, a universal bitrate ceiling or
 a remedy for services that offer only the failing high variant.
+
+## A transfer that keeps moving past thirty seconds
+
+The [Shaka 4.15.56 request settings](https://raw.githubusercontent.com/shaka-project/shaka-player/v4.15.56/lib/net/backoff.js)
+give a 30 s timeout. The [fetch implementation](https://raw.githubusercontent.com/shaka-project/shaka-player/v4.15.56/lib/net/http_fetch_plugin.js)
+arms the timer for the operation, including the response body.
+Check that behavior on the TV without the large HEVC fragments.
+
+Use the default Cast receiver on `b07ca8829d2a` and a silent 24 s
+1080p60 AVC movie in four six-second HLS fragments. On the first
+GET of the third fragment, return headers immediately and spread
+the same 2,264,081 bytes across 201 writes, starting at once.
+Send all other responses at full speed, including any retries.
+Prevent caching. Keep the five-second status interval, one request
+at a time, with no live TV log reader. Only the write interval
+changes between trials.
+
+| Measurement | 25 s schedule | 40 s schedule |
+| --- | ---: | ---: |
+| Longest gap between successful PC writes | 125 ms | 201 ms |
+| Last successful write on first request | 25.000 s | 30.201 s |
+| Bytes written on first request | 2,264,081 | 1,712,140 |
+| Second GET of the whole fragment | None | 30.373 s |
+| Median / slowest status response | 12 / 36 ms | 11 / 34 ms |
+| FINISHED after LOAD | 43.11 s | 49.03 s |
+| Decoded / shown / omitted | 1,440 / 1,440 / 0 | 1,440 / 1,439 / 1 |
+
+On the longer schedule the receiver requested the same range
+from byte zero. The first connection failed on the next write.
+The retry took 216 ms to send. Both runs paused waiting for data
+near 12 s and continued to the end. HDMI-5 returned at 1080p120
+SDR with the same processing, low latency, mute and memory guard.
+
+A whole-request deadline explains this retry even when the
+sender makes steady progress and the media page responds quickly.
+It is the leading explanation for the first retries of the 71.6 MB
+fragment. The PC's queue emptied after 31.75 to 33.31 s and
+the next request came after 35.74 to 37.40 s. An attempt in
+the [reader trial](#waiting-less-after-a-slow-network-read)
+lasted 55.6 s. The page did not report its internal deadlines or
+why that attempt ended. The paced test does not establish why
+large segments enter the player slowly.
+
+Where we control HLS, allow headroom below the observed deadline
+for complete delivery of every fragment. Continuous play also
+requires the next fragment before the buffer empties. Even the
+25 s control had a 16.01 s stall. A lower-rate offer met both
+requirements in the 4K trial. A third-party page controls its own
+timeouts and available variants.
