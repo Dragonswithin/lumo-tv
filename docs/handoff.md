@@ -5,10 +5,11 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `cfc8ad4f0a30` [prepares VP9 packets once](changes/movie-completion.md#writing-a-large-vp9-picture-once)
-across the 128 KiB writes to the decoder. Both 24 s Cast clips
-finished with all 2,160 counted on the TV. No new camera check. External rollback
-restores `0fff12f4f319`. Web Engine `ccfba74798db` remains enabled.
+**Installed release** `b07ca8829d2a` [bounds the history of buffered pictures](changes/cast-streaming.md#keeping-a-short-history-of-buffered-pictures).
+A silent 20-minute 1080p60 HLS run recovered from a 503 and
+finished with all 72,000 counted. No new camera check.
+It keeps the [VP9 write repair](changes/movie-completion.md#writing-a-large-vp9-picture-once). External rollback
+restores `cfc8ad4f0a30`. Web Engine `ccfba74798db` remains enabled.
 
 **Current Cast build** `52b9ec5eabc8` keeps the [automatic return](changes/cast.md#returning-to-the-previous-input)
 and [graphics supervision](changes/cast.md#graphics-supervision-after-startup).

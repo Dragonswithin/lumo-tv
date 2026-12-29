@@ -117,6 +117,9 @@ REJECTION_WORKERS = {
 }
 # These Base releases were qualified with the shared redraw launcher.
 TOGETHER_WORKERS = {
+    # b07ca8829d2a.
+    "f8cf8c712ad9561662e88bdd303655daab58f3004c281d8ca49b54a837d2b6c5":
+        "91fa79349bb7d8ad8098258db3c15fa39047f0be9b1eca8b94d68c915715ec72",
     # cfc8ad4f0a30.
     "1ba59b87371fb5175d5e92856a5333c2b6db82e2e5be17948160796808ad690e":
         "68c6c2177f7c14caf8bfc0a4babe989026a5be73952bc6fed14c0a2138d82e68",

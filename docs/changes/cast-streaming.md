@@ -488,3 +488,59 @@ They do not isolate the cause of the retry. Use only representations
 the service offers. Keep its controls and access rules intact.
 A player setting on an application we own gives us no control of
 another receiver application.
+
+## Keeping a short history of buffered pictures
+
+During a movie, Base records each picture time and size to decide
+when it has enough data to resume. A late picture or a request to
+resume removed old entries. On a film that stayed on time neither
+was required. The history could grow until the end of the movie.
+
+Feed two hours of 60 fps timestamps with 500 ms in hand. On
+`cfc8ad4f0a30`, the host kept 432,000 entries before the first
+late picture. Its allocation had space for 524,288 (8 MiB on
+that host). Only 31 entries still counted when the new picture
+arrived. The first scan took 1.319 ms in the debug build.
+
+On `b07ca8829d2a`, [Base](../../base/src/media/supply.rs) checks
+expiry at 128 entries even when playback is on time. It looks
+past future reference pictures for expired entries. If the clock
+is held and every entry still counts, Base groups the oldest two
+sizes until the earlier timestamp passes. That can underestimate
+the remaining lead. It cannot release the clock early. The
+700 ms and byte thresholds are unchanged. This bounds a list of
+times and sizes. It does not limit the duration of a movie or
+change the decoder queue.
+
+Eleven focused cases passed against both source trees. The ARM
+guest kept at most 128 entries, retained the same 31 after a
+late picture and handled repeated times while held. A separate
+updater restored the prior package and verified all 11 binaries
+and libraries, the host key and paired control.
+
+### Twenty minutes over Cast
+
+On the reference TV, repeat a silent eight-second 1080p60 AVC
+test card in a single continuous HLS presentation. Remux into
+200 six-second fragments. Verify each packet digest and timestamp
+before serving. On the first request for fragment 150 only, return
+HTTP 503. Keep the sender connected without status requests or a
+live log reader. Read the TV counters only after stopping.
+
+| Measurement | Result |
+| --- | ---: |
+| First PLAYING from LOAD | 2.63 s |
+| Full fragment transfers | 200 of 200 |
+| Delay before the retry | 360 ms |
+| PLAYING to FINISHED | 1,200.574 s |
+| Decoded / shown / omitted | 72,000 / 72,000 / 0 |
+| Last picture relative to the TV clock | 18 ms early |
+
+The receiver did not announce another buffering state after startup.
+The TV recorded no clock waits. It counted one memory guard interrupt
+on the empty Cast page and no more during the film. HDMI-5 returned
+at 1080p120 SDR with low latency on, processing restored, speakers
+off and soundbar muted. These are delivery and timing measurements.
+The panel, sound and total memory use on the TV were unobserved.
+A quick retry on this 3.1 Mbps presentation leaves the large
+high-rate segment failure open.

@@ -28,6 +28,10 @@ const SOUND: i64 = 300_000;
 const PICTURES: i64 = 700_000;
 /// So many bytes of pictures are enough as well. The receiver stops at the size of the largest one.
 const BYTES: usize = PICTURE / 4 * 3;
+/// The senders normally stay within a second, up to 60 pictures
+/// plus reorder and decoder lead. Keep two seconds and some margin.
+/// A smooth film may never ask whether it can resume.
+const RECORDS: usize = 128;
 /// A track without anything new for so long does not hold up the other one. A busy TV has had gaps
 /// of 0.6 s in a movie that went on.
 const GONE: Duration = Duration::from_secs(1);
@@ -101,6 +105,20 @@ impl Supply {
     /// One more picture, while the clock is at this position.
     pub fn picture(&mut self, pts: i64, bytes: usize, position: i64, now: Instant) {
         self.pictures = Some(Track::with(self.pictures, pts, now));
+        if self.waiting.len() == RECORDS {
+            // The clock only moves forward within this movie. Prune in
+            // batches and look past early references to older timestamps.
+            self.waiting.retain(|&(time, _)| time >= position);
+            if self.waiting.len() == RECORDS {
+                // Unusual bursts at a held clock. Count the oldest pair
+                // together only until the earlier timestamp passes. An
+                // underestimate can prolong a wait but never end it early.
+                let (time, amount) = self.waiting.pop_front().unwrap();
+                let next = &mut self.waiting[0];
+                next.0 = next.0.min(time);
+                next.1 = next.1.saturating_add(amount).min(BYTES);
+            }
+        }
         self.waiting.push_back((pts, bytes));
         self.is_late |= pts.saturating_sub(position) < LOW;
     }
@@ -304,6 +322,57 @@ mod tests {
         assert!(!supply.is_short(900_000) && !supply.goes_on(900_000, now));
         supply.end_of_pictures();
         assert!(!supply.is_short(2_000_000) && supply.goes_on(2_000_000, now));
+    }
+
+    #[test]
+    fn an_on_time_film_keeps_no_history_of_whole_hours() {
+        let mut supply = Supply::default();
+        let now = Instant::now();
+        for i in 0..432_000_i64 {
+            let position = i * 1_000_000 / 60;
+            supply.picture(position + 500_000, 1000, position, now);
+            assert!(!supply.is_short(position));
+            assert!(supply.waiting.len() <= RECORDS);
+        }
+        let end = 7_200_000_000;
+        supply.picture(end + 1000, 1000, end, now);
+        assert!(supply.is_short(end));
+        // Half a second of future pictures and the one late arrival.
+        assert_eq!(supply.waiting.len(), 31);
+        assert!(!supply.goes_on(end, now));
+        supply.picture(end + PICTURES, 1000, end, now);
+        assert!(supply.goes_on(end, now));
+    }
+
+    #[test]
+    fn a_future_picture_does_not_keep_expired_bytes_in_the_count() {
+        let mut supply = Supply::default();
+        let now = Instant::now();
+        let position = 500_000;
+        supply.picture(position + 1, BYTES - 2, 0, now);
+        for _ in 1..RECORDS {
+            supply.picture(position - 1, BYTES, 0, now);
+        }
+        supply.picture(position, 1, position, now);
+        assert_eq!(supply.waiting.len(), 2);
+        assert!(!supply.goes_on(position, now));
+        supply.picture(position + 2, 1, position, now);
+        assert!(supply.goes_on(position, now));
+        assert!(!supply.goes_on(position + 1, now));
+    }
+
+    #[test]
+    fn a_held_clock_cannot_grow_the_picture_history_forever() {
+        let mut supply = Supply::default();
+        let now = Instant::now();
+        for i in 0..(RECORDS * 16) {
+            supply.picture((i % 2) as i64, PICTURE, 0, now);
+            assert!(supply.waiting.len() <= RECORDS);
+        }
+        assert!(supply.goes_on(0, now));
+        assert!(!supply.goes_on(2, now));
+        supply.end_of_pictures();
+        assert!(supply.goes_on(2, now));
     }
 
     #[test]
