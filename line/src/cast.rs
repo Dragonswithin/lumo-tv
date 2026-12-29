@@ -7,6 +7,7 @@ pub mod late;
 pub mod media;
 pub mod memory;
 pub mod priority;
+pub mod seal;
 pub mod sound;
 pub mod video;
 

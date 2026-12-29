@@ -9,24 +9,28 @@
 //! Normalize the first H.264 or HEVC start code at an access-unit boundary. An earlier emulator
 //! miscounted a zero when the queue ran dry between pictures. The model is fixed. No physical
 //! failure was confirmed, so retain the already tested framing pending comparison on the TV.
-use super::pictures::{Order, Pictures, Store};
+//!
+//! A protected movie can only be in H.264 or HEVC. In a VP9 movie the last word of a picture is written
+//! again together with the next one, which would put encrypted bytes over decrypted ones.
+use super::pictures::{Order, Pictures, Place, Store};
 use super::stream::Stream;
 use super::vp8::Vp8;
 use lumo_line::cast::video::Code;
-use std::io::{ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result};
 
 /// The start codes in front of the parts of a picture.
 const SHORT: [u8; 3] = [0, 0, 1];
 const LONG: [u8; 4] = [0, 0, 0, 1];
 
 /// Let a picture of H.264 or HEVC begin as the decoder needs it. The picture can come again after
-/// this, if there was no room for it.
-fn lengthen(data: &mut Vec<u8>) -> Result<()> {
-    if data.starts_with(&SHORT) {
+/// this, if there was no room for it. The answer is how many bytes are new in front of it.
+pub(super) fn lengthen(data: &mut Vec<u8>) -> Result<usize> {
+    let is_short = data.starts_with(&SHORT);
+    if is_short {
         data.insert(0, 0);
     }
     match data.starts_with(&LONG) {
-        true => Ok(()),
+        true => Ok(is_short.into()),
         false => Err(ErrorKind::InvalidData.into()),
     }
 }
@@ -58,6 +62,37 @@ impl Feed {
             Self::Pictures(pictures) => {
                 lengthen(data)?;
                 pictures.put(data, ticks)
+            }
+        }
+    }
+
+    /// Write one picture of a protected movie, see `Pictures::write`. It has been through `lengthen`,
+    /// because its seal has to know about that.
+    pub fn write(&mut self, data: &mut Vec<u8>) -> Result<Option<Place>> {
+        match data.starts_with(&LONG) {
+            true => self.pictures()?.write(data),
+            false => Err(ErrorKind::InvalidData.into()),
+        }
+    }
+
+    /// The oldest picture from `write` is clear now.
+    pub fn publish(&mut self, place: Place, ticks: u64) -> Result<()> {
+        self.pictures()?.publish(place, ticks);
+        Ok(())
+    }
+
+    /// The first and the last address of the queue as our processor counts them.
+    pub fn queue(&mut self) -> Result<[u32; 2]> {
+        Ok(self.pictures()?.queue())
+    }
+
+    /// The form that a protected movie can have.
+    fn pictures(&mut self) -> Result<&mut Pictures> {
+        match self {
+            Self::Pictures(pictures) => Ok(pictures),
+            Self::Vp8(_) | Self::Stream(_) => {
+                let what = "no protected movie in this code";
+                Err(Error::new(ErrorKind::Unsupported, what))
             }
         }
     }

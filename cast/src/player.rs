@@ -6,7 +6,8 @@
 //! a single ready notice about it goes to the base then, and its clock decides which of the
 //! decoded pictures belongs under the receiver's page. If FFmpeg is too slow for a movie, it puts
 //! less work into each picture, and `waiting` leaves out some in front of it. For any other code there
-//! is no other decoder, so the receiver hears that the movie has failed.
+//! is no other decoder, so the receiver hears that the movie has failed. The same is true for a
+//! protected movie, whose pictures only the TV's decoder ever gets open.
 mod decoder;
 mod diagnostics;
 mod route;
@@ -254,6 +255,9 @@ impl Movie {
 
     /// A picture or the end of the movie, for FFmpeg.
     fn keep(&mut self, m: Message) -> Result<()> {
+        if m.is_sealed {
+            return Err(ErrorKind::Unsupported.into());
+        }
         if m.kind == Kind::VideoEnd {
             return self.waiting.close();
         }
@@ -512,7 +516,8 @@ impl Player {
             | Kind::VideoTaken
             | Kind::VideoRefused
             | Kind::LeftOut
-            | Kind::VideoCounts => {
+            | Kind::VideoCounts
+            | Kind::KeyExpired => {
                 return Err(ErrorKind::InvalidData.into());
             }
             _ => {}
@@ -521,7 +526,9 @@ impl Player {
             // A late message from a stream that failed or was replaced.
             return Ok(());
         };
-        let is_only_outside = m.code().is_some_and(|code| code != Code::H264);
+        let is_only_outside = m
+            .code()
+            .is_some_and(|code| code != Code::H264 || m.is_sealed);
         if is_only_outside && movie.route.is_outside() {
             movie.route.settle();
         } else if is_only_outside {
@@ -622,7 +629,8 @@ impl Player {
                 m.pts = movie.measure(m.pts, m.kind == Kind::Held, Instant::now());
             }
             Kind::Failed => self.stop(Cause::Base),
-            Kind::VideoTaken | Kind::VideoDrained | Kind::LeftOut if movie.route.is_outside() => {}
+            Kind::VideoTaken | Kind::VideoDrained | Kind::LeftOut | Kind::KeyExpired
+                if movie.route.is_outside() => {}
             Kind::VideoReady if movie.route.is_outside() => movie.route.settle(),
             Kind::VideoRefused if movie.route.is_outside() => {
                 if movie.take_back().is_err() {

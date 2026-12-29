@@ -24,16 +24,17 @@ use crate::{note, reset};
 use hearing::{Hearing, Pace};
 use lumo_line::cast::media::Link;
 use lumo_line::cast::memory::Memory;
+use lumo_line::cast::seal::{OPENER, Opener};
 use lumo_line::mailbox::{Mailbox, Slot, mailbox};
 use lumo_line::wait;
 use std::io::{Read, Result};
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -393,6 +394,8 @@ struct Keeper {
     runs: Arc<AtomicBool>,
     watch: Option<Watch>,
     media: Option<Sender<Job>>,
+    /// The number of a file that the next run gets beside its three usual ones, or less than 0.
+    gift: Arc<AtomicI32>,
     /// How often to ask the program with the socket in this folder.
     asks: Option<(Pace, PathBuf)>,
     secrets: Option<PathBuf>,
@@ -415,6 +418,8 @@ impl Keeper {
             rlim_cur: limit.memory,
             rlim_max: limit.memory,
         });
+        let gift = Arc::new(AtomicI32::new(-1));
+        let given = gift.clone();
         // SAFETY: The new process only asks the kernel for something and uses no memory.
         unsafe {
             command.pre_exec(move || {
@@ -425,6 +430,11 @@ impl Keeper {
                     && libc::setrlimit(libc::RLIMIT_AS, memory) != 0
                 {
                     return Err(std::io::Error::last_os_error());
+                }
+                // It keeps its number. No other program that starts in this moment gets it.
+                let given = given.load(Ordering::Relaxed);
+                if given >= 0 {
+                    libc::fcntl(given, libc::F_SETFD, 0);
                 }
                 Ok(())
             });
@@ -440,6 +450,7 @@ impl Keeper {
             runs: runs.clone(),
             watch,
             media,
+            gift,
             asks: limit.map(|(limit, folder)| (limit.pace, folder)),
             secrets,
         };
@@ -514,7 +525,9 @@ impl Keeper {
     fn run(&mut self) -> Result<String> {
         // Only the receiver gets this connection. Give each run a new one, so the chips
         // learn of its end even if the program cannot say anything more. The memory for the
-        // pictures goes along as its output, which it does not need for anything else.
+        // pictures goes along as its output, which it does not need for anything else. Its helper for
+        // protected movies answers the chips over one more connection.
+        let mut helper = None;
         if let Some(jobs) = &self.media {
             let (base, receiver) = UnixStream::pair()?;
             let mut link = Link::new(base)?;
@@ -525,11 +538,27 @@ impl Keeper {
                 }
                 Err(error) => note!("{}: no memory for the pictures: {error}", self.name),
             }
-            let _ = jobs.send(Job::Media(MovieSource::Cast, link));
+            let opener = match Opener::pair() {
+                Ok((opener, file)) => {
+                    self.command.env(OPENER, file.as_raw_fd().to_string());
+                    self.gift.store(file.as_raw_fd(), Ordering::Relaxed);
+                    helper = Some(file);
+                    Some(opener)
+                }
+                Err(error) => {
+                    note!("{}: no protected movies: {error}", self.name);
+                    None
+                }
+            };
+            let _ = jobs.send(Job::Media(MovieSource::Cast, link, opener));
             self.command.stdin(std::os::fd::OwnedFd::from(receiver));
         }
         let child = self.command.spawn();
         self.command.stdin(Stdio::null()).stdout(Stdio::null());
+        self.command.env_remove(OPENER);
+        self.gift.store(-1, Ordering::Relaxed);
+        // The program has it now, so the chips can see its end.
+        drop(helper);
         let mut child = child?;
         let _ = std::fs::write(format!("/proc/{}/oom_score_adj", child.id()), TAKE_FIRST);
         if let Some(words) = child.stderr.take() {
@@ -773,18 +802,19 @@ mod tests {
     }
 
     #[test]
-    fn the_receiver_gets_a_connection_and_a_memory_for_each_run() {
-        let script = "readlink /proc/$$/fd/0 /proc/$$/fd/1 | cut -c-8 >> $1";
+    fn the_receiver_gets_two_connections_and_a_memory_for_each_run() {
+        let script = "cd /proc/$$/fd; readlink 0 1 $LUMO_CAST_OPENER | cut -c-8 >> $1";
         let (jobs, received) = std::sync::mpsc::channel();
         let trial = Trial::with_media("media", script, jobs);
-        trial.until("socket:[\n/memfd:l\n");
-        trial.until("socket:[\n/memfd:l\nsocket:[\n/memfd:l\n");
+        let run = "socket:[\n/memfd:l\nsocket:[\n";
+        trial.until(run);
+        trial.until(&run.repeat(2));
         let jobs: Vec<_> = received.try_iter().collect();
         assert!(matches!(
             jobs[..],
             [
-                Job::Media(MovieSource::Cast, _),
-                Job::Media(MovieSource::Cast, _)
+                Job::Media(MovieSource::Cast, _, Some(_)),
+                Job::Media(MovieSource::Cast, _, Some(_))
             ]
         ));
         trial.end();

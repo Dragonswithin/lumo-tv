@@ -6,6 +6,7 @@ mod audio;
 mod lead;
 mod output;
 mod peaks;
+mod protected;
 mod rate;
 mod session;
 #[cfg(test)]
@@ -14,9 +15,10 @@ mod video;
 mod waits;
 
 use crate::av_settings::has_dolby_vision;
-use crate::cxx::{Object, Table, This, end, free, make};
+use crate::cxx::{Object, Table, Text, This, end, free, make};
 use crate::say;
 use lumo_line::cast::media::{PICTURE, SOCKET};
+use lumo_line::cast::seal::Opened;
 use lumo_line::cast::video::{self as limits, Code};
 use session::{Session, Track};
 use std::cell::RefCell;
@@ -125,10 +127,13 @@ struct Delegate {
     complete: unsafe extern "C" fn(This, i32),
     ended: unsafe extern "C" fn(This),
     error: unsafe extern "C" fn(This),
-    // OnKeyStatusChanged occupies one entry. This decoder handles only clear media.
-    key_status: usize,
+    /// The name of a key, `EXPIRED`, and the sealed part's own number for that.
+    key_status: unsafe extern "C" fn(This, *const Text, i32, u32),
     size: unsafe extern "C" fn(This, *const [i32; 2]),
 }
+
+/// See chromecast/public/media/cast_key_status.h. The receiver knows by itself when a licence is new.
+const EXPIRED: i32 = 1;
 
 #[repr(C)]
 struct Runner {
@@ -222,6 +227,9 @@ unsafe extern "C" fn run(this: This) {
                 session::Notice::End => (calls.ended)(delegate),
                 session::Notice::Error => (calls.error)(delegate),
                 session::Notice::Size(size) => (calls.size)(delegate, &size),
+                session::Notice::Expired(key) => Text::lend(key.as_bytes(), |name| {
+                    (calls.key_status)(delegate, name, EXPIRED, Opened::EXPIRED);
+                }),
             }
         }
     }
@@ -319,15 +327,24 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
     }
     // SAFETY: the receiver owns the buffer, its table and the bytes for this
     // call. EOS has no other valid fields. No foreign pointer to data escapes.
+    let mut seal = None;
     let (d, data) = unsafe {
         let calls = &**buffer.cast::<*const Buffer>();
         let data = if (calls.eos)(buffer) {
             None
         } else {
-            if !(calls.encryption)(buffer).is_null() || !(calls.context)(buffer).is_null() {
-                return FAILED;
-            }
             let size = (calls.size)(buffer);
+            let terms = (calls.encryption)(buffer);
+            let context = (calls.context)(buffer);
+            if !(terms.is_null() && context.is_null()) {
+                // Only pictures of a film that was described as protected.
+                let d = decoder(this);
+                let is_expected = d.track == Track::Picture && d.session.borrow().is_protected();
+                seal = protected::seal(terms, context, size).filter(|_| is_expected);
+                if seal.is_none() {
+                    return FAILED;
+                }
+            }
             if size == 0 && decoder(this).track == Track::Sound {
                 // The receiver decodes Vorbis itself. Its first packet gives no samples, because the
                 // second one has to complete them. No timestamp or sample pointer is needed.
@@ -344,7 +361,7 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
         };
         (decoder(this), data)
     };
-    let status = d.session.borrow_mut().push(d.track, data);
+    let status = d.session.borrow_mut().push(d.track, data, seal);
     if status != FAILED && !schedule(&d.session) {
         d.session.borrow_mut().stop();
         return FAILED;
@@ -449,14 +466,19 @@ unsafe extern "C" fn picture_config(this: This, config: This) -> bool {
     let Some(code) = code((c.codec, c.profile), has_dolby_vision()) else {
         return false;
     };
-    if !c.additional.is_null() || c.encryption != 0 {
+    let Some(is_protected) = protected::is_protected(c).filter(|_| c.additional.is_null()) else {
+        crate::say(&format!(
+            "no film of scheme {} in code {}",
+            c.encryption, c.codec
+        ));
         return false;
-    }
+    };
     // SAFETY: the vector belongs to that configuration and is read only here.
     let extra = unsafe { c.extra.read() };
     let Some(video) = extra.and_then(|extra| video::Video::open(code, extra)) else {
         return false;
     };
+    let video = video.protected(is_protected);
     // SAFETY: this table is only used for a live video decoder.
     unsafe { decoder(this) }
         .session

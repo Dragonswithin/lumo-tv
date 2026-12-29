@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Starts private helpers for the receiver. Only the signer and the screen get devices.
+//! Starts private helpers for the receiver: the signer, the screen, the player and the one of `seal`.
 //!
 //! Each begins in the space that `main` has made for the receiver and gets one of its own from
 //! there: no network, no rights, and only the devices that it needs. The receiver has none of these
@@ -18,27 +18,33 @@ use std::process::{Child, Command, Stdio};
 /// maker's library asks for a signature through both.
 pub const SIGNER: Helper = Helper {
     program: "/cast/oem/lumo-cast-sign",
-    argument: "/protected/cast_auth/client_priv_key.bin.enc",
+    arguments: &["/protected/cast_auth/client_priv_key.bin.enc"],
     devices: &["armorgate", "hidtvreg"],
+    ..Helper::PLAIN
 };
 /// Shows the receiver's pictures, see `screen`.
 pub const SCREEN: Helper = Helper {
     program: crate::MYSELF,
-    argument: crate::screen::ARGUMENT,
+    arguments: &[crate::screen::ARGUMENT],
     devices: &["hidtv2dge"],
+    ..Helper::PLAIN
 };
 
 #[cfg(feature = "software-video")]
 pub const PLAYER: Helper = Helper {
     program: crate::MYSELF,
-    argument: crate::player::ARGUMENT,
-    devices: &[],
+    arguments: &[crate::player::ARGUMENT],
+    ..Helper::PLAIN
 };
 
 pub struct Helper {
-    program: &'static str,
-    argument: &'static str,
-    devices: &'static [&'static str],
+    pub program: &'static str,
+    pub arguments: &'static [&'static str],
+    pub devices: &'static [&'static str],
+    /// Its environment, besides the folders of the libraries.
+    pub settings: &'static [(&'static str, &'static str)],
+    /// What else changes in the space of this one alone. It still has all rights then.
+    pub space: fn() -> Result<()>,
 }
 
 /// A helper with the numbers of its devices, from before the receiver's `/dev` covers them.
@@ -80,6 +86,14 @@ fn mark_private(fd: RawFd) -> Result<()> {
 }
 
 impl Helper {
+    const PLAIN: Self = Self {
+        program: "",
+        arguments: &[],
+        devices: &[],
+        settings: &[],
+        space: || Ok(()),
+    };
+
     pub fn find(self) -> Ready {
         let number = |name: &&str| {
             let path = format!("/dev/{name}");
@@ -123,9 +137,10 @@ impl Ready {
     ) -> Result<Child> {
         let mut command = Command::new(self.helper.program);
         command
-            .arg(self.helper.argument)
+            .args(self.helper.arguments)
             .env_clear()
             .env("LD_LIBRARY_PATH", "/cast/oem:/lib")
+            .envs(self.helper.settings.iter().copied())
             .current_dir("/")
             .stdin(Stdio::from(ours))
             .stdout(words.map_or_else(Stdio::null, Stdio::from));
@@ -176,7 +191,8 @@ impl Ready {
         }
         self.devices
             .iter()
-            .try_for_each(|(path, number)| device(path, *number))
+            .try_for_each(|(path, number)| device(path, *number))?;
+        (self.helper.space)()
     }
 }
 

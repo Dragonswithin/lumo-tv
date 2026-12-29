@@ -17,6 +17,10 @@
 //!
 //! A seek begins with the last key picture before the chosen place. The decoder gets what it needs of
 //! that and shows nothing of it. The movie before leaves it the decoder, see `Movie::leave`.
+//!
+//! `protected` has what is different for a movie with encrypted pictures.
+mod protected;
+
 use super::audio::{self, Audio};
 use super::backlog::{Backlog, Pulse};
 use super::clock::{Clock, ticks};
@@ -37,6 +41,7 @@ use crate::sound::Sound;
 use crate::{dolby, note};
 use lumo_line::cast::h264::{Sequence, is_needed, sequences};
 use lumo_line::cast::media::{Kind, Link, Message};
+use lumo_line::cast::seal::Seal;
 use lumo_line::cast::sound::SILENT;
 use lumo_line::cast::video::Code;
 use std::io::{Error, ErrorKind, Result};
@@ -147,6 +152,12 @@ pub(super) struct Movie {
     is_ready: bool,
     /// The TV's decoder did not take this movie. The player shows the pictures itself.
     refused: bool,
+    /// Its pictures come encrypted, so only the chip can show them. And the time of the first one that
+    /// is written, but not clear yet.
+    is_protected: bool,
+    locked: Option<i64>,
+    /// What has come with the next picture, if that one is encrypted.
+    seal: Option<Seal>,
     /// The decoder has accepted the end marker, including any queued pictures before it.
     is_complete: bool,
     end: Option<Ending>,
@@ -465,6 +476,9 @@ impl Movie {
             answer: None,
             is_ready: false,
             refused: false,
+            is_protected: false,
+            locked: None,
+            seal: None,
             is_complete: false,
             end: None,
             paused: false,
@@ -697,6 +711,14 @@ impl Movie {
         sound: Option<&mut Sound>,
         turn: Turn,
     ) -> Result<bool> {
+        // The seal is behind the picture. Nothing below may take it for a part of that.
+        if m.is_sealed {
+            self.take_seal(m)?;
+        }
+        // The headers and the kind of a picture are in front of its first encrypted byte. Whatever
+        // looks like one behind that says nothing.
+        let head = self.seal.as_ref().map_or(usize::MAX, Seal::head);
+        let head = head.min(m.data.len());
         // Both the backlog and the chip take ownership of picture
         // bytes below. Reject impossible dimensions before either one.
         if m.kind == Kind::Picture
@@ -715,7 +737,7 @@ impl Movie {
             && self.code == Code::H264
             && !self.refused
             && !self.is_writing()
-            && let Some(set) = sequences(&m.data).find(|&set| {
+            && let Some(set) = sequences(&m.data[..head]).find(|&set| {
                 self.avc.header(set.timed);
                 !self.accepts_avc(set)
             })
@@ -756,15 +778,25 @@ impl Movie {
                 }
             }
             Kind::Picture
-                if m.pts < self.origin && self.code == Code::H264 && !is_needed(&m.data) =>
+                if m.pts < self.origin
+                    && self.code == Code::H264
+                    && !is_needed(&m.data[..head]) =>
             {
                 self.pace.note(m.pts);
+                self.seal = None;
             }
             Kind::Picture
                 if self.code == Code::Hevc
-                    && self.entry.misses(&m.data, self.preroll.written == 0) =>
+                    && self.entry.misses(&m.data[..head], self.is_first()) =>
             {
                 self.pace.note(m.pts);
+                self.seal = None;
+            }
+            Kind::Picture if self.is_protected => {
+                turn.check()?;
+                if !self.write_protected((m.pts, &mut m.data), decoder, Instant::now())? {
+                    return Ok(false);
+                }
             }
             Kind::Picture => {
                 turn.check()?;
@@ -807,6 +839,8 @@ impl Movie {
                     video.play(turn)?;
                 }
             }
+            // The decoder would miss what is not clear yet.
+            Kind::VideoEnd if self.waits_for_key() => return Ok(false),
             Kind::VideoEnd => {
                 if self.backlog.is_empty() {
                     let video = self.video.as_mut().ok_or(ErrorKind::InvalidData)?;
@@ -853,6 +887,11 @@ impl Movie {
         Ok(true)
     }
 
+    /// Whether no picture has gone into the queue yet.
+    fn is_first(&self) -> bool {
+        self.preroll.written == 0 && self.locked.is_none()
+    }
+
     /// Whether the clock runs.
     fn runs(&self) -> bool {
         matches!(self.stage, Stage::Playing { .. }) && !self.held()
@@ -870,6 +909,13 @@ impl Movie {
         if !video.put(data, ticks)? {
             return Ok(false);
         }
+        self.given(pts, turn)?;
+        Ok(true)
+    }
+
+    /// The decoder has got another picture with this time.
+    fn given(&mut self, pts: i64, turn: Turn) -> Result<()> {
+        let video = self.video.as_mut().ok_or(ErrorKind::InvalidData)?;
         // A hidden one does not count. The decoder does not count it either.
         self.preroll.note(video.counts()[0], pts < self.position);
         self.pace.note(pts);
@@ -888,7 +934,7 @@ impl Movie {
         } else if let Some(rate) = self.pace.highest() {
             video.set_rate(rate);
         }
-        Ok(true)
+        Ok(())
     }
 
     /// How many pictures the decoder has got, with the hidden ones of VP8.
@@ -959,7 +1005,12 @@ impl Movie {
 
     /// What this movie sends into the decoder, by its first picture.
     fn form(&self, picture: &[u8]) -> Result<Form> {
-        let is_described = self.code == Code::Hevc && description::is_needed(picture);
+        let is_described = self.code == Code::Hevc && self.is_described(picture);
+        if self.is_protected && (is_described || Backlog::is_for(self.code)) {
+            // Both would have to change bytes that are still encrypted, see `feed`.
+            let what = "a protected movie can only be in plain H.264 or HEVC";
+            return Err(Error::new(ErrorKind::Unsupported, what));
+        }
         if is_described {
             description::check_headers(picture)?;
         }
@@ -1037,8 +1088,12 @@ impl Movie {
         Ok(())
     }
 
-    /// Leave the pictures to the player, from the first one on. It still has all of them.
+    /// Leave the pictures to the player, from the first one on. It still has all of them. Those of a
+    /// protected movie are of no use to it.
     fn refuse(&mut self, error: &Error, turn: Turn) -> Result<()> {
+        if self.is_protected {
+            return Err(Error::other(format!("a protected movie: {error}")));
+        }
         note!("media: not in the TV's decoder: {error}");
         self.video = None;
         self.backlog = Backlog::default();
@@ -1276,7 +1331,7 @@ impl Movie {
 
     /// Let the clock go, or have it wait for more of the movie.
     fn play_or_wait(&mut self, sound: Option<&mut Sound>, now: Instant, turn: Turn) -> Result<()> {
-        if self.supply.goes_on(self.position, now) {
+        if !self.is_locked() && self.supply.goes_on(self.position, now) {
             self.play(sound, now, turn)?;
         } else {
             self.wait(now);
@@ -1600,6 +1655,9 @@ impl Movie {
         if Backlog::is_for(self.code) {
             self.hand_over(now, turn)?;
         }
+        if self.is_protected {
+            self.release(link, decoder, now, turn)?;
+        }
         if !self.supply.expects_sound() {
             self.forget_old_sound(self.soonest())?;
             if let Some(audio) = &mut self.audio {
@@ -1663,7 +1721,10 @@ impl Movie {
                 self.follow_opening(opening, decoder, sound.as_deref_mut(), now, turn)?;
             }
             Stage::Short(since)
-                if !covered && !self.held() && self.supply.goes_on(self.position, now) =>
+                if !covered
+                    && !self.held()
+                    && !self.is_locked()
+                    && self.supply.goes_on(self.position, now) =>
             {
                 let waited = now.saturating_duration_since(since);
                 self.waited += waited;
@@ -1710,7 +1771,7 @@ impl Movie {
         {
             if !held {
                 self.measure(now, turn)?;
-                if self.supply.is_short(self.position) {
+                if self.is_locked() || self.supply.is_short(self.position) {
                     self.hold_for_more(decoder, sound.as_deref_mut(), now, turn)?;
                     held = true;
                 }

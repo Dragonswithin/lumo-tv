@@ -11,6 +11,11 @@ fn run(command: &mut Command) {
 }
 
 fn main() {
+    // The loader of the TV can start the library itself, see src/sealed.rs. `lumo-cast-sign` has the
+    // usual first step.
+    if env::var("TARGET").unwrap() == "armv7-unknown-linux-gnueabihf" {
+        println!("cargo:rustc-cdylib-link-arg=--entry=lumo_seal_start");
+    }
     println!("cargo:rustc-check-cfg=cfg(cast_gpu_assets)");
     println!("cargo:rerun-if-env-changed=LUMO_CAST_GPU");
     if env::var_os("CARGO_FEATURE_GPU_VIDEO").is_some()

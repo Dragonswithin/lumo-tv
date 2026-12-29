@@ -21,8 +21,9 @@
 //!   in FOLDER, the programs for the sealed part of the chip, and has a copy of the list of name
 //!   servers, see `names`.
 //! - `/dev` has the few devices that `DEVICES` names, no storage, not the screen and nothing for the
-//!   registers of the chip. Two other processes have those, see `helper`: one makes the signature
-//!   that a phone wants to see, and one shows the finished pictures.
+//!   registers of the chip. Three other processes have those, see `helper`: one makes the signature
+//!   that a phone wants to see, one has the sealed part of the chip open protected movies, see `seal`,
+//!   and one shows the finished pictures.
 //! - `/protected` is the TV's own data for Cast, see `certificate`. Only this program sees it.
 //!
 //! The first process in there is this program again, see `first`. When it ends, the kernel ends
@@ -45,6 +46,7 @@ mod pictures;
 #[cfg(feature = "software-video")]
 mod player;
 mod screen;
+mod seal;
 #[cfg(feature = "software-video")]
 mod timing;
 
@@ -53,6 +55,7 @@ use identity::Identity;
 use lumo_line::cast::memory::MEMORY;
 #[cfg(feature = "software-video")]
 use lumo_line::cast::memory::Memory;
+use lumo_line::cast::seal::SOCKET as SEAL;
 use lumo_line::cast::{DOLBY_VISION, priority};
 use lumo_line::client::Client;
 use messages::{Cast, Messages};
@@ -77,14 +80,14 @@ use std::time::{Duration, Instant};
 /// user, and the partition must not change.
 const USER: u32 = 1000;
 /// What the receiver may open: the usual empty and random devices, and the chip that draws. That one
-/// reaches the screen memory and memory of its own, but no other. The rest is for `helper`. So the
-/// receiver cannot play what is protected against copying, which would need the sealed chip.
+/// reaches the screen memory and memory of its own, but no other. The rest is for `helper`. What is
+/// protected against copying needs the sealed part of the chip, and the receiver only asks for that.
 const DEVICES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "mali"];
 /// The number of the receiver's connection to the signer. Its library has the same, see `signature`.
 const SIGNER: i32 = 3;
-/// Only between this program and `first`. The player socket, the
-/// memory for pictures and the read end of the supervisor pipe.
-/// The receiver gets only the first two, at fixed numbers.
+/// Only between this program and `first`: the numbers of the player's socket, of the memory for the
+/// pictures, of the connection to the process of `seal` and of the read end of the supervisor's pipe.
+/// The receiver gets only the first three, at fixed numbers.
 const MEDIA: &str = "LUMO_CAST_MEDIA";
 /// The receiver keeps its settings and the pages' files there. It used less than 20 MB in the
 /// emulator.
@@ -376,6 +379,7 @@ fn run(
     unsafe { libc::umask(0o022) };
     helper::private_files()?;
     let signer = helper::SIGNER.find();
+    let seal = seal::find();
     #[cfg(feature = "gpu-video")]
     let mut graphics = None;
     let screen = helper::SCREEN.find();
@@ -409,13 +413,17 @@ fn run(
     names.follow()?;
 
     let (mut signer, to_signer) = signer.start(None)?;
+    // The receiver's side of it is in the library that belongs to this program.
+    let seal = seal.filter(|_| playback).and_then(seal::Found::start);
+    let (seal, to_seal) = seal.unzip();
     let (words, for_screen) = helper::connection()?;
     let Outputs {
         mut screen,
         mut player,
         to_screen,
-        media,
+        media: [to_player, memory],
     } = outputs(screen, for_screen, playback)?;
+    let media = [to_player, memory, to_seal.map_or_else(nothing, Ok)?];
     let mut words = File::from(words);
     let mut was_on = false;
     // From here on, the next process is the first one in a namespace of its own.
@@ -431,23 +439,23 @@ fn run(
     // use `fork`. Its faster way shares the memory for a moment, and Linux 3.10 refuses that to a
     // program that has just asked for a new process namespace.
     // The signer and screen already use stdin and stdout in the next process.
-    // Keep the receiver's own end of the player socket and the memory open as well.
-    let [player_socket, memory] = media.each_ref().map(AsRawFd::as_raw_fd);
+    // Keep the receiver's own end of the other connections and the memory open as well.
+    let [player_socket, memory, to_seal] = media.each_ref().map(AsRawFd::as_raw_fd);
     // No writer survives exec in the child. The supervisor holds
     // the only one until it has finished with this namespace.
     let (watch, _writer) = std::io::pipe()?;
     let parent = watch.as_raw_fd();
-    first.env(MEDIA, format!("{player_socket} {memory} {parent}"));
+    let numbers = [player_socket, memory, to_seal, parent];
+    first.env(MEDIA, numbers.map(|number| number.to_string()).join(" "));
     if choices.dolby_vision {
         first.env(DOLBY_VISION, "1");
     }
     // SAFETY: only system calls on this process and its own copy of the open descriptor.
     unsafe {
-        first
-            .pre_exec(end_with_parent)
-            .pre_exec(move || check(libc::fcntl(player_socket, libc::F_SETFD, 0)))
-            .pre_exec(move || check(libc::fcntl(memory, libc::F_SETFD, 0)))
-            .pre_exec(move || check(libc::fcntl(parent, libc::F_SETFD, 0)));
+        first.pre_exec(end_with_parent).pre_exec(move || {
+            let keep = |number: &i32| check(libc::fcntl(*number, libc::F_SETFD, 0));
+            numbers.iter().try_for_each(keep)
+        });
     }
     let running = first.spawn();
     drop(watch);
@@ -510,6 +518,9 @@ fn run(
     finish_receiver(&mut first, &mut pages, home, &outcome)?;
     let _ = signer.kill();
     signer.wait()?;
+    if let Some(seal) = seal {
+        seal.end()?;
+    }
     // Closing the receiver end stops the player. The screen hides its layer
     // on the independent page socket, even if decoding ended unexpectedly.
     if let Some(mut player) = player {
@@ -545,17 +556,23 @@ fn dismiss(first: &mut Child, why: &str) -> Result<()> {
         // SAFETY: nobody has waited for the end of this process yet, so the number is still its own.
         unsafe { libc::kill(first.id() as libc::pid_t, libc::SIGTERM) };
     }
-    while first.try_wait()?.is_none() {
+    if !ends_by(first, late)? {
+        eprintln!("lumo-cast: the receiver did not end in time, so a page may have lost something");
+        first.kill()?;
+        first.wait()?;
+    }
+    Ok(())
+}
+
+/// Whether a child ends by itself until then.
+fn ends_by(child: &mut Child, late: Instant) -> Result<bool> {
+    while child.try_wait()?.is_none() {
         if Instant::now() >= late {
-            eprintln!(
-                "lumo-cast: the receiver did not end in time, so a page may have lost something"
-            );
-            first.kill()?;
-            return first.wait().map(drop);
+            return Ok(false);
         }
         sleep(Duration::from_millis(10));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The first process in the receiver's namespace: it starts the receiver and waits for its end.
@@ -654,43 +671,45 @@ fn supervisor_present(watch: &OwnedFd) -> Result<()> {
     }
 }
 
-fn connections() -> Result<OwnedFd> {
-    let numbers = std::env::var(MEDIA).unwrap_or_default();
-    let numbers: Vec<i32> = numbers
-        .split(' ')
-        .map(|n| n.parse().unwrap_or(-1))
-        .collect();
-    let &[media, memory, parent] = &numbers[..] else {
+/// The four numbers of `MEDIA`. Every one has to be there and to be another one, beside the three that
+/// each program has.
+fn numbers(text: &str) -> Result<[i32; 4]> {
+    let numbers: Vec<_> = text.split(' ').map(str::parse).collect();
+    let mut all = [0; 4];
+    if numbers.len() != all.len() {
         return Err(Error::other("no media descriptors"));
-    };
-    if media < 3
-        || memory < 3
-        || parent < 3
-        || media == memory
-        || parent == media
-        || parent == memory
-    {
-        return Err(Error::other("wrong media descriptors"));
     }
+    for (i, number) in numbers.into_iter().enumerate() {
+        let number = number.ok().filter(|n| *n >= 3 && !all[..i].contains(n));
+        all[i] = number.ok_or_else(|| Error::other("wrong media descriptors"))?;
+    }
+    Ok(all)
+}
+
+fn connections() -> Result<OwnedFd> {
+    let [media, memory, seal, parent] = numbers(&std::env::var(MEDIA).unwrap_or_default())?;
     // SAFETY: this is the single-threaded child of `run`, and nothing else in it uses these numbers.
-    // The old numbers can overlap the receiver's, so move all three
-    // first. Only the supervisor pipe keeps close-on-exec.
+    // The old ones can be among the new ones, so give all of them others first. Only the
+    // supervisor's pipe keeps close-on-exec.
     unsafe {
-        let [media, memory, parent] = [media, memory, parent].map(|fd| {
-            let other = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, MEMORY + 1);
+        let others = [media, memory, seal, parent].map(|fd| {
+            let other = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, SEAL + 1);
             libc::close(fd);
             other
         });
+        let [media, memory, seal, parent] = others;
         for (fd, number) in [
             (0, SIGNER),
             (1, frames::SCREEN),
             (media, lumo_line::cast::media::SOCKET),
             (memory, MEMORY),
+            (seal, SEAL),
         ] {
             check(libc::dup2(fd, number))?;
         }
-        libc::close(media);
-        check(libc::close(memory))?;
+        for fd in [media, memory, seal] {
+            check(libc::close(fd))?;
+        }
         check(parent)?;
         // The successful duplication gave us a new descriptor.
         let watch = OwnedFd::from_raw_fd(parent);
@@ -926,6 +945,25 @@ fn check(result: libc::c_int) -> Result<()> {
 #[cfg(test)]
 mod supervisor_tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_connections_with_any_fault_is_refused() {
+        assert_eq!(numbers("7 12 3 9").unwrap(), [7, 12, 3, 9]);
+        for wrong in [
+            "",
+            "7 12 3",
+            "7 12 3 9 10",
+            "7 x 12 3 9",
+            "7 12 3 x",
+            "7 12  3 9",
+            "7 12 3 -9",
+            "7 12 2 9",
+            "7 12 7 9",
+            "7 12 3 3",
+        ] {
+            assert!(numbers(wrong).is_err(), "{wrong}");
+        }
+    }
 
     #[test]
     fn a_parent_outside_the_pid_namespace_can_disappear_during_the_user_change() -> Result<()> {

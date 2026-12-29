@@ -5,7 +5,7 @@
 //! The TV's decoder gets every movie first. It can refuse until its first picture has come out.
 //! FFmpeg only has H.264, so a copy of everything that such a movie sent stays here until then.
 //! After a refusal it begins with these copies again, see `waiting`. A refused movie of another code
-//! is over.
+//! or with encrypted pictures is over.
 use lumo_line::cast::media::{Kind, Message};
 use std::collections::VecDeque;
 

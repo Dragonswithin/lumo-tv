@@ -5,9 +5,9 @@
 //! plain stereo, or frames of a format that only the TV's chip decodes. The TV's own decoder shows
 //! the pictures below every layer of ours, and the sound processor plays the sound by the same
 //! clock. If the decoder refuses an H.264 movie, the Cast helper decodes and displays it instead,
-//! and only sound and controls come here. A refused movie in any other code ends. Changing input
-//! pauses both tracks and gives the outputs back to HDMI. Standby and losing the receiver close the
-//! player.
+//! and only sound and controls come here. A refused movie in any other code ends, and so does a
+//! protected one, because its pictures are for the chip alone. Changing input pauses both tracks and
+//! gives the outputs back to HDMI. Standby and losing the receiver close the player.
 //!
 //! There is one decoder, so there is one movie. A film in an app comes before one of the receiver,
 //! because somebody has just chosen it on the TV. The receiver hears that its own movie has failed,
@@ -32,6 +32,8 @@
 //! - `feed` is the queue from which the decoder reads. It has three forms: `pictures`, the same with
 //!   the heads of `vp8`, and `stream` for VP9.
 //! - `description` is one more queue, for the light of a movie in Dolby Vision.
+//! - `sealed` is the line of the pictures of a protected movie that wait for the sealed side of the
+//!   processor, and `orders` the queue in which that side finds what it has to do.
 //! - `ring` is what all queues have in common, also the one of the sound player.
 //! - `demux` is what the decoder needs once.
 //! - `hevc` knows which pictures a seek must do without. Which ones it can leave out of a movie in
@@ -53,11 +55,13 @@ mod late;
 mod losses;
 mod movie;
 mod opening;
+mod orders;
 mod pace;
 mod packets;
 mod pictures;
 mod place;
 mod ring;
+mod sealed;
 mod shapes;
 mod stream;
 mod supply;
@@ -82,6 +86,7 @@ use blank::Blank;
 use lanes::{Lanes, Track};
 use losses::Losses;
 use lumo_line::cast::media::{Kind, Link, Message};
+use lumo_line::cast::seal::Opener;
 use lumo_line::cast::video::Code;
 use movie::Movie;
 use pictures::STEP;
@@ -247,7 +252,14 @@ impl Player {
         }
     }
 
-    pub fn connect(&mut self, source: MovieSource, link: Link, sound: Option<&mut Sound>) {
+    /// `opener` is the way to have the pictures of a protected movie opened. No app has one.
+    pub fn connect(
+        &mut self,
+        source: MovieSource,
+        link: Link,
+        opener: Option<Opener>,
+        sound: Option<&mut Sound>,
+    ) {
         let sender = match source {
             MovieSource::Cast => Input::CAST,
             MovieSource::Web | MovieSource::Player => {
@@ -260,6 +272,9 @@ impl Player {
         }
         self.decoder.trust();
         *self.link(sender) = Some(link);
+        if let Some(opener) = opener {
+            self.decoder.ask_through(opener);
+        }
     }
 
     /// Whether an app has a film, or can have the next one in a moment. The TV shows it in the place
@@ -567,6 +582,8 @@ impl Player {
             self.late.write(kind, way, used, is_over);
             let is_partly_there =
                 || kind == Kind::Picture && self.movie.as_ref().is_some_and(Movie::is_writing);
+            // That has a limit of its own.
+            let waits_for_key = || self.movie.as_ref().is_some_and(Movie::waits_for_key);
             match result {
                 Ok(true) => bytes += length,
                 Ok(false) if is_partly_there() => {
@@ -575,7 +592,9 @@ impl Player {
                     self.lanes.put_back(next, true);
                 }
                 // Only the time between the looks counts, and not what this one has done.
-                Ok(false) if begun.saturating_duration_since(next.since) < STALLED => {
+                Ok(false)
+                    if begun.saturating_duration_since(next.since) < STALLED || waits_for_key() =>
+                {
                     next.since += begun.elapsed();
                     self.lanes.put_back(next, false);
                 }
@@ -707,8 +726,13 @@ impl Player {
             | Kind::VideoCredit
             | Kind::VideoTaken
             | Kind::VideoRefused
-            | Kind::LeftOut => {
+            | Kind::LeftOut
+            | Kind::KeyExpired => {
                 return Err(ErrorKind::InvalidData.into());
+            }
+            // The keys are those of the receiver.
+            _ if m.is_sealed && sender != Input::CAST => {
+                return Err(ErrorKind::Unsupported.into());
             }
             _ => {}
         }
@@ -750,7 +774,12 @@ impl Player {
         let movie = self.movie.as_mut().ok_or(ErrorKind::InvalidData)?;
         match m.kind {
             Kind::VideoShape => match m.code() {
-                Some(code) => movie.expect_pictures(code, m.first(), &mut self.decoder),
+                Some(code) => {
+                    movie.expect_pictures(code, m.first(), &mut self.decoder);
+                    if m.is_sealed {
+                        movie.protect();
+                    }
+                }
                 None => match m.shape() {
                     Some(size) => movie.announce_shape(size),
                     None if self.sender == Input::APP && self.app_source == MovieSource::Player => {
@@ -771,6 +800,7 @@ impl Player {
 mod tests {
     use super::*;
     use lumo_line::cast::media::PICTURE;
+    use lumo_line::cast::seal::KeyName;
     use lumo_line::cast::video::Code;
     use std::os::unix::net::UnixStream;
 
@@ -778,7 +808,7 @@ mod tests {
         let (a, b) = UnixStream::pair().unwrap();
         let mut player = Player::new(None);
         player.select(input, None);
-        player.connect(MovieSource::Cast, Link::new(a).unwrap(), None);
+        player.connect(MovieSource::Cast, Link::new(a).unwrap(), None, None);
         (player, Link::new(b).unwrap())
     }
 
@@ -1066,7 +1096,7 @@ mod tests {
         let (mut player, mut cast) = connect(Some(Input::APP));
         for source in [MovieSource::Web, MovieSource::Player, MovieSource::Web] {
             let (a, b) = UnixStream::pair().unwrap();
-            player.connect(source, Link::new(a).unwrap(), None);
+            player.connect(source, Link::new(a).unwrap(), None, None);
             let mut app = Link::new(b).unwrap();
             for number in [1, 2] {
                 app.send(&Message::new(number, Kind::Start, 0)).unwrap();
@@ -1097,7 +1127,7 @@ mod tests {
     fn only_a_web_sink_can_ask_for_both_counts_and_only_for_one_start() {
         let (mut player, _cast) = connect(Some(Input::APP));
         let (a, b) = UnixStream::pair().unwrap();
-        player.connect(MovieSource::Web, Link::new(a).unwrap(), None);
+        player.connect(MovieSource::Web, Link::new(a).unwrap(), None, None);
         let mut app = Link::new(b).unwrap();
         let ask = |number| Message::new(number, Kind::VideoCounts, 0);
         for message in [Message::new(1, Kind::Start, 0), ask(1)] {
@@ -1144,7 +1174,7 @@ mod tests {
             Some(Message::new(2, Kind::VideoCounts, 1 << 32))
         );
         let (a, _b) = UnixStream::pair().unwrap();
-        player.connect(MovieSource::Player, Link::new(a).unwrap(), None);
+        player.connect(MovieSource::Player, Link::new(a).unwrap(), None, None);
         accept(&mut player, Message::new(3, Kind::Start, 0)).unwrap();
         assert!(accept(&mut player, ask(3)).is_err());
         player
@@ -1166,7 +1196,7 @@ mod tests {
     fn with_app() -> (Player, Link, Link) {
         let (mut player, mut cast) = connect(Some(Input::CAST));
         let (a, b) = UnixStream::pair().unwrap();
-        player.connect(MovieSource::Web, Link::new(a).unwrap(), None);
+        player.connect(MovieSource::Web, Link::new(a).unwrap(), None, None);
         cast.send(&Message::new(2, Kind::Start, 0)).unwrap();
         player.follow(Some(Input::CAST), None);
         assert!(player.has(Input::CAST) && !player.has_film(Instant::now()));
@@ -1391,6 +1421,7 @@ mod tests {
             (5, Kind::VideoCredit),
             (6, Kind::VideoTaken),
             (7, Kind::VideoRefused),
+            (10, Kind::LeftOut),
             // No pictures came before this, or no length is in it.
             (8, Kind::VideoEnd),
             (9, Kind::VideoShape),
@@ -1399,6 +1430,35 @@ mod tests {
             assert_eq!(answers, [(number, Kind::Failed)], "{kind:?}");
             assert!(player.movie.is_none());
         }
+    }
+
+    #[test]
+    fn a_protected_movie_that_the_decoder_refuses_ends_and_an_app_has_none() {
+        let mut picture = Message::new(3, Kind::Picture, 0);
+        picture.data = vec![0, 0, 1, 9];
+        // Already its clear start is not for the player.
+        let code = Message::of_code(3, Code::H264).sealed();
+        let (mut player, mut sender, first) = answers(3, vec![code, picture]);
+        assert!(first.is_empty() && player.movie.as_ref().unwrap().is_for_decoder());
+        player.follow(Some(Input::CAST), None);
+        assert_eq!(heard(&mut sender), [(3, Kind::Failed)]);
+        assert!(player.movie.is_none());
+
+        let (mut player, _cast, mut app) = with_app();
+        player.select(Some(Input::APP), None);
+        app.send(&Message::new(3, Kind::Start, 0)).unwrap();
+        app.send(&Message::of_code(3, Code::H264).sealed()).unwrap();
+        player.follow(Some(Input::APP), None);
+        assert_eq!(heard(&mut app), [(3, Kind::Failed)]);
+        assert!(!player.has(Input::APP));
+    }
+
+    #[test]
+    fn nobody_tells_the_base_that_the_time_of_a_key_is_over() {
+        let key = KeyName::new(b"key").unwrap();
+        let (player, _, answers) = answers(3, vec![Message::of_key(3, key)]);
+        assert_eq!(answers, [(3, Kind::Failed)]);
+        assert!(player.movie.is_none());
     }
 
     #[test]

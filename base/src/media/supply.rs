@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 /// The clock stops when less sound than this is left, or when a picture comes that is due sooner, in
 /// microseconds. `movie` looks every 30 ms, and a busy TV can make that three times as long.
-const LOW: i64 = 120_000;
+pub(super) const LOW: i64 = 120_000;
 /// It goes on with so much of both. The receiver sends 350 ms of sound and a second of pictures.
 const SOUND: i64 = 300_000;
 const PICTURES: i64 = 700_000;

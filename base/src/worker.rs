@@ -39,6 +39,7 @@ use crate::sound::Sound;
 use crate::tone::Tone;
 use lumo_line::cast::media::Link;
 use lumo_line::cast::priority;
+use lumo_line::cast::seal::Opener;
 use std::io::Result;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -60,7 +61,9 @@ const ALIVE: Duration = Duration::from_secs(1);
 pub enum Job {
     /// The next connection from the same input replaces the previous one.
     /// Web and Player share an input. Each has its own picture reports.
-    Media(MovieSource, Link),
+    /// Only the Cast receiver can have protected movies, and with them
+    /// the way to have their pictures opened.
+    Media(MovieSource, Link, Option<Opener>),
     /// Show an input, and how its picture has to look.
     Show(Input, Looks),
     /// Other picture settings for the same input.
@@ -121,7 +124,7 @@ pub enum News {
 /// What the chips have to do next.
 #[derive(Debug, Default)]
 struct Waiting {
-    media: Vec<(MovieSource, Link)>,
+    media: Vec<(MovieSource, Link, Option<Opener>)>,
     show: Option<Input>,
     looks: Option<Looks>,
     tone: Option<Tone>,
@@ -150,7 +153,7 @@ impl Waiting {
 
     fn add(&mut self, job: Job) {
         match job {
-            Job::Media(sender, link) => self.media.push((sender, link)),
+            Job::Media(source, link, opener) => self.media.push((source, link, opener)),
             Job::Show(input, looks) => {
                 (self.show, self.looks, self.rest) = (Some(input), Some(looks), false);
             }
@@ -173,8 +176,8 @@ impl Waiting {
         player: &mut Player,
         news: &impl Fn(News) -> bool,
     ) {
-        for (sender, link) in self.media {
-            player.connect(sender, link, sound.as_deref_mut());
+        for (source, link, opener) in self.media {
+            player.connect(source, link, opener, sound.as_deref_mut());
         }
         if self.rest || self.off.is_some() || self.show.is_some() {
             player.select(self.show, sound.as_deref_mut());

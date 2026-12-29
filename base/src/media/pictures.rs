@@ -7,6 +7,11 @@
 //!
 //! `Pictures` is for H.264 and HEVC, picture by picture, and `vp8` puts its own heads in front of
 //! them. `stream` uses the same memory, `Store`, for VP9 and needs no list.
+//!
+//! A picture goes in with two steps: `write` puts its bytes where the decoder does not look yet, and
+//! `publish` gives them to it, together with their time. For an ordinary movie `put` does both at once.
+//! The pictures of a protected one are encrypted. Several of them can be written and wait there until
+//! the sealed side has decrypted them in their place, see `sealed`.
 use super::ring::{Bytes, Map, Queue, Table, Window, handoff};
 use std::io::{Error, ErrorKind, Result};
 use std::sync::atomic::Ordering;
@@ -49,6 +54,8 @@ pub(super) struct Store {
     /// How much of the next picture is there already, and how long that one is. The decoder does not
     /// know about it yet.
     begun: (usize, usize),
+    /// Where the next one goes if whole pictures are there that the decoder does not know about.
+    next: Option<u32>,
 }
 
 impl Store {
@@ -67,7 +74,14 @@ impl Store {
             queue,
             bytes,
             begun: (0, 0),
+            next: None,
         }
+    }
+
+    /// The header as it will be when the decoder knows about everything that is there.
+    fn header(&self) -> [u32; 4] {
+        let [start, end, write, read] = self.head.read();
+        [start, end, self.next.unwrap_or(write), read]
     }
 
     /// Write whole words where the decoder does not look yet, for a header like this, but no more
@@ -100,6 +114,7 @@ impl Store {
     /// The last picture does not go on, and the queue is empty.
     pub fn restart(&mut self) {
         self.begun = (0, 0);
+        self.next = None;
     }
 
     /// Whether the queue is empty, and the next word goes to its start.
@@ -109,9 +124,10 @@ impl Store {
     }
 
     /// Everything up to this address is for the decoder now. It can begin with it at once.
-    pub fn publish(&self, end: u32) {
+    pub fn publish(&mut self, end: u32) {
         handoff(Ordering::Release);
         self.head.set(2, end);
+        self.next.take_if(|next| *next == end);
     }
 }
 
@@ -137,6 +153,20 @@ pub(super) struct Pictures {
     order: Order,
     /// How many entries of the list belong to earlier movies.
     before: u32,
+    /// How many pictures are written that the decoder does not know about.
+    waiting: usize,
+}
+
+/// Where a picture is in the queue: its first address and the one behind it, as the decoder counts
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Place([u32; 2]);
+
+impl Place {
+    /// The first address as our processor counts it. The sealed side does the same.
+    pub fn start(self) -> u32 {
+        self.0[0] - VIDEO[0] + PICTURES
+    }
 }
 
 /// The display can count more than one handoff per picture after
@@ -173,6 +203,7 @@ impl Pictures {
             times,
             order,
             before: 0,
+            waiting: 0,
         };
         pictures.restart();
         Ok(pictures)
@@ -182,20 +213,45 @@ impl Pictures {
     pub fn restart(&mut self) {
         [self.before, _] = self.entries();
         self.store.restart();
+        self.waiting = 0;
     }
 
     /// Hand over one whole access unit. The decoder can begin with it at once. The answer is false
     /// if there is no room for it yet, or if only a part of it is there. Then it has to come again.
     pub fn put(&mut self, data: &mut Vec<u8>, ticks: u64) -> Result<bool> {
-        let [written, taken] = self.entries();
-        match written.wrapping_sub(taken) as usize {
-            ..SLOTS => {}
-            SLOTS => return Ok(false),
-            _ => return Err(ErrorKind::InvalidData.into()),
+        if self.waiting != 0 {
+            // The decoder would read those as well.
+            return Err(Error::other("a picture cannot pass those that wait"));
         }
-        let Some([start, end]) = self.store(data)? else {
+        let Some(place) = self.write(data)? else {
             return Ok(false);
         };
+        self.publish(place, ticks);
+        Ok(true)
+    }
+
+    /// Write one whole access unit where the decoder does not look. It waits there for `publish`, and
+    /// so does every later one. Nothing if there is no room for it yet, or if only a part of it is
+    /// there. Then it has to come again.
+    pub fn write(&mut self, data: &mut Vec<u8>) -> Result<Option<Place>> {
+        let [written, taken] = self.entries();
+        match written.wrapping_sub(taken) as usize {
+            count @ ..=SLOTS if count + self.waiting >= SLOTS => return Ok(None),
+            ..SLOTS => {}
+            _ => return Err(ErrorKind::InvalidData.into()),
+        }
+        let place = self.store(data)?;
+        if let Some([_, end]) = place {
+            self.store.next = Some(end);
+            self.waiting += 1;
+        }
+        Ok(place.map(Place))
+    }
+
+    /// Give the oldest of the pictures that wait to the decoder. It can begin with it at once.
+    pub fn publish(&mut self, Place([start, end]): Place, ticks: u64) {
+        self.waiting -= 1;
+        let [written, taken] = self.entries();
         let at = RANGES + 2 * slot(written);
         self.times.set(at, start);
         let mut place = written;
@@ -218,7 +274,11 @@ impl Pictures {
         handoff(Ordering::Release);
         self.times.set(WRITTEN, written.wrapping_add(1));
         self.store.publish(end);
-        Ok(true)
+    }
+
+    /// The first and the last address of the queue as our processor counts them.
+    pub fn queue(&self) -> [u32; 2] {
+        [PICTURES, PICTURES + (self.store.queue.size - 1)]
     }
 
     /// Hand over something that is no picture, or nothing at all if there is no room yet. The
@@ -235,7 +295,7 @@ impl Pictures {
     fn store(&mut self, data: &mut Vec<u8>) -> Result<Option<[u32; 2]>> {
         // A NAL unit may have zeros after it, and the memory takes only whole words.
         data.resize(data.len().next_multiple_of(4), 0);
-        let head: [u32; 4] = self.store.head.read();
+        let head = self.store.header();
         let end = self.store.write(head, data)?;
         Ok(end.map(|end| [head[2], end]))
     }
@@ -322,6 +382,13 @@ pub(super) mod tests {
     /// The first address of every queue here.
     pub(in crate::media) const FIRST: u32 = VIDEO[0];
 
+    /// Nothing, at the start of the queue.
+    impl Default for Place {
+        fn default() -> Self {
+            Self([FIRST; 2])
+        }
+    }
+
     /// A small memory whose bytes can be read back, for the tests alone.
     pub(in crate::media) fn store(size: u32, spare: u32) -> (Store, Table) {
         let bytes = blank(Window::exchanged(PICTURES, size as usize / 4));
@@ -335,6 +402,7 @@ pub(super) mod tests {
             },
             bytes: Bytes(bytes),
             begun: (0, 0),
+            next: None,
         };
         let head = [FIRST, FIRST + size - 1, FIRST, FIRST];
         for (i, word) in head.into_iter().enumerate() {
@@ -376,6 +444,7 @@ pub(super) mod tests {
             times,
             order,
             before: 0,
+            waiting: 0,
         };
         (queue, seen)
     }
@@ -591,6 +660,62 @@ pub(super) mod tests {
         // The decoder has these seven, and keeps up to six back. The last one is due at 27.
         assert!(!queue.are_late(0, 6, 26) && queue.are_late(0, 6, 27));
         assert!(!queue.are_late(0, 7, 1000));
+    }
+
+    #[test]
+    fn the_decoder_hears_of_a_picture_that_waits_only_when_it_is_published() {
+        for order in [Order::Display, Order::Stream] {
+            let (mut queue, seen) = pictures(1 << 12, 1024, order);
+            assert!(queue.put(&mut vec![1; 8], 50).unwrap());
+            let known = |queue: &Pictures| (queue.store.head.read::<4>(), queue.entries());
+            let before = known(&queue);
+            let places = [2, 3, 4].map(|byte| queue.write(&mut vec![byte; 6]).unwrap().unwrap());
+            // They are there, one behind the other, and in whole words.
+            assert_eq!(places.map(|place| place.start() - PICTURES), [8, 16, 24]);
+            assert_eq!(bytes(&seen, 12, 8), [2, 2, 0, 0, 3, 3, 3, 3]);
+            assert_eq!(known(&queue), before);
+            // Nothing passes them, or the decoder would get them, too.
+            assert!(queue.put(&mut vec![5; 4], 90).is_err());
+            for (i, (place, ticks)) in places.into_iter().zip([60, 80, 70]).enumerate() {
+                queue.publish(place, ticks);
+                let end = FIRST + 16 + 8 * i as u32;
+                assert_eq!(
+                    (queue.store.head.get(2), queue.entries()),
+                    (end, [i as u32 + 2, 0])
+                );
+            }
+            let list = [0, 1, 2, 3].map(|i| queue.time(i));
+            let in_order = [50, 60, 70, 80];
+            assert_eq!(
+                list,
+                if order == Order::Display {
+                    in_order
+                } else {
+                    [50, 60, 80, 70]
+                }
+            );
+            assert!(queue.put(&mut vec![5; 4], 90).unwrap());
+        }
+    }
+
+    #[test]
+    fn pictures_that_wait_take_room_and_are_forgotten_with_the_movie() {
+        let (mut queue, _) = pictures(64, 8, Order::Display);
+        // The list has room for one more, and the queue for a few.
+        let times = Table(queue.times.0.again());
+        times.set(WRITTEN, SLOTS as u32 - 2);
+        assert!(queue.write(&mut vec![1; 16]).unwrap().is_some());
+        assert!(queue.write(&mut vec![1; 16]).unwrap().is_some());
+        assert_eq!(queue.write(&mut vec![1; 16]).unwrap(), None);
+        times.set(TAKEN, 5);
+        assert!(queue.write(&mut vec![1; 16]).unwrap().is_some());
+        assert_eq!(queue.write(&mut vec![1; 16]).unwrap(), None);
+        // The decoder never knew about them, so its queue is still empty.
+        times.set(TAKEN, SLOTS as u32 - 2);
+        assert!(queue.is_at_start());
+        queue.restart();
+        let place = queue.write(&mut vec![1; 16]).unwrap().unwrap();
+        assert_eq!(place.start(), PICTURES);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::{Delay, FAILED, PENDING, SUCCESS, This};
 use crate::directfb::HEAVY;
 use crate::say;
 use lumo_line::cast::media::{FIRST_PICTURES, IN_FLIGHT, Kind, Link, Message, SOUND};
+use lumo_line::cast::seal::{KeyName, Seal};
 use lumo_line::cast::sound::{Frame, SILENT};
 use lumo_line::cast::video::Code;
 use std::borrow::Cow;
@@ -39,6 +40,8 @@ pub(super) enum Notice {
     End,
     Error,
     Size([i32; 2]),
+    /// The time of this key is over.
+    Expired(KeyName),
 }
 
 #[derive(Default)]
@@ -244,6 +247,8 @@ pub(super) struct Session {
     failed: bool,
     size: Option<[u16; 2]>,
     resized: bool,
+    /// The key of a protected movie whose time is over, until the receiver has heard of it.
+    expired: Option<KeyName>,
     /// The receiver has stopped its stream and not started another one yet.
     has_let_go: bool,
     /// The time of the sound that it may still have been decoding then, see `is_late`.
@@ -274,6 +279,7 @@ impl Session {
             failed: false,
             size: None,
             resized: false,
+            expired: None,
             has_let_go: false,
             late: None,
             reply: Instant::now(),
@@ -306,12 +312,19 @@ impl Session {
         true
     }
 
-    /// What the next pictures are. The base opens its decoder once for the code of a stream, so
-    /// another code needs another stream. One that began without any word about pictures can only
-    /// get H.264, as the base expects it then.
+    /// Whether the pictures come encrypted.
+    pub fn is_protected(&self) -> bool {
+        self.video.as_ref().is_some_and(Video::is_protected)
+    }
+
+    /// What the next pictures are. The base opens its decoder once for the code of a stream, and the
+    /// way through the sealed part, so another code or a protected movie needs another stream. One
+    /// that began without any word about pictures can only get H.264 in the clear, as the base
+    /// expects it then.
     pub fn describe(&mut self, video: Video) -> bool {
         let code = self.video.as_ref().map_or(Code::H264, Video::code);
-        if self.number != 0 && video.code() != code {
+        let is_other = video.code() != code || video.is_protected() != self.is_protected();
+        if self.number != 0 && is_other {
             return false;
         }
         self.video = Some(video);
@@ -331,6 +344,10 @@ impl Session {
         if let Some(video) = &self.video {
             // A sound that comes first can wait for them.
             let expect = Message::of_code_since(number, first, video.code());
+            let expect = match video.is_protected() {
+                true => expect.sealed(),
+                false => expect,
+            };
             let place = out.area.map(|area| Message::of_area(number, area));
             let mut messages = [Some(expect), place].into_iter().flatten();
             if messages.any(|message| out.link.send(&message).is_err()) {
@@ -348,6 +365,7 @@ impl Session {
         self.failed = false;
         self.size = None;
         self.resized = false;
+        self.expired = None;
         self.has_let_go = false;
         self.clock = None;
         self.reply = Instant::now();
@@ -391,11 +409,22 @@ impl Session {
     }
 
     /// Most pictures go through the memory. But the player needs the bytes of H.264: it keeps them for
-    /// FFmpeg until the first picture has come out of the TV's decoder.
-    fn send_picture(&self, message: Message, picture: &Pieces) -> Result<bool> {
-        let pieces = picture.each_ref().map(|piece| &piece[..]);
+    /// FFmpeg until the first picture has come out of the TV's decoder. FFmpeg never gets a protected
+    /// movie.
+    fn send_picture(
+        &self,
+        mut message: Message,
+        [sets, picture]: &Pieces,
+        seal: Option<Seal>,
+    ) -> Result<bool> {
+        message.is_sealed = seal.is_some();
+        let seal = seal.map_or_else(Vec::new, |mut seal| {
+            seal.add_before(sets.len());
+            seal.to_bytes()
+        });
+        let pieces = [&sets[..], picture, &seal];
         let code = self.video.as_ref().map(Video::code);
-        let is_settled = self.streams[Track::Picture as usize].settled;
+        let is_settled = self.streams[Track::Picture as usize].settled || self.is_protected();
         if is_settled || code.is_some_and(|code| code != Code::H264) {
             return self.link()?.send_parts(message, &pieces);
         }
@@ -588,6 +617,10 @@ impl Session {
                 video.left_out = video.left_out.max(count);
                 continue;
             }
+            if message.kind == Kind::KeyExpired {
+                self.expired = message.key();
+                continue;
+            }
             if message.kind == Kind::VideoReady {
                 let video = &mut self.streams[Track::Picture as usize];
                 if !video.outside {
@@ -691,13 +724,14 @@ impl Session {
         let _ = self.send(Message::new(self.number, Kind::Failed, 0));
     }
 
-    /// The next packet of a track, or its end. The answer is a number of the receiver.
-    pub fn push(&mut self, track: Track, data: Option<(i64, &[u8])>) -> i32 {
+    /// The next packet of a track, or its end, and the seal of an encrypted picture. The answer is a
+    /// number of the receiver.
+    pub fn push(&mut self, track: Track, data: Option<(i64, &[u8])>, seal: Option<Seal>) -> i32 {
         self.waits.push(track);
         if self.is_late(track, data.map(|(pts, _)| pts)) {
             return PENDING;
         }
-        match self.accept(track, data) {
+        match self.accept(track, data, seal) {
             Ok(true) => {
                 self.waits.free(track);
                 SUCCESS
@@ -711,7 +745,12 @@ impl Session {
     }
 
     /// Whether another packet can follow at once.
-    fn accept(&mut self, track: Track, data: Option<(i64, &[u8])>) -> Result<bool> {
+    fn accept(
+        &mut self,
+        track: Track,
+        data: Option<(i64, &[u8])>,
+        seal: Option<Seal>,
+    ) -> Result<bool> {
         let stream = &self.streams[track as usize];
         let reasons = [
             ("the movie has failed", self.failed),
@@ -789,7 +828,11 @@ impl Session {
                     i64::MIN => end,
                     pts => pts,
                 };
-                let Some(picture) = self.video.as_ref().and_then(|v| v.convert(data)) else {
+                // A seal counts the bytes as they came. Lengths of four bytes make room for a start code.
+                let picture = self.video.as_ref().and_then(|v| v.convert(data));
+                let picture =
+                    picture.filter(|[_, units]| seal.is_none() || units.len() == data.len());
+                let Some(picture) = picture else {
                     self.reject_picture();
                     return Err(unknown());
                 };
@@ -800,7 +843,7 @@ impl Session {
         };
         if kind == Kind::Picture
             && let Some(video) = &self.video
-            && let Some(size) = video.size(&pieces)
+            && let Some(size) = video.size(&pieces, seal.as_ref())
             && self.size != Some(size)
         {
             // The TV's decoder does not tell anybody the shape of its pictures. The base ends a
@@ -822,7 +865,7 @@ impl Session {
         let mut message = self.message(kind, pts, vec![]);
         message.way = Some(self.waits.way(track));
         let written = match (track, pieces) {
-            (Track::Picture, pieces) => self.send_picture(message, &pieces)?,
+            (Track::Picture, pieces) => self.send_picture(message, &pieces, seal)?,
             (Track::Sound, [bytes, _]) if length > SOUND => self.send_sound(pts, &bytes)?,
             (Track::Sound, [bytes, _]) => {
                 message.data = bytes.into_owned();
@@ -924,6 +967,7 @@ impl Session {
     pub fn needs_task(&self) -> bool {
         self.number != 0
             && (self.resized
+                || self.expired.is_some()
                 || self.writing()
                 || self.streams.iter().any(|s| s.pending || s.ending))
     }
@@ -938,6 +982,11 @@ impl Session {
             && let Some(size) = self.size
         {
             notices.push((Track::Picture, Notice::Size(size.map(i32::from))));
+        }
+        if let Some(key) = self.expired.take() {
+            // Only the side that has sent an encrypted picture is sure to have a licence. The
+            // receiver does not look before it uses that.
+            notices.push((Track::Picture, Notice::Expired(key)));
         }
         for track in TRACKS {
             let is_full = self.is_full(track);
@@ -1145,7 +1194,10 @@ mod tests {
             let mut player = Link::new(b).unwrap().passing();
             let mut push = |player: &mut Link, pts| {
                 session.update().unwrap();
-                assert_eq!(session.push(Track::Picture, Some((pts, bytes))), SUCCESS);
+                assert_eq!(
+                    session.push(Track::Picture, Some((pts, bytes)), None),
+                    SUCCESS
+                );
                 let mut sent = std::iter::from_fn(|| player.take().unwrap());
                 sent.find(|m| m.kind == Kind::Picture).unwrap()
             };

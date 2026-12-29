@@ -68,6 +68,34 @@ impl Text {
     }
 }
 
+impl Text {
+    /// The bytes of a text, or nothing if there are more than so many.
+    ///
+    /// # Safety
+    /// It comes from the receiver, which leaves it alone as long as somebody looks at the bytes.
+    pub unsafe fn read(&self, most: usize) -> Option<&[u8]> {
+        // SAFETY: the lowest bit of the first byte says which of the two forms this is.
+        unsafe {
+            let length = usize::from(self.short[0]);
+            if length & 1 == 0 {
+                return self.short[1..]
+                    .get(..length / 2)
+                    .filter(|b| b.len() <= most);
+            }
+            let [_, length, memory] = self.long;
+            (length <= most).then(|| std::slice::from_raw_parts(memory as *const u8, length))
+        }
+    }
+
+    /// Lend the receiver a text for one call that only reads it.
+    pub fn lend<R>(bytes: &[u8], call: impl FnOnce(*const Self) -> R) -> R {
+        let memory = [bytes, &[0]].concat();
+        let size = memory.len().next_multiple_of(2);
+        let long = [size | 1, bytes.len(), memory.as_ptr() as usize];
+        call(&Self { long })
+    }
+}
+
 impl From<&str> for Text {
     fn from(text: &str) -> Self {
         let bytes = text.as_bytes();

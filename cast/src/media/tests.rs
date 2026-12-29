@@ -3,6 +3,7 @@
 //! Use the same function tables as the receiver, including task destruction.
 mod codes;
 mod frames;
+mod protected;
 
 use super::output::Shared;
 use super::*;
@@ -38,6 +39,7 @@ enum Event {
     Eos,
     Error,
     Size([i32; 2]),
+    Key(Vec<u8>, i32),
 }
 
 #[derive(Default)]
@@ -73,7 +75,7 @@ static LISTENER: Delegate = Delegate {
     complete,
     ended,
     error,
-    key_status: 0,
+    key_status: protected::key_status,
     size: dimensions,
 };
 
@@ -211,7 +213,7 @@ impl Trial {
                 profile: 4,
                 additional: null_mut(),
                 extra: Bytes::default(),
-                encryption: 1,
+                encryption: 2,
             };
             assert!(!(v.set_config)(video, ptr(&mut config)));
             config.encryption = 0;

@@ -663,7 +663,7 @@ fn accept_movie(
 ) {
     if let Some(film) = film {
         match Link::new(film) {
-            Ok(link) => drop(jobs.send(Job::Media(source, link))),
+            Ok(link) => drop(jobs.send(Job::Media(source, link, None))),
             Err(e) => note!("no connection for a film: {e}"),
         }
     }

@@ -50,7 +50,8 @@ impl Track {
             | Kind::VideoCredit
             | Kind::VideoTaken
             | Kind::VideoRefused
-            | Kind::LeftOut => None,
+            | Kind::LeftOut
+            | Kind::KeyExpired => None,
         }
     }
 }

@@ -7,6 +7,7 @@
 //!
 //!   CODE SIZES FILE [from=SECONDS] [until=SECONDS] [sound[=FILE]] [slow=MS] [rate=PERCENT]
 //!       [gap=SECONDS,MS] [live=MS] [still=SECONDS,SECONDS] [endless] [ahead=MS,MS] [again]
+//!       [sealed=SECONDS] [late=SECONDS,MS] [ends=SECONDS] [sticks=SECONDS]
 //!
 //! - `CODE`: `h264`, `hevc`, `vp9` or `vp8`, or `none` for sound alone. Then `SIZES` and `FILE` are `-`.
 //! - `SIZES`: `1280x720`, with further ones as `1280x720,90:1920x1080` from the picture 90 on.
@@ -27,12 +28,20 @@
 //!   which stands for itself. `endless` never says that the sound is over.
 //! - `ahead` is a sender with other leads than the receiver's, first that of the sound.
 //! - `again` is a seek in the movie before. Without it, this is another movie.
+//! - `sealed` is a protected movie: from there on its pictures are locked, see `locked`, which also takes
+//!   the place of the sealed side of the processor. The other three are what goes wrong there at one
+//!   time of the movie: the key comes so much too late, the program with the keys ends, or it never
+//!   answers again. A line with the counts of `locked` follows each movie.
 //!
 //! The lines `pause`, `go` and `volume QUARTERS` count for the movie that runs, and any new movie ends
 //! it. The volume is so many quarter decibels below the full one, for frames. As in the receiver, a
 //! track gets another piece as long as less than a second of pictures or 350 ms of sound are ahead
 //! of the clock.
+mod locked;
+
+use locked::{Fault, Safe, Side, What};
 use lumo_line::cast::media::{Kind, Link, Message, PICTURE};
+use lumo_line::cast::seal::{OPENER, adopt};
 use lumo_line::cast::sound::Frame;
 use lumo_line::cast::video::Code;
 use std::error::Error;
@@ -76,6 +85,9 @@ struct Movie {
     /// How far the sound and the pictures go ahead of the clock, if not as in the receiver.
     ahead: Option<[i64; 2]>,
     again: bool,
+    /// From where on its pictures are locked, if they are, and what goes wrong with the keys.
+    sealed: Option<i64>,
+    fault: Option<(i64, What)>,
 }
 
 /// How the movie comes to the receiver.
@@ -218,6 +230,8 @@ impl Movie {
             is_endless: false,
             ahead: None,
             again: false,
+            sealed: None,
+            fault: None,
         };
         if let Some(code) = code {
             movie.sizes = sizes.split(',').map(size).collect::<Result<_>>()?;
@@ -246,6 +260,14 @@ impl Movie {
                     movie.ahead = Some([seconds(sound)? / 1000, seconds(pictures)? / 1000]);
                 }
                 ("again", _) => movie.again = true,
+                ("sealed", time) => movie.sealed = Some(seconds(time)?),
+                ("late", late) => {
+                    let (at, ms) = late.split_once(',').ok_or("late is SECONDS,MS")?;
+                    let late = Duration::from_millis(ms.parse()?);
+                    movie.fault = Some((seconds(at)?, What::Late(late)));
+                }
+                ("ends", time) => movie.fault = Some((seconds(time)?, What::Ends)),
+                ("sticks", time) => movie.fault = Some((seconds(time)?, What::Sticks)),
                 _ => return Err(format!("no word {word}").into()),
             }
         }
@@ -258,6 +280,13 @@ impl Movie {
         let first = find(&|picture| picture.pts >= from).unwrap_or(all);
         let next = find(&|picture| picture.is_key && picture.pts >= to).unwrap_or(all);
         self.pictures.drain(first..next.max(first));
+    }
+
+    /// What goes wrong with the keys, by the number of the picture.
+    fn fault(&self) -> Option<Fault> {
+        let (time, what) = self.fault?;
+        let number = self.pictures.iter().position(|p| p.pts >= time)? as u32;
+        Some(Fault { number, what })
     }
 
     fn size(&self, picture: usize) -> [u16; 2] {
@@ -299,6 +328,7 @@ impl Orders {
 /// that has ended it.
 fn play(
     link: &mut Link,
+    safe: &Safe,
     number: u32,
     begun: u32,
     movie: &Movie,
@@ -320,7 +350,9 @@ fn play(
     let sound_ahead = movie.ahead.map_or(SOUND_AHEAD, |[sound, _]| sound);
     link.send(&Message::new(number, Kind::Start, movie.from))?;
     if let Some(code) = movie.code {
-        link.send(&Message::of_code_since(number, begun, code))?;
+        let about = Message::of_code_since(number, begun, code);
+        let is_sealed = movie.sealed.is_some();
+        link.send(&if is_sealed { about.sealed() } else { about })?;
     }
     loop {
         while let Some(message) = link.take()?.filter(|m| m.number == number) {
@@ -362,6 +394,11 @@ fn play(
             let mut message = Message::new(number, Kind::Picture, picture.pts);
             message.data = picture.data.clone();
             message.data.resize(message.data.len().max(4), 0);
+            if movie.sealed.is_some_and(|from| picture.pts >= from) {
+                let seal = safe.lock(&mut message.data, next as u32);
+                message.data.extend(seal.to_bytes());
+                message = message.sealed();
+            }
             link.send(&message)?;
             next += 1;
             if !movie.slow.is_zero() {
@@ -408,6 +445,15 @@ fn play(
 fn main() -> Result<()> {
     let socket = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     let mut link = Link::new(socket)?;
+    let opener = std::env::var(OPENER)?;
+    let opener = adopt(opener.parse()?).ok_or("no questions about locked pictures")?;
+    let safe = Safe::default();
+    let side = Side::new(safe.clone())?;
+    let (fault, count) = (side.fault.clone(), side.count.clone());
+    std::thread::spawn(move || {
+        let end = side.serve(opener);
+        eprintln!("the sealed side ends: {end:?}");
+    });
     let mut orders = Orders::default();
     let mut waiting = None;
     let mut begun = 0;
@@ -426,7 +472,12 @@ fn main() -> Result<()> {
             if !movie.again || begun == 0 {
                 begun = number;
             }
-            play(&mut link, number, begun, &movie, &mut orders)
+            *fault.lock().unwrap() = movie.fault();
+            let next = play(&mut link, &safe, number, begun, &movie, &mut orders);
+            if movie.sealed.is_some() {
+                eprintln!("{number}: {count}");
+            }
+            next
         });
         match next {
             Ok(next) => waiting = next,

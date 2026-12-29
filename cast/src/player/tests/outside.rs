@@ -3,6 +3,7 @@
 //! it, and how FFmpeg takes over after a refusal.
 use super::*;
 use lumo_line::cast::media::PICTURE;
+use lumo_line::cast::seal::{KeyName, Seal};
 
 /// A player as it runs on the TV, with both of its neighbors and the screen.
 struct Running {
@@ -194,6 +195,63 @@ fn a_refused_movie_in_another_code_is_over() {
         player.pass(&picture(2, 0));
         player.quit();
     }
+}
+
+#[test]
+fn a_protected_movie_stays_with_the_tvs_decoder_or_ends() {
+    let name = KeyName::new(&[8; 16]).unwrap();
+    let sealed = || {
+        let mut picture = picture(1, 1).sealed();
+        let seal = Seal::new(name.as_bytes(), &[1; 16], vec![], picture.data.len());
+        picture.data.extend(seal.unwrap().to_bytes());
+        picture
+    };
+    let mut player = run();
+    player.pass(&Message::new(1, Kind::Start, 0));
+    player.pass(&Message::of_code(1, Code::H264).sealed());
+    // Its beginning can still be clear.
+    player.pass(&picture(1, 0));
+    player.answer(&Message::new(1, Kind::VideoTaken, 0));
+    player.pass(&sealed());
+    // The receiver asks for more time, and the movie goes on.
+    player.answer(&Message::of_key(1, name));
+    player.answer(&Message::new(1, Kind::VideoReady, 0));
+    player.quit();
+
+    let (mut player, mut sender, mut tv, _display) = connected();
+    player.outside = true;
+    player.request(Message::new(1, Kind::Start, 0)).unwrap();
+    player
+        .request(Message::of_code(1, Code::H264).sealed())
+        .unwrap();
+    player.request(picture(1, 0)).unwrap();
+    // FFmpeg could do nothing with the pictures behind this one, so nobody keeps a copy.
+    assert_eq!(player.movie.as_ref().unwrap().route, Route::Outside);
+    player
+        .reply(Message::new(1, Kind::VideoRefused, 0))
+        .unwrap();
+    assert!(player.movie.is_none());
+    assert_eq!(next(&mut sender), Message::new(1, Kind::Failed, 0));
+    for kind in [Kind::Start, Kind::VideoShape, Kind::Picture, Kind::Failed] {
+        assert_eq!(next(&mut tv).kind, kind);
+    }
+    // One that comes without a word, and one here that has only FFmpeg.
+    for (is_said, outside) in [(false, false), (true, false)] {
+        let (mut player, mut sender, _tv, _display) = connected();
+        player.outside = outside;
+        player.request(Message::new(1, Kind::Start, 0)).unwrap();
+        if is_said {
+            let code = Message::of_code(1, Code::H264).sealed();
+            player.request(code).unwrap();
+        } else {
+            player.request(sealed()).unwrap();
+        }
+        assert!(player.movie.is_none());
+        assert_eq!(next(&mut sender), Message::new(1, Kind::Failed, 0));
+    }
+    // Only the base knows about the time of a key.
+    let (mut player, _sender, _tv, _display) = connected();
+    assert!(player.request(Message::of_key(1, name)).is_err());
 }
 
 #[test]

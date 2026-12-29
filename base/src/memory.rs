@@ -202,6 +202,45 @@ impl Shared {
     pub fn read<const N: usize>(&self) -> [u32; N] {
         std::array::from_fn(|i| self.get(i))
     }
+
+    /// A piece of this computer's memory, with an address as on the TV.
+    #[cfg(test)]
+    pub(crate) fn blank(words: usize) -> Self {
+        let bytes = words * 4;
+        // SAFETY: a new mapping of nothing replaces nothing.
+        let start = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                bytes,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(start, libc::MAP_FAILED);
+        let window = Window {
+            start: NonNull::new(start.cast()).expect("a mapping is never at 0"),
+            physical: 0x0ea0_0000,
+            bytes,
+        };
+        Self {
+            driver: None,
+            window: Arc::new(window),
+            offset: 0,
+            words,
+        }
+    }
+
+    /// The same piece once more, for a test that plays the other processor.
+    #[cfg(test)]
+    pub(crate) fn again(&self) -> Self {
+        Self {
+            driver: None,
+            window: self.window.clone(),
+            ..*self
+        }
+    }
 }
 
 impl Drop for Shared {

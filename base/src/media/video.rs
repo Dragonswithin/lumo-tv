@@ -26,10 +26,13 @@
 use super::demux::{Demux, Status};
 use super::description::Descriptions;
 use super::feed::Feed;
-use super::pictures::{HEADER, TIMES};
+use super::orders::Orders;
+use super::pictures::{HEADER, Place, TIMES};
+use super::sealed::Sealed;
 use super::{Turn, call};
 use crate::chip::Chip;
 use crate::note;
+use lumo_line::cast::seal::Opener;
 use lumo_line::cast::video::Code;
 use std::io::{Error, ErrorKind, Result};
 use std::sync::Arc;
@@ -50,6 +53,10 @@ const BACKLOG: u32 = 17;
 /// starts. Allow that at 60 fps plus one backlog for preroll and
 /// reordering. Never scan the whole time list on a late first look.
 pub(super) const OPENING_TIMES: u32 = 60 + BACKLOG;
+/// How long to wait until the sealed side of the processor has decrypted the picture that it has begun. It
+/// does not begin another one after a movie, so this is far more than it needs. Without the decoder
+/// before, the next movie only begins half a second later.
+const ONE_PICTURE: Duration = Duration::from_millis(500);
 /// How many movies in a row may stay without a picture after another one in the same decoder. One can
 /// be odd itself, but then it is that way of going on.
 const LOST: u32 = 2;
@@ -207,6 +214,11 @@ pub(super) struct Decoder {
     /// How many movies in a row had no picture after another one in the same `Video`. From `LOST` on
     /// every movie gets a newly opened one.
     lost: u32,
+    /// The pictures of a protected movie that wait for the sealed side of the processor. It keeps
+    /// some memory, so it comes with the first such movie and stays.
+    sealed: Option<Sealed>,
+    /// The way to the program that has the keys, until `sealed` takes it.
+    opener: Option<Opener>,
 }
 
 impl Decoder {
@@ -218,7 +230,25 @@ impl Decoder {
             useless: None,
             spare: None,
             lost: 0,
+            sealed: None,
+            opener: None,
         }
+    }
+
+    /// Another run of the receiver has a program of its own for the keys of protected movies.
+    pub fn ask_through(&mut self, opener: Opener) {
+        self.opener = Some(opener);
+    }
+
+    /// What a protected movie needs beside the decoder.
+    pub fn sealed(&mut self) -> Result<&mut Sealed> {
+        if self.sealed.is_none() {
+            let memory = self.chip()?.shared(Orders::WORDS)?;
+            self.sealed = Some(Sealed::new(Orders::new(memory)));
+        }
+        let sealed = self.sealed.as_mut().unwrap();
+        sealed.connect(&mut self.opener);
+        Ok(sealed)
     }
 
     pub fn chip(&self) -> Result<Arc<Chip>> {
@@ -273,7 +303,8 @@ impl Decoder {
     pub fn keep(&mut self, mut video: Video, size: Option<[u16; 2]>, first: Option<u32>) {
         // The rate can have changed together with the size.
         video.nature.take_if(|(first, _)| Some(*first) != size);
-        if !self.can_go_on() {
+        // The orders have to go before the queue is empty.
+        if !self.come_to_rest(ONE_PICTURE) || !self.can_go_on() {
             return;
         }
         match video.empty(Turn::start()) {
@@ -291,7 +322,15 @@ impl Decoder {
 
     /// Nothing has followed.
     pub fn close(&mut self) {
+        self.come_to_rest(Duration::ZERO);
         self.spare = None;
+    }
+
+    /// Forget what waits of a protected movie. The answer is whether the sealed side is done with it
+    /// after so much time at most. Until then it can still write into the queue, which would also
+    /// spoil a movie that is not protected.
+    fn come_to_rest(&mut self, time: Duration) -> bool {
+        (self.sealed.as_mut()).is_none_or(|sealed| sealed.come_to_rest(time))
     }
 
     /// Whether the next movie goes on after the last one.
@@ -302,6 +341,9 @@ impl Decoder {
     /// This takes most of a second, unless the decoder is still open after the same movie. The first
     /// one also starts the driver of the input, so both have a turn of their own.
     pub fn open(&mut self, form: Form, first: Option<u32>) -> Result<Video> {
+        if !self.come_to_rest(ONE_PICTURE) {
+            return Err(Error::other("the sealed side is still at the movie before"));
+        }
         let is_its = |(video, last): &mut (Video, _)| video.form == form && *last == first;
         if let Some((video, _)) = self.spare.take_if(is_its) {
             return Ok(video);
@@ -426,6 +468,25 @@ impl Video {
         let decoded = self.decoded();
         let feed = self.feed.as_mut().ok_or(ErrorKind::NotConnected)?;
         feed.put(data, ticks, decoded)
+    }
+
+    /// Write one picture of a protected movie where the decoder does not look. Nothing if there is no
+    /// room for it now, or if only a part of it is there. It has to come again then.
+    pub fn write(&mut self, data: &mut Vec<u8>) -> Result<Option<Place>> {
+        if self.is_ending || self.descriptions.is_some() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        self.feed_mut()?.write(data)
+    }
+
+    /// The oldest picture from `write` is clear now, and the decoder gets it.
+    pub fn publish(&mut self, place: Place, ticks: u64) -> Result<()> {
+        self.feed_mut()?.publish(place, ticks)
+    }
+
+    /// The first and the last address of the queue as our processor counts them.
+    pub fn queue(&mut self) -> Result<[u32; 2]> {
+        self.feed_mut()?.queue()
     }
 
     /// Whether the last picture is only partly in the queue. It can go on at once.
@@ -599,6 +660,10 @@ impl Video {
 
     fn feed(&self) -> Result<&Feed> {
         (self.feed.as_ref()).ok_or_else(|| ErrorKind::NotConnected.into())
+    }
+
+    fn feed_mut(&mut self) -> Result<&mut Feed> {
+        (self.feed.as_mut()).ok_or_else(|| ErrorKind::NotConnected.into())
     }
 
     fn decoded(&self) -> u32 {

@@ -13,9 +13,11 @@
 //! Cast library, which always comes together with the base, sends something between the header and
 //! the data, and says so in the header: a `Way`, and the place of a picture that is in the shared
 //! `memory` and not behind the header. The player passes such a place on. A `Link` that has the
-//! memory gives and takes whole pictures, as if there was no difference.
+//! memory gives and takes whole pictures, as if there was no difference. A third word there is about a
+//! protected movie, see `Message::is_sealed`.
 use super::late::Way;
 use super::memory::Memory;
+use super::seal::{KeyName, NAME};
 use super::sound::LONGEST as FRAME;
 use super::video::Code;
 use std::collections::VecDeque;
@@ -61,6 +63,8 @@ const HEADER: usize = 20;
 const WITH_WAY: u32 = 1 << 31;
 /// And a place in the memory, with the length in the header. No data follows.
 const IN_MEMORY: u32 = 1 << 30;
+/// And that a picture is encrypted, or that such pictures can come.
+const SEALED: u32 = 1 << 29;
 /// A header with everything that can follow it before the data.
 const LONGEST: usize = HEADER + Way::BYTES + 4;
 /// At most one waiting push per decoder, a control message per transition and a
@@ -142,6 +146,9 @@ pub enum Kind {
     /// cumulative numbers shown (high 32 bits) and omitted (low 32).
     /// Like clock reports these precede VideoDrained.
     VideoCounts = 22,
+    /// From the base through the player to the receiver, for a protected stream: the time of a key is
+    /// over, see `Message::key`. Its pictures wait. The receiver can ask the service for more time.
+    KeyExpired = 23,
 }
 
 impl Kind {
@@ -169,6 +176,7 @@ impl Kind {
             (20, 0) => Self::SoundEnd,
             (21, 0) => Self::LeftOut,
             (22, 0) => Self::VideoCounts,
+            (23, 1..=NAME) => Self::KeyExpired,
             _ => return Err(ErrorKind::InvalidData.into()),
         };
         Ok(kind)
@@ -189,12 +197,16 @@ pub struct Message {
     /// Where a picture lies in the memory, with its length. `data` is empty then. A start has the
     /// place up to which nobody needs anything any more.
     pub place: Option<(u32, usize)>,
+    /// Of a picture: it is encrypted, and its `Seal` is behind it, also in the memory. Of the message
+    /// with the code: this movie is protected. Its first pictures can still come without a seal. Only
+    /// the TV's own decoder can have it, because nobody else can open the others.
+    pub is_sealed: bool,
 }
 
 /// Two messages with the same content are the same, however they came.
 impl PartialEq for Message {
     fn eq(&self, other: &Self) -> bool {
-        let content = |m: &Self| (m.number, m.kind, m.pts, m.place);
+        let content = |m: &Self| (m.number, m.kind, m.pts, m.place, m.is_sealed);
         content(self) == content(other) && self.data == other.data
     }
 }
@@ -209,8 +221,23 @@ impl Message {
             data: Vec::new(),
             way: None,
             place: None,
+            is_sealed: false,
         }
     }
+
+    /// The time of this key is over.
+    pub fn of_key(number: u32, name: KeyName) -> Self {
+        Self {
+            data: name.as_bytes().to_vec(),
+            ..Self::new(number, Kind::KeyExpired, 0)
+        }
+    }
+
+    /// The key in that message.
+    pub fn key(&self) -> Option<KeyName> {
+        KeyName::new(&self.data).filter(|_| self.kind == Kind::KeyExpired)
+    }
+
     /// The first word about the pictures of a stream with which a movie begins.
     pub fn of_code(number: u32, code: Code) -> Self {
         Self::of_code_since(number, number, code)
@@ -220,6 +247,14 @@ impl Message {
     pub fn of_code_since(number: u32, first: u32, code: Code) -> Self {
         let both = i64::from(first) << 32 | code.number();
         Self::new(number, Kind::VideoShape, both)
+    }
+
+    /// The same message for a movie that is protected.
+    pub fn sealed(self) -> Self {
+        Self {
+            is_sealed: true,
+            ..self
+        }
     }
 
     /// The code in that message, or nothing if it is a shape or a code from a newer program.
@@ -275,8 +310,10 @@ impl Message {
         let mut h = [0; LONGEST];
         let way = self.way.map_or(0, |_| WITH_WAY);
         let place = self.place.map_or(0, |_| IN_MEMORY);
+        let sealed = if self.is_sealed { SEALED } else { 0 };
+        let opcode = self.kind as u32 | way | place | sealed;
         h[..4].copy_from_slice(&self.number.to_le_bytes());
-        h[4..8].copy_from_slice(&(self.kind as u32 | way | place).to_le_bytes());
+        h[4..8].copy_from_slice(&opcode.to_le_bytes());
         h[8..16].copy_from_slice(&self.pts.to_le_bytes());
         h[16..20].copy_from_slice(&(self.length() as u32).to_le_bytes());
         let mut end = HEADER;
@@ -317,18 +354,24 @@ impl Message {
         }
         let place = rest.first_chunk().filter(|_| opcode & IN_MEMORY != 0);
         let place = place.map(|bytes| (u32::from_le_bytes(*bytes), length));
-        let kind = Kind::read(opcode & !(WITH_WAY | IN_MEMORY), length)?;
+        let is_sealed = opcode & SEALED != 0;
+        let kind = Kind::read(opcode & !(WITH_WAY | IN_MEMORY | SEALED), length)?;
         if place.is_some() && !matches!(kind, Kind::Picture | Kind::Start) {
             return Err(ErrorKind::InvalidData.into());
         }
-        Ok(Self {
+        let message = Self {
             number,
             kind,
             pts,
             data: vec![0; if place.is_some() { 0 } else { length }],
             way,
             place,
-        })
+            is_sealed,
+        };
+        if is_sealed && kind != Kind::Picture && message.code().is_none() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(message)
     }
 }
 
@@ -553,6 +596,7 @@ impl Link {
 
 #[cfg(test)]
 mod tests {
+    use super::super::seal::Seal;
     use super::*;
 
     #[test]
@@ -645,6 +689,75 @@ mod tests {
         assert!(library.send_parts(picture(3), &[&part]).unwrap());
         pass(&mut library);
         assert!(base.take().unwrap().unwrap().data == part);
+    }
+
+    #[test]
+    fn an_encrypted_picture_keeps_its_seal_on_every_way() {
+        let (base, file) = Memory::new().unwrap();
+        let memory = Memory::open(file.as_fd()).unwrap();
+        let link = |file| Link::new(file).unwrap();
+        let bytes = [7; 64];
+        let seal = Seal::new(b"key", &[1; 16], vec![], bytes.len()).unwrap();
+        let picture = Message::new(5, Kind::Picture, 40).sealed();
+        let (a, b) = UnixStream::pair().unwrap();
+        let (mut library, mut player) = (link(a).sharing(memory), link(b).passing());
+        let (a, b) = UnixStream::pair().unwrap();
+        let (mut from_player, mut base) = (link(a), link(b).sharing(base));
+        let parts = [&bytes[..], &seal.to_bytes()];
+        library.send_parts(picture, &parts).unwrap();
+        let passed = player.take().unwrap().unwrap();
+        // The player knows what it is without a look at the bytes.
+        assert!(passed.is_sealed && passed.place.is_some() && passed.data.is_empty());
+        from_player.send(&passed).unwrap();
+        // And one behind its header, as with a full memory.
+        let data = parts.concat();
+        from_player
+            .send(&Message {
+                place: None,
+                data,
+                ..passed
+            })
+            .unwrap();
+        for _ in 0..2 {
+            let mut read = base.take().unwrap().unwrap();
+            assert!(read.is_sealed);
+            assert_eq!(Seal::take(&mut read.data).unwrap(), seal);
+            assert_eq!(read.data, bytes);
+        }
+    }
+
+    #[test]
+    fn a_protected_movie_says_so_with_its_code_and_nothing_else_does() {
+        let frame = Message {
+            data: vec![0; 4],
+            ..Message::new(5, Kind::Frame, 0)
+        };
+        for (message, is_right) in [
+            (Message::of_code_since(5, 3, Code::Hevc), true),
+            (Message::of_shape(5, [1920, 1080]), false),
+            (Message::new(5, Kind::Start, 0), false),
+            (Message::new(5, Kind::Stop, 0), false),
+            (frame, false),
+        ] {
+            let message = message.sealed();
+            let (header, length) = message.header();
+            let read = Message::read(&header[..length]);
+            assert_eq!(read.is_ok(), is_right, "{message:?}");
+            if is_right {
+                assert_eq!(read.unwrap(), message);
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_whose_time_is_over_has_its_name_in_the_message() {
+        let name = KeyName::new(b"0123456789abcdef").unwrap();
+        let (a, b) = UnixStream::pair().unwrap();
+        let (mut base, mut player) = (Link::new(a).unwrap(), Link::new(b).unwrap());
+        base.send(&Message::of_key(8, name)).unwrap();
+        let read = player.take().unwrap().unwrap();
+        assert_eq!((read.number, read.key()), (8, Some(name)));
+        assert_eq!(Message::new(8, Kind::Clock, 0).key(), None);
     }
 
     #[test]
@@ -817,7 +930,10 @@ mod tests {
         }
         // A frame can have any length.
         assert!(Kind::read(Kind::Frame as u32, 427).is_ok());
-        assert!(Kind::read(0, 0).is_err() && Kind::read(23, 0).is_err());
+        for size in [0, NAME + 1] {
+            assert!(Kind::read(Kind::KeyExpired as u32, size).is_err());
+        }
+        assert!(Kind::read(0, 0).is_err() && Kind::read(24, 0).is_err());
     }
 
     #[test]

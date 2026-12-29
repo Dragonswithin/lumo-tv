@@ -20,11 +20,13 @@ mod cxx;
 mod directfb;
 mod frames;
 mod graphics;
+mod licence;
 mod media;
 mod naming;
 mod old_libc;
 mod pieces;
 mod plane;
+mod sealed;
 mod signature;
 mod straight;
 mod sys_info;
@@ -43,6 +45,7 @@ unsafe extern "C" fn keep(_: This) {}
 extern "C" fn media_initialize(_: This) {
     signature::keep();
     media::keep();
+    licence::keep();
     say("ready");
 }
 #[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib8FinalizeEv")]

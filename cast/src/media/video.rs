@@ -7,9 +7,13 @@
 //! A packet of VP9 goes on whole, with every frame in it. The hidden ones belong to the one that is
 //! shown. One of VP8 goes on whole, too, and has a single frame, which can be a hidden one. The base
 //! puts in front of both what the decoder wants. The configurations of both have nothing for it.
+//!
+//! An encrypted picture keeps its bytes. Its start codes, the heads of its units and its parameter
+//! sets are in the clear, and its seal counts what comes in front of it.
 pub(super) mod size;
 use super::Bytes;
 use lumo_line::cast::media::PICTURE;
+use lumo_line::cast::seal::Seal;
 use lumo_line::cast::video::Code;
 use std::borrow::Cow;
 
@@ -35,6 +39,7 @@ pub(super) struct Video {
     code: Code,
     stream: AnnexB,
     first: bool,
+    is_protected: bool,
 }
 
 impl Video {
@@ -43,7 +48,20 @@ impl Video {
             code,
             stream: AnnexB::open(code, extra)?,
             first: true,
+            is_protected: false,
         })
+    }
+
+    /// Its pictures are encrypted, or most of them.
+    pub fn protected(self, is_protected: bool) -> Self {
+        Self {
+            is_protected,
+            ..self
+        }
+    }
+
+    pub fn is_protected(&self) -> bool {
+        self.is_protected
     }
 
     pub fn code(&self) -> Code {
@@ -54,10 +72,14 @@ impl Video {
         self.first = true;
     }
 
-    /// What a converted picture and the following ones measure with square dots, if it says so.
-    pub fn size(&self, picture: &Pieces) -> Option<[u16; 2]> {
-        let mut pieces = picture.iter();
-        pieces.find_map(|piece| size::size(self.code, piece))
+    /// What a converted picture and the following ones measure with square dots, if it says so. The
+    /// seal of an encrypted one still counts from the beginning of `picture`.
+    pub fn size(&self, [sets, picture]: &Pieces, seal: Option<&Seal>) -> Option<[u16; 2]> {
+        let size = |piece: &[u8]| size::size(self.code, piece);
+        size(sets).or_else(|| match seal {
+            Some(seal) => seal.clear(picture).find_map(size),
+            None => size(picture),
+        })
     }
 
     pub fn convert<'a>(&'a self, data: &'a [u8]) -> Option<Pieces<'a>> {
@@ -213,7 +235,7 @@ mod tests {
             assert_eq!(video.next(picture).unwrap(), picture);
         }
         let picture = video.convert(&key).unwrap();
-        assert_eq!(video.size(&picture), Some([1280, 720]));
+        assert_eq!(video.size(&picture, None), Some([1280, 720]));
         assert!(video.next(&[]).is_none() && video.next(&[0x31, 0, 0]).is_none());
         assert!(video.next(&vec![0x31; PICTURE + 1]).is_none());
     }
