@@ -541,7 +541,7 @@ real TV before these work too:
 Home → Apps on the [owner build](changes/player-install.md#installing-base-and-player-separately). The virtual remote and an isolated Jellyfin server
 exercised sign-in, search, captions, pause, return to the same
 row and resume on a test clock. A separate [direct MP4 check](lumo-player.md#direct-mp4-in-development)
-on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-update-pairs)
+on Jellyfin preserved packet times, saved position and Matroska fallback. The [package checks](../player/README.md#owner-updates)
 cover separate addition, replacement and removal. A [real TV
 visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a

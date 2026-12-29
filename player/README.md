@@ -385,7 +385,7 @@ probe and a clean exit. On December 28 the check passed with
 118 roots and a 1,627,508-byte executable. This check has no TV,
 personal library, display, audio output or network access.
 
-### Owner update pairs
+### Owner updates
 
 `make check-player-release` uses tiny generated files. Both
 readers require Hub, the Player CA notice and a matching version
@@ -394,12 +394,12 @@ compatibility. Signature verification is separate. Build an
 owner-only update against an already compatible Base with
 `make build-player-release PLAYER_ACTION=add HUB_BASE=ARCHIVE OUT=NEW_FOLDER`.
 Select `update` to replace Player or `remove` to omit its program
-and notice. Each operation records both directions, carries any
-unrelated additions forward and saves the exact input archive as
-its inverse. If Player or a compatible Base is missing, the wrong
-operation fails. This command never contacts the TV.
+and notice. Each operation carries unrelated additions forward.
+An incompatible Base or a wrong operation stops the build. This
+command never contacts the TV. Use the [one-update procedure](../docs/alone.md#one-update-for-the-ready-changes)
+with the currently installed archive. Keep the fixed fallback unchanged.
 
-Applying an inverse that drops Player also counts as a removal.
+Returning to a release without Player also counts as a removal.
 See [the confirmation and login rules](../docs/alone.md#removing-lumo-player).
 The starter in the trial enforces the choice at Keep. It stops
 if the private folder contains unexpected entries. A return to a

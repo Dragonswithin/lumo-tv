@@ -366,21 +366,23 @@ For a change confined to the receiver and its launcher, add
 the optional renderer below. This requires an installed software
 player with its decoder notice. Verify the base protocol has not
 changed. This scope retains the saved base byte for byte. Compare
-the files in the resulting archive with the saved release, and check
-that playback and undo work with that exact base in a paired guest.
+the files in the resulting archive with the saved release. Check the
+changed playback path on that exact Base at the candidate's one guest
+start. Keep the [fixed fallback](handoff.md) unchanged.
 
 For a change confined to one part, use `CAST_SCOPE=library` for
 the receiver library or `CAST_SCOPE=launcher` for the launcher.
 Both builds still check the launcher, library and decoder notice.
 Only the selected file and version enter the update. The existing
 notice must match. Verify that the private interfaces to the other
-component and Base are unchanged. Check this exact combination
-and its inverse in the guest.
+component and Base are unchanged. Check this combination once in
+the guest. Use the [same update procedure](#one-update-for-the-ready-changes)
+for all three scopes.
 
 The launcher mounts Lumo's library read-only over `/cast/oem/libcast_lumo.so`
 and over Google's empty `/cast/chrome/lib/libcast_avsettings_1.0.so` in the
 receiver's private mount namespace. The receiver image stays intact.
-Reinstalling the preceding release restores its launcher and library together.
+The fixed fallback restores its own launcher and library together.
 Future Hub and Web builds must start with the latest installed archive to
 retain the matching launcher and bridge. No Google receiver or private
 link-time dependency goes in the new library. Keep the entire prepared

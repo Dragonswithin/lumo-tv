@@ -268,8 +268,8 @@ closed a page of the menu over Watch and one when it closed that menu.
 
 The step from the last row to the title no longer pauses.
 
-To undo a release, install the archive in its `rollback` folder. It is the
-exact release from before.
+That trial included its predecessor under `rollback`. Current updates
+use [one fixed fallback](../alone.md#one-update-for-the-ready-changes).
 
 ## Earlier guest baseline with the Favorites grid
 
