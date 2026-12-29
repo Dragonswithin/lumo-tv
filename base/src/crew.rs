@@ -22,7 +22,7 @@ use std::thread::Builder;
 const HELPERS: usize = 3;
 
 /// Sharing smaller updates in Settings did not save time on the TV during 4K playback.
-pub(crate) const LARGE: usize = WIDTH * HEIGHT / 10;
+const LARGE: usize = WIDTH * HEIGHT / 10;
 
 /// The place of a thread that draws, where 0 is usual and -20 the very first. If it shares a
 /// processor with a usual one, this gives it nine tenths of the time, and it need not wait

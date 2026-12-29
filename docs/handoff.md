@@ -5,7 +5,14 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `92df3b35e5df` from `3463f74`. [First Settings
+**Installed release** `41dabb806673` from `9a7e72b`. The
+[packed writes](changes/menu-rows.md#result-with-packed-driver-calls)
+had three long intervals on the second Down. All targets and
+1,440 movie frames counted. Source restored the previous writer
+for the next update. HDMI-5 1080p120 SDR low latency on,
+no pending trial. No change to the Web controller.
+
+**Previous release** `92df3b35e5df` from `3463f74`. [First Settings
 opening](changes/menu-rows.md#the-first-separate-frames-on-the-tv)
 during 4K60 playback waited 17 ms for rows, previously 235 ms.
 All 15 opening steps took one refresh. Seven of 17 took two

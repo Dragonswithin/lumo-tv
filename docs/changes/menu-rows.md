@@ -1055,3 +1055,34 @@ This trades more total work for less after the wait in one host
 run. Check the first two moves during the same early 4K60 playback
 on the TV. Compare all 18 keys, the film, opening and response.
 Reverting this change restores comparison after the wait.
+
+### Result with packed driver calls
+
+On `41dabb806673`, same silent 4K60 HDR10 movie as the
+[previous walk](#the-first-separate-frames-on-the-tv). First use
+of Settings on this boot. Menu at +4 s, 840 ms between keys.
+The last byte left the sender at +8.98 s. Only focus and counts
+read between keys.
+
+| Move | Single | Double | Longer | Uneven | Late |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Open Settings | 15 | 0 | 0 | 0 | 0 |
+| First Down | 5 | 5 | 0 | 2 | 3 |
+| Second Down | 0 | 1 | 3 | 1 | 3 |
+| Picture down | 68 | 4 | 1 | 7 | 4 |
+| Picture up | 74 | 2 | 0 | 4 | 2 |
+| Enter, Back, Exit | 45 | 0 | 0 | 0 | 0 |
+| Total | 207 | 12 | 4 | 14 | 12 |
+
+The opening took 6.668 ms to prepare and waited once for rows,
+7.650 ms. The first two Down moves averaged 5.639 ms painting,
+2.621 ms waiting and 16.217 ms writing, including the work done
+before the wait. All three longer gaps on the second Down had a
+sample on processor zero. That sample cannot establish the cause.
+Every key reached its target. Longest reply 33.9 ms. All 1,440
+pictures shown by count. HDMI-5 restored. No panel observation.
+
+The shorter wait came with only 5/14 single steps over the early
+moves, previously 10/17, and three long intervals, previously none.
+Restore the previous writer. Keep the separate Settings page that
+saved time on the opening itself.

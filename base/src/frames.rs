@@ -116,8 +116,6 @@ pub struct Frames {
     mapping: Mapping,
     by_call: bool,
     copies: [Raster; COUNT],
-    /// Small changes prepared before the panel releases their destination.
-    pending: Pending,
     /// The parts of the canvas that have changed since the last write to a frame.
     missing: [Rows; COUNT],
     /// How far the unused lower frame has been initialized. Its first
@@ -142,7 +140,6 @@ impl Frames {
             // the stores can leave all of them out.
             by_call: calls.as_ref().is_ok_and(|calls| 2 * calls < stores),
             copies: [(); COUNT].map(|()| Raster::new(WIDTH, HEIGHT)),
-            pending: Pending::default(),
             missing: [(); COUNT].map(|()| Rows::all()),
             cleared: 0,
             staged: false,
@@ -253,37 +250,9 @@ impl Frames {
     /// Write what the hidden frame misses, and return its number. `None` means that the
     /// other one, on the screen, already shows the canvas.
     pub fn prepare(&mut self, canvas: &mut Canvas) -> Option<usize> {
-        self.prepare_when(canvas, false, || {})
-    }
-
-    /// For a short driver write, compare and pack in ordinary memory
-    /// while the panel still has the previous picture. No call or store
-    /// may touch a frame before `wait` has returned. Larger writes still
-    /// use the crew when the frame becomes available.
-    pub(crate) fn prepare_when(
-        &mut self,
-        canvas: &mut Canvas,
-        busy: bool,
-        wait: impl FnOnce(),
-    ) -> Option<usize> {
         self.take_changes(canvas);
         let hidden = self.hidden();
-        let missing = &self.missing[hidden];
-        if busy && self.by_call && !missing.is_empty() && missing.size() < crate::crew::LARGE {
-            let missing = self.take_missing(hidden);
-            self.pending
-                .collect(&mut self.copies[hidden], &canvas.raster, &missing);
-            wait();
-            if let Err(error) = self.pending.write(&self.driver, hidden) {
-                // The copy already holds the whole picture. The driver
-                // may only have received a prefix.
-                self.refused(hidden, &error);
-                self.fill(hidden, &canvas.raster);
-            }
-        } else {
-            wait();
-            self.fill(hidden, &canvas.raster);
-        }
+        self.fill(hidden, &canvas.raster);
         let is_new = !self.missing[self.shown].is_empty();
         is_new.then_some(hidden)
     }
@@ -409,55 +378,6 @@ impl Frames {
         });
         let failed = failed.into_inner().unwrap_or_else(PoisonError::into_inner);
         failed.map_or(Ok(()), Err)
-    }
-}
-
-/// At most the area for one processor, plus the rounded ends of
-/// each row. Keep this buffer for later movements. Only its used
-/// prefix is given to the driver and all offsets stay within one row.
-#[derive(Default)]
-struct Pending {
-    parts: Vec<(usize, Range<usize>)>,
-    pixels: Vec<[u32; BLOCK]>,
-}
-
-impl Pending {
-    fn collect(&mut self, copy: &mut Raster, picture: &Raster, missing: &Rows) {
-        self.parts.clear();
-        if self.pixels.is_empty() {
-            let blocks = crate::crew::LARGE.div_ceil(BLOCK) + 2 * HEIGHT;
-            self.pixels.resize(blocks, [0; BLOCK]);
-        }
-        let mut used = 0;
-        for (y, columns) in missing.each() {
-            let remember = |part: Range<usize>| {
-                let end = used + part.len() / BLOCK;
-                picture.copy(y, part.clone(), &mut self.pixels[used..end]);
-                self.parts.push((y, part));
-                used = end;
-            };
-            copy.row(y).follow(
-                picture,
-                y,
-                columns,
-                &mut [(); WIDTH / 2],
-                |(), _| (),
-                remember,
-            );
-        }
-    }
-
-    fn write(&self, driver: &File, frame: usize) -> Result<()> {
-        let mut pixels = self.pixels.as_slice();
-        for (y, part) in &self.parts {
-            let (next, rest) = pixels.split_at(part.len() / BLOCK);
-            driver.write_all_at(
-                bytes(next.as_flattened()),
-                place(part.start, frame * HEIGHT + y),
-            )?;
-            pixels = rest;
-        }
-        Ok(())
     }
 }
 
@@ -676,90 +596,6 @@ pub(crate) mod tests {
                 assert!(pixels(&memory, hidden) == canvas.pixels());
                 frames.shown = hidden;
             }
-        }
-    }
-
-    #[test]
-    fn a_prepared_selection_waits_before_touching_either_frame() {
-        for (memory, mut frames) in both() {
-            let mut canvas = Canvas::new();
-            frames.shown = frames.prepare(&mut canvas).unwrap();
-            frames.prepare(&mut canvas);
-            let mut old = Area::default();
-            let mut waits = 0;
-            for y in [112, 137, 112] {
-                let shown = frames.shown;
-                let other = 1 - shown;
-                let visible = pixels(&memory, shown);
-                let held = pixels(&memory, other);
-                canvas.clear(old);
-                old = Area::new(99, y, 635, 81);
-                canvas.rounded(old, 13, 0xff12_3456);
-                // Separate parts of the same row and a block at the right edge.
-                canvas.paint(Area::new(1861, y, 59, 11), |x, y| {
-                    0xff00_0000 | (x + y) as u32
-                });
-                let next = frames.prepare_when(&mut canvas, true, || {
-                    waits += 1;
-                    assert!(pixels(&memory, shown) == visible);
-                    assert!(pixels(&memory, other) == held);
-                });
-                assert_eq!(next, Some(other));
-                assert!(pixels(&memory, shown) == visible);
-                assert!(pixels(&memory, other) == canvas.pixels());
-                assert_eq!(frames.pending.pixels.is_empty(), !frames.by_call);
-                frames.shown = other;
-            }
-            // The hidden copy needs catching up, even without a new exchange.
-            let old = 1 - frames.shown;
-            let before = pixels(&memory, old);
-            assert_eq!(
-                frames.prepare_when(&mut canvas, true, || {
-                    waits += 1;
-                    assert!(pixels(&memory, old) == before);
-                }),
-                None
-            );
-            assert!(pixels(&memory, old) == canvas.pixels());
-            assert_eq!(waits, 4);
-        }
-    }
-
-    #[test]
-    fn a_refused_prepared_call_repairs_the_entire_copy() {
-        let (memory, mut frames) = frames(true);
-        let mut canvas = Canvas::new();
-        frames.shown = frames.prepare(&mut canvas).unwrap();
-        frames.prepare(&mut canvas);
-        let other = 1 - frames.shown;
-        refuse(&mut frames);
-        canvas.rounded(Area::new(113, 301, 617, 97), 17, 0xffaa_bbcc);
-        let before = pixels(&memory, other);
-        let hidden = frames.prepare_when(&mut canvas, true, || {
-            assert!(pixels(&memory, other) == before);
-        });
-        assert_eq!(hidden, Some(other));
-        assert!(!frames.by_call && !frames.pending.parts.is_empty());
-        assert!(pixels(&memory, other) == canvas.pixels());
-        // A failed exchange leaves this same frame next in line.
-        assert_eq!(frames.prepare(&mut canvas), Some(other));
-    }
-
-    #[test]
-    fn the_prepared_parts_fit_even_with_two_partial_blocks_per_row() {
-        let (memory, mut frames) = frames(true);
-        let mut canvas = Canvas::new();
-        frames.shown = frames.prepare(&mut canvas).unwrap();
-        frames.prepare(&mut canvas);
-        for (width, early) in [(191, true), (192, false)] {
-            let area = Area::new(15, 0, width, HEIGHT as i32);
-            // The first size is just below the crew threshold.
-            canvas.paint(area, |_, y| 0xff00_0000 | ((width + y) as u32));
-            frames.pending.parts.clear();
-            let next = frames.prepare_when(&mut canvas, true, || {}).unwrap();
-            assert_eq!(!frames.pending.parts.is_empty(), early);
-            assert!(pixels(&memory, next) == canvas.pixels());
-            frames.shown = next;
         }
     }
 
