@@ -360,6 +360,8 @@ receiver still need independent measurements.
 * [Find Servers](../player/README.md#finding-a-server) has first focus.
   OK starts the local search. Down opens the manual route. A failed
   connection leaves the address available to edit during this visit.
+  [Last Search](changes/player-install.md#returning-to-the-last-server-search)
+  reopens any results from this visit without searching again.
   Choose a server, then confirm the six-digit Quick Connect code in
   a signed-in Jellyfin client. Only Player keeps the server credential.
   Music Server on the same page signs in to Navidrome with a name and

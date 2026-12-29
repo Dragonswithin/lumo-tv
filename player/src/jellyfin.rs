@@ -26,6 +26,22 @@ const FORGET: &str = "Could not clear the saved sign-in. Remove this device on t
 const CODE: &str = "This code has expired. Ask for another one.";
 const REFUSED: &str = "The server refused this code. Ask for another one.";
 
+// A pasted web client link can contain an item ID or a route.
+// Neither belongs in server requests or in a retry field.
+pub(super) fn server_address(input: &str) -> &str {
+    let address = input.trim();
+    let path = address.split_once('#').map_or(address, |(path, _)| path);
+    for end in ["/web/index.html", "/web/"] {
+        if let Some(base) = path.strip_suffix(end)
+            && !base.is_empty()
+            && !base.ends_with('/')
+        {
+            return base;
+        }
+    }
+    address
+}
+
 fn end() -> Instant {
     Instant::now() + PATIENCE
 }

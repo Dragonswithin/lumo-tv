@@ -721,3 +721,27 @@ FFmpeg decoded 48 from the 51 received. On the return to zero
 all four files matched all 240 images. These were silent films.
 The panel still needs a paused seek and a Resume check. Revert
 this Player change to undo the adjustment to the last timestamp.
+
+## Returning to the last server search
+
+After a failed connection on `512c75c`, trying another result required
+a fresh search. A published Jellyfin Web URL could also send the
+public information request below the client path. The
+[setup page](../../player/src/pages/account.rs) now offers **Last Search**
+when this visit has results. The page reads the list already in memory.
+**Find Servers** replaces it. Canceling a code, signing in or leaving
+discards it. The address editor keeps the last safe draft until then.
+
+Both typed and [discovered](../../player/src/jellyfin/discovery.rs)
+links drop the client suffix and its browser route. Preserve the
+proxy prefix, port, protocol and checks on the actual sender. Only a
+viewer choice starts a connection.
+
+Eight focused checks included a two-server list with a failed first
+choice, direct and reviewed web links, and rejection of invalid drafts.
+In the isolated network, `make check-player-discovery PLAYER_DISCOVERY=web`
+found Jellyfin 12.4 in 643 ms with a published web link. The test
+submitted a closed port, returned to the original result, confirmed
+the code, opened the library and signed out. The failed edit persisted
+only as the draft. Discovery on the owner's TV still needs observation.
+Revert this Player change to return to the former setup choices.

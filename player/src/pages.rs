@@ -303,7 +303,7 @@ impl Visit {
             (player::ROOT | account::SETUP, "address", Choice::Text(address))
             | ("servers", _, Choice::Text(address)) => {
                 self.setup
-                    .connect(library, account::server_address(address));
+                    .connect(library, crate::jellyfin::server_address(address));
                 next = self.after_connecting(library);
             }
             (player::ROOT | account::SETUP, "reconnect", _) => {

@@ -33,6 +33,8 @@ def server(*, sender=False):
     published = []
     if os.getenv("LUMO_DISCOVERY_ALIAS") == "1" and os.getenv("LUMO_PLAYER_CHECK") == "discovery":
         published = ["--published-server-url", "http://container.invalid:8096"]
+    if os.getenv("LUMO_DISCOVERY_WEB") == "1" and os.getenv("LUMO_PLAYER_CHECK") == "discovery":
+        published = ["--published-server-url", "http://192.168.73.3:8096/web/index.html"]
     with open("startup.log", "wb") as log, subprocess.Popen([
         "/jellyfin/jellyfin", "--datadir", "/work/data", "--configdir", "/work/config",
         "--cachedir", "/work/cache", "--logdir", "/work/log", "--ffmpeg", "/ffmpeg/ffmpeg",

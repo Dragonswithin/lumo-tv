@@ -304,7 +304,8 @@ def discovery(viewer):
             picker = page()
             require(list(picker)[:2] == ["discover", "address"], "Missing setup choices")
             alias = os.getenv("LUMO_DISCOVERY_ALIAS") == "1"
-            if not alias:
+            web = os.getenv("LUMO_DISCOVERY_WEB") == "1"
+            if not alias and not web:
                 # A typo should be editable, even when entered from the phone
                 # as a browser link. Never carry its web route into the field.
                 with socket.socket() as closed:
@@ -333,6 +334,18 @@ def discovery(viewer):
                 require(not LOGIN.exists() and found[0] in page("servers"), "Server chosen automatically")
             else:
                 require("asks" not in replies[found[0]], "Unexpected address review")
+            if web:
+                # A wrong port entered on the results page must leave the
+                # last search available, without another discovery request.
+                with socket.socket() as closed:
+                    closed.bind(("127.0.0.1", 0))
+                    typo = f"127.0.0.1:{closed.getsockname()[1]}"
+                    failed = page("servers", "address", typo)
+                    require(failed["address"]["text"] == typo and not LOGIN.exists(), "Lost draft")
+                restored = page(failed["last-search"]["opens"])
+                require(restored[found[0]] == replies[found[0]] and restored["address"]["text"] == typo,
+                        "Lost previous server or edit")
+                require("/web/" not in str(restored[found[0]]), "Player kept the web client path")
             code = page("servers", found[0], value)["code"]["fact"]
             require(len(code) == 6 and code.isascii() and code.isdigit() and not LOGIN.exists(),
                     "Expected Quick Connect before any saved account")
@@ -341,6 +354,8 @@ def discovery(viewer):
             require("confirm" in page("logout") and "address" in page("logout", "confirm")
                     and not LOGIN.exists(), "Login remained on sign-out")
     kind = "via the sender address editor" if alias else "without a default route"
+    if web:
+        kind = "from a published web link after a failed edit"
     print(f"Found Jellyfin {kind} in {elapsed:.3f} s. Quick Connect and sign-out passed.")
 
 

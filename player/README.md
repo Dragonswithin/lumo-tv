@@ -202,7 +202,9 @@ typed Jellyfin Web link ending in `/web/` or `/web/index.html`
 can include a browser fragment. Player removes that client suffix
 and keeps the proxy prefix. Scheme capitalization is accepted.
 After a failed connection, use **Try Again** or **Edit Address**.
-The draft stays only in this visit. Input with credentials, a query
+If the TV found servers, **Last Search** reopens the list without
+sending a new request. **Find Servers** replaces the list.
+The draft and the search results stay only in this visit. Input with credentials, a query
 or invalid syntax is never offered again. **Change Server** drops a
 pending code and clears the draft.
 
@@ -210,7 +212,8 @@ pending code and clears the draft.
 [Jellyfin discovery](https://jellyfin.org/docs/general/post-install/networking/).
 It waits 600 ms for nearby replies, then tries once more if necessary,
 including the limited broadcast. The listening window is 2.1 seconds.
-Direct matches come first. A server that lists a name or a different
+Direct matches come first. Published web links get the same client
+suffix removal as typed links. A server that lists a name or a different
 private address can appear under **Check address**. Press OK to
 review the sender's local IP with the original port and path. The
 [updated keyboard](../docs/changes/player-install.md#confirming-a-discovered-address)
@@ -234,6 +237,10 @@ Use `make check-player-discovery PLAYER_DISCOVERY=alias` to give
 the disposable server an unusable advertised name. Check that Player
 offers only the numeric sender for review and reaches Quick Connect
 after the viewer submits that address.
+
+Use `make check-player-discovery PLAYER_DISCOVERY=web` for a published
+web link. An edit with a closed port must return to the choices.
+Reopen the prior list and sign in with its original server.
 
 ## A music server
 

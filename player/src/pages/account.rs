@@ -65,10 +65,21 @@ impl Setup {
                 page.rows
                     .push(self.entry().with_help(&format!("{why}  {MANUAL}")));
             }
-            page.rows.push(find("Find Servers", SEARCH));
         } else {
             page.rows.push(find("Find Servers", SEARCH));
             page.rows.push(self.entry());
+        }
+        if !self.servers.is_empty() {
+            let count = match self.servers.len() {
+                1 => "1 server".to_string(),
+                n => format!("{n} servers"),
+            };
+            let last = link("last-search", "Last Search", "servers", &count)
+                .with_help("Choose from the servers already found during this visit.");
+            page.rows.push(last);
+        }
+        if self.failed.is_some() {
+            page.rows.push(find("Find Servers", SEARCH));
         }
         page.rows.extend(offers);
         page
@@ -151,22 +162,6 @@ impl Setup {
         self.failed = library.sign_in(&self.address).err();
         Ok(())
     }
-}
-
-// A pasted web client link can contain an item ID or a route.
-// Neither belongs in server requests or in a retry field.
-pub(super) fn server_address(input: &str) -> &str {
-    let address = input.trim();
-    let path = address.split_once('#').map_or(address, |(path, _)| path);
-    for end in ["/web/index.html", "/web/"] {
-        if let Some(base) = path.strip_suffix(end)
-            && !base.is_empty()
-            && !base.ends_with('/')
-        {
-            return base;
-        }
-    }
-    address
 }
 
 fn waiting(server: String, code: String, problem: Option<&str>) -> Page {

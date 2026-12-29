@@ -675,6 +675,44 @@ fn a_review_row_needs_the_viewer_to_submit_an_address() {
 }
 
 #[test]
+fn failed_selection_keeps_all_results_until_a_new_search_or_sign_in() {
+    let mut v = Visit::new(8);
+    let mut s = Sample::without_account();
+    let picker = read(&mut v, &mut s, "home");
+    assert!(!picker.rows.iter().any(|r| r.id == "last-search"));
+    action(&mut v, &mut s, "discover");
+    // A second result makes a new broadcast distinguishable from
+    // returning to the old list. The sample answers with one server.
+    v.setup.servers.insert(
+        0,
+        Server {
+            name: "Closed".into(),
+            address: "192.168.8.2:8097".into(),
+            review: false,
+        },
+    );
+    let first = read(&mut v, &mut s, "servers");
+    let failed = action(&mut v, &mut s, "server.0");
+    assert_eq!(failed.rows[0].id, "reconnect");
+    assert_eq!(failed.rows[2].id, "last-search");
+    assert_eq!(failed.rows[3].id, "discover");
+    let list = read(&mut v, &mut s, &open(&failed, "Last Search"));
+    assert_eq!(list.rows[..2], first.rows[..2]);
+    assert!(
+        matches!(&list.rows.last().unwrap().value, Value::Text(q) if q.text == "192.168.8.2:8097")
+    );
+    assert_eq!(s.identity(), Account::Nobody);
+    let code = action(&mut v, &mut s, "server.1");
+    assert_eq!(code.rows[0].value, Value::Fact(CODE.into()));
+    assert!(
+        v.request(&mut s, &Order::Page(address("servers")), false)
+            .is_err()
+    );
+    assert_eq!(action(&mut v, &mut s, "cancel"), picker);
+    assert!(v.setup.servers.is_empty());
+}
+
+#[test]
 fn no_answers_leave_both_retry_and_manual_entry_on_screen() {
     let visit = Visit::new(8);
     let empty = visit.setup.found();

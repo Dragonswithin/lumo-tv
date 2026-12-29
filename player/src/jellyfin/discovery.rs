@@ -24,7 +24,8 @@ fn suggestion(packet: &[u8], from: IpAddr) -> Result<Option<Server>> {
     };
     // Parse without building a client. In particular, a discovery socket
     // has no certificate store. The real client checks TLS on selection.
-    let origin = Origin::read(address, crate::wire::JELLYFIN).map_err(|_| DIFFERENT)?;
+    let origin =
+        Origin::read(server_address(address), crate::wire::JELLYFIN).map_err(|_| DIFFERENT)?;
     let review = match origin.host.parse::<IpAddr>() {
         Ok(host) if host == from => false,
         Ok(IpAddr::V4(other)) if other.is_private() => true,
@@ -215,6 +216,42 @@ mod tests {
         }
         assert_eq!(suggestion(b"?", peer), Ok(None));
         assert_eq!(suggestion(b"{}", peer), Ok(None));
+    }
+
+    #[test]
+    fn web_client_routes_do_not_become_part_of_a_server_address() {
+        let sender = "192.168.8.2".parse().unwrap();
+        for (url, address, review) in [
+            (
+                "http://192.168.8.2:8096/web/index.html",
+                "http://192.168.8.2:8096",
+                false,
+            ),
+            (
+                "https://library/Films/web/#!/home",
+                "https://192.168.8.2:443/Films",
+                true,
+            ),
+            (
+                "http://192.168.8.2:8096/web",
+                "http://192.168.8.2:8096/web",
+                false,
+            ),
+        ] {
+            let packet = json!({"Name":"Local", "Address":url}).to_string();
+            let found = suggestion(packet.as_bytes(), sender).unwrap().unwrap();
+            assert_eq!(found.address, address);
+            assert_eq!(found.review, review);
+        }
+        for url in [
+            "http://u:p@192.168.8.2/web/index.html",
+            "http://192.168.8.2/?q=private/web/",
+            "http://192.168.8.2/web/index.html?token=private",
+            "http://127.0.0.1/web/index.html#!/home",
+        ] {
+            let packet = json!({"Name":"Local", "Address":url}).to_string();
+            assert_eq!(suggestion(packet.as_bytes(), sender), Err(DIFFERENT));
+        }
     }
 
     #[test]

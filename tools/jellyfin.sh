@@ -38,8 +38,13 @@ elif [[ ${3:-} == player ]]; then
             *) echo 'Choose PLAYER_HUB=visit or return' >&2; exit 2 ;;
         esac
     fi
-    if [[ ${4:-} == discovery && ${PLAYER_DISCOVERY:-direct} == alias ]]; then
-        options+=(--setenv LUMO_DISCOVERY_ALIAS 1)
+    if [[ ${4:-} == discovery ]]; then
+        case ${PLAYER_DISCOVERY:-direct} in
+            direct) ;;
+            alias) options+=(--setenv LUMO_DISCOVERY_ALIAS 1) ;;
+            web) options+=(--setenv LUMO_DISCOVERY_WEB 1) ;;
+            *) echo 'Choose PLAYER_DISCOVERY=direct, alias or web' >&2; exit 2 ;;
+        esac
     fi
     if [[ ${4:-} == uhd ]]; then
         sample=$(realpath -e -- "${PLAYER_UHD:?Name the 40 second clear HEVC lab MP4}")

@@ -142,6 +142,8 @@ and the earlier manager comparison have different scope.
   passed mixed folders and one-press Resume in the guest. A
   [visible address confirmation](changes/player-install.md#confirming-a-discovered-address)
   reached Quick Connect with one more OK on the virtual panel.
+  [Last Search](changes/player-install.md#returning-to-the-last-server-search)
+  recovered from a wrong port in the isolated Jellyfin lab.
   [After a change of size](changes/player-install.md#a-larger-sequence-after-playback-begins),
   the ARM guest paused beyond the cut and saved 5,907 ms on the server.
   [Further guest checks](changes/player-install.md#interrupted-films-albums-and-audiobooks)
