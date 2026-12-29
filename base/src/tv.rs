@@ -47,7 +47,7 @@ mod clock;
 mod console;
 mod film;
 mod hub;
-pub use hub::PlayerPicture;
+pub use hub::{PhotoWords, PlayerPhoto, PlayerPicture};
 pub(crate) mod locks;
 mod missing;
 mod receiver;
@@ -699,6 +699,7 @@ impl Tv {
         self.pin_pause.take_if(|until| *until <= now);
         self.check_hub_time(now);
         self.check_movie(now);
+        self.check_photo(now);
         self.cover_hub();
         // Everything after this has to know the input.
         let order = self.end_choice(now).or_else(|| self.leave_visit(now));
@@ -775,6 +776,7 @@ impl Tv {
             self.choice.map(|choice| choice.until),
             self.hub_deadline(),
             self.movie_deadline(),
+            self.photo_deadline(),
             self.menu.as_ref().map(Menu::next),
             self.menu
                 .as_ref()
@@ -897,8 +899,8 @@ impl Tv {
             Key::Play | Key::Pause | Key::Stop | Key::Rewind | Key::Forward => {
                 if self.hub.is_none() {
                     self.pass_on(key, now);
-                } else {
-                    self.movie_key(key, now);
+                } else if !self.movie_key(key, now) {
+                    self.photo_key(key, now);
                 }
                 return None;
             }

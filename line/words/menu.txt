@@ -2747,3 +2747,19 @@ OK lit ou met en pause. Gauche ou droite saute 10 s. Haut ou bas montre les chap
 OK plays or pauses. Left or Right skips 10 s. Up or Down selects tracks. Back stops.
 OK reproduce o pausa. Izq. o der. salta 10 s. Arriba o abajo elige pistas. Atrás detiene.
 OK lit ou met en pause. Gauche ou droite saute 10 s. Haut ou bas choisit la piste. Retour arrête.
+
+Left or Right changes the photo. OK starts a slide show. Back returns to the list.
+Izquierda o derecha cambia la foto. OK inicia una presentación. Atrás vuelve a la lista.
+Gauche ou droite change de photo. OK lance le diaporama. Retour revient à la liste.
+
+Left or Right changes the photo. OK stops the slide show. Back returns to the list.
+Izquierda o derecha cambia la foto. OK detiene la presentación. Atrás vuelve a la lista.
+Gauche ou droite change de photo. OK arrête le diaporama. Retour revient à la liste.
+
+Slide show
+Presentación
+Diaporama
+
+The server has no picture of this photo.
+El servidor no tiene una imagen de esta foto.
+Le serveur n’a pas d’image de cette photo.

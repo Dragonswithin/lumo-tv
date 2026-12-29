@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The poster of the row with the focus beside a list of Lumo Player, and how a picture of Player gets
-//! to the screen at all. `song` shows the cover of an album with the same `paint`.
+//! to the screen at all. `song` shows the cover of an album with the same `paint`, and `photo` one on the
+//! whole screen.
 //!
 //! Only a page with at least one row that names a picture has the room for posters. There the title
 //! stands below them, at the same place for every row. A row without a picture shows the usual sign.
@@ -96,6 +97,21 @@ pub(super) fn place(x: i32, bottom: i32, art: &Art) -> Area {
     Area::new(x, bottom - height, width, height)
 }
 
+/// The colors of a row from this point on.
+fn colors(art: &Art, x: i32, y: i32) -> &[[u8; 3]] {
+    let first = 3 * (y as usize * usize::from(art.size[0]) + x as usize);
+    art.colors[first..].as_chunks().0
+}
+
+/// A picture as it is, at its place on the screen.
+pub(super) fn copy(canvas: &mut Canvas, area: Area, art: &Art) {
+    canvas.paint_rows(area, |x, y, row| {
+        for (to, [red, green, blue]) in row.iter_mut().zip(colors(art, x - area.x, y - area.y)) {
+            *to = u32::from_be_bytes([255, *red, *green, *blue]);
+        }
+    });
+}
+
 /// A picture with round corners on the ground of the page. `presence` is how much of it is there,
 /// 0 to 1.
 pub(super) fn paint(canvas: &mut Canvas, x: i32, bottom: i32, art: &Art, presence: f32) {
@@ -109,9 +125,7 @@ pub(super) fn paint(canvas: &mut Canvas, x: i32, bottom: i32, art: &Art, presenc
     let share = (presence * 256.0) as u32;
     canvas.paint_rows(area, |x, y, row| {
         let (x, y) = (x - area.x, y - area.y);
-        let first = 3 * (y as usize * usize::from(art.size[0]) + x as usize);
-        let (colors, _) = art.colors[first..].as_chunks::<3>();
-        for (to, [red, green, blue]) in row.iter_mut().zip(colors) {
+        for (to, [red, green, blue]) in row.iter_mut().zip(colors(art, x, y)) {
             let color = u32::from_be_bytes([0, *red, *green, *blue]);
             *to = with_alpha(mix(INK, color, share), 255);
         }

@@ -20,8 +20,8 @@
 //! - `{"row":"ID","title":"...","help":"...","obstacle":"..."}` with one of these, see
 //!   `Value`: `"fact":"text"`, `"opens":"ID"` with a `"summary"`, `"switch":true`,
 //!   `"chosen":true` with a `"note"`, `"asks":"title"` with `"text"`, `"shortest"`,
-//!   `"longest"` and `"secret"`, `"leaves":true`, or nothing for an action. An optional `"art"`
-//!   is the name of a picture of what the row is about. Only `player::art` knows how it comes.
+//!   `"longest"` and `"secret"`, `"leaves":true`, `"photo":"NAME"`, or nothing for an action. An optional
+//!   `"art"` is the name of a picture of what the row is about. Only `player::art` knows how it comes.
 //!
 //! The second one ends when the program has taken it. If the effect takes longer, the page
 //! shows it. `{"go":"ID"}` before the end names the page that has to be on the screen now,
@@ -87,6 +87,9 @@ pub enum Value {
     Action,
     /// Goes back to the page before and changes nothing.
     Leave,
+    /// Shows the picture with this name on the whole screen. It is the same one as in `Row::art`, only
+    /// larger. The program hears nothing of that.
+    Photo(String),
 }
 
 /// What the keyboard on the screen asks for.
@@ -155,6 +158,7 @@ impl Row {
             ]),
             Value::Action => {}
             Value::Leave => fields.push(("leaves", true.into())),
+            Value::Photo(name) => fields.push(("photo", name.as_str().into())),
         }
         if !self.art.is_empty() {
             fields.push(("art", self.art.as_str().into()));
@@ -192,6 +196,8 @@ impl Row {
             })
         } else if fields.get("leaves") == Some(&true.into()) {
             Value::Leave
+        } else if let Some(name) = fields.text("photo") {
+            Value::Photo(crate::hub::valid(name).then(|| name.into())?)
         } else {
             Value::Action
         };

@@ -157,7 +157,8 @@ impl Menu {
     pub(super) fn choose_guest(&mut self, number: usize, row: usize, tv: &mut Tv, now: Instant) {
         let entry = Entry::Guest(number, row);
         let choice = match entry.guest_value(tv).cloned() {
-            None | Some(GuestValue::Fact(_)) => return,
+            // Only Player has photos, and its lists are no part of the menu.
+            None | Some(GuestValue::Fact(_) | GuestValue::Photo(_)) => return,
             Some(GuestValue::Leave) => {
                 self.pages.pop();
                 return;
@@ -196,6 +197,6 @@ pub(super) fn guest_value(value: &page::Value) -> Value {
         },
         page::Value::Text(question) if question.secret => Value::Page(String::new()),
         page::Value::Text(question) => Value::Page(question.text.clone()),
-        page::Value::Action | page::Value::Leave => Value::Action,
+        page::Value::Action | page::Value::Leave | page::Value::Photo(_) => Value::Action,
     }
 }

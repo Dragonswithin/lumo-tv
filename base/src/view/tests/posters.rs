@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Posters beside a list of Lumo Player, and the cover of what plays.
+//! Posters beside a list of Lumo Player, the cover of what plays, and a photo on the whole screen.
 use super::hub::every_picture_is_complete;
 use super::*;
-use crate::tv::PlayerPicture;
+use crate::tv::{PhotoWords, PlayerPhoto, PlayerPicture};
 use lumo_line::page::{Page as Content, Row as Item, Value as Kind};
 use lumo_line::player::{Content as Medium, Film, State, art::Art};
 use std::sync::Arc;
@@ -45,6 +45,7 @@ pub(super) fn films(focus: usize, art: Option<Arc<Art>>) -> Hub {
     ];
     Hub {
         player: None,
+        photo: None,
         web: None,
         ticket: 1,
         covered: false,
@@ -94,6 +95,66 @@ pub(super) fn song(cover: Option<Arc<Art>>, seconds: u64) -> Scene {
         art: cover,
     });
     at(hub)
+}
+
+/// A photo with or without the words over it.
+fn photo(art: &Arc<Art>, number: usize, has_words: bool) -> Scene {
+    let mut hub = films(number, None);
+    hub.depth += 1;
+    hub.photo = Some(PlayerPhoto {
+        art: art.clone(),
+        words: has_words.then(|| PhotoWords {
+            title: "June 2, 2024, 10:00".into(),
+            about: "Lisbon, Portugal".into(),
+            number: [number + 1, 56],
+            plays: number > 1,
+            waits: number == 1,
+        }),
+    });
+    at(hub)
+}
+
+#[test]
+fn every_photo_is_complete_at_any_pace() {
+    let wide = art("wide", [1920, 1080]);
+    let upright = art("upright", [810, 1080]);
+    every_picture_is_complete(&[
+        at(films(0, None)),
+        photo(&wide, 0, true),
+        photo(&wide, 0, false),
+        photo(&wide, 1, true),
+        photo(&upright, 1, true),
+        photo(&art("small", [301, 199]), 2, true),
+        photo(&Arc::new(Art::none("none")), 2, true),
+        photo(&upright, 2, false),
+        at(films(2, Some(art("2", [293, 440])))),
+        photo(&wide, 2, false),
+        Scene::default(),
+    ]);
+}
+
+#[test]
+fn a_photo_stands_in_the_middle_and_its_words_cost_only_their_panel() {
+    let mut tv = Tv::new();
+    let upright = art("upright", [810, 1080]);
+    tv.rest(&photo(&upright, 0, false));
+    let color = |at: usize| {
+        u32::from_be_bytes([
+            255,
+            upright.colors[at],
+            upright.colors[at + 1],
+            upright.colors[at + 2],
+        ])
+    };
+    assert_eq!(tv.part(Area::new(554, 0, 2, 1)), [0xff00_0000, color(0)]);
+    assert_eq!(
+        tv.part(Area::new(1364, 1079, 2, 1)),
+        [color(3 * (810 * 1080 - 1)), 0xff00_0000]
+    );
+    tv.changed();
+    tv.draw(&photo(&upright, 0, true));
+    let written = tv.changed();
+    assert!(written.height > 0 && written.height < 260, "{written:?}");
 }
 
 #[test]

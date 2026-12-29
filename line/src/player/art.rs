@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The poster of a title or the cover of an album, on its way from the player to the base.
+//! The poster of a title, the cover of an album or a photo, on its way from the player to the base.
 //!
 //! A row of a page and a song can have the name of a picture. The base asks for one on the connection
 //! of the visit, with `{"look":"NAME"}`, when somebody can see where it belongs. It asks for the next
@@ -7,8 +7,9 @@
 //! during a visit, because the other one waits for the base after each line.
 //!
 //! The player reads the file of the server, which can be damaged or worse. The base gets only plain
-//! colors, of no more than `MOST`. An answer without any says that there is no picture, so that the
-//! base does not ask again.
+//! colors, of no more than `MOST` beside a list. A photo for the whole screen has a name of its own, see
+//! `page::Value::Photo`, and is no larger than `WHOLE`. An answer without any colors says that there is
+//! no picture, so that the base does not ask again.
 //!
 //! On the wire: the length of the name in one byte, the width and the height in two bytes each with
 //! the low one first, the name, and then red, green and blue of each point, row by row.
@@ -21,6 +22,8 @@ use std::io::{ErrorKind, Read, Result, Write};
 pub const DOOR: &str = "/tmp/lumo-base/posters.sock";
 /// The room for a picture on the screen. A poster is as high as this, and a photo as wide.
 pub const MOST: [u16; 2] = [784, 440];
+/// The whole screen, for a photo.
+pub const WHOLE: [u16; 2] = [1920, 1080];
 const HEADER: usize = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +36,7 @@ pub struct Art {
 
 /// How many bytes the colors take. `None` if it is more than there is room for.
 fn length([width, height]: [u16; 2]) -> Option<usize> {
-    let fits = width <= MOST[0] && height <= MOST[1] && (width == 0) == (height == 0);
+    let fits = width <= WHOLE[0] && height <= WHOLE[1] && (width == 0) == (height == 0);
     fits.then(|| usize::from(width) * usize::from(height) * 3)
 }
 
@@ -49,6 +52,11 @@ impl Art {
 
     pub fn is_none(&self) -> bool {
         self.colors.is_empty()
+    }
+
+    /// Whether there is room for it. That is not the same for each name.
+    pub fn fits(&self, room: [u16; 2]) -> bool {
+        self.size.iter().zip(room).all(|(way, most)| *way <= most)
     }
 
     pub fn write(&self, mut to: impl Write) -> Result<()> {
@@ -116,15 +124,21 @@ mod tests {
 
     #[test]
     fn nothing_larger_than_its_room_and_no_other_name() {
-        let [width, height] = MOST;
+        let [width, height] = WHOLE;
         let head = |name: &str, size: [u16; 2]| {
             let mut head = vec![name.len() as u8];
             head.extend(size.iter().flat_map(|way| way.to_le_bytes()));
             head.extend(name.as_bytes());
-            head.resize(2 * 1024 * 1024, 7);
+            head.resize(7 * 1024 * 1024, 7);
             Art::read(&*head).is_ok()
         };
-        assert!(head("a", MOST) && head("a", [1, 1]));
+        assert!(head("a", WHOLE) && head("a", [1, 1]));
+        let poster = |size| Art {
+            size,
+            ..Art::none("a")
+        };
+        assert!(poster(MOST).fits(MOST) && poster([0; 2]).fits(MOST));
+        assert!(!poster([MOST[0], MOST[1] + 1]).fits(MOST) && poster(WHOLE).fits(WHOLE));
         for size in [
             [width + 1, 1],
             [1, height + 1],

@@ -2,7 +2,7 @@
 //! Player uses Hub's list and keys but never its socket. Only a row
 //! inserted by Base can start a visit, after the app lock if present.
 //! A fresh connection acknowledges it before the first page request.
-//! `movie` has what plays, and `posters` the pictures of the visit.
+//! `movie` has what plays, `posters` the pictures of the visit and `photo` the one on the whole screen.
 use super::{
     Answer, Choice, Key, Move, PLAYER, Page, Pending, Place, Reply, Request, Row, Tv, Value,
 };
@@ -14,8 +14,10 @@ use lumo_line::{
 use std::time::{Duration, Instant};
 
 mod movie;
+mod photo;
 mod posters;
 pub use movie::Picture;
+pub use photo::{Photo, Words as PhotoWords};
 
 pub(super) const LINK: &str = "tv.player";
 const HELP: &str =
@@ -30,6 +32,7 @@ const LOGIN: Duration = Duration::from_secs(2);
 pub(super) struct Visit {
     movie: movie::Session,
     posters: posters::Posters,
+    photo: Option<photo::Show>,
     pub(super) ticket: u64,
     pub(super) opening: Option<Instant>,
     pub(super) poll: Option<Instant>,
@@ -111,6 +114,7 @@ impl super::Visit {
         self.focus = Some(at.unwrap_or(0));
         p.name = name.into();
         p.movie.page(name);
+        p.photo = None;
         p.poll = if name == ROOT && page.rows.iter().any(|r| r.id == "code") {
             Some(now + LOGIN)
         } else if name == ROOT && page.rows.len() == 1 && page.rows[0].id == "refresh" {
@@ -145,6 +149,7 @@ impl Tv {
         visit.player = Some(Visit {
             movie: movie::Session::default(),
             posters: posters::Posters::default(),
+            photo: None,
             ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
             poll: None,
@@ -350,7 +355,7 @@ impl Tv {
     }
 
     pub(super) fn player_key(&mut self, key: Key, linear: bool, now: Instant) {
-        if self.pin.is_some() || self.movie_key(key, now) {
+        if self.pin.is_some() || self.movie_key(key, now) || self.photo_key(key, now) {
             return;
         }
         let Some(visit) = self.hub.as_mut() else {
@@ -410,6 +415,7 @@ impl Tv {
                 self.ask_player(&name, Some((row.id, Choice::Action)), now);
             }
             Value::Leave => self.back_player(now),
+            Value::Photo(_) => self.open_photo(now),
             Value::Fact(_) | Value::Switch(_) => {}
         }
     }
