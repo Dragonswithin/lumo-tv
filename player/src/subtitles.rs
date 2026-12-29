@@ -98,6 +98,32 @@ fn time(text: &str) -> Option<Duration> {
     Some(Duration::from_secs(seconds) + Duration::from_millis(part.into()))
 }
 
+/// The sign that has this name in the text after `&`, such as `amp;` or `#39;`, and what follows.
+fn named(text: &str) -> Option<(char, &str)> {
+    // The longest is that of the last letter there is, `#x10ffff`.
+    let end = text.bytes().take(9).position(|b| b == b';')?;
+    let sign = match &text[..end] {
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{a0}',
+        "shy" => '\u{ad}',
+        "lrm" => '\u{200e}',
+        "rlm" => '\u{200f}',
+        name => {
+            let number = name.strip_prefix('#')?;
+            let (digits, radix) = match number.strip_prefix(['x', 'X']) {
+                Some(digits) => (digits, 16),
+                None => (number, 10),
+            };
+            char::from_u32(u32::from_str_radix(digits, radix).ok()?)?
+        }
+    };
+    Some((sign, &text[end + 1..]))
+}
+
 /// The words without marks such as `<i>`, `</font>` and `{\an8}`, and without signs that nobody can
 /// see. The base has no letters for a few signs that look like others.
 fn plain(line: &str) -> String {
@@ -115,10 +141,17 @@ fn plain(line: &str) -> String {
             rest = &after[end + 1..];
             continue;
         }
+        // Not before the marks, or `&lt;i&gt;` would be one.
+        let (letter, after) = match letter {
+            '&' => named(after).unwrap_or((letter, after)),
+            // A space where no line may end. The server leaves it in the text of an ASS file.
+            '\\' if after.starts_with('h') => (' ', &after[1..]),
+            _ => (letter, after),
+        };
         match letter {
             '\u{2010}' | '\u{2011}' => text.push('-'),
             '\u{2015}' => text.push('—'),
-            '\t' | '\u{2002}'..='\u{200a}' | '\u{202f}' => text.push(' '),
+            '\t' | '\u{a0}' | '\u{2002}'..='\u{200a}' | '\u{202f}' => text.push(' '),
             '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' => {}
             '\u{2060}'..='\u{2069}' | '\u{feff}' => {}
             _ if letter.is_control() => {}
@@ -250,6 +283,35 @@ mod tests {
         assert_eq!(subtitles.0.len(), 1);
         assert_eq!(Subtitles::read(""), Subtitles::default());
         assert_eq!(plain("a\u{200b}b\u{2011}c<i"), "ab-c<i");
+    }
+
+    #[test]
+    fn signs_with_a_name_become_the_sign() {
+        for (line, text) in [
+            ("Salt &amp; Smoke", "Salt & Smoke"),
+            (
+                "&quot;I&#39;m&#x2019;s&quot;&nbsp;&apos;",
+                "\"I'm\u{2019}s\" '",
+            ),
+            // Somebody wants to see these. Marks are gone before.
+            ("<b>&lt;i&gt;</b>", "<i>"),
+            ("&amp;lt;", "&lt;"),
+            // The server leaves this space of an ASS file.
+            ("second\\hline", "second line"),
+            // What is no name stays.
+            (
+                "R&B; you & me; &; &#; &#xzz; &#x110000; &",
+                "R&B; you & me; &; &#; &#xzz; &#x110000; &",
+            ),
+            (
+                "caf\u{e9} &caf\u{e9}\u{e9}\u{e9}\u{e9}\u{e9};",
+                "caf\u{e9} &caf\u{e9}\u{e9}\u{e9}\u{e9}\u{e9};",
+            ),
+            // Nobody can see these, however they are written.
+            ("a&#x202e;b&lrm;c&#0;&#10;d&shy;e", "abcde"),
+        ] {
+            assert_eq!(plain(line), text, "{line}");
+        }
     }
 
     #[test]
