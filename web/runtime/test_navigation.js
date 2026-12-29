@@ -27,7 +27,16 @@ function watch(host) {
     const crumb = node('crumb');
     const search = node('search', ['hidden']);
     const world = {
-        location, document:{ getElementById: id => nodes.get(id), querySelector: name => nodes.get(name) ?? null },
+        location, document:{
+            getElementById: id => nodes.get(id),
+            querySelector: name => nodes.get(name) ?? null,
+            querySelectorAll(selectors) {
+                const match = selectors.split(', ');
+                return [...nodes].filter(([key, element]) => match.includes(key) ||
+                    match.some(s => s.startsWith('.') && s.slice(1).split('.').every(part => element.classList.has(part))))
+                    .map(([, element]) => element);
+            }
+        },
         addEventListener(name, fn) { events[name] = fn; },
         MutationObserver: class {
             constructor(report) { events.change = report; }
@@ -105,16 +114,44 @@ function watch(host) {
 {
     const {location, controls, expect, node, nodes} = watch('app-litefin');
     location.hash = '#/details/item';
-    const tracks = node('details-track-menu');
+    const tracks = node('details-track-menu', ['modal-overlay']);
     expect(true);
     tracks.classList.add('visible');
     expect(true);
     expect();
     tracks.classList.delete('visible');
     expect(true);
+    const more = node('details-more-menu', ['modal-overlay', 'visible']);
+    expect(true);
+    const description = node('details-description-modal', ['modal-overlay', 'visible']);
+    expect(true);
+    more.classList.add('focused');
+    expect();
+    description.classList.delete('visible');
+    expect(true);
+    more.classList.delete('visible');
+    expect(true);
+    const queue = node('trailerQueueModalOverlay', ['queue-modal-overlay', 'visible']);
+    expect(true);
+    queue.classList.delete('visible');
+    expect(true);
     location.hash = '#/player/current';
     controls(true);
     expect(true);
+    for (const name of ['chapters', 'queue', 'description']) {
+        const dialog = node(name, [name + '-modal-overlay']);
+        expect();
+        dialog.classList.add('visible');
+        expect(true);
+        controls(false);
+        dialog.classList.add('focused');
+        expect();
+        controls(true);
+        expect();
+        dialog.classList.delete('visible');
+        expect(true);
+        expect();
+    }
     const selector = '.track-menu-overlay.visible';
     const menu = node(selector);
     let settings = false;
@@ -154,4 +191,4 @@ function watch(host) {
     expect();
 }
 
-console.log('Back follows track pickers, movie settings, controls, photos and sections. A stalled screen gets no new grant.');
+console.log('Back follows movie dialogs, tracks, controls, details, photos and sections. A stalled screen gets no new grant.');

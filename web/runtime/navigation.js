@@ -22,11 +22,19 @@
             return 'section';
         return '';
     }
+    // Litefin appends a dialog over its parent. Only its identity
+    // stays here. Do not read labels, descriptions or item IDs.
+    function dialog(selectors) {
+        const stack = document.querySelectorAll(selectors);
+        return stack[stack.length - 1];
+    }
     function movie() {
         // Litefin keeps closed menus in the document. The settings
         // list and its choices reuse the same overlay. A stable action
         // in the parent distinguishes it without reading a single label.
-        if (document.querySelector('.player-page .modal-overlay.visible')) return 'dialog';
+        const open = dialog('.player-page .modal-overlay.visible, .chapters-modal-overlay.visible, ' +
+                            '.queue-modal-overlay.visible, .description-modal-overlay.visible');
+        if (open) return open;
         const menu = document.querySelector('.track-menu-overlay.visible');
         if (menu) {
             // Primary and secondary subtitles use identical markup.
@@ -49,10 +57,9 @@
             // second Back must still be able to return to the title.
             if (/^#\/player(?:[/?]|$)/.test(hash))
                 state = movie();
-            else if (/^#\/details(?:[/?]|$)/.test(hash) &&
-                     document.getElementById('details-track-menu')?.classList.contains('visible'))
-                state = 'tracks';
-            else if (/^#\/(?:details|library|search|settings|favorites|person|discover|genres|livetv)(?:[/?]|$)/.test(hash))
+            else if (/^#\/details(?:[/?]|$)/.test(hash))
+                state = dialog('.modal-overlay.visible, .queue-modal-overlay.visible') || hash;
+            else if (/^#\/(?:library|search|settings|favorites|person|discover|genres|livetv)(?:[/?]|$)/.test(hash))
                 state = hash;
             else if (document.querySelector('.login-page [data-section="quick-connect"]:not(.hidden)'))
                 state = 'connect';

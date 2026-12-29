@@ -699,6 +699,22 @@ mode button check to restore the earlier result. Check these
 steps with the remote on the TV.
 
 
+#### Chapters, queue and description
+
+In Litefin 2.12.0, chapters, queue and description each have their
+own overlay class. On the title page More and the description also
+use separate dialogs. The observer now remembers the last visible
+dialog locally. Closing it exposes the previous level and permits
+another Back. The TV still receives one boolean per transition.
+The observer reads no text or focus label.
+
+The host checked these classes against the packaged JavaScript.
+In a headless browser a test document passed 23 checks, including
+hidden overlays, movement inside a dialog and the return through
+two dialogs on a title. The existing observer checks still passed.
+A Web Engine update and remote check on the panel are outstanding.
+Restore the previous observer to undo.
+
 ### Keeping Pause when switching Litefin audio
 
 Litefin 2.12.0 can ask Jellyfin for a new delivery to play a
