@@ -1467,3 +1467,33 @@ explicit omission is a lead for a constant-rate film. Mixed
 rates, unsampled pictures and counter rounding need separate
 interpretation. All readings concern decoder handoff. Panel
 appearance and any measurement cost remain separate checks.
+
+### A single placement through the seek and return
+
+On `b23a9ba462ec` the TV ran the same thirteen files as the two
+previous forward jumps. Playback went from 2.836 s to 8.320 s.
+Only the opening needed a new placement (19.621 ms). On the return
+the page asked for 855 rows 823 ms before the processor reported
+1280 × 570 again. No cover, clock wait or Base skip was reported.
+Read the timing report after FINISHED.
+
+| Forward jump to 8 s | At jump | At return | Decoded / shown / left out after jump |
+| --- | ---: | ---: | --- |
+| `eb5d6195f17a` | 174.594 ms | None | 240 / 239 / 0 |
+| `ef73e1adf61a` | None | 10.858 ms | 240 / 234 / 5 |
+| `b23a9ba462ec` | None | None | 240 / 239 / 0 |
+
+There were 235 distinct samples after the jump and no reversal.
+The one count difference spans the return to the lower resolution.
+From 11.958 s to 12.083 s of the film the record advanced by two
+pictures in three picture periods. It reported zero omissions
+and the last picture 2 ms early. Between the two different
+records 134.028 ms passed. Base went at most 40.956 ms between
+checks in that interval. A single 134 ms pause in the reader
+would be inconsistent with that observation.
+
+Keep the geometry change. The five explicit omissions did not
+recur, and the report cannot establish why they occurred on the
+earlier build. Keep the clock running through a same-rate change
+of size. These counts tell us nothing about the sound or what
+a viewer saw. Leave timing off in the next normal build.

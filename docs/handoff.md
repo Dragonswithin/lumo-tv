@@ -5,10 +5,17 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `ef73e1adf61a` from `f750810` removed a
+**Installed release** `b23a9ba462ec` from `3a0729d` kept the
+picture in place through the [seek and return](changes/cast-presentation.md#a-single-placement-through-the-seek-and-return).
+The one unaccounted picture out of 240 spanned the 12 s quality
+change. Zero marked omitted. The regular menu write threshold is
+back. Leave `LUMO_AVC_TIMESTAMPS` unset in the next normal build.
+HDMI-5 restored at 1080p120 SDR, low latency on.
+
+**Previous release** `ef73e1adf61a` from `f750810` removed a
 174.594 ms placement at a forward seek. A [new placement on the
 return](changes/cast-presentation.md#the-return-from-the-higher-resolution)
-and five omissions remain. [Sharing more menu writes](changes/menu-rows.md#result-on-the-tv-with-shared-writes)
+and five omissions occurred on that build. [Sharing more menu writes](changes/menu-rows.md#result-on-the-tv-with-shared-writes)
 showed no clear gain over 4K playback. All 1,440 pictures and
 the four keys counted. The set returned to HDMI-5 at 1080p120 SDR
 with low latency on.
