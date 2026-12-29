@@ -60,6 +60,23 @@ the player acknowledged the alarm with HDMI closed. The host test
 requires continued protection on a format change and on returning
 to HDMI.
 
+### Repeated HDMI format changes
+
+In a host test, five consecutive refusals on a stereo path turned
+the compressed data check off for the rest of the process. Even
+after selecting Player and then going back to HDMI, the check
+accepted a DTS indication with no decoder. This is a state machine
+result. No such signal was sent to physical outputs.
+
+The new code checks every attempt. It refused 512 consecutive
+indications each for Dolby, DTS and a stuck all-ones status. An
+ordinary stereo signal was allowed after acknowledgement. A switch
+to the internal player cleared the previous input's alarm only
+after its outputs closed. Back on HDMI, DTS was refused again.
+An input that disagrees indefinitely about the format can stay
+silent. Keep the stereo output closed until a plain signal arrives
+or the TV has selected the appropriate decoder.
+
 ## Start and stop while muted
 
 Prepare only the outputs that the playback settings allow. The

@@ -393,36 +393,24 @@ struct Watch {
     decoded: bool,
     /// The doors were shut, and `Sound` does not know it yet.
     rang: bool,
-    /// How many times in a row the doors stayed shut against the word of the audio processor.
-    refused: u8,
 }
 
 impl Watch {
-    /// `Sound` only opens a door after the audio processor has called the sound plain for some
-    /// time. It looks at the same bits for that. If both disagree this often, this program
-    /// looks at the wrong place, and a TV without any sound would be worse than one without
-    /// this watch.
-    const MOST: u8 = 5;
-
     fn select_player(&mut self) {
         self.decoded = true;
         self.rang = false;
     }
 
     fn is_noise(&self, arriving: u32) -> bool {
-        !self.decoded && arriving & COMPRESSED != 0 && self.refused < Self::MOST
+        // Repeated disagreement with the slower format check does
+        // not prove that the next packet is plain sound.
+        !self.decoded && arriving & COMPRESSED != 0
     }
 
     /// Whether a door may open. The sound was as the chain expects it for some time.
     fn admits(&mut self, arriving: u32) -> bool {
         if self.is_noise(arriving) {
             self.rang = true;
-            self.refused += 1;
-            if self.refused == Self::MOST {
-                note!("sound: {arriving:#x} is not what arrives, so nobody looks for noise");
-            }
-        } else if self.refused < Self::MOST {
-            self.refused = 0;
         }
         !self.rang
     }
@@ -536,22 +524,35 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_place_does_not_silence_the_tv_for_good() {
+    fn repeated_compressed_input_cannot_disable_the_stereo_guard() {
         let mut watch = Watch::default();
-        let mut tries = 0;
-        while !watch.admits(u32::MAX) {
-            watch.rang = false;
-            tries += 1;
-        }
-        assert_eq!(tries, 5);
-        assert!(!watch.is_noise(u32::MAX));
-        // A single time says nothing.
-        let mut watch = Watch::default();
-        for _ in 0..20 {
-            assert!(!watch.admits(DOLBY));
-            watch.rang = false;
+        // Even a stuck status word must not make the next Dolby or DTS
+        // packet eligible for a plain stereo output.
+        for arriving in [DOLBY, DTS, u32::MAX] {
+            for _ in 0..512 {
+                assert!(!watch.admits(arriving));
+                assert!(std::mem::take(&mut watch.rang));
+            }
+            assert!(!watch.admits(arriving));
+            assert!(!watch.admits(PLAIN), "wait for acknowledgement");
+            assert!(std::mem::take(&mut watch.rang));
             assert!(watch.admits(PLAIN));
+            assert!(watch.is_noise(FIRST_PIECE));
         }
-        assert!(watch.is_noise(DOLBY));
+    }
+
+    #[test]
+    fn a_new_source_never_inherits_permission_to_skip_format_checks() {
+        let mut watch = Watch::default();
+        for _ in 0..5 {
+            assert!(!watch.admits(DOLBY));
+            assert!(std::mem::take(&mut watch.rang));
+        }
+        watch.select_player();
+        assert!(watch.admits(DOLBY));
+        watch.decoded = false;
+        assert!(!watch.admits(DTS));
+        assert!(std::mem::take(&mut watch.rang));
+        assert!(watch.admits(PLAIN));
     }
 }

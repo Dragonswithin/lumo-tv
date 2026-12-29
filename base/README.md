@@ -126,6 +126,12 @@ while DTS is promised. In a silent test on the TV with harmless data at HDMI-5, 
 shut 11 to 17 ms after each of 12 changes. Dolby and DTS themselves have only been played in the
 emulator.
 
+In the updated Base, repeated disagreement between the input and
+the decoder keeps a stereo path closed. A steady plain signal can
+play again once the sound controller acknowledges the interruption.
+Switching to a movie clears the previous alarm after the HDMI
+outputs close. Returning to HDMI restores the check immediately.
+
 ## How the TV stays on
 
 The power controller restarts the TV when it hears nothing for a while. So
