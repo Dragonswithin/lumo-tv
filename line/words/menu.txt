@@ -2534,6 +2534,10 @@ Takes this key away from the TV.
 Quita esta clave de la TV.
 Retire cette clé de la TV.
 
+It is the last key, but the one from the installer comes back at the next start. Turn off Login to keep everybody out.
+Es la última clave, pero la del instalador vuelve en el próximo arranque. Desactive Acceso para que nadie entre.
+C’est la dernière clé, mais celle de l’installateur revient au prochain démarrage. Coupez Connexion root pour tout bloquer.
+
 It is the last key, so nobody can use Lumo's login after this. Only the installer on a computer brings a new one.
 Es la última clave: después nadie puede usar el acceso de Lumo. Solo el instalador en una computadora trae una nueva.
 C’est la dernière clé : plus personne ne pourra utiliser l’accès de Lumo. Seul l’installateur en apporte une nouvelle.

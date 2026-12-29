@@ -218,6 +218,7 @@ pub fn serve(system: &Path, [menu, news]: [&Path; 2], note: impl Fn(&str)) -> Re
         port,
         original: system.join(ORIGINAL),
         program: system.join(SERVER),
+        brought: system.join(BROUGHT),
         server: None,
         is_known: false,
         last_end: String::new(),
@@ -265,7 +266,8 @@ fn open_pages(folder: &Path) -> Result<Server> {
 }
 
 /// Restore mode brings a release, but no `ACCESS`. If that is lost, the login begins anew with the
-/// keys from the release and a new key of the TV.
+/// keys from the release and a new key of the TV. It looks the same after somebody has removed the
+/// last key, so those keys come back then, too, and the menu says so. A login that is off stays off.
 fn bring_keys(system: &Path) -> Result<()> {
     let (brought, original) = (system.join(BROUGHT), system.join(ORIGINAL));
     if count(&original) > 0 || !brought.is_file() || !is_on(&original) {
@@ -289,6 +291,8 @@ struct Login<N> {
     /// Where the system partition is while Lumo runs.
     original: PathBuf,
     program: PathBuf,
+    /// The keys of the running release, which `bring_keys` uses when there are no others.
+    brought: PathBuf,
     server: Option<Child>,
     /// Whether the log has the port, and why the server has ended last. A server that ends again
     /// and again does not fill the log.
@@ -376,6 +380,7 @@ impl<N: Fn(&str)> Login<N> {
             port: self.port,
             keys: read(&self.original),
             has_other: self.port != OTHER_PORT && answers(OTHER_PORT),
+            brings_keys: self.brought.is_file(),
         };
         let outcome = match &order {
             Order::Page(id) => {
