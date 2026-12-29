@@ -422,7 +422,12 @@ impl Tv {
             self.input = input;
             self.remember_input();
         }
+        // Both have no line in the settings. Switching off ends them, so whatever is there now
+        // came from a phone meanwhile, and it counts from now on.
+        let (muted, sleep) = (self.muted, self.timers.sleep());
         self.start_again(false, now);
+        self.muted = muted;
+        self.timers.set_sleep(sleep, now);
         if self.input == Input::CAST {
             self.expect_receiver(now);
         }
