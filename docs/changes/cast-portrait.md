@@ -496,3 +496,43 @@ pictures in both upright sessions. Two visits per version do
 not settle the size of either effect. Next isolate the cost
 of drawing the decoded picture. Check what the viewer sees
 alongside both counters. No decision depends on one longest gap.
+
+## Measuring a new picture with and without controls
+
+The earlier 14 ms figure counts preparation on the screen thread.
+That can include waiting for the first page, sending controls and
+waiting for the renderer. The renderer itself can wait for its window
+driver. Neither number measures time on the graphics chip alone.
+
+Trial `87f0b7261b15` changes the Cast launcher in `769becf40d99`.
+It sorts the existing draw intervals into three groups. Each interval
+begins after the page update and includes the draw command, window
+callback and acknowledgement. It ends before the display exchange.
+The change adds no clock reads, polling, messages to the renderer or
+writes during playback. It keeps the combined mean and maximum and
+adds one summary line at the end.
+
+| Group | What the renderer draws |
+| --- | --- |
+| Plain | A new picture without a visible receiver overlay |
+| Blend | A new picture with one or two visible receiver rectangles |
+| Redraw | The previous picture again, with or without controls |
+
+Visibility comes from the last accepted page, including a new fit
+after an aspect change. A page with no new bytes can remain visible.
+An upload can remove the last visible rectangle. Compare the sum of
+plain and blended frames to the count of new pictures. Compare redraws
+to the separate repeat count. Ignore the mean for an empty group.
+
+Three host tests covered rounding, paused redraw, removal, refitting
+and reuse. The ARM package started in the offline guest. The renderer
+and its window, the receiver library, Base and Player were unchanged.
+No TV playback result for this trial yet.
+
+On the TV, start with the same eight-second upright film, no live
+status requests. A slow plain draw would justify examining the
+picture and window path independently of the controls. If only the
+blended group is slow, compare the same frames with and without the
+overlay before changing its renderer. The two groups can come from
+different moments in a film. Compare motion, distinct pictures and
+gaps over 50 ms with the retained 16.667 ms results.

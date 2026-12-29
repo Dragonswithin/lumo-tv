@@ -245,7 +245,9 @@ class PairedSupport(unittest.TestCase):
         self.assertTrue(baseline.TOGETHER_WORKERS)
         for base, source in baseline.TOGETHER_WORKERS.items():
             self.assertEqual(baseline.MEDIA_SOURCES[base], source)
-            self.assertEqual(baseline.WORKERS[base], (baseline.TOGETHER,))
+            expected = ((baseline.TOGETHER, baseline.DRAW_COUNTS)
+                        if base == baseline.DRAW_BASE else (baseline.TOGETHER,))
+            self.assertEqual(baseline.WORKERS[base], expected)
             self.assertNotIn(base, baseline.REJECTION_WORKERS)
             components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, baseline.REJECTION)}
             components["bin/lumo-base"] = base
@@ -255,6 +257,22 @@ class PairedSupport(unittest.TestCase):
                 with patch.object(baseline, "receiver", return_value=baseline.REJECTION):
                     with self.assertRaisesRegex(SystemExit, "Unverified Base"):
                         baseline.check(self.root, saved)
+
+    def test_draw_counts_allow_only_the_checked_pair(self):
+        launcher = baseline.DRAW_COUNTS
+        self.assertEqual(launcher[1:], baseline.TOGETHER[1:])
+        self.assertNotEqual(baseline.RECEIVERS[launcher][0], baseline.RECEIVERS[baseline.TOGETHER][0])
+        self.assertEqual([worker for worker, allowed in baseline.WORKERS.items() if launcher in allowed],
+                         [baseline.DRAW_BASE])
+        # The same library and an earlier paired Base are insufficient.
+        components = {k.removeprefix("tree/"): v for k, v in zip(baseline.PRODUCTS, launcher)}
+        components["bin/lumo-base"] = baseline.TOGETHER_BASE
+        with patch.object(baseline.release, "inventory", return_value=({"components": components}, {})):
+            with self.assertRaisesRegex(ValueError, "unverified Base"):
+                baseline.runtime(self.undo / "release.tar")
+            with patch.object(baseline, "receiver", return_value=launcher):
+                with self.assertRaisesRegex(SystemExit, "Unverified Base"):
+                    baseline.check(self.undo, self.undo / "release.tar")
 
     def test_menu_builds_use_their_measured_receiver(self):
         saved = self.undo / "release.tar"

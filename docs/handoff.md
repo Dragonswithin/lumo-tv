@@ -23,6 +23,8 @@ Earlier release pairs below are historical measurements.
 **Current Cast build** `52b9ec5eabc8` keeps [graphics supervision](changes/cast.md#graphics-supervision-after-startup).
 Only the outside Cast supervisor still runs as root. Base manages
 [the Cast visit](changes/cast.md#a-failed-cast-title-and-back).
+The separate [draw timing trial](changes/cast-portrait.md#measuring-a-new-picture-with-and-without-controls)
+passed startup in the guest. It has no physical playback result.
 
 The [brief optical startup pause](changes/film-sound.md#optical-startup-pause-on-the-tv)
 is a known issue. The viewer found both playback orders in sync

@@ -41,15 +41,44 @@ pub struct Graphics {
     pub send: Times,
     pub tail: Times,
     pub upload: Times,
-    pub draw: Times,
+    plain: Times,
+    blend: Times,
+    redraw: Times,
     pub planes: Times,
     pub inline: u64,
 }
 
 #[cfg(feature = "gpu-video")]
 impl Graphics {
+    // Use the existing command-to-reply interval exactly once. This
+    // includes waiting for the window driver, before display exchange.
+    pub fn draw(&mut self, span: Duration, fresh: bool, visible: bool) {
+        let sample = match (fresh, visible) {
+            (false, _) => &mut self.redraw,
+            (true, true) => &mut self.blend,
+            (true, false) => &mut self.plain,
+        };
+        sample.record(span);
+    }
+
+    fn all_draws(&self) -> Times {
+        let mut total = Times::default();
+        for sample in [&self.plain, &self.blend, &self.redraw] {
+            total.count += sample.count;
+            total.total = total.total.saturating_add(sample.total);
+            total.longest = total.longest.max(sample.longest);
+        }
+        total
+    }
+
+    #[cfg(test)]
+    pub fn draw_counts(&self) -> [u64; 3] {
+        [self.plain.count, self.blend.count, self.redraw.count]
+    }
+
     pub fn report(&mut self) {
-        if self.read.count != 0 || self.draw.count != 0 || self.planes.count != 0 {
+        let draws = self.all_draws();
+        if self.read.count != 0 || draws.count != 0 || self.planes.count != 0 {
             let line = format!(
                 "video: gpu reads {} inline {} mean/max us read {} scan {} send {} tail {} upload {} draw {}\n",
                 self.read.count,
@@ -59,12 +88,20 @@ impl Graphics {
                 self.send,
                 self.tail,
                 self.upload,
-                self.draw
+                draws
             );
             let _ = io::stderr().write_all(line.as_bytes());
             let line = format!(
-                "video: gpu staged {} mean/max us planes {}\n",
-                self.planes.count, self.planes
+                "video: gpu staged {} mean/max us planes {}\n\
+                 video: gpu draws mean/max us plain {} {} blend {} {} redraw {} {}\n",
+                self.planes.count,
+                self.planes,
+                self.plain.count,
+                self.plain,
+                self.blend.count,
+                self.blend,
+                self.redraw.count,
+                self.redraw,
             );
             let _ = io::stderr().write_all(line.as_bytes());
         }
@@ -156,6 +193,26 @@ impl Display {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "gpu-video")]
+    #[test]
+    fn draw_totals_use_all_samples_before_rounding_the_mean() {
+        let mut graphics = Graphics::default();
+        for (us, fresh, visible) in [
+            (3, true, false),
+            (4, true, false),
+            (5, true, true),
+            (8, false, true),
+            (10, false, false),
+        ] {
+            graphics.draw(Duration::from_micros(us), fresh, visible);
+        }
+        assert_eq!(graphics.draw_counts(), [2, 1, 2]);
+        assert_eq!(graphics.plain.to_string(), "3/4");
+        assert_eq!(graphics.blend.to_string(), "5/5");
+        assert_eq!(graphics.redraw.to_string(), "9/10");
+        assert_eq!(graphics.all_draws().to_string(), "6/10");
+    }
 
     #[test]
     fn only_completed_new_frames_count_for_intervals_and_each_movie_starts_fresh() {
