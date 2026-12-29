@@ -351,7 +351,16 @@ fn a_refused_code_ends_and_a_missed_answer_does_not() {
         std::fs::write(&flag, status).unwrap();
         let why = library.account().unwrap_err();
         assert_eq!(library.identity(), Account::Nobody, "{status}");
-        assert!(why.ends_with("Ask for another one."), "{why}");
+        let reason = if status == "404" {
+            "This code has expired."
+        } else {
+            "The server refused this code."
+        };
+        assert_eq!(
+            why,
+            format!("{reason} Get a new code for this server."),
+            "{status}"
+        );
     }
 }
 

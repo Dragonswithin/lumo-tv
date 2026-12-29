@@ -178,6 +178,7 @@ impl Person {
             Value::Text(question) => format!("[{}]", question.title),
             Value::Action => "!".into(),
             Value::Leave => "<".into(),
+            Value::Photo(_) => unreachable!("the pages of the network have no photos"),
         };
         rows.map(|row| format!("{}: {}", row.title, text(row.value)))
             .collect()
