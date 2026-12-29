@@ -403,6 +403,16 @@ pub(super) struct Tile {
 }
 
 impl Tile {
+    /// The same visible rectangles as the renderer receives. The other two are only uploads.
+    pub(super) fn visible(&self) -> [Rect; 2] {
+        let [_, x, y, w, h, ..] = self.args;
+        let second = self.part[16..32].as_chunks::<4>().0;
+        [
+            [x, y, w, h],
+            std::array::from_fn(|i| u32::from_le_bytes(second[i])),
+        ]
+    }
+
     pub(super) fn header(&self) -> &[u8] {
         if self.args[0] == TWO_AREAS {
             &self.part
@@ -950,6 +960,7 @@ mod tests {
             let split = visible[1] != empty || updates[1] != empty;
             assert_eq!(tile.args[0], if split { TWO_AREAS } else { CONTROLS });
             assert_eq!(&tile.args[1..5], &visible[0]);
+            assert_eq!(tile.visible(), visible);
             assert_eq!(packed(&tile), [updates[0], visible[1], updates[1]]);
             upload(&mut texture, &tile, &pages.overlay);
             assert!(texture == page);

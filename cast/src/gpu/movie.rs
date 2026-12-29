@@ -56,6 +56,62 @@ enum Controls {
     Refit,
 }
 
+/// Geometry of the last page selected for drawing. No pixels or page addresses.
+struct LastPage {
+    areas: [[u32; 4]; 2],
+    since: u64,
+}
+
+impl LastPage {
+    fn sizes(&self) -> [[u32; 2]; 2] {
+        self.areas.map(|[_, _, w, h]| [w, h])
+    }
+}
+
+#[derive(Default)]
+struct Coverage {
+    last: Option<LastPage>,
+    most: u64,
+    sizes: [[u32; 2]; 2],
+}
+
+impl Coverage {
+    fn count(&mut self, pictures: u64) {
+        if let Some(last) = &self.last {
+            let n = pictures - last.since;
+            if n > self.most {
+                self.most = n;
+                self.sizes = last.sizes();
+            }
+        }
+    }
+
+    fn change(&mut self, areas: [[u32; 4]; 2], pictures: u64) {
+        if self.last.as_ref().is_none_or(|last| last.areas != areas) {
+            self.count(pictures);
+            self.last = Some(LastPage {
+                areas,
+                since: pictures,
+            });
+        }
+    }
+
+    fn report(mut self, pictures: u64, line: &mut String) {
+        use std::fmt::Write;
+        self.count(pictures);
+        if let Some(last) = self.last {
+            let [[w, h], [w2, h2]] = last.sizes();
+            let [[a, b], [a2, b2]] = self.sizes;
+            let _ = writeln!(
+                line,
+                "video: gpu last areas {w}x{h} {w2}x{h2} over {} new pictures, longest {a}x{b} {a2}x{b2} over {}",
+                pictures - last.since,
+                self.most
+            );
+        }
+    }
+}
+
 pub struct Movie {
     gpu: Pipes,
     shape: Option<Shape>,
@@ -63,6 +119,7 @@ pub struct Movie {
     pages: Pages,
     finished: Option<Tile>,
     layout: Controls,
+    coverage: Coverage,
     draws: u64,
     repeats: u64,
     controls: u64,
@@ -88,6 +145,7 @@ impl Movie {
             pages,
             finished: None,
             layout: Controls::Empty,
+            coverage: Coverage::default(),
             draws: 0,
             repeats: 0,
             controls: 0,
@@ -194,20 +252,26 @@ impl Movie {
         self.collect()?;
         let tile = self.finished.take().ok_or(io::ErrorKind::InvalidData)?;
         self.stage(&tile)?;
+        // Count consecutive pictures under the same blend geometry, even if the
+        // bar itself changes. Discarding a late upload never selects it for a draw.
+        let areas = tile.visible();
+        self.coverage.change(areas, self.draws - self.repeats);
         // The first visible rectangle has a width whenever either strip
         // will be blended. Dirty bytes alone can also mean clearing it.
         self.layout = Controls::Ready {
-            visible: tile.args[3] != 0,
+            visible: areas[0][2] != 0,
         };
         Ok(())
     }
 
     pub fn totals(&mut self) {
+        let coverage = std::mem::take(&mut self.coverage);
         if self.draws != 0 || self.controls != 0 {
-            let line = format!(
+            let mut line = format!(
                 "video: gpu drawn {} repeats {} controls {} bytes {}\n",
                 self.draws, self.repeats, self.controls, self.uploads
             );
+            coverage.report(self.draws - self.repeats, &mut line);
             let _ = io::stderr().write_all(line.as_bytes());
             self.draws = 0;
             self.repeats = 0;
@@ -255,6 +319,24 @@ mod tests {
     use crate::frames::FRAME;
     use std::io::Read;
     use std::os::unix::fs::FileExt;
+
+    #[test]
+    fn a_final_redraw_preserves_the_longest_run_of_new_pictures() {
+        let mut cover = Coverage::default();
+        let title_and_bar = [[120, 96, 660, 56], [64, 976, 1792, 8]];
+        cover.change(title_and_bar, 0);
+        cover.change(title_and_bar, 16);
+        let mut shifted = title_and_bar;
+        shifted[0][0] += 1;
+        cover.change(shifted, 20);
+        cover.change([[0; 4]; 2], 38);
+        let mut line = String::new();
+        cover.report(38, &mut line);
+        assert_eq!(
+            line,
+            "video: gpu last areas 0x0 0x0 over 0 new pictures, longest 660x56 1792x8 over 20\n"
+        );
+    }
 
     #[test]
     fn video_format_and_fitted_rectangle_keep_the_plane_dimensions() {
@@ -432,6 +514,9 @@ mod tests {
             assert_eq!(&sent[last..last + 8], b"LGP1\x20\0\0\0");
             assert_eq!(sent[last + 16], count as u8);
             assert_eq!(sent[last + 20], 1);
+            let last = movie.coverage.last.as_ref().unwrap();
+            assert_eq!(last.sizes(), [[count as u32, 1], [0; 2]]);
+            assert_eq!(last.since, 1);
             // A new coded resolution with the same display geometry needs no scan.
             let larger = Shape::new([32, 18, 0, 1]).unwrap();
             player.send(Some((larger, &vec![128; larger.bytes()])))?;
@@ -440,6 +525,7 @@ mod tests {
             assert!(player.ready()?);
             movie.prepare(page, false)?;
             assert_eq!(movie.controls, 1 + count as u64);
+            assert_eq!(movie.coverage.last.as_ref().unwrap().since, 1);
             // Shrink back. The colorless strip no longer needs to be drawn.
             player.send(Some((square, &[128; 6])))?;
             wire.write_all(b"\0\0\0\0K\0\0\0\0KK")?;
@@ -453,6 +539,8 @@ mod tests {
             // Square, wide, unchanged wide, then square again. The
             // same retained overlay is visible on both wide frames.
             assert_eq!(movie.timing.draw_counts(), [2, 2, 0]);
+            assert_eq!(movie.coverage.last.as_ref().unwrap().since, 3);
+            assert_eq!(movie.coverage.last.as_ref().unwrap().sizes(), [[0; 2]; 2]);
         }
         Ok(())
     }
@@ -493,10 +581,13 @@ mod tests {
             (2, 1, 2, 2 * (16 + 4))
         );
         assert_eq!(movie.timing.draw_counts(), [0, 1, 1]);
+        assert_eq!(movie.coverage.last.as_ref().unwrap().since, 1);
+        assert_eq!(movie.coverage.last.as_ref().unwrap().sizes(), [[0; 2]; 2]);
 
         player.send(None)?;
         movie.receive(&mut screen)?;
         assert_eq!(movie.timing.draw_counts(), [0; 3]);
+        assert!(movie.coverage.last.is_none());
         assert!(movie.shape.is_none() && movie.layout == Controls::Empty);
         assert_eq!(movie.prepare(page, false)?, None);
         drop(movie);
