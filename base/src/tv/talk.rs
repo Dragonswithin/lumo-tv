@@ -443,6 +443,10 @@ impl Tv {
             }
             return Ok(self.open_hub(now));
         }
+        // Enabling the radio and adding devices belong to the on-screen menu.
+        if path == crate::settings::general::BLUETOOTH.path {
+            return Err(NO_SETTING);
+        }
         if [&HUB, &PLAYER]
             .into_iter()
             .any(|part| path == part.path && !self.parts.contains(&part))

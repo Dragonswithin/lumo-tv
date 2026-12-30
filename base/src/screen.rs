@@ -73,6 +73,8 @@ impl Screen {
         self.scene = next;
         self.keyboard = tv.keyboard().cloned();
         self.view.cursor(tv.pointer());
+        self.view
+            .radio_code(tv.menu().and_then(|m| m.radio_code(tv)));
         self.scene_cost.add(start.elapsed());
     }
 
@@ -88,6 +90,7 @@ impl Screen {
                 && self.scene.hub.is_none()
                 && keyboard.is_none()
                 && self.scene.pin.is_none()
+                && !self.view.radio_prompt()
                 && !tv.hub_selected()
                 && tv.web_visit().is_none()
                 && !tv.is_asleep()

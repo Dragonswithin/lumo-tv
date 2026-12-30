@@ -9,6 +9,7 @@
 //! comes from the program itself, see `visit`. The pages in `WITHOUT_SWITCH` come from it as a
 //! whole. The time zones are in `time`, and `date` has what sets the clock by hand.
 use super::date::{self, Draft, Unit};
+use super::radio;
 use super::setup::SetupRow;
 use super::time;
 use super::visit::{guest_value, runs};
@@ -20,8 +21,8 @@ use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
 use crate::settings::cast;
 use crate::settings::general::{
-    AUTO_POWER_OFF, FULL_COLOR, HIDE_INPUT, LANGUAGE, PHONE_CONTROL, POWER_INDICATOR, POWER_MODE,
-    ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE, VOLUME_CONTROL_DISPLAY,
+    AUTO_POWER_OFF, BLUETOOTH, FULL_COLOR, HIDE_INPUT, LANGUAGE, PHONE_CONTROL, POWER_INDICATOR,
+    POWER_MODE, ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE, VOLUME_CONTROL_DISPLAY,
 };
 use crate::settings::picture::{
     AUTO_BRIGHTNESS, AUTOMATIC_MODE, BACKLIGHT, BLACK_DETAIL, BLOCK_NOISE, BRIGHTNESS,
@@ -82,6 +83,7 @@ pub(super) enum Place {
     /// number in `guests`.
     Part(&'static Setting),
     Guest(usize),
+    Radio(radio::Sheet),
     /// Google's terms, which come before the first use of Chromecast.
     Terms,
     /// The PIN and the inputs that need it. The PIN comes before this page, too.
@@ -102,6 +104,7 @@ pub(super) enum Place {
 pub(super) enum Entry {
     Open(Place),
     Setup(SetupRow),
+    Radio(radio::Action),
     /// A setting, and the input that it is for.
     Setting(&'static Setting, Input),
     /// One value of a choice, on the page with all of them.
@@ -176,6 +179,7 @@ impl Place {
             Self::Date(_) => "Set the Clock",
             Self::DateValues(_, unit) => unit.title(),
             Self::Part(setting) => setting.title,
+            Self::Radio(sheet) => sheet.title(),
             Self::Guest(number) => match tv.guests().page(number) {
                 Some(page) => return language::tell(&page.title),
                 None => tv.guests().part(number).title,
@@ -199,6 +203,8 @@ impl Place {
         match self {
             Self::Main | Self::Advice => tv.about_input(false),
             Self::Setup => language::say("Volume moves. Input selects.").into(),
+            Self::Radio(sheet) => sheet.about(tv),
+            Self::Part(setting) if *setting == BLUETOOTH => radio::about(tv),
             Self::Part(_) | Self::Guest(_) => {
                 let page = self.guest(tv).and_then(|number| tv.guests().page(number));
                 let about = page.map(|page| page.about.as_str());
@@ -366,6 +372,12 @@ impl Place {
             Self::Zones(part) => time::zones(part, tv),
             Self::Date(draft) => date::rows(draft),
             Self::DateValues(draft, unit) => date::values(draft, unit),
+            Self::Radio(sheet) => sheet.entries(tv),
+            Self::Part(setting) if *setting == BLUETOOTH => {
+                let mut rows = vec![Setting(setting)];
+                radio::devices(tv, &mut rows);
+                rows
+            }
             Self::Part(setting) => {
                 let switch = (!WITHOUT_SWITCH.contains(&setting)).then_some(Setting(setting));
                 let is_cast = *setting == cast::GOOGLE_TERMS;
@@ -427,6 +439,7 @@ impl Entry {
         let action = |title| (language::say(title).into(), Value::Action);
         let (title, value) = match self {
             Self::Setup(row) => row.row(tv),
+            Self::Radio(action) => action.row(tv),
             Self::Open(Place::Reset) => {
                 let title = language::say("Reset to Factory Settings").into();
                 (title, Value::Page(String::new()))
@@ -524,6 +537,7 @@ impl Entry {
                 return obstacle.filter(|why| !why.is_empty()).map(Into::into);
             }
             Self::Setup(row) => row.obstacle(tv),
+            Self::Radio(action) => action.obstacle(tv),
             Self::Open(Place::Part(setting)) => tv.obstacle(setting),
             Self::Setting(setting, _) => tv.obstacle(setting),
             Self::Open(Place::Date(_)) | Self::SetClock(_) => date::obstacle(tv),
@@ -578,6 +592,7 @@ impl Entry {
                 return time::about_zone(value);
             }
             Self::Setup(row) => row.help(tv),
+            Self::Radio(action) => action.help(tv),
             Self::Open(Place::Setup) => {
                 "Connect a phone or remove a lost one using the buttons on the TV."
             }

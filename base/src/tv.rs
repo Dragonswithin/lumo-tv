@@ -52,6 +52,7 @@ mod hub;
 pub use hub::{PhotoWords, PlayerPhoto, PlayerPicture};
 pub(crate) mod locks;
 mod missing;
+mod radio;
 mod receiver;
 mod report;
 mod source;
@@ -204,6 +205,7 @@ pub struct Tv {
     players: Players,
     /// The switches of Lumo's other programs, as far as these are there.
     parts: Vec<&'static Setting>,
+    radio: radio::Panel,
     receiver: receiver::Receiver,
     casting: casting::Casting,
     /// Whether the TV's original system is still there, see `lumo_start::cover`.
@@ -253,6 +255,7 @@ impl Tv {
             work: Vec::new(),
             players: Players::default(),
             parts: Vec::new(),
+            radio: Default::default(),
             receiver: Default::default(),
             casting: Default::default(),
             has_original: false,

@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The optional LE child has one private stream. The UI thread never
+//! waits for the child, even during removal or a radio failure. Each
+//! device keeps its own modifiers. Mouse reports use the same bounded
+//! queue and display cadence as USB. Only a wakeup crosses the TV bus.
+use super::{Event, Queue, keys::Keys};
+use crate::parts::bluetooth;
+use crate::tv::{Order, Tv};
+use lumo_line::radio::{Command, MAX_LINE, News, SAVED};
+use lumo_line::wait;
+use std::io::{ErrorKind, Read, Result, Write};
+use std::net::Shutdown;
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+type Wake = Arc<dyn Fn() -> bool + Send + Sync>;
+type Shared = Arc<Mutex<Exchange>>;
+
+#[derive(Default)]
+struct Exchange {
+    commands: Vec<Command>,
+    news: Vec<News>,
+    input: Queue,
+    ended: bool,
+}
+
+impl Exchange {
+    fn wait(&self, now: Instant) -> Option<i32> {
+        if self.news.is_empty() {
+            self.input.wait(now)
+        } else {
+            None
+        }
+    }
+
+    fn hear(&mut self, keys: &mut [Keys; SAVED], item: News) -> Result<()> {
+        match item {
+            News::Input(slot, report) => {
+                let device = keys.get_mut(slot as usize).ok_or(ErrorKind::InvalidData)?;
+                if let Some(event) = device.accept(report) {
+                    self.input.push(event);
+                }
+                if std::mem::take(&mut self.input.overrun) {
+                    *keys = Default::default();
+                }
+            }
+            News::Count(_) => return Err(ErrorKind::InvalidData.into()),
+            news if self.news.len() < 32 => self.news.push(news),
+            _ => return Err(ErrorKind::InvalidData.into()),
+        }
+        Ok(())
+    }
+}
+
+/// A single bounded line may span reads, including a split UTF-8 character.
+#[derive(Default)]
+struct Reader {
+    partial: Vec<u8>,
+    keys: [Keys; SAVED],
+}
+
+impl Reader {
+    fn feed(&mut self, bytes: &[u8], pending: &mut Exchange) -> Result<()> {
+        for &b in bytes {
+            if b == b'\n' {
+                let msg = std::str::from_utf8(&self.partial)
+                    .ok()
+                    .and_then(News::read)
+                    .ok_or(ErrorKind::InvalidData)?;
+                self.partial.clear();
+                pending.hear(&mut self.keys, msg)?;
+            } else if self.partial.len() < MAX_LINE {
+                self.partial.push(b);
+            } else {
+                return Err(ErrorKind::InvalidData.into());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn serve(
+    mut control: UnixStream,
+    mut socket: &UnixStream,
+    shared: &Shared,
+    wake: &Wake,
+) -> Result<()> {
+    let mut reader = Reader::default();
+    let mut waiting = false;
+    socket.set_write_timeout(Some(Duration::from_millis(300)))?;
+    loop {
+        let due = if waiting {
+            Some(-1)
+        } else {
+            shared.lock().unwrap().wait(Instant::now())
+        };
+        let delay = match due {
+            None => {
+                if !wake() {
+                    return Ok(());
+                }
+                waiting = true;
+                Duration::MAX
+            }
+            Some(-1) => Duration::MAX,
+            Some(ms) => Duration::from_millis(ms as u64),
+        };
+        let ready = wait(&[control.as_fd(), socket.as_fd()], delay)?;
+        if ready[0] {
+            let mut signals = [0; 32];
+            let n = control.read(&mut signals)?;
+            if n == 0 {
+                return Ok(());
+            }
+            if signals[..n].contains(&1) {
+                waiting = false;
+            }
+            let commands = std::mem::take(&mut shared.lock().unwrap().commands);
+            for command in commands {
+                writeln!(socket, "{}", command.line())?;
+            }
+        }
+        if ready[1] {
+            let mut bytes = [0; MAX_LINE];
+            let n = socket.read(&mut bytes)?;
+            if n == 0 {
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            reader.feed(&bytes[..n], &mut shared.lock().unwrap())?;
+        }
+    }
+}
+
+struct Visit {
+    control: UnixStream,
+    worker: JoinHandle<()>,
+    shared: Shared,
+    stopping: bool,
+}
+
+impl Visit {
+    fn open(wake: Wake) -> Result<Self> {
+        let (control, other) = UnixStream::pair()?;
+        control.set_nonblocking(true)?;
+        let shared = Shared::default();
+        let exchange = shared.clone();
+        let worker = thread::Builder::new().name("radio".into()).spawn(move || {
+            let result = bluetooth::launch(false).and_then(|mut child| {
+                let result = serve(other, &child.socket, &exchange, &wake);
+                result.and(child.stop())
+            });
+            if let Err(error) = result {
+                crate::note!("Bluetooth unavailable: {:?}", error.kind());
+            }
+            exchange.lock().unwrap().ended = true;
+            wake();
+        })?;
+        Ok(Self {
+            control,
+            worker,
+            shared,
+            stopping: false,
+        })
+    }
+
+    fn stop(&mut self) {
+        if !self.stopping {
+            self.stopping = true;
+            let _ = self.control.shutdown(Shutdown::Write);
+        }
+    }
+
+    fn notify(&mut self, signal: u8) {
+        if self.control.write_all(&[signal]).is_err() {
+            self.stop();
+        }
+    }
+
+    fn send(&mut self, commands: Vec<Command>) {
+        if commands.is_empty() {
+            return;
+        }
+        let mut pending = self.shared.lock().unwrap();
+        if commands.len() + pending.commands.len() > 16 {
+            drop(pending);
+            self.stop();
+            return;
+        }
+        let notify = pending.commands.is_empty();
+        pending.commands.extend(commands);
+        drop(pending);
+        if notify {
+            self.notify(2);
+        }
+    }
+}
+
+pub struct Radio {
+    wake: Wake,
+    visit: Option<Visit>,
+    failed: bool,
+}
+impl Radio {
+    pub fn new(wake: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            wake: Arc::new(wake),
+            visit: None,
+            failed: false,
+        }
+    }
+
+    /// A fault waits for a fresh off/on choice. Closing and opening
+    /// quickly still releases the first claim before the next launch.
+    pub fn follow(&mut self, tv: &mut Tv) {
+        let enabled = tv.radio_enabled() && !tv.is_asleep();
+        if self
+            .visit
+            .as_ref()
+            .is_some_and(|v| v.shared.lock().unwrap().ended)
+        {
+            let old = self.visit.take().unwrap();
+            let _ = old.worker.join();
+            self.failed = !old.stopping;
+            tv.radio_ended();
+            let _ = tv.hid(Event::Cancel, Instant::now());
+        }
+        if !enabled {
+            if let Some(v) = &mut self.visit {
+                v.stop();
+            }
+            tv.radio_ended();
+            self.failed = false;
+            return;
+        }
+        if self.visit.is_none() && !self.failed {
+            match Visit::open(self.wake.clone()) {
+                Ok(v) => self.visit = Some(v),
+                Err(e) => {
+                    self.failed = true;
+                    crate::note!("Bluetooth unavailable: {:?}", e.kind());
+                }
+            }
+        }
+        let commands = tv.radio_commands();
+        if let Some(v) = &mut self.visit
+            && !v.stopping
+        {
+            v.send(commands);
+        }
+    }
+
+    pub fn take(&mut self, tv: &mut Tv, now: Instant) -> Option<Order> {
+        let visit = self.visit.as_mut()?;
+        if visit.stopping || !tv.radio_enabled() || tv.is_asleep() {
+            return None;
+        }
+        let mut pending = visit.shared.lock().unwrap();
+        if pending.ended {
+            return None;
+        }
+        let news = std::mem::take(&mut pending.news);
+        let input = pending
+            .input
+            .wait(now)
+            .is_none()
+            .then(|| pending.input.pop(now))
+            .flatten();
+        drop(pending);
+        visit.notify(1);
+        for msg in news {
+            tv.radio_news(msg);
+        }
+        input.and_then(|event| tv.hid(event, now))
+    }
+
+    /// Only at final shutdown. Standby and the switch close asynchronously.
+    pub fn end(&mut self) {
+        if let Some(mut v) = self.visit.take() {
+            v.stop();
+            let _ = v.worker.join();
+        }
+    }
+}
+impl Drop for Radio {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumo_line::hid::Input;
+    #[test]
+    fn input_stays_with_its_source_and_an_interrupted_report_cancels() {
+        let mut r = Reader::default();
+        let mut p = Exchange::default();
+        for (slot, report) in [
+            (0, Input::Key { code: 42, value: 1 }),
+            (1, Input::Key { code: 30, value: 1 }),
+            (0, Input::Key { code: 30, value: 1 }),
+            (1, Input::Cancel),
+        ] {
+            let line = format!("{}\n", News::Input(slot, report).line());
+            for byte in line.as_bytes() {
+                r.feed(&[*byte], &mut p).unwrap();
+            }
+        }
+        let now = Instant::now();
+        assert!(p.input.pop(now) == Some(Event::Text('a')));
+        assert!(p.input.pop(now) == Some(Event::Text('A')));
+        assert!(p.input.pop(now) == Some(Event::Cancel));
+        assert!(p.news.is_empty());
+        assert!(r.feed(&vec![b'x'; MAX_LINE + 1], &mut p).is_err());
+    }
+    #[test]
+    fn the_worker_delivers_updates_and_commands_and_releases_an_idle_stream() {
+        use std::sync::mpsc;
+        let (mut control, other) = UnixStream::pair().unwrap();
+        let (mut service, socket) = UnixStream::pair().unwrap();
+        let timeout = Duration::from_secs(2);
+        service.set_read_timeout(Some(timeout)).unwrap();
+        let pending = Shared::default();
+        let shared = pending.clone();
+        let (tx, rx) = mpsc::channel();
+        let wake: Wake = Arc::new(move || tx.send(()).is_ok());
+        let worker = thread::spawn(move || serve(other, &socket, &shared, &wake));
+        writeln!(service, "{}", News::State(Default::default()).line()).unwrap();
+        rx.recv_timeout(timeout).unwrap();
+        {
+            let mut p = pending.lock().unwrap();
+            assert!(matches!(p.news.pop(), Some(News::State(_))));
+            p.commands.push(Command::Search);
+        }
+        control.write_all(&[1]).unwrap();
+        let mut line = [0; 7];
+        service.read_exact(&mut line).unwrap();
+        assert_eq!(&line, b"search\n");
+        control.shutdown(Shutdown::Write).unwrap();
+        assert_eq!(service.read(&mut line).unwrap(), 0);
+        worker.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn the_absent_or_disabled_service_never_opens() {
+        let mut tv = Tv::new(Default::default(), Instant::now());
+        let mut radio = Radio::new(|| panic!());
+        radio.follow(&mut tv);
+        assert!(radio.visit.is_none());
+        tv.found(vec![&crate::settings::general::BLUETOOTH]);
+        radio.follow(&mut tv);
+        assert!(radio.visit.is_none());
+    }
+}

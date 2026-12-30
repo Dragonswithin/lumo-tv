@@ -241,7 +241,7 @@ impl Tv {
             Event::Button(Button::Left, Down) if self.pointer.until.is_none() => return None,
             Event::Button(Button::Left, Up) if self.pointer.down.is_none() => return None,
             Event::Button(Button::Left, Down | Up)
-            | Event::Button(Button::Back | Button::Right, Down) => {}
+            | Event::Button(Button::Back | Button::Right, Down) => event,
             Event::Button(..) => return None,
             Event::Wheel { .. } if !pointer && !web => return None,
             Event::Next | Event::Previous if !self.film_has_keys() => return None,

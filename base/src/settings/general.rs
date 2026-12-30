@@ -156,6 +156,17 @@ pub static PHONE_CONTROL: Setting = Setting {
     usual: Usual::Value(1),
 };
 
+/// Pairing accessories is optional. Never start the radio before the
+/// owner enables it on a TV with the Bluetooth extra installed.
+pub static BLUETOOTH: Setting = Setting {
+    path: "lumo/bluetooth",
+    title: "Bluetooth",
+    help: "Connect Bluetooth LE keyboards, mice, controllers and remotes. Turning this off keeps your devices.",
+    kind: Kind::Switch,
+    scope: Scope::Tv,
+    usual: Usual::Value(0),
+};
+
 /// Only shown when the separately installed application is present.
 pub static HUB: Setting = Setting {
     path: "lumo/hub",
@@ -198,7 +209,7 @@ pub static SOFTWARE_UPDATE: Setting = Setting {
     usual: Usual::Value(1),
 };
 
-pub static ALL: [&Setting; 15] = [
+pub static ALL: [&Setting; 16] = [
     &CURRENT_INPUT,
     &VOLUME,
     &MUTE,
@@ -214,4 +225,5 @@ pub static ALL: [&Setting; 15] = [
     &PHONE_CONTROL,
     &HUB,
     &PLAYER,
+    &BLUETOOTH,
 ];

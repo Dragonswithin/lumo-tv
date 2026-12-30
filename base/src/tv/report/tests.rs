@@ -92,6 +92,7 @@ fn everything_in_the_menu_is_described() {
         &PHONE_CONTROL,
         &crate::settings::general::HUB,
         &crate::settings::general::PLAYER,
+        &crate::settings::general::BLUETOOTH,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
     let settings = assistant.settings();

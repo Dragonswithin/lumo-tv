@@ -29,6 +29,7 @@ mod part;
 mod pin;
 mod pointer;
 pub(crate) use pointer::{Target, Targets};
+mod radio;
 mod row;
 mod sheet;
 mod style;
@@ -129,6 +130,7 @@ pub enum State {
 pub struct View {
     hub: Stage,
     cursor: pointer::Cursor,
+    prompt: radio::Prompt,
     /// From where the last picture comes, if it pushes the one before off the screen, and
     /// how many rows of the screen move for that.
     turn: Option<(Side, usize)>,
@@ -151,6 +153,14 @@ pub struct View {
 }
 
 impl View {
+    pub(crate) fn radio_code(&mut self, number: Option<u32>) {
+        self.prompt.set(number);
+    }
+
+    pub(crate) fn radio_prompt(&self) -> bool {
+        self.prompt.visible()
+    }
+
     /// A closing panel still belongs to the menu until its last step.
     pub(crate) fn menu_visible(&self) -> bool {
         self.menu.is_visible()
@@ -160,6 +170,7 @@ impl View {
     /// input. A part leaving its old place can still need the canvas.
     pub(crate) fn menu_slide(&mut self) -> Option<(Arc<Overlay>, i32, i32)> {
         if self.hub.shown().is_some()
+            || self.prompt.visible()
             || self.welcome.is_visible()
             || self.trouble.is_visible()
             || self.label.is_visible()
@@ -329,7 +340,8 @@ impl View {
             .hub
             .follow(scene.hub.as_deref(), stays, now, &mut change);
         let hub_turn = self.hub.turn().map(|side| (side, HEIGHT));
-        self.turn = hub_turn.or(turn);
+        // Never animate a previous picture containing pairing digits.
+        self.turn = hub_turn.or(turn).filter(|_| !self.prompt.visible());
         // The middle has room for one of the two. The other one has to be gone first.
         let welcome = open.welcome.then_some(&());
         let welcome = welcome.filter(|_| !self.trouble.is_visible());
@@ -403,6 +415,7 @@ impl View {
         } = change;
         self.spare = spare;
         self.cursor.update(&mut areas);
+        self.prompt.update(&mut areas);
         areas.retain(|area| !canvas.visible(*area).is_empty());
         let earliest = if movie {
             controls_at + PICTURE
@@ -473,6 +486,7 @@ impl View {
         }
         self.board.draw(canvas);
         self.label.draw(canvas);
+        self.prompt.draw(canvas);
         self.pin.draw(canvas);
         self.notice.draw(canvas);
         self.volume.draw(canvas);

@@ -38,6 +38,7 @@ pub mod guests;
 pub mod index;
 mod lock;
 mod pages;
+mod radio;
 mod setup;
 mod time;
 mod visit;
@@ -257,7 +258,7 @@ impl Menu {
             return false;
         }
         self.pages[depth].1 = row;
-        self.until = now + STAYS;
+        self.until = now + self.stays();
         true
     }
 
@@ -300,6 +301,7 @@ impl Menu {
 
     /// Let the time pass. Returns whether the menu stays open.
     pub fn pass(&mut self, tv: &Tv, now: Instant) -> bool {
+        self.follow_radio(tv);
         if let Some((place, until)) = self.opening
             && (place.is_ready(tv) || until <= now)
         {
@@ -331,6 +333,8 @@ impl Menu {
     fn show(&mut self, place: Place, tv: &mut Tv, now: Instant) {
         if place == Place::Setup {
             self.until = now + TYPING_STAYS;
+        } else if radio::is_page(place) {
+            self.until = now + radio::STAYS;
         }
         let parts = match place {
             Place::Part(part) => vec![part],
@@ -357,7 +361,7 @@ impl Menu {
         tv: &mut Tv,
         now: Instant,
     ) -> Outcome {
-        self.until = now + STAYS;
+        self.until = now + self.stays();
         if self.pages.iter().any(|(place, _)| *place == Place::Setup) {
             // Allow time to find the phone and open the remote app.
             self.until = now + TYPING_STAYS;
@@ -399,6 +403,7 @@ impl Menu {
                     tv.change(setting, value, now)
                 }
                 None => {
+                    self.leave_radio(tv);
                     self.pages.pop();
                     open = !self.pages.is_empty();
                     None
@@ -462,6 +467,11 @@ impl Menu {
                 let row = typing.row.unwrap_or_default();
                 let choice = Choice::Text(text.into());
                 tv.guests_mut().choose(number, row, choice);
+            }
+            Entry::Radio(radio::Action::Rename(slot)) => {
+                if !tv.radio_rename(slot, text.trim()) {
+                    tv.say("Could not save the device name.", now);
+                }
             }
             Entry::InputName(input) => tv.name_input(input, text),
             Entry::TvName => tv.name_tv(text),
@@ -607,6 +617,10 @@ impl Menu {
     /// OK on a row.
     fn choose(&mut self, entry: Entry, tv: &mut Tv, now: Instant) -> Option<Order> {
         match entry {
+            Entry::Radio(action) => {
+                action.choose(self, tv, now);
+                None
+            }
             Entry::Setup(row) => {
                 row.choose(self, tv, now);
                 None

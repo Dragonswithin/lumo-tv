@@ -160,7 +160,8 @@ impl Tv {
                 ("focus", choice.focus.id().into()),
             ])
         });
-        let menu = self.menu().filter(|_| !self.is_asleep());
+        let private = self.menu().is_some_and(Menu::radio_open);
+        let menu = self.menu().filter(|_| !self.is_asleep() && !private);
         Value::Object(vec![
             ("mark", self.mark().into()),
             ("on", (!self.is_asleep()).into()),
@@ -171,15 +172,18 @@ impl Tv {
             ("choice", choice.unwrap_or(Value::Nothing)),
             ("notice", scene.notice.into()),
             ("pairing", scene.pin.is_some().into()),
+            ("bluetooth", self.radio_counts()),
             (
                 "menu",
                 menu.map_or(Value::Nothing, |menu| menu_page(menu, self)),
             ),
             (
                 "keyboard",
-                self.keyboard().map_or(Value::Nothing, |k| {
-                    keyboard(k, self.player_keyboard().is_some())
-                }),
+                self.keyboard()
+                    .filter(|_| !private)
+                    .map_or(Value::Nothing, |k| {
+                        keyboard(k, self.player_keyboard().is_some())
+                    }),
             ),
         ])
     }
@@ -203,10 +207,15 @@ impl Tv {
         }
         if let Some(menu) = self.menu() {
             let page = menu.page(self);
-            let row = page.row().map(|row| &row.title);
+            let row = page
+                .row()
+                .filter(|_| !menu.radio_open())
+                .map(|row| &row.title);
             (menu.titles(self), page.focus, row, page.alone).hash(&mut hash);
         }
-        let keyboard = self.keyboard();
+        let keyboard = self
+            .keyboard()
+            .filter(|_| !self.menu().is_some_and(Menu::radio_open));
         let keyboard = keyboard.map(|keyboard| (keyboard.title(), focused(keyboard)));
         keyboard.hash(&mut hash);
         format!("{:08x}", hash.finish() as u32)
@@ -218,7 +227,7 @@ impl Tv {
         let lit = self.is_lit();
         let (page, row, opens) = if !lit {
             ("dark", None, None)
-        } else if self.pin().is_some() {
+        } else if self.pin().is_some() || self.menu().is_some_and(Menu::radio_open) {
             ("other", None, None)
         } else if self.keyboard().is_some() {
             ("keyboard", None, None)

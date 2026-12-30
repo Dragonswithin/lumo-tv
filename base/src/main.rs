@@ -94,6 +94,7 @@ const HELP: &str = "usage: lumo-base [settings=FOLDER]
 enum Event {
     /// One wake for pending local input. Typed text stays off this channel.
     Hid,
+    Radio,
     Key(Key, Press),
     /// Power, while the controller names a device in this place as the reason for the last
     /// start. If the TV looks switched off, this is the call of the device, and otherwise
@@ -118,6 +119,7 @@ enum Event {
 /// The other programs of Lumo: when they run, and their pages of the menu.
 struct Programs {
     hid: Option<hid::Receiver>,
+    radio: hid::radio::Radio,
     web: Option<web::Player>,
     player: Option<player_link::Player>,
     parts: Parts,
@@ -281,6 +283,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let cast = sender.clone();
     let graphics = sender.clone();
     let input = sender.clone();
+    let radio = sender.clone();
     let player = reset
         .is_ok()
         .then(|| player_link::Player::new(sender.clone()));
@@ -348,6 +351,9 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         switches.push(&SOFTWARE_UPDATE);
         folders.push((&SOFTWARE_UPDATE, update::MENU.into()));
     }
+    if !reset_failed && parts::bluetooth::present() {
+        switches.push(&lumo_base::settings::general::BLUETOOTH);
+    }
     let begun = tv.input();
     tv.hub_running(false, Instant::now());
     tv.found(switches);
@@ -383,6 +389,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let hear = move |reply| replies.send(Event::Guest(reply)).is_ok();
     let guests = Guests::start(folders, hear)?;
     let programs = Programs {
+        radio: hid::radio::Radio::new(move || radio.send(Event::Radio).is_ok()),
         hid: hid::listen(move || input.send(Event::Hid).is_ok()).ok(),
         parts,
         guests,
@@ -409,6 +416,7 @@ fn stay(
     let mut alive = Instant::now();
     let mut sign = alive;
     let mut light = None;
+    programs.radio.follow(&mut tv);
     screen.look_at(&tv);
     loop {
         let now = Instant::now();
@@ -468,6 +476,7 @@ fn stay(
         }
         tv.tell_time(kernel::now(), Instant::now());
         let order = match event {
+            Ok(Event::Radio) => programs.radio.take(&mut tv, Instant::now()),
             Ok(Event::Hid) => programs
                 .hid
                 .as_mut()
@@ -590,6 +599,7 @@ fn stay(
         }
         store.keep(tv.settings().text());
         programs.parts.follow(tv.settings());
+        programs.radio.follow(&mut tv);
         if let Some(web) = &mut programs.web {
             web.follow(&mut tv);
         }
@@ -599,6 +609,7 @@ fn stay(
         for order in orders.into_iter().flatten() {
             match order {
                 Order::Off => {
+                    programs.radio.end();
                     programs.parts.end();
                     has_worked();
                     let wake = controller.devices_may_wake(tv.talks_to_players());
@@ -607,6 +618,7 @@ fn stay(
                 }
                 Order::Restart => {
                     // A phone that wants this gets its answer before its program ends.
+                    programs.radio.end();
                     programs.parts.end();
                     programs.parts.wait();
                     has_worked();
@@ -616,6 +628,7 @@ fn stay(
                     let plan = plan::original(Path::new(FOLDER), once);
                     match plan::save(Path::new(FOLDER), plan) {
                         Ok(()) => {
+                            programs.radio.end();
                             programs.parts.end();
                             programs.parts.wait();
                             restart(controller, &mut store, jobs);
@@ -628,6 +641,7 @@ fn stay(
                 }
                 Order::Reset => match reset::decide(store.folder()) {
                     Ok(()) => {
+                        programs.radio.end();
                         programs.parts.end();
                         programs.parts.wait();
                         return Err(Error::other("the TV starts again as new"));

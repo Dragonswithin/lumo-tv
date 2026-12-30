@@ -22,6 +22,7 @@ mod date;
 mod guests;
 mod lock;
 mod mode;
+mod radio;
 mod time;
 
 const UP: Key = Key::Button(Button::Louder);
@@ -1022,6 +1023,7 @@ fn every_setting_is_on_a_page() {
         &PHONE_CONTROL,
         &crate::settings::general::HUB,
         &crate::settings::general::PLAYER,
+        &crate::settings::general::BLUETOOTH,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
     collect(person.press(&[Key::Menu]), &mut titles);

@@ -24,7 +24,7 @@ pub(super) fn runs(part: &'static Setting, tv: &Tv) -> bool {
 /// Whether the program with this switch brings pages along. The Cast receiver cannot, so the rows
 /// about it are settings of the TV, `settings::cast`.
 pub(super) fn has_pages(part: &'static Setting) -> bool {
-    *part != GOOGLE_TERMS
+    *part != GOOGLE_TERMS && *part != crate::settings::general::BLUETOOTH
 }
 
 impl Place {

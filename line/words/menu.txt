@@ -2580,6 +2580,168 @@ Key Without a Name
 Clave sin nombre
 Clé sans nom
 
+# Bluetooth input devices
+
+Connect Bluetooth LE keyboards, mice, controllers and remotes. Turning this off keeps your devices.
+Conecte teclados, ratones y mandos Bluetooth LE. Al apagarlo se conservan sus dispositivos.
+Connectez claviers, souris et manettes Bluetooth LE. Vos appareils restent mémorisés après l’arrêt.
+
+Keyboard
+Teclado
+Clavier
+
+Mouse
+Ratón
+Souris
+
+Game Controller
+Mando de juego
+Manette de jeu
+
+Remote Control
+Control remoto
+Télécommande
+
+Input Device
+Dispositivo de entrada
+Périphérique de saisie
+
+Bluetooth is busy
+Bluetooth ocupado
+Bluetooth occupé
+
+Three devices saved
+Tres equipos guardados
+Trois appareils enregistrés
+
+Could not connect
+No se pudo conectar
+Connexion impossible
+
+Unsupported device
+Equipo no compatible
+Appareil incompatible
+
+Could not save changes
+No se pudo guardar
+Enregistrement impossible
+
+Searching…
+Buscando…
+Recherche…
+
+Bluetooth LE
+=
+=
+
+Bluetooth unavailable
+Bluetooth no disponible
+Bluetooth indisponible
+
+If this continues, turn Bluetooth off and on again.
+Si esto continúa, apague Bluetooth y vuelva a encenderlo.
+Si cela persiste, désactivez puis réactivez le Bluetooth.
+
+Remove and pair again.
+Quite el dispositivo y vuelva a vincularlo.
+Retirez et associez à nouveau cet appareil.
+
+Put your device in pairing mode. Only Bluetooth LE input devices are shown.
+Ponga el equipo en modo de vinculación. Solo se muestran equipos de entrada Bluetooth LE.
+Activez le mode association. Seuls les périphériques de saisie Bluetooth LE sont affichés.
+
+This device needs older pairing with less protection. Continue only if you trust this device.
+La vinculación antigua ofrece menos protección. Continúe solo si confía en el equipo.
+Ce mode d’association ancien est moins sûr. Continuez si vous faites confiance à l’appareil.
+
+Type the six digits on the Bluetooth keyboard and press Enter.
+Escriba las seis cifras en el teclado Bluetooth y pulse Intro.
+Tapez les six chiffres sur le clavier Bluetooth et appuyez sur Entrée.
+
+Bluetooth Device
+Dispositivo Bluetooth
+Appareil Bluetooth
+
+Pair Device
+Vincular dispositivo
+Associer un appareil
+
+Compatible Devices
+Equipos compatibles
+Appareils compatibles
+
+Xbox Series X|S
+=
+=
+
+The Xbox Series X|S controller, model 1914, supports Bluetooth LE.
+El mando Xbox Series X|S, modelo 1914, admite Bluetooth LE.
+La manette Xbox Series X|S, modèle 1914, prend en charge Bluetooth LE.
+
+Older Controllers
+Mandos anteriores
+Anciennes manettes
+
+Older controllers may need newer firmware for Bluetooth LE. Some only support classic Bluetooth.
+Un mando antiguo puede necesitar una actualización para Bluetooth LE. Algunos solo admiten Bluetooth clásico.
+Une mise à jour peut permettre le Bluetooth LE. Certaines manettes ont seulement le Bluetooth classique.
+
+Pairing refused
+Vinculación rechazada
+Association refusée
+
+Find Devices
+Buscar dispositivos
+Chercher des appareils
+
+Stop Search
+Dejar de buscar
+Arrêter la recherche
+
+Nearby
+Cerca
+À proximité
+
+Reconnect
+Volver a conectar
+Reconnecter
+
+Rename
+Cambiar nombre
+Renommer
+
+Allow Older Pairing
+Usar vínculo antiguo
+Autoriser l’ancien mode
+
+Remove a device before pairing another. You can save three.
+Quite un equipo antes de vincular otro. Puede guardar tres.
+Retirez un appareil avant d’en associer un autre. Vous pouvez en enregistrer trois.
+
+Pair only a device you recognize.
+Vincule solo equipos que reconozca.
+Associez uniquement un appareil que vous reconnaissez.
+
+Wake the device and choose Reconnect.
+Active el dispositivo y elija Volver a conectar.
+Réveillez l’appareil et choisissez Reconnecter.
+
+Choose a name for this device on this TV.
+Elija un nombre para el dispositivo en esta TV.
+Choisissez un nom pour cet appareil sur la TV.
+
+Press Back to cancel.
+Pulse Atrás para cancelar.
+Appuyez sur Retour pour annuler.
+
+Device Name
+Nombre del equipo
+Nom de l’appareil
+
+Could not save the device name.
+No se pudo guardar el nombre del dispositivo.
+Impossible d’enregistrer le nom de l’appareil.
+
 # The login
 
 Login

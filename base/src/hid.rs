@@ -12,6 +12,7 @@ use std::time::Instant;
 
 mod evdev;
 mod keys;
+pub mod radio;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Button {

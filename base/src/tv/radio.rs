@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Only the TV can show pairing prompts. The private worker owns the bonds.
+use super::Tv;
+use crate::settings::general::BLUETOOTH;
+use lumo_line::radio::{Command, Link, News, SAVED, State};
+use std::fmt;
+
+#[derive(Clone, Default)]
+pub(super) struct Panel {
+    state: Option<State>,
+    passkey: Option<u32>,
+    legacy: Option<u8>,
+    commands: Vec<Command>,
+    open: bool,
+}
+
+impl fmt::Debug for Panel {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("Bluetooth")
+    }
+}
+
+impl Tv {
+    pub(crate) fn radio_enabled(&self) -> bool {
+        self.parts.contains(&&BLUETOOTH) && self.value(&BLUETOOTH) != 0
+    }
+
+    pub(crate) fn radio_state(&self) -> Option<&State> {
+        self.radio.state.as_ref()
+    }
+
+    pub fn radio_passkey(&self) -> Option<u32> {
+        self.radio.passkey
+    }
+
+    pub(crate) fn radio_legacy(&self) -> Option<u8> {
+        self.radio.legacy
+    }
+
+    pub(crate) fn radio_command(&mut self, command: Command) {
+        if matches!(command, Command::Confirm(_) | Command::Cancel) {
+            self.radio.legacy = None;
+            self.radio.passkey = None;
+        }
+        if self.radio.commands.len() < 8 {
+            self.radio.commands.push(command);
+        }
+    }
+
+    pub(crate) fn radio_rename(&mut self, slot: u8, name: &str) -> bool {
+        if usize::from(slot) >= SAVED
+            || name.chars().count() > 48
+            || name.chars().any(char::is_control)
+            || self.radio.commands.len() >= 8
+        {
+            return false;
+        }
+        self.radio_command(Command::Rename {
+            slot,
+            name: name.trim().to_owned(),
+        });
+        true
+    }
+
+    pub(super) fn radio_page(&self) -> bool {
+        self.screen_on() && self.pin.is_none() && self.menu().is_some_and(|m| m.radio_open())
+    }
+
+    /// The menu can close through Home, power, a timeout or another input.
+    /// None of those may leave a pairing request running in the background.
+    pub(crate) fn radio_commands(&mut self) -> Vec<Command> {
+        let open = self.radio_page();
+        if !open && self.radio.open {
+            self.radio.commands.clear();
+            self.radio_command(Command::Cancel);
+        }
+        self.radio.open = open;
+        std::mem::take(&mut self.radio.commands)
+    }
+
+    pub(crate) fn radio_news(&mut self, news: News) {
+        let pairing = self
+            .menu()
+            .filter(|_| self.radio_page())
+            .and_then(|m| m.pairing_slot());
+        match news {
+            News::State(state) => self.radio.state = Some(state),
+            News::ClearPasskey => self.radio.passkey = None,
+            News::Passkey(n) if pairing.is_some() => self.radio.passkey = Some(n),
+            News::Legacy(slot) if pairing == Some(slot) => self.radio.legacy = Some(slot),
+            News::Passkey(_) | News::Legacy(_) => self.radio_command(Command::Cancel),
+            News::Input(..) | News::Count(_) => {}
+        }
+    }
+
+    pub(crate) fn radio_ended(&mut self) {
+        self.radio = Panel::default();
+    }
+
+    /// Only counts go to the existing local assistant interface.
+    pub(super) fn radio_counts(&self) -> lumo_line::json::Value {
+        use lumo_line::json::Value;
+        if !self.parts.contains(&&BLUETOOTH) {
+            return Value::Nothing;
+        }
+        let devices = self.radio_state().into_iter().flat_map(|s| &s.devices);
+        let saved = devices
+            .clone()
+            .filter(|d| usize::from(d.slot) < SAVED)
+            .count();
+        let active = devices
+            .clone()
+            .filter(|d| d.link == Link::Connected)
+            .count();
+        let nearby = devices.filter(|d| d.link == Link::Nearby).count();
+        Value::Object(vec![
+            ("enabled", self.radio_enabled().into()),
+            ("running", self.radio_state().is_some().into()),
+            (
+                "searching",
+                self.radio_state().is_some_and(|s| s.searching).into(),
+            ),
+            ("nearby", (nearby as i64).into()),
+            ("saved", (saved as i64).into()),
+            ("connected", (active as i64).into()),
+        ])
+    }
+}
