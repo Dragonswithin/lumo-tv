@@ -43,6 +43,7 @@ enum { UI, WEB, NET, ROLES };
 // The TV uses 26183..26185. Graphics and its tests occupy 26186..26188.
 #define TV_UI_UID 26183
 #define DESKTOP_UI_UID 26189
+#define DESKTOP_HOME_GID 7349
 #ifndef UI_UID
 #ifdef LUMO_DESKTOP
 #define UI_UID DESKTOP_UI_UID

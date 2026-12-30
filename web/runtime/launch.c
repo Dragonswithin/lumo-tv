@@ -25,6 +25,14 @@ static const char *bins[ROLES] = {NULL, "/data/child-bin/WPEWebProcess",
                                   "/data/child-bin/WPENetworkProcess"};
 
 static const char *const labels[ROLES] = {"u", "w", "n"};
+#ifdef LUMO_DESKTOP
+static void desktop_creation_mask(int role) {
+    // Downloads supplies its own group by inheritance. No child joins that group.
+    if (role == UI)
+        umask(0007);
+}
+#endif
+
 static int start(int role, int online, int login) {
     unsigned uid = UI_UID + role;
     CHECK(setgroups(0, NULL));
@@ -46,6 +54,9 @@ static int start(int role, int online, int login) {
             return 51;
         }
     int parent_signal = 0;
+#ifdef LUMO_DESKTOP
+    desktop_creation_mask(role);
+#endif
     CHECK(constrain(online));
     if (prctl(PR_GET_PDEATHSIG, &parent_signal) < 0 || parent_signal != SIGKILL)
         return 51;
@@ -183,19 +194,31 @@ static int start(int role, int online, int login) {
 
 #ifdef LUMO_DESKTOP
 // Fixed paths in the desktop's own root. Only the launcher sees the parent.
-static const struct {
+struct folder {
     int role;
     char *path;
-} folders[] = {{UI, "/profile"}, {UI, "/Downloads"}, {NET, "/cookies"}};
+    gid_t group;
+    mode_t mode;
+};
+static const struct folder folders[] = {
+    {UI, "/profile", UI_UID, 0700},
+    {UI, "/Downloads", DESKTOP_HOME_GID, 02770},
+    {NET, "/cookies", UI_UID + NET, 0700},
+};
 #define FOLDERS (sizeof folders / sizeof folders[0])
 
-static int private_folder(int parent, const char *name, uid_t owner) {
-    int fd = openat(parent, name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+static int matches_folder(const struct folder *dir, const struct stat *st) {
+    return S_ISDIR(st->st_mode) && st->st_uid == UI_UID + (uid_t)dir->role &&
+           st->st_gid == dir->group && (st->st_mode & 07777) == dir->mode;
+}
+
+static int private_folder(int parent, const struct folder *dir) {
+    int fd = openat(parent, dir->path + 1, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
     CHECK(fd);
     struct stat st;
     CHECK(fstat(fd, &st));
-    if (st.st_uid != owner || st.st_gid != owner || (st.st_mode & 07777) != 0700) {
-        fprintf(stderr, "Desktop folder needs its private owner and mode");
+    if (!matches_folder(dir, &st)) {
+        fprintf(stderr, "Unexpected desktop folder owner, group or mode");
         _exit(46);
     }
     return fd;
@@ -212,7 +235,7 @@ static void desktop_folders(void) {
     }
     for (size_t i = 0; i < FOLDERS; i++) {
         const char *name = folders[i].path + 1;
-        int fd = private_folder(parent, name, UI_UID + folders[i].role);
+        int fd = private_folder(parent, &folders[i]);
         char held[32];
         snprintf(held, sizeof held, "/proc/self/fd/%d", fd);
         CHECK(mkdir(name, 0700));

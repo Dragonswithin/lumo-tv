@@ -162,15 +162,42 @@ all three numbers. Desktop accounts start above the graphics accounts.
 
 Before launch, provide the three folders under `/data/desktop` in the
 desktop root. The parent must belong to root and allow writes only by
-root. Each folder must belong to its assigned user and group, with mode
-0700. The launcher rejects symbolic links and mounts each folder with
-*nodev*, *nosuid* and *noexec*. The online network process alone gets the
-read-only resolver and certificate files.
-Temporary storage remains separate per process. The browser must use
-these paths to save a profile, downloads or cookies.
+root. Set each folder's owner and group before setting its mode. The
+launcher checks the exact values, refuses symbolic links and uses
+*nodev*, *nosuid* and *noexec* for each mount.
 
-Run `python3 -B web/test_pack.py Runtime` to check the role arguments
-without starting a browser or mounting any folders.
+| Folder | Default owner | Group | Mode |
+| --- | ---: | ---: | ---: |
+| `profile` | 26189 | 26189 | 0700 |
+| `Downloads` | 26189 | 7349 | 2770 |
+| `cookies` | 26191 | 26191 | 0700 |
+
+Only Downloads is shared with the desktop user. The directory's setgid
+bit gives new files the desktop group. The window's creation mask is
+0007, so a file requested with mode 0666 gets 0660. An application that
+requests a private file still gets one. The window does not join group
+7349. The online network process alone gets the read-only resolver and
+certificate files. Temporary storage stays separate per process.
+
+### Desktop browser work still open
+
+The [TV viewer](runtime/view.c) opens a packaged app. It has no desktop
+file picker. A picker must restrict the list to Downloads and say
+“Only files in Downloads are available.” WPE's file chooser passes
+paths to the other processes. Those processes cannot open Downloads.
+Uploading a chosen file needs a way to hand over that file alone.
+
+The viewer uses an ephemeral network session and the document viewer
+cache model, which disables caching. The desktop targets of a 64 MiB
+cache and 50 MiB per site remain unimplemented. WPE WebKit 2.54.6's
+GLib API offers cache models without a byte limit. Its data manager
+accepts an origin storage ratio only at construction. The network
+session creates that manager internally and exposes no such option.
+A size limit on a shared folder cannot enforce a per-site quota.
+
+Run `python3 -B web/test_pack.py Runtime` to check role arguments,
+folder permissions and creation masks without starting a browser or
+mounting any folders.
 
 ## Installation on the matching Lumo-only TV
 

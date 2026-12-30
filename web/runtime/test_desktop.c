@@ -57,29 +57,49 @@ static int inspect(const char *exe, char *const args[], char *const env[]) {
 }
 
 #ifdef LUMO_DESKTOP
-static void check_folder(const char *name, uid_t owner, int expected) {
+static void check_folder(const char *path, int role, gid_t group, mode_t expected) {
+    const struct folder *dir = NULL;
+    for (size_t i = 0; i < FOLDERS; i++)
+        if (!strcmp(path, folders[i].path))
+            dir = &folders[i];
+    assert(dir && dir->role == role);
+    struct stat st = {.st_uid = UI_UID + role, .st_gid = group};
+    for (mode_t mode = 0; mode <= 07777; mode++) {
+        st.st_mode = S_IFDIR | mode;
+        assert(matches_folder(dir, &st) == (mode == expected));
+    }
+    st.st_mode = S_IFREG | expected;
+    assert(!matches_folder(dir, &st));
+    st.st_mode = S_IFDIR | expected;
+    st.st_uid++;
+    assert(!matches_folder(dir, &st));
+    st.st_uid--;
+    st.st_gid = group == 7349 ? UI_UID : 7349;
+    assert(!matches_folder(dir, &st));
+}
+
+static void check_owners(void) {
+    assert(FOLDERS == 3);
+    check_folder("/profile", UI, UI_UID, 0700);
+    check_folder("/Downloads", UI, 7349, 02770);
+    check_folder("/cookies", NET, UI_UID + NET, 0700);
+    for (int role = UI; role < ROLES; role++) {
+        mode_t saved = umask(0077);
+        desktop_creation_mask(role);
+        assert(umask(saved) == (role == UI ? 0007 : 0077));
+    }
+    // Reject a link before checking its target's ownership.
+    assert(mkdir("user", 0700) == 0 && symlink("user", "Downloads") == 0);
     pid_t child = fork();
     assert(child >= 0);
     if (!child) {
         assert(freopen("/dev/null", "w", stderr));
-        close(private_folder(AT_FDCWD, name, owner));
+        close(private_folder(AT_FDCWD, &folders[1]));
         _exit(0);
     }
     int status;
-    assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == expected);
-}
-
-static void check_owners(void) {
-    // This test runs inside a new temporary directory as the build user.
-    assert(mkdir("user", 0700) == 0 && chmod("user", 0700) == 0);
-    assert(symlink("user", "link") == 0);
-    check_folder("link", getuid(), 20);
-    check_folder("user", getuid() + 1, 46);
-    if (getuid() == getgid())
-        check_folder("user", getuid(), 0);
-    assert(chmod("user", 0755) == 0);
-    check_folder("user", getuid(), 46);
-    assert(unlink("link") == 0 && rmdir("user") == 0);
+    assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 20);
+    assert(unlink("Downloads") == 0 && rmdir("user") == 0);
 }
 #endif
 
