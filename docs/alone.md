@@ -96,24 +96,31 @@ needs neither a computer nor a network.
 2. Put the drive into the TV and choose **Install From USB**. The TV checks the signature with the owner's key, writes the
    new version beside the present one and compares it with the drive.
 3. **Restart Now** starts the new version once. **Discard** deletes it instead.
-4. After a minute, **Keep This Version** deletes the former one. Until then a message on the screen says that this is still
-   open.
+4. Open **System → Software Update** to see how much trial time remains.
+   After the first minute, **Confirm Now** keeps the new version and deletes
+   the previous one. **Go Back** restarts the TV with the previous version.
 
-Whoever does not keep the new version has the former one after the next start, whatever the reason for that start was. So a
-version without a picture or without working keys goes by itself.
+The TV can also keep the update automatically. It needs 24 hours of
+uninterrupted operation, including at least one hour with a picture on
+the screen. The page rounds the remaining time up to the next hour.
+If the TV loses track of the trial or Base, Start or Phone crashes or is
+forced to restart, the count starts over. A failed confirmation leaves
+the trial in place. The TV waits at least an hour before trying again.
+An update that [removes Lumo Player](#removing-lumo-player) always needs
+your approval.
 
 ### After an update in Quick Start standby
 
 The TV stays dark and silent during the restart. The next time you press
-Power, the new version is running on trial. Open **System → Software
-Update** and choose **Keep This Version** when you are satisfied. The
-button becomes available one minute after the restart. Time in standby
-counts toward that minute. **Go Back** restarts the previous version.
+Power, the new version is running on trial. Quick Start standby counts
+toward the first minute and the 24 hours. Time in standby or with
+**Screen Off** does not count toward the hour of picture time. The TV
+waits until the screen is on and its checks pass before it confirms the
+update automatically.
 
-There is no deadline for choosing. Quick Start keeps the trial running
-through ordinary sleep and wake. Until you choose Keep, the next full
-restart, power loss or Eco Mode shutdown brings back the previous version,
-even if the trial ran for a day.
+You can still choose **Confirm Now** or **Go Back** while the trial is
+running. Until the TV keeps the update, a full restart, power loss or Eco
+Mode shutdown brings back the previous version.
 
 The TV refuses a package with another signature and the version that it has already. It cannot know whether a version is
 older or was withdrawn. `alone.sh` refuses to sign one that is marked `SUPERSEDED`.
@@ -151,14 +158,16 @@ with `PLAYER_WITH_BASE=1`. For changes to the interface between
 Player and Base that add no private files, `PLAYER_WITH_BASE=only`
 keeps the current starter and USB updater.
 
-For an update or rollback that drops Player, use **Keep and
-Remove Player** on the USB trial or
+For an update or rollback that drops Player, the trial page says
+**Player removal needs approval**. Choose **Confirm Now** only if
+you want to remove Player and its saved sign-ins. From a computer, use
 `./alone.sh root@TV update FOLDER --from "$saved" --remove-player` from the computer.
 Here `saved` names the archive currently installed. For an older paired
 folder, omit `--from "$saved"`.
 The computer checks both versions before starting the trial.
-The ordinary Keep action cannot approve this removal. Leaving
-the trial unconfirmed keeps the old version and its sign-ins.
+The TV never confirms this removal automatically. A confirmation sent for
+an ordinary update cannot approve it either. **Go Back** keeps the old
+version and its sign-ins.
 
 Confirming removal clears all local Player sign-ins and Assistant
 Access before the new version becomes permanent. If power fails then, you may need to sign in

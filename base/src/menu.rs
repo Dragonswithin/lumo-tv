@@ -665,7 +665,7 @@ impl Menu {
                 self.pages.pop();
                 tv.set_clock(&draft.shown())
             }
-            Entry::ScreenOff => tv.listen(),
+            Entry::ScreenOff => tv.listen(now),
             Entry::SaveMode => {
                 self.ask(entry, "Name of the Picture Mode", "", now);
                 None

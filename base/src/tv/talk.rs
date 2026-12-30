@@ -126,6 +126,8 @@ const RESTART_TV: &str = "system/reset_and_admin/service_reset";
 /// The longest sentence and the longest PIN, in letters.
 const LONGEST_TEXT: usize = 80;
 const LONGEST_PIN: usize = 8;
+/// A local question from the starter. Never changes power or keeps the TV awake.
+const TRIAL: &str = "owner-trial-v1";
 
 pub(super) type Outcome = Result<Option<Order>, &'static str>;
 
@@ -202,7 +204,7 @@ pub fn only_asks(line: &str) -> bool {
     let order = fields.text("order").unwrap_or_default();
     // A library poll can refresh a cursor on the Player owner socket.
     // It needs the dispatch cycle but never counts as a key press.
-    if matches!(order, "transport" | "pointer" | "library" | UPDATE) {
+    if matches!(order, "transport" | "pointer" | "library" | UPDATE | TRIAL) {
         return fields.0.len() == 1;
     }
     [
@@ -290,6 +292,18 @@ impl Tv {
         if outcome.is_ok() && order == UPDATE && fields.0.len() == 1 {
             let mode = if self.asleep { STANDBY } else { AWAKE };
             answer.push(Value::Object(vec![("power", mode.into())]).to_string());
+        }
+        if outcome.is_ok() && order == TRIAL {
+            let ms = self.picture_elapsed(now).as_millis();
+            answer.push(
+                Value::Object(vec![
+                    ("visible", self.screen_on().into()),
+                    ("picture_ms", i64::try_from(ms).unwrap_or(i64::MAX).into()),
+                    ("faults", i64::from(crate::parts::phone_faults()).into()),
+                    ("base", i64::from(std::process::id()).into()),
+                ])
+                .to_string(),
+            );
         }
         if outcome.is_ok() && order == "pointer" {
             answer.push(
@@ -404,6 +418,7 @@ impl Tv {
             | "pointer-counts" => Ok(None),
             // This is a separate order so rights::may never admits a
             // phone's regular "do" request through the updater's path.
+            TRIAL if fields.0.len() == 1 => Ok(None),
             UPDATE if self.listening => Err("the screen is off"),
             UPDATE if fields.0.len() == 1 => Ok(None),
             UPDATE
@@ -649,7 +664,7 @@ impl Tv {
                 .then_some(None)
                 .ok_or(NO_VALUE),
             SCREEN_OFF if self.listening || self.asleep => Ok(None),
-            SCREEN_OFF => Ok(self.listen()),
+            SCREEN_OFF => Ok(self.listen(now)),
             RESET_MODE => Ok(self.reset_mode()),
             RESET_TUNER => Ok(self.reset_tuner()),
             DELETE_MODE => Ok(self.delete_mode()),

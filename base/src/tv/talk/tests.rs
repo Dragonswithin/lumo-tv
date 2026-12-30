@@ -99,6 +99,7 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         "volume-target",
         "pointer",
         "pointer-counts",
+        "owner-trial-v1",
         "input",
     ] {
         assert!(asks(order), "{order}");
@@ -112,6 +113,64 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         assert!(!asks(order), "{order}");
     }
     assert!(!only_asks("{\"order\":") && !only_asks(""));
+}
+
+#[test]
+fn owner_trial_counts_only_visible_time_across_blank_sleep_and_wake() {
+    let line = r#"{"order":"owner-trial-v1"}"#;
+    let check = |p: &mut Program, visible: bool, ms: u64| {
+        let (reply, effect) = p.tv.answer(line, p.now);
+        assert!(effect.is_none());
+        assert_eq!(
+            reply,
+            [
+                format!(
+                    r#"{{"visible":{visible},"picture_ms":{ms},"faults":0,"base":{}}}"#,
+                    std::process::id()
+                ),
+                r#"{"done":"owner-trial-v1"}"#.to_owned()
+            ]
+        );
+    };
+    let mut p = Program::new("power_mode = Quick Start\n");
+    p.tv = Tv::asleep(Settings::read("power_mode = Quick Start\n"), p.now);
+    p.now += Duration::from_secs(86_400);
+    check(&mut p, false, 0);
+    p.done(json!({"order":"press","key":"on"}));
+    p.now += Duration::from_micros(123_800);
+    check(&mut p, true, 123);
+    p.done(json!({"order":"do","path":SCREEN_OFF}));
+    p.now += Duration::from_secs(90);
+    check(&mut p, false, 123);
+    p.done(json!({"order":"press","key":"listen"}));
+    p.now += Duration::from_micros(200);
+    check(&mut p, true, 124);
+    p.done(json!({"order":"press","key":"off"}));
+    p.now += Duration::from_secs(86_400);
+    check(&mut p, false, 124);
+    p.done(json!({"order":"press","key":"on"}));
+    p.now += Duration::from_secs(15);
+    check(&mut p, true, 15_124);
+    let invalid = json!({"order":"owner-trial-v1","restart":"awake"});
+    assert!(!only_asks(&invalid.to_string()));
+    assert!(p.ask(invalid).is_err());
+    check(&mut p, true, 15_124);
+}
+
+#[test]
+fn owner_trial_queries_never_prevent_or_end_standby() {
+    let mut p = Program::new("power_mode = Quick Start\n");
+    p.tv.picture(None, p.now);
+    let start = p.now;
+    for seconds in (0..=720).step_by(5) {
+        p.now = start + Duration::from_secs(seconds);
+        p.tv.pass(p.now);
+        let reply = p.ask(json!({"order":"owner-trial-v1"})).unwrap().unwrap();
+        assert_eq!(reply["visible"], seconds < 600);
+        assert_eq!(reply["picture_ms"], seconds.min(600) * 1000);
+        assert_eq!(p.tv.is_asleep(), seconds >= 600);
+    }
+    assert!(p.orders.is_empty());
 }
 
 #[test]

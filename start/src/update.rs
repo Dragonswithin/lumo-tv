@@ -9,9 +9,9 @@
 //! happens there. `lumo-update` reads the drive and checks the owner's signature. The others are commands
 //! of `lumo-start`.
 //!
-//! A person decides three times: to bring the version, to restart the TV with it, and to keep it once it
-//! runs. Whoever sees the menu and can use the remote knows that the picture and the keys work. Without
-//! the last decision, the next start has the former version again.
+//! A person chooses when to install and restart. Keeping the running trial is possible manually
+//! after the first minute, or automatically after a day with an hour of picture evidence.
+pub mod automatic;
 use crate::cover::ORIGINAL;
 use crate::releases;
 use lumo_line::page::{Choice, Order, Page, Row, Value, go};
@@ -106,11 +106,14 @@ struct State {
     stage: Stage,
     has_drive: bool,
     removes_player: bool,
+    /// Rounded up. Zero means the time has elapsed but the checks still need to pass.
+    hours: Option<u32>,
     /// Why the last task has changed nothing, or nothing.
     fault: String,
 }
 
 pub struct Update<'a> {
+    pub(crate) clock: automatic::Clock,
     /// The release that runs.
     release: PathBuf,
     /// Where the system partition is while Lumo runs.
@@ -123,6 +126,7 @@ pub struct Update<'a> {
 impl<'a> Update<'a> {
     pub fn new(system: &Path, note: &'a dyn Fn(&str)) -> Self {
         Self {
+            clock: automatic::Clock::default(),
             release: system.into(),
             original: system.join(ORIGINAL),
             work: None,
@@ -175,6 +179,7 @@ impl<'a> Update<'a> {
         // This is a preview. The starter verifies both programs again
         // when accepting an update and refuses any ambiguous change.
         State {
+            hours: self.clock.hours(),
             removes_player: removes_player.unwrap_or(false),
             version: named(&self.release),
             stage,
@@ -225,10 +230,40 @@ impl<'a> Update<'a> {
     }
 }
 
+/// The subtitle has one line. The full explanation fits below the selected row.
+fn trial_text(state: &State) -> (String, String) {
+    if state.removes_player {
+        return (
+            "Player removal needs approval".into(),
+            "Only you can confirm. This deletes Player and all its saved sign-ins.".into(),
+        );
+    }
+    match state.hours {
+        Some(0) => (
+            "On trial · waiting for checks".into(),
+            "The TV will keep this version when its checks pass.".into(),
+        ),
+        Some(hours) => {
+            let unit = if hours == 1 { "hour" } else { "hours" };
+            (
+                format!("On trial · about {hours} h left"),
+                format!(
+                    "On trial, kept automatically in about {hours} {unit}. Confirming deletes the old version."
+                ),
+            )
+        }
+        None => (
+            "On trial".into(),
+            "The TV cannot estimate the remaining trial time.".into(),
+        ),
+    }
+}
+
 fn page(state: &State) -> Page {
     let fact = |id, title, text: &str| Row::new(id, title, Value::Fact(text.into()));
     let action = |id, title| Row::new(id, title, Value::Action);
     let mut rows = vec![fact("version", "Version", &state.version)];
+    let mut about = String::new();
     match &state.stage {
         Stage::Settled => {
             let mut install = action(INSTALL, "Install From USB").with_help(
@@ -250,22 +285,28 @@ fn page(state: &State) -> Page {
             action(DISCARD, "Discard").with_help("Deletes the new version. The present one stays."),
         ]),
         Stage::Trial(left) => {
-            let mut keep=if state.removes_player {
-                action(REMOVE_PLAYER,"Keep and Remove Player")
-                    .with_help("Deletes the old version, Player and all its saved sign-ins. Go Back keeps them.")
+            (about, rows[0].help) = trial_text(state);
+            // A stale press on an ordinary confirmation must never approve removal.
+            let mut keep = if state.removes_player {
+                action(REMOVE_PLAYER, "Confirm Now").with_help(
+                    "Deletes the old version, Player and all its saved sign-ins. Go Back keeps them.",
+                )
             } else {
-                action(KEEP, "Keep This Version")
-                    .with_help("Deletes the former version. Do this if everything works.")
+                // Software Update opens on the second row. Keep the estimate
+                // visible there as well as under Version.
+                let help = if matches!(state.hours, Some(1..)) {
+                    rows[0].help.as_str()
+                } else {
+                    "Deletes the former version. Do this if everything works."
+                };
+                action(KEEP, "Confirm Now").with_help(help)
             };
             if *left > 0 {
                 keep.obstacle = "The new version has to run for a minute first.".into();
             }
             rows.extend([
                 keep,
-                action(RESTART, "Go Back").with_help(
-                    "Restarts the TV with the former version. If you do not keep this one, every \
-                     restart does that.",
-                ),
+                action(RESTART, "Go Back").with_help("Restarts the TV with the previous version."),
             ]);
         }
         Stage::Busy(task) => rows.push(
@@ -277,16 +318,16 @@ fn page(state: &State) -> Page {
     }
     Page {
         title: "Software Update".into(),
+        about,
         summary: match &state.stage {
             // The page names the version. In the row that opens it, the digits of one take so much room
             // that the title gets smaller letters than the rows around it.
             Stage::Settled => String::new(),
             Stage::Waits(_) => "Ready to restart".into(),
-            Stage::Trial(_) => "New version".into(),
+            Stage::Trial(_) => "On trial".into(),
             Stage::Busy(_) => "Working".into(),
         },
         rows,
-        ..Page::default()
     }
 }
 
@@ -339,6 +380,7 @@ mod tests {
             stage,
             has_drive: true,
             removes_player: false,
+            hours: None,
             fault: String::new(),
         }
     }
@@ -396,13 +438,44 @@ mod tests {
     #[test]
     fn a_new_version_has_to_run_before_it_stays() {
         let early = state(Stage::Trial(1));
-        assert_eq!(rows(&early)[1], ("Keep This Version".into(), false));
+        assert_eq!(rows(&early)[1], ("Confirm Now".into(), false));
         assert_eq!(act(&early, KEEP), None);
         assert_eq!(act(&early, RESTART), Some(Task::Restart));
         let later = state(Stage::Trial(0));
-        assert_eq!(rows(&later)[1], ("Keep This Version".into(), true));
+        assert_eq!(rows(&later)[1], ("Confirm Now".into(), true));
         assert_eq!(act(&later, KEEP), Some(Task::Keep));
         assert_eq!(act(&later, DISCARD), None);
+    }
+
+    #[test]
+    fn the_trial_estimate_includes_the_last_hour_and_waits_for_the_final_checks() {
+        let mut trial = state(Stage::Trial(0));
+        for hours in 1..=24 {
+            trial.hours = Some(hours);
+            let view = page(&trial);
+            assert_eq!(view.about, format!("On trial · about {hours} h left"));
+            let unit = if hours == 1 { "hour" } else { "hours" };
+            assert_eq!(
+                view.rows[0].help,
+                format!(
+                    "On trial, kept automatically in about {hours} {unit}. Confirming deletes the old version."
+                )
+            );
+            assert_eq!(view.rows[1].help, view.rows[0].help);
+            assert_eq!(rows(&trial)[1], ("Confirm Now".into(), true));
+        }
+        for (hours, expected) in [
+            (Some(0), "On trial · waiting for checks"),
+            (None, "On trial"),
+        ] {
+            trial.hours = hours;
+            assert_eq!(page(&trial).about, expected);
+            assert_eq!(rows(&trial)[1], ("Confirm Now".into(), true));
+        }
+        trial.stage = Stage::Settled;
+        trial.hours = Some(24);
+        assert!(page(&trial).about.is_empty());
+        assert!(page(&trial).rows[0].help.is_empty());
     }
 
     #[test]
@@ -411,7 +484,15 @@ mod tests {
         assert!(act(&test, REMOVE_PLAYER).is_none());
         test.removes_player = true;
         assert!(act(&test, KEEP).is_none());
-        assert!(rows(&test).contains(&("Keep and Remove Player".into(), true)));
+        for hours in [None, Some(0), Some(24)] {
+            test.hours = hours;
+            let view = page(&test);
+            assert_eq!(view.about, "Player removal needs approval");
+            assert!(view.rows[0].help.contains("Only you can confirm"));
+            assert_eq!(view.rows[1].id, REMOVE_PLAYER);
+            assert!(view.rows[1].help.contains("all its saved sign-ins"));
+            assert_eq!(rows(&test)[1], ("Confirm Now".into(), true));
+        }
         assert_eq!(act(&test, REMOVE_PLAYER), Some(Task::RemovePlayer));
         assert_eq!(
             Task::RemovePlayer.command(),

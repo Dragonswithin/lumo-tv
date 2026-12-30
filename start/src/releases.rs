@@ -12,8 +12,8 @@
 //! `offer` writes a new release beside the running one. It can make space first by reclaiming
 //! known releases outside the current, running and pending selections. `begin` removes the trial
 //! link before running that release once, so the start
-//! after that has the old one again. Only `settle`, which somebody calls who has seen the new one
-//! work, makes it the one that starts. It deletes other recognized releases. `replace` is for
+//! after that has the old one again. Only `settle`, by hand or after a healthy trial,
+//! makes it the one that starts. It deletes other recognized releases. `replace` is for
 //! first installation and restore, when no standalone release is running.
 //!
 //! A release is written under a name that nobody starts, read back from the card and compared
@@ -131,6 +131,19 @@ pub fn has_next(system: &Path) -> bool {
 /// Whether `release` is the one that starts each time.
 pub fn is_kept(system: &Path, release: &Path) -> bool {
     named(&system.join(FOLDER), CURRENT).is_ok_and(|kept| kept == release)
+}
+
+/// Both ends of a live trial must be known. In particular, a broken
+/// current link is never evidence for replacing the return path.
+pub fn unattended_trial(system: &Path, running: &Path) -> Result<bool> {
+    let folder = system.join(FOLDER);
+    let kept = named(&folder, CURRENT)?;
+    if running == kept || pending(&folder)?.is_some() {
+        return Ok(false);
+    }
+    archive::check_folder(&kept)?;
+    archive::check_folder(running)?;
+    Ok(!removes_player(system, running)?)
 }
 
 fn releases(folder: &Path) -> Result<Vec<PathBuf>> {
@@ -452,7 +465,19 @@ pub fn settle(system: &Path, release: &Path) -> Result<()> {
 /// Finish erasing before making the new selection durable. A power
 /// cut after consent can leave the former app signed out.
 pub fn settle_update(system: &Path, release: &Path, erase: Option<&Path>) -> Result<()> {
+    guarded_settle(system, release, erase, || Ok(()))
+}
+
+/// The automatic decision needs one final live check under the same
+/// lock as Keep, Discard and installation, before any writable mount.
+pub fn guarded_settle(
+    system: &Path,
+    release: &Path,
+    erase: Option<&Path>,
+    verify: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     let _lock = update_lock(system)?;
+    verify()?;
     let folder = system.join(FOLDER);
     install::writable(system, || {
         archive::check_folder(&folder)?;
@@ -530,8 +555,23 @@ mod tests {
             assert!(approval(&root, target, !wanted).is_err());
         };
         check(&new, false);
+        assert!(unattended_trial(&root, &new).unwrap());
+        assert!(!unattended_trial(&root, &old).unwrap());
+        for link in ["r-future", "../broken"] {
+            symlink(link, root.join("lumo/next")).unwrap();
+            assert!(!unattended_trial(&root, &new).unwrap_or(false));
+            fs::remove_file(root.join("lumo/next")).unwrap();
+        }
+        // A failed live proof returns before the writable mount or any deletion.
+        let failed = guarded_settle(&root, &new, None, || {
+            assert!(update_lock(&root).is_err());
+            Err(bad("no picture"))
+        });
+        assert_eq!(failed.unwrap_err().to_string(), "no picture");
+        assert!(is_kept(&root, &old));
         fs::write(old.join("bin/lumo-player"), "installed").unwrap();
         check(&new, true);
+        assert!(!unattended_trial(&root, &new).unwrap());
         check(&old, false);
         let file = new.join("bin/lumo-player");
         fs::write(&file, "updated").unwrap();

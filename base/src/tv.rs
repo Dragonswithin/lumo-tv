@@ -170,6 +170,10 @@ pub struct Tv {
     muted: bool,
     /// Whether the screen is off while the sound goes on.
     listening: bool,
+    /// Visible time completed by this Base child, and the last screen
+    /// transition. Keep fractions of a millisecond across Quick Start.
+    picture_time: Duration,
+    screen_since: Instant,
     choice: Option<Choice>,
     hub: Option<Box<hub::Visit>>,
     /// Distinguish replies even across an exit, switch or quick standby.
@@ -237,6 +241,8 @@ impl Tv {
             connected: None,
             muted: false,
             listening: false,
+            picture_time: Duration::ZERO,
+            screen_since: now,
             choice: None,
             hub: None,
             hub_ticket: 0,
@@ -391,6 +397,24 @@ impl Tv {
         !self.asleep && !self.listening
     }
 
+    fn picture_elapsed(&self, now: Instant) -> Duration {
+        if self.screen_on() {
+            self.picture_time
+                .saturating_add(now.saturating_duration_since(self.screen_since))
+        } else {
+            self.picture_time
+        }
+    }
+
+    /// Every way out of a blank screen starts a fresh visible interval.
+    fn set_listening(&mut self, listening: bool, now: Instant) -> bool {
+        if self.listening != listening {
+            self.picture_time = self.picture_elapsed(now);
+            self.screen_since = self.screen_since.max(now);
+        }
+        std::mem::replace(&mut self.listening, listening)
+    }
+
     /// Whether the light on the front is on. While the TV looks switched off, that is up to
     /// the power controller.
     pub fn light(&self) -> Option<bool> {
@@ -417,6 +441,8 @@ impl Tv {
         *self = Self {
             timing: self.timing,
             asleep,
+            picture_time: self.picture_elapsed(now),
+            screen_since: self.screen_since.max(now),
             connected: self.connected,
             filter_rests: self.filter_rests,
             time: self.time,
@@ -740,7 +766,7 @@ impl Tv {
         ];
         let button = matches!(key, Key::Button(Button::Louder | Button::Quieter));
         if self.listening && !quiet.contains(&key) && !button {
-            return self.listen();
+            return self.listen(now);
         }
         // A held Back empties the text on the keyboard.
         let empties = self.meaning(key) == Key::Back && self.is_typing();
@@ -965,7 +991,7 @@ impl Tv {
                 self.pin = None;
                 return None;
             }
-            Key::Listen => return self.listen(),
+            Key::Listen => return self.listen(now),
             Key::Socket(input) => return self.show(input, now),
             Key::Louder => return self.turn(Direction::Louder, held.is_some(), now),
             Key::Quieter => return self.turn(Direction::Quieter, held.is_some(), now),
@@ -1249,7 +1275,7 @@ impl Tv {
         self.leave_picture(now);
         self.timers.another_input(now);
         // Whoever chooses another input wants to see it, also from a phone or a player.
-        if std::mem::take(&mut self.listening) {
+        if self.set_listening(false, now) {
             return Some(Order::Wake(input));
         }
         Some(Order::Show(input))
@@ -1271,7 +1297,8 @@ impl Tv {
         }
         (self.choice, self.menu) = (None, Some(Menu::terms(now)));
         // Somebody has to see the page.
-        std::mem::take(&mut self.listening).then_some(Order::Screen(true))
+        self.set_listening(false, now)
+            .then_some(Order::Screen(true))
     }
 
     /// The owner accepts them, so Chromecast can come.

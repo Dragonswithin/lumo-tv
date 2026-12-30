@@ -234,6 +234,9 @@ pub fn serve(system: &Path, [menu, news]: [&Path; 2], note: impl Fn(&str)) -> Re
         if let Some(update) = &mut update {
             update.follow();
             update_pages = update_pages.or_else(|| open_pages(news).ok());
+            if update_pages.is_some() {
+                update.clock.start(system, news);
+            }
         }
         let both = pages.iter().chain(&update_pages);
         let files: Vec<_> = both.flat_map(Server::files).collect();

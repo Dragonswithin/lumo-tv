@@ -152,7 +152,8 @@ impl Tv {
         self.choice = None;
         self.menu = Some(Menu::pin(goal, self, now));
         // Somebody has to see the page.
-        std::mem::take(&mut self.listening).then_some(Order::Screen(true))
+        self.set_listening(false, now)
+            .then_some(Order::Screen(true))
     }
 }
 

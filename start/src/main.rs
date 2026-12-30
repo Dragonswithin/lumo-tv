@@ -146,8 +146,9 @@ fn main() -> ExitCode {
         ["trial-check"] => trial_check(&places),
         ["deploy", mode @ ("awake" | "standby")] => deploy(&places, mode),
         ["release"] => release(&places),
-        ["settle"] => settled(&places, false),
-        ["settle", "remove-player"] => settled(&places, true),
+        ["settle"] => settled(&places, false, None),
+        ["settle", "remove-player"] => settled(&places, true, None),
+        ["settle", "after-day", receipt] => settled(&places, false, Some(receipt)),
         ["hostkey"] => read(MOST_KEYS).and_then(|key| {
             cover::lift(&places.system)?;
             login::take_host_key(&places.system, &key)
@@ -343,16 +344,29 @@ fn proof(places: &Places) -> Result<()> {
     restart::is_alive(&places.root.join(restart::BASE.trim_start_matches('/')))
 }
 
-fn settled(places: &Places, remove_player: bool) -> Result<()> {
+fn settled(places: &Places, remove_player: bool, receipt: Option<&str>) -> Result<()> {
     cover::lift(&places.system)?;
     let running = releases::running(&places.system, &places.seen)?;
-    if !releases::is_kept(&places.system, &running) {
+    let check = || {
         proof(places)?;
         if restart::before_update(&places.root.join(restart::BASE.trim_start_matches('/')))?
             != restart::AWAKE
         {
             return Err(Error::other("first switch on to check this release"));
         }
+        Ok(())
+    };
+    if let Some(ticket) = receipt {
+        return releases::guarded_settle(&places.system, &running, None, || {
+            if !releases::unattended_trial(&places.system, &running)? {
+                return Err(Error::other("the automatic trial has ended"));
+            }
+            check()?;
+            update::automatic::verify(&places.root, &running, ticket)
+        });
+    }
+    if !releases::is_kept(&places.system, &running) {
+        check()?;
     }
     let data = places.root.join("data");
     releases::settle_update(

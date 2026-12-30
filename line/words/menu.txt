@@ -2914,6 +2914,50 @@ Keep This Version
 Conservar esta versión
 Garder cette version
 
+Confirm Now
+Confirmar ahora
+Confirmer maintenant
+
+On trial
+En prueba
+En essai
+
+On trial · about {} h left
+En prueba · aprox. {} h
+En essai · encore environ {} h
+
+On trial, kept automatically in about 1 hour. Confirming deletes the old version.
+En prueba. Se guardará automáticamente en cerca de una hora. Confirmar borra la versión anterior.
+Essai validé automatiquement dans une heure environ. Confirmer supprime l’ancienne version.
+
+On trial, kept automatically in about {} hours. Confirming deletes the old version.
+En prueba. Se guardará automáticamente en unas {} horas. Confirmar borra la versión anterior.
+Essai validé automatiquement dans environ {} heures. Confirmer supprime l’ancienne version.
+
+On trial · waiting for checks
+En prueba · verificando
+En essai · vérification en cours
+
+The TV will keep this version when its checks pass.
+La TV conservará esta versión cuando pase las comprobaciones.
+La TV gardera cette version une fois les vérifications réussies.
+
+The TV cannot estimate the remaining trial time.
+La TV no puede calcular cuánto tiempo de prueba queda.
+La TV ne peut pas estimer le temps d’essai restant.
+
+Player removal needs approval
+Quitar Player requiere permiso
+Retrait de Player à confirmer
+
+Only you can confirm. This deletes Player and all its saved sign-ins.
+Solo usted puede confirmar. Se borrarán Player y todas sus sesiones guardadas.
+Vous seul pouvez confirmer. Player et toutes ses connexions enregistrées seront supprimés.
+
+Restarts the TV with the previous version.
+Reinicia la TV con la versión anterior.
+Redémarre la TV avec la version précédente.
+
 Deletes the former version. Do this if everything works.
 Borra la versión anterior. Hágalo si todo funciona.
 Supprime l’ancienne version. À faire si tout fonctionne.

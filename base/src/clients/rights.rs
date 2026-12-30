@@ -102,6 +102,7 @@ mod tests {
         for counts in [
             r#"{"order":"input-counts"}"#,
             r#"{"order":"pointer-counts"}"#,
+            r#"{"order":"owner-trial-v1"}"#,
         ] {
             assert!(may(Some(ROOT), ROOT, counts));
             assert!(!may(Some(PHONE), ROOT, counts));

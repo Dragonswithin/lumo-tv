@@ -34,7 +34,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,18 @@ pub use hearing::connect as connect_guest;
 /// The phone service creates its own identity here on its first start.
 pub const PHONE_FOLDER: &str = "/data/lumo-phone";
 pub(crate) const HUB_FOLDER: &str = "/data/lumo-hub";
+
+/// Generation for this Base process only. The starter compares two readings,
+/// so there is no message to queue or file to write on an unexpected exit.
+static PHONE_FAULTS: AtomicU32 = AtomicU32::new(0);
+
+pub(crate) fn phone_faults() -> u32 {
+    PHONE_FAULTS.load(Ordering::Relaxed)
+}
+
+fn phone_failed() {
+    PHONE_FAULTS.fetch_add(1, Ordering::Relaxed);
+}
 
 struct Program {
     path: &'static str,
@@ -229,6 +241,8 @@ impl Parts {
                 hub.take()
             } else if program.switch == &GOOGLE_TERMS {
                 cast.take()
+            } else if program.switch == &PHONE_CONTROL {
+                Some(Watch::Phone(Box::new(phone_failed)))
             } else {
                 None
             };
@@ -237,21 +251,16 @@ impl Parts {
             let secrets = program
                 .secrets
                 .map(|(_, name)| Path::new(program.settings).join(name));
-            match Keeper::start(
-                command,
-                wish,
-                watch,
-                media,
-                limit,
-                secrets,
-                program.switch == &PHONE_CONTROL,
-            ) {
+            match Keeper::start(command, wish, watch, media, limit, secrets) {
                 Ok(reins) => Some(Part {
                     program,
                     wish,
                     reins,
                 }),
                 Err(error) => {
+                    if program.switch == &PHONE_CONTROL && wish.runs {
+                        phone_failed();
+                    }
                     note!("{}: {error}", program.path);
                     None
                 }
@@ -278,7 +287,7 @@ impl Parts {
                 keeps: true,
             };
             let limit = program.limit.map(|limit| (limit, program.folder.into()));
-            let reins = Keeper::start(command, wish, None, None, limit, None, false)?;
+            let reins = Keeper::start(command, wish, None, None, limit, None)?;
             Ok(Part {
                 program,
                 wish,
@@ -403,6 +412,7 @@ impl Part {
 enum Watch {
     Hub(Box<dyn Fn(bool) + Send>),
     Cast(Box<dyn Fn() + Send>),
+    Phone(Box<dyn Fn() + Send>),
 }
 
 /// The thread that takes care of one program. The kernel ends the program together with
@@ -412,6 +422,8 @@ struct Keeper {
     command: Command,
     local: Option<Command>,
     changed_transport: bool,
+    /// The switch can come back on while the previous process is ending.
+    asked_to_stop: bool,
     wishes: Mailbox<Wish>,
     wish: Wish,
     /// There was a wish since the last deletion that it does not keep its `secrets`.
@@ -434,13 +446,12 @@ impl Keeper {
         media: Option<Sender<Job>>,
         limit: Option<(Limit, PathBuf)>,
         secrets: Option<PathBuf>,
-        phone: bool,
     ) -> Result<Reins> {
         let name = Path::new(command.get_program()).file_name();
         let name = name.unwrap_or_default().to_string_lossy().into_owned();
         // A previous phone program refuses this argument. An environment
         // setting alone could be ignored and leave its ports open.
-        let mut local = phone.then(|| {
+        let mut local = matches!(watch, Some(Watch::Phone(_))).then(|| {
             let mut local = Command::new(command.get_program());
             local.args(command.get_args()).arg("network=off");
             local
@@ -481,6 +492,7 @@ impl Keeper {
             command,
             local,
             changed_transport: false,
+            asked_to_stop: false,
             wishes,
             wish,
             forgets: false,
@@ -514,10 +526,12 @@ impl Keeper {
             }
             let start = Instant::now();
             self.runs.store(true, Ordering::Relaxed);
+            self.asked_to_stop = false;
             let end = self.run().unwrap_or_else(|error| error.to_string());
             match &self.watch {
                 Some(Watch::Hub(report)) => report(false),
                 Some(Watch::Cast(ended)) if self.wish.runs && !self.forgets => ended(),
+                Some(Watch::Phone(failed)) if !self.asked_to_stop => failed(),
                 _ => {}
             }
             if !self.wish.runs {
@@ -662,6 +676,7 @@ impl Keeper {
             match late {
                 None if !self.wish.runs || self.forgets || self.changed_transport => {
                     late = Some(Instant::now() + PATIENCE);
+                    self.asked_to_stop = true;
                     // SAFETY: Nobody has waited for the program yet, so the number is still
                     // its own.
                     unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
@@ -702,6 +717,7 @@ mod tests {
     struct Trial {
         file: PathBuf,
         parts: Parts,
+        faults: Arc<AtomicU32>,
     }
 
     impl Trial {
@@ -734,17 +750,26 @@ mod tests {
                 keeps: true,
             };
             let secrets = Some(file.clone());
+            let faults = Arc::new(AtomicU32::new(0));
+            let reports = faults.clone();
+            let watch = Watch::Phone(Box::new(move || {
+                reports.fetch_add(1, Ordering::Relaxed);
+            }));
             let part = Part {
                 program: &PROGRAMS[0],
                 wish,
-                reins: Keeper::start(command, wish, None, media, limit, secrets, true).unwrap(),
+                reins: Keeper::start(command, wish, Some(watch), media, limit, secrets).unwrap(),
             };
             let parts = Parts {
                 active: vec![part],
                 bluetooth: false,
                 only_login: false,
             };
-            Self { file, parts }
+            Self {
+                file,
+                parts,
+                faults,
+            }
         }
 
         fn want(&mut self, runs: bool) {
@@ -816,6 +841,7 @@ mod tests {
         trial.parts.end();
         trial.parts.wait();
         assert_eq!(trial.text(), "start\nend\nstart\nend\n");
+        assert_eq!(trial.faults.load(Ordering::Relaxed), 0);
         trial.end();
     }
 
@@ -826,6 +852,7 @@ mod tests {
         let first = Instant::now();
         trial.until("start\nstart\n");
         assert!(first.elapsed() > FIRST_PAUSE - Duration::from_millis(100));
+        assert!(trial.faults.load(Ordering::Relaxed) >= 1);
         trial.end();
     }
 
@@ -862,6 +889,7 @@ mod tests {
         answers.store(false, Ordering::Relaxed);
         let _server = thread.join().unwrap();
         trial.until(&start.repeat(2));
+        assert_eq!(trial.faults.load(Ordering::Relaxed), 1);
         trial.end();
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -1065,6 +1093,7 @@ mod tests {
         trial.parts.end();
         trial.parts.wait();
         trial.until("normal\nend\nnetwork=off\nend\nnormal\nend\n");
+        assert_eq!(trial.faults.load(Ordering::Relaxed), 0);
         trial.end();
     }
 

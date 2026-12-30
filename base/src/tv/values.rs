@@ -240,10 +240,10 @@ impl Tv {
     }
 
     /// Turn the screen off or on again.
-    pub(crate) fn listen(&mut self) -> Option<Order> {
+    pub(crate) fn listen(&mut self, now: Instant) -> Option<Order> {
         // A phone cannot finish pairing against a prompt the owner put away.
         self.pin = None;
-        self.listening = !self.listening;
+        self.set_listening(!self.listening, now);
         Some(Order::Screen(!self.listening))
     }
 
