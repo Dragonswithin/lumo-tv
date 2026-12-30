@@ -37,7 +37,19 @@ reject installed player-update
 reject installed base
 reject installed player-add-with-base
 reject without player-update-with-base
+reject installed player-add-with-base-only
+reject without player-update-with-base-only
+reject installed player-remove-with-base-only
+# A page change alone needs no new starter. Even with newer versions
+# present in the build directory the two installed programs must stay.
+build installed player-update-with-base-only pages || { cat "$room/report" >&2; exit 1; }
+build without player-add-with-base-only first || { cat "$room/report" >&2; exit 1; }
 printf 'music.json\0photos.json\0' >> "$bin/lumo-player"
+# The same builds must now fail because the installed starter cannot
+# clear the additional accounts. Supplying a new starter elsewhere in
+# the build folder must not hide that incompatibility.
+reject installed player-update-with-base-only
+reject without player-add-with-base-only
 mv "$bin/"{lumo-start,matched}
 echo old > "$bin/lumo-start"
 reject installed player-update-with-base
@@ -54,19 +66,22 @@ sys.path.insert(0, "start")
 import release
 
 room = Path(sys.argv[1])
-for source, target, usb in [("installed", "upgrade", False), ("without", "added", True)]:
+for source, target, usb, starter in [
+        ("installed", "upgrade", False, True), ("without", "added", True, True),
+        ("installed", "pages", False, False), ("without", "first", True, False)]:
     dest = room / target
     assert not (dest / "rollback").exists()
     _, before = release.inventory(room / (source + ".tar"))
     info, after = release.inventory(dest / "release.tar")
     assert info["player"]["protocol"] == 3
     changes = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
-    expected = {"bin/lumo-base", "bin/lumo-start", release.PLAYER, release.PLAYER_NOTICE,
-                release.ADDITIONS, "etc/version"}
-    if usb:
-        expected.add("bin/lumo-update")
+    expected = {"bin/lumo-base", release.PLAYER, release.PLAYER_NOTICE, release.ADDITIONS, "etc/version"}
+    if starter:
+        expected.add("bin/lumo-start")
+        if usb:
+            expected.add("bin/lumo-update")
     assert changes == expected, changes ^ expected
     assert ("bin/lumo-update" in after) == usb
     assert "bin/lumo-player-2" in after
-print("Player and Base changed together. Existing additions and USB choice preserved.")
+print("Player and Base changed together. Existing additions, starter choice and USB choice preserved.")
 PY

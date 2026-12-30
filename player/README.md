@@ -903,8 +903,18 @@ An incompatible Base or a wrong operation stops the build. This
 command never contacts the TV. Use the [one-update procedure](../docs/alone.md#one-update-for-the-ready-changes)
 with the currently installed archive. Keep the fixed fallback unchanged.
 
-When changing from the earlier Base to the version for chapters
-and photos, include Base and the starter in that same update.
+When changing both sides of a Player page, include Base and keep the
+installed starter and any installed USB updater.
+
+```sh
+make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=only \
+    HUB_BASE=ARCHIVE OUT=NEW_FOLDER
+```
+
+Both readers still check the visit protocol and whether the starter
+can remove Player's account files. When changing from the earlier
+Base to the version for chapters and photos, include Base and the
+starter in that same update.
 
 ```sh
 make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=1 \
@@ -912,8 +922,8 @@ make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=1 \
 ```
 
 Choose `add` in place of `update` for the first installation. Both
-forms require Hub. If a USB updater is present it changes with the
-starter. If absent it stays absent. The extra option does not apply
+forms require Hub. With `PLAYER_WITH_BASE=1` a USB updater changes with
+the starter if present. If absent it stays absent. Neither option applies
 to removal. Ordinary Player updates keep Base and the starter when
 both already match. The [isolated test](tests/with_base.sh) checks
 that a single change of protocol fails and that a combined update

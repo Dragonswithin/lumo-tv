@@ -133,8 +133,10 @@ the app can save, including unfinished writes. For a removal, it
 checks the Player in the version being replaced. For an installation
 or update, it checks the new Player. The check needs only the programs.
 It never opens a saved sign-in. When adding support for more accounts,
-use the [Player build with Base](../player/README.md#owner-updates).
-It includes the matching starter in the same update.
+use the [Player build with Base and the starter](../player/README.md#owner-updates)
+with `PLAYER_WITH_BASE=1`. For changes to the interface between
+Player and Base that need no account changes, `PLAYER_WITH_BASE=only`
+keeps the current starter and USB updater.
 
 For an update or rollback that drops Player, use **Keep and
 Remove Player** on the USB trial or

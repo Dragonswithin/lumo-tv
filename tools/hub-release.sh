@@ -9,7 +9,8 @@ saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
-    $mode == --player-add-with-base || $mode == --player-update-with-base ]] || exit 2
+    $mode == --player-add-with-base || $mode == --player-update-with-base ||
+    $mode == --player-add-with-base-only || $mode == --player-update-with-base-only ]] || exit 2
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hub-release.XXXXXXXX")
 publish=
 cleanup() {
@@ -98,7 +99,7 @@ if [[ $mode == --base ]]; then
     install -m 755 -t "$files" -- "$binaries/lumo-base"
 elif [[ $mode == --player-* ]]; then
     [[ -s $files/lumo-hub ]] || stop 'Install a compatible Base and Hub before Player.'
-    if [[ ${mode%-with-base} == --player-add ]]; then
+    if [[ $mode == --player-add* ]]; then
         [[ ! -e $files/additions/lumo-player ]] || stop 'Use update for an installed Player.'
     else
         [[ -s $files/additions/lumo-player ]] || stop 'No Player is installed.'
@@ -109,11 +110,15 @@ elif [[ $mode == --player-* ]]; then
             rmdir -- "$files/additions"
         fi
     else
-        if [[ $mode == *-with-base ]]; then
-            # Change the two ends of the visit protocol and the starter
-            # that clears Player accounts together. Keep USB optional.
-            programs=(lumo-base lumo-start)
-            if [[ -f $files/lumo-update ]]; then programs+=(lumo-update); fi
+        if [[ $mode == *-with-base* ]]; then
+            # For a page change, keep the installed starter and updater.
+            # Both release readers still check account cleanup and the
+            # two ends of the visit protocol.
+            programs=(lumo-base)
+            if [[ $mode != *-only ]]; then
+                programs+=(lumo-start)
+                if [[ -f $files/lumo-update ]]; then programs+=(lumo-update); fi
+            fi
             for name in "${programs[@]}"; do
                 [[ -f $binaries/$name && -s $binaries/$name && ! -L $binaries/$name ]] ||
                     stop "Missing fresh $name for the matched Player release."

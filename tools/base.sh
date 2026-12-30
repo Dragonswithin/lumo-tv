@@ -386,17 +386,23 @@ VIEW
                 variant=--player-${PLAYER_ACTION:-add}
                 case ${PLAYER_WITH_BASE:-0} in
                     0) ;;
-                    1)
+                    1|only)
                         [[ $variant == --player-add || $variant == --player-update ]] ||
-                            stop 'PLAYER_WITH_BASE=1 requires PLAYER_ACTION=add or update.'
+                            stop 'Including Base requires PLAYER_ACTION=add or update.'
                         variant+=-with-base
-                        crates+=(base start first)
-                        programs+=(lumo-base lumo-start lumo-update) ;;
-                    *) stop 'Choose 0 or 1 for PLAYER_WITH_BASE.' ;;
+                        crates+=(base)
+                        programs+=(lumo-base)
+                        if [[ $PLAYER_WITH_BASE == only ]]; then
+                            variant+=-only
+                        else
+                            crates+=(start first)
+                            programs+=(lumo-start lumo-update)
+                        fi ;;
+                    *) stop 'Choose 0, only or 1 for PLAYER_WITH_BASE.' ;;
                 esac
-                case $variant in
-                    --player-add|--player-update|--player-add-with-base|--player-update-with-base) ;;
-                    --player-remove)
+                case ${PLAYER_ACTION:-add} in
+                    add|update) ;;
+                    remove)
                         bash tools/hub-release.sh "$saved" "$owner/parts" - - "$out" "$variant"
                         exit 0 ;;
                     *) stop 'PLAYER_ACTION must be add, update or remove.' ;;
