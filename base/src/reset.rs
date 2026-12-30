@@ -107,9 +107,11 @@ mod tests {
 
     /// What the programs of Lumo have written. The names of the inputs are in the first file, and
     /// the passwords of radio networks in `network.json`.
-    const MEMORIES: [&str; 27] = [
+    const MEMORIES: [&str; 29] = [
         "lumo/base.conf",
         "lumo/base.new",
+        "lumo-bluetooth/bonds/identity",
+        "lumo-bluetooth/bonds/bond-0",
         "lumo/extras/player/program",
         "lumo-cast/identity",
         "lumo-cast/pages/stored",
@@ -137,8 +139,9 @@ mod tests {
         "lumo-extras/web-apps/.old-photos/unknown",
     ];
     /// One of each folder.
-    const SOME: [&str; 8] = [
+    const SOME: [&str; 9] = [
         "lumo/base.conf",
+        "lumo-bluetooth/bonds/bond-0",
         "lumo-cast/pages/stored",
         "lumo-hub/library.json",
         "lumo-player/session.json",

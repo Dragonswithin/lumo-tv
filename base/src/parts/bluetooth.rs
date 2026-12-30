@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Start the optional Bluetooth worker from its supervising thread. The
+//! parent never reads radio packets. Closing the child's last handle also
+//! releases the USB claim, including after a failed exec or a crash.
+use std::ffi::CStr;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Error, ErrorKind, Read, Result};
+use std::net::Shutdown;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, chown};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::ptr;
+use std::time::{Duration, Instant};
+
+pub(super) const FOLDER: &str = "/data/lumo-bluetooth";
+const BONDS: &str = "/data/lumo-bluetooth/bonds";
+const PROGRAM: &str = "/system/bin/lumo-bluetooth";
+// Dedicated to this worker. No TV input, media or network group.
+const USER: u32 = 7350;
+
+pub fn present() -> bool {
+    fs::metadata(PROGRAM).is_ok_and(|m| m.is_file() && m.uid() == 0 && m.mode() & 0o023 == 1)
+}
+
+fn private_directory(path: &str, user: u32) -> Result<()> {
+    match fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let info = fs::symlink_metadata(path)?;
+    if !info.is_dir() || info.mode() & 0o7777 != 0o700 || (info.uid() != 0 && info.uid() != user) {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    if info.uid() != user || info.gid() != user {
+        // Only root can replace a directory within /data or FOLDER.
+        chown(path, Some(user), Some(user))?;
+    }
+    Ok(())
+}
+
+fn check(value: i32) -> Result<()> {
+    if value < 0 {
+        Err(Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+/// Recheck the device descriptor on the open handle. Only the running
+/// radio's interface zero with its exact three HCI endpoints qualifies.
+fn matches_radio(all: &[u8]) -> bool {
+    let Some((device, config)) = all.split_first_chunk::<18>() else {
+        return false;
+    };
+    if device[..2] != [18, 1]
+        || device[8..12] != [0x5c, 0x0a, 0xdc, 0x0b]
+        || device[17] != 1
+        || config.len() < 9
+        || config[..2] != [9, 2]
+        || config[4..6] != [3, 1]
+    {
+        return false;
+    }
+    let n = usize::from(u16::from_le_bytes([config[2], config[3]]));
+    if n != config.len() {
+        return false;
+    }
+    let mut data = config;
+    let mut hci = false;
+    let mut seen = false;
+    let mut endpoints = 0;
+    while !data.is_empty() {
+        let n = usize::from(data[0]);
+        let Some((item, rest)) = data.split_at_checked(n) else {
+            return false;
+        };
+        match item {
+            [_, 4, 0, 0, 3, 0xe0, 1, 1, _] if !seen => {
+                seen = true;
+                hci = true;
+            }
+            [_, 4, 0, ..] => return false,
+            [_, 4, _, ..] => hci = false,
+            [_, 5, id, kind, lo, hi, _, ..] if hci => {
+                let mark = match (*id, *kind, u16::from_le_bytes([*lo, *hi])) {
+                    (0x81, 3, 16) => 1,
+                    (0x82, 2, 512) => 2,
+                    (0x02, 2, 512) => 4,
+                    _ => return false,
+                };
+                if mark & endpoints != 0 {
+                    return false;
+                }
+                endpoints |= mark;
+            }
+            [_, 5, ..] if hci => return false,
+            [_, _, ..] => {}
+            _ => return false,
+        }
+        data = rest;
+    }
+    seen && endpoints == 7
+}
+
+fn claim() -> Result<File> {
+    // The M60-D1 has one built-in radio on the second USB host, port 1.
+    // Its device number changes when the Wi-Fi driver starts the firmware.
+    let root = std::path::Path::new("/sys/bus/usb/devices/2-1");
+    for (file, expected) in [
+        ("idVendor", "0a5c"),
+        ("idProduct", "0bdc"),
+        ("busnum", "2"),
+        ("bConfigurationValue", "1"),
+    ] {
+        if fs::read_to_string(root.join(file))?.trim() != expected {
+            return Err(ErrorKind::NotFound.into());
+        }
+    }
+    for interface in ["2-1:1.0", "2-1:1.1"] {
+        let path = root.join(interface);
+        if !path.is_dir()
+            || !matches!(fs::symlink_metadata(path.join("driver")), Err(e) if e.kind()==ErrorKind::NotFound)
+        {
+            return Err(ErrorKind::ResourceBusy.into());
+        }
+    }
+    let number = fs::read_to_string(root.join("devnum"))?
+        .trim()
+        .parse::<u8>()
+        .ok()
+        .filter(|n| (1..=127).contains(n))
+        .ok_or(ErrorKind::InvalidData)?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(format!("/dev/bus/usb/002/{number:03}"))?;
+    let info = file.metadata()?;
+    if !info.file_type().is_char_device()
+        || libc::major(info.rdev()) != 189
+        || libc::minor(info.rdev()) != 127 + u32::from(number)
+    {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut buffer = [0; 4096];
+    let n = file.read(&mut buffer)?;
+    if !matches_radio(&buffer[..n]) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let interface = 0u32;
+    // SAFETY: USBDEVFS_CLAIMINTERFACE takes a pointer to one u32. Never
+    // detach another driver, change configuration or touch interfaces 1 or 2.
+    check(unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            libc::_IOR::<u32>(b'U' as u32, 15),
+            &raw const interface,
+        )
+    })?;
+    Ok(file)
+}
+
+fn bind(source: &CStr, target: &CStr, flags: libc::c_ulong) -> Result<()> {
+    // SAFETY: the two paths are NUL-terminated. Bind mounts use no data.
+    unsafe {
+        check(libc::mount(
+            source.as_ptr(),
+            target.as_ptr(),
+            ptr::null(),
+            libc::MS_BIND,
+            ptr::null(),
+        ))?;
+        check(libc::mount(
+            ptr::null(),
+            target.as_ptr(),
+            ptr::null(),
+            libc::MS_BIND | libc::MS_REMOUNT | libc::MS_NOSUID | flags,
+            ptr::null(),
+        ))
+    }
+}
+
+/// Called in the child after fork. Only system calls, no allocation or
+/// inherited library locks. The new root and its mounts die with the child.
+fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
+    let memory = libc::rlimit {
+        rlim_cur: super::MEMORY,
+        rlim_max: super::MEMORY,
+    };
+    let none = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: all paths live through the calls. The only descriptors
+    // that survive exec are the private channel, null output and USB.
+    unsafe {
+        check(libc::dup2(usb, 3))?;
+        for &fd in files {
+            if libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) < 0
+                && Error::last_os_error().raw_os_error() != Some(libc::EBADF)
+            {
+                return Err(Error::last_os_error());
+            }
+        }
+        check(libc::setrlimit(libc::RLIMIT_AS, &raw const memory))?;
+        check(libc::setrlimit(libc::RLIMIT_CORE, &raw const none))?;
+        check(libc::unshare(
+            libc::CLONE_NEWNS | libc::CLONE_NEWNET | libc::CLONE_NEWIPC,
+        ))?;
+        check(libc::mount(
+            ptr::null(),
+            c"/".as_ptr(),
+            ptr::null(),
+            libc::MS_PRIVATE | libc::MS_REC,
+            ptr::null(),
+        ))?;
+        check(libc::mount(
+            c"none".as_ptr(),
+            c"/tmp".as_ptr(),
+            c"tmpfs".as_ptr(),
+            libc::MS_NODEV | libc::MS_NOSUID,
+            c"mode=0755,size=64k".as_ptr().cast(),
+        ))?;
+        check(libc::chdir(c"/tmp".as_ptr()))?;
+        libc::umask(0o022);
+        check(libc::mkdir(c"dev".as_ptr(), 0o755))?;
+        check(libc::mkdir(c"bonds".as_ptr(), 0o700))?;
+        for path in [c"dev/urandom", c"service"] {
+            let fd = libc::open(
+                path.as_ptr(),
+                libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
+                0o600u32,
+            );
+            check(fd)?;
+            check(libc::close(fd))?;
+        }
+        bind(
+            c"/dev/urandom",
+            c"dev/urandom",
+            libc::MS_RDONLY | libc::MS_NOEXEC,
+        )?;
+        bind(
+            c"/system/bin/lumo-bluetooth",
+            c"service",
+            libc::MS_RDONLY | libc::MS_NODEV,
+        )?;
+        bind(
+            c"/data/lumo-bluetooth/bonds",
+            c"bonds",
+            libc::MS_NOEXEC | libc::MS_NODEV,
+        )?;
+        check(libc::chroot(c".".as_ptr()))?;
+        check(libc::chdir(c"/bonds".as_ptr()))?;
+        libc::umask(0o077);
+        check(libc::setgroups(0, ptr::null()))?;
+        check(libc::setgid(USER))?;
+        check(libc::setuid(USER))?;
+        check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))?;
+        check(libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0))?;
+        if libc::getppid() != parent {
+            return Err(ErrorKind::BrokenPipe.into());
+        }
+    }
+    Ok(())
+}
+
+pub struct Session {
+    pub socket: UnixStream,
+    child: Child,
+}
+
+/// Start only on the explicit settings or passive-check path. Keep this
+/// calling thread alive until the child has stopped.
+pub fn launch(listen: bool) -> Result<Session> {
+    if !present() {
+        return Err(ErrorKind::NotFound.into());
+    }
+    private_directory(FOLDER, 0)?;
+    private_directory(BONDS, USER)?;
+    let (socket, control) = UnixStream::pair()?;
+    let usb = claim()?;
+    let fd = usb.as_raw_fd();
+    if fd <= 3 {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut files = Vec::new();
+    for entry in fs::read_dir("/proc/self/fd")? {
+        if let Ok(n) = entry?.file_name().to_string_lossy().parse::<i32>()
+            && n > 3
+        {
+            files.push(n);
+        }
+    }
+    let mut program = Command::new("/service");
+    program
+        .env_clear()
+        .stdin(Stdio::from(OwnedFd::from(control)))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if listen {
+        program.arg("listen");
+    }
+    let parent = std::process::id() as libc::pid_t;
+    // SAFETY: the file remains open through spawn. The child performs
+    // only the system calls in isolate before running its private binary.
+    unsafe {
+        program.pre_exec(move || isolate(fd, parent, &files));
+    }
+    let child = program.spawn()?;
+    Ok(Session { socket, child })
+}
+
+impl Session {
+    pub fn finished(&mut self) -> Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+    pub fn stop(&mut self) -> Result<()> {
+        // EOF takes the same path as Stop, including on a full socket.
+        let _ = self.socket.shutdown(Shutdown::Write);
+        let deadline = Instant::now() + Duration::from_millis(3800);
+        while !self.finished()? {
+            if Instant::now() >= deadline {
+                self.child.kill()?;
+                self.child.wait()?;
+                return Err(ErrorKind::TimedOut.into());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if self.child.wait()?.success() {
+            Ok(())
+        } else {
+            Err(ErrorKind::ConnectionAborted.into())
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.stop().is_err() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn descriptor() -> Vec<u8> {
+        let mut device = vec![0; 18];
+        device[..2].copy_from_slice(&[18, 1]);
+        device[8..12].copy_from_slice(&[0x5c, 0x0a, 0xdc, 0x0b]);
+        device[17] = 1;
+        let mut config = vec![9, 2, 0, 0, 3, 1, 0, 0, 0];
+        config.extend([9, 4, 0, 0, 3, 0xe0, 1, 1, 0]);
+        for (id, kind, size) in [(0x81, 3, 16u16), (2, 2, 512), (0x82, 2, 512)] {
+            let [lo, hi] = size.to_le_bytes();
+            config.extend([7, 5, id, kind, lo, hi, 0]);
+        }
+        config[2] = config.len() as u8;
+        device.extend(config);
+        device
+    }
+
+    #[test]
+    fn require_the_running_radio_and_all_three_endpoints_on_interface_zero() {
+        let input = descriptor();
+        assert!(matches_radio(&input));
+        for n in 0..input.len() {
+            assert!(!matches_radio(&input[..n]));
+        }
+        for (i, value) in [
+            (8, 0xff),
+            (10, 0x27),
+            (27, 0),
+            (29, 2),
+            (30, 1),
+            (32, 0xff),
+            (38, 0x83),
+            (39, 2),
+            (40, 8),
+            (45, 0x04),
+            (52, 0x02),
+        ] {
+            let mut other = input.clone();
+            other[i] = value;
+            assert!(!matches_radio(&other));
+        }
+    }
+}

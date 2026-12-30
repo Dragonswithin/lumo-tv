@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
+pub mod bluetooth;
 mod hearing;
 pub use hearing::connect as connect_guest;
 
@@ -163,8 +164,10 @@ const TAKE_FIRST: &str = "500";
 
 /// The folders with what the programs remember. A program that is off or missing has left its
 /// own there, too.
-pub fn settings() -> [&'static Path; PROGRAMS.len()] {
-    PROGRAMS.map(|program| Path::new(program.settings))
+pub fn settings() -> [&'static Path; PROGRAMS.len() + 1] {
+    // Bluetooth runs only on demand and has a private socket. Its
+    // saved pairings still belong to the same household reset.
+    std::array::from_fn(|i| Path::new(PROGRAMS.get(i).map_or(bluetooth::FOLDER, |p| p.settings)))
 }
 
 /// All programs that are there.
