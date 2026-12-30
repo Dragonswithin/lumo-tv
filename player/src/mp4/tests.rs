@@ -65,6 +65,10 @@ fn example() -> Vec<u8> {
 }
 
 fn with_sound(codec: Option<&[u8; 4]>) -> Vec<u8> {
+    timed(codec, &[0, 1, 4, 40])
+}
+
+fn timed(codec: Option<&[u8; 4]>, steps: &[u32]) -> Vec<u8> {
     let mut mvhd = header(100, 36);
     mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
     mvhd[20..24].copy_from_slice(&(1u32 << 16).to_be_bytes());
@@ -86,7 +90,7 @@ fn with_sound(codec: Option<&[u8; 4]>) -> Vec<u8> {
             field(b"stsz", &[0, 2, 4]),
             field(b"stsc", &[0, 1, 1, 2, 1]),
             field(b"co64", &[0, 2, 0, start, 0, start + 6]),
-            field(b"stts", &[0, 1, 4, 40]),
+            field(b"stts", steps),
             field(
                 b"ctts",
                 &[1 << 24, 4, 1, 0, 1, 40, 1, (-40i32) as u32, 1, 0],
@@ -487,4 +491,32 @@ fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
         set(&mut rotated, b"tkhd", i, n);
     }
     assert_eq!(preview(rotated).unwrap(), None);
+}
+
+#[test]
+fn title_reports_size_and_rate_separately_and_keeps_phone_packet_times() {
+    let mut stage = Step::default();
+    let mut check = |data: Vec<u8>| {
+        let length = data.len() as u64;
+        let result = Movie::preview(Box::new(Cursor::new(data)), length, &mut stage);
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::Unsupported);
+        stage
+    };
+    for (width, height, reason) in [(1920, 1089, Step::AvcHeight), (1921, 1080, Step::AvcWidth)] {
+        let mut data = example();
+        set(&mut data, b"avc1", 6, (width << 16) | height);
+        assert_eq!(check(data), reason);
+    }
+    assert_eq!(check(timed(None, &[0, 1, 4, 15])), Step::Rate);
+    let mut data = timed(None, &[0, 4, 1, 8, 1, 26, 1, 8, 1, 26]);
+    for i in [3, 5, 7, 9] {
+        set(&mut data, b"ctts", i, 0);
+    }
+    let mut movie = open(data).unwrap();
+    assert_eq!(movie.tracks.video.duration, None);
+    for ms in [0, 8, 34, 42] {
+        assert_eq!(movie.packet().unwrap().unwrap().pts, ms * 1_000_000);
+    }
+    assert!(movie.packet().unwrap().is_none());
+    assert_eq!(movie.video_end().unwrap(), 68_000);
 }

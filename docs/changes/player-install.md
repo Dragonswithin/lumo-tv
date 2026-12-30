@@ -1231,3 +1231,24 @@ memory guard went from zero before the visit to one at exit.
 A later read still showed one and no matching fault lines. As
 on other first visits, the trigger remains unverified. Reverting
 the title change does not require changing any server settings.
+
+## Short samples in a variable-rate MP4
+
+One of the home videos stopped during the sample checks. This
+alone does not identify which check. The rate test had one known
+problem. It treated a short sample followed by a longer one as
+a sustained high rate.
+
+Check each run of equal decode intervals against the decoder's
+limit. Extra time can repay earlier work. It cannot accumulate
+credit for a later burst. Allow up to one picture of work ahead
+and retain the whole-track rate limit with one tick of rounding.
+Keep all packet times and the separate checks on the actual
+coded picture. Revert the run check to restore the old rule.
+
+In the host test, alternating 8 and 26 ms intervals passed with
+timestamps 0, 8, 34 and 42 ms. The end was 68 ms. Three consecutive
+8 ms samples failed with the same average rate as an alternating
+sequence. Sustained 60 fps passed. A step of 1,499 ticks at 90 kHz
+across 60 pictures failed. A title can explain a rate refusal
+separately from a frame too tall or wide for the AVC decoder.

@@ -211,8 +211,16 @@ fn entry(data: &[u8], video: bool, id: u32, step: &mut Step) -> Result<Track> {
         if size.contains(&0) {
             return Err(bad());
         }
-        *step = Step::Dimensions;
-        code.rate(size).ok_or_else(unsupported)?;
+        if code.rate(size).is_none() {
+            *step = if code == video::Code::Hevc {
+                Step::HevcSize
+            } else if code.rate([size[0], 1]).is_none() {
+                Step::AvcWidth
+            } else {
+                Step::AvcHeight
+            };
+            return Err(unsupported());
+        }
         *step = Step::VideoFormat;
         if config.first() != Some(&1) {
             return Err(unsupported());

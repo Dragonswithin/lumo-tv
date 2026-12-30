@@ -22,6 +22,16 @@ use crate::mp4::{Movie, Step};
 pub(super) const TURNED: &str = "This video needs a rotated copy from Immich to play upright.";
 pub(crate) const UNFIT: &str = "This TV cannot play the form in which the server has this video.";
 
+fn explanation(step: Step) -> &'static str {
+    match step {
+        Step::AvcHeight => "This H.264 video is too tall. Use a copy no taller than 1088 pixels.",
+        Step::AvcWidth => "This H.264 video is too wide. Use a copy no wider than 1920 pixels.",
+        Step::HevcSize => "This HEVC video is too large. Use a smaller copy from Immich.",
+        Step::Rate => "This video is too fast for the TV. Use a copy with a lower frame rate.",
+        _ => UNFIT,
+    }
+}
+
 /// One fixed label per step. No request, filename, response text or
 /// movie metadata is written into the TV log.
 fn failed(stage: &str, e: &io::Error) {
@@ -62,7 +72,7 @@ impl Active {
                     ErrorKind::Unsupported | ErrorKind::InvalidInput | ErrorKind::InvalidData
                         if Denial::of(&e).is_none() =>
                     {
-                        UNFIT
+                        explanation(step)
                     }
                     _ => error(e),
                 })

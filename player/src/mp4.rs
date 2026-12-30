@@ -70,7 +70,10 @@ pub(crate) enum Step {
     References,
     VideoFormat,
     Geometry,
-    Dimensions,
+    AvcHeight,
+    AvcWidth,
+    HevcSize,
+    Rate,
     SoundFormat,
     SoundCodec,
     Samples,
@@ -179,7 +182,7 @@ impl Movie {
             if target.is_some() {
                 return Err(unsupported());
             }
-            *target = Some(Index::new(description)?);
+            *target = Some(Index::new(description, &mut check.step)?);
         }
         drop(data);
         check.step = Step::Track;

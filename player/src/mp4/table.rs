@@ -3,7 +3,7 @@
 //! parallel. Never allocate an expanded timestamp or offset per sample.
 use super::boxes::{Boxes, word};
 use super::description::{Clock, Description, SECOND};
-use super::{bad, unsupported};
+use super::{Step, bad, unsupported};
 use crate::matroska::{Format, Track};
 use lumo_line::cast::{media::PICTURE, sound::LONGEST};
 use std::io::Result;
@@ -200,8 +200,32 @@ pub(super) struct Index {
     end_tick: i64,
 }
 
+/// A phone recording can put two samples slightly closer together
+/// and leave a longer gap after them. Count the extra work across
+/// consecutive samples. At most one picture can be early, and the
+/// whole track still has to fit the decoder rate (one tick of rounding).
+/// Process a run in constant space. The balance within it is monotone.
+fn within_rate(steps: &[[u32; 2]], timescale: u32, maximum: u16) -> bool {
+    let scale = u128::from(timescale);
+    let rate = u128::from(maximum);
+    let mut early = 0u128;
+    let mut total = 0u128;
+    let mut time = 0u128;
+    for &[count, duration] in steps {
+        let work = u128::from(count) * scale;
+        let budget = u128::from(count) * u128::from(duration) * rate;
+        early = (early + work).saturating_sub(budget);
+        if early > scale {
+            return false;
+        }
+        total += work;
+        time += budget;
+    }
+    total <= time + rate
+}
+
 impl Index {
-    pub(super) fn new(desc: Description<'_>) -> Result<(Track, Self)> {
+    pub(super) fn new(desc: Description<'_>, stage: &mut Step) -> Result<(Track, Self)> {
         let Description {
             mut track,
             clock,
@@ -256,13 +280,9 @@ impl Index {
             return Err(unsupported());
         }
         if let Format::Video(code, size) = track.format {
-            let max = u64::from(code.rate(size).ok_or_else(unsupported)?);
-            // Allow tick rounding at the two ends of a sample.
-            if steps
-                .iter()
-                .any(|&[_, d]| (u64::from(d) + 1) * max < u64::from(clock.scale))
-                || sizes.count as u64 * u64::from(clock.scale) > (ticks as u64 + 1) * max
-            {
+            let max = code.rate(size).ok_or_else(unsupported)?;
+            if !within_rate(&steps, clock.scale, max) {
+                *stage = Step::Rate;
                 return Err(unsupported());
             }
         }
@@ -433,5 +453,32 @@ impl Index {
         }
         self.cursor = best;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::within_rate;
+
+    #[test]
+    fn phone_timing_may_advance_one_picture_but_cannot_bank_idle_time() {
+        // Identical counts and total duration. Three adjacent short
+        // samples would put the decoder more than one frame behind.
+        let short = [1, 8];
+        let long = [1, 26];
+        assert!(within_rate(
+            &[short, long, short, long, short, long],
+            1000,
+            60
+        ));
+        assert!(!within_rate(&[[3, 26], [3, 8]], 1000, 60));
+        assert!(!within_rate(&[[3, 8], [3, 26]], 1000, 60));
+        // A truncated final hold is not a second frame at this rate.
+        assert!(within_rate(&[[29, 33], [1, 1]], 1000, 60));
+        assert!(within_rate(&[[1, 16], [2, 17]], 1000, 60));
+        assert!(within_rate(&[[2, 16], [1, 17]], 1000, 60));
+        assert!(!within_rate(&[[3, 16]], 1000, 60));
+        assert!(!within_rate(&[[60, 1499]], 90000, 60));
+        assert!(within_rate(&[[60, 1500]], 90000, 60));
     }
 }
