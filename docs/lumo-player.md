@@ -74,6 +74,8 @@ Use a partitioned drive or format the whole drive as one volume.
 The [ARM guest](changes/player-install.md#usb-drive-as-a-source)
 opened photos on FAT32, exFAT, NTFS and a compatible ext4 volume.
 The reference TV recognized a FAT32 volume and released it on Back.
+A [WebM larger than four GiB](changes/player-install.md#a-movie-larger-than-four-gib-on-exfat)
+opened, jumped forward and finished in the ARM guest on exFAT.
 File playback from a physical drive is still unverified.
 
 | Choice | What Player can open |

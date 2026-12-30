@@ -1383,3 +1383,30 @@ The TV kept `8ef7fd46b6e7` after the normal restart. Both sign-ins
 were present, with no mounted Player volume, no storage writes and
 no new faults. HDMI-5 returned at 1080p120 SDR with low latency on
 and sound muted. Check playback with a separate drive on the TV.
+
+## A movie larger than four GiB on exFAT
+
+The [MP4 offset test](../../player/src/mp4/tests.rs) uses a virtual
+file. The earlier [whole exFAT check](#media-on-an-exfat-drive-without-a-partition-table)
+used short files near the beginning of the disk. To cover directory
+entries, ordinary file handles and indexed playback on 32-bit ARM,
+put a WebM index and every video packet beyond four GiB. Keep the
+same `8ef7fd46b6e7` build and use a separate generated drive.
+
+The 18-second 1080p24 VP9 film had 432 pictures. Before the guest
+test, FFprobe reported the same packet hashes and timestamps with
+and without the padding. The index began at byte 4,294,967,497 of
+4,302,298,524. A sparse gap avoids storing gigabytes of zeros.
+
+In Videos, the virtual phone opened the film, sent Pause, moved
+ten seconds forward and resumed. Of the 144 pictures after the jump,
+all decoded, ten preceded the target and 136 were counted as shown.
+Zero were marked omitted. The last handoff matched the submitted
+6,606 ms with one waiting. Player returned to **Play** with no
+notice. Back released the drive. The disk image stayed unchanged.
+
+The [Cast check on the TV](movie-completion.md#the-paused-vp9-jump-on-cast)
+had a one-millisecond gap. The guest had an exact match. This
+checks large file offsets and the final action in the guest.
+Physical USB transfer speed, the panel and the final action in
+Player on the TV remain unverified.
