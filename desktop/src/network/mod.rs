@@ -15,6 +15,7 @@ pub mod address;
 mod connect;
 pub mod dns;
 pub mod firewall;
+pub mod permit;
 mod pump;
 mod queue;
 mod relay;
