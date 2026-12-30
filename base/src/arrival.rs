@@ -31,6 +31,10 @@ pub struct Arrival {
     /// First recognized format in this search, even if it changes
     /// before uncover. This timestamp never drives an input decision.
     first_picture: Option<Instant>,
+    /// Timing only. Keep the last measurement without a picture and
+    /// the start of the one that first returned a recognized format.
+    previous_query: Option<(Instant, Instant)>,
+    recognized_query: Option<Instant>,
     /// Whether the socket has sent anything yet.
     has_sent: bool,
     /// Whether this signal has had its new start, and whether that did not help.
@@ -47,11 +51,33 @@ impl Arrival {
             seen: Seen::Nothing,
             since: now,
             first_picture: None,
+            previous_query: None,
+            recognized_query: None,
             has_sent: false,
             is_second: false,
             is_lost: false,
             interrupted: None,
         }
+    }
+
+    /// Avoid extra clock reads while showing an established picture.
+    pub(crate) fn awaiting_picture(&self) -> bool {
+        self.first_picture.is_none() && self.seen.picture().is_none()
+    }
+
+    /// Measure across the very same query that supplies the observation.
+    /// Repeated empty answers matter even when the signal hasn't changed.
+    pub(crate) fn measured(&mut self, seen: Seen, asked: Option<Instant>, now: Instant) {
+        if let Some(start) = asked
+            && self.awaiting_picture()
+        {
+            if seen.picture().is_some() {
+                self.recognized_query = Some(start);
+            } else {
+                self.previous_query = Some((start, now));
+            }
+        }
+        self.look(seen, now);
     }
 
     /// Take the next look at the socket.
@@ -84,6 +110,27 @@ impl Arrival {
     pub fn picture_wait(&mut self, now: Instant) -> Option<(Duration, Duration)> {
         self.seen.picture()?;
         Some((now - self.first_picture.take()?, now - self.since))
+    }
+
+    /// Format once after uncover. Each age has the same origin as
+    /// picture_wait, so no time spent logging separates measurements.
+    pub(crate) fn query_times(&mut self, now: Instant) -> String {
+        let previous = self.previous_query.take();
+        let Some(start) = self.recognized_query.take() else {
+            return String::new();
+        };
+        let age = |t| now.duration_since(t).as_millis();
+        let mut times = format!(", query began {} ms before uncover", age(start));
+        if let Some((begin, end)) = previous {
+            use std::fmt::Write;
+            let _ = write!(
+                times,
+                ", preceding query {} to {} ms before uncover",
+                age(begin),
+                age(end)
+            );
+        }
+        times
     }
 
     /// Whether the processor should know by now what arrives.
@@ -166,6 +213,45 @@ mod tests {
             hopes.push(arrival.has_hope(now));
         }
         (starts, hopes)
+    }
+
+    #[test]
+    fn first_query_times_keep_the_last_empty_answer_and_survive_a_dropout() {
+        let start = Instant::now();
+        let now = |n| start + at(n);
+        let mut input = Arrival::new(start);
+        let observe = |input: &mut Arrival, seen, n| {
+            let asked = input.awaiting_picture().then(|| now(n));
+            input.measured(seen, asked, now(n + 1));
+        };
+        observe(&mut input, Seen::Unknown, 1);
+        observe(&mut input, Seen::Unknown, 3);
+        observe(&mut input, picture(), 5);
+        observe(&mut input, Seen::Nothing, 7);
+        observe(&mut input, picture(), 9);
+        assert_eq!(input.picture_wait(now(12)), Some((at(6), at(2))));
+        assert_eq!(
+            input.query_times(now(12)),
+            ", query began 700 ms before uncover, preceding query 900 to 800 ms before uncover"
+        );
+        assert!(!input.awaiting_picture());
+        observe(&mut input, Seen::Nothing, 13);
+        assert!(input.awaiting_picture());
+        observe(&mut input, picture(), 15);
+        assert_eq!(input.picture_wait(now(18)), Some((at(2), at(2))));
+        assert_eq!(
+            input.query_times(now(18)),
+            ", query began 300 ms before uncover"
+        );
+        observe(&mut input, Seen::Nothing, 19);
+        observe(&mut input, Seen::Unknown, 21);
+        input.start_again(now(23));
+        observe(&mut input, picture(), 24);
+        assert_eq!(input.picture_wait(now(27)), Some((at(2), at(2))));
+        assert_eq!(
+            input.query_times(now(27)),
+            ", query began 300 ms before uncover"
+        );
     }
 
     #[test]

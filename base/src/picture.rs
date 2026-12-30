@@ -839,6 +839,11 @@ impl Picture {
         if self.is_inside() {
             self.fit_line();
         }
+        // Bracket the signal call and its answer decoding only while
+        // searching on HDMI 1–4. Steady playback takes no extra timestamp.
+        let asked = (self.arrival.awaiting_picture()
+            && matches!(self.input.map(Input::path), Some(Path::Chip(_))))
+        .then(Instant::now);
         let seen = match self.measure() {
             Ok(seen) => seen,
             Err(error) => {
@@ -848,7 +853,7 @@ impl Picture {
                 return self.heard();
             }
         };
-        self.arrival.look(seen, Instant::now());
+        self.arrival.measured(seen, asked, Instant::now());
         let now = seen.picture();
         if now != self.signal && !self.goes_over(now) {
             self.cover();
@@ -886,9 +891,10 @@ impl Picture {
                 && let Some((first, current)) = self.arrival.picture_wait(shown)
             {
                 note!(
-                    "{input}: first picture recognized {} ms before uncover, current format {} ms",
+                    "{input}: first picture recognized {} ms before uncover, current format {} ms{}",
                     first.as_millis(),
-                    current.as_millis()
+                    current.as_millis(),
+                    self.arrival.query_times(shown)
                 );
             }
             // Nothing moves and nobody hears anything before a movie begins, so a question that
