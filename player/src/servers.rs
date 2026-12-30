@@ -183,6 +183,14 @@ impl Servers {
 }
 
 impl Library for Servers {
+    fn edition(&self) -> Option<Arc<crate::jellyfin::Edition>> {
+        self.main.edition()
+    }
+
+    fn select_edition(&mut self, choice: Option<Arc<crate::jellyfin::Edition>>) {
+        self.main.select_edition(choice);
+    }
+
     fn usb_cursor(&self) -> Option<UsbCursor> {
         Some(UsbCursor(self.usb.clone()))
     }

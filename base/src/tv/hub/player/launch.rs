@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A paired phone first obtains a private, one-use destination from Player.
-//! Opening that destination and choosing the row each require another
-//! authenticated poll. A delayed response can never start playback by itself.
+//! The accepted choice is enough. Recheck the exact screen and item at
+//! each step, and wait for the destination's own draw before choosing.
 use super::{Choice, Key, Page, Request, Tv, Value, player};
 use crate::tv::talk::jobs::handle;
 use serde_json::{Value as Json, json};
@@ -72,10 +72,14 @@ impl Begin {
         })
     }
 
-    pub(in crate::tv) fn ready(&self, tv: &Tv) -> bool {
-        self.frame == tv.hub_ticket
-            && self.focus == tv.hub.as_ref().and_then(|v| v.focus)
-            && available(tv, self.previous.as_deref(), self.photo)
+    pub(in crate::tv) fn refusal(&self, tv: &Tv) -> Option<&'static str> {
+        if !tv.launch_uncovered()
+            || self.frame != tv.hub_ticket
+            || self.focus != tv.hub.as_ref().and_then(|v| v.focus)
+        {
+            return Some("UNAVAILABLE");
+        }
+        (!available(tv, self.previous.as_deref(), self.photo)).then_some("BUSY")
     }
 
     pub(in crate::tv) fn accept(&self, value: &Json) -> Option<Launch> {
@@ -102,15 +106,33 @@ impl Begin {
     }
 }
 
+impl Tv {
+    // Unlike foreground(), allow the normal wait for our own page and
+    // its first draw. No other page or prompt can intervene in a launch.
+    pub(in crate::tv) fn launch_uncovered(&self) -> bool {
+        self.menu.is_none()
+            && self.choice.is_none()
+            && self.pin.is_none()
+            && self.keyboard().is_none()
+            && !self.library_open()
+            && self.hub.as_ref().is_some_and(|v| {
+                v.shortcut.is_none()
+                    && v.locks.is_none()
+                    && v.review.is_none()
+                    && v.account.is_none()
+                    && v.player
+                        .as_ref()
+                        .is_some_and(|p| p.typing.is_none() && p.poll.is_none())
+            })
+    }
+}
+
 fn available(tv: &Tv, previous: Option<&str>, photo: bool) -> bool {
     tv.foreground().as_deref() == Some(player::ID)
-        && !tv.library_open()
         && tv.hub.as_ref().is_some_and(|v| {
             v.pending.is_none()
                 && v.player.as_ref().is_some_and(|p| {
                     p.photo.is_some() == photo
-                        && p.typing.is_none()
-                        && p.poll.is_none()
                         && match previous {
                             Some(id) => tv.replaceable_item().as_deref() == Some(id),
                             None => !tv.player_has_media() && p.movie.film().is_none(),
@@ -123,7 +145,7 @@ fn available(tv: &Tv, previous: Option<&str>, photo: bool) -> bool {
 enum Step {
     Open(Begin),
     Stopping { number: u64, frame: u64 },
-    Arriving(u64),
+    Arriving { frame: u64, focus: Option<usize> },
     Photo(u64),
     Starting { number: u64, frame: u64 },
 }
@@ -137,6 +159,36 @@ pub(in crate::tv) struct Launch {
 }
 
 impl Launch {
+    pub(in crate::tv) fn interrupt(&self, tv: &mut Tv, now: Instant) {
+        let Some(v) = tv.hub.as_mut() else { return };
+        let Some(p) = &mut v.player else { return };
+        if p.name != self.page {
+            return;
+        }
+        match self.step {
+            Step::Starting { number, frame } => {
+                if tv.hub_ticket == frame {
+                    v.pending = None;
+                }
+                p.movie.interrupt(number, &self.page, now);
+            }
+            Step::Photo(frame) if tv.hub_ticket == frame => {
+                tv.photo_key(Key::Back, now);
+            }
+            _ => {}
+        }
+    }
+
+    pub(in crate::tv) fn waits_for(&self, frame: u64, photo: bool) -> bool {
+        match self.step {
+            Step::Stopping { frame: sent, .. } => frame == sent,
+            Step::Arriving { frame: sent, .. } => frame == sent.wrapping_add(1),
+            // A failed photo returns to the list on a newer frame.
+            Step::Photo(sent) => frame != sent || photo,
+            _ => false,
+        }
+    }
+
     pub(in crate::tv) fn stopping(&self) -> bool {
         matches!(self.step, Step::Stopping { .. })
     }
@@ -157,8 +209,14 @@ impl Launch {
             }
     }
 
-    pub(in crate::tv) fn focus(&self, frame: u64, name: &str, page: &Page) -> Option<usize> {
-        (matches!(self.step, Step::Arriving(sent) if sent == frame)
+    pub(in crate::tv) fn focus(
+        &self,
+        frame: u64,
+        at: Option<usize>,
+        name: &str,
+        page: &Page,
+    ) -> Option<usize> {
+        (matches!(self.step, Step::Arriving {frame: sent, focus} if sent == frame && focus == at)
             && self.page == name
             && self.matches(page))
         .then_some(self.row)
@@ -166,7 +224,12 @@ impl Launch {
 
     // None means still waiting. Caller has already checked the current
     // library ticket and membership of this exact visit and sequence.
-    pub(in crate::tv) fn advance(&mut self, tv: &mut Tv, now: Instant) -> Option<Json> {
+    pub(in crate::tv) fn advance(
+        &mut self,
+        tv: &mut Tv,
+        now: Instant,
+        presented: bool,
+    ) -> Option<Json> {
         let failed = || Some(json!({"STATE":"UNAVAILABLE"}));
         let Some(visit) = tv.hub.as_ref() else {
             return failed();
@@ -176,8 +239,8 @@ impl Launch {
         };
         match &self.step {
             Step::Open(begin) => {
-                if !begin.ready(tv) {
-                    return failed();
+                if let Some(reason) = begin.refusal(tv) {
+                    return Some(json!({"STATE":reason}));
                 }
                 if begin.previous.is_some() || begin.photo {
                     let number = p.movie.instance;
@@ -196,8 +259,12 @@ impl Launch {
                     self.step = Step::Stopping { number, frame };
                     return None;
                 }
+                let focus = visit.focus;
                 tv.ask_player(&self.page, None, now);
-                self.step = Step::Arriving(tv.hub_ticket);
+                self.step = Step::Arriving {
+                    frame: tv.hub_ticket,
+                    focus,
+                };
                 None
             }
             Step::Stopping { number, frame } => {
@@ -210,20 +277,26 @@ impl Launch {
                 if tv.hub_ticket != *frame {
                     return failed();
                 }
-                if !visit.presented {
+                if !presented || !visit.presented {
                     return None;
                 }
                 if !available(tv, None, false) {
                     return failed();
                 }
+                let focus = visit.focus;
                 tv.ask_player(&self.page, None, now);
-                self.step = Step::Arriving(tv.hub_ticket);
+                self.step = Step::Arriving {
+                    frame: tv.hub_ticket,
+                    focus,
+                };
                 None
             }
-            Step::Arriving(sent) => {
-                if tv.hub_ticket == *sent && visit.pending.as_ref().is_some_and(|pending| {
-                    matches!(&pending.request, Request::Page(id) if player::read_address(id) == Some((p.ticket, self.page.as_str())))
-                }) {
+            Step::Arriving { frame: sent, focus } => {
+                if tv.hub_ticket == *sent
+                    && visit.focus == *focus
+                    && let Some(Request::Page(id)) = visit.pending.as_ref().map(|v| &v.request)
+                    && player::read_address(id) == Some((p.ticket, self.page.as_str()))
+                {
                     return None;
                 }
                 if tv.hub_ticket != sent.wrapping_add(1)
@@ -233,7 +306,7 @@ impl Launch {
                 {
                     return failed();
                 }
-                if !visit.presented {
+                if !presented || !visit.presented {
                     return None;
                 }
                 if !available(tv, None, false) {
@@ -261,15 +334,20 @@ impl Launch {
                 {
                     return failed();
                 }
-                (visit.presented && visit.photo().is_some())
+                (presented && visit.presented && visit.photo().is_some())
                     .then(|| json!({"STATE":"STARTED","ID":null}))
             }
             Step::Starting { number, frame } => {
+                if p.name != self.page
+                    || tv.hub_ticket != frame.wrapping_add(1)
+                        && (tv.hub_ticket != *frame || visit.focus != Some(self.row))
+                {
+                    return failed();
+                }
                 if let Some(id) = tv.launched_item(*number, &self.page) {
                     return Some(json!({"STATE":"STARTED","ID":id}));
                 }
-                if p.name != self.page
-                    || p.movie.instance == *number && !tv.player_has_media()
+                if p.movie.instance == *number && !tv.player_has_media()
                     || visit.pending.is_none() && tv.hub_ticket == *frame && !tv.player_has_media()
                 {
                     return failed();

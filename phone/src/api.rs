@@ -185,6 +185,7 @@ impl Interface {
             pairing::START | pairing::PAIR | pairing::CANCEL => {
                 let pairing = &mut self.pairing;
                 let item = pairing.answer(base, &mut self.phones, now, (path, body))?;
+                self.library.refresh(&self.phones, base, now);
                 fields.extend(item.map(|item| ("ITEM".into(), item)));
                 Ok(())
             }
@@ -192,6 +193,11 @@ impl Interface {
             _ => Err(Refusal::URI_NOT_FOUND),
         }
         .map(|_| None)
+    }
+
+    pub(crate) fn refresh_library(&mut self) {
+        self.library
+            .refresh(&self.phones, &mut *self.base, Instant::now());
     }
 
     fn retry_phones(&mut self, now: Instant) {
@@ -206,8 +212,7 @@ impl Interface {
     pub(crate) fn page(&mut self, line: &str) -> Vec<String> {
         self.retry_phones(Instant::now());
         let answer = crate::pages::answer(&mut self.phones, line);
-        self.library
-            .refresh(&self.phones, &mut *self.base, Instant::now());
+        self.refresh_library();
         self.pairing.reconsider(&mut *self.base, &self.phones);
         answer
     }

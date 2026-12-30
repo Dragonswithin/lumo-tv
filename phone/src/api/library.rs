@@ -57,6 +57,11 @@ impl Operation {
             let result = wire::get(base, ticket, visit, self.seq, &self.body, start, radio)?;
             self.result = result;
         }
+        // A definite refusal is final for this sequence. A missing reply
+        // left it pending, so only a read can resolve that uncertainty.
+        if self.result["STATE"] == "BUSY" {
+            return Err(Refusal::BUSY);
+        }
         Ok(self.result.clone())
     }
 }
@@ -292,12 +297,20 @@ fn exchange(
         if body["OP"] != "ART" && !wire::fits(&body, radio) {
             return Err(INVALID);
         }
-        if v.last.as_ref().is_some_and(|l| {
-            l.pending()
-                && (ask || body["OP"] == "ART" || l.body["OP"] == "PLAY")
-                && now.saturating_duration_since(l.sent) < LIFE
-        }) {
-            return Err(Refusal::BUSY);
+        if let Some(last) = &mut v.last
+            && last.pending()
+            && now.saturating_duration_since(last.sent) < LIFE
+        {
+            // The previous controller connection may have gone away right
+            // after PLAY. Read its outcome before admitting a new sequence.
+            if last.body["OP"] == "PLAY" {
+                last.progress(base, &ticket, &v.handle, false, radio)?;
+                if last.pending() {
+                    return Err(Refusal::BUSY);
+                }
+            } else if ask || body["OP"] == "ART" {
+                return Err(Refusal::BUSY);
+            }
         }
         v.next = v.next.wrapping_add(1);
         let result = status(

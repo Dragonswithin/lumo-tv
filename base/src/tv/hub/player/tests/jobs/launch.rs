@@ -6,8 +6,12 @@ const FILM: &str = "title.phone-18f022112233445566778899aabbccdd";
 const LIST: &str = "list.phone-18f022112233445566778899aabbccdd";
 
 fn play(ticket: u64, mode: &str) -> Json {
-    let mut call = poll(ticket, FIRST, 1);
-    call["body"] = json!({"VERSION":1,"VISIT":FIRST,"SEQ":1,"OP":"PLAY","LIST":SECOND,"REF":THIRD,"MODE":mode}).to_string().into();
+    play_from(ticket, FIRST, mode)
+}
+
+fn play_from(ticket: u64, visit: &str, mode: &str) -> Json {
+    let mut call = poll(ticket, visit, 1);
+    call["body"] = json!({"VERSION":1,"VISIT":visit,"SEQ":1,"OP":"PLAY","LIST":SECOND,"REF":THIRD,"MODE":mode}).to_string().into();
     call["radio"] = false.into();
     call
 }
@@ -32,10 +36,6 @@ fn request(now: Instant, page: &str, action: &str) -> (Tv, Json) {
         &json!({"STATE":"OPEN","PAGE":page,"ROW":1,"ACTION":action}),
         now,
     );
-    // No launch on a worker result or a duplicate submission.
-    assert!(tv.asks().is_empty());
-    let _ = check(&mut tv, &put, now);
-    assert!(tv.asks().is_empty());
     (tv, poll(ticket, FIRST, 1))
 }
 
@@ -44,12 +44,12 @@ fn library_launch_cancellation_during_the_page_read_retains_original_view() {
     let now = Instant::now();
     let (mut tv, read) = request(now, FILM, "START");
     let before = tv.hub_frame().unwrap().page;
-    assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
     let ask = tv.ask_hub().unwrap();
     let cancel = json!({"order":"library-job","ticket":read["ticket"],"visit":FIRST});
     assert_eq!(check(&mut tv, &cancel, now)["STATE"], "CLOSED");
     send(&mut tv, ask, FILM, rows("start"), now);
     tv.presented(&scene(&tv, false));
+    tv.pass(now);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "STALE");
     assert_eq!(before, tv.hub_frame().unwrap().page);
     assert!(tv.asks().is_empty());
@@ -59,7 +59,9 @@ fn rows(id: &str) -> Vec<Row> {
     vec![leave(), Row::new(id, "A choice", Value::Action)]
 }
 
-fn show(now: Instant, page: &str, action: &str, items: Vec<Row>) -> (Tv, Json) {
+// The requested page has arrived but the screen has acknowledged only
+// the older frame. Neither a stale frame nor a poll may choose a row.
+fn arrive(now: Instant, page: &str, action: &str, items: Vec<Row>) -> (Tv, Json) {
     let (mut tv, read) = request(now, page, action);
     let earlier = scene(&tv, false);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
@@ -67,10 +69,62 @@ fn show(now: Instant, page: &str, action: &str, items: Vec<Row>) -> (Tv, Json) {
     answer(&mut tv, page, items, now);
     tv.presented(&earlier);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
-    tv.presented(&scene(&tv, false));
     assert_eq!(tv.hub_frame().unwrap().focus, Some(1));
     assert!(tv.asks().is_empty());
     (tv, read)
+}
+
+fn show(now: Instant, page: &str, action: &str, items: Vec<Row>) -> (Tv, Json) {
+    let (mut tv, read) = arrive(now, page, action, items);
+    tv.presented(&scene(&tv, false));
+    tv.pass(now);
+    (tv, read)
+}
+
+#[test]
+fn library_launch_without_poll_starts_once_after_the_put_connection_closes() {
+    let now = Instant::now();
+    let mut tv = setup(now);
+    tv.presented(&scene(&tv, false));
+    let owner = tv.player_visit().unwrap();
+    let ticket = tv.library_ticket().unwrap();
+    let put = play(ticket, "START");
+    // The authorized PUT got through. Its caller disconnected before
+    // reading the reply and sends no more requests until playback.
+    drop(tv.answer(&put.to_string(), now));
+    let ask = next(&mut tv);
+    finish(
+        &mut tv,
+        ask,
+        &json!({"STATE":"OPEN","PAGE":FILM,"ROW":1,"ACTION":"START"}),
+        now,
+    );
+    let [page]: [Ask; 1] = tv.asks().try_into().unwrap();
+    assert!(
+        matches!(&page.order, Request::Page(id) if player::read_address(id)==Some((owner, FILM)))
+    );
+    send(&mut tv, page, FILM, rows("start"), now);
+    assert_eq!(tv.hub_frame().unwrap().focus, Some(1));
+    assert!(tv.asks().is_empty() && tv.player_order().is_none());
+    let frame = scene(&tv, false);
+    tv.presented(&frame);
+    tv.presented(&frame);
+    tv.pass(now);
+    let [action]: [Ask; 1] = tv.asks().try_into().unwrap();
+    assert!(
+        matches!(&action.order, Request::Choose {page,row,choice:Choice::Action}
+        if player::read_address(page)==Some((owner,FILM)) && row=="start")
+    );
+    send(&mut tv, action, FILM, rows("start"), now);
+    assert!(tv.player_link(owner));
+    tv.player_news(owner, report(State::Opening, 0, 0), now);
+    tv.player_news(owner, report(State::Plays, 1, 0), now);
+    tv.pass(now);
+    assert!(tv.asks().is_empty() && tv.player_order().is_none());
+    let started = json!({"STATE":"STARTED","ID":format!("{owner}.1.1")});
+    assert_eq!(check(&mut tv, &poll(ticket, FIRST, 1), now), started);
+    assert_eq!(check(&mut tv, &put, now), started);
+    assert!(tv.asks().is_empty() && tv.player_order().is_none());
 }
 
 #[test]
@@ -107,7 +161,7 @@ fn library_launch_uses_exact_presented_action_and_real_transport_id() {
     }
 }
 
-fn launch_photo(now: Instant, missing: bool) -> (Tv, Json) {
+fn photo_request(now: Instant) -> (Tv, Json) {
     let row = Row::new(
         "item",
         "Selected",
@@ -117,7 +171,11 @@ fn launch_photo(now: Instant, missing: bool) -> (Tv, Json) {
             count: 1,
         }),
     );
-    let (mut tv, read) = show(now, LIST, "PHOTO", vec![leave(), row]);
+    show(now, LIST, "PHOTO", vec![leave(), row])
+}
+
+fn launch_photo(now: Instant, missing: bool) -> (Tv, Json) {
+    let (mut tv, read) = photo_request(now);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
     let name = tv.player_look(now).unwrap();
     let art = if missing {
@@ -129,9 +187,16 @@ fn launch_photo(now: Instant, missing: bool) -> (Tv, Json) {
             colors: vec![0; 12],
         }
     };
+    let before = scene(&tv, false);
     tv.player_art(tv.player_visit().unwrap(), art);
     tv.pass(now);
+    if !missing {
+        tv.presented(&before);
+        tv.pass(now);
+        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
+    }
     tv.presented(&scene(&tv, false));
+    tv.pass(now);
     (tv, read)
 }
 
@@ -183,8 +248,9 @@ fn library_launch_cannot_activate_after_cancel_lock_focus_or_source_change() {
     .iter()
     .enumerate()
     {
-        let (mut tv, read) = show(now, FILM, "START", rows("start"));
+        let (mut tv, read) = arrive(now, FILM, "START", rows("start"));
         let ticket = tv.library_ticket().unwrap();
+        tv.presented(&scene(&tv, false));
         match i {
             0 => {
                 check(
@@ -198,24 +264,29 @@ fn library_launch_cannot_activate_after_cancel_lock_focus_or_source_change() {
                 tv.settings.lock_app("player", true);
             }
             2 => {
-                press(&mut tv, Key::Up, now);
-                press(&mut tv, Key::Down, now);
-                tv.presented(&scene(&tv, false));
+                tv.press(Key::Up, now);
+                tv.release();
+                tv.press(Key::Down, now);
+                tv.release();
             }
             3 => tv.player_news(ticket, News::LibraryChanged, now),
-            4 => press(&mut tv, Key::Menu, now),
+            4 => {
+                tv.press(Key::Menu, now);
+            }
             _ => {
                 check(&mut tv, &search(ticket, FIRST, 2), now);
                 next(&mut tv);
             }
         }
+        tv.presented(&scene(&tv, false));
+        tv.pass(now);
         assert_eq!(check(&mut tv, &read, now)["STATE"], *expected);
         assert!(tv.ask_hub().is_none() && !tv.player_has_media());
     }
 }
 
 #[test]
-fn library_launch_rejects_unbound_pages_wrong_rows_and_unconfirmed_playback() {
+fn library_launch_rejects_unbound_pages_and_wrong_rows() {
     let now = Instant::now();
     for (page, action) in [("settings", "START"), (FILM, "PHOTO"), (FILM, "OTHER")] {
         let (mut tv, read) = request(now, page, action);
@@ -226,21 +297,8 @@ fn library_launch_rejects_unbound_pages_wrong_rows_and_unconfirmed_playback() {
     check(&mut tv, &read, now);
     answer(&mut tv, FILM, rows("logout"), now);
     tv.presented(&scene(&tv, false));
+    tv.pass(now);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "UNAVAILABLE");
-    assert!(tv.asks().is_empty());
-
-    let (mut tv, ticket) = playing(now);
-    tv.found(vec![
-        &HUB,
-        &NETWORK,
-        &PLAYER,
-        &crate::settings::general::PHONE_CONTROL,
-    ]);
-    tv.player_news(ticket, report(State::Opening, 0, 0), now);
-    assert_eq!(
-        check(&mut tv, &play(ticket, "START"), now)["STATE"],
-        "UNAVAILABLE"
-    );
     assert!(tv.asks().is_empty());
 }
 
@@ -287,6 +345,11 @@ fn library_launch_has_one_start_even_if_the_first_answer_is_lost() {
     let read = poll(ticket, FIRST, 1);
     assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
     let ask = next(&mut tv);
+    assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
+    let second = play_from(ticket, SECOND, "START");
+    assert_eq!(check(&mut tv, &second, now)["STATE"], "BUSY");
+    assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
+    assert!(tv.asks().is_empty());
     assert!(
         matches!(&ask.order, Request::Page(id) if id.starts_with(&format!("library {owner} 0 ")))
     );
@@ -296,8 +359,10 @@ fn library_launch_has_one_start_even_if_the_first_answer_is_lost() {
         &json!({"STATE":"OPEN","PAGE":LIST,"ROW":0,"ACTION":"START"}),
         now,
     );
+    assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
     assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
     let [ask]: [Ask; 1] = tv.asks().try_into().unwrap();
+    assert_eq!(check(&mut tv, &second, now)["STATE"], "BUSY");
     send(
         &mut tv,
         ask,
@@ -314,8 +379,12 @@ fn library_launch_has_one_start_even_if_the_first_answer_is_lost() {
         assert_eq!(check(&mut tv, &wrong, now)["STATE"], "STALE");
         assert!(tv.asks().is_empty());
     }
-    // The activation poll was delivered, but its reply was lost.
+    // Polling after presentation still does not advance the launch.
+    // A duplicate PUT and a lost poll reply cannot choose the row.
     drop(tv.answer(&read.to_string(), now));
+    assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
+    assert!(tv.asks().is_empty());
+    tv.pass(now);
     let [action]: [Ask; 1] = tv.asks().try_into().unwrap();
     assert!(
         matches!(&action.order, Request::Choose {page,row,choice:Choice::Action}
@@ -345,12 +414,11 @@ fn library_launch_has_one_start_even_if_the_first_answer_is_lost() {
 }
 
 #[test]
-fn library_launch_prompt_or_expired_operation_blocks_activation_even_with_a_live_cursor() {
+fn library_launch_prompts_block_activation() {
     let now = Instant::now();
-    for cover in ["pairing", "pin", "library", "expired"] {
-        let (mut tv, read) = show(now, FILM, "START", rows("start"));
-        let t = tv.library_ticket().unwrap();
-        let mut poll_at = now;
+    for cover in ["pairing", "pin", "library"] {
+        let (mut tv, read) = arrive(now, FILM, "START", rows("start"));
+        tv.presented(&scene(&tv, false));
         match cover {
             "pairing" => {
                 tv.answer(r#"{"order":"pin","pin":"1234"}"#, now);
@@ -360,27 +428,96 @@ fn library_launch_prompt_or_expired_operation_blocks_activation_even_with_a_live
                 tv.set_pin(Some("4711")).unwrap();
                 tv.ask_for_pin(crate::tv::Goal::Locks, now);
             }
-            "library" => assert!(tv.ask_library(SECOND, "Another phone", now)),
-            _ => {
-                for i in 1..=6 {
-                    poll_at = now + Duration::from_secs(i * 5);
-                    let touch = json!({"order":"library-job","ticket":t.to_string(),"visit":FIRST,"touch":true});
-                    assert_eq!(check(&mut tv, &touch, poll_at)["STATE"], "READY");
-                    assert!(tv.asks().is_empty());
-                }
-            }
+            _ => assert!(tv.ask_library(SECOND, "Another phone", now)),
         }
-        let outcome = check(&mut tv, &read, poll_at);
-        assert_eq!(
-            outcome["STATE"],
-            if cover == "expired" {
-                "STALE"
-            } else {
-                "UNAVAILABLE"
-            }
-        );
+        tv.pass(now);
+        assert_eq!(check(&mut tv, &read, now)["STATE"], "UNAVAILABLE");
         assert!(tv.asks().is_empty() && !tv.player_has_media());
     }
+}
+
+#[test]
+fn library_launch_queued_ok_cancels_without_choosing_the_new_row() {
+    let now = Instant::now();
+    let (mut tv, read) = arrive(now, FILM, "START", rows("start"));
+    tv.presented(&scene(&tv, false));
+    tv.physical_press(Key::Ok, now);
+    tv.release();
+    tv.pass(now);
+    assert!(tv.asks().is_empty() && !tv.player_has_media());
+    assert_eq!(check(&mut tv, &read, now)["STATE"], "UNAVAILABLE");
+}
+
+#[test]
+fn library_launch_deadline_after_choose_prevents_late_playback() {
+    let now = Instant::now();
+    let end = now + Duration::from_secs(10);
+    for opening in [false, true] {
+        let (mut tv, read) = show(now, FILM, "START", rows("start"));
+        let owner = tv.player_visit().unwrap();
+        answer(&mut tv, FILM, rows("start"), now);
+        if opening {
+            assert!(tv.player_link(owner));
+            tv.player_news(owner, report(State::Opening, 0, 0), now);
+        }
+        tv.pass(end);
+        assert_eq!(check(&mut tv, &read, end)["STATE"], "UNAVAILABLE");
+        if opening {
+            assert_eq!(tv.player_order(), Some(Control::Stop));
+        } else {
+            assert!(!tv.player_link(owner));
+        }
+        assert!(tv.player_order().is_none());
+    }
+}
+
+#[test]
+fn library_launch_deadline_after_photo_open_restores_the_list() {
+    let now = Instant::now();
+    let (mut tv, read) = photo_request(now);
+    let end = now + Duration::from_secs(10);
+    tv.pass(end);
+    assert_eq!(check(&mut tv, &read, end)["STATE"], "UNAVAILABLE");
+    let visit = tv.hub.as_ref().unwrap().player.as_ref().unwrap();
+    assert!(visit.photo.is_none());
+    assert_eq!(visit.name, LIST);
+    assert!(tv.asks().is_empty() && !tv.player_has_media());
+}
+
+#[test]
+fn library_launch_deadline_is_ten_seconds_even_with_a_live_cursor() {
+    let now = Instant::now();
+    let (mut tv, read) = arrive(now, FILM, "START", rows("start"));
+    let ticket = tv.library_ticket().unwrap();
+    let touch =
+        json!({"order":"library-job","ticket":ticket.to_string(),"visit":FIRST,"touch":true});
+    let end = now + Duration::from_secs(10);
+    let before = end - Duration::from_millis(1);
+    tv.pass(before);
+    assert_eq!(check(&mut tv, &touch, before)["STATE"], "READY");
+    assert_eq!(check(&mut tv, &read, before)["STATE"], "PENDING");
+    assert_eq!(
+        check(&mut tv, &play(ticket, "START"), before)["STATE"],
+        "PENDING"
+    );
+    assert!(tv.next().is_some_and(|next| next <= end));
+    tv.presented(&scene(&tv, false));
+    tv.pass(end);
+    assert_eq!(check(&mut tv, &read, end)["STATE"], "UNAVAILABLE");
+    assert_eq!(
+        check(&mut tv, &play(ticket, "START"), end)["STATE"],
+        "UNAVAILABLE"
+    );
+    for i in 3..=6 {
+        let at = now + Duration::from_secs(i * 5);
+        assert_eq!(check(&mut tv, &touch, at)["STATE"], "READY");
+        tv.pass(at);
+        assert!(tv.asks().is_empty() && !tv.player_has_media());
+    }
+    assert_eq!(
+        check(&mut tv, &read, now + Duration::from_secs(30))["STATE"],
+        "STALE"
+    );
 }
 
 #[test]
@@ -391,6 +528,7 @@ fn library_launch_refuses_ambiguous_actions_and_unrelated_adjacent_photo_groups(
     let action = Row::new("start", "Start", Value::Action);
     answer(&mut tv, FILM, vec![action.clone(), action], now);
     tv.presented(&scene(&tv, false));
+    tv.pass(now);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "UNAVAILABLE");
     assert!(tv.asks().is_empty());
     assert!(beside(LIST, &format!("{LIST}.1")));
@@ -404,7 +542,7 @@ fn library_launch_refuses_ambiguous_actions_and_unrelated_adjacent_photo_groups(
     }
 }
 
-fn replace(now: Instant) -> (Tv, u64, Ask) {
+fn watch(now: Instant) -> (Tv, u64) {
     let (mut tv, owner) = playing(now);
     tv.found(vec![
         &HUB,
@@ -412,6 +550,11 @@ fn replace(now: Instant) -> (Tv, u64, Ask) {
         &PLAYER,
         &crate::settings::general::PHONE_CONTROL,
     ]);
+    (tv, owner)
+}
+
+fn replace(now: Instant) -> (Tv, u64, Ask) {
+    let (mut tv, owner) = watch(now);
     assert_eq!(
         check(&mut tv, &play(owner, "START"), now)["STATE"],
         "PENDING"
@@ -422,10 +565,115 @@ fn replace(now: Instant) -> (Tv, u64, Ask) {
 }
 
 #[test]
-fn library_launch_replaces_playing_and_paused_films_after_back_saves_the_latest_position() {
+fn library_launch_is_busy_while_opening_seeking_or_changing_items() {
+    let now = Instant::now();
+    for state in [State::Opening, State::Waits] {
+        let (mut tv, owner) = watch(now);
+        tv.player_news(owner, report(state, 20, 0), now);
+        assert_eq!(check(&mut tv, &play(owner, "START"), now)["STATE"], "BUSY");
+        assert!(tv.asks().is_empty() && tv.player_order().is_none());
+    }
+    for (key, order) in [
+        (Key::Right, Control::Seek(Duration::from_secs(30))),
+        (Key::Pause, Control::Pause),
+        (Key::Back, Control::Stop),
+    ] {
+        let (mut tv, owner) = watch(now);
+        press(&mut tv, key, now);
+        let put = play(owner, "START");
+        assert_eq!(check(&mut tv, &put, now)["STATE"], "BUSY");
+        assert_eq!(tv.player_order(), Some(order));
+        // Already sent but still awaiting the matching report.
+        assert_eq!(check(&mut tv, &put, now)["STATE"], "BUSY");
+        assert!(tv.asks().is_empty() && tv.player_order().is_none());
+    }
+}
+
+#[test]
+fn library_launch_a_key_or_expiry_before_the_reply_preserves_the_running_film() {
+    let now = Instant::now();
+    for expired in [false, true] {
+        let (mut tv, owner, ask) = replace(now);
+        let then = if expired {
+            now + Duration::from_secs(10)
+        } else {
+            tv.physical_press(Key::Mute, now);
+            tv.release();
+            now
+        };
+        tv.player_news(owner, report(State::Plays, 30, 0), then);
+        tv.pass(then);
+        finish(
+            &mut tv,
+            ask,
+            &json!({"STATE":"OPEN","PAGE":FILM,"ROW":1,"ACTION":"START"}),
+            then,
+        );
+        assert!(tv.player_order().is_none() && tv.asks().is_empty());
+        assert_eq!(
+            transport(&mut tv, then, json!({})).unwrap()["state"],
+            "plays"
+        );
+        assert_eq!(
+            check(&mut tv, &poll(owner, FIRST, 1), then)["STATE"],
+            "UNAVAILABLE"
+        );
+    }
+}
+
+#[test]
+fn library_launch_revoke_or_remote_key_after_back_prevents_the_choice() {
+    let now = Instant::now();
+    for revoke in [false, true] {
+        let (mut tv, owner, ask) = replace(now);
+        finish(
+            &mut tv,
+            ask,
+            &json!({"STATE":"OPEN","PAGE":FILM,"ROW":1,"ACTION":"START"}),
+            now,
+        );
+        let put = play(owner, "START");
+        let read = poll(owner, FIRST, 1);
+        assert_eq!(tv.player_order(), Some(Control::Stop));
+        assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
+        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
+        assert!(tv.player_order().is_none() && tv.asks().is_empty());
+        tv.player_news(owner, News::Nothing(None), now);
+        tv.film(false);
+        answer(&mut tv, "title.0", rows("resume"), now);
+        tv.presented(&scene(&tv, false));
+        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
+        assert!(tv.asks().is_empty());
+        tv.pass(now);
+        answer(&mut tv, FILM, rows("start"), now);
+        tv.presented(&scene(&tv, false));
+        let expected = if revoke {
+            let cancel = json!({"order":"library-job","ticket":owner.to_string(),"visit":FIRST});
+            assert_eq!(check(&mut tv, &cancel, now)["STATE"], "CLOSED");
+            "STALE"
+        } else {
+            // Mute leaves both focus and the page untouched. It still
+            // supersedes a pending launch, even after the frame arrives.
+            let muted = tv.muted();
+            let at = lumo_line::controller_time().unwrap();
+            let line = format!(r#"{{"order":"press","key":"mute","controller_at":"{at}"}}"#);
+            assert_eq!(tv.answer(&line, now).0, [r#"{"done":"press"}"#]);
+            assert_ne!(tv.muted(), muted);
+            "UNAVAILABLE"
+        };
+        tv.pass(now);
+        tv.presented(&scene(&tv, false));
+        tv.pass(now);
+        assert_eq!(check(&mut tv, &read, now)["STATE"], expected);
+        assert!(tv.player_order().is_none() && tv.asks().is_empty() && !tv.player_has_media());
+    }
+}
+
+#[test]
+fn library_launch_without_poll_replaces_playing_and_paused_films_with_one_stop_and_reload() {
     let now = Instant::now();
     for paused in [false, true] {
-        let (mut tv, owner, ask) = replace(now);
+        let (mut tv, owner) = watch(now);
         let id = transport(&mut tv, now, json!({})).unwrap()["id"].clone();
         let mut taken = 1;
         assert!(
@@ -447,43 +695,60 @@ fn library_launch_replaces_playing_and_paused_films_after_back_saves_the_latest_
             taken += 1;
             tv.player_news(owner, report(State::Paused, 41, taken), now);
         }
+        let put = play(owner, "START");
+        assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
+        let ask = next(&mut tv);
+        // The film may advance during Player's live recheck.
+        if !paused {
+            tv.player_news(owner, report(State::Plays, 42, taken), now);
+        }
+        let player = tv.hub.as_ref().unwrap().player.as_ref().unwrap();
+        assert_eq!(
+            player.movie.film().unwrap().position,
+            Duration::from_secs(if paused { 41 } else { 42 })
+        );
+        assert!(tv.player_order().is_none());
         finish(
             &mut tv,
             ask,
             &json!({"STATE":"OPEN","PAGE":LIST,"ROW":0,"ACTION":"START"}),
             now,
         );
-        assert_eq!(
-            transport(&mut tv, now, json!({})).unwrap()["position_ms"],
-            41000
-        );
-        assert!(tv.player_order().is_none());
-        let read = poll(owner, FIRST, 1);
-        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
+        // Base sends the ordinary Back/Stop exactly once. Player saves
+        // before reloading the old page, then the replacement may open.
         assert_eq!(tv.player_order(), Some(Control::Stop));
         taken += 1;
-        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
+        tv.pass(now);
         assert!(tv.player_order().is_none() && tv.asks().is_empty());
         tv.player_news(owner, News::Nothing(None), now);
         tv.film(false);
-        let old = tv.ask_hub().unwrap();
+        let [old]: [Ask; 1] = tv.asks().try_into().unwrap();
         assert!(
             matches!(&old.order,Request::Page(id) if player::read_address(id)==Some((owner,"title.0")))
         );
-        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
         send(&mut tv, old, "title.0", rows("resume"), now);
+        assert!(tv.asks().is_empty() && tv.player_order().is_none());
         tv.presented(&scene(&tv, false));
-        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
-        answer(
+        tv.pass(now);
+        let [page]: [Ask; 1] = tv.asks().try_into().unwrap();
+        assert!(
+            matches!(&page.order,Request::Page(id) if player::read_address(id)==Some((owner, LIST)))
+        );
+        send(
             &mut tv,
+            page,
             LIST,
             vec![Row::new("start", "Play song", Value::Action)],
             now,
         );
+        assert!(tv.asks().is_empty() && tv.player_order().is_none());
         tv.presented(&scene(&tv, false));
-        assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");
-        let action = tv.ask_hub().unwrap();
-        assert!(matches!(&action.order,Request::Choose {row,..} if row=="start"));
+        tv.pass(now);
+        let [action]: [Ask; 1] = tv.asks().try_into().unwrap();
+        assert!(
+            matches!(&action.order, Request::Choose {page,row,choice:Choice::Action}
+            if player::read_address(page)==Some((owner,LIST)) && row=="start")
+        );
         send(&mut tv, action, LIST, vec![leave()], now);
         assert!(tv.player_link(owner));
         let News::Film(mut song) = report(State::Plays, 0, taken) else {
@@ -491,9 +756,10 @@ fn library_launch_replaces_playing_and_paused_films_after_back_saves_the_latest_
         };
         song.kind = player::Content::Song;
         tv.player_news(owner, News::Film(song), now);
+        assert!(tv.player_order().is_none() && tv.asks().is_empty());
         let started = json!({"STATE":"STARTED","ID":format!("{owner}.2.1")});
-        assert_eq!(check(&mut tv, &read, now), started);
-        assert_eq!(check(&mut tv, &play(owner, "START"), now), started);
+        assert_eq!(check(&mut tv, &poll(owner, FIRST, 1), now), started);
+        assert_eq!(check(&mut tv, &put, now), started);
         assert!(tv.player_order().is_none() && tv.asks().is_empty());
     }
 }
@@ -528,6 +794,7 @@ fn library_launch_failed_stop_cannot_start_the_replacement() {
     assert_eq!(tv.notice(), Some("Failed"));
     answer(&mut tv, "title.0", rows("resume"), now);
     tv.presented(&scene(&tv, false));
+    tv.pass(now);
     assert_eq!(check(&mut tv, &read, now)["STATE"], "UNAVAILABLE");
     assert!(tv.player_order().is_none() && tv.asks().is_empty());
 }
@@ -577,6 +844,7 @@ fn library_launch_retains_owner_on_phone_title_reload_or_photo_back() {
             answer(&mut tv, FILM, vec![leave()], now);
         }
         tv.presented(&scene(&tv, false));
+        tv.pass(now);
         assert_eq!(tv.player_visit(), Some(owner));
         assert_eq!(tv.library_ticket(), Some(ticket));
         assert_eq!(check(&mut tv, &read, now)["STATE"], "PENDING");

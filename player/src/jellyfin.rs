@@ -100,7 +100,7 @@ struct Pending {
     client: Client,
 }
 
-struct Edition {
+pub struct Edition {
     item: String,
     source: String,
 }
@@ -308,6 +308,19 @@ impl Jellyfin {
 }
 
 impl Library for Jellyfin {
+    fn edition(&self) -> Option<Arc<Edition>> {
+        match &self.session {
+            Session::Active(session) => session.edition.clone(),
+            _ => None,
+        }
+    }
+
+    fn select_edition(&mut self, choice: Option<Arc<Edition>>) {
+        if let Session::Active(session) = &mut self.session {
+            session.edition = choice;
+        }
+    }
+
     fn phone_reader(&self) -> Option<Box<dyn Library>> {
         let mut reader = self.reader(true);
         reader.isolate();
@@ -599,6 +612,36 @@ mod checks {
             played_edition: None,
             progress_on_listing: progress_on_listing(&json!({"Version":version})),
         }
+    }
+
+    #[test]
+    fn phone_prepares_a_film_before_back_and_hands_over_the_checked_edition_without_another_read() {
+        use lumo_line::{page::Order, player};
+        let reads = replies(
+            &[
+                (200, versions(LISTED, 0, false, LENGTH)),
+                (200, versions(CHOSEN, 0, false, LENGTH)),
+                (200, json!({"Items":[]})),
+            ],
+            |address| {
+                let mut tv = Jellyfin::new("id".into(), Arc::new(RootCertStore::empty()));
+                tv.session = Session::Active(library(address, "12.4.0"));
+                let mut reader = tv.reader(true);
+                let mut visit = crate::pages::Visit::new(8);
+                let item = Item::new(LISTED.into(), Kind::Film, "Harbor".into());
+                let (name, _, _) = visit
+                    .prepare_phone(&mut reader, Source::Jellyfin, vec![item], 0, false)
+                    .unwrap();
+                assert!(tv.edition().is_none());
+                assert_eq!(reader.edition().unwrap().source, CHOSEN);
+                drop(reader);
+                visit
+                    .request(&mut tv, &Order::Page(player::address(8, &name)), false)
+                    .unwrap();
+                assert_eq!(tv.edition().unwrap().source, CHOSEN);
+            },
+        );
+        assert_eq!(reads.len(), 3);
     }
 
     #[test]

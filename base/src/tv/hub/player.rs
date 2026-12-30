@@ -467,7 +467,7 @@ impl Tv {
         // late answer. Reloads of an already shown page remain ordinary.
         let target = self
             .library_jobs
-            .focus(live, self.hub_ticket, name, &page, now);
+            .focus(live, self.hub_ticket, visit.focus, name, &page, now);
         if first && target.is_none() {
             return true;
         }

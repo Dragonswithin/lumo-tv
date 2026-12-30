@@ -141,3 +141,52 @@ fn art_cannot_contain_unbounded_text_or_noncanonical_padding() {
     }
     assert_eq!(panel.borrow().jobs.len(), 1);
 }
+
+#[test]
+fn a_definite_busy_finishes_the_sequence_but_does_not_block_a_new_selection() {
+    let (mut lab, panel) = open("play-busy");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    panel.borrow_mut().result = Some(json!({"STATE":"BUSY"}));
+    let play1 = play(&v, 1).to_string();
+    for _ in 0..2 {
+        assert_eq!(
+            lab.ask("PUT", PATH, &play1).body["STATUS"]["RESULT"],
+            "BUSY"
+        );
+    }
+    assert_eq!(panel.borrow().jobs.len(), 1);
+    panel.borrow_mut().result = None;
+    assert_eq!(
+        lab.ask("PUT", PATH, &play(&v, 2).to_string()).body["ITEM"],
+        status(2, "PENDING")
+    );
+    panel.borrow_mut().result = Some(json!({"STATE":"STARTED","ID":"17.8.4"}));
+    // Reconnect directly to the next operation without polling sequence two.
+    assert_eq!(
+        lab.ask("PUT", PATH, &play(&v, 3).to_string()).body["ITEM"]["STATE"],
+        "STARTED"
+    );
+    assert_eq!(panel.borrow().jobs.len(), 3);
+}
+
+#[test]
+fn removing_the_controller_cancels_an_accepted_play_without_waiting_for_a_poll() {
+    let (mut lab, panel) = open("play-unpair");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    assert_eq!(
+        lab.ask("PUT", PATH, &play(&v, 1).to_string()).body["ITEM"],
+        status(1, "PENDING")
+    );
+    let folder = "/menu_native/dynamic/tv_settings/system/mobile_devices";
+    let hash = lab.get(folder)["ITEMS"][1]["HASHVAL"].clone();
+    let body = json!({"REQUEST":"ACTION", "HASHVAL":hash, "VALUE":"phone-1"});
+    let reply = lab.ask(
+        "PUT",
+        &format!("{folder}/delete_paired_device"),
+        &body.to_string(),
+    );
+    assert_eq!(reply.body["STATUS"]["RESULT"], "SUCCESS");
+    assert_eq!(panel.borrow().canceled, 1);
+}

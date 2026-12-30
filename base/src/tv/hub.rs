@@ -817,6 +817,8 @@ impl Tv {
         if let Some(web) = visit.web.as_mut() {
             web.presented(frame.web.as_ref());
         }
+        self.library_jobs
+            .presented(frame.ticket, frame.photo.is_some());
     }
 
     pub(crate) fn hub_frame(&self) -> Option<Hub> {

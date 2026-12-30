@@ -176,7 +176,7 @@ pub(super) fn get(
     let result = only["result"].as_str().ok_or(Refusal::FAILURE)?;
     let mut data: Value = serde_json::from_str(result).map_err(|_| Refusal::FAILURE)?;
     if data["STATE"] == "BUSY" {
-        return Err(Refusal::BUSY);
+        return Ok(status(seq, "BUSY"));
     }
     if !approved(&data, request) {
         return Err(Refusal::FAILURE);

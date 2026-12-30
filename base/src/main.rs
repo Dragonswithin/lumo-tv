@@ -427,15 +427,16 @@ fn stay(
             light = tv.light();
             attempt("light", light.map_or(Ok(()), |on| controller.light(on)));
         }
+        // A successful draw may have just released a pending Player
+        // choice. Include that one-shot event before going to sleep.
+        let draw = screen.show(now, &mut tv);
         let other = tv
             .next()
             .into_iter()
             .chain(programs.player.as_ref().and_then(player_link::Player::next))
             .chain(programs.radio.next(&tv))
             .fold(sign, Instant::min);
-        let next = screen
-            .show(now, &mut tv)
-            .map_or(other, |next| next.min(other));
+        let next = draw.map_or(other, |next| next.min(other));
         // A paused movie may never send another frame. Close its
         // channel and display Apps before waiting for another key.
         if tv.close_unplayable_video(now) {

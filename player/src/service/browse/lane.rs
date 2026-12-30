@@ -36,8 +36,8 @@ impl Work {
     fn run(mut self) -> Returned {
         let mut selection = None;
         let data = if self.request.body["OP"] == "PLAY" {
-            // No change to the TV visit until Base independently asks
-            // for this exact page after its next authorized poll.
+            // The accepted operation prepares the destination here. Base
+            // requests this exact page after any previous item has ended.
             let mut staged = Visit::new(self.request.ticket).local_only(self.local);
             let data = self.catalog.play(
                 self.reader.as_mut(),

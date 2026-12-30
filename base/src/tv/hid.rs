@@ -299,6 +299,15 @@ impl Tv {
         if source == Source::Mouse {
             self.touchpad.clear();
         }
+        if matches!(
+            event,
+            Event::Button(..) | Event::Wheel { .. } | Event::Next | Event::Previous
+        ) && self.interrupt_launch(now)
+            && matches!(event, Event::Button(Button::Left, _))
+        {
+            self.pointer.down = None;
+            return None;
+        }
         if let Some(visit) = &mut self.hub {
             visit.forget_shortcut();
         }

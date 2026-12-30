@@ -38,6 +38,7 @@ pub(super) struct Session {
     offered_captions: bool,
     next: Option<Order>,
     link: bool,
+    refused: bool,
     title: Option<String>,
     reload: Option<String>,
     current: Option<Box<Showing>>,
@@ -211,6 +212,27 @@ impl Session {
     pub(super) fn leaving(&mut self, name: &str) {
         if self.current.is_none() && self.title.as_deref() != Some(name) {
             self.title = None;
+            self.refused = false;
+        }
+    }
+
+    // A late socket can follow the page reply, or an opening link can
+    // still be waiting for its first report. Refuse the former until we
+    // leave this private title and stop only this instance of the latter.
+    pub(super) fn interrupt(&mut self, number: u64, page: &str, now: Instant) {
+        if self.title.as_deref() != Some(page) {
+            return;
+        }
+        if !self.link && self.instance.wrapping_add(1) == number {
+            // News and the media socket arrive on independent workers.
+            self.current = None;
+            self.next = None;
+            self.refused = true;
+        } else if self.link && self.instance == number {
+            self.next = Some(Order::Stop);
+            if let Some(film) = &mut self.current {
+                film.expect(Order::Stop, now);
+            }
         }
     }
 
@@ -246,16 +268,21 @@ impl Tv {
 
     /// One connection per title, including a confirmed local MCP launch.
     pub fn player_link(&mut self, ticket: u64) -> bool {
+        let now = Instant::now();
+        self.expire_library_jobs(now);
         let Some(p) = self.hub.as_mut().and_then(|v| v.player.as_mut()) else {
             return false;
         };
         let s = &mut p.movie;
-        if p.ticket != ticket || s.title.is_none() || s.link || s.reload.is_some() {
+        if p.ticket != ticket || s.title.is_none() || s.refused || s.link || s.reload.is_some() {
             return false;
         }
         s.link = true;
         s.instance = s.instance.wrapping_add(1);
         s.offered_captions = false;
+        if s.current.is_some() {
+            self.advance_library_launch(now);
+        }
         true
     }
 
@@ -458,9 +485,13 @@ impl Tv {
         }
         let s = &mut p.movie;
         match news {
-            News::LibraryChanged => self.library_changed(ticket),
+            News::LibraryChanged => {
+                self.interrupt_launch(now);
+                self.library_changed(ticket);
+            }
             News::Film(film) => {
                 if s.title.is_none()
+                    || s.refused
                     || s.next.is_some()
                     || film.taken != s.taken
                     || s.reload.is_some()
@@ -549,6 +580,7 @@ impl Tv {
                 }
             }
         }
+        self.advance_library_launch(now);
     }
 
     pub(in crate::tv) fn movie_deadline(&self) -> Option<Instant> {

@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 mod cursors;
 
 const LIFE: Duration = Duration::from_secs(30);
+// An unanswered choice must never start later just because the phone
+// keeps its browse cursor alive. Keep the outcome for the usual window.
+const START: Duration = Duration::from_secs(10);
 const VISITS: usize = 2;
 // The line server limits requests to 4 KiB. Keep replies small too:
 // local sockets are nonblocking and close on backpressure.
@@ -28,6 +31,7 @@ pub(in crate::tv) struct Jobs {
     // If a phone leaves while the worker is reading, drain that reply
     // before dispatching again. It must not revive the canceled job.
     waiting: Option<Order>,
+    presented: bool,
 }
 
 impl std::fmt::Debug for Jobs {
@@ -56,6 +60,18 @@ enum Stage {
 }
 
 impl Job {
+    fn playing(&self) -> bool {
+        self.begin.is_some() && !matches!(self.stage, Stage::Ready(_))
+    }
+
+    fn deadline(&self) -> Instant {
+        if self.playing() {
+            self.until - (LIFE - START)
+        } else {
+            self.until
+        }
+    }
+
     fn result(&self) -> String {
         match &self.stage {
             Stage::Ready(line) => line.to_string(),
@@ -66,9 +82,12 @@ impl Job {
 
 impl Jobs {
     pub(in crate::tv) fn next(&self) -> Option<Instant> {
+        if self.presented {
+            return Some(Instant::now());
+        }
         self.visits
             .iter()
-            .map(|v| v.until)
+            .map(Job::deadline)
             .chain(self.cursors.next())
             .min()
     }
@@ -83,7 +102,15 @@ impl Jobs {
 
     pub(in crate::tv) fn clear(&mut self) {
         self.visits.clear();
+        self.presented = false;
         self.cursors.expire(None);
+    }
+
+    pub(in crate::tv) fn presented(&mut self, frame: u64, photo: bool) {
+        self.presented = self
+            .visits
+            .iter()
+            .any(|job| matches!(&job.stage, Stage::Launch(plan) if plan.waits_for(frame, photo)));
     }
 
     pub(in crate::tv) fn stop_failed(&mut self) {
@@ -98,13 +125,14 @@ impl Jobs {
         &self,
         live: Option<u64>,
         frame: u64,
+        focus: Option<usize>,
         name: &str,
         page: &lumo_line::page::Page,
         now: Instant,
     ) -> Option<usize> {
         self.visits.iter().find_map(|job| match &job.stage {
-            Stage::Launch(plan) if Some(job.ticket) == live && now < job.until => {
-                plan.focus(frame, name, page)
+            Stage::Launch(plan) if Some(job.ticket) == live && now < job.deadline() => {
+                plan.focus(frame, focus, name, page)
             }
             _ => None,
         })
@@ -114,7 +142,7 @@ impl Jobs {
         &mut self,
         call: Call<'_>,
         now: Instant,
-        allowed: bool,
+        refusal: Option<&'static str>,
     ) -> Result<String, &'static str> {
         let index = self.visits.iter().position(|j| j.visit == call.visit);
         let Some(seq) = call.seq else {
@@ -144,11 +172,13 @@ impl Jobs {
         let Some(order) = call.order else {
             return Ok(state("STALE"));
         };
-        if self.visits.len() >= VISITS {
+        if self.visits.len() >= VISITS
+            || call.begin.is_some() && self.visits.iter().any(Job::playing)
+        {
             return Ok(state("BUSY"));
         }
-        if !allowed {
-            return Ok(state("UNAVAILABLE"));
+        if let Some(reason) = refusal {
+            return Ok(state(reason));
         }
         self.visits.push(Job {
             begin: call.begin,
@@ -280,6 +310,20 @@ fn from_player(lines: &[String], begin: Option<&Begin>) -> Option<Stage> {
 }
 
 impl Tv {
+    // Return true if an OK already in the queue would otherwise pick the
+    // newly drawn row as a local choice during the cancellation itself.
+    pub(in crate::tv) fn interrupt_launch(&mut self, now: Instant) -> bool {
+        let shown = std::mem::take(&mut self.library_jobs.presented);
+        let Some(job) = self.library_jobs.visits.iter_mut().find(|j| j.playing()) else {
+            return false;
+        };
+        let failed = Stage::Ready(state("UNAVAILABLE").into());
+        if let Stage::Launch(plan) = std::mem::replace(&mut job.stage, failed) {
+            plan.interrupt(self, now);
+        }
+        shown
+    }
+
     fn browse_ticket(&self) -> Option<u64> {
         self.library_ticket()
             .filter(|_| self.parts.contains(&&PHONE_CONTROL) && self.value(&PHONE_CONTROL) != 0)
@@ -290,6 +334,11 @@ impl Tv {
             return;
         }
         let ticket = self.browse_ticket();
+        if let Some(job) = self.library_jobs.visits.iter().find(|job| job.playing())
+            && (Some(job.ticket) != ticket || now >= job.deadline() || !self.launch_uncovered())
+        {
+            self.interrupt_launch(now);
+        }
         self.library_jobs.cursors.expire(ticket.map(|t| (t, now)));
         self.library_jobs
             .visits
@@ -310,23 +359,25 @@ impl Tv {
                 let owner = self.player_visit().ok_or(NO_VALUE)?;
                 let visit = call.visit;
                 let seq = call.seq;
-                if call.order.is_none()
-                    && let Some(seq) = seq
-                {
-                    self.advance_library_call(visit, seq, now);
-                }
-                let allowed = call.begin.as_ref().is_none_or(|b| b.ready(self));
-                let jobs = &mut self.library_jobs;
                 if fields.get("touch").is_some() {
-                    jobs.cursors.touch(visit, now);
+                    self.library_jobs.cursors.touch(visit, now);
                     return Ok(state("READY"));
                 }
+                if self.library_jobs.visits.iter().any(|j| {
+                    j.visit == visit
+                        && j.playing()
+                        && seq.is_none_or(|n| n > j.seq && call.order.is_some())
+                }) {
+                    self.interrupt_launch(now);
+                }
+                let refusal = call.begin.as_ref().and_then(|b| b.refusal(self));
+                let jobs = &mut self.library_jobs;
                 if seq.is_none() {
                     jobs.cursors.end(visit);
                 } else if call.order.is_some() && !jobs.cursors.has_room(visit) {
                     return Ok(state("BUSY"));
                 }
-                let answer = jobs.exchange(call, now, allowed)?;
+                let answer = jobs.exchange(call, now, refusal)?;
                 if jobs
                     .visits
                     .iter()
@@ -339,22 +390,30 @@ impl Tv {
         }
     }
 
-    // The phone rechecks access and the identity of the controller before every poll.
-    // Neither worker completion nor a display acknowledgment can authorize a start.
-    fn advance_library_call(&mut self, visit: &str, seq: u32, now: Instant) {
+    // Only a Player reply, a movie event or the exact display acknowledgment
+    // can advance a launch. The accepted request supplies the authorization.
+    pub(in crate::tv) fn advance_library_launch(&mut self, now: Instant) {
+        let presented = std::mem::take(&mut self.library_jobs.presented);
+        self.expire_library_jobs(now);
         let Some(i) = self
             .library_jobs
             .visits
             .iter()
-            .position(|job| job.visit == visit && job.seq == seq)
+            .position(|job| matches!(job.stage, Stage::Launch(_)))
         else {
             return;
         };
         if let Stage::Launch(mut plan) = self.library_jobs.visits[i].stage.clone() {
-            self.library_jobs.visits[i].stage = match plan.advance(self, now) {
+            self.library_jobs.visits[i].stage = match plan.advance(self, now, presented) {
                 Some(data) => Stage::Ready(result(&data.to_string()).into()),
                 None => Stage::Launch(plan),
             };
+        }
+    }
+
+    pub(in crate::tv) fn after_library_draw(&mut self, now: Instant) {
+        if self.library_jobs.presented {
+            self.advance_library_launch(now);
         }
     }
 
@@ -376,7 +435,7 @@ impl Tv {
         })
     }
 
-    pub(in crate::tv) fn hear_library_job(&mut self, reply: &Reply, now: Instant) -> bool {
+    pub(in crate::tv) fn hear_library_job(&mut self, reply: &Reply) -> bool {
         if !reply.ask.library_job() {
             return false;
         }
@@ -384,7 +443,6 @@ impl Tv {
             return true;
         }
         self.library_jobs.waiting = None;
-        self.expire_library_jobs(now);
         if let Some(job) = self
             .library_jobs
             .visits

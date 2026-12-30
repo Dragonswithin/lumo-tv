@@ -34,6 +34,9 @@ impl Program for Rc<RefCell<Panel>> {
                 .unwrap_or_else(|| json!({"STATE":"PENDING"}));
             return Ok(vec![json!({"result":result.to_string()})]);
         }
+        if v["order"] == "state" {
+            return crate::program::tests::Base::new("").ask(v);
+        }
         assert_eq!(v["order"], "library");
         if let Some(alias) = v.get("ask") {
             assert!(tag(alias.as_str().unwrap()));

@@ -363,15 +363,6 @@ impl Catalog {
             reference,
             Some(list),
             |reader, items, at| {
-                // OPEN can cause Base to stop a different film. A list's
-                // progress can lag behind the currently selected edition.
-                let item = &items[at];
-                if resume
-                    && matches!(item.kind, Kind::Film | Kind::Episode | Kind::Video)
-                    && !checked_title(reader, item)?.item.resumable()
-                {
-                    return Err(UNAVAILABLE);
-                }
                 visit
                     .prepare_phone(reader, source, items, at, resume)
                     .map_err(|_| UNAVAILABLE)

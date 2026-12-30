@@ -401,6 +401,7 @@ impl Interface {
         }
         match self.phones.remove(id) {
             Ok(true) => {
+                self.refresh_library();
                 self.pairing.reconsider(&mut *self.base, &self.phones);
                 Ok(())
             }

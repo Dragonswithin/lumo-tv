@@ -384,6 +384,13 @@ pub struct VideoInfo {
 pub struct UsbCursor(pub(crate) crate::usb::Drive);
 
 pub trait Library: Send {
+    /// Keep the server's choice of cut with a prepared title. A separate
+    /// browse reader must never change the edition of the playing film.
+    fn edition(&self) -> Option<Arc<crate::jellyfin::Edition>> {
+        None
+    }
+    fn select_edition(&mut self, _choice: Option<Arc<crate::jellyfin::Edition>>) {}
+
     fn usb_cursor(&self) -> Option<UsbCursor> {
         None
     }

@@ -140,12 +140,18 @@ after its row stays visible for 300 ms. JPEG is padded base64, at most
 ART over Bluetooth gives UNAVAILABLE, including a poll of a Wi-Fi request.
 
 Send PLAY only on a tap. Ask on the phone before replacing a playing or
-paused item. The TV checks the row and the current screen before stopping
-anything. It saves the old position in the usual way. If opening fails,
-the old item stays stopped and the request returns UNAVAILABLE. Poll until
-STARTED or a final refusal. A pending PLAY cannot be replaced. Never start
-another PLAY to recover a lost reply. Poll the original sequence and check
-`/lumo/player` if the outcome is unclear.
+paused item. An accepted PUT gives the TV ten seconds to complete the
+change, even if the phone disconnects. Polls only read the result. The TV
+checks membership, prepares the title and page, then saves the old position
+and stops the old item once. It starts the selected row only after showing it.
+A key press, a blocked screen, loss of permission or the end of the Player
+visit cancels a pending choice. Another PLAY cannot replace a pending one.
+
+BUSY means the TV cannot switch yet, for example during loading, a seek or a
+track change. If opening the new item fails after the switch, the old one
+stays stopped and the request returns UNAVAILABLE. STARTED requires the new
+item's playback ID, except for photos. After a lost answer poll the original
+sequence and check `/lumo/player`. Never submit a second PLAY to recover it.
 
 ### Touchpad
 

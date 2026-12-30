@@ -348,10 +348,12 @@ impl Tv {
 
     /// One of them has answered.
     pub fn hear_guest(&mut self, reply: &Reply, now: Instant) {
-        if self.hear_library_job(reply, now)
+        self.expire_library_jobs(now);
+        if self.hear_library_job(reply)
             || self.hear_library(reply, now)
             || self.hear_hub(reply, now)
         {
+            self.advance_library_launch(now);
             return;
         }
         let mut menu = self.menu.take();
@@ -694,6 +696,9 @@ impl Tv {
     }
 
     fn press_key(&mut self, key: Key, now: Instant) -> Option<Order> {
+        if self.interrupt_launch(now) && self.meaning(key) == Key::Ok {
+            return None;
+        }
         self.leave_library_for(key, now);
         self.pointer.hide();
         // The viewer takes over the page they can see. A delayed phone
@@ -807,10 +812,12 @@ impl Tv {
         if self.timers.pass(&self.settings, now) {
             return Some(self.switch_off(now));
         }
-        order
+        let order = order
             .or_else(|| self.touchpad_frame(now))
             .or_else(|| self.repeat(now))
-            .or_else(|| self.follow_source())
+            .or_else(|| self.follow_source());
+        self.after_library_draw(now);
+        order
     }
 
     fn end_choice(&mut self, now: Instant) -> Option<Order> {
@@ -833,6 +840,7 @@ impl Tv {
             next: now + NEXT_REPEAT,
             ..held
         });
+        self.interrupt_launch(now);
         self.act(held.key, Some(now - held.since), now)
     }
 
