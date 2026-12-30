@@ -90,7 +90,6 @@ fn a_fresh_rear_button_press_requires_the_presented_allow_row() {
     let early = ready - Duration::from_nanos(1);
     tv.physical_press(Key::Down, early);
     tv.physical_press(Key::Ok, early);
-    tv.physical_press(Key::Power, early);
     tv.hid(Event::Key(Key::Down, Press::Down), early);
     tv.hid(Event::Key(Key::Down, Press::Held), ready);
     hidden(&mut tv, ready);
@@ -104,7 +103,7 @@ fn a_fresh_rear_button_press_requires_the_presented_allow_row() {
     assert!(tv.asks().is_empty());
     shown(&mut tv);
     for order in ["press", "hold"] {
-        for key in ["ok", "play_pause", "down", "back", "exit", "power"] {
+        for key in ["ok", "play_pause", "down", "back"] {
             tv.answer(&format!(r#"{{"order":"{order}","key":"{key}"}}"#), ready);
         }
     }
@@ -395,4 +394,112 @@ fn player_locks_and_entries_block_consent_and_playback_gets_a_generic_notice() {
     assert!(tv.notice().is_some_and(|s| s.contains("Library Access")));
     hidden(&mut tv, now);
     assert!(tv.player_order().is_none());
+}
+
+#[test]
+fn volume_does_not_end_or_block_a_question() {
+    let start = Instant::now();
+    let mut tv = settings(start);
+    assert!(tv.ask_library(ALIAS, PHONE, start));
+    let ready = shown(&mut tv);
+    let level = tv.volume();
+    let stamp = lumo_line::controller_time().unwrap();
+    for (extra, key) in [
+        (format!(r#","controller_at":"{stamp}""#), "louder"),
+        (String::new(), "quieter"),
+    ] {
+        let before = tv.volume();
+        tv.answer(
+            &format!(r#"{{"order":"press","key":"{key}"{extra}}}"#),
+            start,
+        );
+        assert_ne!(tv.volume(), before);
+        for expected in [true, false] {
+            tv.answer(
+                &format!(r#"{{"order":"press","key":"mute"{extra}}}"#),
+                start,
+            );
+            assert_eq!(tv.muted(), expected);
+            assert!(tv.library_open() && tv.asks().is_empty());
+        }
+    }
+    assert_eq!(tv.volume(), level);
+    tv.answer(r#"{"order":"hold","key":"louder"}"#, start);
+    tv.pass(start + Duration::from_millis(401));
+    tv.answer(r#"{"order":"release","key":"louder"}"#, ready);
+    assert_eq!(tv.volume(), level + 2);
+    assert!(tv.library_open() && tv.shows_volume());
+    tv.physical_press(Key::Down, ready);
+    shown(&mut tv);
+    tv.physical_press(Key::Ok, ready);
+    assert!(matches!(
+        take(&mut tv).order,
+        Request::Choose {
+            choice: Choice::Switch(true),
+            ..
+        }
+    ));
+}
+
+#[test]
+fn ordinary_escape_keys_never_need_the_questions_guard_or_record_a_decision() {
+    use crate::tv::Order;
+    let now = Instant::now();
+    for key in [
+        Key::Off,
+        Key::Power,
+        Key::Menu,
+        Key::Input,
+        Key::Exit,
+        Key::Home,
+        Key::Socket(crate::input::Input::ALL[4]),
+    ] {
+        let mut tv = settings(now);
+        assert!(tv.ask_library(ALIAS, PHONE, now));
+        let result = if key == Key::Off {
+            tv.answer(r#"{"order":"press","key":"off"}"#, now).1
+        } else {
+            tv.physical_press(key, now)
+        };
+        assert!(!tv.library_open());
+        assert!(tv.asks().iter().all(|a| a.part != &PHONE_CONTROL));
+        match key {
+            Key::Power | Key::Off => assert!(matches!(result, Some(Order::Off | Order::Sleep))),
+            Key::Menu => assert!(tv.menu.is_some()),
+            Key::Input => assert!(tv.choice.is_some()),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn focus_runs_ahead_of_the_picture_but_ok_waits() {
+    let start = Instant::now();
+    let mut tv = open(start);
+    install(&mut tv);
+    let row = |id| Row::new(id, id, Value::Action);
+    answer(
+        &mut tv,
+        "settings",
+        vec![leave(), row("logout"), row("extra")],
+        start,
+    );
+    tv.presented(&scene(&tv, false));
+    for i in 1..=3 {
+        tap(&mut tv, "down", start);
+        assert_eq!(tv.hub.as_ref().unwrap().focus, Some(i));
+    }
+    tv.presented(&scene(&tv, false));
+    assert!(tv.ask_library(ALIAS, PHONE, start));
+    let ready = shown(&mut tv);
+    let then = ready + Duration::from_secs(1);
+    for key in ["down", "down", "ok"] {
+        tap(&mut tv, key, then);
+    }
+    assert_eq!(tv.hub_frame().unwrap().focus, Some(1));
+    assert!(tv.asks().is_empty());
+    tap(&mut tv, "up", then);
+    assert_eq!(tv.hub_frame().unwrap().focus, Some(0));
+    tap(&mut tv, "back", then);
+    assert!(!tv.library_open());
 }

@@ -228,11 +228,10 @@ impl Tv {
             && self.library_wait.is_none()
             && self.foreground().as_deref() == Some(player::ID)
             && self.notice().is_none()
-            && !self.shows_volume()
     }
 
     pub(crate) fn ask_library(&mut self, alias: &str, name: &str, now: Instant) -> bool {
-        if self.library_open() || !self.library_ready() {
+        if self.library_open() || !self.library_ready() || self.shows_volume() {
             return false;
         }
         let Some(phone) = Phone::read(alias, name, false) else {
@@ -281,17 +280,23 @@ impl Tv {
         at: Instant,
         now: Instant,
     ) -> Option<Order> {
-        if let Some(v) = self.hub.as_ref()
+        if self.library_owns(key)
+            && let Some(v) = self.hub.as_ref()
             && let Some(p) = &v.player
-            && (p.library.is_some()
-                || v.row().is_some_and(|r| r.id == LINK) && self.library_clear())
-            && (!v.presented
-                || p.library_shown.is_none_or(|shown| at < shown)
-                || p.library
-                    .as_ref()
-                    .is_some_and(|b| b.ready.is_none_or(|ready| at < ready)))
         {
-            return None;
+            if p.library
+                .as_ref()
+                .is_some_and(|b| b.ready.is_none_or(|ready| at < ready))
+            {
+                return None;
+            }
+            if self.meaning(key) == Key::Ok
+                && (p.library.is_some()
+                    || v.row().is_some_and(|r| r.id == LINK) && self.library_clear())
+                && (!v.presented || p.library_shown.is_none_or(|shown| at < shown))
+            {
+                return None;
+            }
         }
         self.physical_press(key, now)
     }
@@ -309,11 +314,43 @@ impl Tv {
     pub(in crate::tv) fn library_hid(&mut self, input: Event, now: Instant) -> bool {
         match input {
             Event::Key(key, Press::Down) => self.library_key(key, now),
+            Event::Key(key, _) => self.library_open() && self.library_owns(key),
             _ => self.library_open(),
         }
     }
 
+    pub(in crate::tv) fn library_owns(&self, key: Key) -> bool {
+        matches!(
+            self.meaning(key),
+            Key::Up | Key::Down | Key::Left | Key::Right | Key::Ok | Key::Back
+        )
+    }
+
+    pub(in crate::tv) fn leave_library_for(&mut self, key: Key, now: Instant) {
+        if self.library_open()
+            && matches!(
+                self.meaning(key),
+                Key::Off
+                    | Key::Power
+                    | Key::Home
+                    | Key::Exit
+                    | Key::Menu
+                    | Key::Input
+                    | Key::Socket(_)
+                    | Key::Link
+                    | Key::PictureMode
+                    | Key::Size
+                    | Key::Listen
+            )
+        {
+            self.show_library(None, now);
+        }
+    }
+
     fn library_key(&mut self, key: Key, now: Instant) -> bool {
+        if !self.library_owns(key) {
+            return false;
+        }
         let key = self.meaning(key);
         let Some(panel) = self.library_panel() else {
             if key != Key::Ok
@@ -333,11 +370,10 @@ impl Tv {
         if panel.ready.is_none_or(|at| at > now) || now >= panel.until {
             return true;
         }
-        if matches!(key, Key::Power | Key::Off) {
-            self.show_library(None, now);
-            return false;
-        }
-        if !self.library_ready() || self.player_has_media() {
+        if !self.library_clear()
+            || self.player_has_media()
+            || (key == Key::Ok && !self.library_ready())
+        {
             return true;
         }
         let selected = panel.focus;
@@ -371,10 +407,6 @@ impl Tv {
                 return true;
             }
             (_, Key::Back) => None,
-            (_, Key::Exit | Key::Home) => {
-                self.show_library(None, now);
-                return false;
-            }
             (Screen::List(phones), Key::Ok) => {
                 phones.get(selected).cloned().map(|phone| Screen::Confirm {
                     phone,

@@ -676,7 +676,7 @@ impl Tv {
 
     /// A key went down.
     pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
-        if self.library_open() {
+        if self.library_open() && self.library_owns(key) {
             return None;
         }
         // A separate remote has taken over. A queued tap must never
@@ -686,6 +686,7 @@ impl Tv {
     }
 
     fn press_key(&mut self, key: Key, now: Instant) -> Option<Order> {
+        self.leave_library_for(key, now);
         self.pointer.hide();
         // The viewer takes over the page they can see. A delayed phone
         // confirmation can no longer act after even a single key press.
