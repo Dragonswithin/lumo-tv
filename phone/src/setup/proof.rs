@@ -114,6 +114,12 @@ pub(super) mod tests {
                 "161f08873bc12fee68d1f7a463b75a0943e14ac504cdaf8dd32d1175be758d6f",
                 "1929",
             ),
+            (
+                "Phone 121",
+                62,
+                "3c26ab0581c495fff7ad8b7d5327a95edc84a9756aca5e9928a1b26a5f223755",
+                "0002",
+            ),
         ] {
             let id = "lumo-remote-test";
             assert_eq!(bound(&channel, id, name).unwrap().len(), length);
