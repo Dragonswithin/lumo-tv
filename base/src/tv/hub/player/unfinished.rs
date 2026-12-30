@@ -43,7 +43,8 @@ impl Unfinished {
     /// `page` is the one that has started it. Music goes on by its list, which a new visit cannot name.
     pub fn of(film: &Film, page: Option<&str>, now: Instant) -> Option<Self> {
         let (kind, id) = page.filter(|_| film.has_pictures())?.split_once('.')?;
-        matches!(kind, "title" | "chapters").then(|| Self {
+        // A phone launch page belongs to one Player visit only.
+        (matches!(kind, "title" | "chapters") && !id.starts_with("phone-")).then(|| Self {
             source: None,
             page: format!("title.{id}"),
             seen: now,

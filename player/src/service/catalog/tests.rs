@@ -101,8 +101,8 @@ fn catalog_limits_escaped_bytes_and_keeps_references_stable() {
     assert_eq!(long["ROWS"].as_array().unwrap().len(), 20);
     assert_eq!(short["LIST"], second["LIST"]);
     assert_eq!(short["LIST"], long["LIST"]);
-    assert_eq!(short["ROWS"][0], long["ROWS"][0]);
-    assert_eq!(second["ROWS"][0], long["ROWS"][next]);
+    assert_eq!(short["ROWS"][0]["REF"], long["ROWS"][0]["REF"]);
+    assert_eq!(second["ROWS"][0]["REF"], long["ROWS"][next]["REF"]);
     let last = catalog.read(&mut library, false, &page(films, 5000), 4096);
     assert_eq!(last["ROWS"], json!([]));
     assert!(last["NEXT_OFFSET"].is_null());
@@ -196,6 +196,7 @@ fn catalog_filters_controls_bounds_unicode_and_omits_locations() {
         &mut Sample::default(),
         &rows.items[0],
         row["REF"].as_str().unwrap(),
+        true,
     )
     .unwrap();
     assert_eq!(title["ABOUT"], "");
@@ -431,8 +432,257 @@ fn catalog_names_keep_slashes_and_only_location_words_leave_descriptions() {
     let row = &shown["ROWS"][0];
     assert_eq!(row["NAME"], "Up \\ Down / Live");
     assert_eq!(row["SUBTITLE"], "The /Players \\ Band");
-    let title = rows::title(&mut Sample::default(), &rows.items[0], "reference").unwrap();
+    let title = rows::title(&mut Sample::default(), &rows.items[0], "reference", true).unwrap();
     assert_eq!(title["ROW"]["NAME"], row["NAME"]);
     assert_eq!(title["ROW"]["SUBTITLE"], row["SUBTITLE"]);
     assert_eq!(title["ABOUT"], "Before and or after");
+}
+
+fn select(page: &Value, name: &str, mode: &str) -> Value {
+    json!({"VERSION":1, "OP":"PLAY", "VISIT":VISIT, "SEQ":4, "LIST":page["LIST"],
+        "REF":token(page, name), "MODE":mode})
+}
+
+#[test]
+fn catalog_play_film_needs_the_matching_presented_page_and_one_action() {
+    use crate::pages::{Effect, Visit};
+    use lumo_line::{
+        page::{Choice, Order, Page, Value as PageValue},
+        player,
+    };
+    let mut library = Sample::default();
+    let mut catalog = Catalog::default();
+    let mut visit = Visit::new(8);
+    let root = catalog.read(&mut library, false, &page("ROOT", 0), 3936);
+    let find = search(token(&root, "Jellyfin"), "Blue Hour");
+    let found = catalog.read(&mut library, false, &find, 3936);
+    let play = select(&found, "Blue Hour", "RESUME");
+    let row = &found["ROWS"][0];
+    assert_eq!(row["FLAGS"], json!(["TITLE", "PLAY", "RESUME"]));
+    let opened = catalog.play(&mut library, false, &play, &mut visit);
+    assert_eq!(opened["STATE"], "OPEN");
+    assert_eq!(opened["ROW"], 0);
+    assert_eq!(opened["ACTION"], "RESUME");
+    let page = opened["PAGE"].as_str().unwrap();
+    assert!(page.starts_with("title.phone-"));
+    let address = player::address(8, page);
+    let choose = Order::Choose {
+        page: address.clone(),
+        row: "resume".into(),
+        choice: Choice::Action,
+    };
+    assert!(visit.request(&mut library, &choose, false).is_err());
+    let open = Order::Page(address.clone());
+    assert!(visit.request(&mut library, &open, true).is_err());
+    let reply = visit.request(&mut library, &open, false).unwrap();
+    assert_eq!(reply.effect, Effect::None);
+    let view = Page::read(&reply.lines, &address).unwrap();
+    assert_eq!(view.rows[0].value, PageValue::Action);
+    assert_eq!(view.rows[0].id, "resume");
+    assert!(visit.offer().is_none());
+    assert!(visit.request(&mut library, &choose, true).is_err());
+    let effect = visit.request(&mut library, &choose, false).unwrap().effect;
+    let Effect::Play(start) = effect else {
+        panic!()
+    };
+    assert_eq!(start.title.item.name, "Blue Hour");
+    assert_eq!(start.from.as_secs(), 43 * 60);
+    assert!(visit.request(&mut library, &choose, false).is_err());
+    let after = visit.request(&mut library, &open, false).unwrap();
+    assert_eq!(
+        Page::read(&after.lines, &address).unwrap().rows[0].value,
+        PageValue::Leave
+    );
+}
+
+#[test]
+fn catalog_rejects_an_expired_film_position_before_replacing_playback() {
+    let mut library = Sample::default();
+    let mut catalog = Catalog::default();
+    let mut staging = Visit::new(8);
+    let root = catalog.read(&mut library, false, &page("ROOT", 0), 16224);
+    let find = search(token(&root, "Jellyfin"), "Blue Hour");
+    let found = catalog.read(&mut library, false, &find, 16224);
+    let play = select(&found, "Blue Hour", "RESUME");
+    assert!(found["ROWS"][0]["RESUME_MS"].is_number());
+    // The film stays in search results after its last bookmark is cleared.
+    let id = library.search("Blue Hour").unwrap().remove(0).id;
+    library.mark(&id, false).unwrap();
+    assert_eq!(
+        catalog.play(&mut library, false, &play, &mut staging),
+        json!({"STATE":UNAVAILABLE})
+    );
+    assert!(staging.pending_phone.is_none());
+    let start = select(&found, "Blue Hour", "START");
+    assert_eq!(
+        catalog.play(&mut library, false, &start, &mut staging)["STATE"],
+        "OPEN"
+    );
+}
+
+#[test]
+fn catalog_play_checks_membership_authority_and_cancellation() {
+    use crate::pages::Visit;
+    use lumo_line::{page::Order, player};
+    let mut library = Sample::default();
+    let mut catalog = Catalog::default();
+    let mut visit = Visit::new(8);
+    let root = catalog.read(&mut library, false, &page("ROOT", 0), 4096);
+    let home = catalog.read(
+        &mut library,
+        false,
+        &page(token(&root, "Jellyfin"), 0),
+        4096,
+    );
+    let shelf = catalog.read(
+        &mut library,
+        false,
+        &page(token(&home, "Continue Watching"), 0),
+        4096,
+    );
+    let mut play = select(&shelf, "Blue Hour", "START");
+    let open = catalog.play(&mut library, false, &play, &mut visit);
+    let page = Order::Page(player::address(8, open["PAGE"].as_str().unwrap()));
+    visit.cancel_phone();
+    assert!(visit.request(&mut library, &page, false).is_err());
+    assert_eq!(
+        catalog.play(&mut library, true, &play, &mut visit)["STATE"],
+        UNAVAILABLE
+    );
+    play["LIST"] = home["LIST"].clone();
+    assert_eq!(
+        catalog.play(&mut library, false, &play, &mut visit)["STATE"],
+        UNAVAILABLE
+    );
+    play["LIST"] = shelf["LIST"].clone();
+    let id = catalog
+        .recheck(
+            &mut library,
+            false,
+            play["REF"].as_str().unwrap(),
+            None,
+            |_, items, index| Ok(items[index].id.clone()),
+        )
+        .unwrap();
+    library.mark(&id, true).unwrap();
+    assert_eq!(
+        catalog.play(&mut library, false, &play, &mut visit)["STATE"],
+        UNAVAILABLE
+    );
+}
+
+#[test]
+fn catalog_play_music_preserves_the_whole_queue_after_a_later_offset() {
+    use crate::pages::{Effect, Visit};
+    use lumo_line::{
+        page::{Choice, Order},
+        player,
+    };
+    let mut library = Sample::default();
+    let mut catalog = Catalog::default();
+    let mut visit = Visit::new(8);
+    let root = catalog.read(&mut library, false, &page("ROOT", 0), 4096);
+    let found = catalog.read(
+        &mut library,
+        false,
+        &search(token(&root, "Jellyfin"), "Low Water"),
+        4096,
+    );
+    let songs = catalog.read(
+        &mut library,
+        false,
+        &page(token(&found, "Low Water"), 1),
+        4096,
+    );
+    let mut play = select(&songs, "Harbor Wall", "RESUME");
+    assert_eq!(
+        catalog.play(&mut library, false, &play, &mut visit)["STATE"],
+        UNAVAILABLE
+    );
+    play["MODE"] = "START".into();
+    let open = catalog.play(&mut library, false, &play, &mut visit);
+    assert_eq!(open["ACTION"], "START");
+    let page = player::address(8, open["PAGE"].as_str().unwrap());
+    visit
+        .request(&mut library, &Order::Page(page.clone()), false)
+        .unwrap();
+    let choose = Order::Choose {
+        page,
+        row: "start".into(),
+        choice: Choice::Action,
+    };
+    let Effect::Music(queue) = visit.request(&mut library, &choose, false).unwrap().effect else {
+        panic!()
+    };
+    assert_eq!(queue.at, 1);
+    assert_eq!(queue.songs[0].name, "Morning Ferry");
+    assert_eq!(queue.songs[2].name, "Tide Table");
+    assert_eq!(queue.songs.len(), 4);
+}
+
+#[test]
+fn catalog_play_wire_flags_follow_the_transport() {
+    let mut item = Item::new("media".into(), Kind::Photo, "Photo".into());
+    item.art = Some("art".into());
+    let mut catalog = Catalog::default();
+    let list = catalog.list(Path::Source(Source::Immich)).unwrap();
+    let rows = Rows::items(vec![item.clone(), item.clone()]);
+    let snapshot = rows.snapshot(&list.id, Instant::now()).unwrap();
+    let radio = snapshot.page(list, 1, 8, 3936).unwrap();
+    let wifi = snapshot.page(list, 1, 20, 16224).unwrap();
+    assert_eq!(radio["ROWS"][0]["REF"], wifi["ROWS"][0]["REF"]);
+    assert_eq!(snapshot.page(list, 1, 8, 3936).unwrap(), radio);
+    assert_eq!(radio["ROWS"][0]["FLAGS"], json!(["TITLE", "PLAY"]));
+    assert_eq!(wifi["ROWS"][0]["FLAGS"], json!(["TITLE", "PLAY", "ART"]));
+    assert_eq!(
+        rows::title(&mut Sample::default(), &item, "x", true).unwrap()["ROW"]["FLAGS"],
+        radio["ROWS"][0]["FLAGS"]
+    );
+    assert_eq!(
+        rows::title(&mut Sample::default(), &item, "x", false).unwrap()["ROW"]["FLAGS"],
+        wifi["ROWS"][0]["FLAGS"]
+    );
+}
+
+#[test]
+fn catalog_art_rechecks_live_visibility_and_omits_identifiers() {
+    const CAP: usize = 34 * 1024 - 160;
+    let mut library = Sample::default();
+    let mut catalog = Catalog::default();
+    let root = catalog.read(&mut library, false, &page("ROOT", 0), 16224);
+    let sources = catalog.read(
+        &mut library,
+        false,
+        &page(token(&root, "Jellyfin"), 0),
+        16224,
+    );
+    let watching = catalog.read(
+        &mut library,
+        false,
+        &page(token(&sources, "Continue Watching"), 0),
+        16224,
+    );
+    let reference = token(&watching, "Blue Hour");
+    let art = json!({"VERSION":1,"VISIT":VISIT,"SEQ":4,"OP":"ART","REF":reference});
+    assert_eq!(
+        catalog.read(&mut library, false, &art, 3936)["STATE"],
+        UNAVAILABLE
+    );
+    let picture = catalog.read(&mut library, false, &art, CAP);
+    assert_eq!(picture["STATE"], "ART");
+    assert_eq!(picture.as_object().unwrap().len(), 2);
+    let jpeg = picture["JPEG"].as_str().unwrap();
+    assert!(jpeg.starts_with("/9j/") && jpeg.len() <= 32 * 1024 && jpeg.len().is_multiple_of(4));
+    let id = library.search("Blue Hour").unwrap().remove(0).id;
+    library.mark(&id, true).unwrap();
+    assert_eq!(
+        catalog.read(&mut library, false, &art, CAP),
+        json!({"STATE":UNAVAILABLE})
+    );
+    for cap in [3936, 16224] {
+        assert_eq!(
+            catalog.read(&mut library, false, &title(reference), cap),
+            json!({"STATE":UNAVAILABLE})
+        );
+    }
 }

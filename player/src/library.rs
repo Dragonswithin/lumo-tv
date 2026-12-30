@@ -150,6 +150,13 @@ pub struct Item {
 }
 
 impl Item {
+    pub(crate) fn resumable(&self) -> bool {
+        self.kind.plays()
+            && !self.is_seen
+            && self.position.as_millis() > 0
+            && self.position < self.length
+    }
+
     /// Something of which only this is known.
     pub fn new(id: String, kind: Kind, name: String) -> Self {
         Self {
@@ -372,7 +379,18 @@ pub struct VideoInfo {
     pub turned: bool,
 }
 
+/// A checked folder for an explicit USB selection. No paths or keys
+/// cross the page boundary. The underlying mount stays pinned.
+pub struct UsbCursor(pub(crate) crate::usb::Drive);
+
 pub trait Library: Send {
+    fn usb_cursor(&self) -> Option<UsbCursor> {
+        None
+    }
+    fn select_usb(&mut self, _cursor: UsbCursor) -> Result<Home> {
+        Err(crate::usb::CHANGED)
+    }
+
     /// An isolated view of the current sign-ins for one TV visit. This
     /// copies no playback state, writable login files or live USB mount.
     fn phone_reader(&self) -> Option<Box<dyn Library>> {

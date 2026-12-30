@@ -6,6 +6,7 @@ mod tests;
 
 use crate::library::{Account, Home, Item, Kind, Library, MOST_ITEMS, Source, Special};
 use crate::logins::random_id;
+use crate::pages::Visit;
 use rows::{Rows, Shelf, Snapshot};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -121,6 +122,14 @@ impl Path {
 
 fn leaf(kind: Kind) -> bool {
     kind.plays() || kind == Kind::Photo
+}
+
+fn checked_title(reader: &mut dyn Library, item: &Item) -> Result<crate::library::Title> {
+    reader
+        .title(&item.id)
+        .ok()
+        .filter(|title| title.item.id == item.id && title.item.kind == item.kind)
+        .ok_or(UNAVAILABLE)
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -308,6 +317,68 @@ impl Catalog {
         })
     }
 
+    /// A one-use handoff. Only Base sees the private page name.
+    pub(super) fn play(
+        &mut self,
+        library: &mut dyn Library,
+        local: bool,
+        request: &Value,
+        visit: &mut Visit,
+    ) -> Value {
+        match self.prepare(library, local, request, visit) {
+            Ok((page, row, action)) => {
+                json!({"STATE":"OPEN", "PAGE":page, "ROW":row, "ACTION":action})
+            }
+            Err(state) => json!({"STATE":state}),
+        }
+    }
+
+    fn prepare(
+        &mut self,
+        library: &mut dyn Library,
+        local: bool,
+        request: &Value,
+        visit: &mut Visit,
+    ) -> Result<(String, usize, &'static str)> {
+        if request["VISIT"] != self.visit || !self.connected() {
+            return Err(STALE);
+        }
+        let resume = match request["MODE"].as_str() {
+            Some("START") => false,
+            Some("RESUME") => true,
+            _ => return Err(UNAVAILABLE),
+        };
+        let list = request["LIST"].as_str().ok_or(UNAVAILABLE)?;
+        let reference = request["REF"].as_str().ok_or(UNAVAILABLE)?;
+        let source = self
+            .lists
+            .iter()
+            .find(|s| s.id == list)
+            .ok_or(STALE)?
+            .path
+            .source()?;
+        self.recheck(
+            library,
+            local,
+            reference,
+            Some(list),
+            |reader, items, at| {
+                // OPEN can cause Base to stop a different film. A list's
+                // progress can lag behind the currently selected edition.
+                let item = &items[at];
+                if resume
+                    && matches!(item.kind, Kind::Film | Kind::Episode | Kind::Video)
+                    && !checked_title(reader, item)?.item.resumable()
+                {
+                    return Err(UNAVAILABLE);
+                }
+                visit
+                    .prepare_phone(reader, source, items, at, resume)
+                    .map_err(|_| UNAVAILABLE)
+            },
+        )
+    }
+
     fn query(
         &mut self,
         library: &mut dyn Library,
@@ -332,9 +403,23 @@ impl Catalog {
                 }
                 Path::Search(source, query.into())
             }
+            Some("ART") if cap > 4096 => {
+                return self.recheck(
+                    library,
+                    local,
+                    reference,
+                    None,
+                    |reader, mut items, index| {
+                        let item = items.swap_remove(index);
+                        drop(items);
+                        let jpeg = super::thumbnail::jpeg(reader, &item).ok_or(UNAVAILABLE)?;
+                        Ok(json!({"STATE":"ART", "JPEG":jpeg}))
+                    },
+                );
+            }
             Some("TITLE") => {
                 return self.recheck(library, local, reference, None, |reader, items, index| {
-                    rows::title(reader, &items[index], reference)
+                    rows::title(reader, &items[index], reference, cap <= 4096)
                 });
             }
             _ => return Err(UNAVAILABLE),

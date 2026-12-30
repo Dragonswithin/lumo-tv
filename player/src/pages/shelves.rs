@@ -7,7 +7,7 @@ use crate::library::{Home, Item, Kind, books};
 use player::browse::Section;
 use std::time::Duration;
 
-const ROWS: usize = 56; // eight groups of seven visible rows
+pub(super) const ROWS: usize = 56; // eight groups of seven visible rows
 const TRAIL: usize = 24; // as many pages as Base can go back
 const BEGUN: usize = 12;
 
@@ -304,6 +304,7 @@ impl Shelf {
 
 impl Visit {
     pub(super) fn clear_shelves(&mut self) {
+        self.cancel_phone();
         self.source = None;
         self.home = None;
         self.shelf = None;

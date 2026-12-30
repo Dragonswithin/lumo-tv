@@ -14,6 +14,8 @@ use lumo_line::{
 };
 use std::time::{Duration, Instant};
 
+mod launch;
+pub(in crate::tv) use launch::{Begin, Launch};
 mod library;
 mod litefin;
 mod movie;
@@ -376,6 +378,7 @@ impl Tv {
         if self.player_visit() != Some(ticket) {
             return true;
         }
+        let live = self.library_ticket();
         let Some(visit) = self.hub.as_mut() else {
             return true;
         };
@@ -414,6 +417,25 @@ impl Tv {
             self.say(if why.is_empty() { UNAVAILABLE } else { &why }, now);
             return true;
         }
+        let beside = visit.player.as_ref().is_some_and(|p| p.beside);
+        if beside
+            && visit
+                .player
+                .as_ref()
+                .is_some_and(|p| !launch::beside(&p.name, answer.go.as_deref().unwrap_or(name)))
+        {
+            self.player_failed(ticket, now);
+            return true;
+        }
+        let first = !beside
+            && launch::private(name)
+            && visit
+                .player
+                .as_ref()
+                .is_some_and(|p| p.name != name && !p.history.iter().any(|h| h.name == name));
+        if first && answer.go.as_deref().is_some_and(|next| next != name) {
+            return true;
+        }
         let name = answer.go.as_deref().unwrap_or(name);
         if name == FILM
             && let Some(p) = &mut visit.player
@@ -441,6 +463,14 @@ impl Tv {
             self.player_failed(ticket, now);
             return true;
         };
+        // A canceled launch cannot replace the current page with a
+        // late answer. Reloads of an already shown page remain ordinary.
+        let target = self
+            .library_jobs
+            .focus(live, self.hub_ticket, name, &page, now);
+        if first && target.is_none() {
+            return true;
+        }
         let source = player::browse::Source::read(name);
         let is_signed_in =
             (name == ROOT || source.is_some()) && page.rows.iter().any(|row| row.id == "search");
@@ -473,6 +503,18 @@ impl Tv {
             library::offer(&mut page);
         }
         visit.accept_player_page(name, page, now);
+        if let Some(i) = target
+            && let Some(p) = &mut visit.player
+        {
+            // A phone can pick a different source. Back must not
+            // lead through the previous source's private pages.
+            p.history.clear();
+            p.history.push(Place {
+                name: ROOT.into(),
+                row: None,
+            });
+            visit.focus = Some(i);
+        }
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         if let Some(page) = unfinished.filter(|_| is_signed_in) {
             self.ask_player(&page, None, now);

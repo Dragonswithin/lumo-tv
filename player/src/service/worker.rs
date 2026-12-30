@@ -40,6 +40,7 @@ pub(super) enum Job {
     Page {
         client: u64,
         order: Order,
+        selection: Option<Box<crate::pages::PhoneSelection>>,
         watching: bool,
         /// Which song of the music plays.
         song: Option<usize>,
@@ -109,6 +110,7 @@ impl Session {
     fn sources(&mut self, library: &dyn Library, access: Access, out: &mut Slot<Delivery>) {
         let accounts = Accounts::read(library);
         if self.accounts != accounts {
+            self.visit.cancel_phone();
             self.accounts = accounts;
             out.put(Delivery {
                 owner: self.owner,
@@ -211,6 +213,7 @@ fn run(
                 client,
                 clients,
                 order,
+                selection,
                 watching,
                 song,
                 position,
@@ -219,7 +222,9 @@ fn run(
                 room.visit.clients = clients;
                 room.visit.song = song;
                 room.visit.position = position;
+                room.visit.pending_phone = selection;
                 let reply = room.visit.request(library.as_mut(), &order, watching);
+                room.visit.pending_phone = None;
                 // Before the base can ask for one of this page.
                 pictures.set(library.pictures());
                 Answer::Page {

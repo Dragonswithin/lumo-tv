@@ -16,7 +16,13 @@ pub(super) fn valid(request: &Value, count: usize) -> bool {
         && request["OFFSET"].as_u64().is_some_and(|n| n <= 5000);
     match request["OP"].as_str() {
         Some("ASK") => count == 4,
-        Some("TITLE") => named && count == 5,
+        Some("TITLE" | "ART") => named && count == 5,
+        Some("PLAY") => {
+            named
+                && count == 7
+                && reference(&request["LIST"])
+                && matches!(request["MODE"].as_str(), Some("START" | "RESUME"))
+        }
         Some("LIST") => (named || request["REF"] == "ROOT") && page && count == 7,
         Some("SEARCH") => {
             named
@@ -80,9 +86,39 @@ fn row(r: &Value) -> bool {
         })
 }
 
+// Only accept Player's bounded, padded encoding. There is no reason for
+// Phone to feed an image to another decoder.
+fn artwork(s: &str) -> bool {
+    if !(4..=32768).contains(&s.len()) || !s.len().is_multiple_of(4) || !s.starts_with("/9j/") {
+        return false;
+    }
+    let data = s.trim_end_matches('=');
+    let Some(&last) = data.as_bytes().last() else {
+        return false;
+    };
+    data.bytes()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
+        && match s.len() - data.len() {
+            0 => true,
+            1 => b"AEIMQUYcgkosw048".contains(&last),
+            2 => b"AQgw".contains(&last),
+            _ => false,
+        }
+}
+
 fn approved(data: &Value, request: &Value) -> bool {
     match data["STATE"].as_str() {
         Some("PENDING" | "UNAVAILABLE" | "STALE" | "CLOSED") => shape(data, 1),
+        Some("STARTED") => {
+            shape(data, 2)
+                && request["OP"] == "PLAY"
+                && data
+                    .get("ID")
+                    .is_some_and(|id| id.is_null() || super::super::player_id(id))
+        }
+        Some("ART") => {
+            shape(data, 2) && request["OP"] == "ART" && data["JPEG"].as_str().is_some_and(artwork)
+        }
         Some("PAGE") => {
             shape(data, 4)
                 && matches!(request["OP"].as_str(), Some("LIST" | "SEARCH"))
@@ -110,7 +146,7 @@ fn approved(data: &Value, request: &Value) -> bool {
 }
 
 pub(super) fn fits(request: &Value, radio: bool) -> bool {
-    !radio || request["LIMIT"].as_u64().unwrap_or(0) <= 8
+    !radio || (request["OP"] != "ART" && request["LIMIT"].as_u64().unwrap_or(0) <= 8)
 }
 
 pub(super) fn get(

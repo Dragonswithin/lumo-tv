@@ -636,6 +636,14 @@ explicit refusals, use Settings to turn access on. During playback the TV
 shows a short notice and leaves the video running. The existing playback
 controls work independently of this choice.
 
+With access on, browse an open Player library from the phone. Covers
+load over Wi-Fi. Choosing a song keeps the rest of the queue. To replace
+something playing or paused, confirm on the phone. The TV first checks
+that the new item is still available, then stops the old one and saves
+its position as Back does. If the new item fails to open, the TV shows
+the error and stays stopped. Revoking access ends browsing and leaves
+anything already playing alone.
+
 ### Assistant Access
 
 Open **Player → Settings → Assistant Access** after signing in.

@@ -21,22 +21,36 @@ const SOON: Duration = Duration::from_secs(5);
 /// Of all files together, in bytes. Most have less than one million.
 const ROOM: usize = 6 << 20;
 
+// Share ownership of the downloaded buffer without copying all its bytes
+// while the other picture thread may already be decoding a preview.
+type Preview = Arc<Vec<u8>>;
+type Cache = Mutex<Vec<(String, Preview)>>;
+
 pub(super) struct Prints {
     client: Client,
     /// The last one that somebody wanted is at the end.
-    kept: Mutex<Vec<(String, Arc<[u8]>)>>,
+    kept: Option<Cache>,
 }
 
 impl Prints {
     pub fn new(client: Client) -> Self {
         Self {
             client,
-            kept: Mutex::default(),
+            kept: Some(Mutex::default()),
         }
     }
 
-    fn file(&self, path: String) -> Option<Arc<[u8]>> {
-        let kept = || self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+    // The phone operates on a separate connection pool and keeps no
+    // second copy of the TV's full-size previews between requests.
+    pub fn uncached(client: Client) -> Self {
+        Self { client, kept: None }
+    }
+
+    fn file(&self, path: String) -> Option<Preview> {
+        let Some(cache) = &self.kept else {
+            return Some(self.client.photo(&path, Instant::now() + SOON).ok()?.into());
+        };
+        let kept = || cache.lock().unwrap_or_else(PoisonError::into_inner);
         let known = {
             let mut kept = kept();
             let at = kept.iter().position(|(name, _)| *name == path);
@@ -49,7 +63,7 @@ impl Prints {
         };
         let mut kept = kept();
         kept.push((path, file.clone()));
-        while kept.len() > 1 && kept.iter().map(|(_, file)| file.len()).sum::<usize>() > ROOM {
+        while kept.iter().map(|(_, file)| file.capacity()).sum::<usize>() > ROOM {
             kept.remove(0);
         }
         Some(file)
@@ -65,7 +79,9 @@ impl Pictures for Prints {
             Name::Face(id) => (format!("/api/people/{id}/thumbnail"), MOST),
             _ => return None,
         };
-        let png::Image { size, colors } = jpeg::read(&self.file(path)?, room)?;
+        let file = self.file(path)?;
+        let _space = jpeg::PHOTO.lock().ok()?;
+        let png::Image { size, colors } = jpeg::read(&file, room)?;
         Some(Art {
             name: name.into(),
             size,

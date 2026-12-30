@@ -6,6 +6,7 @@ mod assistant;
 mod browse;
 mod catalog;
 mod easel;
+mod thumbnail;
 mod worker;
 use crate::library::Library;
 use crate::pages::{Access, Effect, Reply};
@@ -248,7 +249,7 @@ impl Service {
         }
         let reply = if name.is_empty() && matches!(order, page::Order::Page(_)) {
             Ok(settings().lines(name))
-        } else if let Some((ticket, _)) = player::read_address(name)
+        } else if let Some((ticket, page_name)) = player::read_address(name)
             && let Some(room) = self
                 .room
                 .as_mut()
@@ -256,6 +257,11 @@ impl Service {
         {
             if room.pending.is_none() {
                 let job = Job::Page {
+                    selection: if matches!(order, page::Order::Page(_)) {
+                        self.browsers.selection(page_name)
+                    } else {
+                        None
+                    },
                     clients: room.assistants.count(),
                     client,
                     order: order.clone(),

@@ -125,6 +125,7 @@ impl Immich {
     pub(crate) fn isolate(&mut self) {
         if let Some(session) = &mut self.session {
             session.client.isolate();
+            session.prints = Arc::new(Prints::uncached(session.client.clone()));
         }
     }
 

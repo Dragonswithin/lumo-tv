@@ -4,6 +4,7 @@ use lumo_line::player::News;
 use serde_json::{Value as Json, json};
 
 mod cursors;
+mod launch;
 
 const FIRST: &str = "00112233445566778899aabbccddeeff";
 const SECOND: &str = "ffeeddccbbaa99887766554433221100";

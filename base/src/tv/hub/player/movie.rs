@@ -34,7 +34,7 @@ pub(super) struct Session {
     taken: u64,
     // One Player visit can play several titles, including the same
     // title twice. Invalidate old settings after each new media link.
-    instance: u64,
+    pub(super) instance: u64,
     offered_captions: bool,
     next: Option<Order>,
     link: bool,
@@ -293,6 +293,22 @@ impl Tv {
         Some((id, s, c))
     }
 
+    pub(super) fn launched_item(&self, number: u64, page: &str) -> Option<String> {
+        let (id, session, showing) = self.transport_item()?;
+        (showing.begun && session.instance == number && session.title.as_deref() == Some(page))
+            .then_some(id)
+    }
+
+    /// A phone can replace the confirmed playing or paused item. Never
+    /// stop something that has advanced to another track or is seeking.
+    pub(super) fn replaceable_item(&self) -> Option<String> {
+        let (id, session, showing) = self.transport_item()?;
+        (session.next.is_none()
+            && session.taken == showing.film.taken
+            && matches!(showing.film.state, State::Plays | State::Paused))
+        .then_some(id)
+    }
+
     /// Read the current report even when the transient TV bar is hidden.
     /// No additional Player request, timer or playback clock.
     pub(in crate::tv) fn player_transport(&self, now: Instant) -> Value {
@@ -514,6 +530,9 @@ impl Tv {
             News::Nothing(why) => {
                 if s.current.take().is_none() && !s.link {
                     return;
+                }
+                if why.is_some() || s.next.is_some() {
+                    self.library_jobs.stop_failed();
                 }
                 s.link = false;
                 s.next = None;

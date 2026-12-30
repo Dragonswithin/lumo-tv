@@ -108,13 +108,16 @@ An identical sequence cannot start work twice.
 | LIST | REF, OFFSET, LIMIT | PAGE with LIST, ROWS and NEXT_OFFSET |
 | SEARCH | Source REF, QUERY, OFFSET, LIMIT | PAGE with the same fields |
 | TITLE | Item REF | TITLE with ROW and ABOUT |
+| ART | Item REF | ART with JPEG, only over Wi-Fi |
+| PLAY | LIST, REF, MODE equal to START or RESUME | STARTED with the current playback ID, or null for a photo |
 
 Begin with `REF` equal to `ROOT`. A row has REF, KIND, NAME, SUBTITLE,
 DURATION_MS, RESUME_MS and FLAGS. Use only the operations listed in FLAGS.
 Times and the next offset may be null. Use offsets 0 through 5,000 and
 queries of 1 through 128 characters with at least one non-space character.
 Ask for up to 20 rows on Wi-Fi or 8 on Bluetooth. Replies fit in 16 KiB
-or 4 KiB respectively. Always use the returned offset for the next page.
+or 4 KiB respectively, with the exception of ART. Always use the returned
+offset for the next page.
 
 Offset zero starts a fresh list or search. Later pages use the same
 snapshot for up to 60 seconds after the last page read. Player retains
@@ -130,6 +133,19 @@ recent references each. On STALE, read the parent again. An unavailable
 or hidden item gives UNAVAILABLE. Closing Player, changing the signed-in
 source, locking Player or withdrawing access invalidates pending results.
 Keep names, queries and results out of logs.
+
+TITLE, ART and PLAY check the live library. Request one cover at a time
+after its row stays visible for 300 ms. JPEG is padded base64, at most
+160 by 160 pixels and 24 KiB decoded. The whole ART reply fits in 34 KiB.
+ART over Bluetooth gives UNAVAILABLE, including a poll of a Wi-Fi request.
+
+Send PLAY only on a tap. Ask on the phone before replacing a playing or
+paused item. The TV checks the row and the current screen before stopping
+anything. It saves the old position in the usual way. If opening fails,
+the old item stays stopped and the request returns UNAVAILABLE. Poll until
+STARTED or a final refusal. A pending PLAY cannot be replaced. Never start
+another PLAY to recover a lost reply. Poll the original sequence and check
+`/lumo/player` if the outcome is unclear.
 
 ### Touchpad
 

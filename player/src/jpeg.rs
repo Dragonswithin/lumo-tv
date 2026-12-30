@@ -30,6 +30,11 @@ use gamut::Gamut;
 use orientation::Orientation;
 use plane::{Plane, Rows};
 
+// A progressive camera photo can occupy 24 MiB of coefficients alone.
+// Only one such decode fits beside playback in the 64 MiB Player. Hold
+// this only on the two artwork threads, never across a server request.
+pub(crate) static PHOTO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Points of a file. A camera has fewer, and more would take too long.
 const MOST_POINTS: usize = 64 << 20;
 /// Numbers of a progressive file that wait in memory, two bytes each. The base lets Player have 64 MB

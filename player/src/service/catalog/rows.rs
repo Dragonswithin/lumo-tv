@@ -175,6 +175,7 @@ struct Card {
     subtitle: Box<str>,
     duration: Option<i64>,
     resume: Option<i64>,
+    art: bool,
 }
 
 fn page(
@@ -193,7 +194,7 @@ fn page(
             Some((token, _)) => token.clone(),
             None => random_id().map_err(|_| UNAVAILABLE)?,
         };
-        let row = card.show(&token);
+        let row = card.show(&token, cap <= 4096);
         used += row.to_string().len() + usize::from(!rows.is_empty());
         if used > cap {
             if rows.is_empty() {
@@ -275,6 +276,7 @@ impl Card {
             subtitle: "".into(),
             duration: None,
             resume: None,
+            art: false,
         }
     }
 
@@ -298,38 +300,50 @@ impl Card {
                 .unwrap_or_default()
                 .into_boxed_str(),
             duration: milliseconds(item.length),
-            resume: milliseconds(item.position)
-                .filter(|_| !item.is_seen && item.position < item.length),
+            resume: milliseconds(item.position).filter(|_| item.resumable()),
+            art: super::super::thumbnail::offered(item),
         }
     }
 
-    fn show(&self, reference: &str) -> Value {
+    fn show(&self, reference: &str, radio: bool) -> Value {
         let media = match self.key {
             Key::Source(s) => return heading(reference, "source", s.name(), s != Source::Usb),
             Key::Shelf(s) => return heading(reference, "shelf", s.name(), false),
             Key::Item(kind, ..) => kind,
         };
-        let action = if leaf(media) { "TITLE" } else { "LIST" };
+        let mut flags = if leaf(media) {
+            vec!["TITLE", "PLAY"]
+        } else {
+            vec!["LIST"]
+        };
+        if self.resume.is_some() {
+            flags.push("RESUME");
+        }
+        if self.art && !radio {
+            flags.push("ART");
+        }
         json!({"REF":reference, "KIND":kind(media), "NAME":self.name, "SUBTITLE":self.subtitle,
-            "DURATION_MS":self.duration, "RESUME_MS":self.resume, "FLAGS":[action]})
+            "DURATION_MS":self.duration, "RESUME_MS":self.resume, "FLAGS":flags})
     }
 }
 
-pub(super) fn title(reader: &mut dyn Library, item: &Item, reference: &str) -> Result<Value> {
+pub(super) fn title(
+    reader: &mut dyn Library,
+    item: &Item,
+    reference: &str,
+    radio: bool,
+) -> Result<Value> {
     let (row, about) = match item.kind {
         Kind::Film | Kind::Episode | Kind::Video => {
-            let title = reader.title(&item.id).map_err(|_| UNAVAILABLE)?;
-            if title.item.id != item.id || title.item.kind != item.kind {
-                return Err(UNAVAILABLE);
-            }
+            let title = checked_title(reader, item)?;
             (
-                Card::item(&title.item, 0).show(reference),
+                Card::item(&title.item, 0).show(reference, radio),
                 about(&title.about),
             )
         }
         Kind::Photo | Kind::Song | Kind::Chapter => {
             let about = about(item.note.as_deref().unwrap_or_default());
-            (Card::item(item, 0).show(reference), about)
+            (Card::item(item, 0).show(reference, radio), about)
         }
         _ => return Err(UNAVAILABLE),
     };

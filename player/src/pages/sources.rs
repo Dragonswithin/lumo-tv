@@ -11,7 +11,7 @@ pub(super) fn multiple(library: &dyn Library) -> bool {
         .any(|which| library.special_account(which).is_some())
 }
 
-fn account(library: &dyn Library, source: Source) -> Option<Account> {
+pub(super) fn account(library: &dyn Library, source: Source) -> Option<Account> {
     match source {
         Source::Jellyfin => Some(library.main_account()),
         Source::Immich => library.special_account(Special::Photos),

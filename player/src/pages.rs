@@ -3,6 +3,7 @@
 //! Back and focus belong to Base. Actions apply to the last page sent.
 mod account;
 mod details;
+mod phone;
 mod shelves;
 mod songs;
 mod sources;
@@ -18,6 +19,7 @@ use lumo_line::{
     page::{self, Choice, Order, Page, Question, Row, Value},
     player,
 };
+pub(crate) use phone::Pending as PhoneSelection;
 pub use songs::Queue;
 use std::time::Duration;
 
@@ -91,6 +93,8 @@ pub struct Visit {
     pub(crate) position: Option<Duration>,
     search: String,
     visible: Option<(String, Page)>,
+    pub(crate) pending_phone: Option<Box<PhoneSelection>>,
+    phone: Option<phone::Opened>,
 }
 
 fn medium(name: &str) -> Result<Medium> {
@@ -131,6 +135,9 @@ impl Visit {
     /// Never let a page name turn a drive into an account or a local
     /// visit into a network request. USB IDs are opaque, even to Base.
     fn allowed(&self, library: &dyn Library, name: &str) -> bool {
+        if phone::private(name) {
+            return self.phone_allowed(library, name);
+        }
         if name == player::ROOT {
             return true;
         }
@@ -206,6 +213,7 @@ impl Visit {
         }
         if !watching
             && name != player::ROOT
+            && !phone::private(name)
             && self.source == Some(Source::Usb)
             && self.home.is_some()
             && !library.same_usb()
@@ -276,6 +284,7 @@ impl Visit {
         watching: bool,
     ) -> Result<Page> {
         if name == player::ROOT {
+            self.cancel_phone();
             return Ok(self.root(library, poll));
         }
         if !self.allowed(library, name) {
@@ -283,6 +292,9 @@ impl Visit {
         }
         if name == Source::Usb.page() {
             return self.drive(library);
+        }
+        if phone::private(name) {
+            return self.phone_page(library, name);
         }
         if let Some(which) = special::page(name) {
             return self.logins.page(library, which);
@@ -386,6 +398,9 @@ impl Visit {
         choice: &Choice,
         watching: bool,
     ) -> Result<(String, Effect)> {
+        if phone::private(name) {
+            return Ok((name.into(), self.phone_choice(name, row)?));
+        }
         let mut effect = Effect::None;
         let mut next = String::from(player::ROOT);
         match (name, row, choice) {

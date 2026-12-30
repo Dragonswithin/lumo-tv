@@ -96,6 +96,7 @@ fn slow_phone_search_leaves_tv_page_next_song_and_captions_ready() {
     };
     let home = player::address(19, player::ROOT);
     let (page, page_us) = dispatch(Job::Page {
+        selection: None,
         client: 2,
         order: Order::Page(home.clone()),
         watching: false,

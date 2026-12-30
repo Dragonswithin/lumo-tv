@@ -4,6 +4,7 @@ use crate::api::tests::{Lab, request};
 use crate::program::Failure;
 use lumo_line::page::{Choice, Order, Page};
 use std::{cell::RefCell, rc::Rc};
+mod play;
 
 #[derive(Default)]
 struct Panel {
@@ -13,6 +14,7 @@ struct Panel {
     result: Option<Value>,
     canceled: usize,
     touches: usize,
+    lost: bool,
 }
 
 impl Program for Rc<RefCell<Panel>> {
@@ -22,6 +24,9 @@ impl Program for Rc<RefCell<Panel>> {
             assert_eq!(v["ticket"], panel.ticket.unwrap());
             if v.get("body").is_some() {
                 panel.jobs.push(v.clone());
+                if std::mem::take(&mut panel.lost) {
+                    return Err(Failure::Silent);
+                }
             }
             let result = panel
                 .result

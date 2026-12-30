@@ -62,6 +62,12 @@ impl Request {
                         .as_str()
                         .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 128) => {}
             "TITLE" if item && fields == 5 => {}
+            "ART" if !radio && item && fields == 5 => {}
+            "PLAY"
+                if item
+                    && fields == 7
+                    && handle(&body["LIST"])
+                    && matches!(body["MODE"].as_str(), Some("START" | "RESUME")) => {}
             _ => return None,
         }
         Some(Self {
@@ -74,7 +80,13 @@ impl Request {
 
     fn cap(&self) -> usize {
         // Reserve the phone's HTTP JSON envelope, including a ten-digit SEQ.
-        (if self.radio { 4096 } else { 16384 }) - 160
+        (if self.radio {
+            4096
+        } else if self.body["OP"] == "ART" {
+            34 * 1024
+        } else {
+            16384
+        }) - 160
     }
 }
 
@@ -101,6 +113,8 @@ impl Service {
             respond(socket, client, &json!({"STATE":"CLOSED"}));
             return Ok(());
         };
+        // A running item stays in place during the live membership check.
+        // Only Base can then choose Back and open the prepared page.
         self.browsers.queue(socket, request, Instant::now());
         Ok(())
     }
@@ -208,3 +222,6 @@ mod tests {
         assert!(Request::read(1, &format!("library 42 0 {too_many}")).is_some());
     }
 }
+
+#[cfg(test)]
+mod launch_tests;

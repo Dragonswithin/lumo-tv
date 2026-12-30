@@ -129,7 +129,13 @@ pub(super) fn answer(
 ) -> Reply {
     match exchange(api, req, query, now, radio) {
         Ok(item) => {
-            let cap = if radio { 4096 } else { 16384 };
+            let cap = if radio {
+                4096
+            } else if item["STATE"] == "ART" {
+                34 * 1024
+            } else {
+                16384
+            };
             let seq = item["SEQ"].as_u64();
             let reply = Reply::new(PATH, Ok(()), Fields::from_iter([("ITEM".into(), item)]));
             if reply.body.to_string().len() > cap
@@ -283,17 +289,27 @@ fn exchange(
             return Err(INVALID);
         }
         let ask = body["OP"] == "ASK";
-        if !wire::fits(&body, radio) {
+        if body["OP"] != "ART" && !wire::fits(&body, radio) {
             return Err(INVALID);
         }
-        if v.last
-            .as_ref()
-            .is_some_and(|l| l.pending() && ask && now.saturating_duration_since(l.sent) < LIFE)
-        {
+        if v.last.as_ref().is_some_and(|l| {
+            l.pending()
+                && (ask || body["OP"] == "ART" || l.body["OP"] == "PLAY")
+                && now.saturating_duration_since(l.sent) < LIFE
+        }) {
             return Err(Refusal::BUSY);
         }
         v.next = v.next.wrapping_add(1);
-        let result = status(c.seq, if ask || !allowed { state } else { "PENDING" });
+        let result = status(
+            c.seq,
+            if ask || !allowed {
+                state
+            } else if radio && body["OP"] == "ART" {
+                "UNAVAILABLE"
+            } else {
+                "PENDING"
+            },
+        );
         // Reserve the sequence before crossing the process boundary. Even
         // after a lost reply, a duplicate can only poll, never start again.
         let last = v.last.insert(Operation {

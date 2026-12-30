@@ -55,7 +55,7 @@ impl Mount {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Drive {
     shared: Arc<Mutex<Weak<Mount>>>,
     control: Option<Arc<Mount>>,
@@ -63,6 +63,16 @@ pub(crate) struct Drive {
 }
 
 impl Drive {
+    /// Adopt only a reader of this same TV visit and mounted device.
+    pub fn select(&mut self, mut cursor: Self) -> Result<Home> {
+        if !Arc::ptr_eq(&self.shared, &cursor.shared) || !cursor.attached() {
+            return Err(CHANGED);
+        }
+        let home = cursor.control.as_ref().ok_or(CHANGED)?.home.clone();
+        *self = cursor;
+        Ok(home)
+    }
+
     pub fn reader(&self) -> Self {
         Self {
             shared: self.shared.clone(),
@@ -191,6 +201,7 @@ impl Pictures for Catalog {
         if entry.length() > PICTURE {
             return None;
         }
+        let _space = jpeg::PHOTO.lock().ok()?;
         let mut bytes = Vec::with_capacity(entry.length() as usize);
         file.take(PICTURE + 1).read_to_end(&mut bytes).ok()?;
         if bytes.len() as u64 != entry.length() {

@@ -484,3 +484,27 @@ fn short_videos_exclude_stills_unknown_lengths_and_long_films() {
     assert_eq!(clips[0].id, format!("pv-{B}"));
     assert_eq!(photos.list("pm-videos").unwrap().len(), 4);
 }
+
+#[test]
+fn phone_art_does_not_use_the_tv_picture_cache_or_keep_a_second_one() {
+    let host = Host::new(|path, _| {
+        if path.starts_with("/assets/") {
+            // Not a JPEG. We only need to count file requests.
+            (200, json!("sample"))
+        } else {
+            usual(path)
+        }
+    });
+    let tv = host.signed_in();
+    let mut phone = tv.reader(true);
+    phone.isolate();
+    let id = names::Name::Small(A).write().unwrap();
+    let fetch = |source: &Immich| {
+        assert!(source.pictures().unwrap().picture(&id).is_none());
+        host.asked().len()
+    };
+    assert_eq!(fetch(&tv), 1);
+    assert_eq!(fetch(&phone), 1);
+    assert_eq!(fetch(&phone), 1);
+    assert_eq!(fetch(&tv), 0);
+}

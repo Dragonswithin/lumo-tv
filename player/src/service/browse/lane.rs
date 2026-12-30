@@ -2,6 +2,7 @@
 //! Service owns the deadlines and the waiting request of each controller.
 //! Only the cursor in use goes to the slow reader. No TV work waits on it.
 use super::*;
+use crate::pages::{PhoneSelection, Visit};
 use lumo_line::mailbox::{Mailbox, mailbox};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::sync::mpsc::{SyncSender, sync_channel};
@@ -13,6 +14,7 @@ struct Cursor {
     catalog: Catalog,
     until: Instant,
     queued: Option<Request>,
+    selection: Option<Box<PhoneSelection>>,
 }
 
 struct Work {
@@ -27,21 +29,38 @@ struct Returned {
     work: Work,
     data: Value,
     present: bool,
+    selection: Option<Box<PhoneSelection>>,
 }
 
 impl Work {
     fn run(mut self) -> Returned {
-        let data = self.catalog.read(
-            self.reader.as_mut(),
-            self.local,
-            &self.request.body,
-            self.request.cap(),
-        );
+        let mut selection = None;
+        let data = if self.request.body["OP"] == "PLAY" {
+            // No change to the TV visit until Base independently asks
+            // for this exact page after its next authorized poll.
+            let mut staged = Visit::new(self.request.ticket).local_only(self.local);
+            let data = self.catalog.play(
+                self.reader.as_mut(),
+                self.local,
+                &self.request.body,
+                &mut staged,
+            );
+            selection = staged.pending_phone.take();
+            data
+        } else {
+            self.catalog.read(
+                self.reader.as_mut(),
+                self.local,
+                &self.request.body,
+                self.request.cap(),
+            )
+        };
         let present = self.catalog.connected();
         Returned {
             work: self,
             data,
             present,
+            selection,
         }
     }
 }
@@ -121,7 +140,10 @@ impl Lane {
         let now = Instant::now();
         self.cursors
             .iter()
-            .map(|c| c.catalog.expiry().map_or(c.until, |s| s.min(c.until)))
+            .map(|c| {
+                let end = c.catalog.expiry().map_or(c.until, |s| s.min(c.until));
+                c.selection.as_ref().map_or(end, |p| p.expires.min(end))
+            })
             .min()
             .map_or(LIFE, |expiry| expiry.saturating_duration_since(now))
     }
@@ -168,8 +190,19 @@ impl Lane {
             self.end(socket, c.handle.clone(), now);
         }
         for cursor in &mut self.cursors {
+            if cursor.selection.as_ref().is_some_and(|p| p.expires <= now) {
+                cursor.selection = None;
+            }
             cursor.catalog.expire(now)
         }
+    }
+
+    pub fn selection(&mut self, name: &str) -> Option<Box<PhoneSelection>> {
+        self.cursors
+            .iter_mut()
+            .find(|c| c.selection.as_ref().is_some_and(|p| p.name == name))?
+            .selection
+            .take()
     }
 
     pub fn queue(&mut self, socket: &mut Server, request: Request, now: Instant) {
@@ -186,12 +219,14 @@ impl Lane {
                 catalog: Catalog::default(),
                 until: now + LIFE,
                 queued: None,
+                selection: None,
             }
         } else {
             respond(socket, request.client, &json!({"STATE":"BUSY"}));
             return;
         };
         cursor.until = now + LIFE;
+        cursor.selection = None;
         if let Some(prior) = cursor.queued.replace(request) {
             socket.disconnect(prior.client)
         }
@@ -204,6 +239,7 @@ impl Lane {
             work,
             data,
             present,
+            selection,
         }) = self.answers.take()
         {
             self.running = false;
@@ -224,7 +260,8 @@ impl Lane {
                     .find(|c| c.handle == request.body["VISIT"])
                 {
                     cursor.catalog.finish(work.catalog);
-                    if cursor.queued.is_none() {
+                    if cursor.queued.is_none() && socket.has(request.client) {
+                        cursor.selection = selection;
                         respond(socket, request.client, &data);
                     } else {
                         socket.disconnect(request.client)

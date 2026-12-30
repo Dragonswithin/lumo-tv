@@ -4,6 +4,7 @@
 use super::{Fields, NO_VALUE, Tv};
 use crate::guest::{Ask, Reply};
 use crate::settings::general::{PHONE_CONTROL, PLAYER};
+use crate::tv::hub::{Begin, Launch};
 use lumo_line::{
     json::{Value, read},
     page::Order,
@@ -43,12 +44,14 @@ struct Job {
     until: Instant,
     order: Order,
     stage: Stage,
+    begin: Option<Begin>,
 }
 
 #[derive(Clone)]
 enum Stage {
     Queued,
     Sent,
+    Launch(Launch),
     Ready(Arc<str>),
 }
 
@@ -83,7 +86,36 @@ impl Jobs {
         self.cursors.expire(None);
     }
 
-    fn exchange(&mut self, call: Call<'_>, now: Instant) -> Result<String, &'static str> {
+    pub(in crate::tv) fn stop_failed(&mut self) {
+        for job in &mut self.visits {
+            if matches!(&job.stage, Stage::Launch(plan) if plan.stopping()) {
+                job.stage = Stage::Ready(state("UNAVAILABLE").into());
+            }
+        }
+    }
+
+    pub(in crate::tv) fn focus(
+        &self,
+        live: Option<u64>,
+        frame: u64,
+        name: &str,
+        page: &lumo_line::page::Page,
+        now: Instant,
+    ) -> Option<usize> {
+        self.visits.iter().find_map(|job| match &job.stage {
+            Stage::Launch(plan) if Some(job.ticket) == live && now < job.until => {
+                plan.focus(frame, name, page)
+            }
+            _ => None,
+        })
+    }
+
+    fn exchange(
+        &mut self,
+        call: Call<'_>,
+        now: Instant,
+        allowed: bool,
+    ) -> Result<String, &'static str> {
         let index = self.visits.iter().position(|j| j.visit == call.visit);
         let Some(seq) = call.seq else {
             if let Some(i) = index {
@@ -115,7 +147,11 @@ impl Jobs {
         if self.visits.len() >= VISITS {
             return Ok(state("BUSY"));
         }
+        if !allowed {
+            return Ok(state("UNAVAILABLE"));
+        }
         self.visits.push(Job {
+            begin: call.begin,
             ticket: call.ticket,
             visit: call.visit.to_owned(),
             seq,
@@ -127,25 +163,27 @@ impl Jobs {
     }
 }
 
+pub(in crate::tv) fn handle(text: &str) -> bool {
+    text.len() == 32
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 struct Call<'a> {
     ticket: u64,
     visit: &'a str,
     seq: Option<u32>,
     order: Option<Order>,
+    begin: Option<Begin>,
 }
 
 impl<'a> Call<'a> {
-    fn read(fields: &'a Fields, player: Option<u64>) -> Option<Self> {
+    fn read(fields: &'a Fields, tv: &Tv) -> Option<Self> {
         let text = fields.text("ticket")?;
         let ticket: u64 = text.parse().ok()?;
         let visit = fields.text("visit")?;
-        if ticket == 0
-            || ticket.to_string() != text
-            || visit.len() != 32
-            || !visit
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        {
+        if ticket == 0 || ticket.to_string() != text || !handle(visit) {
             return None;
         }
         let seq = match fields.0.len() {
@@ -159,6 +197,7 @@ impl<'a> Call<'a> {
             }
             _ => return None,
         };
+        let mut begin = None;
         let order = if fields.0.len() == 6 {
             let Value::Flag(radio) = fields.get("radio")? else {
                 return None;
@@ -171,11 +210,19 @@ impl<'a> Call<'a> {
                 || object["VERSION"] != 1
                 || object["VISIT"] != visit
                 || object["SEQ"] != seq?
-                || !matches!(object["OP"].as_str(), Some("LIST" | "SEARCH" | "TITLE"))
             {
                 return None;
             }
-            if let Some(ticket) = player {
+            match object["OP"].as_str()? {
+                "LIST" | "SEARCH" | "TITLE" => {}
+                "ART"
+                    if !radio
+                        && object.as_object()?.len() == 5
+                        && handle(object["REF"].as_str()?) => {}
+                "PLAY" => begin = Some(Begin::read(tv, &object)?),
+                _ => return None,
+            }
+            if let Some(ticket) = tv.player_visit() {
                 let id = format!("library {ticket} {} {object}", u8::from(*radio));
                 let order = Order::Page(id);
                 if order.line().len() > REQUEST {
@@ -189,6 +236,7 @@ impl<'a> Call<'a> {
             None
         };
         Some(Self {
+            begin,
             ticket,
             visit,
             seq,
@@ -205,7 +253,7 @@ fn state(word: &str) -> String {
     result(&format!(r#"{{"STATE":"{word}"}}"#))
 }
 
-fn from_player(lines: &[String]) -> Option<String> {
+fn from_player(lines: &[String], begin: Option<&Begin>) -> Option<Stage> {
     let [body, end] = lines else {
         return None;
     };
@@ -213,12 +261,22 @@ fn from_player(lines: &[String]) -> Option<String> {
         return None;
     }
     let value: serde_json::Value = serde_json::from_str(body).ok()?;
-    value["STATE"].as_str()?;
+    let kind = value["STATE"].as_str()?;
+    if kind == "OPEN" {
+        return Some(Stage::Launch(begin?.accept(&value)?));
+    }
+    if kind == "STARTED"
+        || value.get("PAGE").is_some()
+        || value.get("ACTION").is_some()
+        || begin.is_some() && !matches!(kind, "CLOSED" | "BUSY" | "UNAVAILABLE" | "STALE")
+    {
+        return None;
+    }
     if value.get("VERSION").is_some() || value.get("SEQ").is_some() {
         return None;
     }
     let line = result(body);
-    (line.len() <= RESULT).then_some(line)
+    (line.len() <= RESULT).then(|| Stage::Ready(line.into()))
 }
 
 impl Tv {
@@ -243,7 +301,7 @@ impl Tv {
         fields: &Fields,
         now: Instant,
     ) -> Result<String, &'static str> {
-        let call = Call::read(fields, self.player_visit()).ok_or(NO_VALUE)?;
+        let call = Call::read(fields, self).ok_or(NO_VALUE)?;
         self.expire_library_jobs(now);
         match self.browse_ticket() {
             None => Ok(state("CLOSED")),
@@ -252,6 +310,12 @@ impl Tv {
                 let owner = self.player_visit().ok_or(NO_VALUE)?;
                 let visit = call.visit;
                 let seq = call.seq;
+                if call.order.is_none()
+                    && let Some(seq) = seq
+                {
+                    self.advance_library_call(visit, seq, now);
+                }
+                let allowed = call.begin.as_ref().is_none_or(|b| b.ready(self));
                 let jobs = &mut self.library_jobs;
                 if fields.get("touch").is_some() {
                     jobs.cursors.touch(visit, now);
@@ -262,7 +326,7 @@ impl Tv {
                 } else if call.order.is_some() && !jobs.cursors.has_room(visit) {
                     return Ok(state("BUSY"));
                 }
-                let answer = jobs.exchange(call, now)?;
+                let answer = jobs.exchange(call, now, allowed)?;
                 if jobs
                     .visits
                     .iter()
@@ -272,6 +336,25 @@ impl Tv {
                 }
                 Ok(answer)
             }
+        }
+    }
+
+    // The phone rechecks access and the identity of the controller before every poll.
+    // Neither worker completion nor a display acknowledgment can authorize a start.
+    fn advance_library_call(&mut self, visit: &str, seq: u32, now: Instant) {
+        let Some(i) = self
+            .library_jobs
+            .visits
+            .iter()
+            .position(|job| job.visit == visit && job.seq == seq)
+        else {
+            return;
+        };
+        if let Stage::Launch(mut plan) = self.library_jobs.visits[i].stage.clone() {
+            self.library_jobs.visits[i].stage = match plan.advance(self, now) {
+                Some(data) => Stage::Ready(result(&data.to_string()).into()),
+                None => Stage::Launch(plan),
+            };
         }
     }
 
@@ -308,12 +391,11 @@ impl Tv {
             .iter_mut()
             .find(|v| matches!(v.stage, Stage::Sent) && v.order == reply.ask.order)
         {
-            let line = reply
+            job.stage = reply
                 .lines
                 .as_deref()
-                .and_then(from_player)
-                .unwrap_or_else(|| state("UNAVAILABLE"));
-            job.stage = Stage::Ready(line.into());
+                .and_then(|lines| from_player(lines, job.begin.as_ref()))
+                .unwrap_or_else(|| Stage::Ready(state("UNAVAILABLE").into()));
         }
         true
     }

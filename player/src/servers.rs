@@ -183,6 +183,14 @@ impl Servers {
 }
 
 impl Library for Servers {
+    fn usb_cursor(&self) -> Option<UsbCursor> {
+        Some(UsbCursor(self.usb.clone()))
+    }
+
+    fn select_usb(&mut self, cursor: UsbCursor) -> Result<Home> {
+        self.usb.select(cursor.0)
+    }
+
     fn phone_reader(&self) -> Option<Box<dyn Library>> {
         let mut reader = Self::new(
             self.main.reader(true),

@@ -3,6 +3,8 @@
 //! It carries a film or music, see `playback`, and keeps the song that
 //! was opened ahead until the reader has come to the end of the last.
 mod reader;
+#[cfg(test)]
+mod tests;
 use crate::{
     controller::Controller,
     feed::{Feed, song::Song},

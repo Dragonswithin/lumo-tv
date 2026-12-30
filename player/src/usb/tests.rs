@@ -651,3 +651,23 @@ fn phone_catalog_has_a_separate_cursor_and_shares_only_the_read_only_mount() {
     phone.release();
     assert!(tv.shared.lock().unwrap().upgrade().is_none());
 }
+
+#[test]
+fn phone_play_usb_adopts_only_a_live_folder_of_this_visit() {
+    let room = Volume::new("selection");
+    fs::write(room.0.join("0/first.jpg"), b"first").unwrap();
+    let (pipe, mut base) = UnixStream::pair().unwrap();
+    base.write_all(&[1]).unwrap();
+    let mut phone = mounted(pipe);
+    let home = phone.files.roots(&room.0, &[FAT]).unwrap();
+    Arc::get_mut(phone.control.as_mut().unwrap()).unwrap().home = home.clone();
+    let mut tv = phone.reader();
+    let id = phone.list(&home.folders[0].id).unwrap().remove(0).id;
+    assert!(Drive::default().select(phone.clone()).is_err());
+    assert!(tv.files.open(&id, Kind::Photo).is_err());
+    assert_eq!(tv.select(phone.clone()).unwrap(), home);
+    phone.release();
+    assert!(tv.files.open(&id, Kind::Photo).is_ok());
+    drop(base);
+    assert!(tv.reader().select(tv).is_err());
+}
