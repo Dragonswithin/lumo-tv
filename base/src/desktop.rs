@@ -7,9 +7,10 @@
 //! visit starts `lumo-desktop open`, reads its news, copies the changed rows out of the
 //! picture file and in the end reaps the program. The program gets no signal when Base
 //! dies: it notices that its socket has closed, ends the desktop and writes Home out.
+//! `care` runs the same program for a damaged Home.
 use lumo_base::note;
 use lumo_base::tv::{DesktopWish, Tv};
-use lumo_line::desktop::{self, Ask, End, HEIGHT, News, Rect, WIDTH, Why};
+use lumo_line::desktop::{self, Ask, End, HEIGHT, Health, News, Rect, WIDTH, Why};
 use lumo_line::web::{Frame, MAGIC, Message};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Result};
@@ -24,6 +25,8 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod care;
+
 /// How long the program may take after its last word or ours. It gives the desktop three
 /// seconds and then writes Home out.
 const LAST: Duration = Duration::from_secs(10);
@@ -36,6 +39,8 @@ pub enum Event {
     Picture(u64, Frame),
     /// The program is gone.
     Ended(u64, Option<Why>),
+    /// A check or a repair is over. Without an answer it couldn't be done.
+    Cared(u64, Option<Health>),
 }
 
 /// Our end of the socket to one desktop. Without it, that desktop ends.
@@ -93,6 +98,7 @@ impl Owner {
             Event::News(ticket, News::Unsaved(_)) => return tv.desktop_unsaved(ticket),
             Event::News(ticket, News::NoBrowser) => return tv.desktop_no_browser(ticket, now),
             Event::News(..) => return,
+            Event::Cared(ticket, health) => return tv.desktop_cared(ticket, health, now),
             Event::Ended(ticket, why) => {
                 if let Some(why) = why {
                     note!("Desktop has ended: {why:?}");
@@ -115,6 +121,11 @@ impl Owner {
         let done = self.obey(wish, || tv.clock_for_programs());
         if let (Some(wish), Err(why)) = (wish, done) {
             tv.desktop_ended(wish.ticket, Some(why), now);
+        }
+        if self.running.strong_count() == 0
+            && let Some((ticket, care)) = tv.desktop_care()
+        {
+            self.care(ticket, care);
         }
     }
 

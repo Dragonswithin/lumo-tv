@@ -83,11 +83,10 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
   cut leaves no Home or a whole one. It also holds the browser's profile,
   sign-ins and Downloads. A part is reserved for the desktop's user, so a web
   page can fill neither `/data` nor the space for documents.
-- **A damaged Home is refused, never replaced.** `e2fsck` from Alpine is to
-  repair it. A newer image has it, but nothing runs it yet.
+- **A damaged Home is refused, never replaced.** See [below](#a-damaged-home).
 - **Loop devices 1 and 2** hold the image and Home. Device 0 belongs to the Cast
-  receiver. If a device is busy, the desktop doesn't open. That the TV has more
-  than one is known from saved lists only. Read it on the TV before installing.
+  receiver. On December 30, 2026 devices 1 to 7 of the reference TV were free.
+  Each opening looks again, and if a device is busy, the desktop doesn't open.
 - All other disks are unmounted in the desktop's view. Otherwise a USB drive or
   the Cast receiver's image would stay in use while the desktop is open.
 
@@ -109,6 +108,30 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 A window with unsaved work stays open and the desktop asks. A timer in Eco Mode
 never discards such work. The screen goes dark and the TV stays on until
 somebody answers. After pressing Power the desktop closes 30 seconds later.
+
+## A damaged Home
+
+If the kernel has noted an error in Home, or can't mount it, the desktop doesn't
+open. Base then does this with `e2fsck` from the image:
+
+1. **Check.** `lumo-desktop check` runs at once and changes nothing. Home is
+   connected as a read-only disk, so the kernel refuses every change.
+2. **Ask.** The page says that damaged documents, downloads and browser data can
+   be lost. **Not Now** is selected.
+3. **Repair.** `lumo-desktop repair` lets `e2fsck` correct everything it can and
+   then checks once more. Only if nothing is left does the desktop open. Leaving
+   the page or a crash of Base doesn't stop a repair.
+
+Files that have lost their place come back in the folder **Recovered** in Home,
+with a number instead of their name. Files of the browser stay hidden.
+
+Neither step runs while Home is mounted. The folder's lock keeps a second
+`lumo-desktop` out, and a loop device that already has Home is refused.
+`e2fsck` is root without any capability or network and sees only the image. Its
+messages can have names of files, so nothing reads or keeps them.
+
+If a repair can't help, the page says so. The way out is to remove Desktop with
+its files, which comes with the installer.
 
 ## Limits
 
@@ -197,6 +220,17 @@ and an image still packed with xz (`b408a91f...`, with `e2fsck`):
 
 The first of these guests showed a black screen with a pointer for some seconds
 before the wallpaper. That is why the program now waits for it.
+
+**A damaged Home** in the same kind of guest, with the image packed with gzip:
+the test cleared the entry of the folder `Home` in the closed file and set the
+kernel's note about an error.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| Open the card | The question after 0.8 s with **Not Now** selected. The first 24 MB of the file, which have the tables, were unchanged |
+| Back, open again, Repair, OK | Repaired and checked after 1.0 s, then the desktop opened |
+| Afterwards | All five entries of the lost folder were in **Recovered** |
+| All superblocks cleared | "The files of Desktop can't be repaired" after 0.5 s, nothing changed |
 
 Not tested: the browser's tabs from the mounted image, keyboard and mouse of the
 TV, sound, `Return to Hub`, unsaved work, a real power cut, the PIN lock and

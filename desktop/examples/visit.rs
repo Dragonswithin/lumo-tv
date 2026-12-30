@@ -4,10 +4,13 @@
 //!     visit PROGRAM walk PICTURE.ppm    open, look, pause, resume, end
 //!     visit PROGRAM browser PICTURE.ppm choose Browser in the start menu
 //!     visit PROGRAM crash PART          open, then kill base, program, monitor, helper or manager
+//!     visit FILE read AT COUNT          these bytes of a file, to standard output
+//!     visit FILE write AT               standard input over the bytes from there on
 //!
 //! `walk` also says when each program started, beside the steps that `lumo-desktop` prints.
 //! Each run ends with a look for anything that is left: processes of the desktop's users,
-//! mounts, loop devices, control groups. It prints numbers and fixed words only.
+//! mounts, loop devices, control groups. It prints numbers and fixed words only. `read` and
+//! `write` are for damage to the file of a closed Home. The TV's own `dd` cuts a file short.
 use lumo_desktop::disk::{self, Kernel, Loops};
 use lumo_desktop::session::{End, USER};
 use lumo_desktop::store::FOLDER;
@@ -16,7 +19,7 @@ use lumo_desktop::{FRAME_BYTES, HEIGHT, Input, WIDTH};
 use lumo_line::desktop::Why;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{BufWriter, Error, Result, Write};
+use std::io::{self, BufWriter, Error, Read, Result, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
@@ -388,6 +391,22 @@ fn crash(program: &str, part: &str) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let place = |text: &str| text.parse().map_err(|_| wrong("not a number"));
+    match args[..] {
+        [file, "read", at, count] => {
+            let mut bytes = vec![0; place(count)? as usize];
+            File::open(file)?.read_exact_at(&mut bytes, place(at)?)?;
+            return io::stdout().write_all(&bytes);
+        }
+        [file, "write", at] => {
+            let mut bytes = Vec::new();
+            io::stdin().read_to_end(&mut bytes)?;
+            let file = File::options().write(true).open(file)?;
+            file.write_all_at(&bytes, place(at)?)?;
+            return file.sync_all();
+        }
+        _ => {}
+    }
     let before = traces()?;
     if before["processes"] != "0" || before["mounts"] != "0" {
         return Err(wrong("a desktop is open already"));
@@ -398,7 +417,7 @@ fn main() -> Result<()> {
         [program, "crash", part] => crash(program, part)?,
         _ => {
             return Err(wrong(
-                "visit PROGRAM walk PICTURE | browser PICTURE | crash PART",
+                "visit PROGRAM walk PICTURE | browser PICTURE | crash PART, visit FILE read AT COUNT | write AT",
             ));
         }
     }

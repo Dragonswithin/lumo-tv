@@ -6,11 +6,16 @@
 //! `open` goes through these steps and undoes them in reverse order: folder and stamp
 //! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
 //! reported to Base as `News::Ended` with the reason in its `Trouble`.
+//!
+//! `check` and `repair` are for a damaged Home, see `repair`. They answer with their exit
+//! status only and go on if Base ends.
+use lumo_desktop::repair;
 use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
 use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
 use lumo_desktop::{Trouble, browser, home, place::Place};
+use lumo_line::desktop::Care;
 use std::io::{self, Error, Result};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
@@ -50,7 +55,9 @@ exit 1
 "#;
 
 const USAGE: &str = "lumo-desktop version\n\
-    lumo-desktop open 1280|1920 LAYOUT VARIANT 12|24 ZONE   from the Hub only";
+    lumo-desktop open 1280|1920 LAYOUT VARIANT 12|24 ZONE   from the Hub only\n\
+    lumo-desktop check    look for damage in the files of Desktop, change nothing\n\
+    lumo-desktop repair   repair them, some can be lost";
 
 fn main() -> ExitCode {
     if let Err(error) = session::supervise().and_then(|()| browser::supervise()) {
@@ -74,6 +81,8 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        [word] if word == Care::Check.word() => care(Care::Check),
+        [word] if word == Care::Repair.word() => care(Care::Repair),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -119,10 +128,32 @@ fn open(owner: &UnixStream, wishes: &[&str]) -> ExitCode {
     }
 }
 
-fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> {
+/// No reset of the TV has begun.
+fn stays() -> std::result::Result<(), Trouble> {
     if lumo_line::reset::pending(Path::new(lumo_line::reset::BASE))? {
         return Err(Trouble::Other(Error::other("the TV is being reset")));
     }
+    Ok(())
+}
+
+fn care(care: Care) -> ExitCode {
+    let done = stays()
+        .and_then(|()| Store::open(Path::new(FOLDER)))
+        .and_then(|store| repair::run(&store, care));
+    match done {
+        Ok(health) => {
+            eprintln!("{health:?}");
+            ExitCode::from(health as u8)
+        }
+        Err(trouble) => {
+            eprintln!("{trouble}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> {
+    stays()?;
     stages::begin();
     let store = Store::open(Path::new(FOLDER))?;
     let image = store.image()?;

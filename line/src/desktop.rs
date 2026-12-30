@@ -114,6 +114,46 @@ impl Why {
     ];
 }
 
+/// Work on a damaged file with everything a person keeps, while no desktop runs. Base starts
+/// the desktop program with this one word.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Care {
+    /// Changes nothing.
+    Check,
+    /// Only after a question on the TV, because something can be lost.
+    Repair,
+}
+
+impl Care {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::Repair => "repair",
+        }
+    }
+}
+
+/// What `lumo-desktop check` or `lumo-desktop repair` says about the file with everything a
+/// person keeps. It is the program's exit status. Any other status is a failure that says
+/// nothing about the file.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Health {
+    /// Only after a repair: a second check found nothing.
+    Sound = 20,
+    /// Only after a check, which changed nothing.
+    Repairable = 21,
+    /// The program for repairs can't help, or couldn't repair all of it.
+    Hopeless = 22,
+}
+
+impl Health {
+    pub fn from_status(code: i32) -> Option<Self> {
+        [Self::Sound, Self::Repairable, Self::Hopeless]
+            .into_iter()
+            .find(|&health| health as i32 == code)
+    }
+}
+
 /// Without Debug, like `Input`: no key can end up in a message by accident.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Ask {

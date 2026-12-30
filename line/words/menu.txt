@@ -3376,6 +3376,62 @@ The browser comes in a later version of Desktop.
 El navegador llegará en una versión posterior del escritorio.
 Le navigateur arrivera dans une prochaine version du bureau.
 
+Repair
+Reparar
+Réparer
+
+Back
+Atrás
+Retour
+
+Checking the files of Desktop…
+Comprobando los archivos del escritorio…
+Vérification des fichiers du bureau…
+
+Lumo looks for damage and changes nothing.
+Lumo busca daños y no cambia nada.
+Lumo cherche des dommages et ne change rien.
+
+Repairing the files of Desktop…
+Reparando los archivos del escritorio…
+Réparation des fichiers du bureau…
+
+Leave the TV plugged in. The repair goes on if you leave this page.
+No desenchufe la TV. La reparación continúa aunque salga de esta página.
+Laissez la TV branchée. La réparation continue si vous quittez cette page.
+
+The files of Desktop are damaged
+Los archivos del escritorio están dañados
+Les fichiers du bureau sont endommagés
+
+Nothing changes. Desktop can’t open until its files are repaired.
+No cambia nada. El escritorio no se abre hasta reparar sus archivos.
+Rien ne change. Le bureau ne s’ouvre pas tant que ses fichiers ne sont pas réparés.
+
+Documents, downloads and browser data that are damaged can be lost. What only lost its place comes back in the folder Recovered.
+Los documentos, descargas y datos web dañados pueden perderse. Lo que perdió su lugar vuelve en la carpeta Recovered.
+Des documents, téléchargements et données web endommagés peuvent être perdus. Ce qui a perdu sa place revient dans Recovered.
+
+The files of Desktop can’t be repaired
+No se pueden reparar los archivos del escritorio
+Les fichiers du bureau ne peuvent pas être réparés
+
+Nothing was changed. Desktop can’t open with these files.
+No se ha cambiado nada. El escritorio no se abre con estos archivos.
+Rien n’a été modifié. Le bureau ne peut pas s’ouvrir avec ces fichiers.
+
+Some damage is left. Desktop can’t open with these files.
+Quedan daños. El escritorio no se abre con estos archivos.
+Il reste des dommages. Le bureau ne peut pas s’ouvrir avec ces fichiers.
+
+The files of Desktop are repaired.
+Los archivos del escritorio están reparados.
+Les fichiers du bureau sont réparés.
+
+The files of Desktop can’t be checked now. Restart the TV and try again.
+No se pueden comprobar los archivos del escritorio ahora. Reinicie la TV e inténtelo de nuevo.
+Les fichiers du bureau ne peuvent pas être vérifiés maintenant. Redémarrez la TV et réessayez.
+
 # Lumo Player
 
 Lumo Player

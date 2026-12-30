@@ -63,6 +63,7 @@ pub(super) struct Visit {
     account: Option<web::Account>,
     locks: Option<locks::Sheet>,
     review: Option<locks::Review>,
+    repair: Option<Box<desktop::repair::Sheet>>,
     read_web: bool,
     history: Vec<Place>,
     name: String,
@@ -102,6 +103,7 @@ impl Visit {
         self.account = None;
         self.locks = None;
         self.review = None;
+        self.repair = None;
         self.web_offers.clear();
         let current = self.place();
         let keep = match step {
@@ -265,6 +267,7 @@ impl Tv {
             || visit.locks.is_some()
             || visit.review.is_some()
             || visit.account.is_some()
+            || visit.repair.is_some()
         {
             return None;
         }
@@ -460,6 +463,7 @@ impl Tv {
             && !visit.has_app()
             && visit.account.is_none()
             && visit.locks.is_none()
+            && visit.repair.is_none()
         {
             let name = visit.name.clone();
             self.request_hub(&name, Move::Refresh, None, now);
@@ -695,6 +699,10 @@ impl Tv {
             self.account_key(key, linear);
             return None;
         }
+        if visit.repair.is_some() && key != Key::Exit {
+            self.repair_key(key, linear);
+            return None;
+        }
         match key {
             Key::Exit => return self.home_hub(now),
             Key::Back => self.back_hub(now),
@@ -924,6 +932,7 @@ impl Tv {
                 + usize::from(photo.is_some())
                 + usize::from(visit.locks.is_some())
                 + usize::from(visit.account.is_some())
+                + usize::from(visit.repair.is_some())
                 + usize::from(visit.has_app()),
             page,
             focus: visit.focus,

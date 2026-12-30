@@ -10,6 +10,7 @@
 //! | `browser/profile` | page view | Settings and site data |
 //! | `browser/cookies` | network process | Sign-ins |
 //! | `browser/Downloads` | page view, group desktop | The only folder that both can use |
+//! | `lost+found` | root | What a repair found without a name, until the next opening |
 //!
 //! Every other disk of the TV is unmounted in here. Otherwise a USB drive or the Cast
 //! receiver's image would stay in use for as long as the desktop is open.
@@ -31,8 +32,10 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+/// The image's folder in the tmpfs.
+pub(crate) const SYSTEM: &str = "image";
 /// A monitor that lost its desktop program needs up to three seconds to end everything.
-const PATIENCE: Duration = Duration::from_secs(6);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(6);
 const QUIET: libc::c_ulong = libc::MS_NOSUID | libc::MS_NODEV;
 const CLOSED: libc::c_ulong = QUIET | libc::MS_NOEXEC;
 
@@ -44,65 +47,18 @@ pub struct Place {
 impl Place {
     /// Only once, in a process with a single thread.
     pub fn make(store: &Store, image: &File, home: File) -> std::result::Result<Self, Trouble> {
-        let base = store.mount_point()?;
-        // SAFETY: a system call without pointers. No other thread shares the mounts.
-        check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
-        mount(
-            None,
-            Path::new("/"),
-            None,
-            libc::MS_PRIVATE | libc::MS_REC,
-            c"",
-        )?;
-        for path in unwanted(&fs::read("/proc/self/mountinfo")?, store.folder()) {
-            // One that lay below another has gone with it.
-            match unmount(&path, libc::MNT_DETACH) {
-                Err(e) if !matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)) => {
-                    return Err(e.into());
-                }
-                _ => {}
-            }
-        }
-        let small = c"mode=755,size=64k,nr_inodes=16";
-        mount(
-            Some(c"tmpfs"),
-            &base,
-            Some(c"tmpfs"),
-            libc::MS_NOSUID | libc::MS_NOEXEC,
-            small,
-        )?;
-        let place = Self { base, home };
-        place.fill(image)?;
+        let loops = alone(store, image)?;
+        let place = Self {
+            base: loops.nodes.clone(),
+            home,
+        };
+        place.fill(&loops)?;
         Ok(place)
     }
 
-    fn fill(&self, image: &File) -> std::result::Result<(), Trouble> {
-        let loops = Kernel {
-            nodes: self.base.clone(),
-        };
-        for number in [disk::IMAGE, disk::HOME] {
-            let node = text(&loops.node(number))?;
-            let kind = libc::makedev(disk::MAJOR, number);
-            // SAFETY: a new name in this process's own tmpfs. It goes again below.
-            check(unsafe { libc::mknod(node.as_ptr(), libc::S_IFBLK | 0o600, kind) })?;
-        }
-        for path in [self.image(), self.disk()] {
-            fs::create_dir(path)?;
-        }
-
-        let held = take(&loops, disk::IMAGE, image, true, PATIENCE)?;
-        let node = text(&loops.node(disk::IMAGE))?;
-        mount(
-            Some(&node),
-            &self.image(),
-            Some(c"squashfs"),
-            QUIET | libc::MS_RDONLY,
-            c"",
-        )
-        .map_err(|_| Trouble::WrongStamp)?;
-        drop(held);
-
-        let held = take(&loops, disk::HOME, &self.home, false, PATIENCE)?;
+    fn fill(&self, loops: &Kernel) -> std::result::Result<(), Trouble> {
+        fs::create_dir(self.disk())?;
+        let held = take(loops, disk::HOME, &self.home, false, PATIENCE)?;
         let node = text(&loops.node(disk::HOME))?;
         // home/make.py reserves 4% of the blocks. They are for the desktop's own user.
         let options = CString::new(format!("errors=remount-ro,resuid={USER}")).unwrap();
@@ -124,7 +80,7 @@ impl Place {
     }
 
     pub fn image(&self) -> PathBuf {
-        self.base.join("image")
+        self.base.join(SYSTEM)
     }
 
     pub fn disk(&self) -> PathBuf {
@@ -147,6 +103,67 @@ impl Place {
         }
         self.home.sync_all()
     }
+}
+
+/// The mount namespace with the tmpfs, the nodes of both loop devices and the image. Home
+/// isn't on its device yet. `repair` begins like this as well.
+pub(crate) fn alone(store: &Store, image: &File) -> std::result::Result<Kernel, Trouble> {
+    let base = store.mount_point()?;
+    // SAFETY: a system call without pointers. No other thread shares the mounts.
+    check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
+    mount(
+        None,
+        Path::new("/"),
+        None,
+        libc::MS_PRIVATE | libc::MS_REC,
+        c"",
+    )?;
+    for path in unwanted(&fs::read("/proc/self/mountinfo")?, store.folder()) {
+        // One that lay below another has gone with it.
+        match unmount(&path, libc::MNT_DETACH) {
+            Err(e) if !matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)) => {
+                return Err(e.into());
+            }
+            _ => {}
+        }
+    }
+    small(&base)?;
+    let system = base.join(SYSTEM);
+    let loops = Kernel { nodes: base };
+    for number in [disk::IMAGE, disk::HOME] {
+        node(&loops.node(number), number)?;
+    }
+    fs::create_dir(&system)?;
+    let held = take(&loops, disk::IMAGE, image, true, PATIENCE)?;
+    mount(
+        Some(&text(&loops.node(disk::IMAGE))?),
+        &system,
+        Some(c"squashfs"),
+        QUIET | libc::MS_RDONLY,
+        c"",
+    )
+    .map_err(|_| Trouble::WrongStamp)?;
+    drop(held);
+    Ok(loops)
+}
+
+/// A tmpfs for a few names. Device nodes work in it.
+pub(crate) fn small(at: &Path) -> Result<()> {
+    mount(
+        Some(c"tmpfs"),
+        at,
+        Some(c"tmpfs"),
+        libc::MS_NOSUID | libc::MS_NOEXEC,
+        c"mode=755,size=64k,nr_inodes=16",
+    )
+}
+
+/// A loop device under a new name in one of these.
+pub(crate) fn node(at: &Path, number: u32) -> Result<()> {
+    let at = text(at)?;
+    let kind = libc::makedev(disk::MAJOR, number);
+    // SAFETY: a C string that lives through the call.
+    check(unsafe { libc::mknod(at.as_ptr(), libc::S_IFBLK | 0o600, kind) })
 }
 
 /// Where a mount must not stay: everywhere except above the store and in the kernel's own
@@ -198,6 +215,39 @@ fn folders(disk: &Path) -> std::result::Result<(), Trouble> {
     let home = folder(&disk, c"Home", (USER, USER, 0o700))?;
     // An empty place for the browser's Downloads. The session mounts them over it.
     folder(&home, c"Downloads", (USER, USER, 0o700))?;
+    // Nothing of this is needed for opening, and what can't be moved stays where it is.
+    let _ = recover(&disk, &home, USER);
+    Ok(())
+}
+
+/// After a repair: files and folders of `user` that have lost their place go to `Recovered`
+/// in Home, where a person can see them. The others belong to the browser and stay.
+fn recover(disk: &File, home: &File, user: u32) -> Result<()> {
+    let inside = |folder: &File| PathBuf::from(format!("/proc/self/fd/{}", folder.as_raw_fd()));
+    let mut place = None;
+    for entry in fs::read_dir(inside(disk).join("lost+found"))? {
+        let entry = entry?;
+        // This looks at a link itself.
+        if entry.metadata()?.uid() != user {
+            continue;
+        }
+        let place = match &mut place {
+            Some(place) => place,
+            none => none.insert(
+                folder(home, c"Recovered", (user, user, 0o700))
+                    .map_err(|_| ErrorKind::AlreadyExists)?,
+            ),
+        };
+        // An earlier repair can have left the same name. Nobody else makes one meanwhile.
+        let name = entry.file_name();
+        let mut to = inside(place).join(&name);
+        let mut number = 1;
+        while to.symlink_metadata().is_ok() {
+            number += 1;
+            to = inside(place).join(format!("{} ({number})", name.display()));
+        }
+        fs::rename(entry.path(), to)?;
+    }
     Ok(())
 }
 
@@ -280,6 +330,36 @@ fn unmount(at: &Path, flags: i32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::tests::Folder;
+
+    #[test]
+    fn what_a_repair_found_comes_back_into_home() {
+        let folder = Folder::new("recover");
+        let (lost, home) = (folder.0.join("lost+found"), folder.0.join("Home"));
+        for path in [&lost, &home, &lost.join("#17")] {
+            fs::create_dir(path).unwrap();
+        }
+        let open = |path: &Path| File::open(path).unwrap();
+        // SAFETY: this only reads the calling identity.
+        let user = unsafe { libc::geteuid() };
+        let run = |user| recover(&open(&folder.0), &open(&home), user).unwrap();
+
+        fs::write(lost.join("#17/a"), "in a folder").unwrap();
+        fs::write(lost.join("#18"), "a letter").unwrap();
+        run(user + 1);
+        assert!(
+            !home.join("Recovered").exists(),
+            "all of it belongs to others"
+        );
+        run(user);
+        fs::write(lost.join("#18"), "from the next repair").unwrap();
+        run(user);
+        let read = |name: &str| fs::read_to_string(home.join("Recovered").join(name)).unwrap();
+        assert_eq!(read("#17/a"), "in a folder");
+        assert_eq!(read("#18"), "a letter");
+        assert_eq!(read("#18 (2)"), "from the next repair");
+        assert_eq!(fs::read_dir(&lost).unwrap().count(), 0);
+    }
 
     #[test]
     fn keep_only_what_the_store_needs() {

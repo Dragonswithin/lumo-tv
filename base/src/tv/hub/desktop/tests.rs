@@ -48,12 +48,12 @@ fn show_hub(tv: &mut Tv, name: &str, now: Instant) {
     draw(tv);
 }
 
-fn draw(tv: &mut Tv) {
+pub(super) fn draw(tv: &mut Tv) {
     let scene = scene(tv, false);
     tv.presented(&scene);
 }
 
-fn tv(now: Instant) -> Tv {
+pub(super) fn tv(now: Instant) -> Tv {
     let mut tv = Tv::new(Settings::default(), now);
     tv.found(vec![&HUB, &PLAYER]);
     show_hub(&mut tv, ROOT, now);

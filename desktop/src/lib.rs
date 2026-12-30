@@ -3,9 +3,9 @@
 //!
 //! The root program `lumo-desktop` (`main.rs`) uses `store`, `home`, `disk` and `place` to
 //! put the image and Home together, `session` to run and pause the desktop as its own user,
-//! and `visit` to serve Base. `browser` and `network` are for the tabs. Only the helper in
-//! the image, `bin/bridge-guest.rs`, uses `bridge`, `input`, `layer`, `request`, `windows`
-//! and `wire` (feature `inside`).
+//! and `visit` to serve Base. `repair` is for a damaged Home. `browser` and `network` are
+//! for the tabs. Only the helper in the image, `bin/bridge-guest.rs`, uses `bridge`,
+//! `input`, `layer`, `request`, `windows` and `wire` (feature `inside`).
 //!
 //! Base never sees the Wayland socket. It gets a read-only picture file, rectangles and
 //! fixed-size numbers, see `channel` and `visit`. `lumo_line::desktop` has the messages, the
@@ -27,6 +27,7 @@ mod offline;
 pub mod pcm;
 pub mod place;
 mod policy;
+pub mod repair;
 #[cfg(feature = "inside")]
 pub mod request;
 pub mod session;

@@ -7,6 +7,8 @@
 //! as Home, another input, Cast or standby, drops or hides that visit, and then the wish
 //! says that nobody sees the desktop. So no way out needs a word about it. Its last picture
 //! stays here for the return.
+//!
+//! `repair` has the question after a damaged file kept it from opening.
 use super::{HUB, Input, Key, Row, Tv, Value};
 use crate::language;
 use crate::view::WebView;
@@ -190,7 +192,11 @@ impl Tv {
         if ended.is_none() {
             return;
         }
+        let was_seen = self.desktop_shown();
         self.leave_desktop();
+        if why == Some(Why::HomeDamaged) && was_seen {
+            return self.check_desktop();
+        }
         // Nobody who watches something else needs to know now. The card says that it is not
         // paused any more.
         if let Some(why) = why.filter(|_| self.hub.is_some()) {
@@ -231,5 +237,6 @@ impl Tv {
     }
 }
 
+pub(super) mod repair;
 #[cfg(test)]
 mod tests;

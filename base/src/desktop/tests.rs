@@ -2,7 +2,7 @@
 //! The visit from Base's side, with a thread or a small script as the desktop's program.
 use super::*;
 use lumo_base::settings::Settings;
-use lumo_line::desktop::FRAME_BYTES;
+use lumo_line::desktop::{Care, FRAME_BYTES};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -22,10 +22,12 @@ impl Folder {
 
     fn script(&self, text: &str) -> PathBuf {
         let path = self.0.join("program");
-        // Nobody can start a file that is open for writing, not even in another thread's child.
+        // Nobody can start a file that is open for writing. The child of a test beside this
+        // one has our open files until its exec, so this process must not write it.
         let from = self.0.join("text");
         fs::write(&from, format!("#!/bin/sh\n{text}\n")).unwrap();
-        fs::copy(&from, &path).unwrap();
+        let copied = Command::new("cp").args([&from, &path]).status();
+        assert!(copied.unwrap().success());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         path
     }
@@ -263,4 +265,27 @@ fn the_next_one_waits_until_the_last_one_has_gone() {
         fs::read_to_string(&words).unwrap(),
         "open 1280 us  24 UTC0\n".repeat(2)
     );
+}
+
+#[test]
+fn a_check_answers_with_its_status_and_the_desktop_waits_for_it() {
+    let folder = Folder::new("care");
+    let program =
+        folder.script("[ \"$1$#\" = check1 ] || exit 1\nread line < \"${0%/*}/go\"\nexit 21");
+    let go = folder.0.join("go");
+    let made = Command::new("mkfifo").arg(&go).status();
+    assert!(made.unwrap().success());
+    let (mut owner, news) = owner(&program);
+    owner.care(7, Care::Check);
+    assert!(owner.obey(wish(8, true), clock).is_ok());
+    assert!(owner.line.is_none(), "it would open the same files");
+    fs::write(&go, "\n").unwrap();
+    let Event::Cared(7, health) = next(&news) else {
+        panic!("something else came first");
+    };
+    assert_eq!(health, Some(Health::Repairable));
+    assert_eq!(owner.running.strong_count(), 0);
+
+    owner.care(9, Care::Repair);
+    assert!(matches!(next(&news), Event::Cared(9, None)));
 }

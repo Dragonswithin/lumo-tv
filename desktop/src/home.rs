@@ -5,7 +5,8 @@
 //! The empty file system comes from `home/empty.bin`, made by `home/make.py`, since the TV
 //! has no program that creates one. It is written to a draft, synced and renamed last. A
 //! draft that a power cut left is removed at the next opening. An existing Home is only
-//! checked. Whatever is wrong with it, nothing here replaces or deletes it.
+//! checked. Whatever is wrong with it, nothing here replaces or deletes it. `repair` works
+//! on it after a question on the TV.
 use crate::store::own;
 use crate::trouble::Trouble;
 use std::ffi::CString;
@@ -115,7 +116,25 @@ fn parts(mut packed: &'static [u8]) -> impl Iterator<Item = (u64, &'static [u8])
     })
 }
 
+/// The file of a Home with errors inside. What isn't Home's file at all is refused.
+pub(crate) fn damaged(folder: &Path) -> std::result::Result<File, Trouble> {
+    whole(&folder.join(NAME))
+}
+
 fn existing(path: &Path) -> std::result::Result<File, Trouble> {
+    let file = whole(path)?;
+    // The superblock is at 1024. Its magic number is at 56 there and its state at 58. The
+    // kernel sets bit 1 of the state when it finds an error. A power cut alone doesn't, the
+    // journal takes care of that at the next mount.
+    let mut head = [0; 4];
+    file.read_exact_at(&mut head, 1024 + 56)?;
+    if head[..2] != [0x53, 0xef] || head[2] & 2 != 0 {
+        return Err(Trouble::HomeDamaged);
+    }
+    Ok(file)
+}
+
+fn whole(path: &Path) -> std::result::Result<File, Trouble> {
     let file = File::options()
         .read(true)
         .write(true)
@@ -126,15 +145,7 @@ fn existing(path: &Path) -> std::result::Result<File, Trouble> {
             _ => e.into(),
         })?;
     let m = file.metadata()?;
-    // The superblock is at 1024. Its magic number is at 56 there and its state at 58. The
-    // kernel sets bit 1 of the state when it finds an error. A power cut alone doesn't, the
-    // journal takes care of that at the next mount.
-    let mut head = [0; 4];
     if !m.is_file() || !own(&m) || m.nlink() != 1 || m.len() != SIZE {
-        return Err(Trouble::HomeDamaged);
-    }
-    file.read_exact_at(&mut head, 1024 + 56)?;
-    if head[..2] != [0x53, 0xef] || head[2] & 2 != 0 {
         return Err(Trouble::HomeDamaged);
     }
     Ok(file)
@@ -237,6 +248,7 @@ mod tests {
             assert!(matches!(found, Err(Trouble::HomeDamaged)), "{what}");
             assert!(home.symlink_metadata().is_ok(), "{what}");
         };
+        let repairs = || damaged(&folder.0).is_ok();
         let file = made(&folder);
         file.write_all_at(&[3], 1024 + 58).unwrap();
         refused("errors that the kernel noted");
@@ -244,14 +256,17 @@ mod tests {
         assert!(existing(&home).is_ok(), "a power cut while it was mounted");
         file.write_all_at(&[0], 1024 + 56).unwrap();
         refused("no file system");
+        assert!(repairs(), "it may still have a second superblock");
         file.write_all_at(&[0x53], 1024 + 56).unwrap();
         fs::set_permissions(&home, fs::Permissions::from_mode(0o622)).unwrap();
         refused("others can write it");
+        assert!(!repairs());
         fs::set_permissions(&home, fs::Permissions::from_mode(0o600)).unwrap();
         file.set_len(SIZE - 1).unwrap();
         refused("cut short");
         fs::remove_file(&home).unwrap();
         std::os::unix::fs::symlink("/dev/null", &home).unwrap();
         refused("a link");
+        assert!(!repairs());
     }
 }
