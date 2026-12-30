@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A paired controller can ask for a decision on the TV, never supply it.
+//! There is no link between this permission and Player's assistant access.
+use super::{Fields, Interface, Program, Refusal, Reply, Request, Rights, Value, json};
+use crate::{
+    chance,
+    phones::{Access, Phones},
+};
+use lumo_line::json::{hex, read};
+use std::time::{Duration, Instant};
+
+pub(crate) const PATH: &str = "/lumo/player/library";
+const LIFE: Duration = Duration::from_secs(30);
+const ALLOW: &str = "ALLOW_ON_TV";
+const INVALID: Refusal = Refusal::INVALID_PARAMETER;
+
+#[derive(Default)]
+pub(crate) struct Visits(Vec<Visit>);
+
+struct Visit {
+    alias: String,
+    ticket: String,
+    handle: String,
+    next: u32,
+    last: Option<Operation>,
+    seen: Instant,
+    granted: bool,
+}
+
+struct Operation {
+    seq: u32,
+    sent: Instant,
+    body: Value,
+    result: Value,
+}
+
+impl Visits {
+    pub(super) fn refresh(&mut self, phones: &Phones) {
+        self.0.retain(|v| {
+            phones
+                .list()
+                .iter()
+                .any(|p| p.rights == Rights::Control && p.alias() == v.alias)
+                && (!v.granted || phones.library_access(&v.alias) == Access::Allowed)
+        });
+    }
+}
+
+pub(super) fn answer(api: &mut Interface, req: &Request, query: &str, now: Instant) -> Reply {
+    match exchange(api, req, query, now) {
+        Ok(item) => Reply::new(PATH, Ok(()), Fields::from_iter([("ITEM".into(), item)])),
+        Err(why) => Reply::new(PATH, Err(why), Fields::new()),
+    }
+}
+
+fn tag(s: &str) -> bool {
+    s.len() == 32
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+struct Call {
+    handle: String,
+    seq: u32,
+    body: Option<Value>,
+}
+
+fn parse(req: &Request, query: &str) -> Result<Option<Call>, Refusal> {
+    let (handle, seq, body) = match req.method.as_str() {
+        "GET" if req.body.is_empty() && query.is_empty() => return Ok(None),
+        "GET" if req.body.is_empty() => {
+            let (h, n) = query
+                .strip_prefix("VISIT=")
+                .and_then(|s| s.split_once("&SEQ="))
+                .ok_or(INVALID)?;
+            let seq = n.parse::<u32>().map_err(|_| INVALID)?;
+            if n != seq.to_string() {
+                return Err(INVALID);
+            }
+            (h.to_owned(), seq, None)
+        }
+        "PUT" if query.is_empty() && req.body.len() <= 4096 => {
+            let obj: Value = serde_json::from_slice(&req.body).map_err(|_| INVALID)?;
+            let len = obj.as_object().ok_or(INVALID)?.len();
+            let raw = std::str::from_utf8(&req.body).map_err(|_| INVALID)?;
+            // Only a flat object. Reject repeated fields as well as hidden choices.
+            if obj["VERSION"] != 1
+                || read(raw).is_none_or(|v| v.len() != len)
+                || obj["OP"] != "ASK"
+                || len != 4
+            {
+                return Err(INVALID);
+            }
+            let handle = obj["VISIT"].as_str().ok_or(INVALID)?.to_owned();
+            let seq = obj["SEQ"]
+                .as_u64()
+                .and_then(|v| v.try_into().ok())
+                .ok_or(INVALID)?;
+            (handle, seq, Some(obj))
+        }
+        "GET" | "PUT" => return Err(INVALID),
+        _ => return Err(Refusal::NOT_SUPPORTED),
+    };
+    if !tag(&handle) || seq == 0 {
+        return Err(INVALID);
+    }
+    Ok(Some(Call { handle, seq, body }))
+}
+
+fn base_ticket(base: &mut dyn Program, order: &Value) -> Result<Option<String>, Refusal> {
+    let lines = base.ask(order)?;
+    let [line] = lines.as_slice() else {
+        return Err(Refusal::FAILURE);
+    };
+    match line.get("library") {
+        Some(Value::Null) => Ok(None),
+        Some(Value::String(s))
+            if s.parse::<u64>()
+                .is_ok_and(|n| n != 0 && s == &n.to_string()) =>
+        {
+            Ok(Some(s.clone()))
+        }
+        _ => Err(Refusal::FAILURE),
+    }
+}
+
+fn status(seq: u32, state: &str) -> Value {
+    json!({"VERSION":1,"SEQ":seq,"STATE":state})
+}
+
+fn exchange(
+    api: &mut Interface,
+    req: &Request,
+    query: &str,
+    now: Instant,
+) -> Result<Value, Refusal> {
+    let call = parse(req, query)?;
+    let phone = req
+        .key
+        .as_deref()
+        .and_then(|key| api.phones.find(key))
+        .filter(|p| p.rights == Rights::Control)
+        .ok_or(Refusal::REQUIRES_PAIRING)?;
+    let alias = phone.alias();
+    let access = api.phones.library_access(&alias);
+    let allowed = access == Access::Allowed;
+    let state = if allowed { "READY" } else { ALLOW };
+    let base = &mut *api.base;
+    let Some(ticket) = base_ticket(base, &json!({"order":"library"}))? else {
+        api.library.0.clear();
+        return Ok(call.map_or_else(
+            || json!({"VERSION":1,"STATE":"CLOSED"}),
+            |c| status(c.seq, "CLOSED"),
+        ));
+    };
+    api.library.refresh(&api.phones);
+    let visits = &mut api.library.0;
+    visits.retain(|v| {
+        v.ticket == ticket && now.saturating_duration_since(v.seen) < LIFE && v.next != 0
+    });
+    let index = visits.iter().position(|v| v.alias == alias);
+    if let Some(c) = call {
+        let Some(v) = index
+            .map(|i| &mut visits[i])
+            .filter(|v| v.handle == c.handle)
+        else {
+            return Ok(status(c.seq, "STALE"));
+        };
+        v.seen = now;
+        v.granted = allowed;
+        if let Some(last) = &v.last
+            && last.seq == c.seq
+            && now.saturating_duration_since(last.sent) < LIFE
+        {
+            if c.body.as_ref().is_some_and(|b| b != &last.body) {
+                return Err(INVALID);
+            }
+            return Ok(last.result.clone());
+        }
+        let Some(body) = c.body else {
+            return Ok(status(c.seq, "STALE"));
+        };
+        if c.seq != v.next {
+            return Err(INVALID);
+        }
+        v.next = v.next.wrapping_add(1);
+        let result = status(c.seq, state);
+        // Record the accepted sequence before the local send. A timeout
+        // after display must never turn a duplicate into a second question.
+        v.last = Some(Operation {
+            seq: c.seq,
+            sent: now,
+            body,
+            result: result.clone(),
+        });
+        if !allowed
+            && access != Access::Twice
+            && api.pairing.deadline().is_none()
+            && !api.phones.temporary()
+        {
+            let order =
+                json!({"order":"library","ticket":ticket,"ask":alias,"name":phone.display_name()});
+            let current = base_ticket(base, &order)?;
+            if current.as_ref() != Some(&ticket) {
+                visits.clear();
+                return Ok(status(
+                    c.seq,
+                    if current.is_some() { "STALE" } else { "CLOSED" },
+                ));
+            }
+        }
+        return Ok(result);
+    }
+    let v = match index {
+        Some(i) => &mut visits[i],
+        None => {
+            if visits.len() >= 2 {
+                return Err(Refusal::BUSY);
+            }
+            let handle = hex(&chance::random::<16>().map_err(|_| Refusal::FAILURE)?);
+            visits.push(Visit {
+                alias,
+                ticket,
+                handle,
+                next: 1,
+                last: None,
+                seen: now,
+                granted: allowed,
+            });
+            visits.last_mut().unwrap()
+        }
+    };
+    v.seen = now;
+    v.granted = allowed;
+    Ok(json!({"VERSION":1,"STATE":state,"VISIT":v.handle,"NEXT":v.next}))
+}
+
+#[cfg(test)]
+mod tests;

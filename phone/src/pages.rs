@@ -5,7 +5,7 @@
 //! The base asks for them and says what somebody has chosen, in the way that
 //! `lumo_line::page` describes. It lets nobody but a person in front of the TV choose
 //! anything here, so an assistant cannot give itself more rights.
-use crate::phones::{Phone, Phones, Rights};
+use crate::phones::{Access, Phone, Phones, Rights};
 use lumo_line::page::{Choice, Order, Page, Row, Value, go};
 
 const DEVICES: &str = "devices";
@@ -37,6 +37,26 @@ pub fn answer(phones: &mut Phones, line: &str) -> Vec<String> {
 }
 
 fn page(phones: &Phones, id: &str) -> Option<Page> {
+    if id == "library" {
+        if phones.waiting() || phones.temporary() {
+            return None;
+        }
+        let rows = phones
+            .list()
+            .iter()
+            .filter(|p| p.rights == Rights::Control)
+            .map(|p| {
+                let alias = p.alias();
+                let allowed = phones.library_access(&alias) == Access::Allowed;
+                Row::new(&alias, &p.display_name(), Value::Switch(allowed))
+            })
+            .collect();
+        return Some(Page {
+            title: "Library Access".into(),
+            rows,
+            ..Page::default()
+        });
+    }
     if phones.waiting() && matches!(id, "" | DEVICES) {
         let mut rows = vec![
             Row::new("waiting", UNAVAILABLE, Value::Fact(String::new())).with_help(RETRY_LIST),
@@ -192,6 +212,8 @@ fn choose(
 ) -> Result<Vec<String>, &'static str> {
     let device = |page: &str, word| page.strip_prefix(word).map(ToOwned::to_owned);
     let known = match (row, choice) {
+        (_, Choice::Switch(on)) if page == "library" => phones.set_library(row, Some(*on)),
+        (_, Choice::Action) if page == "library-refuse" => phones.set_library(row, None),
         (TEMPORARY, Choice::Switch(on)) if page.is_empty() => Ok(phones.allow_temporary(*on)),
         ("assistants", Choice::Switch(on)) => phones.switch_assistants(*on).map(|()| true),
         ("change", Choice::Switch(on)) => {

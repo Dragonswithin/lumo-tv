@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::Instant;
 
+pub(crate) mod library;
 pub(crate) mod pointer;
 
 const PLAYER: &str = "/lumo/player";
@@ -45,6 +46,7 @@ pub struct Interface {
     pub pace: mcp::Pace,
     /// Recent touchpad requests across both transports. Only their times.
     pub pointers: VecDeque<Instant>,
+    pub(crate) library: library::Visits,
     pub device: Device,
 }
 
@@ -76,7 +78,10 @@ impl Interface {
         };
         let phone = request.key.as_ref().and_then(|key| self.phones.find(key));
         if !is_open && phone.is_none_or(|phone| phone.rights != Rights::Control) {
-            if self.phones.waiting() && request.key.as_ref().is_some_and(|key| !key.is_empty()) {
+            if path != library::PATH
+                && self.phones.waiting()
+                && request.key.as_ref().is_some_and(|key| !key.is_empty())
+            {
                 return Delivery::Now(Reply::bare(200, Refusal::BUSY));
             }
             return Delivery::Now(Reply::bare(403, Refusal::REQUIRES_PAIRING));
@@ -94,6 +99,9 @@ impl Interface {
         }
         if path == pointer::PATH {
             return Delivery::Now(pointer::answer(self, request, now));
+        }
+        if path == library::PATH {
+            return Delivery::Now(library::answer(self, request, query, now));
         }
         let mut fields = Fields::new();
         let outcome = match method {
@@ -155,7 +163,13 @@ impl Interface {
         }
         let base = &mut *self.base;
         match path {
-            keys::PATH => keys::press(base, body),
+            // Only this path has already checked a controller token. Never
+            // use the client's clock or take a role from a request field.
+            keys::PATH => {
+                let received = lumo_line::controller_time()
+                    .and_then(|stamp| stamp.checked_sub(now.elapsed().as_nanos().try_into().ok()?));
+                keys::press(base, body, received)
+            }
             PLAYER => player_transport(base, Some(body)).map(|reply| *fields = reply),
             inputs::APP | inputs::APPS | VOLUME => Err(Refusal::READ_ONLY_ERROR),
             pairing::START | pairing::PAIR | pairing::CANCEL => {
@@ -182,6 +196,7 @@ impl Interface {
     pub(crate) fn page(&mut self, line: &str) -> Vec<String> {
         self.retry_phones(Instant::now());
         let answer = crate::pages::answer(&mut self.phones, line);
+        self.library.refresh(&self.phones);
         self.pairing.reconsider(&mut *self.base, &self.phones);
         answer
     }

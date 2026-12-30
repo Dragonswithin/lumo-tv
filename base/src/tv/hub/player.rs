@@ -14,6 +14,7 @@ use lumo_line::{
 };
 use std::time::{Duration, Instant};
 
+mod library;
 mod litefin;
 mod movie;
 mod photo;
@@ -50,6 +51,8 @@ pub(super) struct Visit {
     pub(super) name: String,
     pub(super) history: Vec<Place>,
     typing: Option<Editor>,
+    library: Option<Box<library::Panel>>,
+    library_shown: Option<Instant>,
     litefin: litefin::Offer,
 }
 
@@ -62,6 +65,9 @@ struct Editor {
 
 impl Visit {
     pub(super) fn presented(&mut self, picture: Option<&Picture>) {
+        if self.library.is_some() {
+            return;
+        }
         self.movie.present(&self.name, picture);
     }
 }
@@ -248,6 +254,8 @@ impl Tv {
             name: String::new(),
             history: vec![],
             typing: None,
+            library: None,
+            library_shown: None,
             litefin: litefin::Offer::None,
         });
         visit.presented = false;
@@ -412,12 +420,13 @@ impl Tv {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
             return true;
         }
-        let Some(page) = Page::read(lines, address).filter(|page| {
+        let Some(mut page) = Page::read(lines, address).filter(|page| {
             hub::valid(name)
                 && !page.title.is_empty()
                 && !page.rows.is_empty()
                 && page.rows.iter().all(|row| {
                     hub::valid(&row.id)
+                        && row.id != library::LINK
                         && !row.title.is_empty()
                         && match &row.value {
                             Value::Page { id, .. } => hub::valid(id),
@@ -453,6 +462,13 @@ impl Tv {
                 .filter(|film| film.source == source)
                 .and_then(|film| film.page(now))
         });
+        if name == "settings"
+            && self
+                .parts
+                .contains(&&crate::settings::general::PHONE_CONTROL)
+        {
+            library::offer(&mut page);
+        }
         visit.accept_player_page(name, page, now);
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         if let Some(page) = unfinished.filter(|_| is_signed_in) {
@@ -491,7 +507,11 @@ impl Tv {
     }
 
     pub(super) fn player_key(&mut self, key: Key, linear: bool, now: Instant) {
-        if self.pin.is_some() || self.movie_key(key, now) || self.photo_key(key, now) {
+        if self.library_open()
+            || self.pin.is_some()
+            || self.movie_key(key, now)
+            || self.photo_key(key, now)
+        {
             return;
         }
         let Some(visit) = self.hub.as_mut() else {
@@ -540,6 +560,10 @@ impl Tv {
             return;
         }
         let Some(p) = &mut visit.player else { return };
+        if row.id == library::LINK {
+            // Only a fresh controller or physical key can open this page.
+            return;
+        }
         if row.id == litefin::ROW {
             // The program cannot request a review by putting this ID on its own row.
             if p.litefin == litefin::Offer::Shown {

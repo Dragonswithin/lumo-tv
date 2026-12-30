@@ -120,8 +120,11 @@ fn a_list_counts_as_a_whole() {
     }
     assert_eq!(lab.base.borrow_mut().done(), [Value::Null; 0]);
     assert!(send(&mut lab, &list(&[good.clone(), good])));
-    let up = json!({"order": "press", "key": "up"});
-    assert_eq!(lab.base.borrow_mut().done(), [up.clone(), up]);
+    let sent = lab.base.borrow_mut().done();
+    let stamp = sent[0]["controller_at"].as_str().unwrap();
+    assert!(stamp.parse::<u64>().unwrap() <= lumo_line::controller_time().unwrap());
+    let up = json!({"order": "press", "key": "up","controller_at":stamp});
+    assert_eq!(sent, [up.clone(), up]);
     for (method, uri) in [("GET", PATH), ("PUT", "/key_command"), ("DELETE", PATH)] {
         let reply = lab.ask(method, uri, "{}");
         let result = if uri == PATH {
@@ -131,6 +134,39 @@ fn a_list_counts_as_a_whole() {
         };
         assert_eq!(reply.body["STATUS"]["RESULT"], result);
     }
+}
+
+#[test]
+fn only_a_controllers_fresh_press_has_a_tv_time() {
+    let mut lab = Lab::new("keys-origin");
+    let assistant = lab
+        .interface
+        .phones
+        .add_assistant("assist", "Assistant")
+        .unwrap();
+    lab.interface.phones.allow("assist", true).unwrap();
+    let mut ok = key(3, 2, "KEYPRESS");
+    ok["controller_at"] = "1".into();
+    let body = list(&[ok, key(3, 2, "KEYDOWN"), key(3, 2, "KEYUP")]);
+    assert_eq!(lab.ask_with(Some(&assistant), "PUT", PATH, &body).code, 403);
+    assert!(lab.base.borrow_mut().done().is_empty());
+    let start = lumo_line::controller_time().unwrap();
+    assert_eq!(
+        lab.ask("PUT", PATH, &body).body["STATUS"]["RESULT"],
+        "SUCCESS"
+    );
+    let sent = lab.base.borrow_mut().done();
+    assert_eq!(sent.len(), 3);
+    assert!(
+        sent[0]["controller_at"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+            >= start
+    );
+    assert_eq!(sent[1], json!({"order":"hold","key":"ok"}));
+    assert_eq!(sent[2], json!({"order":"release","key":"ok"}));
 }
 
 /// The orders for the base when the app presses these keys.

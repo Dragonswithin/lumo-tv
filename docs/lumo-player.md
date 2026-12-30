@@ -620,6 +620,22 @@ run away from the screen loop. Keep secrets out of Hub, Base, logs,
 command arguments and assistant replies. A connection to the media
 socket requires the Player user and a current visit.
 
+### Library Access for phones
+
+In **Player → Settings → Library Access**, each paired controller starts
+with access off. This includes Home Assistant and command-line remotes.
+Choose a row on the TV to allow or revoke browsing for that pairing.
+Use the arrow keys and OK. Lumo Remote works over Wi-Fi or Bluetooth.
+Pairing the same device again starts with access off.
+
+When a phone asks, **Not Now** is selected. Wait 700 ms after the question
+appears, then press a key. Held keys, the touchpad and assistant commands
+cannot answer the question.
+After 30 seconds the question closes without granting access. After two
+explicit refusals, use Settings to turn access on. During playback the TV
+shows a short notice and leaves the video running. The existing playback
+controls work independently of this choice.
+
 ### Assistant Access
 
 Open **Player → Settings → Assistant Access** after signing in.

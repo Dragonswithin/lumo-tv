@@ -26,6 +26,9 @@ use ring::digest::{SHA256, digest};
 use std::io::Result;
 use std::time::{Duration, Instant};
 
+mod library;
+pub(crate) use library::Access;
+
 const FILE: &str = "phones.json";
 const ASSISTANTS: &str = "assistants";
 const OFF: &str = "Off";
@@ -118,6 +121,7 @@ pub struct Phones {
     /// An unreadable switch stays closed until its own read succeeds.
     assistants: Option<bool>,
     retry_at: Option<Instant>,
+    library: library::Permissions,
 }
 
 impl Phones {
@@ -149,6 +153,7 @@ impl Phones {
             note(&format!("{lost} of the paired phones are not readable"));
         }
         Self {
+            library: library::Permissions::open(&folder),
             folder,
             storage,
             list,
@@ -305,6 +310,7 @@ impl Phones {
             self.storage = Storage::Temporary;
         }
         self.list = list;
+        self.library.forget_absent(&self.list);
         Ok(())
     }
 }

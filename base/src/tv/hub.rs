@@ -71,6 +71,9 @@ pub(super) struct Visit {
 
 impl Visit {
     fn display_name(&self) -> String {
+        if self.library_focus().is_some() {
+            return "player.tv-library".into();
+        }
         match &self.player {
             Some(p) if !p.name.is_empty() => format!("player.{}", p.name),
             _ => self.name.clone(),
@@ -280,7 +283,7 @@ impl Tv {
             return ("none", None, None);
         };
         let hidden = ("other", None, None);
-        if visit.read_web {
+        if visit.read_web || self.library_open() {
             return hidden;
         }
         let row = visit.row();
@@ -630,6 +633,7 @@ impl Tv {
         };
         if ticket != self.hub_ticket
             || visit.busy()
+            || visit.library_focus().is_some()
             || !visit.presented
             || visit.web.is_some()
             || visit.read_web
@@ -788,7 +792,7 @@ impl Tv {
         };
         if frame.ticket != self.hub_ticket
             || frame.name != visit.display_name()
-            || frame.focus != visit.focus
+            || frame.focus != visit.library_focus().or(visit.focus)
             || frame.covered
             || scene.pin.is_some()
             || frame.pending
@@ -802,6 +806,9 @@ impl Tv {
         {
             return;
         }
+        if !visit.presented {
+            visit.library_presented();
+        }
         visit.presented = true;
         visit.visible = true;
         if let Some(p) = &mut visit.player {
@@ -814,6 +821,24 @@ impl Tv {
 
     pub(crate) fn hub_frame(&self) -> Option<Hub> {
         let visit = self.hub.as_ref()?;
+        if let Some(page) = visit.library_page() {
+            return Some(Hub {
+                player: None,
+                web: None,
+                ticket: self.hub_ticket,
+                covered: self.menu.is_some() || self.choice.is_some(),
+                film: false,
+                pending: false,
+                name: visit.display_name(),
+                depth: 3 + visit.history.len(),
+                page,
+                focus: visit.library_focus(),
+                clock: self.clock(),
+                art: None,
+                covers: vec![],
+                photo: None,
+            });
+        }
         let mut page = visit.page.clone();
         visit.describe_locks(self, &mut page);
         // Match the configured name without sending it over the Hub socket.

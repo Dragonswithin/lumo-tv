@@ -88,7 +88,7 @@ fn read(key: &Value) -> Result<(Key, &'static str), Refusal> {
 }
 
 /// Press the keys of a request, one after the other.
-pub fn press(base: &mut dyn Program, body: &Value) -> Result<(), Refusal> {
+pub fn press(base: &mut dyn Program, body: &Value, received: Option<u64>) -> Result<(), Refusal> {
     let list = given(body, "KEYLIST")?.as_array();
     let list = list.filter(|list| !list.is_empty());
     let keys = list.ok_or(Refusal::NOT_SUPPORTED)?.iter().map(read);
@@ -101,7 +101,15 @@ pub fn press(base: &mut dyn Program, body: &Value) -> Result<(), Refusal> {
         }
         write(base, &std::mem::take(&mut text))?;
         match key {
-            Key::Named(name) => base.ask(&json!({"order": order, "key": name}))?,
+            Key::Named(name) => {
+                let mut command = json!({"order": order, "key": name});
+                if order == "press"
+                    && let Some(at) = received
+                {
+                    command["controller_at"] = Value::String(at.to_string());
+                }
+                base.ask(&command)?
+            }
             Key::Captions if order != "release" => {
                 let state = crate::state::State::ask(base)?;
                 let Some(movie) = state.caption_movie() else {

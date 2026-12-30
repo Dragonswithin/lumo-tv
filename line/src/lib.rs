@@ -43,3 +43,20 @@ mod wait;
 pub mod web;
 
 pub use wait::wait;
+
+/// Nanoseconds on the TV's monotonic clock. Phone stamps a fresh controller
+/// key before queuing it, so Base can compare it with a displayed question.
+pub fn controller_time() -> Option<u64> {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the kernel writes a single timespec into our local variable.
+    if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut time) } != 0 {
+        return None;
+    }
+    u64::try_from(time.tv_sec)
+        .ok()?
+        .checked_mul(1_000_000_000)?
+        .checked_add(u64::try_from(time.tv_nsec).ok()?)
+}

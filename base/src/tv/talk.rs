@@ -23,6 +23,8 @@
 //!   whole TV and keeps everything.
 //! - `{"order":"press","key":"menu"}` is a short press of a key, see `Key::named`. `hold`
 //!   says that it is down or still down, and `release` that it came up.
+//!   Phone Control marks a paired controller's tap with `controller_at`, the TV's
+//!   monotonic clock in nanoseconds when the request arrived.
 //! - `{"order":"type","text":"..."}` writes into the text that the TV asks for at the
 //!   moment. A backspace, `\u0008`, takes the letter before it away.
 //! - `{"order":"pin","pin":"1234"}` shows the number that a person has to type into a new
@@ -145,6 +147,15 @@ impl Fields {
             _ => None,
         }
     }
+
+    fn controller_at(&self, now: Instant) -> Option<Instant> {
+        let text = self.text("controller_at")?;
+        if self.0.len() != 3 || !text.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let elapsed = lumo_line::controller_time()?.checked_sub(text.parse().ok()?)?;
+        now.checked_sub(Duration::from_nanos(elapsed))
+    }
 }
 
 /// A path with an input in the place of its `*`.
@@ -186,7 +197,7 @@ pub fn only_asks(line: &str) -> bool {
         return false;
     };
     let order = fields.text("order").unwrap_or_default();
-    if matches!(order, "transport" | "pointer" | UPDATE) {
+    if matches!(order, "transport" | "pointer" | "library" | UPDATE) {
         return fields.0.len() == 1;
     }
     [
@@ -274,6 +285,10 @@ impl Tv {
             answer.push(
                 Value::Object(vec![("pointer", self.pointer_available().into())]).to_string(),
             );
+        }
+        if outcome.is_ok() && order == "library" {
+            let ticket = self.library_ticket().map(|t| t.to_string());
+            answer.push(Value::Object(vec![("library", ticket.into())]).to_string());
         }
         if outcome.is_ok() && order == "transport" {
             answer.push(Value::Object(vec![("transport", self.player_transport(now))]).to_string());
@@ -390,6 +405,29 @@ impl Tv {
             }
             UPDATE => Err("power changed during the update"),
             "transport" => self.transport_action(fields, now),
+            "library" if fields.0.len() == 1 => Ok(None),
+            "library" if fields.0.len() == 4 => {
+                let ticket = fields.text("ticket").ok_or(NO_VALUE)?;
+                let alias = fields.text("ask").ok_or(NO_VALUE)?;
+                let name = fields.text("name").ok_or(NO_VALUE)?;
+                if alias.len() != 32
+                    || !alias
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    || name.chars().count() > 32
+                    || name.chars().any(char::is_control)
+                {
+                    return Err(NO_VALUE);
+                }
+                if self
+                    .library_ticket()
+                    .is_some_and(|live| live.to_string() == ticket)
+                {
+                    self.ask_library(alias, name, now);
+                }
+                Ok(None)
+            }
+            "library" => Err(NO_VALUE),
             "pointer" if fields.0.len() == 1 => Ok(None),
             "pointer" if fields.0.len() == 2 => {
                 let batch = fields
@@ -429,10 +467,16 @@ impl Tv {
                 _ => Err(NO_VALUE),
             },
             "press" => {
-                let order = self.press(key()?, now);
+                let order = if fields.get("controller_at").is_some() {
+                    let at = fields.controller_at(now).ok_or(NO_VALUE)?;
+                    self.controller_press(key()?, at, now)
+                } else {
+                    self.press(key()?, now)
+                };
                 self.release();
                 Ok(order)
             }
+            "hold" if fields.get("controller_at").is_some() => Err(NO_VALUE),
             "hold" => {
                 let key = key()?;
                 if self.held.is_some_and(|held| held.key == key) {

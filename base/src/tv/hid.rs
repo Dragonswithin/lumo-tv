@@ -242,6 +242,9 @@ impl Tv {
     /// One event from a local device. There is no text buffer outside
     /// the editor, and no delivery behind a pairing prompt.
     pub fn hid(&mut self, event: Event, now: Instant) -> Option<Order> {
+        if self.library_hid(event, now) {
+            return None;
+        }
         self.hid_from(Source::Mouse, event, now)
     }
 

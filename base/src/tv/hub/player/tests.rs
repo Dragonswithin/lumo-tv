@@ -7,6 +7,7 @@ use crate::settings::{
     general::{HUB, NETWORK},
 };
 use lumo_line::page::{self, Question};
+mod library;
 mod photos;
 mod posters;
 mod skip;

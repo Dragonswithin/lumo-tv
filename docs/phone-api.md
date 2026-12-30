@@ -79,6 +79,24 @@ the next read follows the new route. The read never presses a key or
 reserves an output. Keep using `/key_command/` and the existing audio
 settings for volume and mute. If the read fails, the target is unknown.
 
+### Player library
+
+`GET /lumo/player/library` requires a paired controller. Assistants and
+unpaired clients receive HTTP 403. A successful `ITEM` has `VERSION` 1 and
+`STATE` equal to `CLOSED`, `ALLOW_ON_TV` or `READY`. Only an open Player adds
+`VISIT` (32 lowercase hexadecimal digits) and `NEXT` (a positive sequence
+number). Check every five seconds while the library is visible.
+
+On a deliberate tap, send `PUT` with `VERSION` 1, `VISIT`, `SEQ` equal to
+`NEXT` and `OP` equal to `ASK`. This asks the TV to display a question.
+Change [Library Access](lumo-player.md#library-access-for-phones) on the TV
+with the arrow keys and OK. Ordinary controller key presses work over both
+transports. The API has no direct command to grant or revoke access.
+The reply has `VERSION`, `SEQ` and `STATE`. A lost reply can be read with
+`GET /lumo/player/library?VISIT=v&SEQ=n` for up to 30 seconds. A duplicate
+does not open another question. Clear local results when the visit changes,
+on disconnect or when access ends. Two controllers can have live visits.
+
 ### Touchpad
 
 A paired controller can use `/lumo/pointer` over Wi-Fi or Bluetooth.

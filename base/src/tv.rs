@@ -184,6 +184,8 @@ pub struct Tv {
     menu: Option<Menu>,
     /// The pages of other programs that the menu has open.
     guests: Guests,
+    /// A reply to an old private page must drain before a new request.
+    library_wait: Option<lumo_line::page::Order>,
     /// One sentence, and until when it is on the screen.
     notice: Option<(String, Instant)>,
     /// The sound that nobody plays, until the TV has said so.
@@ -242,6 +244,7 @@ impl Tv {
             film: film::Film::default(),
             menu: None,
             guests: Guests::default(),
+            library_wait: None,
             notice: None,
             unplayed: None,
             doubt: None,
@@ -332,13 +335,16 @@ impl Tv {
     /// What the programs in `parts` have to hear.
     pub fn asks(&mut self) -> Vec<Ask> {
         let mut asks = self.guests.take_asks();
+        // Ordinary guest navigation must never reach the private orders.
+        asks.retain(|ask| !Self::library_order(ask));
+        asks.extend(self.send_library());
         asks.extend(self.ask_hub());
         asks
     }
 
     /// One of them has answered.
     pub fn hear_guest(&mut self, reply: &Reply, now: Instant) {
-        if self.hear_hub(reply, now) {
+        if self.hear_library(reply, now) || self.hear_hub(reply, now) {
             return;
         }
         let mut menu = self.menu.take();
@@ -411,6 +417,7 @@ impl Tv {
             parts: std::mem::take(&mut self.parts),
             radio: self.radio.after_sleep(),
             touchpad: self.touchpad.after_sleep(),
+            library_wait: self.library_wait.take(),
             receiver: std::mem::take(&mut self.receiver),
             casting: std::mem::take(&mut self.casting),
             hub_ticket: self.hub_ticket,
@@ -669,6 +676,9 @@ impl Tv {
 
     /// A key went down.
     pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
+        if self.library_open() {
+            return None;
+        }
         // A separate remote has taken over. A queued tap must never
         // operate the page that this key is about to open.
         self.touchpad.clear();
@@ -740,6 +750,7 @@ impl Tv {
         self.pointer.expire(now);
         self.time.pass(now);
         self.pin_pause.take_if(|until| *until <= now);
+        self.check_library(now);
         self.check_hub_time(now);
         self.check_movie(now);
         self.check_photo(now);
@@ -831,6 +842,7 @@ impl Tv {
             self.missing.next(),
             self.choice.map(|choice| choice.until),
             self.hub_deadline(),
+            self.library_deadline(),
             self.movie_deadline(),
             self.photo_deadline(),
             self.menu.as_ref().map(Menu::next),

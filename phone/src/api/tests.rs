@@ -48,6 +48,7 @@ impl Lab {
             pairing: Pairing::default(),
             pace: Default::default(),
             pointers: Default::default(),
+            library: Default::default(),
             device: Device {
                 serial: "LAB0123456789AB".into(),
                 version: "1.2.3",

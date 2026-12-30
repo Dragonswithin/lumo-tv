@@ -28,6 +28,7 @@ const FOR_PHONES: &[&str] = &[
     "pin",
     "say",
     "transport",
+    "library",
     "bluetooth-remote",
     "volume-target",
     "pointer",
@@ -66,6 +67,7 @@ mod tests {
             "screen",
             "apps",
             "transport",
+            "library",
             "bluetooth-remote",
             "volume-target",
             "pointer",
@@ -103,11 +105,12 @@ mod tests {
             assert!(!may(Some(PHONE), ROOT, counts));
             assert!(!may(Some(NET), ROOT, counts));
         }
-        assert_eq!(orders(ROOT).len(), 26);
+        assert_eq!(orders(ROOT).len(), 27);
         assert!(!orders(PHONE).contains(&lumo_start::restart::UPDATE));
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
         assert!(phone.contains(&"transport"));
+        assert!(phone.contains(&"library"));
         assert!(phone.contains(&"pointer"));
         assert!(phone.contains(&"volume-target"));
         assert_eq!(phone.len(), FOR_PHONES.len());

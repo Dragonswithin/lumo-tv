@@ -127,6 +127,7 @@ pub fn run(options: Options) -> Result<()> {
         pairing: Pairing::default(),
         pace: Default::default(),
         pointers: Default::default(),
+        library: Default::default(),
         device,
     };
     loop {
