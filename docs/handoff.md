@@ -1,4 +1,22 @@
 # Lumo TV handoff
+## December 30 closeout
+
+The TV kept `0eedca2cfeaf`. The Library Access question and page still need a look on the panel.
+For the next Base update, combine the permission headline and shorter hints
+(`59cea4f`) with automatic confirmation (`a8c635b`, `f7d44dc`). Neither is installed.
+
+- Trial timer — 12 focused tests passed, **real settle path not yet run**.
+  Rename the guest harness output `current` to avoid the directory collision,
+  then verify the child's parent, private mount, selected release, old slot removal and page in one disposable guest.
+- Fonts — `b992fdc` passed focused host checks. Reconcile the SDK lock digest
+  for Mono before building. Compare Film check on the installed library before and
+  after the font change and verify zero font scans after a guest update.
+- WebKit — the installed film build `339cff2b…` predates the profile 5 limit.
+  Reproduce it by applying the original film patch in the platform recipe.
+  The pin `bf83fb99…` belongs to older Hub releases. Integrate the network
+  and launcher changes separately from the font comparison.
+- Dolby Vision — check the later profile 5 level and 30 fps limits separately.
+- Bluetooth QR pairing — agree the phone contract before implementing the TV half.
 
 **Reference TV.** Check the current owner instructions and the
 [board procedure](board.md#when-a-change-is-allowed) before any
