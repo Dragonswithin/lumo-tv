@@ -10,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -295,6 +296,102 @@ def reopen(phone, address, call, wire):
     print("200 immediate reopens on one link, zero retries or refusals")
 
 
+def departures(radio, bus, trial, air, tv, address, call, wire):
+    """A phone out of range, with the mouse still in use."""
+    trial.choose(1)
+    trial.open(0)
+    send, take = bus.send, bus.take
+    handle = None
+    delayed = 0
+    asked = 0
+
+    def incoming(epoch, packet):
+        nonlocal handle, delayed
+        if packet[:5] == bytes([4, 62, 19, 1, 0]) and packet[7] == 1:
+            handle = packet[5:7]
+            packet = packet[:19] + struct.pack("<H", seconds * 100) + packet[21:]
+        elif packet[:4] == bytes([4, 5, 4, 0]) and packet[4:6] == handle:
+            delayed += 1
+            radio.loop.call_later(seconds, send, epoch, bytes(packet))
+            return True
+        return send(epoch, packet)
+
+    def outgoing(epoch):
+        nonlocal asked
+        packet = take(epoch)
+        if packet[:3] == bytes([1, 19, 32]) and packet[4:6] == handle:
+            # The central keeps its old timeout. A refusal is final.
+            asked += 1
+            send(epoch, bytes([4, 15, 4, 12, 1, 19, 32]))
+            return b""
+        if (len(packet) >= 21 and packet[0] == 2 and packet[2] & 48 != 16
+                and packet[7:10] == bytes((5, 0, 18))):
+            # Keep the original parameters on the signalling path too.
+            asked += 1
+            return b""
+        return packet
+
+    bus.send, bus.take = incoming, outgoing
+    done = threading.Event()
+
+    async def moving():
+        began = time.monotonic()
+        sent = 0
+        while not done.is_set():
+            await radio.lab._notify(MOUSE, bytes((0, 1, 0, 0)))
+            sent += 1
+            await asyncio.sleep(max(0, began + sent / 125 - time.monotonic()))
+        return sent
+
+    reports = travel = 0
+
+    def collect():
+        nonlocal reports, travel
+        try:
+            while True:
+                line = trial.take(time.monotonic() + 2)
+                if line.startswith("count "):
+                    reports = int(line.split()[1])
+                elif line.startswith("motion "):
+                    travel += sum(abs(int(n)) for n in line.split()[2:])
+        except (TimeoutError, EOFError):
+            pass
+
+    reader = threading.Thread(target=collect, daemon=True)
+    reader.start()
+    job = asyncio.run_coroutine_threadsafe(moving(), radio.loop)
+    try:
+        for seconds in (5, 20):
+            for _ in range(3):
+                phone = Mobile(air)
+                try:
+                    call(phone.connect(address))
+                    call(phone.open())
+                    serial, _ = wire.frame(b"O")
+                    # Exercise refusal before ending the session. A close
+                    # racing the feature read can cancel the request itself.
+                    until(lambda: asked == delayed + 1, 1)
+                    start = time.monotonic()
+                    wire.write(b"C", serial)
+                    wire.frame(b"C", serial)
+                    until(lambda: tv.le_legacy_advertiser.enabled, seconds + 4)
+                    elapsed = time.monotonic() - start
+                    print("Timeout", seconds, "slot free after", round(elapsed, 3))
+                    assert seconds <= elapsed < seconds + 4
+                    assert len(tv.le_connections) == 1 and trial.process.poll() is None
+                finally:
+                    call(phone.stack.aclose())
+    finally:
+        done.set()
+    sent = job.result(timeout=2)
+    until(lambda: reports == travel == sent, 2)
+    print("Mouse at 125 Hz, sent, received, travel", sent, reports, travel)
+    print("Delayed confirmations and timing requests", delayed, asked)
+    assert delayed == asked == 6
+    reader.join(3)
+    assert not reader.is_alive()
+
+
 def scenario(radio, start, bus):
     def call(task):
         return asyncio.run_coroutine_threadsafe(task, radio.loop).result(timeout=9)
@@ -335,6 +432,10 @@ def scenario(radio, start, bus):
                 return
             if sys.argv[2:] == ["--reopen"]:
                 reopen(mobile, address, call, wire)
+                trial.close()
+                return
+            if sys.argv[2:] == ["--departures"]:
+                departures(radio, bus, trial, air, tv, address, call, wire)
                 trial.close()
                 return
             if split:

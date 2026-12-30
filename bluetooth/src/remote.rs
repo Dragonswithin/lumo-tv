@@ -428,7 +428,11 @@ impl Pipe {
                 loop {
                     // The phone is central. A slower link can cost several
                     // intervals per key. Ask once and respect its decision.
-                    if !asked && peer.raw().params().conn_interval > Duration::from_millis(50) {
+                    let params = peer.raw().params();
+                    if !asked
+                        && (params.conn_interval > Duration::from_millis(50)
+                            || params.supervision_timeout > Duration::from_secs(4))
+                    {
                         asked = true;
                         let faster = RequestedConnParams {
                             min_connection_interval: Duration::from_millis(15),
@@ -457,16 +461,17 @@ impl Pipe {
             if let Either::Second(r) = select(attend, self.channels(stack, peer.raw())).await {
                 r?;
             }
+            // The phone may have declined our request or changed its
+            // parameters later. A missing peer can take this full interval
+            // to disappear. Only the phone slot waits for the controller.
+            let wait = peer.raw().params().supervision_timeout + Duration::from_secs(1);
             drop(peer);
             self.close().await?;
             // Dropping the host connection orders a disconnect. Do not
             // offer the slot again before the controller confirms it.
-            with_timeout(
-                Duration::from_secs(2),
-                until(|| !links.borrow().phone_link()),
-            )
-            .await
-            .map_err(|_| ErrorKind::TimedOut)?;
+            with_timeout(wait, until(|| !links.borrow().phone_link()))
+                .await
+                .map_err(|_| ErrorKind::TimedOut)?;
             if cooldown(&mut failures, self.recognized.get()) {
                 Timer::after_secs(2).await;
             }

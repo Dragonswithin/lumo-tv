@@ -91,7 +91,10 @@ the first channel and for a replacement after an authenticated visit.
 Phone Control sends a recognition bit with its private replies to Base.
 An unrecognized channel ends its link. Three such visits in a row cause
 a two-second pause. The controller must confirm disconnection before
-the slot becomes available again.
+the slot becomes available again. Allow the negotiated supervision
+timeout plus one second for that confirmation. Input devices continue
+working through the wait. A phone interval over 50 ms or timeout over
+four seconds triggers one request for 15–30 ms and four seconds.
 
 The phone service terminates TLS from the first byte. The worker has no
 access to its certificates or application messages. The LE transport
@@ -173,6 +176,8 @@ The shared source directory stays unchanged.
   four links after switching to alternating discovery. No real radio is used.
   Use `--limits` for idle links, unrecognized channels and beacon timing,
   and `--reopen` for 200 immediate channel changes on the same link.
+  Use `--departures` to check a 125 Hz mouse while six phone disconnect
+  confirmations are delayed by five or twenty seconds each.
 
 ## Proposed upstream change
 
