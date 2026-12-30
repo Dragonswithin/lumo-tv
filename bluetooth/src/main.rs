@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! No network, privileges, console or independent launch path.
+mod sandbox;
 mod usb;
 use std::io;
 use std::os::fd::AsFd;
@@ -11,6 +12,7 @@ fn start() -> io::Result<()> {
     if unsafe { libc::getuid() == 0 || libc::geteuid() == 0 } {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
+    sandbox::begin()?;
     let passive = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => false,
         [arg] if arg == "listen" => true,

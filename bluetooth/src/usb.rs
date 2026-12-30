@@ -28,6 +28,10 @@ struct Transfer {
 fn checked(result: i32) -> io::Result<usize> {
     usize::try_from(result).map_err(|_| Error::last_os_error())
 }
+#[cfg(any(target_arch = "arm", test))]
+pub(crate) const CONTROL: u32 = libc::_IOWR::<Control>(USB, 0) as u32;
+#[cfg(any(target_arch = "arm", test))]
+pub(crate) const BULK: u32 = libc::_IOWR::<Transfer>(USB, 2) as u32;
 const USB: u32 = b'U' as u32;
 fn send(file: &File, kind: PacketKind, bytes: &[u8]) -> io::Result<()> {
     let count = match kind {
