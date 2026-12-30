@@ -38,7 +38,7 @@ impl Visit {
         self.clear_shelves();
         let connected = !self.local && matches!(library.identity(), Account::SignedIn { .. });
         if !connected {
-            self.access = Access::Off;
+            self.signed_in = false;
         }
         let mut page = Page {
             title: "Choose a source".into(),
@@ -47,6 +47,8 @@ impl Visit {
         };
         if self.local {
             page.about = "Network is off. You can still browse a USB drive.".into();
+        } else if let Some(notice) = self.access_notice {
+            page.about = notice.into();
         }
         for source in Source::ALL {
             if source == Source::Usb && library.has_usb() {

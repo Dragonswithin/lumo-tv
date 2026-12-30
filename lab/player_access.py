@@ -184,7 +184,22 @@ def run(viewer):
                 with visit(9):
                     require("search" in jellyfin(ticket=9), "Unable to open a new visit")
                     require(client.call("player_status")["error"] == "disconnected", "Visit crossed sessions")
-                    require(subprocess.run(MCP, input=b"", capture_output=True, timeout=3).returncode != 0,
-                            "New visit inherited permission")
+                    with attached(False):
+                        page("access", ticket=9)
+                        page("access", "control", ticket=9)
+    # A new service has only the private settings folder in common.
+    with player(), visit():
+        page()
+        with attached(True) as first, attached(True) as second:
+            page("access")
+            page("access", "off")
+            for client in (first, second):
+                require(client.call("player_status")["error"] == "disconnected", "Off kept connection")
+        require(subprocess.run(MCP, input=b"", capture_output=True, timeout=3).returncode != 0,
+                "Off allowed a new connection")
+    with player(), visit():
+        page()
+        require(subprocess.run(MCP, input=b"", capture_output=True, timeout=3).returncode != 0,
+                "Off did not survive a service restart")
     print("Player live MCP with disposable Jellyfin passed. Five reads, seven tools with permission.")
-    print("Verified plan guards, display feedback, subtitle choices, remote priority and revocation.")
+    print("Verified plan guards, feedback, remote priority, revocation and saved access across restarts.")

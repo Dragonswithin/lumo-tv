@@ -28,6 +28,7 @@ use std::sync::Arc;
 const MAIN: [&CStr; 2] = [c"session.json", c"session.new"];
 const MUSIC: [&CStr; 2] = [c"music.json", c"music.new"];
 const PHOTOS: [&CStr; 2] = [c"photos.json", c"photos.new"];
+const ACCESS: [&CStr; 2] = [c"access.json", c"access.new"];
 const LIMIT: u64 = 4096;
 
 pub(crate) fn denied() -> Error {
@@ -47,15 +48,44 @@ impl Allowed {
     }
 
     pub fn saved(self, folder: &Path, roots: Arc<RootCertStore>) -> Result<Servers> {
+        self.saved_with_access(folder, roots)
+            .map(|(servers, _)| servers)
+    }
+
+    pub fn saved_with_access(
+        self,
+        folder: &Path,
+        roots: Arc<RootCertStore>,
+    ) -> Result<(Servers, AssistantFile)> {
         let folder = Arc::new(Folder::open(folder)?);
         let main = Place::new(&folder, MAIN)?;
         let music = Place::new(&folder, MUSIC)?;
         let photos = Place::new(&folder, PHOTOS)?;
-        Ok(Servers::new(
+        let servers = Servers::new(
             Jellyfin::saved(main, roots.clone())?,
             Subsonic::saved(music, roots.clone()),
             Immich::saved(photos, roots),
-        ))
+        );
+        Ok((servers, AssistantFile(folder)))
+    }
+}
+
+/// Keep this preference in the same locked private folder as the accounts.
+/// A bad preference must not keep Player from starting.
+#[derive(Clone)]
+pub struct AssistantFile(Arc<Folder>);
+
+impl AssistantFile {
+    pub(crate) fn read(&self) -> Result<Option<String>> {
+        Place::new(&self.0, ACCESS)?.read()
+    }
+
+    pub(crate) fn save(&self, choice: &str) -> Result<()> {
+        let result = Place::new(&self.0, ACCESS).and_then(|place| place.save(&choice));
+        // Even with no space for a new file, try to revoke any old grant.
+        result.inspect_err(|_| {
+            let _ = self.0.remove(ACCESS[0]);
+        })
     }
 }
 
@@ -213,6 +243,10 @@ pub(crate) mod tests {
         }
 
         /// Opened again each time, as by a new start of the program.
+        pub fn access(&self) -> AssistantFile {
+            AssistantFile(Arc::new(Folder::open(&self.0).unwrap()))
+        }
+
         pub fn places(&self) -> [Place; 3] {
             let folder = Arc::new(Folder::open(&self.0).unwrap());
             [MAIN, MUSIC, PHOTOS].map(|names| Place::new(&folder, names).unwrap())

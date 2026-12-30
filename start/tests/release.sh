@@ -43,11 +43,14 @@ if [[ -n ${TEST_PLAYER:-} ]]; then
     case $TEST_PLAYER in
         music|more) printf 'music.json\0' >> programs/additions/lumo-player ;;
         photos) printf 'photos.json\0' >> programs/additions/lumo-player ;;
+        access|short) printf 'music.json\0access.json\0' >> programs/additions/lumo-player ;;
     esac
-    if [[ $TEST_PLAYER == more || $TEST_PLAYER == removed ]]; then
-        echo 'session.json session.new music.json music.new photos.json photos.new' >> programs/lumo-start
-    fi
-    if [[ $TEST_PLAYER == removed || $TEST_PLAYER == legacy-removal ]]; then
+    names='session.json session.new music.json music.new photos.json photos.new'
+    case $TEST_PLAYER in
+        more|removed|short) echo "$names" >> programs/lumo-start ;;
+        access|all-removed) echo "$names access.json access.new" >> programs/lumo-start ;;
+    esac
+    if [[ $TEST_PLAYER == removed || $TEST_PLAYER == legacy-removal || $TEST_PLAYER == all-removed ]]; then
         rm programs/additions/{lumo-player,Player-CA-COPYRIGHT}
         rmdir programs/additions
     fi

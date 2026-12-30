@@ -666,7 +666,9 @@ account status. Setup and Quick Connect are separate from browsing.
 Only reading the code page polls that code. Each source has its own
 home, search and retry. Returning to the picker drops the previous
 shelf, details and query. Losing authorization closes access.
-Each visit starts with assistant access off.
+A new installation starts with Assistant Access off. Each visit reads
+the saved choice before opening the library. USB and network-off visits
+keep access off.
 
 Base owns focus and history. Player names rows with stable item IDs
 and splits long lists into groups of 56. A title
@@ -932,10 +934,10 @@ make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=only \
     HUB_BASE=ARCHIVE OUT=NEW_FOLDER
 ```
 
-Both readers still check the visit protocol and whether the starter
-can remove Player's account files. When changing from the earlier
-Base to the version for chapters and photos, include Base and the
-starter in that same update.
+Both readers check the visit protocol and whether the starter can
+remove Player’s sign-ins and settings. The first update that saves
+Assistant Access needs a starter that recognizes `access.json` and
+`access.new`. Include it with Base and Player in the same update.
 
 ```sh
 make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=1 \
@@ -991,13 +993,23 @@ establish correct colors or frame order on the panel.
 
 ### Attaching to one local visit
 
-On the TV, open Player, sign in, then open Settings and Assistant
-Access. Off is the default. Library permits the five reads against
-the active viewer's library on every signed-in server, including
-viewing history.
-Playback also allows plans and confirmed changes to a film. The
-page shows the number of attached clients. Off, a permission change
-or closing the visit disconnects them. Access ends with the visit.
+On the TV, open Player, sign in, then open **Settings → Assistant
+Access**. **Off** is the default. **Library** permits the five reads
+against the active viewer's library on every signed-in server,
+including viewing history. **Playback** also allows plans and
+confirmed playback changes. The page shows the number of attached
+clients. Choosing **Off** disconnects everyone and blocks new
+connections. Changing access or closing the visit discards existing
+connections and plans.
+
+The choice stays in Player’s private `access.json` across visits,
+standby, sign-outs and updates. Player checks the owner, file type
+and permissions and replaces the file atomically in its locked
+settings directory. A missing file means Off. An unreadable file
+also means Off and shows a notice on the TV. A failed save turns
+access off immediately and warns the viewer. Removing Player clears
+the setting. Live access requires an open, signed-in visit with
+Network on and is unavailable while browsing USB.
 
 An authorized local client can then run
 `/system/bin/lumo-player mcp run=/tmp/lumo-player`. The command
@@ -1013,11 +1025,10 @@ can be used once. Changing the page, stream or remote state can
 invalidate it. Check the reported state before trying another
 change, particularly after an unconfirmed result.
 
-Run `make check-player-access` for the isolated live test. The
-December 28 process test verified access changes, reads, title
-selection, confirmation, readback from the clock peer, subtitle
-selection, a paused jump, remote priority, stop, disconnection
-and a new private visit. No real TV or audio was involved.
+Run `make check-player-access` for an isolated test of reads, plan
+confirmation, playback readback, remote priority, disconnection
+and saved choices across new visits and service restarts. It uses
+a disposable library and a clock peer without a TV or speakers.
 
 
 ## Phone films through Jellyfin

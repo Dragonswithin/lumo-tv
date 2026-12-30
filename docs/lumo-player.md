@@ -620,16 +620,31 @@ run away from the screen loop. Keep secrets out of Hub, Base, logs,
 command arguments and assistant replies. A connection to the media
 socket requires the Player user and a current visit.
 
-The stdio assistant starts with an offline sample. Inspection uses
-the same library. For control, require the owner's choice on the TV,
-a reviewed plan, the same visit and readback. No assistant command
-signs in, signs out or removes content.
+### Assistant Access
+
+Open **Player → Settings → Assistant Access** after signing in.
+A new installation starts with **Off**. Choose **Library** to let
+a local assistant read titles and viewing progress on signed-in
+servers. **Playback** also allows playback changes after you review
+and confirm a plan. Each plan needs the same visit and a readback.
+No assistant command signs in, signs out or removes content.
+
+Your choice stays on this TV across visits, standby and updates.
+Choose **Off** to disconnect all assistants and keep access off.
+Closing Player ends all connections and plans. A new connection
+requires an open, signed-in Player visit with Network on. USB browsing
+stays private. If Player cannot read the choice it shows a notice and
+leaves access off. The [stdio assistant](../player/README.md#assistant-setup)
+starts with an offline sample.
+
+### Installation and removal
 
 The [owner-only package](../player/README.md#owner-updates)
 installs the client separately from the base. Turning Player off
 stops the service and keeps the sign-in. Use Player → Settings →
 Sign Out to end the server session. [Confirmed removal](alone.md#removing-lumo-player)
-also clears the saved login on the TV, even when the server is offline.
+also clears the saved sign-ins and Assistant Access choice on the TV,
+even when the server is offline.
 The TV retains its app lock. Factory reset includes the client
 folder.
 

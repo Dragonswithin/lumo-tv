@@ -169,10 +169,13 @@ def check_player_logins(before, files):
     # A removal uses the incoming starter with the previous Player.
     # For an addition or update, check the Player that will write the files.
     player = files.get(PLAYER, before.get(PLAYER, b""))
-    if b"music.json\0" in player or b"photos.json\0" in player:
-        names = b"session.json session.new music.json music.new photos.json photos.new"
-        require(names in files["bin/lumo-start"],
-                "the starter cannot remove all Player accounts. Update the starter with Player")
+    names = b"session.json session.new music.json music.new photos.json photos.new"
+    if b"access.json\0" in player:
+        names += b" access.json access.new"
+    elif b"music.json\0" not in player and b"photos.json\0" not in player:
+        return
+    require(names in files["bin/lumo-start"],
+            "the starter cannot remove all Player accounts and settings. Update the starter with Player")
 
 
 def inventory(archive):

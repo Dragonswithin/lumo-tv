@@ -32,7 +32,9 @@ In [Lumo Player](../player/README.md), the TV reports the app, its
 standard actions and numbered rows. Server addresses, search text, library
 titles, account details, sign-in codes and item identifiers stay out of
 the TV screen and Web reports. The Player tools can report titles and
-progress only while you enable access for that visit.
+progress during an open, signed-in visit if you have enabled
+[Assistant Access](lumo-player.md#assistant-access). The choice stays
+on the TV until you change it or remove Player.
 
 ## What it can do
 

@@ -34,7 +34,7 @@ impl Connection {
         if hello["can_read"] != true {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "Open Player and enable Assistant Access for this visit.",
+                "Open Player and check Assistant Access in Settings.",
             ));
         }
         Ok(Self {

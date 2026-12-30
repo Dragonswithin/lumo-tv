@@ -821,3 +821,86 @@ fn only_a_known_unfinished_title_gets_a_progress_bar() {
     film.kind = Kind::Video;
     assert_eq!(card(&film), Some(25));
 }
+
+#[test]
+fn assistant_access_survives_visits_but_needs_a_signed_in_network_page() {
+    use std::os::unix::fs::MetadataExt;
+    let room = crate::logins::tests::Room::new("assistant-access");
+    let mut sample = Sample::default().with_music();
+    let path = room.0.join("access.json");
+    let open = || Visit::new(8).with_access(room.access());
+    let mut visit = open();
+    let page = read(&mut visit, &mut sample, "access");
+    assert_eq!(visit.access(), Access::Off);
+    assert_eq!(page.about, "Stays on until you turn it off");
+    assert!(!path.exists());
+    for (id, expected, text) in [
+        ("read", Access::Read, "\"Library\""),
+        ("control", Access::Control, "\"Playback\""),
+        ("off", Access::Off, "\"Off\""),
+    ] {
+        action(&mut visit, &mut sample, id);
+        assert_eq!(visit.access(), expected);
+        visit.leave(&mut sample);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(path.metadata().unwrap().mode() & 0o7777, 0o600);
+        assert!(!room.0.join("access.new").exists());
+
+        let mut offline = Visit::new(8).local_only(true).with_access(room.access());
+        // The synthetic library has no USB drive, so this picker is empty.
+        offline
+            .request(&mut sample, &Order::Page(address("home")), false)
+            .unwrap();
+        assert_eq!(offline.access(), Access::Off);
+        drop(offline);
+        let mut signed_out = open();
+        read(&mut signed_out, &mut Sample::without_account(), "home");
+        assert_eq!(signed_out.access(), Access::Off);
+        drop(signed_out);
+
+        visit = open();
+        let page = read(&mut visit, &mut sample, "access");
+        assert_eq!(visit.access(), expected);
+        let choice = page.rows.iter().find(|row| row.id == id).unwrap();
+        assert!(matches!(choice.value, Value::Pick { chosen: true, .. }));
+    }
+}
+
+#[test]
+fn unreadable_assistant_access_warns_and_a_failed_save_revokes() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let room = crate::logins::tests::Room::new("assistant-bad");
+    let mut sample = Sample::default().with_music();
+    let path = room.0.join("access.json");
+    let open = || Visit::new(8).with_access(room.access());
+    for (contents, mode) in [
+        ("\"unknown\"", 0o600),
+        ("\"Play", 0o600),
+        ("\"Playback\"", 0o644),
+    ] {
+        fs::write(&path, contents).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        let mut visit = open();
+        let page = read(&mut visit, &mut sample, "home");
+        assert!(page.about.contains("Access is off"));
+        assert_eq!(visit.access(), Access::Off);
+        let settings = read(&mut visit, &mut sample, "access");
+        assert_eq!(settings.about, page.about);
+        action(&mut visit, &mut sample, "control");
+        assert_eq!(visit.access(), Access::Control);
+    }
+    let mut visit = open();
+    read(&mut visit, &mut sample, "access");
+    assert_eq!(visit.access(), Access::Control);
+    fs::create_dir(room.0.join("access.new")).unwrap();
+    let failed = action(&mut visit, &mut sample, "off");
+    assert!(failed.about.contains("Could not save"));
+    assert_eq!(visit.access(), Access::Off);
+    assert!(!path.exists());
+    drop(visit);
+    fs::remove_dir(room.0.join("access.new")).unwrap();
+    let mut visit = open();
+    read(&mut visit, &mut sample, "home");
+    assert_eq!(visit.access(), Access::Off);
+}

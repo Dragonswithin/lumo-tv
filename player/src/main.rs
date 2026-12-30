@@ -79,8 +79,8 @@ fn serve(settings: &Path, run: &Path, door: PathBuf) -> Result<()> {
     if is_root() {
         become_user(user, user)?;
     }
-    let library = allowed.saved(settings, certificates()?.into())?;
-    let mut service = Service::new(Box::new(library), door, tv_user)?;
+    let (library, access) = allowed.saved_with_access(settings, certificates()?.into())?;
+    let mut service = Service::new(Box::new(library), door, tv_user, access)?;
     let mut socket = Server::private(run)?;
     eprintln!("{}", player::READY);
     let result = (|| -> Result<()> {
