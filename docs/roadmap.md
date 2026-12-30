@@ -813,11 +813,10 @@ still be changed.
 
 ### Bluetooth
 
-**Asked for by the owner on December 27, 2026. The work starts once Cast, the menu
-and Lumo Hub run smoothly.** Until then it is only being read about. So far, a
-phone, a keyboard, a mouse and a gamepad work with [a virtual radio](bluetooth.md)
-only. The TV has the hardware: one chip serves both Wi-Fi and Bluetooth, and the
-drivers for it are on the TV. Lumo has never used the Bluetooth part.
+**Work began December 29, 2026.** Keyboards, mice, controllers and remotes
+over Bluetooth LE come first. Headphones, speakers and a direct phone link
+come later. The [virtual radio](bluetooth.md) already models a phone,
+keyboard, mouse and gamepad. All connections still use that lab.
 
 | What could connect | What it is good for |
 | --- | --- |
@@ -826,17 +825,20 @@ drivers for it are on the TV. Lumo has never used the Bluetooth part.
 | Lumo Remote on a phone | Control without a network, and pairing the first phone |
 | A remote control | People who have no phone at hand |
 
-1. **Read first.** Find out what the original did with this radio, which drivers
-   it loaded and what the chip can do beside Wi-Fi.
-2. **Protect Wi-Fi.** Both share one chip and its firmware, so a mistake can cut the
-   TV off the network. Try it with a network cable as the second way in, and
-   measure what a connected device costs Cast.
-3. **Change the rule.** Today [only the virtual radio](../AGENTS.md#protect-the-tv)
-   is allowed. The owner lifts that before the first try on the TV.
-4. **Take one kind of device at a time**, in the emulator first. The owner chooses
-   which comes first. Sound has to arrive in step with the picture.
-5. **Make it an extra.** It is off until somebody turns it on. Nothing pairs by
-   itself, and the menu can remove every paired device.
+1. **First wired check.** Wi-Fi and Bluetooth share a chip. First obtain
+   all seven replies in the emulator. With the TV idle, verify access over
+   Ethernet and read Wi-Fi state. Inspect the USB list, check that interfaces
+   0 and 1 are free and check the Wi-Fi process, `/dev/uhid` and `/dev/uinput`.
+2. **Read the controller once.** Ken authorized a temporary program to claim
+   interface 0 through usbfs for HCI reads `1001`, `1002`, `1003`, `1005`,
+   `2002`, `2003` and `201c` only. Bound each wait, release on every path and
+   check Wi-Fi again. Stop on any loss of service. Never read the address,
+   reset, load a module, run a stock Bluetooth program, scan, advertise or
+   pair on the set. Any further radio work stays virtual.
+3. **Make it an extra.** In the emulator, keep Bluetooth off until enabled.
+   A person chooses each pairing and can name and remove devices with Lumo
+   Remote. Keyboards can navigate and type. Only a foreground app that
+   accepts a controller gets its events.
 
 ### Languages
 

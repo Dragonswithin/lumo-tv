@@ -308,8 +308,8 @@ back, so voices and lips would not fit there.
 
 ## The first step on a TV
 
-[Only the virtual radio](../AGENTS.md#protect-the-tv) is allowed so far, so the
-owner decides about both parts.
+On December 29, 2026 the owner approved this [first wired check](roadmap.md#bluetooth).
+All other work stays in the emulator.
 
 1. **Look only.** Linux's own list shows whether the radio runs, and whether its
    Bluetooth part is there and free. No command goes to the radio.
@@ -323,8 +323,8 @@ owner decides about both parts.
 
 ## What remains
 
-1. Choose what comes first. Keyboards, remote controls and newer gamepads are
-   the smallest part, and no sound has to stay in step. The owner decides.
+1. Start with keyboards, mice, remote controls and newer gamepads over
+   Bluetooth LE. Headphones and a direct phone connection come later.
 2. Give the emulator's radio several Low Energy links, and classic ones before
    anything is built for them. Today it has one Low Energy link. Confirm event
    delivery and uninterrupted Wi-Fi before treating four simulated peers as a
