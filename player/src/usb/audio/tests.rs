@@ -68,7 +68,7 @@ fn mono_wave_keeps_the_sample_clock_and_an_aac_song_can_follow() {
     let mut pcm = Vec::new();
     let mut end = 0;
     while let Some(part) = track.message().unwrap() {
-        assert_eq!(part.pts, (pcm.len() / 4 * 1_000_000 / 48_000) as i64);
+        assert_eq!(part.pts, (pcm.len() / 4) as i64 * 1_000_000 / 48_000);
         match part.kind {
             Kind::Sound => pcm.extend(part.data),
             Kind::SoundEnd => end = part.pts,
