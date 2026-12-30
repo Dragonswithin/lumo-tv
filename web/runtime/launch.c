@@ -14,6 +14,17 @@ static char *drawing_mode(void) {
     return partial == 2 ? "motion" : (partial ? "regions" : "full");
 }
 static char application[33] = "screen";
+// Without the base's socket nothing plays, neither pictures nor sound. WebKit then finds nothing for
+// it in GStreamer and answers "no" to a page. The names are the decoders in web/movie/build.sh, the
+// two readers for files and our sinks. A test build has its own sinks and ranks.
+#ifdef LUMO_MEDIA_TEST
+#define NO_FILMS NULL
+#else
+#define NO_FILMS                                                                                   \
+    "GST_PLUGIN_FEATURE_RANK=rialtomsevideosink:NONE,rialtomseaudiosink:NONE,qtdemux:NONE,"        \
+    "matroskademux:NONE,avdec_aac:NONE,avdec_flac:NONE,avdec_mp3float:NONE,avdec_opus:NONE,"       \
+    "avdec_vorbis:NONE"
+#endif
 // Where the page's process finds the base's socket for films. The other two never get it.
 #define MOVIE "/movie"
 static int films;
@@ -144,12 +155,10 @@ static int start(int role, int online, int login) {
 #endif
 #endif
 #ifndef LUMO_MEDIA_TEST
-                   // No scanner or code generator runs in the sandbox. Without the base's socket
-                   // there are no plugins either, so a page that asks hears at once that nothing
-                   // plays. An unset folder would send GStreamer to the usual one and its scanner,
-                   // and the page would wait for good.
-                   films ? "GST_PLUGIN_SYSTEM_PATH_1_0=" MULTI "/gstreamer-1.0"
-                         : "GST_PLUGIN_SYSTEM_PATH_1_0=",
+                   // No scanner or code generator runs in the sandbox. The plugins are there in
+                   // every visit. Without them WebKit has no video element, and a page that asks
+                   // it what plays stops with an error.
+                   "GST_PLUGIN_SYSTEM_PATH_1_0=" MULTI "/gstreamer-1.0",
                    "GST_PLUGIN_PATH_1_0=",
                    "GST_REGISTRY_FORK=no",
                    "ORC_CODE=backup",
@@ -157,9 +166,9 @@ static int start(int role, int online, int login) {
                    // Films, always last. WebKit leaves a hole in the page and gives the compressed
                    // film to our sinks, see web/movie/sinks.c. It looks for them under these
                    // names. A film never goes into a file.
-                   films ? "LUMO_MOVIE=" MOVIE : NULL,
+                   films ? "LUMO_MOVIE=" MOVIE : NO_FILMS,
                    // The TV's decoder and its display know the curves of HDR10 and HLG.
-                   "LUMO_MOVIE_HDR=1",
+                   films ? "LUMO_MOVIE_HDR=1" : NULL,
                    films_also,
                    "WEBKIT_GST_QUIRKS=rialto",
                    "WEBKIT_GST_HOLE_PUNCH_QUIRK=rialto",
