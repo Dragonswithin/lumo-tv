@@ -2,12 +2,27 @@
 ## December 30 closeout
 
 The TV kept `0eedca2cfeaf`. The Library Access question and page still need a look on the panel.
-For the next Base update, combine the permission headline and shorter hints
-(`59cea4f`) with automatic confirmation (`a8c635b`, `f7d44dc`). Neither is installed.
 
-- Trial timer — 12 focused tests passed, **real settle path not yet run**.
-  Rename the guest harness output `current` to avoid the directory collision,
-  then verify the child's parent, private mount, selected release, old slot removal and page in one disposable guest.
+**Ready, not installed** `9ac5c264bc1b` from `31aa927`, a Base update for
+`0eedca2cfeaf`. It adds the permission question as the headline, shorter
+hints (`59cea4f`) and [updates that confirm themselves](alone.md#an-update-from-the-menu)
+(`a8c635b`, `f7d44dc`). Base, the starter and the USB updater changed.
+Everything else is byte for byte as installed. Built with
+`PART=base-phone-updater BLUETOOTH_ACTION=update`.
+
+- Trial timer — the real path ran once in a throwaway guest with patched
+  times of 72 s and 3 s. The starter's own child, on its private mount,
+  kept the trial at 72 s. The new release became current, the old one was
+  gone and Software Update showed no trial. The full 24 hours and the
+  hour of picture have not been run anywhere.
+- The package started once in a closed guest. The standby update took
+  73 s, 80 s including checks. The page said "On trial · about 24 h left"
+  with **Confirm Now** and **Go Back**. The question filled the headline
+  and **Not Now** left access off. No faults in the kernel log. HDMI signal,
+  soundbar, sign-ins, Bolt and the Wi-Fi transfer were simulated.
+- The next visit updates in standby, wakes once and only reads the trial.
+  It confirms nothing. A full restart or power loss during the trial
+  brings back `0eedca2cfeaf`. Read the version again after a day of use.
 - Fonts — `b992fdc` passed focused host checks. Reconcile the SDK lock digest
   for Mono before building. Compare Film check on the installed library before and
   after the font change and verify zero font scans after a guest update.
