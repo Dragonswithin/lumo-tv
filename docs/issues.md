@@ -283,3 +283,7 @@ VP9 10-bit HDR failed on the hardware decoder. Request a supported
 representation. Keep known unsafe VP9 frames and withdrawn player
 packages out of service. Keep the processor at 800 MHz. Follow the
 [board limits](board.md) for every change.
+
+## Security review at the end
+
+* Desktop browser window: it shows the address and title that the page view reports, checks only that an address begins with http or https, and its website code has had no security review.
