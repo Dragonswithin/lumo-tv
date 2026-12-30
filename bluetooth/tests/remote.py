@@ -296,6 +296,51 @@ def reopen(phone, address, call, wire):
     print("200 immediate reopens on one link, zero retries or refusals")
 
 
+def preferences(bus, phone, address, call, wire):
+    """Replay a 48.75 ms link with the short 420 ms timeout."""
+    send, take = bus.send, bus.take
+    handle = None
+    requested = []
+
+    def incoming(epoch, packet):
+        nonlocal handle
+        if packet[:5] == bytes([4, 62, 19, 1, 0]) and packet[7] == 1:
+            handle = packet[5:7]
+            packet = packet[:15] + struct.pack("<HHH", 39, 0, 42) + packet[21:]
+        return send(epoch, packet)
+
+    def outgoing(epoch):
+        packet = take(epoch)
+        if packet[:3] == bytes([1, 19, 32]) and packet[4:6] == handle:
+            requested.append(struct.unpack_from("<4H", packet, 6))
+            send(epoch, bytes([4, 15, 4, 12, 1, 19, 32]))
+            return b""
+        if (len(packet) >= 21 and packet[0] == 2 and packet[2] & 48 != 16
+                and packet[7:10] == bytes((5, 0, 18))):
+            requested.append(struct.unpack_from("<4H", packet, 13))
+            # L2CAP rejection, with the same identifier.
+            ident = packet[10]
+            h, = struct.unpack("<H", handle)
+            send(epoch, b"\x04\x13\x05\x01" + struct.pack("<HH", h, 1))
+            send(epoch, b"\x02" + struct.pack("<4HBBHH", h | 0x2000, 10, 6, 5, 19, ident, 2, 1))
+            return b""
+        return packet
+
+    bus.send, bus.take = incoming, outgoing
+    call(phone.connect(address))
+    call(phone.discovery())
+    call(phone.open())
+    serial, _ = wire.frame(b"O")
+    exchange(wire, phone, call, serial)
+    wire.write(b"R", serial)
+    wire.write(b"C", serial)
+    wire.frame(b"C", serial)
+    call(phone.closed.wait())
+    call(phone.conn.disconnect())
+    assert requested == [(12, 24, 0, 400)]
+    print("One 15–30 ms request, latency 0, timeout 4 s, TLS usable after refusal")
+
+
 def departures(radio, bus, trial, air, tv, address, call, wire):
     """A phone out of range, with the mouse still in use."""
     trial.choose(1)
@@ -432,6 +477,10 @@ def scenario(radio, start, bus):
                 return
             if sys.argv[2:] == ["--reopen"]:
                 reopen(mobile, address, call, wire)
+                trial.close()
+                return
+            if sys.argv[2:] == ["--preferences"]:
+                preferences(bus, mobile, address, call, wire)
                 trial.close()
                 return
             if sys.argv[2:] == ["--departures"]:

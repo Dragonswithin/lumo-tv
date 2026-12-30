@@ -70,11 +70,11 @@ def intervals(radio, start, bus):
                 expect("refuse", 0x3b)  # Unacceptable Connection Parameters
 
         # Intervals in 1.25 ms units. Preserve the peer's timeout and latency.
-        exchange(67, (12, 24, 44, 400), (12, 24, 44, 400))
-        exchange(68, (6, 12, 0, 400), (9, 12, 0, 400))
-        exchange(69, (24, 80, 0, 400), (24, 40, 0, 400))
-        exchange(70, (24, 80, 44, 450), None)
-        exchange(71, (24, 80, 44, 451), (24, 40, 44, 451))
+        exchange(67, (12, 24, 44, 400), (12, 12, 44, 400))
+        exchange(68, (6, 12, 0, 400), (9, 9, 0, 400))
+        exchange(69, (24, 40, 0, 400), (24, 24, 0, 400))
+        exchange(70, (24, 80, 44, 270), None)
+        exchange(71, (24, 80, 44, 271), (24, 24, 44, 271))
         exchange(72, (9, 24, 45, 400), None)
         exchange(73, (41, 80, 0, 400), None)
         exchange(74, (5, 24, 0, 400), None)

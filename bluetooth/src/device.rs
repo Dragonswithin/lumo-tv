@@ -6,10 +6,13 @@ use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use lumo_line::{hid::Input, radio::Kind};
 use std::cell::RefCell;
+use trouble_host::__export::embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use trouble_host::prelude::*;
 
 type Client<'a> = GattClient<'a, Controller, DefaultPacketPool, 12>;
 type ConnectionRef<'a> = Connection<'a, DefaultPacketPool>;
+type Peer<'a, 's> = GattConnection<'a, 's, DefaultPacketPool>;
+type Event<'a, 's> = GattConnectionEvent<'a, 's, DefaultPacketPool>;
 type Result<T> = std::result::Result<T, End>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,11 +33,11 @@ pub type Mail = RefCell<Vec<(usize, Update)>>;
 
 /// An interrupted pairing, a busy device or a missing advertisement
 /// says nothing about whether the other side kept this bond.
-fn lost_key(event: &ConnectionEvent) -> bool {
+fn lost_key(event: &Event<'_, '_>) -> bool {
     match event {
-        ConnectionEvent::BondLost => true,
-        ConnectionEvent::Disconnected { reason } => matches!(reason.into_inner(), 5 | 6),
-        ConnectionEvent::PairingFailed(Error::Hci(reason)) => matches!(
+        Event::BondLost => true,
+        Event::Disconnected { reason } => matches!(reason.into_inner(), 5 | 6),
+        Event::PairingFailed(Error::Hci(reason)) => matches!(
             *reason,
             bt_hci::param::Error::AUTHENTICATION_FAILURE | bt_hci::param::Error::PIN_OR_KEY_MISSING
         ),
@@ -42,23 +45,41 @@ fn lost_key(event: &ConnectionEvent) -> bool {
     }
 }
 
+// A keyboard or mouse can discover our services at the same time as
+// we discover its reports. Drive this side of ATT from the first link
+// event through the last notification. Yield between replies so a busy
+// peer cannot keep the notification listener from running.
+async fn next<'a, 's>(peer: &Peer<'a, 's>) -> Event<'a, 's> {
+    loop {
+        let event = peer.next().await;
+        let Event::Gatt { event } = event else {
+            return event;
+        };
+        if let Ok(reply) = event.accept() {
+            reply.send().await;
+        }
+        embassy_futures::yield_now().await;
+    }
+}
+
 async fn secure(
     stack: &Host<'_>,
     timing: &parameters::InputLink,
-    link: &ConnectionRef<'_>,
+    peer: &Peer<'_, '_>,
     fresh: bool,
     tell: &impl Fn(Update),
 ) -> Result<Option<BondInformation>> {
+    let link = peer.raw();
     if link.is_bonded_peer() == fresh {
         return Err(End::Gone);
     }
     link.set_bondable(fresh).map_err(|_| End::Gone)?;
     link.request_security().map_err(|_| End::Gone)?;
     loop {
-        match link.next().await {
-            ConnectionEvent::RequestConnectionParams(req) => timing.requested(stack, req).await,
-            ConnectionEvent::PassKeyDisplay(n) if fresh => tell(Update::Display(n.value())),
-            ConnectionEvent::PairingComplete {
+        match next(peer).await {
+            Event::RequestConnectionParams(req) => timing.requested(stack, req).await,
+            Event::PassKeyDisplay(n) if fresh => tell(Update::Display(n.value())),
+            Event::PairingComplete {
                 security_level,
                 bond: Some(bond),
             } if fresh
@@ -68,11 +89,11 @@ async fn secure(
             {
                 return Ok(Some(bond));
             }
-            ConnectionEvent::PairingComplete {
+            Event::PairingComplete {
                 security_level,
                 bond: None,
             }
-            | ConnectionEvent::Encrypted { security_level, .. }
+            | Event::Encrypted { security_level, .. }
                 if !fresh && security_level.encrypted() =>
             {
                 return Ok(None);
@@ -80,16 +101,16 @@ async fn secure(
             event if lost_key(&event) => return Err(End::LostKey),
             // The dependency reports missing Secure Connections support
             // separately from an ordinary refusal or a short key.
-            ConnectionEvent::PairingFailed(Error::NotSupported) if fresh => {
+            Event::PairingFailed(Error::NotSupported) if fresh => {
                 return Err(End::Legacy);
             }
-            ConnectionEvent::PairingFailed(_) | ConnectionEvent::PairingComplete { .. } => {
+            Event::PairingFailed(_) | Event::PairingComplete { .. } => {
                 return Err(End::Gone);
             }
-            ConnectionEvent::Disconnected { .. } => return Err(End::Gone),
-            ConnectionEvent::PassKeyConfirm(_)
-            | ConnectionEvent::PassKeyInput
-            | ConnectionEvent::OobRequest => return Err(End::Unsupported),
+            Event::Disconnected { .. } => return Err(End::Gone),
+            Event::PassKeyConfirm(_) | Event::PassKeyInput | Event::OobRequest => {
+                return Err(End::Unsupported);
+            }
             _ => {}
         }
     }
@@ -196,13 +217,13 @@ async fn discover(client: &Client<'_>, link: &ConnectionRef<'_>) -> Result<Layou
 async fn events(
     stack: &Host<'_>,
     timing: &parameters::InputLink,
-    link: &ConnectionRef<'_>,
+    peer: &Peer<'_, '_>,
 ) -> Result<()> {
     loop {
-        match link.next().await {
-            ConnectionEvent::RequestConnectionParams(req) => timing.requested(stack, req).await,
+        match next(peer).await {
+            Event::RequestConnectionParams(req) => timing.requested(stack, req).await,
             event if lost_key(&event) => return Err(End::LostKey),
-            ConnectionEvent::Disconnected { .. } | ConnectionEvent::PairingFailed(_) => {
+            Event::Disconnected { .. } | Event::PairingFailed(_) => {
                 return Err(End::Gone);
             }
             _ => {}
@@ -310,11 +331,20 @@ pub async fn visit(
         .await
         .map_err(|_| End::Gone)?
         .map_err(|_| End::Gone)?;
+    // GAP Device Name is a constant, with no writable attributes,
+    // custom services or access to the TV's own settings.
+    let mut table = AttributeTable::<NoopRawMutex, 3>::new();
+    let mut gap = table.add_service(Service::new(0x1800u16));
+    gap.add_characteristic_ro(0x2a00u16, "Lumo TV");
+    gap.build();
+    let server = AttributeServer::<_, DefaultPacketPool, 3, 1>::new(table);
+    let peer = link.with_attribute_server(&server).map_err(|_| End::Gone)?;
+    let link = peer.raw();
     let timing = parameters::InputLink::default();
     stack.set_secure_connections_only(!legacy);
     let result = with_timeout(
         Duration::from_secs(if fresh { 45 } else { 8 }),
-        secure(stack, &timing, &link, fresh, &tell),
+        secure(stack, &timing, &peer, fresh, &tell),
     )
     .await;
     stack.set_secure_connections_only(true);
@@ -323,12 +353,12 @@ pub async fn visit(
         return Err(End::Gone);
     }
     let active = async {
-        let client = with_timeout(Duration::from_secs(5), Client::new(stack, &link))
+        let client = with_timeout(Duration::from_secs(5), Client::new(stack, link))
             .await
             .map_err(|_| End::Gone)?
             .map_err(|_| End::Gone)?;
         match select(
-            reports(stack, &timing, &client, &link, bond, &tell),
+            reports(stack, &timing, &client, link, bond, &tell),
             client.task(),
         )
         .await
@@ -337,7 +367,7 @@ pub async fn visit(
             Either::Second(_) => Err(End::Gone),
         }
     };
-    match select(events(stack, &timing, &link), active).await {
+    match select(events(stack, &timing, &peer), active).await {
         Either::First(end) | Either::Second(end) => end,
     }
 }
@@ -348,14 +378,14 @@ mod tests {
     #[test]
     fn only_explicit_authentication_or_missing_key_errors_count() {
         use bt_hci::param::Error as Hci;
-        assert!(lost_key(&ConnectionEvent::BondLost));
-        assert!(lost_key(&ConnectionEvent::PairingFailed(Error::Hci(
+        assert!(lost_key(&Event::BondLost));
+        assert!(lost_key(&Event::PairingFailed(Error::Hci(
             Hci::PIN_OR_KEY_MISSING
         ))));
-        assert!(lost_key(&ConnectionEvent::PairingFailed(Error::Hci(
+        assert!(lost_key(&Event::PairingFailed(Error::Hci(
             Hci::AUTHENTICATION_FAILURE
         ))));
-        assert!(!lost_key(&ConnectionEvent::PairingFailed(Error::Hci(
+        assert!(!lost_key(&Event::PairingFailed(Error::Hci(
             Hci::HARDWARE_FAILURE
         ))));
         for reason in [
@@ -365,7 +395,7 @@ mod tests {
             Error::InvalidState,
             Error::NotSupported,
         ] {
-            assert!(!lost_key(&ConnectionEvent::PairingFailed(reason)));
+            assert!(!lost_key(&Event::PairingFailed(reason)));
         }
     }
 }

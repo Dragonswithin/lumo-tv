@@ -424,24 +424,18 @@ impl Pipe {
                 continue;
             };
             let attend = async {
-                let mut asked = false;
+                // A reply can take several connection events, and some
+                // phones start with less than half a second of supervision.
+                // Ask once per link. The central can keep its own settings.
+                let preferred = RequestedConnParams {
+                    min_connection_interval: Duration::from_millis(15),
+                    max_connection_interval: Duration::from_millis(30),
+                    max_latency: 0,
+                    supervision_timeout: Duration::from_secs(4),
+                    ..Default::default()
+                };
+                let _ = peer.raw().update_connection_params(stack, &preferred).await;
                 loop {
-                    // The phone is central. A slower link can cost several
-                    // intervals per key. Ask once and respect its decision.
-                    let params = peer.raw().params();
-                    if !asked
-                        && (params.conn_interval > Duration::from_millis(50)
-                            || params.supervision_timeout > Duration::from_secs(4))
-                    {
-                        asked = true;
-                        let faster = RequestedConnParams {
-                            min_connection_interval: Duration::from_millis(15),
-                            max_connection_interval: Duration::from_millis(30),
-                            supervision_timeout: Duration::from_secs(4),
-                            ..Default::default()
-                        };
-                        let _ = peer.raw().update_connection_params(stack, &faster).await;
-                    }
                     match peer.next().await {
                         GattConnectionEvent::RequestConnectionParams(request) => {
                             let _ = crate::parameters::answer(stack, request).await;

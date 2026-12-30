@@ -88,9 +88,15 @@ Each HID connection starts at 15 ms with zero latency and a four-second
 supervision timeout. After reading the report map the TV asks once for
 11.25–15 ms for a pointer or controller, or 15–30 ms for a keyboard.
 A preference from the device during setup takes precedence. The TV
-accepts valid device requests from 11.25 to 50 ms and up to 44 skipped
-events. The timeout must exceed twice the maximum interval multiplied by
-one more than the latency. The idle worker sends no interval probes.
+chooses the shortest interval shared by the request and 11.25–50 ms.
+It allows up to 44 skipped events. The timeout must exceed twice the
+selected interval multiplied by one more than the latency. The idle
+worker sends no interval probes.
+
+A peripheral can also act as an attribute client. From the start of
+each input link the worker answers discovery with one Generic Access
+service and a read-only device name, `Lumo TV`. It continues receiving
+reports during discovery.
 
 Three devices may be remembered and connected together. The service
 retains a private, static random LE address in `identity` and the library's
@@ -132,8 +138,9 @@ An unrecognized channel ends its link. Three such visits in a row cause
 a two-second pause. The controller must confirm disconnection before
 the slot becomes available again. Allow the negotiated supervision
 timeout plus one second for that confirmation. Input devices continue
-working through the wait. A phone interval over 50 ms or timeout over
-four seconds triggers one request for 15–30 ms and four seconds.
+working through the wait. On each new phone link the TV requests
+15–30 ms with zero latency and four seconds for supervision. The
+phone has the last word and the TV does not repeat the request.
 
 The phone service terminates TLS from the first byte. The worker has no
 access to its certificates or application messages. The LE transport
@@ -206,6 +213,9 @@ The shared source directory stays unchanged.
   listener run every four queued data packets, before the next burst
   can overrun the eight-entry GATT queue. The ARM lab calls
   `run(radio, start)` with its isolated guest launcher.
+- [att_peer.py](tests/att_peer.py) checks service discovery initiated by
+  the mouse after encryption and again during a burst of notifications.
+  The simulated peer disconnects if its request times out.
 - [intervals.py](tests/intervals.py) takes the same host arguments.
   It checks the initial and adapted mouse settings, both request
   procedures and the latency and timeout boundaries.
@@ -219,6 +229,7 @@ The shared source directory stays unchanged.
   four links after switching to alternating discovery. No real radio is used.
   Use `--limits` for idle links, unrecognized channels and beacon timing,
   and `--reopen` for 200 immediate channel changes on the same link.
+  Use `--preferences` for a phone that refuses to change its timing.
   Use `--departures` to check a 125 Hz mouse while six phone disconnect
   confirmations are delayed by five or twenty seconds each.
 

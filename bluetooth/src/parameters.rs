@@ -32,20 +32,24 @@ fn preference(kind: Kind) -> RequestedConnParams {
 }
 
 fn overlap(params: &RequestedConnParams) -> Option<RequestedConnParams> {
-    // Reject malformed interval fields before narrowing. The remaining
-    // Core checks, especially timeout > 2 * (latency + 1) * maximum,
-    // must use the range the controller will actually receive.
+    // Reject malformed fields before narrowing the offered interval.
+    let low = params.min_connection_interval.max(FAST);
+    let high = params
+        .max_connection_interval
+        .min(Duration::from_millis(50));
     if params.min_connection_interval < Duration::from_micros(7_500)
         || params.max_connection_interval > Duration::from_secs(4)
         || params.max_latency > 44
+        || low > high
     {
         return None;
     }
+    // Pin both ends to the fastest shared interval. Leaving a range
+    // lets the controller choose its slow end and delays input. Check
+    // the supervision timeout against the actual choice and latency.
     let mut selected = params.clone();
-    selected.min_connection_interval = selected.min_connection_interval.max(FAST);
-    selected.max_connection_interval = selected
-        .max_connection_interval
-        .min(Duration::from_millis(50));
+    selected.min_connection_interval = low;
+    selected.max_connection_interval = low;
     selected.is_valid().then_some(selected)
 }
 
@@ -98,7 +102,7 @@ mod tests {
             (preference(Kind::Mouse), 9, 12),
             (preference(Kind::Keyboard), 12, 24),
         ] {
-            assert_eq!(overlap(&params).as_ref(), Some(&params));
+            assert!(params.is_valid());
             assert_eq!(params.min_connection_interval.as_micros(), lo * 1_250);
             assert_eq!(params.max_connection_interval.as_micros(), hi * 1_250);
             assert_eq!(params.max_latency, 0);
@@ -107,31 +111,47 @@ mod tests {
     }
 
     #[test]
-    fn allow_sleep_but_only_inside_the_timeout() {
+    fn pc_offering_30_to_50_ms_gets_30_ms_at_both_ends() {
+        let params = RequestedConnParams {
+            min_connection_interval: Duration::from_millis(30),
+            max_connection_interval: Duration::from_millis(50),
+            ..initial()
+        };
+        let selected = overlap(&params).unwrap();
+        assert_eq!(selected.min_connection_interval, Duration::from_millis(30));
+        assert_eq!(selected.max_connection_interval, Duration::from_millis(30));
+    }
+
+    #[test]
+    fn allow_sleep_only_inside_the_timeout_at_the_chosen_interval() {
         let mut params = RequestedConnParams {
-            min_connection_interval: FAST,
+            min_connection_interval: Duration::from_millis(30),
             max_connection_interval: Duration::from_millis(50),
             max_latency: 44,
-            supervision_timeout: Duration::from_millis(4_510),
+            supervision_timeout: Duration::from_millis(2_710),
             ..Default::default()
         };
-        assert_eq!(overlap(&params).as_ref(), Some(&params));
-        params.supervision_timeout = Duration::from_millis(4_500);
+        // Strictly greater than 2 * (44 + 1) * 30 ms.
+        let selected = overlap(&params).unwrap();
+        assert_eq!(selected.max_latency, 44);
+        assert_eq!(selected.supervision_timeout, params.supervision_timeout);
+        params.supervision_timeout = Duration::from_millis(2_700);
         assert!(overlap(&params).is_none());
         params.supervision_timeout = Duration::from_secs(5);
         params.max_latency = 45;
         assert!(overlap(&params).is_none());
 
-        // A wider range leaves the same strict limit after intersection.
+        // A wider offer starts below our 11.25 ms minimum. At that
+        // minimum the timeout must exceed 1,012.5 ms.
         params.max_latency = 44;
+        params.min_connection_interval = Duration::from_micros(7_500);
         params.max_connection_interval = Duration::from_millis(100);
-        params.supervision_timeout = Duration::from_millis(4_500);
+        params.supervision_timeout = Duration::from_millis(1_010);
         assert!(overlap(&params).is_none());
-        params.supervision_timeout = Duration::from_millis(4_510);
-        assert_eq!(
-            overlap(&params).unwrap().max_connection_interval,
-            Duration::from_millis(50)
-        );
+        params.supervision_timeout = Duration::from_millis(1_020);
+        let selected = overlap(&params).unwrap();
+        assert_eq!(selected.min_connection_interval, FAST);
+        assert_eq!(selected.max_connection_interval, FAST);
     }
 
     #[test]
