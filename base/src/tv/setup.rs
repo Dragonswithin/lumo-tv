@@ -19,6 +19,10 @@
 //! page is still on the screen. After Allow only standby, the switch of Phone Control and the
 //! time do.
 //!
+//! The worker of the code before can still be closing its links, and one that fails is started
+//! again by `hid::radio` after a pause. The page waits for both, and a code whose worker has
+//! ended is followed by a new one. Only a radio that stays away is an error.
+//!
 //! Only a fresh press of a key in front of the TV or on a paired phone shows a code or allows
 //! a phone. An assistant, a held key and a click cannot, and neither can a press from before
 //! the question could be read.
@@ -34,7 +38,11 @@ use ask::{LANE, OPEN};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const START: Duration = Duration::from_secs(8);
+/// How long the radio may take from Show Code to its address. The worker before may need 5.8 s
+/// to end and its clean-up 6.7 s (`parts::bluetooth`), and the next one 5 s to begin.
+const START: Duration = Duration::from_secs(20);
+/// How long Phone Control may take for a code, once there is an address. It can be starting.
+const PROGRAM: Duration = Duration::from_secs(8);
 const CODE: Duration = Duration::from_secs(120);
 const QUESTION: Duration = Duration::from_secs(60);
 const FINISH: Duration = Duration::from_secs(20);
@@ -62,7 +70,10 @@ enum Stage {
     Closed,
     /// Wait for the address, then for Phone Control.
     Starting {
+        /// Until when the radio has time.
         until: Instant,
+        /// Until when Phone Control has time, since `pass_setup` has seen an address.
+        program: Option<Instant>,
         /// When to ask Phone Control, or `None` while it has the question.
         ask: Option<Instant>,
     },
@@ -183,7 +194,16 @@ impl Session {
         self.forget(message);
     }
 
-    /// The same if Phone Control knows it, or hears it with its next question.
+    /// Wait for the radio and for a code of Phone Control.
+    fn start(&mut self, now: Instant) {
+        self.stage = Stage::Starting {
+            until: now + START,
+            program: None,
+            ask: Some(now),
+        };
+    }
+
+    /// The same as `close` if Phone Control knows it, or hears it with its next question.
     fn forget(&mut self, message: Option<&'static str>) {
         if self.is_open() {
             crate::note!("Bluetooth setup is over");
@@ -293,15 +313,18 @@ impl Tv {
         if self.setup.is_open() || !self.setup_possible() || !self.by_hand(now) {
             return;
         }
+        // Only Off ends this, see `hid::radio::Retries`. There is nothing to wait for.
+        if self.radio_unavailable() {
+            self.setup.message = Some(NOT_READY);
+            self.setup.paired = false;
+            return;
+        }
         let totals = self.radio.totals.as_ref();
         let was_linked = totals.is_some_and(|totals| totals.has_phone());
         // Only an address from now on says that the TV advertises.
         self.radio.address = None;
         let setup = &mut self.setup;
-        setup.stage = Stage::Starting {
-            until: now + START,
-            ask: Some(now),
-        };
+        setup.start(now);
         (setup.message, setup.paired) = (None, false);
         (setup.cut, setup.is_used, setup.linger) = (true, true, None);
         setup.was_linked = was_linked;
@@ -475,11 +498,16 @@ impl Tv {
                 }
             }
             _ if !shows => self.close_setup(now),
-            Stage::Starting { until, ask } => {
+            Stage::Starting { until, program, .. } if !has_address => {
+                *program = None;
                 if *until <= now {
-                    let why = if has_address { NO_PROGRAM } else { NOT_READY };
-                    self.setup.close(Some(why));
-                } else if has_address && ask.is_some_and(|at| at <= now) {
+                    self.setup.close(Some(NOT_READY));
+                }
+            }
+            Stage::Starting { program, ask, .. } => {
+                if *program.get_or_insert(now + PROGRAM) <= now {
+                    self.setup.close(Some(NO_PROGRAM));
+                } else if ask.is_some_and(|at| at <= now) {
                     *ask = None;
                     self.setup.opens += 1;
                     self.setup.asks.push(OPEN.into());
@@ -517,10 +545,9 @@ impl Tv {
     pub(super) fn setup_deadline(&self) -> Option<Instant> {
         let next = match &self.setup.stage {
             Stage::Closed => None,
-            Stage::Starting { until, ask } => {
-                let ask = ask.filter(|_| self.radio.address.is_some());
-                Some(ask.map_or(*until, |ask| ask.min(*until)))
-            }
+            Stage::Starting { until, .. } if self.radio.address.is_none() => Some(*until),
+            // Without `program` the address has only just come, and `ask` is due.
+            Stage::Starting { program, ask, .. } => (*program).into_iter().chain(*ask).min(),
             Stage::Code {
                 until, left, check, ..
             } => {
@@ -533,14 +560,20 @@ impl Tv {
         next.into_iter().chain(self.setup.linger).min()
     }
 
-    /// The Bluetooth worker has ended. Nobody can reach the TV with this code any more. After
-    /// Allow the phone may come back as soon as the next worker is there.
-    pub(super) fn setup_lost_radio(&mut self) {
-        if matches!(
-            self.setup.stage,
-            Stage::Code { .. } | Stage::Question { .. }
-        ) {
-            self.setup.close(Some(NOT_READY));
+    /// The Bluetooth worker has ended, and `unavailable` says that no other one follows. Nobody
+    /// can reach the TV with this code any more, so the page gets a new one with the next
+    /// worker. A phone in the question has to begin again. After Allow it may come back.
+    pub(super) fn setup_lost_radio(&mut self, unavailable: bool, now: Instant) {
+        match self.setup.stage {
+            Stage::Starting { .. } | Stage::Code { .. } | Stage::Question { .. } if unavailable => {
+                self.setup.close(Some(NOT_READY));
+            }
+            Stage::Code { .. } => {
+                self.setup.close(None);
+                self.setup.start(now);
+            }
+            Stage::Question { .. } => self.setup.close(Some(UNFINISHED)),
+            Stage::Closed | Stage::Starting { .. } | Stage::Allowed { .. } => {}
         }
     }
 }

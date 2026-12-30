@@ -282,6 +282,56 @@ fn without_an_address_there_is_no_code() {
 }
 
 #[test]
+fn a_radio_that_is_slow_leaves_phone_control_its_own_time() {
+    let mut p = Front::new("");
+    p.program = Program::Silent;
+    p.starting().wait(START - Duration::from_millis(1));
+    assert_eq!(p.help(), "Starting Bluetooth…");
+    p.tv.remote_address(Some(ADDRESS));
+    p.wait(PROGRAM - Duration::from_millis(1));
+    assert_eq!(p.tv.setup_step(), Step::Starting);
+    p.program = Program::Answers;
+    p.wait(Duration::from_millis(1));
+    assert_eq!(p.help(), NO_PROGRAM, "its time is over as well");
+    p.is_over();
+    // The worker ends once more, and the address of the next one begins that time again.
+    let mut p = Front::new("");
+    p.program = Program::Silent;
+    p.starting().tv.remote_address(Some(ADDRESS));
+    p.wait(PROGRAM / 2);
+    p.tv.radio_ended(false);
+    p.wait(Duration::from_secs(5));
+    p.tv.remote_address(Some(ADDRESS));
+    p.wait(PROGRAM / 2 + Duration::from_secs(1));
+    assert_eq!(p.tv.setup_step(), Step::Starting);
+    p.program = Program::Answers;
+    p.wait(Duration::from_secs(1));
+    assert_eq!(p.tv.setup_step(), Step::Code);
+}
+
+#[test]
+fn show_code_right_after_dont_allow_waits_for_the_radio() {
+    // The phone still hears its answer, the worker is ending, or it has just ended.
+    for pause in [Duration::ZERO, Duration::from_secs(1), LINGER] {
+        let mut p = Front::new("");
+        p.asks().press(&[CHOOSE]);
+        assert_eq!(p.rows(), ["Show Code"]);
+        p.wait(pause).press(&[CHOOSE]);
+        assert_eq!(p.help(), "Starting Bluetooth…");
+        assert!(p.tv.remote_wanted() && p.tv.setup_cuts());
+        // The worker before needs as long as it may, and the next one fails once.
+        p.wait(Duration::from_millis(12_500)).tv.radio_ended(false);
+        assert_eq!(p.help(), "Starting Bluetooth…");
+        p.wait(Duration::from_secs(5))
+            .tv
+            .remote_address(Some(ADDRESS));
+        p.pass();
+        assert_eq!(p.tv.setup_step(), Step::Code);
+        assert_eq!(p.ask(1, false), ASKING);
+    }
+}
+
+#[test]
 fn each_way_off_the_page_ends_a_code_and_a_question() {
     let other = Key::Socket(Input::hdmi(2).unwrap());
     for key in [
@@ -506,7 +556,7 @@ fn each_end_that_phone_control_reports_has_its_words() {
 }
 
 #[test]
-fn the_end_of_the_radio_ends_a_code_but_not_a_phone_that_was_allowed() {
+fn the_end_of_the_radio_brings_a_new_code_and_keeps_a_phone_that_was_allowed() {
     let mut p = Front::new("");
     p.starting().tv.radio_ended(false);
     assert_eq!(
@@ -514,18 +564,24 @@ fn the_end_of_the_radio_ends_a_code_but_not_a_phone_that_was_allowed() {
         Step::Starting,
         "the next worker may be in time"
     );
-    for question in [false, true] {
-        let mut p = Front::new("");
-        if question {
-            p.asks()
-        } else {
-            p.shows()
-        };
-        p.tv.radio_ended(false);
-        p.pass();
-        assert_eq!(p.help(), NOT_READY);
-        p.is_over();
-    }
+    let mut p = Front::new("");
+    p.shows().tv.radio_ended(false);
+    p.pass();
+    assert!(p.tv.setup_picture().is_none(), "nobody can use this code");
+    assert_eq!(p.heard.last().unwrap(), "setup close 0011223344556601");
+    assert_eq!(p.help(), "Starting Bluetooth…");
+    p.wait(Duration::from_secs(5))
+        .tv
+        .remote_address(Some(ADDRESS));
+    p.pass();
+    assert_eq!((p.tv.setup_step(), p.codes), (Step::Code, 2));
+    assert_eq!(p.report_as("0011223344556601", ""), GONE);
+    p.press(&[CHOOSE]).is_over();
+    let mut p = Front::new("");
+    p.asks().tv.radio_ended(false);
+    p.pass();
+    assert_eq!(p.help(), UNFINISHED);
+    p.is_over();
     let mut p = Front::new("");
     p.allows().tv.radio_ended(false);
     p.pass();
@@ -533,6 +589,30 @@ fn the_end_of_the_radio_ends_a_code_but_not_a_phone_that_was_allowed() {
     assert_eq!((p.state(), p.switch()), (ALLOWED.into(), 0));
     assert_eq!(p.report(",\"end\":\"paired\""), KEPT);
     assert_eq!(p.switch(), 1);
+}
+
+#[test]
+fn a_radio_that_stays_away_is_an_error_at_once() {
+    let stages: [fn(&mut Front) -> &mut Front; 3] = [Front::starting, Front::shows, Front::asks];
+    for stage in stages {
+        let mut p = Front::new("");
+        stage(&mut p).tv.radio_ended(true);
+        p.pass();
+        assert_eq!(
+            (p.rows(), p.help()),
+            (vec!["Show Code".into()], NOT_READY.into())
+        );
+        // Nothing has changed since, so nobody waits for it again.
+        p.press(&[CHOOSE]);
+        assert_eq!(
+            (p.tv.setup_step(), p.help()),
+            (Step::Closed, NOT_READY.into())
+        );
+        // Bluetooth has been off.
+        p.tv.radio_ended(false);
+        p.press(&[CHOOSE]);
+        assert_eq!(p.tv.setup_step(), Step::Starting);
+    }
 }
 
 #[test]
@@ -658,7 +738,7 @@ fn phone_control_can_refuse_be_silent_or_end() {
     let mut p = Front::new("");
     p.program = Program::Silent;
     p.starting().tv.remote_address(Some(ADDRESS));
-    p.wait(START);
+    p.wait(PROGRAM);
     assert_eq!(p.help(), NO_PROGRAM);
     p.is_over();
     // It ends while the question is there, and nobody asks for the answer any more.

@@ -190,7 +190,7 @@ impl Tv {
 
     pub(crate) fn radio_ended(&mut self, unavailable: bool) {
         #[cfg(feature = "bluetooth-setup")]
-        self.setup_lost_radio();
+        self.setup_lost_radio(unavailable, std::time::Instant::now());
         let interrupted =
             self.radio_enabled() && self.radio_page() && self.radio.search != Search::Idle;
         self.radio = Panel {
