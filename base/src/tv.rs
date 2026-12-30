@@ -1022,7 +1022,7 @@ impl Tv {
                 return None;
             }
             Key::Listen => return self.listen(now),
-            Key::Socket(input) => return self.show(input, now),
+            Key::Socket(input) => return self.choose_input(input, now),
             Key::Louder => return self.turn(Direction::Louder, held.is_some(), now),
             Key::Quieter => return self.turn(Direction::Quieter, held.is_some(), now),
             Key::Mute => {
@@ -1253,11 +1253,26 @@ impl Tv {
     fn choose(&mut self, focus: Card, now: Instant) -> Option<Order> {
         self.choice = None;
         match focus {
-            Card::Socket(input) => return self.show(input, now),
+            Card::Socket(input) => return self.choose_input(input, now),
             Card::Hub => return self.open_hub(now),
             Card::Menu => self.menu = Some(Menu::open(now)),
         }
         None
+    }
+
+    /// A person chooses an input, with a key, on its card or on a phone. Whoever chooses the
+    /// present socket again although it has no picture wants another try, see `silent`.
+    fn choose_input(&mut self, input: Input, now: Instant) -> Option<Order> {
+        let is_try = input == self.input
+            && input.is_socket()
+            && self.signal.is_none()
+            && !(self.asleep || self.listening);
+        let order = self.show(input, now);
+        if order.is_none() && is_try {
+            self.expect_picture(now);
+            return Some(Order::Show(input));
+        }
+        order
     }
 
     fn show(&mut self, input: Input, now: Instant) -> Option<Order> {
@@ -1344,7 +1359,14 @@ impl Tv {
         }
         let before = self.previous;
         let before = before.filter(|input| *input != Input::CAST && !self.is_locked(*input));
-        self.show(before.unwrap_or(locks::open_input(&self.settings)), now)
+        match before {
+            Some(input) => self.show(input, now),
+            // The TV has started with Chromecast, so nobody knows what was there before.
+            None if self.previous.is_none() && self.has_hub() && !self.hub_locked() => {
+                self.return_to_hub(now)
+            }
+            None => self.show(locks::open_input(&self.settings), now),
+        }
     }
 
     /// Make it louder or quieter. Louder ends the silence of Mute. Quieter keeps it,

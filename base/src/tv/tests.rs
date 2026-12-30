@@ -173,16 +173,24 @@ fn a_socket_s_own_key_shows_it_at_once() {
     let key = Key::Socket(hdmi(5));
     assert_eq!(tap(&mut tv, now, &[key]), [Order::Show(hdmi(5))]);
     assert!(tv.shows_label());
+    // Without a picture, the same key asks for another try. With one, it changes nothing.
+    assert_eq!(tap(&mut tv, now, &[key]), [Order::Show(hdmi(5))]);
+    tv.picture(picture(), now);
     assert_eq!(tap(&mut tv, now, &[key]), []);
 }
 
 #[test]
 fn the_input_and_the_volume_come_back_after_a_new_start() {
-    let (mut tv, now) = tv();
-    let keys = [Key::Socket(hdmi(4)), Key::Louder, Key::Louder];
-    tap(&mut tv, now, &keys);
-    let tv = Tv::new(Settings::read(&tv.settings().text()), now);
-    assert_eq!((tv.input(), tv.volume()), (hdmi(4), 22));
+    for number in 1..=5 {
+        let (mut tv, now) = tv();
+        // From another one, so that each of them is a real choice.
+        let other = hdmi(number % 5 + 1);
+        let keys = [Key::Socket(other), Key::Socket(hdmi(number))];
+        tap(&mut tv, now, &keys);
+        tap(&mut tv, now, &[Key::Louder, Key::Louder]);
+        let tv = Tv::new(Settings::read(&tv.settings().text()), now);
+        assert_eq!((tv.input(), tv.volume()), (hdmi(number), 22));
+    }
 }
 
 #[test]
@@ -891,7 +899,8 @@ fn everybody_changes_a_setting_the_same_way() {
     };
     let show = Some(Order::Show(hdmi(4)));
     assert_eq!(change(&CURRENT_INPUT, 3), (show, 3));
-    assert_eq!(change(&CURRENT_INPUT, 3), (None, 3));
+    // There is no picture, so this is another try.
+    assert_eq!(change(&CURRENT_INPUT, 3), (show, 3));
     assert_eq!(change(&VOLUME, 101), (Some(Order::Volume), 100));
     assert_eq!(change(&MUTE, 1), (Some(Order::Volume), 1));
     assert_eq!(change(&SLEEP_TIMER, 2), (None, 2));

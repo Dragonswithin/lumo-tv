@@ -7,6 +7,9 @@
 //! both with what the sockets have and gives the orders for what is missing. What fails is tried
 //! again a little later. A socket whose full color somebody has turned on keeps that card.
 //!
+//! `silent` decides what a plugged device gets that sends nothing at all. That has nothing to do
+//! with full color, but it uses the same orders.
+//!
 //! The controller has the cards of HDMI-1 to HDMI-4, see `Controller::full_color`. The converter
 //! has the one of HDMI-5. It never hides this socket for longer than the device needs to notice.
 use super::{HDMI_5, Picture, Sockets, Stage, chip};
@@ -17,6 +20,7 @@ use crate::format::Formats;
 use crate::input::{Input, Path};
 use crate::note;
 use crate::setup;
+use crate::silent::{Device, Step};
 use std::io::Result;
 use std::time::{Duration, Instant};
 
@@ -49,7 +53,7 @@ impl Cards {
 }
 
 /// The place of a socket among all.
-fn place(input: Input) -> usize {
+pub(super) fn place(input: Input) -> usize {
     usize::from(input.number()) - 1
 }
 
@@ -78,8 +82,34 @@ impl Picture {
             Some(News::Doubt(input)) => note!("{input}: no picture, and full color has to stay"),
             _ => {}
         }
+        self.follow_silent(now);
         self.give_cards(news == Some(News::Again), now);
         news
+    }
+
+    /// Help a device on the chosen socket that has power and sends nothing.
+    fn follow_silent(&mut self, now: Instant) {
+        let Some(input) = self.input.filter(|input| input.path() != Path::Inside) else {
+            return;
+        };
+        let device = match self.sight(input, now) {
+            Sight::Nothing if self.plugged[place(input)] => Device::Silent,
+            Sight::Nothing => Device::Absent,
+            Sight::Something | Sight::Stuck | Sight::Picture => Device::Sends,
+        };
+        let Some(step) = self.silent.look(device, now) else {
+            return;
+        };
+        note!("{input}: a device that sends nothing, {step}");
+        match (input.path(), step) {
+            // Its card and the time without the TV are one order there.
+            (Path::Converter, _) => {
+                self.give_converter_card(self.cards.full_color, self.cards.sound);
+            }
+            (_, Step::Hide) if input == Input::HDMI_1 => self.retimer.restart(),
+            (_, Step::Hide) => {}
+            (_, Step::Renew) => self.renew_cards(),
+        }
     }
 
     /// What the chosen socket does. It is only stuck if everything that helps without a new start
@@ -149,7 +179,7 @@ impl Picture {
     }
 
     /// Let HDMI-1 to HDMI-4 show the right one of their two cards, and hide the one that `cable`
-    /// wants to be hidden.
+    /// or `silent` wants to be hidden.
     fn give_controller_cards(&mut self, full_color: Sockets) -> Result<()> {
         let [chips @ .., _] = Input::ALL;
         let had = self.cards.full_color;
@@ -173,7 +203,8 @@ impl Picture {
             // The controller has shown that one again, too.
             self.cards.hidden = None;
         }
-        let hidden = self.cable.hidden();
+        let silent = self.input.filter(|_| self.silent.hides());
+        let hidden = self.cable.hidden().or(silent);
         if hidden != self.cards.hidden {
             if let Some(input) = self.cards.hidden {
                 self.controller.present(input, true)?;

@@ -155,6 +155,16 @@ fn a_tv_that_shows_chromecast_leaves_the_menu_alone() {
 }
 
 #[test]
+fn chromecast_from_a_new_start_ends_in_the_hub() {
+    // The TV starts with Chromecast, so nobody knows an input from before.
+    let mut evening = Evening::new("google_terms = On\ncurrent_input = Chromecast\n");
+    assert_eq!(evening.tv.input(), Input::CAST);
+    evening.tv.change(&GOOGLE_TERMS, 0, evening.now);
+    assert_eq!(evening.tv.input(), Input::APP);
+    assert!(evening.tv.hub_selected());
+}
+
+#[test]
 fn hub_comes_back_too() {
     // The Hub can be selected from a socket or Chromecast.
     for below in [hdmi(1), Input::CAST] {

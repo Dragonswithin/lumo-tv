@@ -44,6 +44,7 @@
 //! - `registers`: the few registers of the main chip that no driver covers.
 //! - `reset`: makes the TV as new for the next person.
 //! - `retimer`: the chip behind HDMI-1, and what helps when it hangs.
+//! - `silent`: what a plugged device gets that sends nothing.
 //! - `screen`: what a person can see of the state.
 //! - `settings`: what a person can set, by the names of the TV's network interface.
 //! - `setup`: the start of the two picture chips.
@@ -130,6 +131,7 @@ pub mod setup;
 pub mod shape;
 pub mod shield;
 pub mod signal;
+pub mod silent;
 pub mod slide;
 pub mod socket_colors;
 pub mod sound;

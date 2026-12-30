@@ -52,6 +52,7 @@ use crate::panel::{self, Panel};
 use crate::retimer::Retimer;
 use crate::setup;
 use crate::signal::{self, Hdr, Seen, Signal};
+use crate::silent::Silent;
 use crate::socket_colors::SocketColors;
 use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
@@ -284,6 +285,9 @@ pub struct Picture {
     cards: Cards,
     /// Whether the cable of the chosen socket carries that.
     cable: Cable,
+    /// What a device on that socket gets that sends nothing, and which sockets have a device.
+    silent: Silent,
+    plugged: Sockets,
     /// Whether the processor is ready for Dolby Vision, so that HDMI-1 to HDMI-4 promise it.
     dolby_vision: bool,
 }
@@ -338,6 +342,8 @@ impl Picture {
             promise,
             cards: Cards::new(promise),
             cable: Cable::default(),
+            silent: Silent::default(),
+            plugged: Sockets::default(),
             dolby_vision: false,
         };
         picture.chips.call(chip::LAYER_APART, &[1]);
@@ -432,6 +438,10 @@ impl Picture {
             }
         }
         self.arrival = Arrival::new(Instant::now());
+        self.silent = match input.path() {
+            Path::Inside => Silent::default(),
+            Path::Chip(_) | Path::Converter => Silent::chosen(Instant::now()),
+        };
     }
 
     /// Let the processor look for the signal of a source.
@@ -1019,6 +1029,18 @@ impl Picture {
             Path::Converter => voltage == [1],
             Path::Inside => true,
         }))
+    }
+
+    /// Take what `connected` has found.
+    pub fn plugged(&mut self, now: Sockets) {
+        let before = std::mem::replace(&mut self.plugged, now);
+        let has_power = |sockets: Sockets| match self.input {
+            Some(input) if input.path() != Path::Inside => sockets[cards::place(input)],
+            _ => false,
+        };
+        if !has_power(before) && has_power(now) {
+            self.silent.powered(Instant::now());
+        }
     }
 
     /// Send the sound of the TV back to the device on HDMI-1, or stop that. `sound_bar` says

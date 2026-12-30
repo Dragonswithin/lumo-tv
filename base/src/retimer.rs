@@ -221,6 +221,16 @@ impl Retimer {
         before != self.is_at_work()
     }
 
+    /// Start the chip again for a device that sends nothing, see `silent`. The next `help` or
+    /// `finish` ends that.
+    pub fn restart(&mut self) {
+        if !self.is_at_work() {
+            let remedy = Remedy::Restart;
+            self.attempts.away = Some((remedy, Instant::now() + remedy.takes()));
+            note_error(self.board.take(remedy, true));
+        }
+    }
+
     /// Whether something is away and has to come back.
     pub fn is_at_work(&self) -> bool {
         self.attempts.away.is_some()

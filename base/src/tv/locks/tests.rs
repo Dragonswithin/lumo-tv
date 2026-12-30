@@ -76,7 +76,10 @@ fn no_way_leads_past_the_pin() {
         assert_eq!(enter(&mut tv, "4711", now), Some(Order::Show(hdmi(3))));
         assert_eq!((tv.input(), tv.menu().is_none()), (hdmi(3), true));
         // It is open now, and the next input closes it.
-        assert_eq!(way(&mut tv, now), None);
+        let again = way(&mut tv, now);
+        // A person may try once more, because there is no picture. The device may not.
+        let is_try = again == Some(Order::Show(hdmi(3))) && name != "the device there";
+        assert!(again.is_none() || is_try, "{name}: {again:?}");
         assert!(!asks(&tv), "{name}");
         assert_eq!(
             tap(&mut tv, Key::Socket(hdmi(1)), now),

@@ -106,7 +106,7 @@ impl Tv {
         let (lowest, highest) = self.settings.limits(setting);
         let value = value.clamp(lowest, highest);
         if *setting == CURRENT_INPUT {
-            return Input::at(value).and_then(|input| self.show(input, now));
+            return Input::at(value).and_then(|input| self.choose_input(input, now));
         }
         if *setting == SLEEP_TIMER {
             self.timers.set_sleep(value, now);

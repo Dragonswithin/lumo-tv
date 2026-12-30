@@ -8,6 +8,7 @@ use super::{Order, Tv};
 use crate::cec::{Place, Say};
 use crate::controller::Talk;
 use crate::keys::Key;
+use crate::note;
 use crate::player::Want;
 use std::time::Instant;
 
@@ -23,7 +24,11 @@ impl Tv {
         self.players.cover(self.input == crate::input::Input::APP);
         let want = self.players.hear(message, now);
         match want.filter(|_| !self.asleep)? {
-            Want::Show(input) => self.show(input, now),
+            Want::Show(input) => {
+                // Nobody has chosen this, so the log has to say where it came from.
+                note!("{input}: its device has begun and wants to be shown");
+                self.show(input, now)
+            }
             Want::Off => Some(self.switch_off(now)),
             Want::NoKey => {
                 self.say_deaf(now);

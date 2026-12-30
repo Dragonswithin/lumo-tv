@@ -412,6 +412,7 @@ fn work(
                 match picture.connected() {
                     Ok(now) if Some(now) != connected => {
                         connected = Some(now);
+                        picture.plugged(now);
                         news(News::Connected(now));
                     }
                     Ok(_) => {}
