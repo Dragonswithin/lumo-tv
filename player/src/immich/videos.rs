@@ -27,6 +27,8 @@ fn explanation(step: Step) -> &'static str {
         Step::AvcHeight => "This H.264 video is too tall. Use a copy no taller than 1088 pixels.",
         Step::AvcWidth => "This H.264 video is too wide. Use a copy no wider than 1920 pixels.",
         Step::HevcSize => "This HEVC video is too large. Use a smaller copy from Immich.",
+        Step::Ending => "The video ends before its index or picture data is complete.",
+        Step::Pieces => "This TV needs a copy with the video data in one piece.",
         Step::Rate => "This video is too fast for the TV. Use a copy with a lower frame rate.",
         _ => UNFIT,
     }
@@ -132,7 +134,14 @@ impl Immich {
 
 #[test]
 fn the_reason_fits_the_title_page() {
-    for reason in [Step::Rate, Step::AvcWidth, Step::AvcHeight, Step::HevcSize] {
+    for reason in [
+        Step::Ending,
+        Step::Pieces,
+        Step::Rate,
+        Step::AvcWidth,
+        Step::AvcHeight,
+        Step::HevcSize,
+    ] {
         assert!(explanation(reason).len() <= 80);
         assert_ne!(explanation(reason), UNFIT);
     }

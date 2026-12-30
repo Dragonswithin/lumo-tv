@@ -20,7 +20,8 @@ struct Audio {
 
 pub(crate) fn open(file: Box<dyn File>, length: u64, from: Duration) -> Result<Song> {
     let mut input = Input::new(file);
-    let (data, media) = input.index(length, Brand::Iso)?;
+    let mut check = Check::default();
+    let (data, media) = input.index(length, Brand::Iso, &mut check.step)?;
     let info = Boxes::read(&data)?;
     info.exclude(&[*b"mvex", *b"cmov"])?;
     let scale = movie_scale(&info)?;
@@ -30,7 +31,6 @@ pub(crate) fn open(file: Box<dyn File>, length: u64, from: Duration) -> Result<S
             return Err(unsupported());
         }
     }
-    let mut check = Check::default();
     let desc = Description::read(chosen.ok_or_else(unsupported)?, true, scale, &mut check)?
         .ok_or_else(unsupported)?;
     let (track, mut index) = Index::new(desc, &mut check.step)?;

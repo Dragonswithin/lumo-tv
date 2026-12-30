@@ -74,6 +74,12 @@ enum Sound {
 pub(crate) enum Step {
     #[default]
     Container,
+    /// The first box, which names the kind of the file.
+    FileType,
+    /// Its media are in several pieces.
+    Pieces,
+    /// The file ends before its index and its media are complete.
+    Ending,
     Movie,
     Track,
     Rotation,
@@ -172,7 +178,7 @@ impl Movie {
 
     fn index(file: Box<dyn File>, length: u64, wanted: Sound, check: &mut Check) -> Result<Self> {
         let mut input = Input::new(file);
-        let (data, media) = input.index(length, check.brand)?;
+        let (data, media) = input.index(length, check.brand, &mut check.step)?;
         check.step = Step::Movie;
         let info = Boxes::read(&data)?;
         info.exclude(&[*b"mvex", *b"cmov"])?;

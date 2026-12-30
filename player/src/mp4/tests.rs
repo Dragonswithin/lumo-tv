@@ -339,6 +339,103 @@ fn only_a_checked_moving_picture_can_request_a_turn() {
 }
 
 #[test]
+fn bytes_behind_a_complete_movie_do_not_matter_but_a_cut_file_says_so() {
+    let step = |file: Vec<u8>| {
+        let (size, mut step) = (file.len() as u64, Step::default());
+        let answer = Movie::preview(Box::new(Cursor::new(file)), size, Brand::Iso, &mut step);
+        (answer.map_err(|e| e.kind()), step)
+    };
+    let whole = step(example()).0.unwrap();
+    // What some phones append to a clip, an old tag of a song, filling, and a box that is too long.
+    let long = [&99u32.to_be_bytes()[..], b"free"].concat();
+    for more in [
+        &b"SEFH\x6b\0\0\0\x01SEFT"[..],
+        b"TAG",
+        &[0; 7],
+        &[0; 40],
+        &long,
+    ] {
+        let file = [&example()[..], more].concat();
+        assert_eq!(step(file.clone()).0.unwrap(), whole, "{more:?}");
+        let mut movie = open(file).unwrap();
+        for i in 0..4 {
+            let packet = movie.packet().unwrap().unwrap();
+            assert_eq!(packet.bytes(), &b"abcdefgh"[i * 2..i * 2 + 2]);
+        }
+        assert!(movie.packet().unwrap().is_none());
+    }
+    // Media without a byte in front of the real ones, and the index once more behind them.
+    let normal = example();
+    let (first, rest) = normal.split_at(20);
+    let mut empty = [first, &atom(b"mdat", &[])[..], rest].concat();
+    set(&mut empty, b"co64", 3, 36);
+    set(&mut empty, b"co64", 5, 42);
+    let again = [&example()[..], &example()[38..]].concat();
+    for file in [empty, again] {
+        assert_eq!(step(file.clone()).0.unwrap(), whole);
+        assert_eq!(
+            open(file).unwrap().packet().unwrap().unwrap().bytes(),
+            b"ab"
+        );
+    }
+    let pieces = [example(), atom(b"mdat", b"more")].concat();
+    let refused = |kind: ErrorKind, step| (Err(kind), step);
+    assert_eq!(step(pieces), refused(ErrorKind::Unsupported, Step::Pieces));
+    let mut kind = example();
+    kind[4] = b'F';
+    assert_eq!(step(kind), refused(ErrorKind::Unsupported, Step::FileType));
+    // The movie's own boxes still have to be complete. The example has its index at the end.
+    let whole = example();
+    for end in [30, 45, 60, whole.len() - 1] {
+        let answer = step(whole[..end].to_vec());
+        assert_eq!(
+            answer,
+            refused(ErrorKind::InvalidData, Step::Ending),
+            "{end}"
+        );
+    }
+    // Neither does a stray byte hide a protected or a fragmented movie.
+    for (tag, kind) in [
+        (b"pssh", ErrorKind::InvalidInput),
+        (b"moof", ErrorKind::Unsupported),
+    ] {
+        let file = [example(), atom(tag, &[]), vec![1]].concat();
+        assert_eq!(step(file).0.unwrap_err(), kind);
+    }
+}
+
+#[test]
+fn a_second_index_must_agree_and_an_incomplete_movie_box_is_not_a_tag() {
+    let mut second = example()[38..].to_vec();
+    assert_eq!(&second[4..8], b"moov");
+    *second.last_mut().unwrap() ^= 1;
+    let mut files = vec![second, atom(b"moov", &[]), atom(b"ftyp", b"isom0000")];
+    for tag in [
+        b"moov", b"mdat", b"ftyp", b"moof", b"sidx", b"mfra", b"pssh",
+    ] {
+        for length in [1_u32, 4, 256] {
+            files.push([&length.to_be_bytes()[..], tag].concat());
+        }
+    }
+    for extra in files {
+        let file = [example(), extra.clone()].concat();
+        let size = file.len() as u64;
+        let mut step = Step::default();
+        let result = Movie::preview(
+            Box::new(Cursor::new(file.clone())),
+            size,
+            Brand::Iso,
+            &mut step,
+        );
+        assert!(result.is_err(), "accepted {:?}", &extra[..8]);
+        assert!(open(file).is_err());
+        if &extra[4..8] == b"ftyp" {
+            assert_eq!(step, Step::FileType);
+        }
+    }
+}
+
+#[test]
 fn protected_inputs_are_distinct_from_an_unsupported_container() {
     let mut data = example();
     data.extend(atom(b"pssh", &[]));

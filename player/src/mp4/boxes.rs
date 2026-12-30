@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Read bounded ISO BMFF boxes. Only moov lives in memory. Media
 //! bytes stay in a single sequential range until the next real seek.
-use super::{Brand, bad, protected, unsupported};
+use super::{Brand, Step, bad, protected, unsupported};
 use crate::library::{File, PATIENCE};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::ops::Range;
@@ -152,47 +152,97 @@ impl Input {
         Ok(data)
     }
 
-    // Length comes from the same range response. Never probe for it
-    // by closing and reopening an already positioned network stream.
-    pub(super) fn index(&mut self, length: u64, brand: Brand) -> Result<(Vec<u8>, Range<u64>)> {
-        let mut info = None;
-        let mut media = None;
-        let mut at = 0;
-        let until = Instant::now() + PATIENCE;
-        for count in 0..64 {
-            if at == length {
-                return Ok((info.ok_or_else(bad)?, media.ok_or_else(bad)?));
-            }
+    // A copy of the index is harmless only if both copies describe
+    // the same packets. Do not hold another 12 MiB while comparing.
+    fn repeated_index(&mut self, index: &[u8], len: u64, until: Instant) -> Result<()> {
+        if len != index.len() as u64 {
+            return Err(bad());
+        }
+        let mut buf = [0; 4096];
+        for part in index.chunks(buf.len()) {
             if Instant::now() >= until {
                 return Err(ErrorKind::TimedOut.into());
             }
-            if length - at < 8 {
+            let bytes = &mut buf[..part.len()];
+            self.read(bytes)?;
+            if bytes != part {
                 return Err(bad());
+            }
+        }
+        Ok(())
+    }
+
+    // A short or impossible size can be the start of a phone's trailer.
+    // A failed read of a promised header is always an error.
+    fn box_end(&mut self, at: u64, size: u32, length: u64) -> Result<Option<u64>> {
+        let size = match size {
+            0 => length - at,
+            1 if length - at < 16 => return Ok(None),
+            1 => {
+                let mut extended = [0; 8];
+                self.read(&mut extended)?;
+                u64::from_be_bytes(extended)
+            }
+            n => u64::from(n),
+        };
+        Ok(at
+            .checked_add(size)
+            .filter(|&p| p >= self.at && p <= length))
+    }
+
+    // Length comes from the same range response. Never probe for it
+    // by closing and reopening an already positioned network stream.
+    // Phones and old tags can leave bytes behind the last box that are
+    // no box. With the index and the media complete they do not matter.
+    // Some files repeat the index or put an empty media box first.
+    pub(super) fn index(
+        &mut self,
+        length: u64,
+        brand: Brand,
+        step: &mut Step,
+    ) -> Result<(Vec<u8>, Range<u64>)> {
+        let mut info: Option<Vec<u8>> = None;
+        let mut media = None;
+        let mut at = 0;
+        let until = Instant::now() + PATIENCE;
+        for count in 0.. {
+            if length - at < 8 {
+                break;
+            }
+            *step = Step::Container;
+            if count == 64 {
+                return Err(unsupported());
+            }
+            if Instant::now() >= until {
+                return Err(ErrorKind::TimedOut.into());
             }
             self.go(at)?;
             let mut head = [0; 8];
             self.read(&mut head)?;
             let tag: Tag = bytes(&head, 4)?;
             check(&tag)?;
-            let size = match word(&head, 0)? {
-                0 => length - at,
-                1 => {
-                    if length - at < 16 {
-                        return Err(bad());
-                    }
-                    self.read(&mut head)?;
-                    u64::from_be_bytes(head)
+            if count == 0 || &tag == b"ftyp" {
+                *step = Step::FileType;
+                if &tag != b"ftyp" {
+                    return Err(unsupported());
                 }
-                n => u64::from(n),
-            };
-            let end = at
-                .checked_add(size)
-                .filter(|&p| p >= self.at && p <= length)
-                .ok_or_else(bad)?;
-            let len = end - self.at;
-            if count == 0 && &tag != b"ftyp" {
+            }
+            if matches!(&tag, b"moof" | b"mfra" | b"sidx") {
+                *step = Step::Movie;
                 return Err(unsupported());
             }
+            let Some(end) = self.box_end(at, word(&head, 0)?, length)? else {
+                // Never discard a recognizable movie box as trailing padding.
+                match &tag {
+                    b"ftyp" => return Err(bad()),
+                    b"moov" | b"mdat" => {
+                        *step = Step::Ending;
+                        return Err(bad());
+                    }
+                    _ => break,
+                }
+            };
+            let len = end - self.at;
             match &tag {
                 b"ftyp" => {
                     if count != 0 || !(8..=4096).contains(&len) || !len.is_multiple_of(4) {
@@ -204,28 +254,31 @@ impl Input {
                     }
                 }
                 b"moov" => {
-                    if info.is_some() {
-                        return Err(bad());
-                    }
+                    *step = Step::Movie;
                     if len > METADATA as u64 {
                         return Err(unsupported());
                     }
-                    info = Some(self.take(self.at, len as usize)?);
-                }
-                b"mdat" => {
-                    if media.is_some() {
-                        return Err(unsupported());
+                    if let Some(index) = &info {
+                        self.repeated_index(index, len, until)?;
+                    } else {
+                        info = Some(self.take(self.at, len as usize)?);
                     }
-                    if len == 0 {
-                        return Err(bad());
+                }
+                b"mdat" if len != 0 => {
+                    if media.is_some() {
+                        *step = Step::Pieces;
+                        return Err(unsupported());
                     }
                     media = Some(self.at..end);
                 }
-                b"moof" | b"mfra" | b"sidx" => return Err(unsupported()),
                 _ => {}
             }
             at = end;
         }
-        Err(unsupported())
+        if let (Some(info), Some(media)) = (info, media) {
+            return Ok((info, media));
+        }
+        *step = Step::Ending;
+        Err(bad())
     }
 }
