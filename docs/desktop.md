@@ -188,7 +188,16 @@ of the permission ends all relays with their connections. New ones start with th
 new state. No answer within five seconds is a no. After a no the next question
 comes after 15 s.
 
-The relays work, but no tab is connected to them yet.
+A tab has a network of its own in which only the loopback is up. Before any
+program of a page runs, its first process listens on one port there and gives
+that socket to `lumo-desktop`, which hands it to the relay. Nothing else is in
+that network. Only the tab's network process can make an IP socket, and all that
+it reaches is this port. The relay takes one kind of request there and drops
+everything else. A page that opens `127.0.0.1` or `localhost` gets a refusal.
+Only a tab that began with the start page has this port.
+
+The browser's window can't type an address yet, so this has run only with a test
+program in its place.
 
 ## What comes next
 
@@ -201,8 +210,9 @@ The relays work, but no tab is connected to them yet.
    which it doesn't do yet. Desktop must stay out of Base's table of programs,
    because Base deletes the folder of a missing one.
 3. Memory questions, standby and waiting updates.
-4. Connecting the tabs with their relays, and the question about the Internet.
-5. The browser on the open web.
+4. The address field and the buttons of the browser's window, and the question
+   about the Internet.
+5. The browser on the open web, and downloads.
 6. Sound through Base, settings, and a small MCP server for assistants. Reading
    is separate from changing. It shows no typed text, window titles or file
    contents, and it can't install, remove or allow the Internet.
@@ -288,6 +298,25 @@ name server, the websites and the device at home were programs on the computer.
 
 A finished connection over IPv6 can't be tested there, because the guest's
 virtual network chip leaves out a checksum.
+
+**Real tabs with relays** in the same kind of guest. `desktop/examples/sites.rs`
+stands in for the browser's window. The websites were again a program on the
+computer, with certificates of an authority that only this guest knew.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| The tab's network | Only the loopback up, no route, one listener that root made. Only `lumo-desktop` and the relay have it open |
+| An IP socket, for IPv4 and IPv6 | The page view and the page get none, the network process gets one for IPv4 |
+| 20 kinds of other bytes and forbidden goals for the relay | All dropped or refused, no packet |
+| A page tries 24 addresses of the tab, the TV and the home, each in four ways | None came. The same four ways reach another website |
+| The same addresses typed or as a redirect | Refused, and the page before stays |
+| No permission | Refused with a message, no packet, no question for a name |
+| Internet allowed | `https://a.test` with its title and picture after 1.2 s |
+| Back, forward, reload, a click for a new window, a redirect to another site, a site that takes 9 s | As expected. A new window opens in the same tab, and never without a click |
+| A certificate that is too old, for another name or from nobody known | Refused as a bad certificate |
+| A certificate that isn't valid yet, also with the TV's clock eight years behind | Refused with the clock as the reason. With the clock right the same site opened |
+| Home allowed, then taken away | A device at home opened, then no further packet to it |
+| Two tabs, one closes | Two networks and two relays, then one of each. The other tab goes on. Nothing left at the end |
 
 **Keyboard and mouse** in the same kind of guest, with a virtual USB receiver at
 the TV's own USB driver. For Bluetooth, a small program took the place of

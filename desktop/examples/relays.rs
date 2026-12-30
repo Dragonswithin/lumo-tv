@@ -16,7 +16,7 @@
 //!     who                   the processes of the relays' users, and what they may do
 //!     add ADDRESS PREFIX    gives the TV's cable one more address
 //!     remove ADDRESS PREFIX
-use lumo_desktop::network::{self, Dialog, HOME_UID, INTERNET_UID, Keeper, Line, dns};
+use lumo_desktop::network::{self, Access, HOME_UID, INTERNET_UID, Keeper, Line, dns};
 use lumo_net::link::{self, Address};
 use lumo_net::netlink::Netlink;
 use std::collections::BTreeMap;
@@ -43,7 +43,7 @@ fn say(text: &str) {
 }
 
 /// The threads that a job starts are in the same network as the tab.
-fn open(keeper: &mut Keeper) -> Result<Tab> {
+fn open(keeper: &Keeper) -> Result<Tab> {
     let (jobs, received) = mpsc::channel::<Job>();
     let (tell, told) = mpsc::channel();
     thread::spawn(move || {
@@ -63,7 +63,7 @@ fn open(keeper: &mut Keeper) -> Result<Tab> {
         }
     });
     let listener = told.recv().map_err(|_| ErrorKind::BrokenPipe)??;
-    let _line = keeper.open(listener)?;
+    let _line = keeper.opener().open(listener)?;
     Ok(Tab { jobs, _line })
 }
 
@@ -196,12 +196,16 @@ fn address(there: bool, address: &str, prefix: &str) -> Result<()> {
     }
 }
 
-fn order(words: &[&str], keeper: &mut Keeper, tabs: &mut BTreeMap<String, Tab>) -> Result<()> {
+fn order(words: &[&str], keeper: &Keeper, tabs: &mut BTreeMap<String, Tab>) -> Result<()> {
     match words {
         ["permit", number] => {
-            let number = number.parse().map_err(|_| ErrorKind::InvalidInput)?;
-            let answer = keeper.dialog(Dialog::Settings, &[b'S', number])?;
-            say(&format!("permit {}", answer[1]));
+            keeper.allow(match *number {
+                "0" => Access::Nothing,
+                "1" => Access::Internet,
+                "3" => Access::InternetAndHome,
+                _ => return Err(ErrorKind::InvalidInput.into()),
+            })?;
+            say(&format!("permit {number}"));
         }
         ["open", tab] => {
             tabs.insert((*tab).into(), open(keeper)?);
@@ -246,13 +250,13 @@ fn order(words: &[&str], keeper: &mut Keeper, tabs: &mut BTreeMap<String, Tab>) 
 
 fn main() -> Result<()> {
     network::supervise()?;
-    let mut keeper = Keeper::start()?;
+    let keeper = Keeper::start()?;
     let mut tabs = BTreeMap::new();
     say("ready");
     for line in io::stdin().lock().lines() {
         let line = line?;
         let words: Vec<_> = line.split_whitespace().collect();
-        if let Err(error) = order(&words, &mut keeper, &mut tabs) {
+        if let Err(error) = order(&words, &keeper, &mut tabs) {
             say(&format!("fault {line}: {error}"));
         }
     }

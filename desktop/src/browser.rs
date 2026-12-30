@@ -13,9 +13,10 @@
 //! | `slot`, `budget` | Its memory: the control group, and how large it may be |
 //! | `child` | What its first process does as root before the engine's launcher runs |
 //!
-//! Every tab has its own mounts and its own network, in which nothing is up. There is no way
-//! to the Internet or the home yet. `network::Keeper` has the relays for it, but no tab is
-//! connected to one.
+//! Every tab has its own mounts and its own network. In the one of a test page nothing is up.
+//! A tab that begins with the start page has the loopback there and nothing else, with one
+//! port on it. Behind that port is a relay of `network::Keeper`, but only while the person
+//! allows it. It is the tab's only way out.
 mod broker;
 mod budget;
 mod child;
@@ -28,6 +29,7 @@ pub use broker::Broker;
 pub(crate) use child::downloads;
 pub use child::supervise;
 
+use crate::network::Keeper;
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 
@@ -49,13 +51,17 @@ pub struct Parts<'a> {
     pub pages: &'a Path,
     /// `browser` on the desktop's disk, with `profile`, `cookies` and `Downloads`.
     pub keep: &'a Path,
+    /// The way out of the tabs, and what the person allows.
+    pub network: &'a Keeper,
 }
 
-/// The same paths, for whoever keeps them as long as the desktop runs.
+/// The same, for whoever keeps them as long as the desktop runs. The permission lasts as long
+/// as this does, also when the browser's window closes.
 pub struct Paths {
     engine: PathBuf,
     pages: PathBuf,
     keep: PathBuf,
+    network: Keeper,
 }
 
 impl Paths {
@@ -64,13 +70,14 @@ impl Paths {
             engine: &self.engine,
             pages: &self.pages,
             keep: &self.keep,
+            network: &self.network,
         }
     }
 }
 
 /// The parts of an image that is mounted at `root`, with the desktop's disk at `disk`. None
-/// if the image has no browser's window, no engine or no start page. Such a desktop runs
-/// without a browser.
+/// if the image has no browser's window, no engine or no start page, or if the TV can't
+/// start a thread. Such a desktop runs without a browser.
 pub fn parts(root: &Path, disk: &Path) -> Option<Paths> {
     let engine = root.join("usr/lib/lumo-web");
     let pages = root.join("usr/share/lumo-browser");
@@ -80,15 +87,27 @@ pub fn parts(root: &Path, disk: &Path) -> Option<Paths> {
         pages.join(START).join("assets/index.html"),
     ];
     let is_there = |path: &PathBuf| path.symlink_metadata().is_ok_and(|m| m.is_file());
-    needed.iter().all(is_there).then(|| Paths {
+    if !needed.iter().all(is_there) {
+        return None;
+    }
+    let network = Keeper::start()
+        .inspect_err(|e| eprintln!("desktop: no browser: {e}"))
+        .ok()?;
+    Some(Paths {
         engine,
         pages,
         keep: disk.join("browser"),
+        network,
     })
 }
 
-/// What a new tab shows.
+/// What a new tab shows. It is the only page whose tab has a way out.
 const START: &str = "start";
+/// Where the page view (`desktop-view.c` in the emulator's repository) finds the relay, on
+/// the loopback of its own tab.
+const PORT: u16 = 1080;
+/// Beside this byte a tab's child hands over the listener on that port.
+const WAY_OUT: u8 = b'L';
 
 /// The offline pages, in the order in which the browser's window numbers them. An image for
 /// a TV has only the last one. The others are for tests in a guest.

@@ -22,8 +22,10 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-/// Where `lumo-net` has its socket and the file with the servers.
-pub const FOLDER: &str = "/tmp/lumo-net";
+/// Where `lumo-net` has its socket and the file with the servers, as the TV's first process
+/// sees it. This process has let go of the TV's own mounts by now, `/tmp` too
+/// (`place::alone`). `/proc` is still there.
+pub const FOLDER: &str = "/proc/1/root/tmp/lumo-net";
 const NAMES: &str = "resolv.conf";
 /// Both the file with the servers and a `text` are far smaller.
 const MOST: u64 = 64 * 1024;
@@ -287,31 +289,12 @@ fn matters(event: &Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::offline::tests::is_alone;
     use lumo_net::link::{self, Address, INSIDE};
     use std::fs;
     use std::net::Ipv4Addr;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
-    use std::process::Command;
-
-    /// Run the test with this name once more in an empty network of its own, where it has all
-    /// rights and reaches nobody. Whether this is that run.
-    fn is_alone(name: &str) -> bool {
-        const MARK: &str = "LUMO_TEST_IS_ALONE";
-        if std::env::var_os(MARK).is_some() {
-            return true;
-        }
-        let output = Command::new("unshare")
-            .args(["--user", "--map-root-user", "--net"])
-            .arg(std::env::current_exe().unwrap())
-            .args(["--exact", name])
-            .env(MARK, "")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&output.stdout);
-        assert!(said.contains(" 1 passed"), "{said}");
-        false
-    }
 
     fn folder(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("lumo-around-{name}-{}", std::process::id()));

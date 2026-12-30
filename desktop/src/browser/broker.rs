@@ -15,6 +15,7 @@ use super::Parts;
 use super::engine::Engine;
 use super::tabs::{Start, Tabs};
 use super::toolbar::{Heard, Toolbar};
+use crate::network::Keeper;
 use crate::session::Session;
 use std::io::Result;
 use std::os::fd::OwnedFd;
@@ -52,6 +53,7 @@ pub struct Broker<'a> {
     /// Kept from the last `serve`. Worked out anew each time, a desktop that draws all the
     /// time would push it back for ever.
     due: Option<Instant>,
+    network: &'a Keeper,
 }
 
 impl<'a> Broker<'a> {
@@ -59,6 +61,7 @@ impl<'a> Broker<'a> {
     pub fn new(session: &'a Session, parts: Parts<'a>, toolbar: UnixStream) -> Self {
         Self {
             toolbar: Some(Toolbar::new(toolbar)),
+            network: parts.network,
             tabs: Tabs::new(Engines { session, parts }),
             due: None,
         }
@@ -76,6 +79,12 @@ impl<'a> Broker<'a> {
     /// When to call `serve` although nothing is ready.
     pub fn due(&self) -> Option<Instant> {
         self.due
+    }
+
+    /// Whether a page has tried to reach the Internet since the last call although the person
+    /// has not allowed it. Ask after each `serve`.
+    pub fn wants_internet(&self) -> bool {
+        self.network.was_asked()
     }
 
     /// False once the window has ended and nothing of any tab is left. An error is one of

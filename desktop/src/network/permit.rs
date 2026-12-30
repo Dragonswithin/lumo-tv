@@ -8,6 +8,7 @@
 //! by then. `in_force` takes at most `PATIENCE`, also if `lumo-net` hangs. Never call it on
 //! the thread that carries pictures and input.
 use super::NET_USERS;
+use super::around::FOLDER;
 use lumo_line::json::{self, Value};
 use std::io::{self, Error, ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -16,7 +17,8 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub const SOCKET: &str = "/tmp/lumo-net/socket";
+/// In `FOLDER`.
+const SOCKET: &str = "socket";
 /// Longer than `lumo-net` needs, also while it looks for radio networks.
 pub const PATIENCE: Duration = Duration::from_secs(5);
 /// `lumo-net` also sends its state and the list of radio networks. That is far below this.
@@ -138,7 +140,7 @@ fn ask(socket: &Path, users: &[u32], patience: Duration) -> io::Result<()> {
 
 /// Ok if the rules are in force now. Anything else means that the desktop is offline.
 pub fn in_force() -> io::Result<()> {
-    ask(Path::new(SOCKET), &NET_USERS, PATIENCE)
+    ask(&Path::new(FOLDER).join(SOCKET), &NET_USERS, PATIENCE)
 }
 
 #[cfg(test)]

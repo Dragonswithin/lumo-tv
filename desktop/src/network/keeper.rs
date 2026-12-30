@@ -24,6 +24,8 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Child;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -36,7 +38,7 @@ const STACK: usize = 128 * 1024;
 enum Order {
     Open(u64, TcpListener),
     Close(u64),
-    Dialog(Dialog, Vec<u8>, Sender<io::Result<[u8; 2]>>),
+    Allow(Access, Sender<io::Result<()>>),
     Stop,
 }
 
@@ -44,6 +46,10 @@ enum Order {
 struct Post {
     orders: Sender<Order>,
     wake: UnixStream,
+    /// The number of the next line.
+    next: AtomicU64,
+    /// See `Keeper::was_asked`.
+    asked: AtomicBool,
 }
 
 impl Post {
@@ -55,67 +61,87 @@ impl Post {
             sent => sent.map(drop),
         }
     }
+}
 
-    fn another(&self) -> io::Result<Self> {
-        Ok(Self {
-            orders: self.orders.clone(),
-            wake: self.wake.try_clone()?,
-        })
-    }
+/// What the person allows the tabs of this desktop. Nothing at first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Nothing,
+    Internet,
+    /// Also the devices at home. The TV itself is never part of it.
+    InternetAndHome,
 }
 
 pub struct Keeper {
-    post: Post,
-    next: u64,
+    post: Arc<Post>,
     thread: Option<JoinHandle<()>>,
 }
 
+/// Hands the tabs' listeners to the `Keeper`, from any thread.
+#[derive(Clone)]
+pub struct Opener(Arc<Post>);
+
 /// A tab's wish for a relay. Dropping it ends the relay.
 pub struct Line {
-    post: Post,
+    post: Arc<Post>,
     number: u64,
 }
 
 impl Keeper {
-    /// Nothing is allowed at first. Until `dialog` changes that, this only sleeps.
+    /// Nothing is allowed at first. Until `allow` changes that, this only sleeps.
     pub fn start() -> io::Result<Self> {
         let (wake, woken) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         woken.set_nonblocking(true)?;
         let (orders, received) = mpsc::channel();
+        let post = Arc::new(Post {
+            orders,
+            wake,
+            next: AtomicU64::new(1),
+            asked: AtomicBool::new(false),
+        });
+        let service = Service::new(post.clone());
         let thread = thread::Builder::new()
             .name("relays".into())
             .stack_size(STACK)
-            .spawn(move || Service::new().run(&received, &woken))?;
+            .spawn(move || service.run(&received, &woken))?;
         Ok(Self {
-            post: Post { orders, wake },
-            next: 0,
+            post,
             thread: Some(thread),
         })
     }
 
+    pub fn opener(&self) -> Opener {
+        Opener(self.post.clone())
+    }
+
+    /// Relays of a permission that is taken away have ended before this returns.
+    pub fn allow(&self, access: Access) -> io::Result<()> {
+        let (answer, answered) = mpsc::channel();
+        self.post.send(Order::Allow(access, answer))?;
+        answered.recv().map_err(|_| ErrorKind::BrokenPipe)?
+    }
+
+    /// Whether a page has tried to get out since the last call although nothing is allowed.
+    /// That is the moment to ask the person.
+    pub fn was_asked(&self) -> bool {
+        self.post.asked.swap(false, Ordering::Relaxed)
+    }
+}
+
+impl Opener {
     /// `listener` is on the loopback of the tab's own network.
-    pub fn open(&mut self, listener: TcpListener) -> io::Result<Line> {
+    pub fn open(&self, listener: TcpListener) -> io::Result<Line> {
         if !listener.local_addr()?.ip().is_loopback() {
             return Err(ErrorKind::PermissionDenied.into());
         }
         listener.set_nonblocking(true)?;
-        self.next += 1;
         let line = Line {
-            post: self.post.another()?,
-            number: self.next,
+            post: self.0.clone(),
+            number: self.0.next.fetch_add(1, Ordering::Relaxed),
         };
-        self.post.send(Order::Open(line.number, listener))?;
+        self.0.send(Order::Open(line.number, listener))?;
         Ok(line)
-    }
-
-    /// See `Consent::dialog`. A permission that is taken away ends its relays before this
-    /// returns.
-    pub fn dialog(&self, mode: Dialog, packet: &[u8]) -> io::Result<[u8; 2]> {
-        let (answer, answered) = mpsc::channel();
-        self.post
-            .send(Order::Dialog(mode, packet.to_vec(), answer))?;
-        answered.recv().map_err(|_| ErrorKind::BrokenPipe)?
     }
 }
 
@@ -165,6 +191,7 @@ struct Question {
 }
 
 struct Service {
+    post: Arc<Post>,
     lines: Lines,
     consent: Consent,
     tabs: Vec<Tab>,
@@ -189,9 +216,10 @@ fn waits_for(fd: RawFd) -> libc::pollfd {
 }
 
 impl Service {
-    fn new() -> Self {
+    fn new(post: Arc<Post>) -> Self {
         let now = Instant::now();
         Self {
+            post,
             lines: Lines::new(now),
             consent: Consent::default(),
             tabs: Vec::new(),
@@ -203,7 +231,7 @@ impl Service {
         }
     }
 
-    fn run(&mut self, orders: &Receiver<Order>, wake: &UnixStream) {
+    fn run(mut self, orders: &Receiver<Order>, wake: &UnixStream) {
         loop {
             self.go_on();
             self.wait(wake);
@@ -224,8 +252,8 @@ impl Service {
                         self.lines.close(number);
                         self.tabs.retain(|tab| tab.number != number);
                     }
-                    Ok(Order::Dialog(mode, packet, answer)) => {
-                        let _ = answer.send(self.dialog(mode, &packet));
+                    Ok(Order::Allow(access, answer)) => {
+                        let _ = answer.send(self.allow(access));
                     }
                     Ok(Order::Stop) | Err(mpsc::TryRecvError::Disconnected) => {
                         self.consent.invalidate();
@@ -343,8 +371,13 @@ impl Service {
         self.around = around;
     }
 
-    fn dialog(&mut self, mode: Dialog, packet: &[u8]) -> io::Result<[u8; 2]> {
-        let answer = self.consent.dialog(mode, packet)?;
+    fn allow(&mut self, access: Access) -> io::Result<()> {
+        let flags = match access {
+            Access::Nothing => 0,
+            Access::Internet => 1,
+            Access::InternetAndHome => 3,
+        };
+        self.consent.dialog(Dialog::Settings, &[b'S', flags])?;
         let now = Instant::now();
         self.lines.allow(self.consent.allows(), now);
         for tab in &mut self.tabs {
@@ -352,7 +385,7 @@ impl Service {
                 self.lines.ended(tab.number, false, now);
             }
         }
-        Ok(answer)
+        Ok(())
     }
 
     /// Notice relays that have ended without being told to.
@@ -430,9 +463,14 @@ impl Service {
             if tab.relay.is_none() && self.lines.refuses(tab.number, now) {
                 // At most as many as the kernel lets wait.
                 for _ in 0..128 {
-                    if tab.listener.accept().is_err() {
+                    let Ok(caller) = tab.listener.accept() else {
                         break;
+                    };
+                    // Before the caller hears its no.
+                    if !self.consent.allows() {
+                        self.post.asked.store(true, Ordering::Relaxed);
                     }
+                    drop(caller);
                 }
             }
         }

@@ -9,17 +9,23 @@
 //! calls into this file. The kernel's hard limit stays above that. When the launcher has
 //! ended, the same thread gives the memory slot back, which can take the kernel a while.
 //!
+//! The same thread takes the tab's listener from `child` and holds its line to a relay. A tab
+//! that ends takes its relay along.
+//!
 //! `start` belongs on the thread that lives as long as the session, because Linux ends the
 //! launcher together with the thread that started it. Ending has two steps, `begin_stop` and
 //! then `finish` until it says so, and neither waits. A frozen process can't end, so `finish`
 //! has nothing to say until the desktop goes on.
 use super::slot::{Slot, anon};
 use super::tabs::{Gone, Run};
-use super::{MODE, Parts, budget, check};
+use super::{MODE, Parts, WAY_OUT, budget, check};
+use crate::network::{Line, Opener};
 use crate::session::{MIB, Session, TAB_NAMES, TAB_SIZE, memory, set_limit};
 use std::fs;
 use std::io::{Error, ErrorKind, Result};
+use std::net::TcpListener;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{self, Child, Command, Stdio};
@@ -103,11 +109,14 @@ impl<'a> Engine<'a> {
         let tasks = |folder: PathBuf| fs::File::options().write(true).open(folder.join("tasks"));
         let (freeze, count) = (tasks(freezer(owner))?, tasks(slot.path.clone())?);
         let (freeze_fd, count_fd) = (freeze.as_raw_fd(), count.as_raw_fd());
+        let (way, theirs) = UnixStream::pair()?;
+        let way_fd = theirs.as_raw_fd();
         let mut command = Command::new("/proc/self/exe");
         command
             .arg(MODE)
             .arg(page)
             .args(folders)
+            .arg(way_fd.to_string())
             .env_clear()
             .current_dir("/")
             .stdin(Stdio::from(view.try_clone()?))
@@ -116,8 +125,8 @@ impl<'a> Engine<'a> {
             // starts any of the three programs.
             .stderr(Stdio::inherit());
         let parent = process::id() as libc::pid_t;
-        // SAFETY: only system calls before exec. The parent holds both `tasks` files until
-        // the child runs. The launcher inherits the two groups and never the files.
+        // SAFETY: only system calls before exec. The parent holds both `tasks` files and
+        // `theirs` until the child runs. The launcher inherits the two groups and never a file.
         unsafe {
             command.pre_exec(move || {
                 check(libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL))?;
@@ -130,17 +139,21 @@ impl<'a> Engine<'a> {
                 {
                     return Err(Error::last_os_error());
                 }
-                Ok(())
+                check(libc::fcntl(way_fd, libc::F_SETFD, 0))
             });
         }
         let ended = owner.notification().as_fd().try_clone_to_owned()?;
         let state = owner.freezer.try_clone()?;
         let child = Arc::new(Mutex::new(command.spawn()?));
+        drop(theirs);
         let pressure = Arc::new(AtomicBool::new(false));
         let watcher = {
             let (child, slot, pressure) = (child.clone(), slot.clone(), pressure.clone());
-            thread::Builder::new()
-                .spawn(move || watch(&child, &slot, &pressure, [&ended, &oom], &state))
+            let opener = parts.network.opener();
+            thread::Builder::new().spawn(move || {
+                let mut way = Way::Expected(way, opener);
+                watch(&child, &slot, &pressure, [&ended, &oom], &state, &mut way)
+            })
         };
         let watcher = match watcher {
             Ok(watcher) => watcher,
@@ -162,6 +175,37 @@ impl<'a> Engine<'a> {
     }
 }
 
+/// A tab's way out.
+enum Way {
+    /// Its child has not said yet whether there is one.
+    Expected(UnixStream, Opener),
+    Open(#[expect(dead_code, reason = "dropping it ends the relay")] Line),
+    /// A test page has none.
+    None,
+}
+
+impl Way {
+    fn fd(&self) -> i32 {
+        match self {
+            Self::Expected(from, _) => from.as_raw_fd(),
+            _ => -1,
+        }
+    }
+
+    /// The child has sent its listener, or it has closed its end without one.
+    fn arrived(&mut self) {
+        let Self::Expected(from, opener) = std::mem::replace(self, Self::None) else {
+            return;
+        };
+        if let Ok(listener) = lumo_line::desktop::receive_file(&from, WAY_OUT, false) {
+            match opener.open(TcpListener::from(OwnedFd::from(listener))) {
+                Ok(line) => *self = Self::Open(line),
+                Err(e) => eprintln!("tab: it has no way out: {e}"),
+            }
+        }
+    }
+}
+
 /// The watching thread, from the start of the launcher until the slot is free again.
 fn watch(
     child: &Mutex<Child>,
@@ -169,8 +213,10 @@ fn watch(
     pressure: &AtomicBool,
     [session, oom]: [&OwnedFd; 2],
     freezer: &fs::File,
+    way: &mut Way,
 ) -> Result<()> {
-    let guarded = guard(child, slot, pressure, session, freezer);
+    let guarded = guard(child, slot, pressure, session, freezer, way);
+    *way = Way::None;
     let was_full = slot.was_full(oom);
     if matches!(was_full, Ok(true)) {
         pressure.store(true, Ordering::Release);
@@ -197,20 +243,28 @@ fn guard(
     pressure: &AtomicBool,
     session: &OwnedFd,
     freezer: &fs::File,
+    way: &mut Way,
 ) -> Result<()> {
     let stat = slot.path.join("memory.stat");
-    let mut p = libc::pollfd {
-        fd: session.as_raw_fd(),
-        events: libc::POLLRDHUP,
-        revents: 0,
-    };
     loop {
-        // SAFETY: one borrowed control descriptor, never consumed here.
-        let n = unsafe { libc::poll(&mut p, 1, 50) };
+        let wait = |fd, events| libc::pollfd {
+            fd,
+            events,
+            revents: 0,
+        };
+        let mut p = [
+            wait(session.as_raw_fd(), libc::POLLRDHUP),
+            wait(way.fd(), libc::POLLIN),
+        ];
+        // SAFETY: two borrowed descriptors. The first one is never consumed here.
+        let n = unsafe { libc::poll(p.as_mut_ptr(), 2, 50) };
         if n < 0 && Error::last_os_error().kind() == ErrorKind::Interrupted {
             continue;
         }
-        let ended = n != 0;
+        if n > 0 && p[1].revents != 0 {
+            way.arrived();
+        }
+        let ended = n < 0 || p[0].revents != 0;
         let mut launcher = child.lock().unwrap();
         if launcher.try_wait()?.is_some() {
             return Ok(());
@@ -234,6 +288,7 @@ fn guard(
         // lock while waiting for that.
         launcher.kill()?;
         drop(launcher);
+        *way = Way::None;
         while child.lock().unwrap().try_wait()?.is_none() {
             thread::sleep(Duration::from_millis(25));
         }
@@ -330,6 +385,65 @@ impl Drop for Engine<'_> {
             && Instant::now() < until
         {
             thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::Keeper;
+    use lumo_line::desktop::send_file;
+    use std::io::Read;
+    use std::net::TcpStream;
+
+    fn expected(keeper: &Keeper) -> (Way, UnixStream) {
+        let (way, child) = UnixStream::pair().unwrap();
+        (Way::Expected(way, keeper.opener()), child)
+    }
+
+    #[test]
+    fn a_tab_has_a_way_out_only_with_a_listener_on_its_loopback() {
+        let keeper = Keeper::start().unwrap();
+        let listen = |at: &str| TcpListener::bind((at, 0)).unwrap();
+        for (listener, mark) in [
+            (None, WAY_OUT),
+            (Some(listen("0.0.0.0")), WAY_OUT),
+            (Some(listen("127.0.0.1")), WAY_OUT + 1),
+        ] {
+            let (mut way, child) = expected(&keeper);
+            if let Some(listener) = listener {
+                send_file(&child, &[mark], Some(listener.as_fd())).unwrap();
+            }
+            drop(child);
+            way.arrived();
+            assert!(matches!(way, Way::None));
+        }
+    }
+
+    #[test]
+    fn a_page_without_permission_is_refused_and_leaves_a_question() {
+        let keeper = Keeper::start().unwrap();
+        let (mut way, child) = expected(&keeper);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        send_file(&child, &[WAY_OUT], Some(listener.as_fd())).unwrap();
+        drop((child, listener));
+        way.arrived();
+        assert!(matches!(way, Way::Open(_)));
+        assert!(!keeper.was_asked());
+        let mut page = TcpStream::connect(at).unwrap();
+        page.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        // An end or a reset, but no answer and no waiting.
+        assert!(!matches!(page.read(&mut [0]), Ok(1)));
+        assert!(keeper.was_asked());
+        assert!(!keeper.was_asked());
+        // The tab has ended, and its port with it.
+        drop(way);
+        let end = Instant::now() + Duration::from_secs(5);
+        while TcpStream::connect(at).is_ok() {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }

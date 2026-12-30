@@ -62,7 +62,8 @@ case "${1:-} $#" in
         cargo fmt --manifest-path desktop/Cargo.toml --check
         cargo clippy "${flags[@]}" --all-targets --features dns-fixture -- -D warnings
         # The TV's program, without the helper.
-        cargo clippy "${flags[@]}" --no-default-features --lib --bins --example relays -- -D warnings
+        cargo clippy "${flags[@]}" --no-default-features --lib --bins --example relays \
+            --example sites -- -D warnings
         cargo test "${flags[@]}"
         python3 -BI desktop/home/make.py "$root/desktop/home/empty.bin" --check ;;
     'arm 2')

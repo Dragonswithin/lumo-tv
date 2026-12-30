@@ -32,7 +32,7 @@ mod pump;
 mod queue;
 mod relay;
 mod request;
-pub use keeper::{Keeper, Line};
+pub use keeper::{Access, Keeper, Line, Opener};
 pub use relay::{Relay, Resolver};
 
 use std::cell::RefCell;
