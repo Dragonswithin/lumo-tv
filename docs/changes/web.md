@@ -478,6 +478,41 @@ state only. It does not demonstrate revocation of server-side sessions.
 Exit restored the guest's original 4K60 HDR10 HDMI image. No browser
 worker remained and the guest reference was unchanged.
 
+## Fonts without a scan
+
+**December 30, 2026 · one ARM guest, not on the TV**
+
+Fontconfig in the installed engine reads the font folder and both font files
+again on every start. The next engine brings a finished index for them and
+DejaVu Sans Mono for `monospace`. The other 167 files of the engine, the
+library among them, are the same bytes. In the system only `lumo-web` and
+the version differ.
+
+| | Installed `ccfba74798db` | Next `21c1e3e382d2` |
+| --- | --- | --- |
+| Font files opened to build the index | 6 | 0 |
+| Reads the entries of the font folder | yes | no |
+| First picture, first start | 4.0 s | 4.0 s |
+| First picture, second start | 1.7 s | 1.8 s |
+| First picture, clock 90 days ahead | 1.5 s | 1.6 s |
+| Memory of the visit | 96.5 MiB | 96.5 MiB |
+
+The first two rows are a system call trace of the engine's own ARM Fontconfig
+on this computer. It still opens the folder once, to ask for the type of the
+file system. A folder time that is one second off brings the scan back, with
+nine opens for three faces. The guest recorded only opens and joins equal ones
+in a row, so its counts are lower limits. They fit in all three starts with the
+new engine: one folder open, then the index, and never the third face. Drawing
+still opened the two faces of the page, at least six times.
+
+The other rows are one start each of [Screen check](../../web/page/index.html)
+after a complete read of the engine, in one guest on a busy computer. They show
+no gain in time. They are not times of the TV. All six pictures were the same.
+Memory is the proportional share of the visit's processes, without the GPU.
+
+The change sends 353 kB and took 9 s in the guest. No page with `monospace`,
+no film and no online app was opened.
+
 ## What the pixel counts mean
 
 A single 1920 × 1080 BGRA frame uses 8,294,400 bytes. A 3840 × 2160

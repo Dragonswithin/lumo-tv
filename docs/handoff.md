@@ -23,9 +23,10 @@ Everything else is byte for byte as installed. Built with
 - The next visit updates in standby, wakes once and only reads the trial.
   It confirms nothing. A full restart or power loss during the trial
   brings back `0eedca2cfeaf`. Read the version again after a day of use.
-- Fonts — `b992fdc` passed focused host checks. The list of the SDK has the
-  digest from Debian's index for Mono. Compare Film check on the installed library
-  before and after the font change and verify zero font scans after a guest update.
+- Fonts — system `eaacd4040090` with Web Engine `21c1e3e382d2` is ready and not
+  installed. Only the [font part](changes/web.md#fonts-without-a-scan) differs from
+  `9ac5c264bc1b` with `ccfba74798db`. One guest update passed and no start scanned the
+  fonts. It did not open apps faster there. Film check was not run.
 - WebKit — the recipe and its pin now describe the
   [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv),
   `339cff2b…`. No build from an empty folder has confirmed it. Integrate the

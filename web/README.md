@@ -358,6 +358,12 @@ python3 -B web/install.py root@TV "$RELEASE" --upgrade --check-only
 python3 -B web/install.py root@TV "$RELEASE" --upgrade
 ```
 
+Switch the TV on before the system update and run the engine commands
+right after it. The restart closes an open Web app. Until the engine
+matches, no Web app opens. The engine commands need a kept system without
+another update waiting. An update in standby stays on trial, so Web apps
+would wait until it is kept.
+
 For a return to a fixed system across later app or engine changes,
 follow the [fixed fallback procedure](../docs/alone.md#return-across-a-web-engine-change).
 The build carries the original engine receipt forward. Keep its
