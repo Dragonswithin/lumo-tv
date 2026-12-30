@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `8ef7fd46b6e7` from `c34927c`. Player adds
+**Installed release** `c4087d252c5a` from `126831c`. Player adds
+[JPEG orientation and compatible MOV files](changes/player-install.md#camera-media-in-the-arm-guest-and-on-the-tv).
+Both accounts retained. A real photo opened in Immich and Back
+restored the tile. The guest took 118 of 120 decoded MOV pictures.
+The same video sent to Cast on the TV showed 120. Use a separate
+drive for physical file tests. HDMI-5 1080p120 SDR low latency on,
+Web Engine unchanged, no trial pending.
+
+**Previous release** `8ef7fd46b6e7` from `c34927c`. Player adds
 [USB music formats](changes/player-install.md#music-files-on-usb).
 Guest playlist completed. TV kept the update, both sign-ins
 and Web Engine. No trial pending. HDMI-5 1080p120 SDR low latency

@@ -1461,3 +1461,47 @@ The 90-degree video needed rotation on both preview and playback.
 brand, external data, an unknown version, bad decoder settings,
 a broken length, a missing terminator and a protected entry.
 Revert the home video reader and the USB extension list to undo.
+
+## Camera media in the ARM guest and on the TV
+
+The two builds from `126831c` matched `c4087d252c5a`. Only Player
+and its inventory changed. A single ARM start verified the 12
+program and library files and passed four focused tests. Photos
+on a generated FAT32 drive opened the [portrait JPEG](#camera-orientation-for-jpeg-photos).
+The 1920 by 1080 guest display had blue and red above yellow and
+green. All four RGB samples were within one level of the requested
+colors and both side bars were black. Peak virtual size grew from
+10,504 to 16,036 KiB.
+
+With the [MOV example](#quicktime-files-from-a-camera), Play Without
+Sound returned to its action with no notice. Both sampled audio
+queue counts were zero. The final display check fell short. It
+was still short in the diagnostic read before leaving the title.
+Back released the drive. The media image and guest reference were
+unchanged. No movie replay.
+
+Before updating the TV, send the same AVC pictures through Cast with
+no audio track. The elementary stream hashes matched. All pictures
+were 640 by 360 at 24 fps over five seconds. Read counters afterwards.
+
+| Path | Written | Taken | Decoded | Shown | Marked omitted | Last |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARM guest, USB MOV in Player | 120 | 118 | 120 | 118 | 0 | 27 ms early |
+| TV on `8ef7fd46b6e7`, Cast | 120 | 120 | 120 | 120 | 0 | 13 ms early |
+
+The guest used the [short end rule](movie-completion.md#how-short-can-a-successful-end-be)
+after the counter stopped at 118. Its decoder model can hold reordered
+pictures until a further call. The source has two pictures of
+reordering. The counts fit that explanation, but the input path also
+changed. Keep the missing handoffs open. Check a MOV from a separate
+USB drive on the TV. Cast finished with the same guard count of one.
+
+The TV kept `c4087d252c5a`, both accounts and Web Engine. From
+the Immich source, Recent Photos opened in 737 ms, the first
+photo tile in 318 ms and its full-size viewer in 391 ms. These
+times include remote control and focus reads. Back restored
+the tile and the Immich card. The process's peak resident size
+reached 15,008 KiB. No image was recorded. The photo itself,
+its orientation tag and the panel appearance were not inspected.
+Exit returned to HDMI-5 at 1080p120 SDR, low latency on, sound muted,
+guard zero. No trial left pending.

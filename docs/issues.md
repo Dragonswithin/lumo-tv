@@ -101,6 +101,9 @@ and the earlier manager comparison have different scope.
   returned to Music on `8ef7fd46b6e7` in the guest with a playlist
   of MP3, FLAC, M4A and WAV. A [large exFAT video](changes/player-install.md#a-movie-larger-than-four-gib-on-exfat)
   opened and finished after a jump past the four GiB offset on ARM.
+  In the [camera check](changes/player-install.md#camera-media-in-the-arm-guest-and-on-the-tv),
+  the 12-megapixel JPEG appeared upright. USB MOV in the guest counted
+  118 of 120 pictures. Cast on the TV counted 120 from the same video.
   Check actual files on a separate drive on the TV.
 * [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
   returned to the second movie after playback. A longer film resumed at
@@ -214,7 +217,9 @@ and the earlier manager comparison have different scope.
   archive each name only version 3 of the player socket. Both
   readers rejected a change of protocol in just one program.
   On the TV, chapter two started at 5 s. Chapter three held the
-  pause at 11 s. Verify photos, Jellyfin albums and Navidrome playback.
+  pause at 11 s. On `c4087d252c5a` the [full-size Immich viewer](changes/player-install.md#camera-media-in-the-arm-guest-and-on-the-tv)
+  reached Ready in 391 ms. Check the panel, Jellyfin albums and
+  Navidrome playback.
 * For Jellyfin, [converting Dolby Vision profile 5](changes/player-install.md#dolby-vision-through-jellyfin)
   produced 194 and 482 complete AVC pictures on the host. Check the
   SDR picture on the panel, particularly color and brightness.
