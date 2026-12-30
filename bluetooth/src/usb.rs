@@ -97,6 +97,7 @@ struct Reader {
     deadline: Option<Instant>,
     discarded: u8,
     empty_since: Option<Instant>,
+    last_event: Option<Instant>,
 }
 
 impl Reader {
@@ -161,6 +162,14 @@ impl Reader {
     }
 
     fn receive(&mut self, input: io::Result<&[u8]>, now: Instant) -> io::Result<Option<Vec<u8>>> {
+        // Reader receipt after queue reordering, not bus or controller time.
+        // A batch of released completions may share one timestamp. Include
+        // successful empty transfers and interleaved events, never errors.
+        let previous = if self.events && input.is_ok() {
+            self.last_event.replace(now)
+        } else {
+            None
+        };
         if matches!(input, Ok([])) {
             diagnostics::empty(self.events);
             let first = *self.empty_since.get_or_insert(now);
@@ -181,8 +190,11 @@ impl Reader {
             other => other?,
         };
         if self.events {
-            if let Some(size) = self.size(&self.bytes)
-                && data.len() != (size - self.bytes.len()).min(16)
+            let expected = self
+                .size(&self.bytes)
+                .map(|size| (size - self.bytes.len()).min(16));
+            if let Some(expected) = expected
+                && data.len() != expected
             {
                 // Only an impossible continuation length permits inspecting
                 // event headers here. The expected tail is always payload.
@@ -196,6 +208,13 @@ impl Reader {
                     return Ok(Some(data.to_vec()));
                 }
                 diagnostics::wrong_length(true);
+                if let Some(previous) = previous {
+                    diagnostics::event_length(
+                        expected,
+                        data.len(),
+                        now.saturating_duration_since(previous),
+                    );
+                }
                 self.discard()?;
                 if data.len() != 16 || self.size(data).is_none_or(|n| n <= 16) || !self.starts(data)
                 {
@@ -250,7 +269,15 @@ impl Reader {
 /// Set up the stop signal before installing the filter. No radio traffic
 /// or worker threads until the sandbox succeeds. The two queues have to
 /// be full before the controller can answer the first command.
-pub fn open(sandbox: impl FnOnce() -> io::Result<()>) -> io::Result<(Wire, queue::ReaderThread)> {
+pub fn open(
+    sandbox: impl FnOnce() -> io::Result<()>,
+    event_bytes: usize,
+) -> io::Result<(Wire, queue::ReaderThread)> {
+    // Only the ordinary one-packet read and the explicit four-packet
+    // trial are supported. The endpoint itself still sends 16 bytes.
+    if !matches!(event_bytes, 16 | 64) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
     // SAFETY: the launcher supplies a live descriptor at 3. Test it before
     // allocating another descriptor so a missing one cannot be replaced.
     checked(unsafe { libc::fcntl(3, libc::F_GETFD) })?;
@@ -260,7 +287,7 @@ pub fn open(sandbox: impl FnOnce() -> io::Result<()>) -> io::Result<(Wire, queue
     sandbox()?;
     let writer = usb.clone();
     let (wire, inbox) = wire::channel(move |kind, bytes| send(&writer, kind, bytes));
-    let reader = queue::start(usb, stop, inbox)?;
+    let reader = queue::start(usb, stop, inbox, event_bytes)?;
     Ok((wire, reader))
 }
 
@@ -288,6 +315,15 @@ mod tests {
         Reader {
             events,
             ..Reader::default()
+        }
+    }
+
+    #[test]
+    fn unsupported_read_sizes_are_refused_before_opening_the_descriptor() {
+        for n in [0, 15, 32, 63, 65, 272, usize::MAX] {
+            assert!(
+                matches!(open(|| unreachable!(), n), Err(e) if e.kind() == ErrorKind::InvalidInput)
+            );
         }
     }
 
@@ -350,6 +386,30 @@ mod tests {
             let got = input.receive(Ok(&COMPLETE), now).unwrap();
             assert!(got.as_deref() == Some(COMPLETE.as_slice()));
         }
+    }
+
+    #[test]
+    fn only_successful_event_transfers_set_the_reader_clock() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let mut input = reader(true);
+        input.receive(Ok(&event(32)[..16]), now).unwrap();
+        assert_eq!(input.last_event, Some(now));
+        input
+            .receive(Err(ErrorKind::TimedOut.into()), at(1))
+            .unwrap();
+        assert_eq!(input.last_event, Some(now));
+        input.receive(Ok(&[]), at(2)).unwrap();
+        assert_eq!(input.last_event, Some(at(2)));
+        let reply = input.receive(Ok(&COMPLETE), at(4)).unwrap();
+        assert_eq!(reply.as_deref(), Some(COMPLETE.as_slice()));
+        assert_eq!(input.last_event, Some(at(4)));
+        assert_eq!(input.discarded, 0);
+        input.receive(Ok(&[0; 3]), at(5)).unwrap();
+        assert_eq!(input.discarded, 1);
+        let mut acl = reader(false);
+        acl.receive(Ok(&ACL), now).unwrap();
+        assert_eq!(acl.last_event, None);
     }
 
     #[test]

@@ -73,9 +73,11 @@ pub fn source(file: &str) -> u8 {
 }
 
 // Twelve bytes for the exit site and controller, then nine original u32
-// totals and five queue totals. All counters are little-endian.
+// totals, five queue totals, then three pairs of event length counters.
+// All counters are little-endian.
 // Eight links leave room for recent disconnects beside four active links.
-pub const HEADER: usize = 68;
+pub const LENGTHS: usize = 68;
+pub const HEADER: usize = LENGTHS + 6 * 4;
 pub const LINKS: usize = 8;
 pub const SIZE: usize = HEADER + LINKS * 12;
 const _: () = assert!(SIZE <= 384);
@@ -103,7 +105,7 @@ impl fmt::Display for Report {
                 write!(f, " unanswered")?;
             }
         }
-        let totals = self.0[12..HEADER].as_chunks::<4>().0;
+        let totals = self.0[12..LENGTHS].as_chunks::<4>().0;
         write!(f, " retries {}", u32::from_le_bytes(totals[0]))?;
         for (name, counts) in ["events", "ACL"]
             .into_iter()
@@ -121,12 +123,28 @@ impl fmt::Display for Report {
             f,
             " events interleaved {interleaved} wrong length {event_length} idle {event_idle} ACL wrong length {acl_length} idle {acl_idle}"
         )?;
+        if matches!(self.0[11], 16 | 64) {
+            write!(f, " read {}", self.0[11])?;
+        }
+        let lengths = self.0[LENGTHS..HEADER].as_chunks::<4>().0;
+        let pairs = [0, 1, 2, 3, 4, 5].map(|i| u32::from_le_bytes(lengths[i]));
+        let mismatches = pairs != [0; 6];
+        if mismatches {
+            // Receipt by the reader, after ordering. Each pair is below
+            // 2 ms / at least 2 ms since the previous event transfer.
+            let [short, short_late, full, full_late, other, other_late] = pairs;
+            write!(
+                f,
+                " reader <2/2+ms got:need short:16 {short}/{short_late} 16:short {full}/{full_late} other {other}/{other_late}"
+            )?;
+        }
         let links = self.0[HEADER..].as_chunks::<12>().0;
         // Allow space for Base's prefix even when every count is saturated.
         // Share the timing headings for a long history so no link gets cut off.
-        let compact = links.iter().filter(|l| matches!(l[7], 1 | 2)).count() > 6;
+        let verbose_limit = if mismatches { 4 } else { 6 };
+        let compact = links.iter().filter(|l| matches!(l[7], 1 | 2)).count() > verbose_limit;
         if compact {
-            write!(f, " (interval latency timeout connected)")?;
+            write!(f, " (interval ms latency timeout ms connected)")?;
         }
         for (i, &[a, b, c, d, e, g, reason, state, h, j, k, l]) in links.iter().enumerate() {
             let interval = u32::from(u16::from_le_bytes([a, b])) * 5; // 1.25 ms units
@@ -141,7 +159,7 @@ impl fmt::Display for Report {
             let ms = interval / 4;
             let fraction = interval % 4 * 25;
             if compact {
-                write!(f, " {ms}.{fraction:02}ms {latency} {timeout}ms {seconds}s")?;
+                write!(f, " {ms}.{fraction:02} {latency} {timeout} {seconds}s")?;
             } else {
                 write!(
                     f,
@@ -163,13 +181,16 @@ mod tests {
         raw[0] = Reason::Panic as u8;
         raw[1] = source("channel_manager.rs");
         raw[8] = 1;
+        raw[11] = 64;
         for i in 0..LINKS {
             raw[HEADER + i * 12 + 7] = 2;
             let line = format!("<6>lumo: Bluetooth worker {}\n", Report(raw));
             assert!(line.len() <= 960);
+            assert!(line.contains(" read 64 "));
             assert_eq!(line.matches(" reason ff ").count(), i + 1);
             assert_eq!(line.matches("4294967295s").count(), i + 1);
             assert!(line.contains("ACL wrong length 4294967295 idle 4294967295"));
+            assert!(line.contains("short:16 4294967295/4294967295"));
             assert!(line.ends_with("4294967295s\n"));
         }
     }

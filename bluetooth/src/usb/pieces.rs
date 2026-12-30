@@ -31,6 +31,69 @@ fn feed(input: &mut Reader, parts: &[&[u8]]) -> Vec<Vec<u8>> {
         .collect()
 }
 
+// Model interrupt IN with no terminating zero-length packet. A full
+// 16-byte packet only completes a request when its buffer fills. Split
+// completed requests back into endpoint packets for the real reader.
+fn request(
+    length: usize,
+    pending: &mut Vec<u8>,
+    reader: &mut Reader,
+    bytes: &[u8],
+) -> Vec<Vec<u8>> {
+    let mut delivered = Vec::new();
+    for packet in bytes.chunks(16) {
+        pending.extend_from_slice(packet);
+        if pending.len() == length || packet.len() < 16 {
+            delivered.extend(feed(reader, &pending.chunks(16).collect::<Vec<_>>()));
+            pending.clear();
+        }
+    }
+    delivered
+}
+
+#[test]
+fn longer_requests_can_hold_complete_discovery_events_until_another_packet() {
+    use bt_hci::event::le::LeEvent;
+
+    let mut small = ad(16);
+    small[13..15].copy_from_slice(&[1, 3]); // Empty complete 16-bit service list.
+    let mut response = ad(32);
+    response[4] = 4; // Scan response with the HID service.
+    response[13..17].copy_from_slice(&[3, 3, 18, 24]);
+    // A 48-byte event needs two reports to stay within 31 bytes of
+    // advertising data per report. Include both kinds used by discovery.
+    let mut pair = ad(26);
+    pair[1] = 46;
+    pair[3] = 2;
+    pair.extend_from_slice(&ad(26)[4..]);
+    pair[26] = 4;
+    pair[35..39].copy_from_slice(&[3, 3, 18, 24]);
+    for event in [small, response, pair, ad(45)] {
+        let Ok(Event::Le(LeEvent::LeAdvertisingReport(report))) =
+            Event::from_hci_bytes_complete(&event)
+        else {
+            panic!("invalid discovery fixture")
+        };
+        assert_eq!(report.reports.len(), if event.len() == 48 { 2 } else { 1 });
+        assert!(report.reports.iter().all(|r| r.is_ok()));
+        for length in [16, 64, 272] {
+            let mut reader = events();
+            let mut pending = Vec::new();
+            let got = request(length, &mut pending, &mut reader, &event);
+            if length == 16 || event.len() == 45 {
+                // The 45-byte control has a 13-byte final packet.
+                assert_eq!(got, [event.as_slice()]);
+            } else {
+                assert!(got.is_empty() && pending == event);
+                assert!(reader.bytes.is_empty() && reader.deadline.is_none());
+                let released = request(length, &mut pending, &mut reader, STOP);
+                assert_eq!(released, [event.as_slice(), STOP]);
+            }
+            assert!(pending.is_empty());
+        }
+    }
+}
+
 #[test]
 fn answer_before_silence_is_immediate() {
     let mut r = events();

@@ -52,12 +52,14 @@ const _: () = {
 struct Slot {
     urb: UnsafeCell<Urb>,
     data: UnsafeCell<[u8; MAX]>,
+    limit: i32,
     pending: bool,
     order: u64,
 }
 
 impl Slot {
-    fn new(events: bool) -> Self {
+    fn new(events: bool, event_bytes: usize) -> Self {
+        let limit = (if events { event_bytes } else { MAX }) as i32;
         Self {
             urb: UnsafeCell::new(Urb {
                 kind: if events { 1 } else { 3 }, // interrupt or bulk IN
@@ -65,7 +67,7 @@ impl Slot {
                 status: 0,
                 flags: 0,
                 buffer: ptr::null_mut(),
-                length: if events { 16 } else { MAX as i32 },
+                length: limit,
                 actual: 0,
                 frame: 0,
                 packets: 0,
@@ -74,6 +76,7 @@ impl Slot {
                 context: ptr::null_mut(),
             }),
             data: UnsafeCell::new([0; MAX]),
+            limit,
             pending: false,
             order: 0,
         }
@@ -86,11 +89,27 @@ impl Slot {
         if urb.status < 0 {
             return Err(Error::from_raw_os_error(urb.status.saturating_neg()));
         }
-        let limit = if urb.endpoint == 0x81 { 16 } else { MAX as i32 };
-        if urb.status != 0 || urb.length != limit || !(0..=limit).contains(&urb.actual) {
+        if urb.status != 0 || urb.length != self.limit || !(0..=self.limit).contains(&urb.actual) {
             return Err(ErrorKind::InvalidData.into());
         }
         Ok(self.data.get_mut()[..urb.actual as usize].to_vec())
+    }
+}
+
+#[test]
+fn completion_cannot_exceed_or_change_its_requested_length() {
+    for event_bytes in [16, 64] {
+        for events in [true, false] {
+            let mut slot = Slot::new(events, event_bytes);
+            let limit = if events { event_bytes } else { MAX };
+            slot.urb.get_mut().actual = limit as i32;
+            assert_eq!(slot.take().unwrap().len(), limit);
+            slot.urb.get_mut().actual += 1;
+            assert_eq!(slot.take().unwrap_err().kind(), ErrorKind::InvalidData);
+            slot.urb.get_mut().actual = 1;
+            slot.urb.get_mut().length = if limit == 16 { 64 } else { 16 };
+            assert_eq!(slot.take().unwrap_err().kind(), ErrorKind::InvalidData);
+        }
     }
 }
 
@@ -102,8 +121,10 @@ struct Queue<'a> {
 }
 
 impl<'a> Queue<'a> {
-    fn new(file: &'a File) -> Self {
-        let slots = (0..COUNT).map(|i| Slot::new(i < EVENTS)).collect();
+    fn new(file: &'a File, event_bytes: usize) -> Self {
+        let slots = (0..COUNT)
+            .map(|i| Slot::new(i < EVENTS, event_bytes))
+            .collect();
         Self {
             file,
             slots,
@@ -116,6 +137,7 @@ impl<'a> Queue<'a> {
         debug_assert!(!slot.pending);
         let urb = slot.urb.get_mut();
         urb.status = 0;
+        urb.length = slot.limit;
         urb.actual = 0;
         urb.buffer = slot.data.get().cast();
         // SAFETY: slots are in a fixed allocation. Only the kernel can
@@ -307,14 +329,19 @@ impl Drop for ReaderThread {
     }
 }
 
-pub(super) fn start(file: Arc<File>, signal: File, out: Inbox) -> io::Result<ReaderThread> {
+pub(super) fn start(
+    file: Arc<File>,
+    signal: File,
+    out: Inbox,
+    event_bytes: usize,
+) -> io::Result<ReaderThread> {
     let stop = Arc::new(signal);
     let wake = stop.clone();
     let (ready, armed) = mpsc::channel();
     let worker = thread::Builder::new()
         .stack_size(96 * 1024)
         .spawn(move || {
-            let mut queue = Queue::new(&file);
+            let mut queue = Queue::new(&file, event_bytes);
             let result = receive(&mut queue, &wake, &out, ready);
             let result = result.and(queue.close());
             if result.is_err() {

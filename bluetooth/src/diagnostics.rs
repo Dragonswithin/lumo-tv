@@ -6,13 +6,15 @@ use bt_hci::param::{ConnHandle, Status};
 use lumo_line::radio::end::{HEADER, LINKS, Reason, SIZE, source};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 static REASON: AtomicU8 = AtomicU8::new(0);
+static REQUEST_SIZE: AtomicU8 = AtomicU8::new(0);
 static COMMAND: AtomicU32 = AtomicU32::new(0);
 static RETRIES: AtomicU32 = AtomicU32::new(0);
 static INTERLEAVED: AtomicU32 = AtomicU32::new(0);
 static ENDPOINTS: [Endpoint; 2] = [const { Endpoint::new() }; 2];
+static SHAPES: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
 
 struct Endpoint {
     received: AtomicU32,
@@ -48,6 +50,10 @@ pub fn failed(at: Reason) {
     let _ = REASON.compare_exchange(0, at as u8, Relaxed, Relaxed);
 }
 
+pub fn request_size(bytes: usize) {
+    REQUEST_SIZE.store(bytes as u8, Relaxed);
+}
+
 fn count(n: &AtomicU32) {
     let _ = n.try_update(Relaxed, Relaxed, |x| x.checked_add(1));
 }
@@ -66,6 +72,19 @@ pub fn interleaved() {
 }
 pub fn wrong_length(events: bool) {
     count(&endpoint(events).wrong_length);
+}
+/// Split only unexpected interrupt continuations. Full interleaved events
+/// have already been excluded. The gap measures receipt by the reader.
+pub fn event_length(expected: usize, got: usize, gap: Duration) {
+    count(&SHAPES[shape(expected, got, gap)]);
+}
+fn shape(expected: usize, got: usize, gap: Duration) -> usize {
+    let pair = match (expected, got) {
+        (16, 1..=15) => 0,
+        (1..=15, 16) => 2,
+        _ => 4, // Two unequal short lengths on the 16-byte endpoint.
+    };
+    pair + usize::from(gap >= Duration::from_millis(2))
 }
 /// The endpoint went idle with an unfinished record, including an early fragment.
 pub fn idle(events: bool) {
@@ -214,13 +233,15 @@ fn totals(
     retries: &AtomicU32,
     endpoints: &[Endpoint; 2],
     interleaved: &AtomicU32,
+    shapes: &[AtomicU32; 6],
 ) {
     // Keep the original counters through ACL skipped at their old offsets.
     // Only the event endpoint can carry an interleaved short event.
     let counts = std::iter::once(retries)
         .chain(endpoints.iter().flat_map(Endpoint::counts))
         .chain(std::iter::once(interleaved))
-        .chain(endpoints.iter().flat_map(|e| [&e.wrong_length, &e.idle]));
+        .chain(endpoints.iter().flat_map(|e| [&e.wrong_length, &e.idle]))
+        .chain(shapes);
     for (out, counter) in raw[12..HEADER]
         .as_chunks_mut::<4>()
         .0
@@ -250,7 +271,8 @@ pub fn finish(success: bool, panic: Option<&std::panic::PanicHookInfo<'_>>) {
     raw[8] = (command >> 16) as u8 & 3;
     raw[9] = (command >> 20) as u8 & 1;
     raw[10] = (command >> 24) as u8;
-    totals(&mut raw, &RETRIES, &ENDPOINTS, &INTERLEAVED);
+    raw[11] = REQUEST_SIZE.load(Relaxed);
+    totals(&mut raw, &RETRIES, &ENDPOINTS, &INTERLEAVED, &SHAPES);
     // Never wait, including for a panic inside the event observer itself.
     if let Ok(history) = HISTORY.try_lock() {
         history.write(&mut raw, Instant::now());
@@ -266,8 +288,7 @@ pub fn finish(success: bool, panic: Option<&std::panic::PanicHookInfo<'_>>) {
 mod tests {
     use super::*;
     use bt_hci::FromHciBytes;
-    use lumo_line::radio::end::Report;
-    use std::time::Duration;
+    use lumo_line::radio::end::{LENGTHS, Report};
 
     #[test]
     fn totals_do_not_mix_endpoints_or_wrap() {
@@ -280,7 +301,13 @@ mod tests {
         endpoints[1].skipped.store(u32::MAX, Relaxed);
         count(&endpoints[1].skipped);
         let mut raw = [0; SIZE];
-        totals(&mut raw, &retry, &endpoints, &AtomicU32::new(0));
+        totals(
+            &mut raw,
+            &retry,
+            &endpoints,
+            &AtomicU32::new(0),
+            &Default::default(),
+        );
         assert_eq!(
             Report(raw).to_string(),
             concat!(
@@ -310,7 +337,8 @@ mod tests {
         }
         let mut raw = [0; SIZE];
         let retry = AtomicU32::new(0);
-        totals(&mut raw, &retry, &endpoints, &interleaved);
+        let shapes = Default::default();
+        totals(&mut raw, &retry, &endpoints, &interleaved, &shapes);
         assert_eq!(raw[..48], [0; 48]);
         assert!(Report(raw).to_string().ends_with(
             " events interleaved 70001 wrong length 70002 idle 70003 ACL wrong length 70004 idle 70005"
@@ -319,9 +347,36 @@ mod tests {
             counter.store(u32::MAX, Relaxed);
             count(counter);
         }
-        totals(&mut raw, &retry, &endpoints, &interleaved);
-        assert_eq!(raw[48..HEADER], [255; 20]);
+        totals(&mut raw, &retry, &endpoints, &interleaved, &shapes);
+        assert_eq!(raw[48..LENGTHS], [255; 20]);
+        assert_eq!(raw[LENGTHS..HEADER], [0; 24]);
         assert_eq!(raw[HEADER..], [0; LINKS * 12]);
+    }
+
+    #[test]
+    fn event_length_pairs_split_at_two_milliseconds_of_reader_time() {
+        let counters: [AtomicU32; 6] = Default::default();
+        for (pair, (expected, got)) in [(16, 15), (1, 16), (7, 5)].into_iter().enumerate() {
+            for (slow, us) in [1999, 2000].into_iter().enumerate() {
+                let index = shape(expected, got, Duration::from_micros(us));
+                assert_eq!(index, pair * 2 + slow);
+                for _ in 0..=index {
+                    count(&counters[index]);
+                }
+            }
+        }
+        assert_eq!(shape(13, 14, Duration::ZERO), 4);
+        let mut raw = [0; SIZE];
+        let endpoints = [Endpoint::new(), Endpoint::new()];
+        let zero = AtomicU32::new(0);
+        totals(&mut raw, &zero, &endpoints, &zero, &counters);
+        assert_eq!(raw[..LENGTHS], [0; 68]);
+        assert_eq!(raw[HEADER..], [0; LINKS * 12]);
+        assert!(
+            Report(raw)
+                .to_string()
+                .ends_with(" reader <2/2+ms got:need short:16 1/2 16:short 3/4 other 5/6")
+        );
     }
 
     #[test]

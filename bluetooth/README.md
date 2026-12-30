@@ -35,6 +35,18 @@ data or shutdown. A private eventfd created before the sandbox
 wakes the reader at shutdown to cancel and reap outstanding requests.
 Only descriptor 3 can submit, cancel or reap USB requests.
 
+For a discovery measurement, an empty, single-link regular file
+`/run/interrupt-64` inside the worker's volatile directory, owned by
+root with mode 0600, selects 64-byte interrupt reads at startup. The
+normal size is 16. Cleanup always uses 16. After ordering the completed
+requests, the reader splits them at the 16-byte endpoint boundary.
+An exact multiple of 16 bytes can wait for another event or a terminating
+empty packet. Remove the marker between comparisons. A restart of the TV
+also clears it. The exit report gives the read size and splits length
+mismatches by expected and actual piece size and by the time since the
+previous piece reached the reader (under 2 ms or longer). Pieces from
+one completion have the same time.
+
 The worker accepts empty USB transfers between or within packets on
 both endpoints. It backs off on an empty read, and fails after a full
 second of consecutive empty reads. Following an interrupted partial
