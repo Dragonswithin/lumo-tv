@@ -837,6 +837,27 @@ mod tests {
     }
 
     #[test]
+    fn mouse_back_only_leaves_a_visible_web_page_on_press() {
+        use crate::controller::Press;
+        use crate::hid::{Button, Event};
+        let now = Instant::now();
+        for button in [Button::Back, Button::Right] {
+            let mut t = tv(now, Some(&[]));
+            t.act_in_hub(Key::Ok, false, now);
+            let ticket = t.web_command().unwrap().0;
+            t.hid(Event::Button(button, Press::Down), now);
+            assert_eq!(t.web_visit(), Some(ticket));
+            t.web_picture(ticket, frame());
+            t.hub.as_mut().unwrap().presented = true;
+            t.hid(Event::Button(button, Press::Up), now);
+            assert_eq!(t.web_visit(), Some(ticket));
+            t.hid(Event::Button(button, Press::Down), now);
+            assert!(t.hub_selected() && t.web_visit().is_none());
+            assert!(t.pointer().is_none());
+        }
+    }
+
+    #[test]
     fn keys_need_a_visible_page_and_stale_events_do_not_reopen_it() {
         let now = Instant::now();
         let mut t = tv(now, Some(&[]));

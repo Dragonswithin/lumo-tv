@@ -9,12 +9,16 @@ use crate::{HEIGHT, WIDTH};
 use std::time::{Duration, Instant};
 
 const STAYS: Duration = Duration::from_secs(3);
+// A resting mouse can drift by a few pixels. Keep fine positioning
+// available as soon as the pointer is visible.
+const WAKE_DISTANCE: i32 = 4;
 
 #[derive(Clone, Debug)]
 pub(super) struct Pointer {
     x: i32,
     y: i32,
     pub(super) until: Option<Instant>,
+    drift: [i32; 2],
     down: Option<Target>,
     targets: Targets,
     wheel: [i32; 2],
@@ -27,6 +31,7 @@ impl Default for Pointer {
             x: WIDTH as i32 / 2,
             y: HEIGHT as i32 / 2,
             until: None,
+            drift: [0; 2],
             down: None,
             targets: vec![],
             wheel: [0; 2],
@@ -38,6 +43,7 @@ impl Default for Pointer {
 impl Pointer {
     pub(super) fn hide(&mut self) {
         self.until = None;
+        self.drift = [0; 2];
         self.down = None;
         self.wheel = [0; 2];
     }
@@ -53,6 +59,22 @@ impl Pointer {
             ((a.x..a.right()).contains(&self.x) && (a.y..a.bottom()).contains(&self.y))
                 .then_some(*t)
         })
+    }
+
+    // Count net travel, so slow deliberate motion works and alternating
+    // reports cancel. Ignore jitter before it can affect focus or timers.
+    fn motion(&mut self, dx: i32, dy: i32) -> Option<Event> {
+        if self.until.is_some() {
+            return Some(Event::Motion { dx, dy });
+        }
+        let dx = self.drift[0].saturating_add(dx);
+        let dy = self.drift[1].saturating_add(dy);
+        if dx.saturating_pow(2).saturating_add(dy.saturating_pow(2)) < WAKE_DISTANCE.pow(2) {
+            self.drift = [dx, dy];
+            return None;
+        }
+        self.drift = [0; 2];
+        Some(Event::Motion { dx, dy })
     }
 
     // Fine wheels can send several small reports for a single notch.
@@ -202,7 +224,7 @@ impl Tv {
         }
         let pointer = self.accepts_pointer();
         let web = self.web_visit().is_some() && self.hub_ready() && !self.is_typing();
-        match event {
+        let event = match event {
             Event::Key(_, Up) | Event::Motion { dx: 0, dy: 0 } | Event::Wheel { x: 0, y: 0 } => {
                 return None;
             }
@@ -213,11 +235,13 @@ impl Tv {
             Event::Key(Key::PlayPause, _) if self.is_open() && !self.film_has_keys() => {
                 return None;
             }
+            Event::Motion { dx, dy } if pointer => self.pointer.motion(dx, dy)?,
+            Event::Button(Button::Back | Button::Right, Down) if web => Event::Key(Key::Back, Down),
             Event::Motion { .. } | Event::Button(..) if !pointer => return None,
             Event::Wheel { .. } if !pointer && !web => return None,
             Event::Text(_) | Event::Delete | Event::Backspace if !self.is_typing() => return None,
-            _ => {}
-        }
+            _ => event,
+        };
         if let Some(visit) = &mut self.hub {
             visit.forget_shortcut();
         }
@@ -331,17 +355,45 @@ mod tests {
         render(&mut tv, now + STAYS);
         for e in [
             Event::Motion { dx: 0, dy: 0 },
+            Event::Motion { dx: 3, dy: 0 },
+            Event::Motion { dx: -3, dy: 1 },
             Event::Button(Button::Left, Down),
             Event::Button(Button::Left, Up),
         ] {
             tv.hid(e, now + STAYS);
         }
+        assert!(tv.pointer().is_none());
         assert_eq!(focus(&tv), Some(2));
         assert_eq!(tv.menu().unwrap().page(&tv).depth, 0);
         tv.hid(Event::Wheel { x: 0, y: 60 }, now + STAYS);
         assert_eq!(focus(&tv), Some(2));
         tv.hid(Event::Wheel { x: 0, y: 60 }, now + STAYS);
         assert_eq!(focus(&tv), Some(1));
+    }
+
+    #[test]
+    fn four_pixels_wake_the_pointer_then_one_pixel_moves_it() {
+        let now = Instant::now();
+        let mut tv = Tv::new(Settings::default(), now);
+        tv.hid(Event::Key(Key::Menu, Down), now);
+        let (x, y) = (tv.pointer.x, tv.pointer.y);
+        let motion = |dx, dy| Event::Motion { dx, dy };
+        tv.hid(motion(3, 0), now);
+        tv.hid(Event::Cancel, now);
+        for _ in 0..3 {
+            tv.hid(motion(1, 0), now);
+            assert!(tv.pointer().is_none());
+        }
+        tv.hid(motion(1, 0), now);
+        assert_eq!(tv.pointer(), Some((x + 4, y)));
+        tv.hid(motion(0, -1), now);
+        assert_eq!(tv.pointer(), Some((x + 4, y - 1)));
+        tv.hid(motion(-2, 2), now + STAYS);
+        assert!(tv.pointer().is_none());
+        tv.hid(motion(-1, 1), now + STAYS);
+        assert_eq!(tv.pointer(), Some((x + 1, y + 2)));
+        tv.hid(motion(i32::MIN, i32::MAX), now + 2 * STAYS);
+        assert_eq!(tv.pointer(), Some((0, HEIGHT as i32 - 1)));
     }
 
     #[test]
@@ -357,7 +409,7 @@ mod tests {
             assert!(tv.hid(e, now).is_none());
         }
         assert_ne!(tv.input(), input);
-        tv.hid(Event::Motion { dx: 1, dy: 0 }, now);
+        tv.hid(Event::Motion { dx: 4, dy: 0 }, now);
         tv.hid(button(Down), now);
         assert_eq!(tv.hid(button(Up), now), Some(Order::Show(input)));
         assert!(tv.pointer().is_none());

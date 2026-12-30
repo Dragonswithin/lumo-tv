@@ -66,14 +66,22 @@ impl Receiver {
     }
 }
 
+// Only a failed listener merits a line. Never include input, device
+// names or the contents of the error.
+fn unavailable(error: &std::io::Error) {
+    crate::note!("local keyboard and mouse unavailable ({})", error.kind());
+}
+
 pub fn listen(wake: impl Fn() -> bool + Send + 'static) -> Result<Receiver> {
-    let (back, ack) = UnixStream::pair()?;
+    let (back, ack) = UnixStream::pair().inspect_err(unavailable)?;
     let pending = Arc::new(Mutex::new(Queue::default()));
     let shared = pending.clone();
     std::thread::Builder::new()
         .name("input".into())
         .spawn(move || {
-            if evdev::listen(ack, &shared, &wake).is_err()
+            if evdev::listen(ack, &shared, &wake)
+                .inspect_err(unavailable)
+                .is_err()
                 && let Ok(mut queue) = shared.lock()
             {
                 // A failed listener must never leave a drag in progress.
@@ -81,7 +89,8 @@ pub fn listen(wake: impl Fn() -> bool + Send + 'static) -> Result<Receiver> {
                 drop(queue);
                 wake();
             }
-        })?;
+        })
+        .inspect_err(unavailable)?;
     Ok(Receiver { pending, back })
 }
 
