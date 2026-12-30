@@ -2,6 +2,7 @@
 //! No network, privileges, console or independent launch path.
 mod sandbox;
 mod usb;
+use lumo_bluetooth::diagnostics;
 use std::io;
 use std::os::fd::{AsFd, FromRawFd};
 use std::os::unix::net::UnixStream;
@@ -34,8 +35,10 @@ fn start() -> io::Result<()> {
     lumo_bluetooth::run(control, wire, mode, std::path::Path::new("/run"))
 }
 fn main() -> ExitCode {
-    std::panic::set_hook(Box::new(|_| {}));
-    if start().is_ok() {
+    std::panic::set_hook(Box::new(|info| diagnostics::finish(false, Some(info))));
+    let ok = start().is_ok();
+    diagnostics::finish(ok, None);
+    if ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

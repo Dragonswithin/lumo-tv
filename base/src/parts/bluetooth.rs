@@ -200,7 +200,8 @@ fn isolate(usb: i32, channel: Option<i32>, parent: libc::pid_t, files: &[i32]) -
         rlim_max: 0,
     };
     // SAFETY: all paths live through the calls. The only descriptors
-    // that survive exec are the private channels, null output and USB.
+    // that survive exec are the private channels, the exit record pipe,
+    // null output and USB.
     unsafe {
         check(libc::dup2(usb, 3))?;
         for &fd in files {
@@ -344,7 +345,7 @@ fn spawn(mode: Option<&str>, channel: Option<&UnixStream>) -> Result<(UnixStream
         .env_clear()
         .stdin(Stdio::from(OwnedFd::from(control)))
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     if let Some(value) = mode {
         program.arg(value);
     }
@@ -356,6 +357,7 @@ fn spawn(mode: Option<&str>, channel: Option<&UnixStream>) -> Result<(UnixStream
         program.pre_exec(move || isolate(fd, channel, parent, &files));
     }
     let child = program.spawn()?;
+    crate::note!("Bluetooth worker started ({})", mode.unwrap_or("devices"));
     Ok((socket, child))
 }
 
@@ -382,6 +384,10 @@ pub fn recover() -> Result<()> {
             return Err(ErrorKind::PermissionDenied.into());
         }
     }
+    clean()
+}
+
+fn clean() -> Result<()> {
     // A worker killed by parent-death signal can still have a bounded
     // USB transfer in flight. Allow for its final read before claiming.
     let deadline = Instant::now() + Duration::from_millis(900);
@@ -396,16 +402,39 @@ pub fn recover() -> Result<()> {
     }
 }
 
+fn report(child: &mut Child, status: std::process::ExitStatus) {
+    use lumo_line::radio::end::{Report, SIZE};
+    // After wait the only writer has exited. Ignore arbitrary output,
+    // including a Rust abort message following a valid panic record.
+    let mut raw = [0; SIZE];
+    if let Some(mut pipe) = child.stderr.take()
+        && pipe.read_exact(&mut raw).is_ok()
+    {
+        crate::note!("Bluetooth worker {}", Report(raw));
+    } else if !status.success() {
+        crate::note!("Bluetooth worker ended without a report ({status})");
+    }
+}
+
 fn reap(mut child: Child) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_millis(3800);
+    // Cover both two-second waits for a lost scan-stop response and
+    // the worker's five-second shutdown limit.
+    let deadline = Instant::now() + Duration::from_millis(5800);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) => return Err(ErrorKind::ConnectionAborted.into()),
+            Ok(Some(status)) => {
+                report(&mut child, status);
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(ErrorKind::ConnectionAborted.into())
+                };
+            }
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
             outcome => {
                 let _ = child.kill();
                 child.wait()?;
+                crate::note!("Bluetooth worker exceeded shutdown limit");
                 return Err(outcome.err().unwrap_or_else(|| ErrorKind::TimedOut.into()));
             }
         }
@@ -428,8 +457,7 @@ impl Session {
         };
         let _ = self.socket.shutdown(Shutdown::Write);
         if let Err(reason) = reap(child) {
-            let (_channel, cleaner) = spawn(Some("clean"), None)?;
-            reap(cleaner)?;
+            clean().inspect_err(|e| crate::note!("Bluetooth cleanup failed: {:?}", e.kind()))?;
             return Err(reason);
         }
         Ok(())

@@ -27,6 +27,25 @@ next Base checks for it even when Bluetooth is off, without accessing
 the USB interface when the marker is absent. Only a clean worker exit
 removes this marker. The next normal start repeats the controller checks.
 
+The worker accepts empty USB transfers between or within packets on
+both endpoints. It backs off on an empty read, and fails after a full
+second of consecutive empty reads. Following an interrupted partial
+packet it looks for a new header only at a transfer boundary. A count
+of discarded partial records is separate from unrecognized events.
+
+Search reports the active listening share until the controller confirms
+Stop. The worker repeats a missing scan setting, enable, disable or
+connection cancellation once after two seconds, using the same pending
+command. A refusal of an enable never counts as success. Command
+Disallowed on disable or cancellation means the operation has ended.
+The worker never repeats a connection request this way.
+
+At exit a private pipe carries a fixed record to Base. The log names
+the failure site, last command and controller status, with counts of
+empty transfers, resynchronizations, ignored events and retries.
+Panic reports use a fixed source file list and a line number. No
+packet, device identifier, key or worker text enters the log.
+
 The input wire format is [line's private socket](../line/src/radio.rs).
 The menu must show pairing digits on the local screen only, clear them
 as soon as requested or if the service ends, and never mirror this stream

@@ -5,6 +5,7 @@ mod bonds;
 mod clean;
 mod descriptor;
 mod device;
+pub mod diagnostics;
 mod parameters;
 mod passive;
 mod remote;
@@ -17,6 +18,7 @@ use device::{End, Mail, Update};
 use embassy_time::{Duration, Instant, Timer};
 use lumo_line::{
     hid::Input,
+    radio::end::Reason,
     radio::{Command, Device, Issue, Link, MAX_LINE, News, SAVED, State},
 };
 use std::cell::Cell;
@@ -68,7 +70,9 @@ fn commands(socket: UnixStream) -> io::Result<mpsc::Receiver<Command>> {
 fn tell(mut socket: &UnixStream, news: News) -> io::Result<()> {
     let mut line = news.line();
     line.push('\n');
-    socket.write_all(line.as_bytes())
+    socket
+        .write_all(line.as_bytes())
+        .inspect_err(|_| diagnostics::failed(Reason::BaseSocket))
 }
 
 struct Target {
@@ -490,10 +494,11 @@ async fn work(
     let mut deadline = None::<Timer>;
     poll_fn(|cx| {
         if drive.as_mut().poll(cx).is_ready() {
+            diagnostics::failed(Reason::HostRunner);
             return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
         }
         if let Poll::Ready(result) = detach.as_mut().poll(cx) {
-            return Poll::Ready(result);
+            return Poll::Ready(result.inspect_err(|_| diagnostics::failed(Reason::Links)));
         }
         if let Some(pipe) = &remote {
             if !pipe.update(cx, service.stop.is_some())? && service.stop.is_none() {
@@ -532,7 +537,7 @@ async fn work(
         if let Some(job) = &mut phone
             && let Poll::Ready(result) = job.as_mut().poll(cx)
         {
-            return Poll::Ready(result);
+            return Poll::Ready(result.inspect_err(|_| diagnostics::failed(Reason::Phone)));
         }
 
         if let Some(pace) = scanning.get()
@@ -546,6 +551,7 @@ async fn work(
             scan = None;
             cx.waker().wake_by_ref();
             if !ok && !links.borrow_mut().refused(0x0c) {
+                diagnostics::failed(Reason::ScanStart);
                 return Poll::Ready(Err(io::ErrorKind::NotConnected.into()));
             }
         }
@@ -584,7 +590,8 @@ async fn work(
             {
                 return Poll::Ready(Ok(()));
             }
-            if since.elapsed() >= Duration::from_secs(3) {
+            if since.elapsed() >= Duration::from_secs(5) {
+                diagnostics::failed(Reason::TimeLimit);
                 return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
             }
         }
@@ -617,7 +624,8 @@ pub fn run(
     links.borrow_mut().open(volatile)?;
     links.borrow().mark()?;
     let controller = Controller::new(wire);
-    wire::wait(clean::before(&controller, &links))?;
+    wire::wait(clean::before(&controller, &links))
+        .inspect_err(|_| diagnostics::failed(Reason::Cleanup))?;
     if matches!(mode, Mode::Clean) {
         return links.borrow().finish();
     }

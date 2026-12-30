@@ -190,6 +190,9 @@ impl Links {
     pub fn permit_remote(&mut self, on: bool) {
         self.permit = on;
     }
+    pub fn can_repeat_beacon(&self) -> bool {
+        self.permit && self.advertising && !self.disabling && self.phone.is_none()
+    }
     fn stopped(&mut self) -> io::Result<()> {
         if self.advertising
             && let Some(folder) = self.volatile
@@ -433,7 +436,9 @@ pub async fn before(controller: &Controller, links: &Shared) -> io::Result<()> {
         }
         Ok(())
     };
-    match with_timeout(WAIT, select(read, clean)).await {
+    // A radio left scanning when the previous process died can take a
+    // second disable before answering. Do not cut that retry short.
+    match with_timeout(Duration::from_secs(5), select(read, clean)).await {
         Ok(Either::First(r) | Either::Second(r)) => r,
         Err(_) => Err(ErrorKind::TimedOut.into()),
     }
@@ -505,8 +510,10 @@ mod tests {
             assert!(links.advertise(&[op, 0x20, 1, 0]).is_err());
         }
         // Emulate a marked legacy advertisement and a parallel HID initiation.
-        links.permit_remote(true);
         links.advertising = true;
+        assert!(!links.can_repeat_beacon());
+        links.permit_remote(true);
+        assert!(links.can_repeat_beacon());
         links.command(0x200d);
         assert!(
             links
@@ -514,6 +521,7 @@ mod tests {
                 .unwrap()
         );
         assert!(!links.advertising && links.expecting);
+        assert!(!links.can_repeat_beacon());
         for id in 1..=3 {
             links.command(0x200d);
             assert!(

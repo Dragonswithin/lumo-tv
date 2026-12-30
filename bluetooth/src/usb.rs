@@ -2,11 +2,14 @@
 //! The parent owns discovery and passes only the already claimed
 //! interface 0. No USB configuration, firmware commands or device reset.
 use bt_hci::transport::PacketKind;
+use lumo_bluetooth::diagnostics;
 use lumo_bluetooth::wire::{self, Inbox, Wire};
+use lumo_line::radio::end::Reason;
 use std::fs::File;
 use std::io::{self, Error, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[repr(C)]
 struct Control {
@@ -78,6 +81,135 @@ fn send(file: &File, kind: PacketKind, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// USB transfer boundaries can fall inside one HCI packet. Do not
+/// search inside a transfer for a new header, especially in HID data.
+#[derive(Default)]
+struct Reader {
+    events: bool,
+    bytes: Vec<u8>,
+    gap: bool,
+    discarded: u8,
+    empty_since: Option<Instant>,
+}
+
+impl Reader {
+    fn size(&self, data: &[u8]) -> Option<usize> {
+        match data {
+            [_, n, ..] if self.events => Some(2 + usize::from(*n)),
+            [_, _, a, b, ..] => Some(4 + usize::from(u16::from_le_bytes([*a, *b]))),
+            _ => None,
+        }
+    }
+
+    /// A new transfer after a gap may begin the next packet instead of
+    /// finishing the last one. Be stricter here than on a healthy link.
+    fn starts(&self, data: &[u8]) -> bool {
+        let Some(size) = self.size(data) else {
+            return false;
+        };
+        if size < data.len() || size > 259 {
+            return false;
+        }
+        if self.events {
+            // Disconnect, encryption, command complete or status, hardware
+            // error, completed packets, key refresh and LE meta events.
+            // An interrupt shorter than the endpoint maximum ends here.
+            if data.len() < 16 && size != data.len() {
+                return false;
+            }
+            return matches!(
+                data,
+                [0x05 | 0x08 | 0x0f, 4, ..]
+                    | [0x0e, 4..=255, ..]
+                    | [0x10, 1, ..]
+                    | [0x13, 5..=255, ..]
+                    | [0x30, 3, ..]
+                    | [0x3e, 1..=255, 1..=255, ..]
+            );
+        }
+        // Resume only on a first ACL fragment with an L2CAP header. A
+        // continuation of a lost packet cannot safely start a new one.
+        let [lo, hi, _, _, a, b, c, d, ..] = data else {
+            return false;
+        };
+        let handle = u16::from_le_bytes([*lo, *hi]);
+        matches!(handle >> 12, 0 | 2)
+            && handle & 0xfff <= 0xeff
+            && u16::from_le_bytes([*c, *d]) != 0
+            && 8 + usize::from(u16::from_le_bytes([*a, *b])) >= size
+    }
+
+    fn discard(&mut self) -> io::Result<()> {
+        diagnostics::partial();
+        self.bytes.clear();
+        self.gap = false;
+        self.discarded += 1;
+        // Even a maximum length event spans at most 17 interrupt
+        // transfers. A second whole packet without framing is a fault.
+        if self.discarded >= 34 {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, input: io::Result<&[u8]>, now: Instant) -> io::Result<Option<Vec<u8>>> {
+        if matches!(input, Ok([])) {
+            diagnostics::empty();
+            let first = *self.empty_since.get_or_insert(now);
+            if now.duration_since(first) >= Duration::from_secs(1) {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            // A healthy endpoint blocks. Bound CPU use if it instead
+            // completes immediately with zero bytes.
+            std::thread::sleep(Duration::from_millis(2));
+            return Ok(None);
+        }
+        self.empty_since = None;
+        let data = match input {
+            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::TimedOut) => {
+                self.gap = !self.bytes.is_empty();
+                return Ok(None);
+            }
+            other => other?,
+        };
+        let over = self
+            .size(&self.bytes)
+            .is_some_and(|size| self.bytes.len() + data.len() > size);
+        if self.gap
+            && !self.events
+            && matches!(data, [_, 0x10..=0x1f, ..])
+            && self.size(data) == Some(data.len())
+        {
+            // A new HCI continuation cannot finish a damaged USB record.
+            self.discard()?;
+            return Ok(None);
+        }
+        if (self.gap || over) && self.starts(data) {
+            self.discard()?;
+        }
+        self.gap = false;
+        if self.discarded != 0 && self.bytes.is_empty() && !self.starts(data) {
+            self.discard()?;
+            return Ok(None);
+        }
+        if self.bytes.len() + data.len() > 259 {
+            self.discard()?;
+            return Ok(None);
+        }
+        self.bytes.extend_from_slice(data);
+        let Some(size) = self.size(&self.bytes) else {
+            return Ok(None);
+        };
+        if size > 259 || self.bytes.len() > size {
+            self.discard()?;
+        } else if self.bytes.len() == size {
+            self.discarded = 0;
+            return Ok(Some(std::mem::take(&mut self.bytes)));
+        }
+        Ok(None)
+    }
+}
+
 /// The interrupt endpoint returns up to 16 bytes, ACL up to 512.
 /// Keep a partial transfer until the HCI length says it is complete.
 fn read(file: &File, out: &Inbox, events: bool) -> io::Result<()> {
@@ -87,7 +219,10 @@ fn read(file: &File, out: &Inbox, events: bool) -> io::Result<()> {
         (0x82, 512, PacketKind::AclData)
     };
     let mut buffer = [0u8; 512];
-    let mut record = Vec::new();
+    let mut reader = Reader {
+        events,
+        ..Reader::default()
+    };
     loop {
         let mut input = Transfer {
             endpoint: ep,
@@ -100,29 +235,26 @@ fn read(file: &File, out: &Inbox, events: bool) -> io::Result<()> {
         };
         // SAFETY: this synchronous IN call writes at most max bytes into
         // buffer. The kernel holds the pointer only until it returns.
-        let n = match checked(unsafe {
+        let result = checked(unsafe {
             libc::ioctl(
                 file.as_raw_fd(),
                 libc::_IOWR::<Transfer>(USB, 2),
                 &raw mut input,
             )
-        }) {
-            Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::TimedOut) => continue,
-            other => other?,
-        };
-        if n > max as usize || n == 0 {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        record.extend_from_slice(&buffer[..n]);
-        let size = match record.as_slice() {
-            [_, n, ..] if events => 2 + usize::from(*n),
-            [_, _, a, b, ..] => 4 + usize::from(u16::from_le_bytes([*a, *b])),
-            _ => continue,
-        };
-        if size > 259 || record.len() > size {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        if size == record.len() && !out.put(Some((kind, std::mem::take(&mut record)))) {
+        });
+        let data = result.and_then(|n| {
+            buffer[..max as usize]
+                .get(..n)
+                .ok_or_else(|| ErrorKind::InvalidData.into())
+        });
+        let next = reader.receive(data, Instant::now()).inspect_err(|_| {
+            if !reader.bytes.is_empty() {
+                diagnostics::partial();
+            }
+        })?;
+        if let Some(record) = next
+            && !out.put(Some((kind, record)))
+        {
             return Ok(());
         }
     }
@@ -142,9 +274,131 @@ pub fn open() -> io::Result<Wire> {
             .stack_size(96 * 1024)
             .spawn(move || {
                 if read(&device, &out, events).is_err() {
+                    diagnostics::failed(if events {
+                        Reason::EventRead
+                    } else {
+                        Reason::AclRead
+                    });
                     out.put(None);
                 }
             })?;
     }
     Ok(wire)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(size: usize) -> Vec<u8> {
+        let mut data = vec![0; size];
+        data[..4].copy_from_slice(&[0x3e, (size - 2) as u8, 2, 1]);
+        data[12] = (size - 14) as u8;
+        data[13..17].copy_from_slice(&[3, 3, 18, 24]);
+        data[size - 1] = 190;
+        data
+    }
+
+    const ACL: [u8; 16] = [1, 32, 12, 0, 8, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const COMPLETE: [u8; 6] = [0x0e, 4, 1, 0x0c, 0x20, 0];
+
+    fn reader(events: bool) -> Reader {
+        Reader {
+            events,
+            ..Reader::default()
+        }
+    }
+
+    #[test]
+    fn empty_transfers_between_packets_and_inside_headers_and_bodies_keep_every_byte() {
+        let now = Instant::now();
+        for (events, packet) in [(true, event(32)), (false, ACL.to_vec())] {
+            let mut input = reader(events);
+            for split in [1, packet.len() / 2] {
+                assert!(input.receive(Ok(&[]), now).unwrap().is_none());
+                assert!(input.receive(Ok(&packet[..split]), now).unwrap().is_none());
+                assert!(input.receive(Ok(&[]), now).unwrap().is_none());
+                let mut got = None;
+                for part in packet[split..].chunks(16) {
+                    assert!(got.is_none());
+                    got = input.receive(Ok(part), now).unwrap();
+                }
+                assert!(got.as_ref() == Some(&packet));
+            }
+        }
+    }
+
+    #[test]
+    fn only_continuous_empty_successes_expire_after_one_second() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        for events in [true, false] {
+            let mut input = reader(events);
+            input.receive(Ok(&[]), at(0)).unwrap();
+            input
+                .receive(Err(ErrorKind::TimedOut.into()), at(500))
+                .unwrap();
+            input.receive(Ok(&[]), at(1000)).unwrap();
+            input.receive(Ok(&[]), at(1999)).unwrap();
+            let error = input.receive(Ok(&[]), at(2000)).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::TimedOut);
+        }
+    }
+
+    #[test]
+    fn a_late_remainder_is_kept_but_a_new_event_does_not_fill_a_gap() {
+        let now = Instant::now();
+        let mut input = reader(true);
+        let ad = event(32);
+        input.receive(Ok(&ad[..16]), now).unwrap();
+        input
+            .receive(Err(ErrorKind::Interrupted.into()), now)
+            .unwrap();
+        input.receive(Err(ErrorKind::TimedOut.into()), now).unwrap();
+        let got = input.receive(Ok(&ad[16..]), now).unwrap();
+        assert!(got.as_ref() == Some(&ad));
+
+        // The next event may be longer, exactly as long or shorter
+        // than the missing bytes. A length comparison alone loses it.
+        for size in [20, 22, 32] {
+            input.receive(Ok(&event(size)[..16]), now).unwrap();
+            input.receive(Err(ErrorKind::TimedOut.into()), now).unwrap();
+            let got = input.receive(Ok(&COMPLETE), now).unwrap();
+            assert!(got.as_deref() == Some(COMPLETE.as_slice()));
+        }
+    }
+
+    #[test]
+    fn a_damaged_acl_record_cannot_turn_a_continuation_into_input() {
+        let now = Instant::now();
+        let mut input = reader(false);
+        input.receive(Ok(&ACL[..8]), now).unwrap();
+        input.receive(Err(ErrorKind::TimedOut.into()), now).unwrap();
+        let continuation = [1, 16, 4, 0, 0, 0, 0, 0];
+        let mut embedded = vec![0];
+        embedded.extend(ACL);
+        for bad in [continuation.as_slice(), &continuation, &embedded] {
+            assert!(input.receive(Ok(bad), now).unwrap().is_none());
+        }
+        assert_eq!(input.discarded, 3);
+        let got = input.receive(Ok(&ACL), now).unwrap();
+        assert!(got.as_deref() == Some(ACL.as_slice()));
+        assert_eq!(input.discarded, 0);
+    }
+
+    #[test]
+    fn malformed_streams_do_not_spin_and_real_errors_end_the_reader() {
+        let now = Instant::now();
+        let mut input = reader(false);
+        let bad = [1, 32, 0, 1];
+        for _ in 0..33 {
+            assert!(input.receive(Ok(&bad), now).unwrap().is_none());
+        }
+        assert!(input.receive(Ok(&bad), now).is_err());
+        let mut input = reader(true);
+        let error = input
+            .receive(Err(ErrorKind::BrokenPipe.into()), now)
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::BrokenPipe);
+    }
 }

@@ -222,9 +222,15 @@ impl Survey {
         let mut scanner = Scanner::new(&mut central);
         let config = pace.config();
         self.current.set(Some(pace));
-        let Ok(Ok(scan)) = with_timeout(Duration::from_secs(3), scanner.scan(&config)).await else {
-            self.current.set(None);
-            return false;
+        let scan = match with_timeout(Duration::from_secs(5), scanner.scan(&config)).await {
+            Ok(Ok(scan)) => scan,
+            result => {
+                if result.is_err() {
+                    crate::diagnostics::failed(lumo_line::radio::end::Reason::TimeLimit);
+                }
+                self.current.set(None);
+                return false;
+            }
         };
         // Report the configured listening share per mille only after
         // the controller has confirmed that it is scanning.
@@ -240,11 +246,18 @@ impl Survey {
         })
         .await;
         self.current.set(None);
-        self.listening.set(0);
         self.reports.take();
-        with_timeout(Duration::from_secs(2), scan.stop())
+        // Stay out of discovery immediately, but the radio can still
+        // be listening. Keep the original command alive for the retry.
+        if with_timeout(Duration::from_millis(4250), scan.stop())
             .await
-            .is_ok()
+            .is_err()
+        {
+            crate::diagnostics::failed(lumo_line::radio::end::Reason::TimeLimit);
+            return false;
+        }
+        self.listening.set(0);
+        true
     }
 }
 

@@ -5,6 +5,8 @@
 use crate::hid::Input;
 use std::fmt::Write;
 
+pub mod end;
+
 pub const MAX_LINE: usize = 4096;
 pub const SAVED: usize = 3;
 pub const NEARBY: usize = 8;

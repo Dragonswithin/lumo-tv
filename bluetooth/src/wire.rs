@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One writer, a blocking reader for each USB endpoint, and the host
 //! library's own packet validation and command completion handling.
+use crate::diagnostics;
 use bt_hci::ReadHciError;
 use bt_hci::transport::{PacketKind, PacketToController, PacketToHost, Transport};
+use bt_hci::{FromHciBytes, event::Event};
 use embassy_time::Timer;
+use lumo_line::radio::end::Reason;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::future::{Future, poll_fn};
@@ -22,6 +25,46 @@ type SendPacket = dyn Fn(PacketKind, &[u8]) -> io::Result<()>;
 // listener after half a queue, including when USB has a continuous burst.
 const BURST: u8 = 4;
 
+// ExternalController has a single pending command. Dropping its future
+// on timeout would leave the host waiting for a command credit. Keep
+// that slot and its response buffer alive across ONE repeat of a
+// stateless scan setting or a stop. Never repeat a connection request.
+struct Pending {
+    opcode: u16,
+    stopping: bool,
+    repeat: Option<Vec<u8>>,
+    timer: Timer,
+}
+
+impl Pending {
+    fn new(opcode: u16, bytes: &[u8]) -> Option<Self> {
+        let stopping = match bytes {
+            [0x0c, 0x20, 2, 0, _] | [0x0a, 0x20, 1, 0] | [0x0e, 0x20, 0] => true,
+            [0x0c, 0x20, 2, 1, _] | [0x0a, 0x20, 1, 1] | [0x0b, 0x20, 7, ..] => false,
+            _ => return None,
+        };
+        Some(Self {
+            opcode,
+            stopping,
+            repeat: Some(bytes.to_vec()),
+            timer: Timer::after_secs(2),
+        })
+    }
+
+    fn due(&mut self, cx: &mut Context<'_>) -> Result<Option<Vec<u8>>, Error> {
+        if Pin::new(&mut self.timer).poll(cx).is_pending() {
+            return Ok(None);
+        }
+        let Some(bytes) = self.repeat.take() else {
+            diagnostics::failed(Reason::TimeLimit);
+            return Err(Error::InvalidValue);
+        };
+        self.timer = Timer::after_secs(2);
+        cx.waker().wake_by_ref();
+        Ok(Some(bytes))
+    }
+}
+
 pub struct Wire {
     pub(crate) links: crate::clean::Shared,
     next: mpsc::Receiver<Option<Packet>>,
@@ -29,6 +72,7 @@ pub struct Wire {
     batch: Cell<u8>,
     first: RefCell<Option<(u16, Packet, Timer)>>,
     send: Box<SendPacket>,
+    pending: RefCell<Option<Pending>>,
 }
 
 #[derive(Clone)]
@@ -55,6 +99,7 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
             batch: Cell::new(0),
             first: RefCell::new(None),
             send: Box::new(send),
+            pending: RefCell::default(),
         },
         Inbox {
             packets,
@@ -64,6 +109,67 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
 }
 
 impl Wire {
+    fn poll_command(&self, cx: &mut Context<'_>) -> Result<(), Error> {
+        if let Some(pending) = self.pending.borrow_mut().as_mut()
+            && let Some(bytes) = pending.due(cx)?
+        {
+            // A connection ends connectable advertising. Never start a
+            // second advertisement behind an already connected phone.
+            if pending.opcode == 0x200a
+                && !pending.stopping
+                && !self.links.borrow().can_repeat_beacon()
+            {
+                return Ok(());
+            }
+            diagnostics::retry();
+            (self.send)(PacketKind::Cmd, &bytes).map_err(|_| {
+                diagnostics::failed(Reason::UsbWrite);
+                Error::InvalidValue
+            })?;
+        }
+        Ok(())
+    }
+
+    fn event(&self, bytes: &mut [u8]) -> bool {
+        // Check the event type and length before it changes link state
+        // or reaches a host handler that assumes a well-formed event.
+        if matches!(
+            Event::from_hci_bytes_complete(bytes),
+            Err(_) | Ok(Event::Unknown { .. })
+        ) {
+            return false;
+        }
+        let (op, status) = match bytes {
+            [0x0e, _, _, lo, hi, status, ..] => (u16::from_le_bytes([*lo, *hi]), status),
+            [0x0f, 4, status, _, lo, hi] => (u16::from_le_bytes([*lo, *hi]), status),
+            _ => return true,
+        };
+        if matches!(op, 0x200a..=0x200c | 0x200e) {
+            // Ignore a second reply outside its own command. In
+            // particular it cannot complete the following Set Parameters.
+            let mut slot = self.pending.borrow_mut();
+            if !slot.as_ref().is_some_and(|p| p.opcode == op) {
+                return false;
+            }
+            let stopping = slot.take().unwrap().stopping;
+            diagnostics::answered(op, *status);
+            if *status == 0x0c && stopping {
+                // The operation is no longer active. Never apply this
+                // to an enable or to Set Parameters.
+                *status = 0;
+            } else if *status != 0 && stopping {
+                diagnostics::failed(if op == 0x200c {
+                    Reason::ScanStop
+                } else {
+                    Reason::Links
+                });
+            }
+        } else {
+            diagnostics::answered(op, *status);
+        }
+        true
+    }
+
     // Independent USB readers can deliver the first control request before
     // the second interrupt transfer of the 21-byte Connection Complete.
     // Give one such packet one short wait, only during our advertisement.
@@ -115,22 +221,28 @@ impl Transport for Wire {
         if self.accepted.replace(false) {
             embassy_futures::yield_now().await;
         }
-        let (kind, mut bytes) = poll_fn(|cx| match self.next_packet(cx) {
-            Ok(Some((kind, bytes))) => {
-                if self
-                    .links
-                    .borrow_mut()
-                    .accept(kind, &bytes)
-                    .map_err(|_| Error::InvalidValue)?
-                {
-                    Poll::Ready(Ok((kind, bytes)))
-                } else {
-                    cx.waker().wake_by_ref();
-                    Poll::Pending
+        let (kind, mut bytes) = poll_fn(|cx| {
+            self.poll_command(cx)?;
+            match self.next_packet(cx) {
+                Ok(Some((kind, mut bytes))) => {
+                    if matches!(kind, PacketKind::Event) && !self.event(&mut bytes) {
+                        diagnostics::skipped();
+                        cx.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                    if self.links.borrow_mut().accept(kind, &bytes).map_err(|_| {
+                        diagnostics::failed(Reason::Links);
+                        Error::InvalidValue
+                    })? {
+                        Poll::Ready(Ok((kind, bytes)))
+                    } else {
+                        cx.waker().wake_by_ref();
+                        Poll::Pending
+                    }
                 }
+                Err(mpsc::TryRecvError::Empty) => Poll::Pending,
+                _ => Poll::Ready(Err(Error::InvalidValue)),
             }
-            Err(mpsc::TryRecvError::Empty) => Poll::Pending,
-            _ => Poll::Ready(Err(Error::InvalidValue)),
         })
         .await?;
         self.accepted.set(matches!(
@@ -148,6 +260,7 @@ impl Transport for Wire {
             bytes[1] = 4;
         }
         P::read_hci(kind, &mut bytes.as_slice(), rx)
+            .inspect_err(|_| diagnostics::failed(Reason::EventParsing))
     }
 
     async fn write<P: PacketToController>(&self, tx: &P) -> Result<(), Error> {
@@ -178,9 +291,25 @@ impl Transport for Wire {
             if let [0x0c, 0x20, 2, on, _] = bytes {
                 links.requested_scan(*on != 0);
             }
-            links.command(u16::from_le_bytes([bytes[0], bytes[1]]));
+            let op = u16::from_le_bytes([bytes[0], bytes[1]]);
+            links.command(op);
+            let pending = Pending::new(op, bytes);
+            diagnostics::command(
+                op,
+                pending
+                    .as_ref()
+                    .map_or(0, |p| if p.stopping { 2 } else { 1 }),
+            );
+            if pending.is_some() {
+                *self.pending.borrow_mut() = pending;
+                // The reader may already be waiting without a timer.
+                thread::current().unpark();
+            }
         }
-        (self.send)(P::KIND, bytes).map_err(|_| Error::InvalidValue)
+        (self.send)(P::KIND, bytes).map_err(|_| {
+            diagnostics::failed(Reason::UsbWrite);
+            Error::InvalidValue
+        })
     }
 }
 
@@ -208,6 +337,38 @@ pub fn wait<T>(job: impl Future<Output = T>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disallowed_is_already_idle_only_for_stops() {
+        for cmd in [
+            &[12, 32, 2, 0, 0][..],
+            &[12, 32, 2, 1, 0],
+            &[10, 32, 1, 0],
+            &[10, 32, 1, 1],
+            &[14, 32, 0],
+            &[11, 32, 7, 1, 192, 0, 144, 0, 1, 0],
+        ] {
+            let (wire, _) = channel(|_, _| unreachable!());
+            let op = u16::from_le_bytes([cmd[0], cmd[1]]);
+            *wire.pending.borrow_mut() = Pending::new(op, cmd);
+            let mut reply = [14, 4, 1, cmd[0], 32, 12];
+            assert!(wire.event(&mut reply));
+            assert_eq!(reply[5], if cmd[0] == 14 || cmd[3] == 0 { 0 } else { 12 });
+            assert!(!wire.event(&mut reply));
+        }
+    }
+
+    #[test]
+    fn unrelated_events_cannot_acknowledge_a_scan_stop() {
+        let (wire, _) = channel(|_, _| unreachable!());
+        *wire.pending.borrow_mut() = Pending::new(0x200c, &[12, 32, 2, 0, 0]);
+        for mut ignored in [vec![254, 0], vec![14, 1, 1], vec![14, 4, 1, 11, 32, 0]] {
+            assert!(!wire.event(&mut ignored));
+        }
+        assert!(wire.event(&mut [14, 4, 1, 12, 32, 0]));
+        assert!(wire.pending.borrow().is_none());
+    }
+
     #[test]
     fn a_burst_of_acl_packets_yields_without_losing_order() {
         let (wire, inbox) = channel(|_, _| Ok(()));

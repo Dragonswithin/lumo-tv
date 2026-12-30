@@ -191,6 +191,11 @@ fn serve(
                 bridge.mode(mode)?;
             }
             for command in commands {
+                match command {
+                    Command::Search => crate::note!("Bluetooth search requested"),
+                    Command::Cancel => crate::note!("Bluetooth cancel requested"),
+                    _ => (),
+                }
                 writeln!(socket, "{}", command.line())?;
             }
         }
