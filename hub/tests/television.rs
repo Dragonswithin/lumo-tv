@@ -717,17 +717,20 @@ fn only_an_open_opted_in_package_suspends_automatic_power_off() {
 
 #[test]
 fn an_ordinary_app_needs_a_key_or_real_input_to_stay_on() {
+    use lumo_base::hid::Event::Motion;
     let mut room = Room::new("activity");
     room.keys("home ok down down ok ok ok");
     room.at("run.scoreboard.0.0.0", "button0");
+    // Base counts a hidden pointer only from four pixels on.
     room.now += Duration::from_secs(8 * 60);
-    room.tv
-        .hid(lumo_base::hid::Event::Motion { dx: 1, dy: 0 }, room.now);
+    room.tv.hid(Motion { dx: 4, dy: 0 }, room.now);
     room.now += Duration::from_secs(8 * 60);
     assert_eq!(room.tv.pass(room.now), None);
     room.keys("down");
     room.now += Duration::from_secs(8 * 60);
     assert_eq!(room.tv.pass(room.now), None);
+    // Less than that is a table that shakes, and nobody has to be there for it.
+    room.tv.hid(Motion { dx: 1, dy: 0 }, room.now);
     room.now += Duration::from_secs(2 * 60);
     assert_eq!(room.tv.pass(room.now), Some(Order::Off));
 }
