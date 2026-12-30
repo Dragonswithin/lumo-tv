@@ -17,7 +17,7 @@ pub const PINS: usize = 4;
 pub const ACTIONS: usize = 2;
 pub const DESTINATIONS: usize = 4;
 
-/// The sockets offered by this TV. The retained socket is always visible.
+/// The sockets offered by this TV. Zero marks a list with no visible socket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sockets {
     pub retained: u8,
@@ -41,7 +41,7 @@ impl Sockets {
             visible: parts.next()?.parse().ok()?,
         };
         let name = parts.next()?;
-        (sockets.includes(sockets.retained)
+        ((sockets.includes(sockets.retained) || (sockets.visible == 0 && sockets.retained == 0))
             && sockets.visible < 32
             && valid(name)
             && parts.next().is_none())
@@ -107,6 +107,11 @@ mod tests {
             visible: 17,
         };
         assert_eq!(Sockets::read(&sockets.id(27, ROOT)), Some((sockets, ROOT)));
+        let empty = Sockets {
+            retained: 0,
+            visible: 0,
+        };
+        assert_eq!(Sockets::read(&empty.id(28, ROOT)), Some((empty, ROOT)));
         for bad in [
             "",
             "x",

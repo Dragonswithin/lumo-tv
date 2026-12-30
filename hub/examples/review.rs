@@ -36,13 +36,12 @@ fn main() {
     }));
     tv.now += Duration::from_secs(8);
     tv.show();
-    let (picture, sound) = (tv.tv.signal(), tv.tv.sound());
     let mut total = 0;
     let frames = [
         ("menu", "menu"),
         ("inputs", "back input up"),
         ("watch", "ok"),
-        ("details-focus", "right"),
+        ("devices-focus", "right"),
         ("guide-focus", "down"),
         ("store-focus", "left"),
         ("store-first", "ok"),
@@ -55,9 +54,9 @@ fn main() {
         ("score-two", "ok"),
         ("score-focus", "down"),
         ("scoreboard", "ok"),
-        ("apps", "exit home down down ok"),
+        ("apps", "exit ok"),
         ("devices", "back right ok"),
-        ("tools", "back right ok"),
+        ("tools", "back left down down right right ok"),
         ("signal", "ok"),
         ("pairing", "back down down ok"),
         ("assistant", "down"),
@@ -76,12 +75,7 @@ fn main() {
         ("exit", "down ok up up ok down ok exit"),
     ];
     for (name, keys) in frames {
-        if name == "watch-no-signal" {
-            tv.tv.picture(None, tv.now);
-            tv.tv.hears(None);
-        } else if name == "watch-long" {
-            tv.tv.picture(picture, tv.now);
-            tv.tv.hears(sound);
+        if name == "watch-long" {
             tv.send(json!({"order":"set","path":"devices/hdmi5/name_input","value":"Cinéma et jeux du salon"}));
             tv.show();
         }
@@ -116,8 +110,8 @@ fn main() {
             elapsed.as_micros()
         );
         match name {
-            "watch" => tv.at("watch", "return"),
-            "details-focus" => tv.at("watch", "details"),
+            "watch" => tv.at("watch", "apps"),
+            "devices-focus" => tv.at("watch", "devices"),
             "guide-focus" => tv.at("watch", "guide"),
             "store-focus" => tv.at("watch", "store"),
             "favorites-focus" => tv.at("watch", "edit"),
@@ -130,27 +124,26 @@ fn main() {
             "assistant" => tv.at("assistant", "add"),
             "edit-scrolled" => tv.at("edit", "signal"),
             "guide" => tv.at("guide", "open"),
-            "watch-no-signal" => {
-                tv.at("watch", "return");
-                assert_eq!(
-                    frame.hub.as_ref().unwrap().signal.as_deref(),
-                    Some("No picture  ·  No sound")
-                );
+            "watch-no-signal" | "watch-long" => {
+                tv.at("watch", "apps");
+                assert!(tv.tv.signal().is_none() && tv.tv.sound().is_none());
+                assert_eq!(frame.hub.as_ref().unwrap().page.about, "Lumo Hub");
             }
-            "watch-long" => {
-                tv.at("watch", "return");
+            "watch-four" => tv.at("watch", "edit"),
+            "input-focus" => {
+                tv.at("watch", "hdmi5");
                 assert_eq!(
-                    frame.hub.as_ref().unwrap().page.about,
+                    frame.hub.as_ref().unwrap().page.rows[5].title,
                     "Cinéma et jeux du salon"
                 );
             }
-            "watch-four" => tv.at("watch", "edit"),
-            "input-focus" => tv.at("watch", "hdmi5"),
-            "exit" => tv.socket(5),
+            "exit" => tv.at("watch", "apps"),
             _ => {}
         }
     }
-    assert_eq!(tv.orders.len(), 1, "only the initial selection of HDMI-5");
+    assert_eq!(tv.orders.len(), 2, "only the selections of HDMI-5 and Hub");
+    tv.input("HDMI-5");
+    tv.socket(5);
     println!(
         "{total} frames, idle redraws 0, library {} bytes",
         tv.files.0.join("library.json").metadata().unwrap().len()

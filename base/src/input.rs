@@ -49,8 +49,7 @@ impl Input {
     pub const ALL: [Self; 5] = [Self(1), Self(2), Self(3), Self(4), Self(5)];
     /// What a phone sends to the Chromecast in the TV. It is only there with `lumo-cast`.
     pub const CAST: Self = Self(6);
-    /// A film in an app of Lumo Hub. Nobody can choose this: it takes the place of the chosen
-    /// input until the film is over, see `tv::film`.
+    /// The internal video and sound path of Lumo Hub and all its apps.
     pub const APP: Self = Self(7);
 
     pub fn hdmi(number: u8) -> Option<Self> {
@@ -104,7 +103,7 @@ impl std::fmt::Display for Input {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match *self {
             Self::CAST => f.write_str(cast::NAME),
-            Self::APP => f.write_str("an app"),
+            Self::APP => f.write_str(lumo_line::hub::NAME),
             Self(number) => write!(f, "HDMI-{number}"),
         }
     }

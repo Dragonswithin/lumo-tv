@@ -16,6 +16,7 @@ mod unfinished;
 pub(super) fn apps(now: Instant, locked: bool) -> Tv {
     let mut tv = Tv::new(Settings::default(), now);
     tv.found(vec![&HUB, &NETWORK, &PLAYER]);
+    tv.select_hub(now);
     if locked {
         tv.set_pin(Some("4711")).unwrap();
         tv.settings.lock_app("player", true);

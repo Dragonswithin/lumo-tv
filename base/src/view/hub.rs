@@ -62,8 +62,6 @@ pub struct Hub {
     pub page: Content,
     pub focus: Option<usize>,
     pub clock: String,
-    pub source: String,
-    pub signal: Option<String>,
     /// The picture for the row with the focus, if the row names one and it is here. An empty one
     /// means that there is none.
     pub art: Option<Arc<Art>>,
@@ -125,22 +123,10 @@ impl Hub {
             && (self.name == other.name || app(self).is_some_and(|id| app(other) == Some(id)))
     }
 
-    /// The time and the input, at the right of the first line.
+    /// The time at the right of the first line.
     fn draw_corner(&self, canvas: &mut Canvas) {
-        let mut end = SAFE.right();
         if !self.clock.is_empty() {
-            right(canvas, &BODY, end, 128, WHITE, &self.clock);
-            end -= BODY.width(&self.clock) + 40;
-        }
-        if self.name != ROOT || self.page.about != self.source {
-            let source = format!("From {}", self.source);
-            let source = if self.name.starts_with("player.") {
-                let left = list::player_heading_end();
-                SMALL.fit(&source, (end - left - 32).max(0))
-            } else {
-                source.as_str().into()
-            };
-            right(canvas, &SMALL, end, 127, SOFT, &source);
+            right(canvas, &BODY, SAFE.right(), 128, WHITE, &self.clock);
         }
     }
 

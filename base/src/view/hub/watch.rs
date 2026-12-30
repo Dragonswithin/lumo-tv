@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Watch, the first page. The top two controls always belong to the retained socket. An
+//! Watch, the first page. The top two controls lead to Apps and Devices. An
 //! owner's pins, including another HDMI input, cannot change their meaning.
 //!
 //! The landscape, the cards of the favorites and the buttons below them are finished
@@ -14,7 +14,7 @@ use super::{HEADER, Hub, Item, grid, name, note};
 use crate::area::Area;
 use crate::canvas::Canvas;
 use crate::crew::share;
-use crate::shape::{circle, convex, line, outline};
+use crate::shape::{convex, line};
 use crate::text::{BODY, LABEL, NAME, SMALL, TITLE};
 use crate::view::style::{self, INK, MINT, QUIET, RIM, SAFE, SOFT, WHITE, between, faded};
 use bar::{Bar, Shape};
@@ -23,7 +23,6 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 const GAP: i32 = 24;
-const SIGNAL: Area = Area::new(SAFE.x - 6, 332, 1104, 64);
 const FOOT: Area = Area::new(SAFE.x - 6, 952, SAFE.width + 12, 68);
 /// The bar around the name of the Hub.
 const TITLE_BAR: Area = Area::new(SAFE.x, SAFE.y, 394, 94);
@@ -148,7 +147,7 @@ impl Help {
             return Self::First;
         }
         let help = hub.item().map(|item| item.help.as_str());
-        Self::Words(help.unwrap_or("Return to the picture.").into())
+        Self::Words(help.unwrap_or("Open").into())
     }
 }
 
@@ -169,7 +168,7 @@ impl Watch {
 
     /// Take over another state of the page.
     pub fn turn_to(&mut self, before: &Hub, hub: &Hub, areas: &mut Vec<Area>) {
-        if before.page != hub.page || before.source != hub.source {
+        if before.page != hub.page {
             areas.push(Area::SCREEN);
             if before.page.rows.len() != hub.page.rows.len() {
                 *self = Self::new(hub);
@@ -178,9 +177,6 @@ impl Watch {
         }
         if before.clock != hub.clock {
             areas.push(HEADER);
-        }
-        if before.signal != hub.signal {
-            areas.push(SIGNAL);
         }
     }
 
@@ -231,7 +227,7 @@ impl Watch {
             }
         }
         if !canvas.visible(FOOT).is_empty() {
-            self.draw_foot(hub, canvas);
+            self.draw_foot(canvas);
         }
         self.bar.draw(canvas, |canvas, bar, color| {
             if !bar.common(TITLE_BAR).is_empty() {
@@ -251,30 +247,29 @@ impl Watch {
         });
     }
 
-    fn draw_foot(&self, hub: &Hub, canvas: &mut Canvas) {
-        let back = format!("Back to {}", hub.source);
-        let left = SAFE.right() - SMALL.width(&back);
+    fn draw_foot(&self, canvas: &mut Canvas) {
+        let back = "Input   Choose a device";
+        let left = SAFE.right() - SMALL.width(back);
         canvas.text(&LABEL, SAFE.x, 1000, WHITE, "OK");
         let start = SAFE.x + LABEL.width("OK") + 16;
         let [white, soft] = [WHITE, SOFT].map(|color| faded(color, self.help.presence));
         let help = match &self.help.value {
             Help::Opening => "Opening…",
-            Help::First => "Return",
+            Help::First => "Open",
             Help::Words(words) => words.as_str(),
         };
         let help = SMALL.fit(help, left - start - 86);
         canvas.text(&SMALL, start, 998, soft, &help);
         if self.help.value == Help::First {
-            let next = start + SMALL.width("Return") + 48;
+            let next = start + SMALL.width("Open") + 48;
             canvas.text(&LABEL, next, 1000, white, "Arrows");
             canvas.text(&SMALL, next + LABEL.width("Arrows") + 16, 998, soft, "Move");
         }
-        style::back(canvas, left - 42, 986, MINT);
-        canvas.text(&SMALL, left, 998, WHITE, &back);
+        canvas.text(&SMALL, left, 998, WHITE, back);
     }
 }
 
-/// The input below the Hub, and what it shows.
+/// The title of the Hub's first page.
 fn draw_input(hub: &Hub, canvas: &mut Canvas) {
     let x = SAFE.x;
     canvas.rim(Area::new(x, 185, 37, 31), 6, 3, MINT);
@@ -296,9 +291,6 @@ fn draw_input(hub: &Hub, canvas: &mut Canvas) {
         .find(|font| font.width(title) <= width)
         .unwrap_or(&SMALL);
     canvas.text(font, x, 306, WHITE, &font.fit(title, width));
-    if let Some(info) = &hub.signal {
-        canvas.text(&BODY, x, 374, SOFT, &BODY.fit(info, SIGNAL.width - 20));
-    }
 }
 
 /// The words and the drawing of a button.
@@ -306,20 +298,15 @@ fn action(canvas: &mut Canvas, area: Area, row: &Item, color: u32) {
     let mid = area.y + area.height / 2;
     let title = LABEL.fit(&row.title, area.width - 98);
     let x = area.x + (area.width - LABEL.width(&title) - 62) / 2;
-    if row.id == "return" {
-        style::back(canvas, x, mid, color);
-        canvas.rounded(Area::new(x + 4, mid - 3, 34, 6), 3, color);
-    } else {
-        canvas.moved(x + 20, mid, |canvas| {
-            canvas.draw(
-                Area::new(-21, -21, 42, 42),
-                color,
-                outline(circle(0., 0., 20.), 4.),
-            );
-            canvas.rounded(Area::new(-3, -3, 6, 15), 3, color);
-            canvas.rounded(Area::new(-3, -12, 6, 6), 3, color);
-        });
-    }
+    canvas.moved(x + 20, mid, |canvas| {
+        if row.id == "apps" {
+            grid(canvas, color, 9);
+        } else {
+            canvas.rim(Area::new(-20, -16, 40, 28), 5, 4, color);
+            canvas.rounded(Area::new(-2, 11, 4, 7), 0, color);
+            canvas.rounded(Area::new(-12, 17, 24, 4), 2, color);
+        }
+    });
     canvas.text(&LABEL, x + 58, mid + LABEL.capital / 2, color, &title);
 }
 
@@ -357,12 +344,8 @@ fn button(canvas: &mut Canvas, area: Area, row: &Item) {
 fn destination(canvas: &mut Canvas, area: Area, row: &Item, mark: u32, color: u32) {
     let mid = area.y + area.height / 2;
     canvas.moved(area.x + 54, mid, |canvas| match row.id.as_str() {
-        "apps" => grid(canvas, mark, 11),
-        "devices" => {
-            canvas.rim(Area::new(-25, -20, 50, 35), 6, 4, mark);
-            canvas.rounded(Area::new(-2, 14, 4, 9), 0, mark);
-            canvas.rounded(Area::new(-14, 21, 28, 4), 2, mark);
-        }
+        "shop" => grid(canvas, mark, 11),
+        "help" => canvas.text(&LABEL, -10, LABEL.capital / 2, mark, "?"),
         "tools" => style::lines(canvas, mark),
         _ => {
             let points = [

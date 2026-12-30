@@ -156,20 +156,24 @@ fn a_tv_that_shows_chromecast_leaves_the_menu_alone() {
 
 #[test]
 fn hub_comes_back_too() {
-    // Over a socket, and over Chromecast.
+    // The Hub can be selected from a socket or Chromecast.
     for below in [hdmi(1), Input::CAST] {
         let mut evening = Evening::accepted();
         evening.press(Key::Socket(below));
         evening.press(Key::Home);
         assert!(evening.tv.hub.is_some());
-        let order = (below != Input::CAST).then_some(Order::Show(Input::CAST));
+        let order = Some(Order::Show(Input::CAST));
         assert_eq!(evening.begins(), order);
+        assert_eq!(evening.tv.value(&CURRENT_INPUT), 5);
+        assert_eq!(
+            Tv::new(Settings::read(&evening.tv.settings().text()), evening.now).input(),
+            Input::APP
+        );
         assert!(evening.tv.hub.is_none());
         evening.ends();
-        let back = order.map(|_| Order::Show(below));
-        assert_eq!(evening.wait(5.0), Vec::from_iter(back));
+        assert_eq!(evening.wait(5.0), [Order::Show(Input::APP)]);
         assert!(evening.tv.hub.is_some());
-        assert_eq!(evening.tv.input(), below);
+        assert_eq!(evening.tv.input(), Input::APP);
     }
 }
 
@@ -218,8 +222,8 @@ fn whoever_chooses_something_has_peace_from_this_cast() {
         evening.wait(1200.0);
         let order = choose(&mut evening);
         let input = evening.tv.input();
-        assert_eq!(order.is_some(), number < 4, "choice {number}");
-        assert_eq!(input != Input::CAST, number < 4, "choice {number}");
+        assert_eq!(order.is_some(), number < 5, "choice {number}");
+        assert_eq!(input != Input::CAST, number < 5, "choice {number}");
         assert_eq!(evening.tv.hub.is_some(), number == 4);
         // The app fails and begins again, and the phone tries it once more.
         for _ in 0..20 {
@@ -232,7 +236,7 @@ fn whoever_chooses_something_has_peace_from_this_cast() {
         assert_eq!(evening.wait(300.0), [], "choice {number}");
         assert_eq!(evening.tv.input(), input, "choice {number}");
         // The next cast is a new one.
-        assert_eq!(evening.begins(), CAST.filter(|_| number < 4));
+        assert_eq!(evening.begins(), CAST.filter(|_| number < 5));
     }
 }
 
@@ -584,11 +588,20 @@ fn the_tv_does_not_go_back_to_a_locked_input() {
         let mut off = evening.tv.clone();
         off.press(Key::Power, evening.now);
         let next = Tv::new(Settings::read(&off.settings().text()), evening.now);
-        assert_eq!((off.input(), next.input()), (hdmi(1), hdmi(1)));
+        let start = if in_hub { Input::APP } else { hdmi(1) };
+        assert_eq!((off.input(), next.input()), (start, start));
         evening.ends();
-        assert_eq!(evening.wait(5.0), []);
+        let back: &[_] = if in_hub {
+            &[Order::Show(Input::APP)]
+        } else {
+            &[]
+        };
+        assert_eq!(evening.wait(5.0), back);
         assert_eq!(evening.tv.notice(), Some("The cast is over."));
-        assert_eq!(evening.tv.input(), Input::CAST);
+        assert_eq!(
+            evening.tv.input(),
+            if in_hub { Input::APP } else { Input::CAST }
+        );
         assert_eq!(evening.tv.hub.is_some(), in_hub);
         assert!(evening.tv.menu().is_none());
         assert_eq!(evening.wait(60.0), []);
@@ -612,6 +625,24 @@ fn cast_recovery_with_network_off_never_opens_the_empty_input() {
     assert!(e.tv.menu().is_none());
     e.tv.change(&NETWORK, 1, e.now);
     assert_eq!(e.press(Key::Socket(Input::CAST)), CAST);
+}
+
+#[test]
+fn losing_both_hub_and_cast_leaves_the_input_chooser_in_control() {
+    use crate::settings::general::NETWORK;
+    let mut e = Evening::accepted();
+    e.press(Key::Home);
+    assert_eq!(e.begins(), CAST);
+    e.tv.hub_running(false, e.now);
+    assert_eq!(
+        e.tv.change(&NETWORK, 0, e.now),
+        Some(Order::Show(Input::APP))
+    );
+    assert!(e.tv.hub_unavailable() && e.tv.choice().is_some());
+    e.press(Key::Input);
+    e.press(Key::Back);
+    assert!(e.wait(15.0).is_empty());
+    assert!(e.tv.hub_unavailable() && e.tv.choice().is_some());
 }
 
 #[test]
@@ -780,11 +811,14 @@ fn a_failed_visit_returns_to_hub_without_unlocking_the_previous_input() {
     assert_eq!(e.begins(), CAST);
     e.tv.cast_movie(false, e.now);
     let mut via_back = e.tv.clone();
-    assert_eq!(via_back.press(Key::Back, e.now), Some(Order::Show(hdmi(1))));
+    assert_eq!(
+        via_back.press(Key::Back, e.now),
+        Some(Order::Show(Input::APP))
+    );
     assert!(via_back.hub.is_some() && via_back.pin.is_none());
     assert_eq!(e.wait(10.0), []);
     e.ends();
-    assert_eq!(e.wait(5.0), [Order::Show(hdmi(1))]);
+    assert_eq!(e.wait(5.0), [Order::Show(Input::APP)]);
     assert!(e.tv.hub.is_some() && e.tv.pin.is_none());
     assert_ne!(e.tv.notice(), Some(BACK));
 }
@@ -797,7 +831,7 @@ fn hub_lock_also_applies_to_a_cast_return() {
     e.tv.lock_hub(true);
     assert_eq!(e.begins(), CAST);
     e.ends();
-    assert_eq!(e.wait(5.0), [Order::Show(hdmi(1))]);
+    assert_eq!(e.wait(5.0), [Order::Show(Input::APP)]);
     assert!(e.tv.hub.is_none());
     assert!(e.tv.keyboard().is_some_and(|k| k.is_pin()));
 }

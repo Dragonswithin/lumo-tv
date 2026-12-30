@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A logical input with a physical socket underneath. Only the base can
-//! switch a socket. The optional process supplies bounded, ticketed pages.
+//! Hub is the internal input, including while an app is playing.
+//! Only Base can switch inputs. The optional process supplies bounded, ticketed pages.
 //! No key waits for it, and a delayed reply cannot open a new visit.
 use super::{Card, Goal, Input, Key, Menu, Order, Tv};
 use crate::guest::{Ask, Reply};
@@ -18,7 +18,7 @@ pub use player::{Photo as PlayerPhoto, PhotoWords, Picture as PlayerPicture};
 mod web;
 
 /// The socket worker has two seconds for an answer. Always give the
-/// picture back even if the worker has stopped altogether.
+/// input list back even if the worker has stopped altogether.
 const PATIENCE: Duration = Duration::from_millis(2500);
 
 #[derive(Clone, Debug)]
@@ -159,7 +159,7 @@ impl Visit {
             }
         } else if previous {
             // The rear buttons have no Back. Moving once more reaches
-            // the title, where Input returns to the picture.
+            // the title. At the root, Input opens the source chooser.
             (focus + count) % (count + 1)
         } else {
             (focus + 1) % (count + 1)
@@ -191,7 +191,7 @@ impl Tv {
             self.hub_failed(now);
         }
         self.hub_down = !running;
-        self.check_hub();
+        self.check_hub(now);
     }
 
     pub(super) fn cover_hub(&mut self) {
@@ -211,7 +211,16 @@ impl Tv {
     }
 
     pub fn hub_selected(&self) -> bool {
-        self.hub.as_ref().is_some_and(|visit| visit.visible)
+        self.input == Input::APP && self.hub.is_some()
+    }
+
+    pub fn hub_opening(&self) -> bool {
+        self.hub.as_ref().is_some_and(|visit| !visit.visible)
+    }
+
+    /// The silent input is reserved, but nobody can enter a page yet.
+    pub fn hub_unavailable(&self) -> bool {
+        self.input == Input::APP && self.hub.is_none()
     }
 
     pub fn hub_ready(&self) -> bool {
@@ -307,50 +316,102 @@ impl Tv {
         }
     }
 
-    pub(super) fn check_hub(&mut self) {
+    pub(super) fn check_hub(&mut self, now: Instant) {
         if !self.has_hub() {
             self.hub = None;
             if self.choice.is_some_and(|choice| choice.focus == Card::Hub) {
                 self.choice = None;
             }
         }
+        if self.asleep {
+            return;
+        }
+        if self.restore_hub && self.has_hub() {
+            self.restore_hub = false;
+            if !self.hub_locked() && self.menu.is_none() && self.pin.is_none() {
+                self.open_hub_with_pin(now);
+            }
+        }
+        self.ensure_input_choice(now);
     }
 
-    pub(super) fn open_hub(&mut self, now: Instant) {
+    pub(super) fn ensure_input_choice(&mut self, now: Instant) {
+        if self.hub_unavailable()
+            && self.choice.is_none()
+            && self.menu.is_none()
+            && self.pin.is_none()
+            && self.screen_on()
+        {
+            // A timeout or Back must never uncover an empty video plane.
+            let first = self.cards().into_iter().next().unwrap_or(Card::Menu);
+            self.open(first, false, now);
+        }
+    }
+
+    pub(super) fn home_hub(&mut self, now: Instant) -> Option<Order> {
+        if self.hub.is_none() {
+            return self.open_hub(now);
+        }
+        // Already inside the unlocked input. Dropping the visit also
+        // invalidates in-flight app requests and closes any media links.
+        if let Some(visit) = &mut self.hub
+            && visit.name == ROOT
+            && !visit.busy()
+        {
+            if visit.focus != Some(0) {
+                visit.focus = Some(0);
+                visit.presented = false;
+                self.hub_ticket = self.hub_ticket.wrapping_add(1);
+            }
+        } else {
+            self.hub = Some(Box::default());
+            self.request_hub(ROOT, Move::Enter, None, now);
+        }
+        None
+    }
+
+    pub(super) fn open_hub(&mut self, now: Instant) -> Option<Order> {
         if self.hub.is_none() && self.hub_locked() {
             if self.has_hub() && !self.listening {
-                self.ask_for_pin(Goal::Hub, now);
+                return self.ask_for_pin(Goal::Hub, now);
             }
-            return;
+            return None;
         }
-        self.open_hub_with_pin(now);
+        self.open_hub_with_pin(now)
     }
 
-    pub(crate) fn open_hub_with_pin(&mut self, now: Instant) {
+    pub(crate) fn open_hub_with_pin(&mut self, now: Instant) -> Option<Order> {
         if !self.has_hub() || self.asleep || self.listening {
-            return;
+            return None;
         }
-        (self.menu, self.choice, self.label_until) = (None, None, None);
         if self.hub.is_some() {
-            return;
+            (self.menu, self.choice, self.label_until) = (None, None, None);
+            return None;
         }
-        self.choose_during_cast(now);
+        let order = self.select_hub(now);
         self.hub = Some(Box::default());
         self.request_hub(ROOT, Move::Enter, None, now);
+        order
     }
 
-    /// The sockets for its pages. Chromecast is not one of them, so the last socket takes its
-    /// place there.
+    fn select_hub(&mut self, now: Instant) -> Option<Order> {
+        let order = self.show_open(Input::APP, now);
+        self.label_until = None;
+        order
+    }
+
+    /// The old wire format carries a socket number. Use the first
+    /// visible one as its anchor. Never revive a hidden socket.
     fn sockets(&self) -> Sockets {
-        let is_socket = |input: &Input| *input != Input::CAST;
-        let before = self.previous.filter(is_socket).unwrap_or(Input::HDMI_1);
-        let retained = Some(self.input).filter(is_socket).unwrap_or(before);
-        let inputs = self.inputs().into_iter().filter(is_socket);
+        let visible = self
+            .visible_sockets()
+            .fold(0, |mask, input| mask | 1 << (input.number() - 1));
         Sockets {
-            retained: retained.number(),
-            visible: inputs
-                .chain([retained])
-                .fold(0, |mask, input| mask | 1 << (input.number() - 1)),
+            retained: self
+                .visible_sockets()
+                .next()
+                .map_or(0, |input| input.number()),
+            visible,
         }
     }
 
@@ -445,11 +506,28 @@ impl Tv {
     }
 
     fn hub_failed(&mut self, now: Instant) {
+        // A bad local app page is different from a bad Hub page.
+        // Keep its launching card, or ask for the parent if already
+        // inside it. Only a failed parent can take us to Inputs.
+        if let Some(visit) = &mut self.hub
+            && let Some(pending) = visit.pending.as_ref()
+            && let Request::Page(address) = &pending.request
+            && Sockets::read(address).is_some_and(|(_, name)| name.starts_with("run."))
+        {
+            visit.pending = None;
+            visit.presented = false;
+            if visit.name.starts_with("run.") {
+                self.back_hub(now);
+            }
+            self.say("The app closed. Try opening it again.", now);
+            return;
+        }
         if self.shortcut().is_some() {
             self.cancel_shortcut();
         } else {
             self.hub = None;
         }
+        self.ensure_input_choice(now);
         self.say("Lumo Hub is unavailable. Try again from Inputs.", now);
     }
 
@@ -477,16 +555,16 @@ impl Tv {
             return true;
         }
         let step = pending.step;
-        visit.pending = None;
         let (Some(lines), Some((sockets, name))) = (&reply.lines, Sockets::read(address)) else {
             self.hub_failed(now);
             return true;
         };
         let answer = Answer::read(lines);
         if let Some(why) = answer.why {
-            if visit.name.is_empty() || step == Move::Refresh {
+            if visit.name.is_empty() || step == Move::Refresh || name.starts_with("run.") {
                 self.hub_failed(now);
             } else {
+                visit.pending = None;
                 self.say(&why, now);
                 self.refresh_hub(now);
             }
@@ -505,6 +583,7 @@ impl Tv {
             self.hub_failed(now);
             return true;
         };
+        visit.pending = None;
         visit.receive(step, name, page);
         if sockets != self.sockets() {
             self.refresh_hub(now);
@@ -532,8 +611,6 @@ impl Tv {
         } else if let Some(parent) = visit.history.last() {
             let name = parent.name.clone();
             self.request_hub(&name, Move::Back, None, now);
-        } else {
-            self.hub = None;
         }
     }
 
@@ -552,7 +629,7 @@ impl Tv {
             return None;
         }
         match key {
-            Key::Exit => self.hub = None,
+            Key::Exit => return self.home_hub(now),
             Key::Back => self.back_hub(now),
             _ if visit.pending.is_some() || self.pin.is_some() => {}
             Key::Left | Key::Right | Key::Up | Key::Down => {
@@ -564,6 +641,9 @@ impl Tv {
             }
             Key::Ok if visit.presented => {
                 let Some(row) = visit.row() else {
+                    if visit.name == ROOT {
+                        return self.open(Card::Hub, false, now);
+                    }
                     self.back_hub(now);
                     return None;
                 };
@@ -605,7 +685,6 @@ impl Tv {
             "tv.account" if name == "apps" && visit.web_offers.contains(&id) => {
                 self.review_account(&id);
             }
-            "tv.return" => self.hub = None,
             "tv.back" => self.back_hub(now),
             "tv.next" if matches!(name.as_str(), "assistant" | "guide") => {
                 visit.move_focus(Key::Down, false);
@@ -673,7 +752,6 @@ impl Tv {
         let visit = self.hub.as_ref()?;
         let mut page = visit.page.clone();
         visit.describe_locks(self, &mut page);
-        let source = self.input.to_string();
         // Match the configured name without sending it over the Hub socket.
         // A shortened name or a font fallback could identify the wrong TV.
         if visit.name == "assistant" {
@@ -741,22 +819,9 @@ impl Tv {
                 }
             }
         }
-        let signal = if matches!(visit.name.as_str(), ROOT | "signal") {
-            let picture = self
-                .signal
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| "No picture".into());
-            let sound = self.sound.map(|s| s.format.title()).unwrap_or("No sound");
-            page.about = if visit.name == ROOT {
-                self.shown_name(self.input)
-                    .unwrap_or_else(|| source.clone())
-            } else {
-                source.clone()
-            };
-            Some(format!("{picture}  ·  {sound}"))
-        } else {
-            None
-        };
+        if visit.name == ROOT {
+            page.about = hub::NAME.into();
+        }
         let player = self.player_picture();
         let opening = player.as_ref().is_some_and(|p| p.first) || visit.photo_opens();
         let photo = visit.photo();
@@ -780,8 +845,6 @@ impl Tv {
             page,
             focus: visit.focus,
             clock: self.clock(),
-            source,
-            signal,
             art: visit.poster(),
             covers: visit.covers(),
             photo,
@@ -806,15 +869,15 @@ fn valid_page(name: &str, page: &Page) -> bool {
 /// The positions and icons of Watch's two controls and four destinations
 /// have fixed meanings. Reject a partial or incompatible reply before draw.
 fn valid_watch(rows: &[Row]) -> bool {
-    let [first, second, pins @ .., apps, devices, tools, edit] = rows else {
+    let [apps, devices, pins @ .., store, guide, tools, edit] = rows else {
         return false;
     };
     let leads_to = |row: &Row, key: &str, target: &str| {
         row.id == key && matches!(&row.value, Value::Page { id, .. } if id == target)
     };
     (1..=PINS).contains(&pins.len())
-        && leads_to(first, "return", "tv.return")
-        && leads_to(second, "details", "signal")
+        && leads_to(store, "shop", "store")
+        && leads_to(guide, "help", "guide")
         && leads_to(apps, "apps", "apps")
         && leads_to(devices, "devices", "devices")
         && leads_to(tools, "tools", "tools")

@@ -17,7 +17,7 @@ and its switch back apply only while a second system exists. Optional
 | `lumo-base` | Keeps the TV on. Picture, sound, inputs, the remote and the buttons, settings, the menu, standby | It starts again within a second. After five failures in a minute the TV restarts. |
 | [`lumo-net`](../net) | Cable, Wi-Fi, addresses, name servers, the time and the [firewall](#who-can-reach-the-tv) | Picture, sound and menu go on. It starts again by itself. |
 | [`lumo-phone`](../phone) | Answers [phones](../docs/phone-api.md), Home Assistant and, if the owner wants that, [AI assistants](../docs/assistants.md) | The same |
-| [`lumo-hub`](../hub/README.md) | Optional full-screen input, favorites, TV tools and local App Store | Its input goes away. HDMI and the System switch still work. The [Hub update](../docs/alone.md#preparing-an-update-with-lumo-hub) includes it. The regular base omits it. |
+| [`lumo-hub`](../hub/README.md) | Optional full-screen input, favorites, TV tools and local App Store | The input list stays open if Hub was selected. HDMI and the System switch still work. The [Hub update](../docs/alone.md#preparing-an-update-with-lumo-hub) includes it. The regular base omits it. |
 | [`lumo-player`](../player/README.md) | Optional Jellyfin client inside Hub. Base draws the pages, routes the remote and plays the film. | Turning it off hides it from Apps and stops the client. The rest of Hub works independently. |
 | [`lumo-cast`](../cast/src/main.rs) | Runs Google's Cast receiver as the input Chromecast, if the owner has [brought that receiver](../docs/alone.md#chromecast) and somebody has accepted Google's terms. The owner confirmed clear sound after the [audio update](../docs/changes/cast.md#sound-level-correction). See [Cast graphics](../docs/changes/cast.md#cast-graphics-on-the-tv) for earlier measurements. | The receiver restarts. In the development build a failed start also returns to an available input and shows a retry message. |
 | [`lumo-update`](../first/src/bin/lumo-update.rs) | Runs only while somebody brings a [new version from a USB drive](../docs/alone.md#an-update-from-the-menu) | The TV keeps its version. |
@@ -342,6 +342,14 @@ The HDR suggestion follows the capabilities Lumo advertises in [the EDID](src/ed
 [HDMI-5 HDR output](../docs/hardware.md) still needs a picture check. No device has been tried
 with these [menu rules](src/tv/advice.rs) on the TV.
 
+## Lumo Hub as an input
+
+Home selects Lumo Hub and opens its first page. Back stays there. Inside Hub, Back returns to the previous page and keeps the selected card. Exit and Home open the first page, including from an app. To watch a device, choose it in Inputs or on the Devices page.
+
+Hub and its apps use the TV’s internal picture and sound path. Switching to Hub leaves the volume, mute and HDMI settings alone. Auto Power Off treats idle browsing like an input without a signal. Playing a film or a song suspends that timer. The sleep timer still applies.
+
+Standby and restart remember the selected input. A temporary Cast visit keeps that choice. If Hub cannot open, the input list stays available until someone chooses a source.
+
 ## Locked inputs
 
 **Inputs, Locked Inputs** in the menu has a PIN of 4 to 8 digits and a switch for each socket,
@@ -353,7 +361,7 @@ buttons on the TV or a phone's keyboard.
   be shown or turns the TV on. The TV itself never starts with a locked input. So one socket always
   stays open.
 - **A cast opens nothing.** While Chromecast is locked, the TV only says so, and it stays off if it is
-  off. After a cast it stays on Chromecast if the input before is a locked one.
+  off. After a cast it stays on Chromecast if the previous socket is locked. A locked Hub asks for its PIN.
 - **Changing the locks and a factory reset** need the PIN too.
 - **Wrong PINs cost time.** After the third one the TV takes none for 30 seconds, and each further one
   doubles that, up to an hour. After a restart the pause begins again.

@@ -61,8 +61,6 @@ pub(super) fn films(focus: usize, art: Option<Arc<Art>>) -> Hub {
         },
         focus: Some(focus),
         clock: "21:04".into(),
-        source: "HDMI-1".into(),
-        signal: None,
         art,
     }
 }

@@ -29,6 +29,9 @@ impl Tv {
     /// The value of a setting for the present input.
     pub fn value(&self, setting: &Setting) -> i16 {
         match setting {
+            // During automatic Cast the saved input still belongs to the
+            // viewer. Report the source currently shown, even then.
+            _ if *setting == CURRENT_INPUT => i16::from(self.input.number()) - 1,
             _ if *setting == SLEEP_TIMER => self.timers.sleep(),
             _ if *setting == MUTE => self.level().muted.into(),
             _ if *setting == VOLUME => {
@@ -131,7 +134,7 @@ impl Tv {
         }
         self.settings.set(setting, self.input, value);
         if *setting == HUB || *setting == crate::settings::general::HIDE_INPUT {
-            self.check_hub();
+            self.check_hub(now);
         }
         if *setting == PLAYER || *setting == NETWORK {
             self.check_player();

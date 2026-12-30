@@ -217,9 +217,9 @@ impl Tv {
                     &app.name,
                     if app.online { "Online" } else { "Offline" },
                     if app.online {
-                        "This app can use the network. Press OK on a text field to type. Back returns to Apps. Exit returns to the TV."
+                        "This app can use the network. Press OK on a text field to type. Back returns to Apps. Exit opens Lumo Hub."
                     } else {
-                        "Runs offline in Lumo Web Engine. Use the arrows and OK. Back returns to Apps. Exit returns to the TV."
+                        "Runs offline in Lumo Web Engine. Use the arrows and OK. Back returns to Apps. Exit opens Lumo Hub."
                     },
                 );
             }
@@ -557,6 +557,8 @@ impl Tv {
     /// A TV that shows an app.
     pub(in crate::tv) fn with_app(now: Instant) -> Self {
         let mut tv = Self::new(crate::settings::Settings::default(), now);
+        tv.found(vec![&crate::settings::general::HUB]);
+        tv.select_hub(now);
         tv.hub = Some(Box::new(super::Visit {
             name: "apps".into(),
             web: Some(Visit::open(7, "web.test", now)),
@@ -577,6 +579,7 @@ mod tests {
 
     fn tv(now: Instant, list: Option<&[App]>) -> Tv {
         let mut tv = Tv::new(Settings::default(), now);
+        tv.select_hub(now);
         tv.hub = Some(Box::new(super::super::Visit {
             name: "apps".into(),
             read_web: true,
@@ -833,9 +836,9 @@ mod tests {
         assert_eq!(t.web_command(), Some((next, CHECK, None)));
         assert!(t.hub_deadline().is_some());
         t.act_in_hub(Key::Exit, false, now);
-        assert!(t.hub.is_none());
+        assert!(t.hub_selected() && t.web_visit().is_none());
         t.web_stopped(next, now);
-        assert!(t.hub.is_none());
+        assert!(t.hub_selected() && t.web_visit().is_none());
     }
     #[test]
     fn back_can_leave_one_detail_then_escape_a_stalled_app() {

@@ -23,6 +23,7 @@ fn link(id: &str, target: &str) -> Row {
 fn tv(now: Instant, name: &str, row: Row) -> Tv {
     let mut t = Tv::new(Settings::default(), now);
     t.found(vec![&HUB]);
+    t.select_hub(now);
     t.set_pin(Some("4711")).unwrap();
     t.hub = Some(Box::new(Visit {
         name: name.into(),
@@ -175,7 +176,7 @@ fn changed_selection_exit_and_late_pin_cannot_launch() {
     t.approve_app(ticket, now);
     assert!(t.web_visit().is_none());
     key(&mut t, Key::Exit, now);
-    assert!(t.hub.is_none() && t.keyboard().is_none());
+    assert!(t.hub_selected() && t.keyboard().is_none() && t.web_visit().is_none());
 }
 
 #[test]
@@ -197,4 +198,19 @@ fn the_guest_cannot_redirect_a_read_into_a_running_app() {
     let lines = Some(ask.order.answer(Ok(lines)));
     t.hear_hub(&Reply { ask, lines }, now);
     assert!(t.hub.is_none());
+}
+
+#[test]
+fn a_refused_or_malformed_app_leaves_its_launching_card_selected() {
+    let now = Instant::now();
+    for lines in [None, Some(vec!["bad page".into()])] {
+        let mut t = tv(now, "apps", link("app.scores", "run.scores.0.0.0"));
+        key(&mut t, Key::Ok, now);
+        let ask = t.ask_hub().unwrap();
+        t.hear_hub(&Reply { ask, lines }, now);
+        t.presented(&scene(&t, false));
+        assert!(t.hub_selected() && t.hub_ready());
+        assert_eq!(t.hub.as_ref().unwrap().row().unwrap().id, "app.scores");
+        assert!(t.choice().is_none());
+    }
 }

@@ -20,7 +20,7 @@ impl Tv {
             // Only a sound bar does this, and that is no player.
             return Some(Order::Cards);
         }
-        self.players.cover(self.hub_selected());
+        self.players.cover(self.input == crate::input::Input::APP);
         let want = self.players.hear(message, now);
         match want.filter(|_| !self.asleep)? {
             Want::Show(input) => self.show(input, now),
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(tv.hear(&[0x4f, 0x36], now), None);
     }
 
-    /// The same TV with an app of Lumo Hub over the input of the player.
+    /// The same TV with Lumo Hub selected and a player at HDMI-1.
     fn tv_with_app() -> (Tv, Instant) {
         let now = Instant::now();
         let mut tv = Tv::with_app(now);
@@ -187,12 +187,12 @@ mod tests {
         assert_eq!(tv.hear(&[0x4f, 0x36], now), None);
         assert!(!tv.is_asleep() && tv.hub_selected());
         // Back at its input, it is the one on the screen again.
-        tap(&mut tv, Key::Exit, now);
+        tap(&mut tv, Key::Socket(Input::HDMI_1), now);
         assert_eq!(tv.hear(&[0x4f, 0x36], now), Some(Order::Off));
     }
 
     #[test]
-    fn a_player_behind_an_app_comes_to_the_screen_when_it_begins() {
+    fn a_device_cannot_take_the_input_from_the_hub() {
         let (mut tv, now) = tv_with_app();
         // The TV has called it when the input came. Its answer to that is no reason.
         tv.pass(now + Duration::from_secs(2));
@@ -201,8 +201,8 @@ mod tests {
         let later = now + Duration::from_secs(60);
         tv.words_for_players();
         assert_eq!(begins(&mut tv, later), None);
-        assert!(!tv.hub_selected());
-        assert_eq!(tv.input(), Input::HDMI_1);
+        assert!(tv.hub_selected());
+        assert_eq!(tv.input(), Input::APP);
         tv.pass(later);
         assert_eq!(tv.words_for_players(), [], "everybody knows it already");
     }
