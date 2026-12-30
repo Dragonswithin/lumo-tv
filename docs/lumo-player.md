@@ -17,14 +17,14 @@ the grid also lists unpinned apps under **On this TV**.
 
 The first screen uses the accounts saved on the TV. It opens without
 contacting any server. Left and Right choose a card. Press OK to enter.
-USB Drive opens without signing in. Choose a server card to set it up. After that,
-go down to **Settings** to add another one or manage sign-ins.
+Choose any card marked **Set up** to add that server, even if you already
+use another one. Go down to **Settings** to manage sign-ins. **USB Drive**
+opens without signing in.
 
-With Jellyfin and Immich set up, press **Right** twice from
-Jellyfin to reach **USB Drive**. The pictures here use Player's
-renderer with sample accounts and media.
+With Network on, press **Right** three times from Jellyfin to reach
+**USB Drive**. The earlier sample below predates the Navidrome setup card.
 
-![Source picker with USB Drive selected after Jellyfin and Immich](player-sources.png)
+![Source picker with USB Drive selected](player-sources.png)
 
 | Source | What opens |
 | --- | --- |

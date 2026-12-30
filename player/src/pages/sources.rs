@@ -64,8 +64,8 @@ impl Visit {
             };
             let (destination, status) = match status {
                 Account::SignedIn { .. } => (source.page(), "Signed in"),
-                Account::Nobody if !connected => (setup(source), "Set up"),
-                _ => continue,
+                Account::Nobody => (setup(source), "Set up"),
+                Account::Code { .. } => continue,
             };
             let description = match source {
                 Source::Jellyfin => "Movies, shows, music and books",
