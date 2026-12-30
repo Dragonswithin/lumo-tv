@@ -140,6 +140,10 @@ struct Visit {
     counts: Counts,
 }
 
+// One identity read, thirty status reads, one key and room for a
+// status read if the client did not receive the key reply.
+const TIMINGS: usize = 1 + 30 + 1 + 1;
+
 // Count each complete HTTP request once, even when the answer needs a
 // later confirmation from Base. No request or reply data is retained.
 #[derive(Default)]
@@ -161,7 +165,7 @@ impl Counts {
     pub fn start(&mut self) {
         self.requests = self.requests.saturating_add(1);
         self.started = Some(Instant::now());
-        if self.timing.len() < 32 {
+        if self.timing.len() < TIMINGS {
             let utc = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default();
@@ -209,7 +213,7 @@ impl Counts {
     }
 
     // Base keeps at most 200 bytes per line. Batch the complete visit at
-    // exit, with up to 32 start/duration pairs in request order. A dash
+    // exit, with up to 33 start/duration pairs in request order. A dash
     // denotes an unfinished request. Number the first request on each line.
     fn summary(&self) -> String {
         let mut text = format!(
@@ -490,7 +494,7 @@ mod tests {
         assert!(summary.contains("unsent 1"));
         assert!(!summary.contains("private"));
         assert!(summary.lines().all(|line| line.len() <= 200));
-        assert_eq!(counts.timing.len(), 32);
+        assert_eq!(counts.timing.len(), 33);
         let times = summary
             .lines()
             .skip(1)
