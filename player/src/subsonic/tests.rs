@@ -16,6 +16,13 @@ struct Host {
 
 impl Host {
     fn new(answer: impl Fn(&str, &str) -> Value + Send + 'static) -> Self {
+        Self::with_stream(answer, |_| None)
+    }
+
+    fn with_stream(
+        answer: impl Fn(&str, &str) -> Value + Send + 'static,
+        sound: impl Fn(&str) -> Option<Vec<u8>> + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let asked = Arc::new(Mutex::new(Vec::new()));
@@ -23,7 +30,12 @@ impl Host {
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut head = [0; 4096];
-                let count = stream.read(&mut head).unwrap();
+                let mut count = 0;
+                while !head[..count].ends_with(b"\r\n\r\n") {
+                    let n = stream.read(&mut head[count..]).unwrap();
+                    assert!(n > 0);
+                    count += n;
+                }
                 let head = String::from_utf8(head[..count].to_vec()).unwrap();
                 assert!(!head.contains("Authorization"));
                 let target = head.split(' ').nth(1).unwrap();
@@ -31,6 +43,12 @@ impl Host {
                 let call = call.strip_prefix("/rest/").unwrap();
                 let (_, fields) = query.split_once("&f=json").unwrap();
                 all.lock().unwrap().push(format!("{call}{fields}"));
+                if call == "stream"
+                    && let Some(bytes) = sound(&head)
+                {
+                    stream.write_all(&bytes).unwrap();
+                    continue;
+                }
                 let mut reply = answer(call, query);
                 reply["type"] = "navidrome".into();
                 if reply["status"].is_null() {
@@ -397,6 +415,114 @@ fn a_bad_range_never_turns_into_a_transcode_but_an_unsupported_format_can() {
         [
             "getSong&id=wide",
             "stream&id=wide&format=aac&maxBitRate=320"
+        ]
+    );
+}
+
+/// The MP3 reader looks for a trailer 128 bytes before the end, then
+/// returns to the header. Each range is valid on its own.
+fn damaged_mp3(length: usize, tag: &'static str) -> Host {
+    Host::with_stream(
+        |call, _| match call {
+            "getSong" => json!({"song":{"id":"one","title":"Low","suffix":"mp3","duration":12}}),
+            _ => json!({}),
+        },
+        move |head| {
+            let Some((_, range)) = head.split_once("Range: bytes=") else {
+                let data = crate::feed::song::tests::sound(2);
+                let mut reply =
+                    format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", data.len())
+                        .into_bytes();
+                reply.extend(data);
+                return Some(reply);
+            };
+            let at: usize = range.split_once('-').unwrap().0.parse().unwrap();
+            let (total, tag) = if at == 0 {
+                (256, "first")
+            } else {
+                (length, tag)
+            };
+            let mut reply = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {at}-{}/{total}\r\nContent-Length: {}\r\nETag: \"{tag}\"\r\n\r\n",
+                total - 1, total - at
+            ).into_bytes();
+            reply.resize(reply.len() + total - at, 0);
+            Some(reply)
+        },
+    )
+}
+
+#[test]
+fn a_damaged_original_header_can_use_the_servers_aac() {
+    let host = damaged_mp3(256, "first");
+    let mut song = host.signed_in().song("st-one", Duration::ZERO).unwrap();
+    let mut data = Vec::new();
+    song.stream.read_to_end(&mut data).unwrap();
+    assert_eq!(data, crate::feed::song::tests::sound(2));
+    let raw = "stream&id=one&format=raw";
+    assert_eq!(
+        host.asked(),
+        [
+            "getSong&id=one",
+            raw,
+            raw,
+            raw,
+            "stream&id=one&format=aac&maxBitRate=320"
+        ]
+    );
+}
+
+#[test]
+fn a_changed_length_or_tag_while_opening_the_original_never_asks_for_aac() {
+    for (length, tag) in [(257, "first"), (256, "second")] {
+        let host = damaged_mp3(length, tag);
+        assert!(host.signed_in().song("st-one", Duration::ZERO).is_err());
+        let raw = "stream&id=one&format=raw";
+        assert_eq!(host.asked(), ["getSong&id=one", raw, raw]);
+    }
+}
+
+#[test]
+fn a_refused_range_remains_a_server_refusal() {
+    let host = Host::with_stream(
+        |call, _| match call {
+            "getSong" => json!({"song":{"id":"one","title":"Low","suffix":"mp3","duration":12}}),
+            _ => json!({}),
+        },
+        |head| {
+            if head.contains("Range: bytes=0-") {
+                let mut reply = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-255/256\r\nContent-Length: 256\r\n\r\n".to_vec();
+                reply.resize(reply.len() + 256, 0);
+                Some(reply)
+            } else {
+                Some(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".to_vec())
+            }
+        },
+    );
+    let result = host.signed_in().song("st-one", Duration::ZERO);
+    assert_eq!(result.err(), Some(crate::failure::FORBIDDEN));
+    let raw = "stream&id=one&format=raw";
+    assert_eq!(host.asked(), ["getSong&id=one", raw, raw]);
+}
+
+#[test]
+fn a_far_mp3_jump_asks_for_the_time_instead_of_scanning_the_original() {
+    let host = Host::new(|call, _| match call {
+        "getSong" => json!({"song":{"id":"one","title":"Low","suffix":"mp3","duration":3600}}),
+        "getOpenSubsonicExtensions" => {
+            json!({"openSubsonicExtensions":[{"name":"transcodeOffset","versions":[1]}]})
+        }
+        _ => json!({}),
+    });
+    let at = Duration::from_secs(3000);
+    let song = host.signed_in().song("st-one", at).unwrap();
+    assert_eq!(song.from, at);
+    assert_eq!(
+        host.asked(),
+        [
+            "getSong&id=one",
+            "getOpenSubsonicExtensions",
+            "stream&id=one&format=aac&maxBitRate=320&timeOffset=3000",
         ]
     );
 }

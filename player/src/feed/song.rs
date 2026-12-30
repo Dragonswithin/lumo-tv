@@ -186,7 +186,7 @@ impl Song {
 }
 
 /// How long the frame at the beginning is, as soon as its head is there.
-fn length(data: &[u8]) -> Result<Option<usize>> {
+pub(crate) fn length(data: &[u8]) -> Result<Option<usize>> {
     let Some(&[first, second, _, high, middle, low, _]) = data.first_chunk::<HEAD>() else {
         return Ok(None);
     };

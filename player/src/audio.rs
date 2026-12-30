@@ -13,8 +13,8 @@ use crate::library::File;
 use crate::library::{PATIENCE, Song};
 use crate::wire::Client;
 use rate::Rate;
-use std::io::{Cursor, Error, ErrorKind, Read, Result};
-use std::sync::{Arc, Mutex};
+use std::io::{Cursor, Error, ErrorKind, Read, Result, Seek, SeekFrom};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use symphonia::core::codecs::audio::AudioDecoder;
 use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
@@ -27,6 +27,34 @@ use symphonia::default::{
 
 fn bad() -> Error {
     ErrorKind::InvalidData.into()
+}
+
+// A decoder may turn a failed range request into a format error, or
+// even treat it as EOF. Remember the first failure at the actual read.
+// A short, completely received file instead ends with an ordinary Ok(0).
+struct Original {
+    file: crate::wire::File,
+    failure: Weak<OnceLock<Error>>,
+}
+
+impl Read for Original {
+    fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        self.file.read(out).map_err(|error| {
+            let Some(failure) = self.failure.upgrade() else {
+                return error;
+            };
+            let kind = error.kind();
+            let _ = failure.set(error);
+            kind.into()
+        })
+    }
+}
+
+impl Seek for Original {
+    fn seek(&mut self, to: SeekFrom) -> Result<u64> {
+        // wire::File performs the range request on the next read.
+        self.file.seek(to)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -54,8 +82,8 @@ impl Music {
         Self::kind(&ext.to_ascii_lowercase()).filter(|kind| !matches!(kind, Self::Wave))
     }
 
-    /// Only an unsupported format may fall back to a converted copy. A
-    /// refusal, a changed range or bad data must end this request.
+    /// The server may know how to play a file our reader rejected.
+    /// Never retry a failed request or extend the opening deadline.
     pub(crate) fn original(
         self,
         client: &Client,
@@ -63,23 +91,50 @@ impl Music {
         until: Instant,
         from: Duration,
     ) -> Result<Option<Song>> {
-        let input = client.file(path, until)?;
-        match input.index(until, |file, length| self.open(file, length, from)) {
-            Ok(song) => {
-                // Only the fixed delivery and codec. A queue can open its
-                // next song while the listener is still hearing this one.
-                let codec = match self {
-                    Self::Flac => "FLAC",
-                    Self::Mp3 => "MP3",
-                    Self::Adts | Self::M4a => "AAC",
-                    Self::Wave => "WAV",
-                };
-                eprintln!("song opened: original {codec}");
-                Ok(Some(song))
-            }
-            Err(e) if e.kind() == ErrorKind::Unsupported => Ok(None),
-            Err(e) => Err(e),
+        // Accurate Layer III seeks read every preceding frame. Even a
+        // 320 kb/s file costs only 1.2 MB up to 30 s. Beyond that ask
+        // the server for the exact time instead of guessing a byte offset.
+        if matches!(self, Self::Mp3) && from > Duration::from_secs(30) {
+            return Ok(None);
         }
+        let input = client.file(path, until)?;
+        let song = input.index(until, |file, length| {
+            let failure = Arc::new(OnceLock::new());
+            let original = Original {
+                file,
+                failure: Arc::downgrade(&failure),
+            };
+            let result = self.open(original, length, from);
+            if let Some(error) = Arc::into_inner(failure).ok_or_else(bad)?.into_inner() {
+                return Err(error);
+            }
+            match result {
+                Ok(song) => Ok(Some(song)),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::InvalidData
+                            | ErrorKind::InvalidInput
+                            | ErrorKind::Unsupported
+                            | ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    Ok(None)
+                }
+                Err(e) => Err(e),
+            }
+        })?;
+        if song.is_some() {
+            // The queue may open its next song before the previous one ends.
+            let codec = match self {
+                Self::Flac => "FLAC",
+                Self::Mp3 => "MP3",
+                Self::Adts | Self::M4a => "AAC",
+                Self::Wave => "WAV",
+            };
+            eprintln!("song opened: original {codec}");
+        }
+        Ok(song)
     }
 
     pub(super) fn open(
@@ -90,7 +145,7 @@ impl Music {
     ) -> Result<Song> {
         match self {
             // The ADTS reader counts from the beginning on a jump.
-            Self::Adts => return Ok(Song::aac(Box::new(file), Duration::ZERO)),
+            Self::Adts => return input::adts(file, length),
             Self::M4a => return crate::mp4::song::open(Box::new(file), length, from),
             _ => (),
         }
@@ -104,7 +159,12 @@ impl Music {
             Self::Wave => Box::new(WavReader::try_new(file, options).map_err(|_| bad())?),
             _ => return Err(bad()),
         };
-        let stream = Stereo::open(format, from, until)?;
+        // Validate and keep the first decoded samples while a server
+        // can still supply a converted copy. Later reads cannot switch.
+        let mut stream = Stereo::open(format, from, until)?;
+        if !stream.fill()? {
+            return Err(bad());
+        }
         Ok(Song {
             stream: Box::new(stream),
             from,

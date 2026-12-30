@@ -314,7 +314,10 @@ for its own songs.
 Player requests the original FLAC, MP3 or AAC file by range. The
 [same reader](src/audio.rs) handles it on USB. An unsupported format,
 such as six-channel FLAC, still needs an AAC copy from the server.
-A refused range, changed file or corrupt song ends that request.
+Player skips ID3 tags before FLAC and padding after an MP3 tag.
+If the file header or first frame cannot be read, Player can ask
+for AAC within the original time limit. A refused range, changed
+file or network failure ends the request.
 The server hears that a song has begun, and that somebody has
 heard it after half of it or four minutes.
 
@@ -703,7 +706,10 @@ all of it in another order. For the TV it is one stream with one
 clock. Only the first song sends a Start message. Jellyfin and Navidrome
 can send original FLAC, MP3 and AAC files by range. Player uses the same
 [reader](src/audio.rs) as for USB music. Unsupported formats can use a
-stereo AAC copy from the server. [Song](src/feed/song.rs) gives each
+stereo AAC copy from the server. For an MP3 jump beyond 30 seconds,
+Player asks for that copy at the chosen time to avoid reading every
+preceding frame over the network. USB keeps its accurate local seek.
+[Song](src/feed/song.rs) gives each
 frame its time and leaves out sound from before the wanted place.
 Each successful server open logs only the codec and whether the server
 sent the original or a converted copy.

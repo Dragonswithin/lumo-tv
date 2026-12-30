@@ -127,6 +127,34 @@ fn difference(reference: &[f32], got: &[f32], skip: usize) -> f64 {
 }
 
 #[test]
+fn id3_tags_and_padding_stay_outside_the_sound() {
+    let tag = b"ID3\x04\0\0\0\0\0\x03abc";
+    let mut flac = [0; 44];
+    flac[..8].copy_from_slice(b"fLaC\x80\0\0\x22");
+    let frame = b"\xff\xfb\x90\x64\x01\x02\x03\x04\x05\x06";
+    for (kind, padding, data) in [
+        (Music::Flac, &[][..], flac.as_slice()),
+        (Music::Mp3, b"\0\0\0\0", frame.as_slice()),
+        (Music::Mp3, b"\0padding\0", frame.as_slice()),
+    ] {
+        let file = [tag.as_slice(), padding, data].concat();
+        let len = file.len() as u64;
+        let mut input = input::Input::open(Cursor::new(file), len, kind).unwrap();
+        let mut got = vec![];
+        input.read_to_end(&mut got).unwrap();
+        assert_eq!(got, data);
+    }
+    let aac = crate::feed::song::tests::sound(3);
+    let file = [tag.as_slice(), &aac].concat();
+    let len = file.len() as u64;
+    let mut song = input::adts(Cursor::new(file), len).unwrap();
+    let mut got = vec![];
+    song.stream.read_to_end(&mut got).unwrap();
+    assert_eq!(got, aac);
+    assert!(input::adts(Cursor::new(vec![0; 30]), 30).is_err());
+}
+
+#[test]
 #[ignore = "generates local audio files using FFmpeg"]
 fn generated_usb_songs_and_seeks() {
     let dir = Folder::new("generated");
@@ -153,6 +181,25 @@ fn generated_usb_songs_and_seeks() {
             reference.args(["-ar", "48000", "-ac", "2", "-f", "s16le"]);
         }
         let expected = run(reference.arg("-"));
+        // Compare the tagged files to the same decoded songs before
+        // adding the extra metadata. Make the padding unambiguously
+        // outside the MP3 tag, including any tag written by FFmpeg.
+        if matches!(codec, "flac" | "libmp3lame") {
+            let original = fs::read(&path).unwrap();
+            let mut tagged = b"ID3\x04\0\0\0\0\0\x03abc".to_vec();
+            let mut start = 0;
+            if codec == "libmp3lame" {
+                if original.starts_with(b"ID3") {
+                    start = 10
+                        + original[6..10]
+                            .iter()
+                            .fold(0, |n, &b| n * 128 + usize::from(b));
+                }
+                tagged.extend_from_slice(b"\0\0padding\0\0");
+            }
+            tagged.extend_from_slice(&original[start..]);
+            fs::write(&path, tagged).unwrap();
+        }
         for ms in [0, 1400] {
             let from = Duration::from_millis(ms);
             let mut reader = open(&path, from).unwrap_or_else(|e| panic!("{name} {ms}: {e}"));
@@ -238,4 +285,140 @@ fn a_large_tag_never_enters_the_decoder_and_a_damaged_stream_cannot_search_forev
         input.read(&mut read).unwrap_err().kind(),
         ErrorKind::TimedOut
     );
+}
+
+// Stand in only for the music server. Verify the actual Player request
+// and have FFmpeg make the first second of the requested copy on demand.
+fn remote_minute_fifty(path: &Path) -> Vec<u8> {
+    use crate::{library::Login, subsonic::Subsonic};
+    use serde_json::json;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let source = path.to_owned();
+    let server = std::thread::spawn(move || {
+        let mut sent = 0;
+        for name in ["ping", "getSong", "getOpenSubsonicExtensions", "stream"] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut lines = BufReader::new(&socket).lines();
+            let request = lines.next().unwrap().unwrap();
+            assert!(request.starts_with(&format!("GET /rest/{name}?")));
+            for line in lines {
+                let line = line.unwrap();
+                if line.is_empty() {
+                    break;
+                }
+                assert!(!line.starts_with("Range:"));
+            }
+            let body = if name == "stream" {
+                assert!(request.contains("&format=aac&"));
+                assert!(request.contains("&timeOffset=3000 "));
+                run(ffmpeg()
+                    .args(["-ss", "3000", "-i"])
+                    .arg(&source)
+                    .args(["-t", "1", "-c:a", "aac", "-b:a", "320k", "-f", "adts", "-"]))
+            } else {
+                let mut data = match name {
+                    "getSong" => json!({"song":{"id":"hour","title":"Hour","suffix":"mp3",
+                        "duration":3600,"channelCount":2,"samplingRate":44100}}),
+                    "getOpenSubsonicExtensions" => {
+                        json!({"openSubsonicExtensions":[{"name":"transcodeOffset","versions":[1]}]})
+                    }
+                    _ => json!({}),
+                };
+                data["status"] = "ok".into();
+                serde_json::to_vec(&json!({"subsonic-response":data})).unwrap()
+            };
+            sent += body.len();
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            socket.write_all(&body).unwrap();
+        }
+        sent
+    });
+    let mut music = Subsonic::new(Arc::new(rustls::RootCertStore::empty()));
+    music
+        .sign_in(&Login {
+            address,
+            name: "sample".into(),
+            password: "sample".into(),
+        })
+        .unwrap();
+    let from = Duration::from_secs(3000);
+    let start = Instant::now();
+    let song = music.song("st-hour", from).unwrap();
+    let mut stream = Reader::new(song, from, 1).unwrap();
+    assert_eq!(stream.message().unwrap().unwrap().kind, Kind::Start);
+    let first = stream.message().unwrap().unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!((first.kind, first.pts), (Kind::Frame, 3_000_000_000));
+    let mut aac = first.data;
+    while let Some(message) = stream.message().unwrap() {
+        if message.kind == Kind::Frame {
+            aac.extend(message.data);
+        }
+    }
+    let sent = server.join().unwrap();
+    eprintln!(
+        "First frame {elapsed:?}, {sent} body bytes including metadata and a full second of AAC, no raw range"
+    );
+    assert!(sent < 2_000_000);
+    aac
+}
+
+#[test]
+#[ignore = "generates hour-long MP3 files with FFmpeg and serves audio over loopback"]
+fn jump_to_minute_fifty_over_http() {
+    let dir = Folder::new("long");
+    let first_loud = |sound: &[u8]| {
+        samples(sound)
+            .iter()
+            .position(|v| v.abs() > 1500.)
+            .expect("missing marker")
+    };
+    for (name, rate) in [
+        ("cbr", ["-b:a", "192k"]),
+        ("vbr", ["-q:a", "2"]),
+        ("without-index", ["-write_xing", "0"]),
+    ] {
+        let path = dir.0.join(format!("{name}.mp3"));
+        if name == "without-index" {
+            run(ffmpeg()
+                .arg("-i")
+                .arg(dir.0.join("cbr.mp3"))
+                .args(["-c:a", "copy"])
+                .args(rate)
+                .arg(&path));
+        } else {
+            // One audible marker in the whole hour distinguishes this point
+            // from every other second without looking at the reported clock.
+            run(ffmpeg().args(["-f","lavfi","-i",
+                "sine=997:sample_rate=44100:duration=3600,volume='if(between(t,3000.32,3000.65),1,0.05)':eval=frame",
+                "-ac","2","-c:a","libmp3lame","-compression_level","9"
+            ]).args(rate).arg(&path));
+        }
+        eprintln!(
+            "{name} MP3, {} bytes total",
+            fs::metadata(&path).unwrap().len()
+        );
+        let converted = dir.0.join("jump.aac");
+        fs::write(&converted, remote_minute_fifty(&path)).unwrap();
+        let pcm = ["-ac", "1", "-ar", "48000", "-f", "s16le", "-"];
+        let heard = run(ffmpeg().arg("-i").arg(&converted).args(pcm));
+        // Output seek decodes from the start, independent of any seek table.
+        let reference = run(ffmpeg()
+            .arg("-i")
+            .arg(&path)
+            .args(["-ss", "3000", "-t", "1"])
+            .args(pcm));
+        let shift = first_loud(&heard) as i64 - first_loud(&reference) as i64;
+        eprintln!("Marker difference {:.2} ms", shift as f64 / 48.);
+        assert!(shift.unsigned_abs() < 4800);
+    }
 }

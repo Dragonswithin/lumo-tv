@@ -31,25 +31,20 @@ fn bytes<const N: usize>(file: &mut dyn File, at: u64) -> Result<[u8; N]> {
     Ok(data)
 }
 
-fn mp3(file: &mut dyn File, mut end: u64) -> Result<(Vec<u8>, Range<u64>)> {
+// Some libraries put an ID3 tag even before a native FLAC or ADTS header.
+// Keep the first bytes after it so probing does not cost another range.
+fn untagged<const N: usize>(file: &mut dyn File, end: u64) -> Result<(u64, [u8; N])> {
+    const { assert!(N >= 10) }
     let mut start = 0;
-    // An ID3v1 trailer is outside the last MPEG frame.
-    if end >= 128 && &bytes::<3>(file, end - 128)? == b"TAG" {
-        end -= 128;
-    }
     for _ in 0..4 {
-        let h = bytes::<10>(file, start)?;
+        let h = bytes::<N>(file, start)?;
         if !h.starts_with(b"ID3") {
-            // Require a Layer III sync word, even if the extension fits.
-            if h[0] != 0xff || h[1] & 0xe6 != 0xe2 {
-                return Err(bad());
-            }
-            return Ok((Vec::new(), start..end));
+            return Ok((start, h));
         }
-        if !(2..=4).contains(&h[3]) || h[6..].iter().any(|&b| b > 127) {
+        if !(2..=4).contains(&h[3]) || h[6..10].iter().any(|&b| b > 127) {
             return Err(bad());
         }
-        let size = h[6..].iter().fold(0u64, |n, &b| n * 128 + u64::from(b));
+        let size = h[6..10].iter().fold(0u64, |n, &b| n * 128 + u64::from(b));
         let footer = h[3] == 4 && h[5] & 0x10 != 0;
         start += size + if footer { 20 } else { 10 };
         if start >= end {
@@ -59,8 +54,64 @@ fn mp3(file: &mut dyn File, mut end: u64) -> Result<(Vec<u8>, Range<u64>)> {
     Err(bad())
 }
 
+fn mp3(file: &mut dyn File, mut end: u64) -> Result<(Vec<u8>, Range<u64>)> {
+    // An ID3v1 trailer is outside the last MPEG frame.
+    if end >= 128 && &bytes::<3>(file, end - 128)? == b"TAG" {
+        end -= 128;
+    }
+    let (mut start, h) = untagged::<10>(file, end)?;
+    let layer_three = |h: &[u8]| {
+        h[0] == 0xff
+            && h[1] & 0xe6 == 0xe2
+            && h[1] & 0x18 != 8
+            && h[2] >> 4 != 15
+            && h[2] & 12 != 12
+    };
+    if !layer_three(&h) {
+        if start == 0 {
+            return Err(bad());
+        }
+        // Some tag writers leave padding outside the size they declare.
+        // Search only one block after a verified tag. The decoder checks the frame.
+        let mut probe = [0; 4096];
+        let n = (end - start).min(probe.len() as u64) as usize;
+        if n < h.len() {
+            return Err(bad());
+        }
+        probe[..h.len()].copy_from_slice(&h);
+        file.read_exact(&mut probe[h.len()..n])?;
+        start += probe[..n]
+            .windows(4)
+            .position(layer_three)
+            .ok_or_else(bad)? as u64;
+    }
+    Ok((Vec::new(), start..end))
+}
+
+pub(super) fn adts(mut file: impl File + 'static, end: u64) -> Result<crate::library::Song> {
+    use lumo_line::cast::sound::{Code, Frame};
+    let (start, h) = untagged::<10>(&mut file, end)?;
+    let length = crate::feed::song::length(&h)?.ok_or_else(bad)?;
+    if start + length as u64 > end {
+        return Err(bad());
+    }
+    let mut first = h.to_vec();
+    if length > h.len() {
+        first.resize(length, 0);
+        file.read_exact(&mut first[h.len()..])?;
+    }
+    if !Frame::read(&first[..length]).is_some_and(|f| f.code == Code::Aac) {
+        return Err(bad());
+    }
+    let stream = std::io::Cursor::new(first).chain(file);
+    Ok(crate::library::Song::aac(
+        Box::new(stream),
+        std::time::Duration::ZERO,
+    ))
+}
+
 fn flac(file: &mut dyn File, end: u64) -> Result<(Vec<u8>, Range<u64>)> {
-    let mut head = bytes::<42>(file, 0)?;
+    let (offset, mut head) = untagged::<42>(file, end)?;
     // Keep only STREAMINFO. An advertised maximum coded frame larger
     // than a MiB is well beyond a full block of stereo 32-bit samples.
     if &head[..4] != b"fLaC"
@@ -72,7 +123,7 @@ fn flac(file: &mut dyn File, end: u64) -> Result<(Vec<u8>, Range<u64>)> {
     }
     let mut last = head[4] == 0x80;
     head[4] = 0x80;
-    let mut start = head.len() as u64;
+    let mut start = offset + head.len() as u64;
     for _ in 0..BLOCKS {
         if last {
             return Ok((head.to_vec(), start..end));
