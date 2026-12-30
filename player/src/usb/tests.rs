@@ -403,3 +403,40 @@ fn generated_quicktime_home_videos() {
         }
     }
 }
+
+/// Generate a 3840 by 2160 RGBA chart above five MiB. The top is
+/// red and half-transparent green. The bottom is blue and yellow,
+/// with every other column transparent.
+#[test]
+#[ignore = "generated UHD PNG in a disposable media directory"]
+fn a_4k_png_keeps_one_pixel_lines_and_transparency() {
+    let root = PathBuf::from(std::env::var_os("LUMO_USB_FIXTURE").unwrap());
+    let mut files = Catalog::default();
+    let photos = files.roots(&root, &[FAT]).unwrap().folders.remove(2);
+    let item = files.list(&photos.id).unwrap().remove(0);
+    for (id, size) in [
+        (item.art.as_deref().unwrap(), [782, 440]),
+        (item.id.as_str(), [1920, 1080]),
+    ] {
+        let image = files.picture(id).unwrap();
+        assert_eq!(image.size, size);
+        let [w, h] = size.map(usize::from);
+        assert_eq!(image.colors.len(), 3 * w * h);
+        for (y, line) in image.colors.chunks_exact(w * 3).enumerate() {
+            for (x, rgb) in line.as_chunks::<3>().0.iter().enumerate() {
+                let (start, end) = (x * 3840 / w, (x + 1) * 3840 / w);
+                // Count just the solid columns, including the last one
+                // when there are an odd number in this output pixel.
+                let solid = end.div_ceil(2) - start.div_ceil(2);
+                let value = ((255 * solid + (end - start) / 2) / (end - start)) as u8;
+                let expected = match (x < w / 2, y < h / 2) {
+                    (true, true) => [255, 0, 0],
+                    (false, true) => [0, 128, 0],
+                    (true, false) => [0, 0, value],
+                    (false, false) => [value, value, 0],
+                };
+                assert_eq!(*rgb, expected, "{x},{y}");
+            }
+        }
+    }
+}

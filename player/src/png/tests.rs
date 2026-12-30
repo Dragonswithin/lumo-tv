@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Files from another program, zlib 1.3 in Python, with each kind of block, of filter and of color.
 //! The tests know the formula of every point, so no picture has to be stored beside the file.
-use super::inflate::inflate;
 use super::*;
+
+fn inflate(packed: &[u8], length: usize) -> Option<Vec<u8>> {
+    let mut result = Vec::new();
+    super::inflate::rows(packed, 1, length, |row| {
+        result.extend_from_slice(row);
+        Some(())
+    })?;
+    Some(result)
+}
 
 const SIZE: [u16; 2] = [23, 17];
 const COLORS: &str = "\
@@ -210,4 +218,66 @@ fn damage_never_stops_the_program() {
     }
     // Many changes only make another color. If none did, the test would show nothing.
     assert!((1_000..19_000).contains(&read_again), "{read_again}");
+}
+
+#[test]
+fn fitting_an_odd_size_includes_every_pixel_in_the_average() {
+    let [width, height] = SIZE.map(usize::from);
+    let [w, h] = [7, 5];
+    let file = bytes(COLORS);
+    let full = read(&file, SIZE).unwrap();
+    let small = fitted(&file, [w as u16, h as u16]).unwrap();
+    let [out_w, out_h] = small.size.map(usize::from);
+    assert_eq!([out_w, out_h], [w, h]);
+    for y in 0..h {
+        for x in 0..w {
+            let mut mean = [0u32; 3];
+            let mut n = 0u32;
+            for v in y * height / h..(y + 1) * height / h {
+                for u in x * width / w..(x + 1) * width / w {
+                    let first = (v * width + u) * 3;
+                    for (c, total) in mean.iter_mut().enumerate() {
+                        *total += u32::from(full.colors[first + c]);
+                    }
+                    n += 1;
+                }
+            }
+            let at = (y * w + x) * 3;
+            assert_eq!(
+                small.colors[at..at + 3],
+                mean.map(|sum| ((sum + n / 2) / n) as u8)
+            );
+        }
+    }
+    assert_eq!(fitted(&file, SIZE).unwrap(), full);
+    assert!(fitted(&file, [0, 10]).is_none());
+}
+
+#[test]
+fn stored_blocks_and_rows_can_end_at_different_places() {
+    // Largest stored blocks. Their ends cut through the rows.
+    let (stride, height) = (403, 700);
+    let length = stride * height;
+    let bytes: Vec<_> = (0..length).map(|i| (i * 13) as u8).collect();
+    let mut packed = vec![0x78, 0x01];
+    let mut blocks = bytes.chunks(65535).peekable();
+    while let Some(block) = blocks.next() {
+        let len = block.len() as u16;
+        packed.push(u8::from(blocks.peek().is_none()));
+        packed.extend(len.to_le_bytes());
+        packed.extend((!len).to_le_bytes());
+        packed.extend_from_slice(block);
+    }
+    let mut seen = 0;
+    super::inflate::rows(&packed, stride, height, |row| {
+        assert_eq!(row, &bytes[seen..seen + stride]);
+        seen += stride;
+        row.fill(0);
+        Some(())
+    })
+    .unwrap();
+    assert_eq!(seen, length);
+    for wrong in [height - 1, height + 1] {
+        assert!(super::inflate::rows(&packed, stride, wrong, |_| Some(())).is_none());
+    }
 }

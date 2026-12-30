@@ -1662,3 +1662,27 @@ virtual size was 15,336 KiB. Back restored Jellyfin in 334 ms
 and Exit returned to HDMI-5 in 357 ms. All 45 measured transition
 intervals took one refresh each. The longest individual display
 call was 24.804 ms. No titles opened.
+
+## Fitting a 4K PNG from USB
+
+The first USB reader stopped at five MiB or 2,073,600 pixels.
+A full 3840 × 2160 RGBA image and a second RGB copy take
+more than 55 MiB together, before reading the file or preparing
+a tile. Player has 64 MiB for everything.
+
+The [reader](../../player/src/png.rs) now restores rows as they
+arrive, after they pass the 32 KiB history needed by the
+[decompressor](../../player/src/png/inflate.rs). It combines
+each rectangle into one output pixel, including thin lines that
+sampling one point would miss. The previous row, color sums and
+a bounded batch of rows take the place of the two large copies.
+Keep the [USB file limit](../lumo-player.md#usb-drive) at ten MiB.
+The smaller limits on artwork requested from servers stay in place.
+
+The host opened an 8,366,897-byte RGBA file, 3840 × 2160. Its
+top half had red and half-transparent green. Every other column
+on the bottom half was transparent. The test compared every output
+pixel in both the 782 × 440 tile and 1920 × 1080 viewer. Under
+a 64 MiB address limit, the optimized host test peaked at
+34,172 KiB virtual and 27,924 KiB resident. The screen still
+uses the viewer's resolution.

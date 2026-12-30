@@ -10,8 +10,6 @@
 //! and nothing here can fail in another way or take more memory than the largest picture.
 mod inflate;
 
-use inflate::inflate;
-
 const MARK: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -57,27 +55,24 @@ fn piece(file: &[u8]) -> Option<(&[u8; 4], &[u8], &[u8])> {
 
 /// Every row says how far each byte is away from what its neighbors let expect: the one at the left,
 /// the one above and the one between both. `step` is how far the left one is.
-fn restore(rows: &mut [u8], length: usize, step: usize) -> Option<()> {
-    let mut above = vec![0; length];
-    for row in rows.chunks_exact_mut(1 + length) {
-        let (filter, row) = row.split_first_mut()?;
-        for i in 0..length {
-            let (left, corner) = match i.checked_sub(step) {
-                Some(left) => (row[left], above[left]),
-                None => (0, 0),
-            };
-            let expected = match filter {
-                0 => break,
-                1 => left,
-                2 => above[i],
-                3 => ((u16::from(left) + u16::from(above[i])) / 2) as u8,
-                4 => nearest(left, above[i], corner),
-                _ => return None,
-            };
-            row[i] = row[i].wrapping_add(expected);
-        }
-        above.copy_from_slice(row);
+fn restore(row: &mut [u8], above: &mut [u8], step: usize) -> Option<()> {
+    let (filter, row) = row.split_first_mut()?;
+    for i in 0..row.len() {
+        let (left, corner) = match i.checked_sub(step) {
+            Some(left) => (row[left], above[left]),
+            None => (0, 0),
+        };
+        let expected = match filter {
+            0 => break,
+            1 => left,
+            2 => above[i],
+            3 => ((u16::from(left) + u16::from(above[i])) / 2) as u8,
+            4 => nearest(left, above[i], corner),
+            _ => return None,
+        };
+        row[i] = row[i].wrapping_add(expected);
     }
+    above.copy_from_slice(row);
     Some(())
 }
 
@@ -94,6 +89,16 @@ fn nearest(left: u8, above: u8, corner: u8) -> u8 {
 
 /// The picture in a file, if it is no larger than `most`.
 pub fn read(file: &[u8], most: [u16; 2]) -> Option<Image> {
+    decode(file, most, most)
+}
+
+/// The drive has no server to prepare a small copy. Accept up to
+/// 4096 pixels on either side for cinema-width and upright pictures.
+pub(crate) fn fitted(file: &[u8], room: [u16; 2]) -> Option<Image> {
+    decode(file, [4096, 4096], room)
+}
+
+fn decode(file: &[u8], most: [u16; 2], room: [u16; 2]) -> Option<Image> {
     let (kind, head, mut file) = piece(file.strip_prefix(MARK)?)?;
     let (size, rest) = head.split_first_chunk::<8>()?;
     let (width, height) = size.split_at(4);
@@ -107,12 +112,13 @@ pub fn read(file: &[u8], most: [u16; 2]) -> Option<Image> {
         return None;
     };
     let (form, step) = Form::read(form).filter(|_| is_small && kind == b"IHDR")?;
-    let mut palette = Vec::new();
-    let mut packed = Vec::new();
+    let mut palette = &[][..];
+    // The IDAT chunks together are always smaller than the file.
+    let mut packed = Vec::with_capacity(file.len());
     loop {
         let (kind, data, rest) = piece(file)?;
         match kind {
-            b"PLTE" => palette = data.as_chunks::<3>().0.to_vec(),
+            b"PLTE" => palette = data.as_chunks::<3>().0,
             b"IDAT" => packed.extend(data),
             b"IEND" => break,
             _ => {}
@@ -120,29 +126,76 @@ pub fn read(file: &[u8], most: [u16; 2]) -> Option<Image> {
         file = rest;
     }
     let [width, height] = size.map(usize::from);
-    let mut rows = inflate(&packed, height * (1 + width * step))?;
-    restore(&mut rows, width * step, step)?;
-    let mut colors = Vec::with_capacity(width * height * 3);
-    for row in rows.chunks_exact(1 + width * step) {
-        let row = &row[1..];
-        if form == Form::Colors {
-            colors.extend(row);
-            continue;
-        }
-        for point in row.chunks_exact(step) {
-            let color = match form {
-                Form::Palette => *palette.get(usize::from(point[0]))?,
-                Form::Gray | Form::GrayAlpha => [point[0]; 3],
-                Form::Colors | Form::ColorsAlpha => [point[0], point[1], point[2]],
-            };
-            let alpha = match form {
-                Form::GrayAlpha | Form::ColorsAlpha => point[step - 1].into(),
-                _ => 255,
-            };
-            colors.extend(color.map(|part| ((u32::from(part) * alpha + 127) / 255) as u8));
-        }
+    if room.contains(&0) {
+        return None;
     }
-    Some(Image { size, colors })
+    let [w, h] = crate::jpeg::fit([width, height], room);
+    let offset = width * step;
+    let mut above = vec![0; offset];
+    let mut colors = Vec::with_capacity(w.checked_mul(h)?.checked_mul(3)?);
+    let color = |point: &[u8]| {
+        let rgb = match form {
+            Form::Palette => *palette.get(usize::from(point[0]))?,
+            Form::Gray | Form::GrayAlpha => [point[0]; 3],
+            Form::Colors | Form::ColorsAlpha => [point[0], point[1], point[2]],
+        };
+        Some(match form {
+            Form::GrayAlpha | Form::ColorsAlpha => {
+                let alpha = u32::from(point[step - 1]);
+                rgb.map(|part| ((u32::from(part) * alpha + 127) / 255) as u8)
+            }
+            _ => rgb,
+        })
+    };
+    if [w, h] == [width, height] {
+        inflate::rows(&packed, offset + 1, height, |row| {
+            restore(row, &mut above, step)?;
+            if form == Form::Colors {
+                colors.extend_from_slice(&above);
+            } else {
+                for pixel in above.chunks_exact(step) {
+                    colors.extend(color(pixel)?);
+                }
+            }
+            Some(())
+        })?;
+    } else {
+        // Average every pixel in a rectangle. Picking just one would
+        // lose thin strokes in a screenshot. Even 4096² * 255 plus
+        // the allowance for rounding fits a u32.
+        let spans: Vec<_> = (0..w)
+            .map(|x| (x + 1) * width / w - x * width / w)
+            .collect();
+        let mut sums = vec![[0u32; 3]; w];
+        let (mut y, mut top, mut line) = (0, 0, 1);
+        inflate::rows(&packed, offset + 1, height, |row| {
+            restore(row, &mut above, step)?;
+            let mut pixels = above.chunks_exact(step);
+            for (sum, &across) in sums.iter_mut().zip(&spans) {
+                for pixel in pixels.by_ref().take(across) {
+                    let [r, g, b] = color(pixel)?.map(u32::from);
+                    sum[0] += r;
+                    sum[1] += g;
+                    sum[2] += b;
+                }
+            }
+            y += 1;
+            if y == line * height / h {
+                for (sum, &across) in sums.iter_mut().zip(&spans) {
+                    let count = ((y - top) * across) as u32;
+                    colors.extend(sum.map(|total| ((total + count / 2) / count) as u8));
+                    *sum = [0; 3];
+                }
+                top = y;
+                line += 1;
+            }
+            Some(())
+        })?;
+    }
+    Some(Image {
+        size: [w as u16, h as u16],
+        colors,
+    })
 }
 
 #[cfg(test)]

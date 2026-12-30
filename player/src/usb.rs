@@ -139,41 +139,6 @@ impl Drive {
     }
 }
 
-fn photo_png(bytes: &[u8], room: [u16; 2]) -> Option<png::Image> {
-    // PNG needs the previous rows to reverse its filters. Bound both
-    // the packed copy and all decoded rows before allocating them.
-    if bytes.len() > 5 << 20 {
-        return None;
-    }
-    let [width, height] = [16, 20].map(|at| {
-        bytes
-            .get(at..at + 4)?
-            .try_into()
-            .ok()
-            .map(u32::from_be_bytes)
-    });
-    let [width, height] = [width? as usize, height? as usize];
-    if width.checked_mul(height)? > 1920 * 1080 {
-        return None;
-    }
-    let full = png::read(bytes, [4096, 4096])?;
-    let [w, h] = jpeg::fit([width, height], room);
-    if w == width && h == height {
-        return Some(full);
-    }
-    let mut colors = Vec::with_capacity(w * h * 3);
-    for y in 0..h {
-        for x in 0..w {
-            let pixel = (y * height / h * width + x * width / w) * 3;
-            colors.extend_from_slice(&full.colors[pixel..pixel + 3]);
-        }
-    }
-    Some(png::Image {
-        size: [w as u16, h as u16],
-        colors,
-    })
-}
-
 impl Pictures for Catalog {
     fn picture(&self, name: &str) -> Option<Art> {
         let (id, room) = match name.strip_suffix("-small") {
@@ -190,7 +155,7 @@ impl Pictures for Catalog {
             return None;
         }
         let png::Image { size, colors } = if bytes.starts_with(b"\x89PNG") {
-            photo_png(&bytes, room)?
+            png::fitted(&bytes, room)?
         } else {
             jpeg::read(&bytes, room)?
         };

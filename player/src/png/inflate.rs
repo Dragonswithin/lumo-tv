@@ -167,8 +167,38 @@ fn usual() -> Option<[Codes; 2]> {
     Some([Codes::new(&lengths)?, Codes::new(&[5; 32])?])
 }
 
-/// Exactly this many bytes, or nothing.
-pub fn inflate(packed: &[u8], length: usize) -> Option<Vec<u8>> {
+/// A length and distance can refer back at most 32 KiB. Once an
+/// entire row is older, the PNG filters may safely change its bytes.
+const HISTORY: usize = 32 << 10;
+
+fn deliver(
+    out: &mut Vec<u8>,
+    stride: usize,
+    remaining: &mut usize,
+    row: &mut impl FnMut(&mut [u8]) -> Option<()>,
+) -> Option<()> {
+    let ready = (out.len() - HISTORY) / stride * stride;
+    for bytes in out[..ready].chunks_exact_mut(stride) {
+        row(bytes)?;
+    }
+    out.copy_within(ready.., 0);
+    out.truncate(out.len() - ready);
+    *remaining -= ready;
+    Some(())
+}
+
+/// Give the caller one complete row at a time. It must discard the
+/// result if a later row fails or the total length is wrong.
+pub fn rows(
+    packed: &[u8],
+    stride: usize,
+    height: usize,
+    mut row: impl FnMut(&mut [u8]) -> Option<()>,
+) -> Option<()> {
+    let mut remaining = stride.checked_mul(height)?;
+    if stride == 0 || stride > HISTORY {
+        return None;
+    }
     let (head, data) = packed.split_first_chunk::<2>()?;
     // The method and the check of both bytes, and no words that both sides know beforehand.
     if head[0] & 15 != 8 || head[1] & 32 != 0 || u16::from_be_bytes(*head) % 31 != 0 {
@@ -179,17 +209,22 @@ pub fn inflate(packed: &[u8], length: usize) -> Option<Vec<u8>> {
         held: 0,
         count: 0,
     };
-    let mut out = Vec::with_capacity(length);
+    // Release rows at 64 KiB. A single stored block can add 65,535
+    // bytes before the next opportunity to release them.
+    let mut out = Vec::with_capacity(remaining.min(4 * HISTORY));
     loop {
         let is_last = from.take(1)? == 1;
         let [literals, distances] = match from.take(2)? {
             0 => {
                 from.drop(from.count % 8)?;
                 let [count, check] = [from.take(16)?, from.take(16)?];
-                if count ^ check != 0xffff || count > length - out.len() {
+                if count ^ check != 0xffff || count > remaining - out.len() {
                     return None;
                 }
-                out.extend(from.bytes(count)?);
+                out.extend_from_slice(from.bytes(count)?);
+                if out.len() >= 2 * HISTORY {
+                    deliver(&mut out, stride, &mut remaining, &mut row)?;
+                }
                 if is_last {
                     break;
                 }
@@ -211,7 +246,7 @@ pub fn inflate(packed: &[u8], length: usize) -> Option<Vec<u8>> {
                 let (base, bits) = *LENGTHS.get(symbol - 257)?;
                 usize::from(base) + from.take(bits.into())?
             };
-            if out.len() + copy > length {
+            if out.len() + copy > remaining {
                 return None;
             }
             if copy != 0 {
@@ -226,10 +261,19 @@ pub fn inflate(packed: &[u8], length: usize) -> Option<Vec<u8>> {
                     left -= part;
                 }
             }
+            if out.len() >= 2 * HISTORY {
+                deliver(&mut out, stride, &mut remaining, &mut row)?;
+            }
         }
         if is_last {
             break;
         }
     }
-    (out.len() == length).then_some(out)
+    if out.len() != remaining {
+        return None;
+    }
+    for bytes in out.chunks_exact_mut(stride) {
+        row(bytes)?;
+    }
+    Some(())
 }
