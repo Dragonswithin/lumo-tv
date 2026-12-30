@@ -88,7 +88,7 @@ pub fn supervise() -> Result<()> {
             return Err(ErrorKind::PermissionDenied.into());
         }
     }
-    crate::offline::isolate(libc::CLONE_NEWNS | libc::CLONE_NEWIPC, false)?;
+    crate::offline::isolate(libc::CLONE_NEWNS | libc::CLONE_NEWIPC)?;
     mount(c"none", c"/", libc::MS_PRIVATE | libc::MS_REC, c"")?;
     assemble(Path::new(&engine), Path::new(&pages), Path::new(&keep))?;
     mount(c"tmpfs", c"/tmp", PRIVATE, c"mode=0700,size=1m")?;

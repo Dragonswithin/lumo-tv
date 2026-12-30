@@ -39,7 +39,7 @@ pub fn run(store: &Store, care: Care) -> std::result::Result<Health, Trouble> {
         Err(Trouble::HomeDamaged) => return Ok(Health::Hopeless),
         found => found?,
     };
-    offline::isolate(libc::CLONE_NEWIPC, false)?;
+    offline::isolate(libc::CLONE_NEWIPC)?;
     let loops = place::alone(store, &image)?;
     let system = loops.nodes.join(SYSTEM);
     // An empty folder of the image.

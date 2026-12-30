@@ -63,10 +63,7 @@ pub(super) fn prepare(folders: Folders<'_>, limit: u32) -> Result<(Group, File)>
     unsafe {
         libc::umask(0);
     }
-    crate::offline::isolate(
-        libc::CLONE_NEWNS | libc::CLONE_NEWIPC | libc::CLONE_NEWPID,
-        false,
-    )?;
+    crate::offline::isolate(libc::CLONE_NEWNS | libc::CLONE_NEWIPC | libc::CLONE_NEWPID)?;
     mount(c"/", c"none", libc::MS_PRIVATE | libc::MS_REC, c"")?;
     let Folders { root, disk } = folders;
     for path in [root, disk] {

@@ -19,11 +19,7 @@ fn check(n: i32) -> Result<i32> {
     }
 }
 
-fn verify(
-    devices: &str,
-    loopback_up: bool,
-    mut flags: impl FnMut(&str) -> Result<i32>,
-) -> Result<()> {
+fn verify(devices: &str, mut flags: impl FnMut(&str) -> Result<i32>) -> Result<()> {
     let mut lo = false;
     let mut sit = false;
     let mut lines = devices.lines();
@@ -38,9 +34,7 @@ fn verify(
         match name.trim() {
             "lo" if !lo => {
                 let state = flags("lo")?;
-                require(
-                    state & libc::IFF_LOOPBACK != 0 && (state & libc::IFF_UP != 0) == loopback_up,
-                )?;
+                require(state & libc::IFF_LOOPBACK != 0 && state & libc::IFF_UP == 0)?;
                 lo = true;
             }
             // 3.10 sometimes creates a dormant IPv6 tunnel on its own.
@@ -65,9 +59,10 @@ fn interface(socket: &OwnedFd, name: &str) -> Result<libc::ifreq> {
     Ok(req)
 }
 
-/// Only in the single-threaded monitor or tab child. The private HTTPS
-/// fixture alone needs a working loopback. No interface of the TV changes.
-pub(super) fn isolate(extra: i32, local_tls: bool) -> Result<()> {
+/// Only in a process with a single thread: the monitor, a tab's child or `repair`. `extra`
+/// names more namespaces to leave. Not even the loopback is up afterwards. No interface of
+/// the TV changes.
+pub(super) fn isolate(extra: i32) -> Result<()> {
     let outer = fs::File::open("/proc/self/ns/net")?;
     // SAFETY: this child has not spawned any workload threads.
     check(unsafe { libc::unshare(extra | libc::CLONE_NEWNET) })?;
@@ -80,28 +75,11 @@ pub(super) fn isolate(extra: i32, local_tls: bool) -> Result<()> {
             0,
         ))?)
     };
-    let audit = |up| {
-        verify(&fs::read_to_string("/proc/self/net/dev")?, up, |name| {
-            let req = interface(&socket, name)?;
-            // SAFETY: SIOCGIFFLAGS filled the flags member.
-            Ok(unsafe { req.ifr_ifru.ifru_flags } as i32)
-        })
-    };
-    audit(false)?;
-    if local_tls {
-        let mut req = interface(&socket, "lo")?;
-        // SAFETY: this is the verified, initially down, private loopback.
-        unsafe {
-            req.ifr_ifru.ifru_flags |= libc::IFF_UP as i16;
-            check(libc::ioctl(
-                socket.as_raw_fd(),
-                libc::SIOCSIFFLAGS as _,
-                &req,
-            ))?;
-        }
-        audit(true)?;
-    }
-    Ok(())
+    verify(&fs::read_to_string("/proc/self/net/dev")?, |name| {
+        let req = interface(&socket, name)?;
+        // SAFETY: SIOCGIFFLAGS filled the flags member.
+        Ok(unsafe { req.ifr_ifru.ifru_flags } as i32)
+    })
 }
 
 #[cfg(test)]
@@ -113,7 +91,7 @@ mod tests {
         let read = |name: &str| Ok(if name == "lo" { libc::IFF_LOOPBACK } else { 0 });
         let header = "Inter-| Receive | Transmit\n face |bytes\n";
         let down = format!("{header} lo: 0\n sit0: 0\n");
-        assert!(verify(&down, false, read).is_ok());
+        assert!(verify(&down, read).is_ok());
         for bad in [
             "",
             " lo: 0\n lo: 0",
@@ -122,13 +100,13 @@ mod tests {
             "lo: 0\n wlan0: 0",
             "lo: 0\nmalformed",
         ] {
-            assert!(verify(&format!("{header}{bad}"), false, read).is_err());
+            assert!(verify(&format!("{header}{bad}"), read).is_err());
         }
-        assert!(verify("lo: 0", false, read).is_err());
-        assert!(verify(&down, false, |_| Ok(0)).is_err());
-        assert!(verify(&down, false, |_| Err(ErrorKind::InvalidData.into())).is_err());
+        assert!(verify("lo: 0", read).is_err());
+        assert!(verify(&down, |_| Ok(0)).is_err());
+        assert!(verify(&down, |_| Err(ErrorKind::InvalidData.into())).is_err());
         assert!(
-            verify(&down, false, |n| Ok(if n == "lo" {
+            verify(&down, |n| Ok(if n == "lo" {
                 libc::IFF_LOOPBACK
             } else {
                 libc::IFF_UP
@@ -138,12 +116,9 @@ mod tests {
     }
 
     #[test]
-    fn require_exact_loopback_state() {
+    fn a_loopback_that_is_up_is_refused() {
         let lo = "Inter-| Receive | Transmit\n face |bytes\n lo: 0";
-        for up in [false, true] {
-            let flags = libc::IFF_LOOPBACK | if up { libc::IFF_UP } else { 0 };
-            assert!(verify(lo, up, |_| Ok(flags)).is_ok());
-            assert!(verify(lo, !up, |_| Ok(flags)).is_err());
-        }
+        assert!(verify(lo, |_| Ok(libc::IFF_LOOPBACK)).is_ok());
+        assert!(verify(lo, |_| Ok(libc::IFF_LOOPBACK | libc::IFF_UP)).is_err());
     }
 }

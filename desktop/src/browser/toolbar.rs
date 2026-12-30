@@ -224,9 +224,11 @@ mod tests {
             Request::Tab(2, 9, Act::Open("desk"))
         );
         assert_eq!(parse([b'W', 255, 3, 1]).unwrap(), Request::Frame(3, true));
-        // Page 5 is the page with its own test server in the old driver.
+        // The image has the same numbers.
+        let start = Request::Tab(0, 1, Act::Open("start"));
+        assert_eq!(parse([b'O', 0, 1, 5]).unwrap(), start);
         for bad in [
-            [b'O', 0, 1, 5],
+            [b'O', 0, 1, 6],
             [b'O', 3, 1, 0],
             [b'W', 0, 1, 1],
             [b'W', 255, 1, 2],
