@@ -32,6 +32,7 @@ impl super::Visit {
 #[derive(Clone, Debug)]
 pub(super) struct Visit {
     pub(super) ticket: u64,
+    pub(super) keep_awake: bool,
     pub(super) until: Option<Instant>,
     id: String,
     key: Option<Command>,
@@ -50,6 +51,7 @@ impl Visit {
         Self {
             ticket,
             until: Some(now + Duration::from_secs(45)),
+            keep_awake: false,
             id: row.strip_prefix("web.").unwrap_or_default().to_owned(),
             key: None,
             is_used: false,
@@ -61,8 +63,12 @@ impl Visit {
             picture: WebView::Opening,
         }
     }
+    pub(super) fn shown(&self) -> bool {
+        self.shown != 0 && valid_id(&self.id)
+    }
+
     pub(super) fn foreground(&self) -> Option<String> {
-        (self.shown != 0 && valid_id(&self.id)).then(|| format!("web.{}", self.id))
+        self.shown().then(|| format!("web.{}", self.id))
     }
 
     pub(super) fn picture(&self) -> WebView {
@@ -522,6 +528,15 @@ impl Tv {
         web.is_some_and(|web| web.ticket == ticket && web.is_used)
     }
 
+    /// Applied once by the local launcher. A web page cannot request it.
+    pub fn web_keep_awake(&mut self, ticket: u64) {
+        if let Some(web) = self.hub.as_mut().and_then(|visit| visit.web.as_mut())
+            && web.ticket == ticket
+        {
+            web.keep_awake = true;
+        }
+    }
+
     pub fn web_picture(&mut self, ticket: u64, frame: Frame) {
         if let Some(visit) = &mut self.hub
             && let Some(web) = &mut visit.web
@@ -622,6 +637,24 @@ mod tests {
         assert_eq!(tv.foreground().as_deref(), Some("web.test"));
         tv.web_begin_entry(7, true);
         assert_eq!(tv.foreground(), None);
+    }
+
+    #[test]
+    fn a_web_opt_in_needs_the_matching_visit_and_a_shown_picture() {
+        use crate::screen::scene;
+        let now = Instant::now();
+        let mut tv = Tv::with_app(now);
+        tv.web_keep_awake(6);
+        tv.web_picture(7, frame());
+        tv.presented(&scene(&tv, false));
+        assert!(!tv.app_keeps_awake());
+        tv.web_keep_awake(7);
+        assert!(tv.app_keeps_awake());
+        tv.web_stopped(7, now);
+        assert!(!tv.app_keeps_awake());
+        let mut opening = Tv::with_app(now);
+        opening.web_keep_awake(7);
+        assert!(!opening.app_keeps_awake());
     }
 
     #[test]

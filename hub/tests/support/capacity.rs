@@ -12,6 +12,7 @@ pub fn supply(folder: &Path, series: char) {
     for number in 1..=MAX_APPS {
         let mut app = Package {
             format: 1,
+            keep_awake: false,
             id: id(series, number),
             title: format!("Capacity {series}{number:02}"),
             version: 1,

@@ -289,6 +289,9 @@ impl Hub {
                 publisher(new),
                 new.version
             );
+            if new.keep_awake {
+                help.push_str(" Keeps the TV on while open.");
+            }
             help.push_str(&format!(" {}. {}", new.title, new.summary));
             let mut row = self.action(verb, title, &format!("{verb}.{id}"), &size, &help);
             if installed.is_none() && self.library.apps.len() >= MAX_APPS {

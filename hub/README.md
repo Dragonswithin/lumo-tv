@@ -51,6 +51,17 @@ Exit opens the first page. The TV discards local browser data when the app close
 See [the third-party app list](../web/README.md#find-an-app) for the
 reviewed downloads and server requirements.
 
+## Automatic power off
+
+Hub pages and ordinary idle apps follow the TV’s no-signal timer. Pressing
+a key or using a pointer or controller in an app counts as activity.
+A local clock or photo frame can keep the TV on while it is in front.
+Add `"keep_awake": true` alongside `"version": 1` in its package. The
+store discloses this before installation. For a [Web app](../web/README.md),
+include an empty file named `lumo-keep-awake` beside `index.html` before
+packaging. Leaving the app restores the usual timer. The separate sleep
+timer and the Power button still work.
+
 ## Local App Store
 
 The store accepts small applications made for this remote. The sample

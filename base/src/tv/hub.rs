@@ -49,6 +49,8 @@ struct Pending {
 pub(super) struct Visit {
     shortcut: Option<shortcut::Shortcut>,
     cards: cards::Cards,
+    /// The opt-in expires at the next page, even within a package.
+    keep_awake: bool,
     player: Option<player::Visit>,
     web: Option<web::Visit>,
     web_offers: Vec<String>,
@@ -188,6 +190,31 @@ impl Tv {
         {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
             visit.presented = false;
+        }
+    }
+
+    fn active_app(&self) -> Option<&Visit> {
+        self.hub.as_deref().filter(|visit| {
+            self.input == Input::APP
+                && self.screen_on()
+                && self.hub_ready()
+                && (visit.name.starts_with("run.")
+                    || visit.player.is_some()
+                    || visit.web.as_ref().is_some_and(web::Visit::shown))
+        })
+    }
+
+    pub(super) fn app_keeps_awake(&self) -> bool {
+        self.active_app().is_some_and(|visit| {
+            visit.keep_awake || visit.web.as_ref().is_some_and(|web| web.keep_awake)
+        })
+    }
+
+    /// Call only for real keyboard, pointer or controller input accepted
+    /// by the foreground app. Paints and device polling are not activity.
+    pub fn app_activity(&mut self, now: Instant) {
+        if self.active_app().is_some() {
+            self.timers.used(now);
         }
     }
 
@@ -573,6 +600,8 @@ impl Tv {
             visit.cards.read(lines);
         }
         visit.pending = None;
+        visit.keep_awake =
+            name.starts_with("run.") && lines.iter().any(|line| line == hub::KEEP_AWAKE);
         visit.receive(step, name, page);
         if sockets != self.sockets() {
             self.refresh_hub(now);

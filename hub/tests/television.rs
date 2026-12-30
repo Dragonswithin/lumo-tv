@@ -667,6 +667,63 @@ fn catalog_ids_cannot_turn_an_app_into_a_named_input() {
 }
 
 #[test]
+fn only_an_open_opted_in_package_suspends_automatic_power_off() {
+    use lumo_base::settings::general::SLEEP_TIMER;
+    use lumo_hub::library::{Catalog, Installed};
+
+    let mut room = Room::new("display");
+    let mut app = Catalog::load(&catalog())
+        .offers
+        .remove("scoreboard")
+        .unwrap();
+    app.keep_awake = true;
+    let library = Library {
+        apps: vec![Installed { app, enabled: true }],
+        ..Default::default()
+    };
+    library.save(&room.files.0).unwrap();
+    room.app = Hub::open(&room.files.0, &catalog()).unwrap();
+    room.keys("home ok");
+    room.at("run.scoreboard.0.0.0", "button0");
+    room.now += Duration::from_secs(11 * 60);
+    assert_eq!(room.tv.pass(room.now), None);
+    assert!(room.tv.hub_ready());
+    room.at("run.scoreboard.0.0.0", "button0");
+    room.tv.change(&SLEEP_TIMER, 1, room.now);
+    assert_eq!(
+        room.tv.pass(room.now + Duration::from_secs(30 * 60)),
+        Some(Order::Off)
+    );
+
+    let mut room = Room::new("return");
+    library.save(&room.files.0).unwrap();
+    room.app = Hub::open(&room.files.0, &catalog()).unwrap();
+    room.keys("home ok back");
+    room.at("watch", "app.scoreboard");
+    room.tv.app_activity(room.now + Duration::from_secs(8 * 60));
+    assert_eq!(
+        room.tv.pass(room.now + Duration::from_secs(10 * 60)),
+        Some(Order::Off)
+    );
+}
+
+#[test]
+fn an_ordinary_app_needs_a_key_or_real_input_to_stay_on() {
+    let mut room = Room::new("activity");
+    room.keys("home ok down down ok ok ok");
+    room.at("run.scoreboard.0.0.0", "button0");
+    room.now += Duration::from_secs(8 * 60);
+    room.tv.app_activity(room.now);
+    room.now += Duration::from_secs(8 * 60);
+    assert_eq!(room.tv.pass(room.now), None);
+    room.keys("down");
+    room.now += Duration::from_secs(8 * 60);
+    assert_eq!(room.tv.pass(room.now), None);
+    room.now += Duration::from_secs(2 * 60);
+    assert_eq!(room.tv.pass(room.now), Some(Order::Off));
+}
+
+#[test]
 fn changed_areas_produce_the_same_screen_as_a_fresh_draw() {
     let mut room = Room::new("pixels");
     let mut view = View::new();

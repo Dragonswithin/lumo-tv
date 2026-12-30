@@ -8,6 +8,8 @@ pub const NAME: &str = "Lumo Hub";
 /// Sent once down the existing supervision pipe, only after the socket
 /// and library are both ready. No background polling is needed.
 pub const READY: &str = "Lumo Hub ready";
+/// Only on the run page of an enabled local app.
+pub const KEEP_AWAKE: &str = r#"{"keep_awake":true}"#;
 pub const ROOT: &str = "watch";
 pub const PREFIX: &str = "hub/";
 /// Twelve locally installed apps, Web apps, Player, App Store and Inputs.

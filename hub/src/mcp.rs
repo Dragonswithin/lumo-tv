@@ -111,6 +111,8 @@ impl Hub {
                         "installed_version":installed.map(|item|item.app.version),
                         "installed_title":installed.map(|item|&item.app.title),
                         "installed_bytes":installed.map(|item|item.app.bytes()),
+                        "installed_keep_awake":installed.map(|item|item.app.keep_awake),
+                        "available_keep_awake":offer.map(|app|app.keep_awake),
                         "installed_publisher":installed.and_then(|item|item.app.publisher()),
                         "available_title":offer.map(|app|&app.title),
                         "available_bytes":offer.map(|app|app.bytes()),
@@ -164,7 +166,7 @@ impl Hub {
                 }
                 json!({"id":id,"title":app.title,"summary":app.summary,"version":app.version,
                     "first_screen":app.screens.first(),"screens":app.screens.len(),"publisher":app.publisher(),
-                    "permissions":[],"bytes":app.bytes()})
+                    "keep_awake":app.keep_awake,"permissions":[],"bytes":app.bytes()})
             }
             "plan_favorites" | "commit" => {
                 if !editable {

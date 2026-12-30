@@ -170,6 +170,14 @@ impl Hub {
         } else {
             lines.extend(page.lines(address));
         }
+        if let Some((id, _)) = package::Position::read(name)
+            && self
+                .library
+                .app(id)
+                .is_some_and(|item| item.enabled && item.app.keep_awake)
+        {
+            lines.push(lumo_line::hub::KEEP_AWAKE.to_owned());
+        }
         Ok(lines)
     }
 

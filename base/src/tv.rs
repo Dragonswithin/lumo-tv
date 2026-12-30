@@ -746,7 +746,10 @@ impl Tv {
             // Audio-only playback can have no TV signal for hours. A menu
             // or an idle Hub is still subject to the no-signal timer.
             self.film.is_shown = self.film_active();
-            self.timers.picture(self.film.is_shown, now);
+            // A clock can keep the TV awake without pretending to be
+            // a movie. The separate sleep timer still takes priority.
+            self.timers
+                .picture(self.film.is_shown || self.app_keeps_awake(), now);
             self.ensure_input_choice(now);
         }
         self.timers.unneeded(self.casting.unneeded());
