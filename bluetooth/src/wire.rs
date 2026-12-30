@@ -133,11 +133,9 @@ impl Wire {
     fn event(&self, bytes: &mut [u8]) -> bool {
         // Check the event type and length before it changes link state
         // or reaches a host handler that assumes a well-formed event.
-        if matches!(
-            Event::from_hci_bytes_complete(bytes),
-            Err(_) | Ok(Event::Unknown { .. })
-        ) {
-            return false;
+        match Event::from_hci_bytes_complete(bytes) {
+            Err(_) | Ok(Event::Unknown { .. }) => return false,
+            Ok(event) => diagnostics::observe(&event),
         }
         let (op, status) = match bytes {
             [0x0e, _, _, lo, hi, status, ..] => (u16::from_le_bytes([*lo, *hi]), status),
@@ -185,6 +183,7 @@ impl Wire {
         let links = self.links.borrow();
         if let Some((id, _, due)) = first.as_mut() {
             if links.belongs_to_input(*id) {
+                diagnostics::skipped(false);
                 *first = None;
             } else if !links.awaiting_phone(*id) || Pin::new(due).poll(cx).is_ready() {
                 return Ok(first.take().map(|(_, packet, _)| packet));
@@ -226,7 +225,7 @@ impl Transport for Wire {
             match self.next_packet(cx) {
                 Ok(Some((kind, mut bytes))) => {
                     if matches!(kind, PacketKind::Event) && !self.event(&mut bytes) {
-                        diagnostics::skipped();
+                        diagnostics::skipped(true);
                         cx.waker().wake_by_ref();
                         return Poll::Pending;
                     }
@@ -236,6 +235,7 @@ impl Transport for Wire {
                     })? {
                         Poll::Ready(Ok((kind, bytes)))
                     } else {
+                        diagnostics::skipped(matches!(kind, PacketKind::Event));
                         cx.waker().wake_by_ref();
                         Poll::Pending
                     }

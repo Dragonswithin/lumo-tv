@@ -70,31 +70,17 @@ pub fn source(file: &str) -> u8 {
     FILES.iter().position(|&f| name == f).unwrap_or(0) as u8
 }
 
-pub const SIZE: usize = 18;
+// Twelve bytes for the exit site and controller, then nine u32 totals.
+// Eight links leave room for recent disconnects beside four active links.
+pub const HEADER: usize = 48;
+pub const LINKS: usize = 8;
+pub const SIZE: usize = HEADER + LINKS * 12;
+const _: () = assert!(SIZE <= 384);
 pub struct Report(pub [u8; SIZE]);
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let [
-            reason,
-            file,
-            a,
-            b,
-            c,
-            d,
-            lo,
-            hi,
-            scan,
-            answered,
-            status,
-            retry,
-            z0,
-            z1,
-            p0,
-            p1,
-            e0,
-            e1,
-        ] = self.0;
+        let [reason, file, a, b, c, d, lo, hi, scan, answered, status, ..] = self.0;
         let word = REASONS.get(reason as usize).unwrap_or(&"unknown");
         write!(f, "{word}")?;
         if reason == Reason::Panic as u8 {
@@ -114,13 +100,38 @@ impl fmt::Display for Report {
                 write!(f, " unanswered")?;
             }
         }
-        write!(
-            f,
-            " retries {retry} empty {} partial {} skipped {}",
-            u16::from_le_bytes([z0, z1]),
-            u16::from_le_bytes([p0, p1]),
-            u16::from_le_bytes([e0, e1])
-        )
+        let totals = self.0[12..HEADER].as_chunks::<4>().0;
+        write!(f, " retries {}", u32::from_le_bytes(totals[0]))?;
+        for (name, counts) in ["events", "ACL"]
+            .into_iter()
+            .zip(totals[1..].as_chunks::<4>().0)
+        {
+            let [received, empty, partial, skipped] = counts.map(u32::from_le_bytes);
+            write!(
+                f,
+                " {name} received {received} empty {empty} partial {partial} skipped {skipped}"
+            )?;
+        }
+        for (i, &[a, b, c, d, e, g, reason, state, h, j, k, l]) in
+            self.0[HEADER..].as_chunks::<12>().0.iter().enumerate()
+        {
+            let interval = u32::from(u16::from_le_bytes([a, b])) * 5; // 1.25 ms units
+            let latency = u16::from_le_bytes([c, d]);
+            let timeout = u32::from(u16::from_le_bytes([e, g])) * 10;
+            let seconds = u32::from_le_bytes([h, j, k, l]);
+            match state {
+                1 => write!(f, " link {} active", i + 1)?,
+                2 => write!(f, " link {} reason {reason:02x}", i + 1)?,
+                _ => continue,
+            }
+            write!(
+                f,
+                " interval {}.{:02}ms latency {latency} timeout {timeout}ms connected {seconds}s",
+                interval / 4,
+                interval % 4 * 25
+            )?;
+        }
+        Ok(())
     }
 }
 
