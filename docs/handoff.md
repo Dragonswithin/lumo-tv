@@ -634,9 +634,9 @@ preceded the software update. Never use that chip player build again.
 
 The owner's [standing permission for TV testing](board.md#when-a-change-is-allowed)
 applies only to the designated set during the current testing stage.
-Coordinate a single slot before connecting and
-make one change at a time. Give ten seconds' notice before a planned
-restart and again before interrupting the input. A hold suspends all
+Coordinate a single slot before connecting and make one change at
+a time. The owner waived advance notices for planned restarts and
+input changes. Respect sound and screen limits. A hold suspends all
 access, including status reads, until the owner releases the TV. Restore
 the original input and hand back the verified state and outstanding issues.
 

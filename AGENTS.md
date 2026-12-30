@@ -88,15 +88,29 @@ reviewer have to.
 - **Optional.** Only the [base system](docs/board.md#the-base-and-the-extras) is
   required. The person using the TV can turn off or remove everything Lumo adds
   to it. Build each extra as its own part. The base never needs one.
-- **When.** In the emulator at any time. On the TV only one change at a time,
-  after its guest checks passed and the owner approved that change by name.
+- **Real TV testing.** Ken grants standing permission at this stage to test
+  Lumo on his M60-D1, including normal updates of guest-checked builds,
+  their planned restart, input changes and playback. Do not request fresh
+  approval per build or test. After the relevant guest checks, prioritize
+  real measurements. Change one thing at a time and use the
+  [board procedure](docs/board.md#when-a-change-is-allowed).
+- **Owner holds.** When Ken asks to use the TV or puts testing on hold,
+  pause all physical access, including status reads, across sessions and
+  helpers. Resume only when he releases it. An estimated duration never
+  ends a hold. Coordinate one TV slot at a time. Ken waived advance
+  notices for planned restarts and input changes on December 29, 2026.
+  Follow his current sound and screen limits. Restore the original
+  input and hand back the verified state.
+  When Ken is away, use telemetry and record what remains unobserved.
 
 ## Protect the TV
 
-- Use saved, redacted observations first. Limit any physical comparison
-  to known non-mutating reads with no risk to boot, storage or device
-  state. No experimental code, device writes, service restarts, reboots,
-  boot changes, unknown buses or registers, or recovery tests on the set.
+- Use saved, redacted observations first. For hardware investigation,
+  use only known non-mutating reads. Keep unqualified prototypes, raw
+  device writes, ad hoc service restarts or reboots, boot changes, unknown
+  buses or registers and recovery tests off the set. Use the normal
+  updater for qualified releases. The testing grant preserves every
+  locked boundary and excludes destructive work.
 - Use existing hardware only and keep the case closed. Assume no vendor
   assistance. Use independent evidence and say plainly when recovery is
   unverified. A backup or an emulator result cannot establish recovery
@@ -117,7 +131,8 @@ reviewer have to.
 Build replacement applications in the emulator first. A complete
 replacement can occupy the original role in a disposable guest. Keeping
 both programs installed is optional. Discard the guest after a comparison
-and verify that the reference stayed unchanged. Nothing here authorizes a physical rollout.
+and verify that the reference stayed unchanged. Follow the standing TV
+testing rule above.
 
 Design the primary UI for Lumo Remote alone. Every page and escape path
 must work with its existing controls. Preserve the Android client's API,
@@ -128,6 +143,19 @@ keyboard, mouse and gamepad events inside an app that explicitly accepts
 them. The rear buttons above are for first pairing, before a phone is
 available.
 
+**Test only what changed.** Standing order from Ken, December 28, 2026,
+for every version, session and helper:
+
+- A check that passed on an earlier version is not run again, in the
+  emulator or on the TV, unless the change touches what it checks.
+- A package gets one start in the emulator, because the package is new,
+  and one run over its changed parts. Unit tests and lint run only for
+  the crates that changed.
+- A package ships with what is ready. Unfinished parts go into the next.
+- Use the recorded number of an earlier run as the control.
+- Follow the [fixed fallback rule](#one-guest-start-and-one-fixed-fallback).
+  Run `make own-work` before a commit.
+
 Prefer `make reproduce`, `make review` and `make test` for the host tools.
 Use the shortest check that answers the question. For a new experiment,
 state what would distinguish the outcomes and stop when that evidence
@@ -136,11 +164,11 @@ emulator and virtual remote off the desktop unless the owner explicitly
 requests a visible session.
 
 Follow [one change at a time](docs/changes/README.md) in the guest and
-in any separately authorized future rollout. Record the exact starting
+on the TV. Record the exact starting
 state, intended difference, control, outcome, regressions and undo for
 each candidate. Keep independent candidates separate. Before considering
 the next change, confirm the previous result or its reversal and update
-the baseline. An emulator result never authorizes a physical change.
+the baseline. A guest result cannot override an owner hold.
 
 Keep physical readings, emulator observations and hypotheses distinct.
 Record the build, input, units, control, result and remaining uncertainty.

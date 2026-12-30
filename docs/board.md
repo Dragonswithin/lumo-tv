@@ -213,10 +213,12 @@ owner's choice survives a restart. Every extra follows these rules:
    one update and restart once. Check the files, access, services and
    screen, then record the result before another update.
 
-Coordinate a single slot across sessions before connecting. Give ten
-seconds' notice before a planned restart and again before interrupting
-the input. Return to the original input after testing. When the owner
-is away, report measurements and leave in-room observations unconfirmed.
+Coordinate a single slot across sessions before connecting. On
+December 29, 2026 the owner waived advance notices for planned
+restarts and input changes on this TV. Respect current sound and
+screen limits. Return to the original input after testing. When the
+owner is away, report measurements and leave in-room observations
+unconfirmed.
 
 **An owner hold overrides the testing grant.** Pause all TV access,
 including status reads, in every session and helper until the owner
