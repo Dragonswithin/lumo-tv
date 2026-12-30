@@ -31,8 +31,8 @@ pub(super) fn catalog() -> Vec<Value> {
         ),
         tool(
             "player_list",
-            "List one folder, show, season, artist, album or audiobook by the ID from an earlier read. A photo opens only on the TV.",
-            json!({"id":list(),"offset":offset(),"limit":limit()}),
+            "List a folder or collection by ID. For pm-videos or pm-short, video_info=true reads only the codec, coded dimensions, references, average rate in thousandths of a frame per second and rotation flag at one zero-based offset. No playback.",
+            json!({"id":list(),"offset":offset(),"limit":limit(),"video_info":{"type":"boolean"}}),
             &["id"],
             true,
         ),
@@ -159,8 +159,16 @@ fn read(
         "player_home" if only(args,&["offset","limit"])=>library.home().map(|home|
             json!({"continue_watching":win.items(&home.begun),"next_episodes":win.items(&home.next),"recently_added":win.items(&home.added),"folders":win.items(&home.folders),
                 "not_answering":home.silent.as_ref().map(|(server,_)|server)})),
-        "player_list" if only(args,&["id","offset","limit"])=>library.list(list(args)?)
-            .map(|list|win.items(&list)),
+        "player_list" if only(args,&["id","offset","limit","video_info"])=>{
+            let id = list(args)?;
+            match args.get("video_info") {
+                None | Some(Value::Bool(false)) => library.list(id).map(|list|win.items(&list)),
+                Some(Value::Bool(true)) if matches!(id, "pm-videos" | "pm-short")
+                    && (args.get("limit").is_none() || win.limit == 1) =>
+                        library.video_info(id, win.offset).map(|video|json!({"video":video})),
+                _ => return None,
+            }
+        }
         "player_search" if only(args,&["query","offset","limit"])=>{
             let query=args["query"].as_str()?;
             if query.trim().is_empty() || query.chars().count()>128 || query.contains(char::is_control) {return None;}

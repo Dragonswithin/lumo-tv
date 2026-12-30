@@ -329,6 +329,10 @@ impl Library for Servers {
         }
     }
 
+    fn video_info(&mut self, list: &str, offset: usize) -> Result<VideoInfo> {
+        self.photos.video_info(list, offset)
+    }
+
     fn open(&mut self, wish: &Wish) -> Result<Data> {
         self.opened = Side::of(&wish.id);
         match self.opened {

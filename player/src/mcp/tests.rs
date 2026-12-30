@@ -49,6 +49,12 @@ fn bad_arguments_do_not_reach_a_server() {
         ("player_home", json!({"limit":21})),
         ("player_search", json!({"query":"\n"})),
         ("player_list", json!({"id":"../"})),
+        ("player_list", json!({"id":"pm-recent","video_info":true})),
+        (
+            "player_list",
+            json!({"id":"pm-short","video_info":true,"limit":2}),
+        ),
+        ("player_list", json!({"id":"pm-short","video_info":"false"})),
         ("player_home", json!({"offset":-1})),
         (
             "player_title",

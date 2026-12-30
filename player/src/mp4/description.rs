@@ -3,9 +3,11 @@
 //! configuration. The server can still prepare other ordinary files.
 use super::boxes::{Boxes, bytes, long, short, tail, word};
 use super::{Brand, Check, Step, bad, unsupported};
+use crate::library::VideoInfo;
 use crate::matroska::{Format, Track};
-use lumo_line::cast::{sound, video};
+use lumo_line::cast::{h264, sound, video};
 use std::io::Result;
+use video::{annex::AnnexB, hevc};
 
 pub(super) const SECOND: i64 = 1_000_000_000;
 const UNIT: u32 = 1 << 16;
@@ -194,7 +196,7 @@ fn quicktime_aac(entry: &[u8]) -> Result<&[u8]> {
     aac(esds)
 }
 
-fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Result<Track> {
+fn sample_entry(data: &[u8]) -> Result<([u8; 4], &[u8])> {
     if long(data, 0)? != 1 {
         return Err(unsupported());
     }
@@ -202,13 +204,22 @@ fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Re
     if short(entry, 6)? != 1 {
         return Err(unsupported());
     }
+    Ok((name, entry))
+}
+
+fn video_config<'a>(name: &[u8; 4], extra: &Boxes<'a>) -> Result<(video::Code, &'a [u8])> {
+    match name {
+        b"avc1" => Ok((video::Code::H264, extra.need(b"avcC")?)),
+        b"hvc1" | b"hev1" => Ok((video::Code::Hevc, extra.need(b"hvcC")?)),
+        _ => Err(unsupported()),
+    }
+}
+
+fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Result<Track> {
+    let (name, entry) = sample_entry(data)?;
     let (format, private) = if video {
         let extra = Boxes::read(tail(entry, 78)?)?;
-        let (code, config) = match &name {
-            b"avc1" => (video::Code::H264, extra.need(b"avcC")?),
-            b"hvc1" | b"hev1" => (video::Code::Hevc, extra.need(b"hvcC")?),
-            _ => return Err(unsupported()),
-        };
+        let (code, config) = video_config(&name, &extra)?;
         *step = Step::Geometry;
         extra.exclude(&[*b"clap", *b"dvcC", *b"dvvC", *b"st3d", *b"sv3d"])?;
         // The optional QuickTime field descriptor also explicitly
@@ -289,8 +300,15 @@ pub(super) fn is_sound(data: &[u8]) -> Result<bool> {
     Ok(&bytes::<4>(media.need(b"hdlr")?, 8)? == b"soun")
 }
 
-impl<'a> Description<'a> {
-    pub(super) fn read(
+struct SampleTable<'a> {
+    video: bool,
+    id: u32,
+    clock: Clock,
+    samples: Boxes<'a>,
+}
+
+impl<'a> SampleTable<'a> {
+    fn read(
         data: &'a [u8],
         selected: bool,
         movie_scale: u32,
@@ -329,6 +347,120 @@ impl<'a> Description<'a> {
         local(&info)?;
         let samples = Boxes::read(info.need(b"stbl")?)?;
         samples.exclude(&[*b"saiz", *b"saio", *b"stz2", *b"cslg"])?;
+        Ok(Some(Self {
+            video,
+            id,
+            clock,
+            samples,
+        }))
+    }
+
+    /// Use all decode intervals, including short runs in a phone movie.
+    /// The sample count fits u32, but the scaled numerator can exceed u64.
+    fn milli_fps(&self) -> Result<u32> {
+        let times = self.samples.need(b"stts")?;
+        let (runs, extra) = tail(times, 8)?.as_chunks::<8>();
+        if word(times, 0)? != 0 || !extra.is_empty() || word(times, 4)? as usize != runs.len() {
+            return Err(bad());
+        }
+        let mut frames = 0u32;
+        let mut ticks = 0u128;
+        for run in runs {
+            let (n, delta) = (word(run, 0)?, word(run, 4)?);
+            if n == 0 || delta == 0 {
+                return Err(bad());
+            }
+            frames = frames.checked_add(n).ok_or_else(bad)?;
+            ticks += u128::from(n) * u128::from(delta);
+        }
+        if frames == 0 || frames != word(self.samples.need(b"stsz")?, 8)? {
+            return Err(bad());
+        }
+        let scaled = u128::from(frames) * u128::from(self.clock.scale) * 1_000;
+        u32::try_from((scaled + ticks / 2) / ticks).map_err(|_| bad())
+    }
+}
+
+// Several headers can describe one stream. Never pick a size from a
+// partial set or choose between conflicting descriptions.
+fn agreed<T: Eq>(mut sets: impl Iterator<Item = Option<T>>) -> Result<T> {
+    let first = sets.next().flatten().ok_or_else(bad)?;
+    if sets.any(|v| v.as_ref() != Some(&first)) {
+        return Err(unsupported());
+    }
+    Ok(first)
+}
+
+pub(super) fn video_info(info: &Boxes<'_>, brand: Brand) -> Result<VideoInfo> {
+    let scale = movie_scale(info)?;
+    let mut check = Check::default();
+    let mut result = None;
+    for data in info.all(b"trak") {
+        let Some(table) = SampleTable::read(data, is_sound(data)?, scale, &mut check)? else {
+            continue;
+        };
+        let entries = table.samples.need(b"stsd")?;
+        if !table.video {
+            // Retain the title check for protected audio. A recognized
+            // clear but unsupported codec does not hide the picture.
+            if let Err(e) = entry(entries, false, table.id, brand, &mut check.step)
+                && check.step != Step::SoundCodec
+            {
+                return Err(e);
+            }
+            continue;
+        }
+        if result.is_some() {
+            return Err(unsupported());
+        }
+        let (name, entry) = sample_entry(entries)?;
+        let extra = Boxes::read(tail(entry, 78)?)?;
+        let (code, config) = video_config(&name, &extra)?;
+        if config.len() > 256 * 1024 || config.first() != Some(&1) {
+            return Err(unsupported());
+        }
+        let framing = AnnexB::open(code, config).ok_or_else(bad)?;
+        let sets = framing.parameter_sets();
+        let (codec, coded, references) = match code {
+            video::Code::H264 => {
+                let (size, refs) =
+                    agreed(h264::headers(sets).map(|s| s.map(|s| (s.coded, s.references))))?;
+                ("H264", size, Some(refs))
+            }
+            video::Code::Hevc => {
+                let [w, h] = agreed(hevc::headers(sets).map(|s| s.map(|s| s.coded)))?;
+                let side = |n| u16::try_from(n).map_err(|_| bad());
+                ("HEVC", [side(w)?, side(h)?], None)
+            }
+            _ => return Err(unsupported()),
+        };
+        result = Some(VideoInfo {
+            codec,
+            coded,
+            references,
+            milli_fps: table.milli_fps()?,
+            turned: check.turned,
+        });
+    }
+    result.ok_or_else(unsupported)
+}
+
+impl<'a> Description<'a> {
+    pub(super) fn read(
+        data: &'a [u8],
+        selected: bool,
+        movie_scale: u32,
+        check: &mut Check,
+    ) -> Result<Option<Self>> {
+        let Some(SampleTable {
+            video,
+            id,
+            clock,
+            samples,
+        }) = SampleTable::read(data, selected, movie_scale, check)?
+        else {
+            return Ok(None);
+        };
         let entries = samples.need(b"stsd")?;
         check.step = if video {
             Step::VideoFormat

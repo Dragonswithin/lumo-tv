@@ -125,6 +125,11 @@ impl AnnexB {
         })
     }
 
+    /// Parameter sets in Annex B before the first picture arrives.
+    pub fn parameter_sets(&self) -> &[u8] {
+        &self.sets
+    }
+
     /// The receiver sometimes sends Annex B despite a record.
     pub fn convert<'a>(&'a self, data: &'a [u8], first: bool) -> Option<Pieces<'a>> {
         self.parts(data, first, true, |_| {})

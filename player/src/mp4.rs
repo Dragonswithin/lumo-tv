@@ -107,6 +107,19 @@ struct Check {
 }
 
 impl Movie {
+    /// Read the coded size and timing of a clear home video even when
+    /// its pictures cannot be admitted to the TV decoder. No packets.
+    pub(crate) fn video_info(
+        file: Box<dyn File>,
+        length: u64,
+        brand: Brand,
+    ) -> Result<crate::library::VideoInfo> {
+        let (data, _) = Input::new(file).index(length, brand, &mut Step::default())?;
+        let info = Boxes::read(&data)?;
+        info.exclude(&[*b"mvex", *b"cmov"])?;
+        description::video_info(&info, brand)
+    }
+
     /// The caller has a fresh range starting at byte zero and its
     /// total file length. Select sound by internal stream ordinal.
     pub fn open(file: Box<dyn File>, length: u64, selected: Option<usize>) -> Result<Self> {

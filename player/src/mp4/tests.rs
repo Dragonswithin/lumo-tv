@@ -69,6 +69,16 @@ fn with_sound(codec: Option<&[u8; 4]>) -> Vec<u8> {
 }
 
 fn timed(codec: Option<&[u8; 4]>, steps: &[u32]) -> Vec<u8> {
+    configured(codec, steps, b"avc1", b"avcC", &[1, 100, 0, 31])
+}
+
+fn configured(
+    codec: Option<&[u8; 4]>,
+    steps: &[u32],
+    kind: &[u8; 4],
+    record: &[u8; 4],
+    config: &[u8],
+) -> Vec<u8> {
     let mut mvhd = header(100, 36);
     mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
     mvhd[20..24].copy_from_slice(&(1u32 << 16).to_be_bytes());
@@ -78,9 +88,9 @@ fn timed(codec: Option<&[u8; 4]>, steps: &[u32]) -> Vec<u8> {
     let mut entry = vec![0; 78];
     entry[7] = 1;
     entry[24..28].copy_from_slice(&[1, 64, 0, 180]);
-    entry.extend(atom(b"avcC", &[1, 100, 0, 31]));
+    entry.extend(atom(record, config));
     let count = 1u64.to_be_bytes();
-    let stsd = atom(b"stsd", &[&count[..], &atom(b"avc1", &entry)].concat());
+    let stsd = atom(b"stsd", &[&count[..], &atom(kind, &entry)].concat());
     let ftyp = atom(b"ftyp", b"isom\0\0\0\0isom");
     let start = ftyp.len() as u32 + 8;
     let stbl = atom(
@@ -157,6 +167,71 @@ fn set(file: &mut [u8], name: &[u8; 4], index: usize, value: u32) {
 fn open(file: Vec<u8>) -> Result<Movie> {
     let size = file.len() as u64;
     Movie::open(Box::new(Cursor::new(file)), size, None)
+}
+
+fn inspect(file: Vec<u8>) -> Result<crate::library::VideoInfo> {
+    let size = file.len() as u64;
+    Movie::video_info(Box::new(Cursor::new(file)), size, Brand::Iso)
+}
+
+// Baseline SPS, 128 by 68 macroblocks, three references, eight rows cropped.
+const AVC: &[u8] = &[
+    1, 66, 0, 42, 255, 225, 0, 11, 103, 66, 0, 42, 242, 0, 64, 1, 19, 242, 160, 0,
+];
+
+#[test]
+fn video_info_uses_coded_size_and_all_intervals_even_when_play_is_refused() -> Result<()> {
+    let mut data = configured(None, &[0, 2, 3, 33, 1, 35], b"avc1", b"avcC", AVC);
+    set(&mut data, b"avc1", 6, (2048 << 16) | 1080);
+    for (i, n) in [(10, 0), (11, 1 << 16), (13, (-65536i32) as u32), (14, 0)] {
+        set(&mut data, b"tkhd", i, n);
+    }
+    assert!(open(data.clone()).is_err());
+    let info = inspect(data)?;
+    assert_eq!(
+        (info.codec, info.coded, info.references),
+        ("H264", [2048, 1088], Some(3))
+    );
+    assert_eq!(info.milli_fps, 29_851); // Four pictures in 134 ms.
+    assert!(info.turned);
+    Ok(())
+}
+
+#[test]
+fn video_info_reports_hevc_without_guessing_an_avc_reference_count() -> Result<()> {
+    // One HEVC sequence, a single temporal layer and no display crop.
+    let mut config = [0; 23].to_vec();
+    config[0] = 1;
+    config[21] = 3;
+    config[22] = 1;
+    config.extend([
+        33, 0, 1, 0, 24, 66, 1, 1, 1, 96, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 90, 160, 5, 162, 0,
+        80, 23,
+    ]);
+    let mut data = configured(None, &[0, 1, 4, 40], b"hvc1", b"hvcC", &config);
+    set(&mut data, b"hvc1", 6, (720 << 16) | 1280);
+    let info = inspect(data)?;
+    assert_eq!(
+        (info.codec, info.coded, info.references),
+        ("HEVC", [720, 1280], None)
+    );
+    assert_eq!(info.milli_fps, 25_000);
+    assert!(!info.turned);
+    Ok(())
+}
+
+#[test]
+fn video_info_refuses_incomplete_timing_headers_and_protected_entries() {
+    assert!(inspect(example()).is_err());
+    for steps in [&[0, 1, 4, 0], &[0, 1, 3, 33], &[0, 2, 4, 33]] {
+        assert!(inspect(configured(None, steps, b"avc1", b"avcC", AVC)).is_err());
+    }
+    for data in [
+        configured(None, &[0, 1, 4, 40], b"encv", b"avcC", AVC),
+        configured(Some(b"enca"), &[0, 1, 4, 40], b"avc1", b"avcC", AVC),
+    ] {
+        assert_eq!(inspect(data).err().unwrap().kind(), ErrorKind::InvalidInput);
+    }
 }
 
 #[test]

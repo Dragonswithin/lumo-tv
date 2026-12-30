@@ -362,6 +362,17 @@ pub trait Pictures: Send + Sync {
     fn picture(&self, name: &str) -> Option<Art>;
 }
 
+/// Technical properties of the video the server actually delivers.
+/// No item name, address, identifier or media bytes leave the reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct VideoInfo {
+    pub codec: &'static str,
+    pub coded: [u16; 2],
+    pub references: Option<u32>,
+    pub milli_fps: u32,
+    pub turned: bool,
+}
+
 pub trait Library: Send {
     /// The day at the place of the TV, at the start of each visit. `None` if the TV does not know it.
     fn set_day(&mut self, _today: Option<Day>) {}
@@ -426,6 +437,11 @@ pub trait Library: Send {
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
     /// Only for a film, an episode and a video. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;
+
+    /// Inspect one video by its position, including a file the TV cannot play.
+    fn video_info(&mut self, _list: &str, _offset: usize) -> Result<VideoInfo> {
+        Err(crate::failure::GONE)
+    }
 
     fn open(&mut self, wish: &Wish) -> Result<Data>;
     /// A different file for this title when the first one's color

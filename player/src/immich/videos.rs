@@ -15,7 +15,7 @@
 use super::catalog::taken;
 use super::names::Name;
 use super::*;
-use crate::library::{Data, File, Kind, Title, Wish};
+use crate::library::{Data, File, Kind, Title, VideoInfo, Wish};
 use crate::mp4::{Brand, Step};
 use crate::video::{self, Container};
 
@@ -117,6 +117,27 @@ impl Active {
 }
 
 impl Immich {
+    pub(crate) fn video_info(&mut self, list: &str, offset: usize) -> Result<VideoInfo> {
+        if !matches!(list, "pm-videos" | "pm-short") {
+            return Err(GONE);
+        }
+        self.with(|active, until| {
+            // Use the same list and ordering as the TV. Share a single time
+            // limit between selecting the entry and inspecting its headers.
+            let items = active.list(list, None, until)?;
+            let item = items.get(offset).ok_or(GONE)?;
+            let Some(Name::Video(id)) = Name::read(&item.id) else {
+                return Err(GONE);
+            };
+            active.movie(id, until, |kind, file, length, _| {
+                let Container::Mp4(brand) = kind else {
+                    return Err(ErrorKind::Unsupported.into());
+                };
+                crate::mp4::Movie::video_info(file, length, brand).map(Some)
+            })
+        })
+    }
+
     pub fn title(&mut self, name: &str) -> Result<Title> {
         self.with(|active, until| active.title(name, until))
     }

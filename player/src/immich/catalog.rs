@@ -188,7 +188,7 @@ impl Active {
         Ok(photos.iter().filter_map(taken).collect())
     }
 
-    fn list(&self, name: &str, today: Option<Day>, until: Instant) -> Result<Vec<Item>> {
+    pub(super) fn list(&self, name: &str, today: Option<Day>, until: Instant) -> Result<Vec<Item>> {
         let mut is_rising = false;
         let mut most = MOST_ITEMS;
         let mut only = None;
