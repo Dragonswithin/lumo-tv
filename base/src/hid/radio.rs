@@ -32,6 +32,8 @@ pub(crate) struct Totals {
     travel: AtomicU32,
     wheel: AtomicU32,
     controller: AtomicU32,
+    listen: AtomicU32,
+    gap_us: AtomicU32,
 }
 
 impl Totals {
@@ -58,6 +60,8 @@ impl Totals {
             ("travel", (self.travel.load(Relaxed) as i64).into()),
             ("wheel120", (self.wheel.load(Relaxed) as i64).into()),
             ("controller", (self.controller.load(Relaxed) as i64).into()),
+            ("listen", (self.listen.load(Relaxed) as i64).into()),
+            ("gap_us", (self.gap_us.load(Relaxed) as i64).into()),
         ])
     }
 }
@@ -95,6 +99,8 @@ impl Exchange {
                 }
             }
             News::Count(n) => self.totals.reports.store(n, Relaxed),
+            News::Listening(n) => self.totals.listen.store(u32::from(n), Relaxed),
+            News::MouseGap(us) => self.totals.gap_us.store(us, Relaxed),
             news if self.news.len() < 32 => self.news.push(news),
             _ => return Err(ErrorKind::InvalidData.into()),
         }
@@ -480,6 +486,8 @@ mod tests {
                 .unwrap();
         }
         exchange.hear(&mut keys, News::Count(5500)).unwrap();
+        exchange.hear(&mut keys, News::Listening(250)).unwrap();
+        exchange.hear(&mut keys, News::MouseGap(9000)).unwrap();
         exchange
             .hear(&mut keys, News::Input(0, Input::Wheel { x: 0, y: -120 }))
             .unwrap();
@@ -489,7 +497,7 @@ mod tests {
         assert!(exchange.input.pop(Instant::now()) == Some(Event::Motion { dx: 0, dy: 0 }));
         assert_eq!(
             exchange.totals.read().to_string(),
-            r#"{"reports":5500,"travel":5500,"wheel120":120,"controller":0}"#
+            r#"{"reports":5500,"travel":5500,"wheel120":120,"controller":0,"listen":250,"gap_us":9000}"#
         );
         assert!(exchange.news.is_empty());
         let mut tv = Tv::new(Default::default(), Instant::now());

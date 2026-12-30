@@ -29,6 +29,8 @@ pub enum News {
     ClearPasskey,
     Legacy(u8),
     Count(u32),
+    Listening(u16),
+    MouseGap(u32),
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -152,6 +154,8 @@ impl News {
     pub fn line(&self) -> String {
         match self {
             Self::Count(n) => format!("count {n}"),
+            Self::Listening(n) => format!("listen {n}"),
+            Self::MouseGap(us) => format!("gap {us}"),
             Self::Legacy(i) => format!("legacy {i}"),
             Self::Passkey(n) => format!("display {n}"),
             Self::ClearPasskey => "clear".into(),
@@ -237,6 +241,12 @@ impl News {
         let (what, args) = line.split_once(' ')?;
         if what == "count" {
             return Some(Self::Count(args.parse().ok()?));
+        }
+        if what == "listen" {
+            return Some(Self::Listening(args.parse().ok().filter(|n| *n <= 1000)?));
+        }
+        if what == "gap" {
+            return Some(Self::MouseGap(args.parse().ok()?));
         }
         if what == "display" {
             return Some(Self::Passkey(args.parse().ok().filter(|&n| n < 1_000_000)?));
@@ -335,6 +345,8 @@ mod tests {
             News::ClearPasskey,
             News::Legacy(4),
             News::Count(0),
+            News::Listening(250),
+            News::MouseGap(8125),
         ] {
             assert!(News::read(&msg.line()) == Some(msg));
         }

@@ -143,7 +143,7 @@ impl Tv {
             News::Passkey(n) if pairing.is_some() => self.radio.passkey = Some(n),
             News::Legacy(slot) if pairing == Some(slot) => self.radio.legacy = Some(slot),
             News::Passkey(_) | News::Legacy(_) => self.radio_command(Command::Cancel),
-            News::Input(..) | News::Count(_) => {}
+            News::Input(..) | News::Count(_) | News::Listening(_) | News::MouseGap(_) => {}
         }
     }
 

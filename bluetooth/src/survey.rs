@@ -196,6 +196,7 @@ impl Reports {
 #[derive(Default)]
 pub struct Survey {
     current: Cell<Option<Pace>>,
+    pub listening: Cell<u16>,
     reports: RefCell<Reports>,
 }
 
@@ -225,6 +226,11 @@ impl Survey {
             self.current.set(None);
             return false;
         };
+        // Report the configured listening share per mille only after
+        // the controller has confirmed that it is scanning.
+        let interval = config.interval.as_micros();
+        self.listening
+            .set(((config.window.as_micros() * 1000 + interval / 2) / interval) as u16);
         poll_fn(|_| {
             if wanted.get() == Some(pace) {
                 Poll::Pending
@@ -234,6 +240,7 @@ impl Survey {
         })
         .await;
         self.current.set(None);
+        self.listening.set(0);
         self.reports.take();
         with_timeout(Duration::from_secs(2), scan.stop())
             .await

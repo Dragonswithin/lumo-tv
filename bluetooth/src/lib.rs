@@ -93,6 +93,8 @@ struct Service<'a, 's> {
     batteries: [Option<u8>; SAVED],
     stop: Option<Instant>,
     mouse_reports: u32,
+    last_mouse: Option<Instant>,
+    longest_gap: u32,
     inputs: bool,
 }
 
@@ -357,13 +359,20 @@ impl Service<'_, '_> {
                 self.batteries[slot] = battery;
             }
             Update::Battery(value) => self.batteries[slot] = Some(value),
-            Update::MouseReport => self.mouse_reports = self.mouse_reports.saturating_add(1),
+            Update::MouseReport(now) => {
+                if let Some(before) = self.last_mouse.replace(now) {
+                    let us = now.saturating_duration_since(before).as_micros();
+                    self.longest_gap = self.longest_gap.max(us.min(u32::MAX as u64) as u32);
+                }
+                self.mouse_reports = self.mouse_reports.saturating_add(1);
+            }
             Update::Event(event) => tell(self.socket, News::Input(slot as u8, event))?,
         }
         Ok(())
     }
 
     fn ended(&mut self, slot: usize, reason: End) -> io::Result<()> {
+        self.last_mouse = None;
         if self.opening.as_ref().is_none_or(|t| t.slot != slot) {
             self.reconnect = Reconnect::recent();
         }
@@ -462,6 +471,8 @@ async fn work(
         batteries: [None; SAVED],
         stop: None,
         mouse_reports: 0,
+        last_mouse: None,
+        longest_gap: 0,
         inputs: remote.is_none(),
     };
     let mut runner = stack.runner();
@@ -473,6 +484,8 @@ async fn work(
         .map(|pipe| Box::pin(pipe.run(stack, links, address)));
     let mut previous = None;
     let mut reported = 0;
+    let mut listening = 0;
+    let mut gap = 0;
     let mut count_timer = None;
     let mut deadline = None::<Timer>;
     poll_fn(|cx| {
@@ -540,12 +553,20 @@ async fn work(
         if need != service.scan_needed() {
             cx.waker().wake_by_ref();
         }
-        // One scalar across all mice. No key counts or per-device data.
+        if listening != survey.listening.get() {
+            listening = survey.listening.get();
+            tell(socket, News::Listening(listening))?;
+        }
+        // Totals across all mice. No key counts or per-device data.
         // The timer sends the final count even if motion has stopped.
         if service.mouse_reports != reported {
             let timer = count_timer.get_or_insert_with(|| Timer::after_millis(250));
             if Pin::new(timer).poll(cx).is_ready() {
                 reported = service.mouse_reports;
+                if service.longest_gap != gap {
+                    gap = service.longest_gap;
+                    tell(socket, News::MouseGap(gap))?;
+                }
                 tell(socket, News::Count(reported))?;
                 count_timer = None;
             }

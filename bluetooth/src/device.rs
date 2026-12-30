@@ -24,7 +24,7 @@ pub enum Update {
     Ready(Option<BondInformation>, Kind, Option<u8>),
     Battery(u8),
     Event(Input),
-    MouseReport,
+    MouseReport(Instant),
 }
 pub type Mail = RefCell<Vec<(usize, Update)>>;
 
@@ -264,7 +264,7 @@ async fn reports(
                     return Err(End::Unsupported);
                 }
                 if layout.map.mouse_report(id) {
-                    tell(Update::MouseReport);
+                    tell(Update::MouseReport(Instant::now()));
                 }
                 for event in out.drain(..) {
                     if event == Input::Cancel {
