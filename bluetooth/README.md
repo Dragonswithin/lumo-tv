@@ -30,7 +30,8 @@ removes this marker. The next normal start repeats the controller checks.
 The reader keeps sixteen 16-byte event reads and four 512-byte ACL
 reads queued on the claimed USB interface. It submits a replacement
 before handling each completion and delivers each endpoint in order.
-Idle reads have no timeout. A private eventfd created before the sandbox
+With no partial record or missing completion the reader sleeps until
+data or shutdown. A private eventfd created before the sandbox
 wakes the reader at shutdown to cancel and reap outstanding requests.
 Only descriptor 3 can submit, cancel or reap USB requests.
 
@@ -39,6 +40,14 @@ both endpoints. It backs off on an empty read, and fails after a full
 second of consecutive empty reads. Following an interrupted partial
 packet it looks for a new header only at a transfer boundary. A count
 of discarded partial records is separate from unrecognized events.
+
+For an interrupted event, the next transfer should contain 16 bytes
+or the remaining length, whichever is smaller. A matching transfer is
+always data. At a different length a complete, validated event can
+pass through immediately while the original waits for its next part.
+Bulk ACL transfers use their own framing. On either pipe, 100 ms
+without progress discards an unfinished record or skips a missing
+completion. Already queued reads are processed before this check.
 
 Search reports the active listening share until the controller confirms
 Stop. The worker repeats a missing scan setting, enable, disable or
@@ -50,7 +59,9 @@ The worker never repeats a connection request this way.
 At exit a private pipe carries a fixed record to Base. The log names
 the failure site, last command, controller status and retry count. Events
 and ACL each have counts of complete records, empty transfers, discarded
-fragments and skipped records. Up to eight links retain the last interval,
+fragments and skipped records. Other totals distinguish interleaved
+events, wrong lengths and idle expirations on the two pipes. Up to
+eight links retain the last interval,
 latency, supervision timeout, elapsed seconds and disconnect reason.
 Panic reports use a fixed source file list and a line number. No
 packet, device identifier, key or worker text enters the log.
@@ -180,6 +191,10 @@ The shared source directory stays unchanged.
 - [privacy.rs](tests/privacy.rs) models a 4.1 controller at startup with
   a saved bond and checks both refusal paths. Unit tests also exercise
   bounded parsing and restart limits.
+- [usb.rs](tests/usb.rs) feeds both ordered and reversed completions
+  through the queued reader. Run `cargo test --test usb -- --ignored
+  --exact interleaved_traffic` in the prepared Bluetooth crate for
+  12,000 split reports, each with a short event between fragments.
 - [virtual.py](tests/virtual.py) drives synthetic peripherals on the
   offline E5 controller. For the host-only test, put E5, the project's
   `home` directory and the locked `sources/phone` on `PYTHONPATH`, build

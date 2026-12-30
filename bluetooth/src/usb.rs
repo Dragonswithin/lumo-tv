@@ -2,6 +2,7 @@
 //! The parent owns discovery and passes only the already claimed
 //! interface 0. No USB configuration, firmware commands or device reset.
 use bt_hci::transport::PacketKind;
+use bt_hci::{FromHciBytes, event::Event};
 use lumo_bluetooth::diagnostics;
 use lumo_bluetooth::wire::{self, Wire};
 #[path = "usb/queue.rs"]
@@ -84,6 +85,8 @@ fn send(file: &File, kind: PacketKind, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+const IDLE: Duration = Duration::from_millis(100);
+
 /// USB transfer boundaries can fall inside one HCI packet. Do not
 /// search inside a transfer for a new header, especially in HID data.
 #[derive(Default)]
@@ -91,6 +94,7 @@ struct Reader {
     events: bool,
     bytes: Vec<u8>,
     gap: bool,
+    deadline: Option<Instant>,
     discarded: u8,
     empty_since: Option<Instant>,
 }
@@ -145,6 +149,7 @@ impl Reader {
     fn discard(&mut self) -> io::Result<()> {
         diagnostics::partial(self.events);
         self.bytes.clear();
+        self.deadline = None;
         self.gap = false;
         self.discarded += 1;
         // Even a maximum length event spans at most 17 interrupt
@@ -170,25 +175,52 @@ impl Reader {
         self.empty_since = None;
         let data = match input {
             Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::TimedOut) => {
-                self.gap = !self.bytes.is_empty();
+                self.gap = !self.events && !self.bytes.is_empty();
                 return Ok(None);
             }
             other => other?,
         };
-        let over = self
-            .size(&self.bytes)
-            .is_some_and(|size| self.bytes.len() + data.len() > size);
-        if self.gap
-            && !self.events
-            && matches!(data, [_, 0x10..=0x1f, ..])
-            && self.size(data) == Some(data.len())
-        {
-            // A new HCI continuation cannot finish a damaged USB record.
-            self.discard()?;
-            return Ok(None);
-        }
-        if (self.gap || over) && self.starts(data) {
-            self.discard()?;
+        if self.events {
+            if let Some(size) = self.size(&self.bytes)
+                && data.len() != (size - self.bytes.len()).min(16)
+            {
+                // Only an impossible continuation length permits inspecting
+                // event headers here. The expected tail is always payload.
+                if self.size(data) == Some(data.len())
+                    && !matches!(
+                        Event::from_hci_bytes_complete(data),
+                        Err(_) | Ok(Event::Unknown { .. })
+                    )
+                {
+                    diagnostics::interleaved();
+                    return Ok(Some(data.to_vec()));
+                }
+                diagnostics::wrong_length(true);
+                self.discard()?;
+                if data.len() != 16 || self.size(data).is_none_or(|n| n <= 16) || !self.starts(data)
+                {
+                    return Ok(None);
+                }
+            }
+        } else {
+            // Bulk transfers are not required to fill a 16-byte interrupt
+            // packet. Preserve the ACL boundary and continuation checks.
+            let over = self
+                .size(&self.bytes)
+                .is_some_and(|size| self.bytes.len() + data.len() > size);
+            if over {
+                diagnostics::wrong_length(false);
+            }
+            if self.gap
+                && matches!(data, [_, 0x10..=0x1f, ..])
+                && self.size(data) == Some(data.len())
+            {
+                self.discard()?;
+                return Ok(None);
+            }
+            if (self.gap || over) && self.starts(data) {
+                self.discard()?;
+            }
         }
         self.gap = false;
         if self.discarded != 0 && self.bytes.is_empty() && !self.starts(data) {
@@ -200,6 +232,7 @@ impl Reader {
             return Ok(None);
         }
         self.bytes.extend_from_slice(data);
+        self.deadline = Some(now + IDLE);
         let Some(size) = self.size(&self.bytes) else {
             return Ok(None);
         };
@@ -207,6 +240,7 @@ impl Reader {
             self.discard()?;
         } else if self.bytes.len() == size {
             self.discarded = 0;
+            self.deadline = None;
             return Ok(Some(std::mem::take(&mut self.bytes)));
         }
         Ok(None)
@@ -229,6 +263,10 @@ pub fn open(sandbox: impl FnOnce() -> io::Result<()>) -> io::Result<(Wire, queue
     let reader = queue::start(usb, stop, inbox)?;
     Ok((wire, reader))
 }
+
+#[cfg(test)]
+#[path = "usb/pieces.rs"]
+mod pieces;
 
 #[cfg(test)]
 mod tests {
@@ -302,9 +340,11 @@ mod tests {
         let got = input.receive(Ok(&ad[16..]), now).unwrap();
         assert!(got.as_ref() == Some(&ad));
 
-        // The next event may be longer, exactly as long or shorter
-        // than the missing bytes. A length comparison alone loses it.
-        for size in [20, 22, 32] {
+        // An interrupted read is not proof that a fragment was lost.
+        // An exact fit is tested separately with a payload shaped like
+        // a reply. A different length can carry a complete event.
+        for size in [20, 32] {
+            let mut input = reader(true);
             input.receive(Ok(&event(size)[..16]), now).unwrap();
             input.receive(Err(ErrorKind::TimedOut.into()), now).unwrap();
             let got = input.receive(Ok(&COMPLETE), now).unwrap();

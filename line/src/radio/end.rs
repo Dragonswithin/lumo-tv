@@ -64,6 +64,7 @@ const FILES: &[&str] = &[
     "channel_manager.rs",
     "mod.rs",
     "queue.rs",
+    "pipe.rs",
 ];
 
 pub fn source(file: &str) -> u8 {
@@ -71,9 +72,10 @@ pub fn source(file: &str) -> u8 {
     FILES.iter().position(|&f| name == f).unwrap_or(0) as u8
 }
 
-// Twelve bytes for the exit site and controller, then nine u32 totals.
+// Twelve bytes for the exit site and controller, then nine original u32
+// totals and five queue totals. All counters are little-endian.
 // Eight links leave room for recent disconnects beside four active links.
-pub const HEADER: usize = 48;
+pub const HEADER: usize = 68;
 pub const LINKS: usize = 8;
 pub const SIZE: usize = HEADER + LINKS * 12;
 const _: () = assert!(SIZE <= 384);
@@ -105,7 +107,7 @@ impl fmt::Display for Report {
         write!(f, " retries {}", u32::from_le_bytes(totals[0]))?;
         for (name, counts) in ["events", "ACL"]
             .into_iter()
-            .zip(totals[1..].as_chunks::<4>().0)
+            .zip(totals[1..9].as_chunks::<4>().0)
         {
             let [received, empty, partial, skipped] = counts.map(u32::from_le_bytes);
             write!(
@@ -113,9 +115,20 @@ impl fmt::Display for Report {
                 " {name} received {received} empty {empty} partial {partial} skipped {skipped}"
             )?;
         }
-        for (i, &[a, b, c, d, e, g, reason, state, h, j, k, l]) in
-            self.0[HEADER..].as_chunks::<12>().0.iter().enumerate()
-        {
+        let [interleaved, event_length, event_idle, acl_length, acl_idle] =
+            [9, 10, 11, 12, 13].map(|i| u32::from_le_bytes(totals[i]));
+        write!(
+            f,
+            " events interleaved {interleaved} wrong length {event_length} idle {event_idle} ACL wrong length {acl_length} idle {acl_idle}"
+        )?;
+        let links = self.0[HEADER..].as_chunks::<12>().0;
+        // Allow space for Base's prefix even when every count is saturated.
+        // Share the timing headings for a long history so no link gets cut off.
+        let compact = links.iter().filter(|l| matches!(l[7], 1 | 2)).count() > 6;
+        if compact {
+            write!(f, " (interval latency timeout connected)")?;
+        }
+        for (i, &[a, b, c, d, e, g, reason, state, h, j, k, l]) in links.iter().enumerate() {
             let interval = u32::from(u16::from_le_bytes([a, b])) * 5; // 1.25 ms units
             let latency = u16::from_le_bytes([c, d]);
             let timeout = u32::from(u16::from_le_bytes([e, g])) * 10;
@@ -125,12 +138,16 @@ impl fmt::Display for Report {
                 2 => write!(f, " link {} reason {reason:02x}", i + 1)?,
                 _ => continue,
             }
-            write!(
-                f,
-                " interval {}.{:02}ms latency {latency} timeout {timeout}ms connected {seconds}s",
-                interval / 4,
-                interval % 4 * 25
-            )?;
+            let ms = interval / 4;
+            let fraction = interval % 4 * 25;
+            if compact {
+                write!(f, " {ms}.{fraction:02}ms {latency} {timeout}ms {seconds}s")?;
+            } else {
+                write!(
+                    f,
+                    " interval {ms}.{fraction:02}ms latency {latency} timeout {timeout}ms connected {seconds}s"
+                )?;
+            }
         }
         Ok(())
     }
@@ -139,6 +156,23 @@ impl fmt::Display for Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_links_and_saturated_totals_fit_one_log_entry() {
+        let mut raw = [255; SIZE];
+        raw[0] = Reason::Panic as u8;
+        raw[1] = source("channel_manager.rs");
+        raw[8] = 1;
+        for i in 0..LINKS {
+            raw[HEADER + i * 12 + 7] = 2;
+            let line = format!("<6>lumo: Bluetooth worker {}\n", Report(raw));
+            assert!(line.len() <= 960);
+            assert_eq!(line.matches(" reason ff ").count(), i + 1);
+            assert_eq!(line.matches("4294967295s").count(), i + 1);
+            assert!(line.contains("ACL wrong length 4294967295 idle 4294967295"));
+            assert!(line.ends_with("4294967295s\n"));
+        }
+    }
 
     #[test]
     fn the_worker_cannot_supply_log_text() {

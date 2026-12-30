@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! One writer, a blocking reader for each USB endpoint, and the host
+//! One writer, a queued reader for both USB endpoints, and the host
 //! library's own packet validation and command completion handling.
 use crate::diagnostics;
 use bt_hci::ReadHciError;
@@ -168,7 +168,7 @@ impl Wire {
         true
     }
 
-    // Independent USB readers can deliver the first control request before
+    // The two USB pipes can deliver the first control request before
     // the second interrupt transfer of the 21-byte Connection Complete.
     // Give one such packet one short wait, only during our advertisement.
     // Timeout uses the normal unknown-handle rejection. Never hand this

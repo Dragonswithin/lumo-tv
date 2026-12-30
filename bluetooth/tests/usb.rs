@@ -2,19 +2,21 @@
 //! Host controller for the USB queues and Bluetooth worker.
 //! No hardware, loader or process sandbox. Only this test crate resolves
 //! usb.rs's ioctl calls to an in-memory controller, never to the kernel.
-//! Run the one-minute stress separately with --test usb -- --ignored --exact traffic.
+//! Run each minute separately with --test usb -- --ignored --exact
+//! traffic or interleaved_traffic.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 extern crate libc as system;
 extern crate self as libc;
 pub use system::*;
 #[path = "../src/usb.rs"]
 mod usb;
-use lumo_bluetooth::{Mode, transport};
-use lumo_line::radio::{Issue, Kind, News};
+use bt_hci::{FromHciBytes, event::Event};
+use lumo_bluetooth::{Mode, diagnostics, transport};
+use lumo_line::radio::{Issue, Kind, News, end};
 use std::{
     collections::VecDeque,
     fs::{self, DirBuilder},
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::{
         fd::{AsFd, OwnedFd},
         unix::{fs::DirBuilderExt, net::UnixStream},
@@ -73,6 +75,7 @@ struct Queue {
     cancelled: usize,
     reaped: usize,
     fragments: usize,
+    replies: u32,
 }
 
 impl Queue {
@@ -148,6 +151,53 @@ fn event(size: usize, response: bool, peer: u8) -> Vec<u8> {
     assert_eq!(e.len(), size);
     e
 }
+
+fn interleaved_count(case: &str) -> Option<u32> {
+    match case {
+        "interleaved" => Some(4),
+        "interleaved_traffic" => Some(12_000),
+        _ => None,
+    }
+}
+
+fn interleave(bus: &Bus, count: u32) {
+    // One handle, zero packets completed. No command credit, status
+    // or opcode: this event cannot stand in for a controller reply.
+    let short = [0x13, 5, 1, 1, 0, 0, 0];
+    assert!(matches!(
+        Event::from_hci_bytes_complete(&short),
+        Ok(Event::NumberOfCompletedPackets(_))
+    ));
+    // Alternating advertisements and scan responses. The last pair
+    // identifies a different peer, without adding an extra report.
+    let reports = [
+        event(45, false, 1),
+        event(45, true, 1),
+        event(45, false, 2),
+        event(45, true, 2),
+    ];
+    for bytes in &reports {
+        assert!(matches!(
+            Event::from_hci_bytes_complete(bytes),
+            Ok(Event::Le(_))
+        ));
+    }
+    let start = Instant::now();
+    for i in 0..count {
+        let report = &reports[2 * usize::from(i >= count - 2) + (i % 2) as usize];
+        // A genuine reply to a search refresh can precede or follow this
+        // group, but cannot make the insertion point nondeterministic.
+        {
+            let mut queue = bus.queue.lock().unwrap();
+            for part in [&report[..16], &short, &report[16..32], &report[32..]] {
+                assert!(queue.arrival(Ok(part.to_vec())), "no request waiting");
+            }
+        }
+        let due = start + Duration::from_millis(5 * u64::from(i + 1));
+        thread::sleep(due.saturating_duration_since(Instant::now()));
+    }
+}
+
 fn inject(bus: &Bus) {
     let send = |e: &[u8]| {
         for part in e.chunks(16) {
@@ -155,6 +205,9 @@ fn inject(bus: &Bus) {
         }
     };
     thread::sleep(Duration::from_millis(50));
+    if let Some(count) = interleaved_count(&bus.case) {
+        return interleave(bus, count);
+    }
     match bus.case.as_str() {
         "burst" | "reverse" => {
             let mut queue = bus.queue.lock().unwrap();
@@ -178,10 +231,9 @@ fn inject(bus: &Bus) {
             send(&e[16..]);
         }
         "missing" => {
-            // No more data until the next command completes.
-            // Cancel causes a proper 6-byte Command Complete, which
-            // would overrun this truncated 20-byte advertisement.
-            send(&event(20, false, 1)[..16]);
+            // The 6-byte reply to Cancel would fill the missing tail
+            // exactly. Only the idle deadline can separate them.
+            send(&event(22, false, 1)[..16]);
             return;
         }
         "unknown" => send(&[0xfe, 0]),
@@ -256,7 +308,11 @@ pub unsafe fn ioctl<T>(fd: i32, request: system::c_ulong, arg: *mut T) -> i32 {
             _ => panic!("unexpected controller operation"),
         }
         reply[1] = (reply.len() - 2) as u8;
-        bus.send(Ok(reply));
+        {
+            let mut queue = bus.queue.lock().unwrap();
+            assert!(queue.arrival(Ok(reply)), "no request for command reply");
+            queue.replies += 1;
+        }
         if op == 0x200c
             && data[3] != 0
             && bus.case != "disabled"
@@ -394,6 +450,17 @@ fn usb_child() {
         // Two fragments per report, plus the final, distinct peer.
         assert_eq!(queue.fragments, 2 * (12_000 + 1));
     }
+    if let Some(count) = interleaved_count(&bus.case) {
+        assert_eq!(queue.fragments, 2 * count as usize);
+    }
+    if interleaved_count(&bus.case).is_some() || bus.case == "missing" {
+        // Only this child's private pipe receives the fixed exit report
+        // and count of genuine controller replies. No per-packet logging.
+        diagnostics::finish(result.is_ok(), None);
+        io::stderr()
+            .write_all(&queue.replies.to_le_bytes())
+            .unwrap();
+    }
     match result {
         Ok(()) => std::process::exit(0),
         Err(e) => {
@@ -401,6 +468,29 @@ fn usb_child() {
             std::process::exit(1)
         }
     }
+}
+
+fn check_delivery(mut pipe: impl Read, count: u32, idle: u32) {
+    let mut report = [0; end::SIZE];
+    let mut replies = [0; 4];
+    pipe.read_exact(&mut report).unwrap();
+    pipe.read_exact(&mut replies).unwrap();
+    let totals = report[12..end::HEADER].as_chunks::<4>().0;
+    let total = |index: usize| u32::from_le_bytes(totals[index]);
+    assert_eq!(report[0], end::Reason::Done as u8);
+    assert_eq!(total(0), 0, "command retries");
+    assert_eq!(
+        total(1),
+        u32::from_le_bytes(replies) + 2 * count,
+        "framed events"
+    );
+    assert_eq!(
+        [total(2), total(3), total(4)],
+        [0, idle, 0],
+        "empty, partial, skipped"
+    );
+    assert_eq!(total(9), count, "interleaved short events");
+    assert_eq!([total(10), total(11)], [0, idle], "wrong length, idle");
 }
 
 fn check(case: &str) {
@@ -413,6 +503,11 @@ fn check(case: &str) {
         .current_dir(&path)
         .stdin(Stdio::from(OwnedFd::from(worker)))
         .stdout(Stdio::null())
+        .stderr(if interleaved_count(case).is_some() || case == "missing" {
+            Stdio::piped()
+        } else {
+            Stdio::inherit()
+        })
         .spawn()
         .unwrap();
     base.set_read_timeout(Some(Duration::from_millis(40)))
@@ -425,7 +520,7 @@ fn check(case: &str) {
     let mut refresh = 20;
     let mut cancelled = false;
     let end = match case {
-        "traffic" => 62,
+        "traffic" | "interleaved_traffic" => 62,
         "missing" => 2,
         _ => 1,
     };
@@ -458,7 +553,10 @@ fn check(case: &str) {
             rx.get_mut().write_all(b"search\n").unwrap();
             searched = true;
         }
-        if case == "traffic" && start.elapsed().as_secs() >= refresh && refresh <= 40 {
+        if matches!(case, "traffic" | "interleaved_traffic")
+            && start.elapsed().as_secs() >= refresh
+            && refresh <= 40
+        {
             rx.get_mut().write_all(b"search\n").unwrap();
             refresh += 20;
         }
@@ -492,6 +590,13 @@ fn check(case: &str) {
         assert!(failed && !listening && !stopped && code == 1);
     } else {
         assert!(listening && stopped && !failed && !active && code == 0);
+        if let Some(count) = interleaved_count(case) {
+            check_delivery(child.stderr.take().unwrap(), count, 0);
+            assert!(first && last, "lost a complete input advertisement");
+        }
+        if case == "missing" {
+            check_delivery(child.stderr.take().unwrap(), 0, 1);
+        }
         if matches!(case, "burst" | "reverse") {
             assert_eq!(seen, 8, "lost a fragment of the burst");
         }
@@ -543,4 +648,15 @@ fn an_unknown_event_is_ignored_but_scan_refusals_are_reported() {
 #[ignore = "sixty seconds at 200 reports per second, half scan responses"]
 fn traffic() {
     check("traffic")
+}
+
+#[test]
+fn interleaved_events() {
+    check("interleaved");
+}
+
+#[test]
+#[ignore = "sixty seconds at 200 split reports and 200 short events per second"]
+fn interleaved_traffic() {
+    check("interleaved_traffic");
 }

@@ -3,11 +3,12 @@
 //! alone owns their storage, submits each read again before handing the
 //! bytes to the host, and cancels and reaps both pipes before returning.
 use super::{Reader, USB, checked};
-use bt_hci::transport::PacketKind;
+#[path = "pipe.rs"]
+mod pipe;
 use lumo_bluetooth::{diagnostics, wire::Inbox};
 use lumo_line::radio::end::Reason;
+use pipe::Pipe;
 use std::cell::UnsafeCell;
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Error, ErrorKind, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -197,69 +198,6 @@ impl Drop for Queue<'_> {
     }
 }
 
-#[derive(Default)]
-struct Pipe {
-    reader: Reader,
-    next: u64,
-    early: BTreeMap<u64, io::Result<Vec<u8>>>,
-}
-impl Pipe {
-    fn deliver(
-        &mut self,
-        order: u64,
-        mut data: io::Result<Vec<u8>>,
-        out: &Inbox,
-    ) -> io::Result<bool> {
-        if order != self.next {
-            // Each endpoint is ordered independently. A late completion
-            // may hold up at most a queue's worth of other transfers.
-            let depth = if self.reader.events {
-                EVENTS
-            } else {
-                COUNT - EVENTS
-            };
-            if order < self.next
-                || order - self.next >= depth as u64
-                || self.early.insert(order, data).is_some()
-            {
-                return Err(ErrorKind::InvalidData.into());
-            }
-            return Ok(true);
-        }
-        let events = self.reader.events;
-        let kind = if events {
-            PacketKind::Event
-        } else {
-            PacketKind::AclData
-        };
-        loop {
-            let piece = match data {
-                Ok(ref bytes) => Ok(bytes.as_slice()),
-                Err(error) => Err(error),
-            };
-            let next = self
-                .reader
-                .receive(piece, Instant::now())
-                .inspect_err(|_| {
-                    if !self.reader.bytes.is_empty() {
-                        diagnostics::partial(events);
-                    }
-                })?;
-            if let Some(record) = next {
-                diagnostics::received(events);
-                if !out.put(Some((kind, record))) {
-                    return Ok(false);
-                }
-            }
-            self.next += 1;
-            let Some(waiting) = self.early.remove(&self.next) else {
-                return Ok(true);
-            };
-            data = waiting;
-        }
-    }
-}
-
 fn receive(
     queue: &mut Queue<'_>,
     stop: &File,
@@ -270,8 +208,7 @@ fn receive(
         queue.submit(i)?;
     }
     ready.send(()).map_err(|_| ErrorKind::BrokenPipe)?;
-    let mut pipes = [Pipe::default(), Pipe::default()];
-    pipes[0].reader.events = true;
+    let mut pipes = [Pipe::new(true), Pipe::new(false)];
     // USBFS signals completed IN transfers as writable, even when all
     // reads are idle. Off always wakes the poll, including with no traffic.
     let mut fds = [
@@ -287,8 +224,9 @@ fn receive(
         },
     ];
     loop {
+        let timeout = pipe::timeout(&pipes, Instant::now());
         // SAFETY: two initialized poll records and two live descriptors.
-        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) };
         if let Err(e) = checked(n) {
             if e.kind() == ErrorKind::Interrupted {
                 continue;
@@ -305,7 +243,8 @@ fn receive(
             return Err(ErrorKind::NotConnected.into());
         }
         // Check the stop signal again even if completions never run dry.
-        for _ in 0..COUNT {
+        let ready = if n == 0 { 0 } else { COUNT };
+        for _ in 0..ready {
             let Some(i) = queue.reap()? else { break };
             let order = queue.slots[i].order;
             let data = queue.slots[i].take();
@@ -319,9 +258,16 @@ fn receive(
                 .submit(i)
                 .inspect_err(|_| diagnostics::failed(reason))?;
             if !pipes[usize::from(i >= EVENTS)]
-                .deliver(order, data, out)
+                .deliver(order, data, out, Instant::now())
                 .inspect_err(|_| diagnostics::failed(reason))?
             {
+                return Ok(());
+            }
+        }
+        // Reap completions already waiting before judging a gap. Even
+        // steady traffic on one endpoint cannot hide an idle other one.
+        for pipe in &mut pipes {
+            if !pipe.expire(Instant::now(), out)? {
                 return Ok(());
             }
         }

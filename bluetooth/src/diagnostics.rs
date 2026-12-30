@@ -11,6 +11,7 @@ use std::time::Instant;
 static REASON: AtomicU8 = AtomicU8::new(0);
 static COMMAND: AtomicU32 = AtomicU32::new(0);
 static RETRIES: AtomicU32 = AtomicU32::new(0);
+static INTERLEAVED: AtomicU32 = AtomicU32::new(0);
 static ENDPOINTS: [Endpoint; 2] = [const { Endpoint::new() }; 2];
 
 struct Endpoint {
@@ -18,6 +19,8 @@ struct Endpoint {
     empty: AtomicU32,
     partial: AtomicU32,
     skipped: AtomicU32,
+    wrong_length: AtomicU32,
+    idle: AtomicU32,
 }
 
 impl Endpoint {
@@ -27,6 +30,8 @@ impl Endpoint {
             empty: AtomicU32::new(0),
             partial: AtomicU32::new(0),
             skipped: AtomicU32::new(0),
+            wrong_length: AtomicU32::new(0),
+            idle: AtomicU32::new(0),
         }
     }
 
@@ -55,6 +60,16 @@ pub fn empty(events: bool) {
 }
 pub fn partial(events: bool) {
     count(&endpoint(events).partial);
+}
+pub fn interleaved() {
+    count(&INTERLEAVED);
+}
+pub fn wrong_length(events: bool) {
+    count(&endpoint(events).wrong_length);
+}
+/// The endpoint went idle with an unfinished record, including an early fragment.
+pub fn idle(events: bool) {
+    count(&endpoint(events).idle);
 }
 pub(crate) fn skipped(events: bool) {
     count(&endpoint(events).skipped);
@@ -194,8 +209,18 @@ impl History {
     }
 }
 
-fn totals(raw: &mut [u8; SIZE], retries: &AtomicU32, endpoints: &[Endpoint; 2]) {
-    let counts = std::iter::once(retries).chain(endpoints.iter().flat_map(Endpoint::counts));
+fn totals(
+    raw: &mut [u8; SIZE],
+    retries: &AtomicU32,
+    endpoints: &[Endpoint; 2],
+    interleaved: &AtomicU32,
+) {
+    // Keep the original counters through ACL skipped at their old offsets.
+    // Only the event endpoint can carry an interleaved short event.
+    let counts = std::iter::once(retries)
+        .chain(endpoints.iter().flat_map(Endpoint::counts))
+        .chain(std::iter::once(interleaved))
+        .chain(endpoints.iter().flat_map(|e| [&e.wrong_length, &e.idle]));
     for (out, counter) in raw[12..HEADER]
         .as_chunks_mut::<4>()
         .0
@@ -225,7 +250,7 @@ pub fn finish(success: bool, panic: Option<&std::panic::PanicHookInfo<'_>>) {
     raw[8] = (command >> 16) as u8 & 3;
     raw[9] = (command >> 20) as u8 & 1;
     raw[10] = (command >> 24) as u8;
-    totals(&mut raw, &RETRIES, &ENDPOINTS);
+    totals(&mut raw, &RETRIES, &ENDPOINTS, &INTERLEAVED);
     // Never wait, including for a panic inside the event observer itself.
     if let Ok(history) = HISTORY.try_lock() {
         history.write(&mut raw, Instant::now());
@@ -255,13 +280,48 @@ mod tests {
         endpoints[1].skipped.store(u32::MAX, Relaxed);
         count(&endpoints[1].skipped);
         let mut raw = [0; SIZE];
-        totals(&mut raw, &retry, &endpoints);
+        totals(&mut raw, &retry, &endpoints, &AtomicU32::new(0));
         assert_eq!(
             Report(raw).to_string(),
-            "done retries 256 events received 65536 empty 65537 partial 65538 skipped 65539 ACL received 65540 empty 65541 partial 65542 skipped 4294967295"
+            concat!(
+                "done retries 256 events received 65536 empty 65537 partial 65538 skipped 65539",
+                " ACL received 65540 empty 65541 partial 65542 skipped 4294967295",
+                " events interleaved 0 wrong length 0 idle 0 ACL wrong length 0 idle 0"
+            )
         );
         assert!(std::ptr::eq(endpoint(true), &ENDPOINTS[0]));
         assert!(std::ptr::eq(endpoint(false), &ENDPOINTS[1]));
+    }
+
+    #[test]
+    fn queued_reader_counts_are_independent_and_saturate() {
+        let endpoints = [Endpoint::new(), Endpoint::new()];
+        let interleaved = AtomicU32::new(0);
+        let counters = [
+            &interleaved,
+            &endpoints[0].wrong_length,
+            &endpoints[0].idle,
+            &endpoints[1].wrong_length,
+            &endpoints[1].idle,
+        ];
+        for (i, counter) in counters.iter().enumerate() {
+            counter.store(70000 + i as u32, Relaxed);
+            count(counter);
+        }
+        let mut raw = [0; SIZE];
+        let retry = AtomicU32::new(0);
+        totals(&mut raw, &retry, &endpoints, &interleaved);
+        assert_eq!(raw[..48], [0; 48]);
+        assert!(Report(raw).to_string().ends_with(
+            " events interleaved 70001 wrong length 70002 idle 70003 ACL wrong length 70004 idle 70005"
+        ));
+        for counter in counters {
+            counter.store(u32::MAX, Relaxed);
+            count(counter);
+        }
+        totals(&mut raw, &retry, &endpoints, &interleaved);
+        assert_eq!(raw[48..HEADER], [255; 20]);
+        assert_eq!(raw[HEADER..], [0; LINKS * 12]);
     }
 
     #[test]
