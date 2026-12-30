@@ -181,6 +181,7 @@ def main():
     parser.add_argument("scratch", type=Path)
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--radio", action="store_true")
+    parser.add_argument("--bluetooth", action="store_true")
     parser.add_argument("--assistant", action="store_true")
     parser.add_argument("--fallback", action="store_true")
     parser.add_argument("--base", action="store_true")
@@ -200,6 +201,10 @@ def main():
         if args.radio:
             wheels(dest, scratch, args.fetch, "phone", "radio")
             print("Verified the virtual phone requirements marker.")
+            return
+        if args.bluetooth:
+            rust(dest, args.fetch, scratch, (TOOLS.parent / "bluetooth" / "Cargo.toml",))
+            print("Verified the locked Bluetooth source versions.")
             return
         if args.assistant:
             wheels(dest, scratch, args.fetch, "assistant", "assistant")

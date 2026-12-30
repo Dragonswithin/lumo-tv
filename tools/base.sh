@@ -18,7 +18,8 @@
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
 #                       LUMO_AVC_TIMESTAMPS=1 includes private end-of-stream timing reports.
 #                       Not for a release: Settings then do not come up from below
-#   build-part-update   update base-hub, base-network, hub, network, phone or Web controller. The updater part includes
+#   build-part-update   update base-hub, base-network, base-hub-network, bluetooth,
+#                       hub, network, phone or Web controller. The updater part includes
 #                       lumo-update with lumo-start, which has its page
 #   check-base-remote   the tests of Lumo Remote, the Android app, against lumo-phone
 #   check-base-rights   whether lumo-phone gives up root and still keeps its files
@@ -107,6 +108,8 @@ arm_kit() {
 }
 
 case "${1:-}" in
+    fetch-bluetooth)
+        python3 -BI tools/sources.py "${BLUETOOTH_SOURCES:-$LUMO_SOURCES}" "$work" --bluetooth --fetch ;;
     fetch-base)
         python3 -BI tools/sources.py "$LUMO_SOURCES" "$work" --base --fetch ;;
     fetch-player-roots)
@@ -430,6 +433,8 @@ VIEW
                     # --hub also installs the catalog, Base, Phone and starter.
                     base-hub) crates=(base hub) programs=(lumo-base lumo-hub) ;;
                     base-network) crates=(base net) programs=(lumo-base lumo-net) ;;
+                    base-hub-network) crates=(base hub net) programs=(lumo-base lumo-hub lumo-net) ;;
+                    bluetooth) crates=() programs=() ;;
                     hub) crates=(hub) programs=(lumo-hub) variant=--hub-program ;;
                     network) crates=(net) programs=(lumo-net) ;;
                     phone) crates=(phone) programs=(lumo-phone) ;;
@@ -443,7 +448,22 @@ VIEW
                         unset LUMO_WEB_PREVIOUS_RECEIPT
                         export LUMO_WEB_RECEIPT=/mnt/engine.json
                         export LUMO_WEB_RETURN_RECEIPT=/mnt/return-engine.json ;;
-                    *) stop 'PART must be base-hub, base-network, hub, network, phone, updater or web.' ;;
+                    *) stop 'Unknown PART for build-part-update.' ;;
+                esac
+                case ${BLUETOOTH_ACTION:-keep} in
+                    keep) [[ $variant != --bluetooth ]] || stop 'Choose BLUETOOTH_ACTION=add, update or remove.' ;;
+                    add|update)
+                        [[ $variant == --bluetooth || $variant == --base-hub-network ]] ||
+                            stop 'Choose PART=bluetooth or base-hub-network.'
+                        export BLUETOOTH_ACTION
+                        bt=$(realpath -e -- "${BLUETOOTH_SOURCES:-$LUMO_SOURCES}")
+                        python3 -BI tools/sources.py "$bt" "$work" --bluetooth
+                        python3 -BI bluetooth/prepare.py "$bt/vendor" "$work/le-vendor"
+                        crates+=(bluetooth)
+                        programs+=(lumo-bluetooth) ;;
+                    remove)
+                        [[ $variant == --bluetooth ]] || stop 'Remove Bluetooth with PART=bluetooth.' ;;
+                    *) stop 'Unknown BLUETOOTH_ACTION.' ;;
                 esac
             elif [[ $1 == build-cast-release ]]; then
                 [[ -n ${HUB_BASE:-} ]] || stop 'Name the installed release archive with HUB_BASE.'
@@ -546,6 +566,9 @@ cd /mnt/source
 export CARGO_HOME=/mnt/cargo CARGO_TARGET_DIR=/mnt/$4 TMPDIR=/mnt
 for crate in $6; do
     features=()
+    if [[ $crate == bluetooth ]]; then
+        features=(--config 'source.vendor.directory="/mnt/le-vendor"')
+    fi
     if [[ $crate == base && ${LUMO_MENU_GPU:-off} == window ]]; then
         features=(--features menu-gpu)
     fi

@@ -60,6 +60,14 @@ connections. Its only result is an aggregate advertisement count.
 and [bt-hci 0.10.1](https://github.com/embassy-rs/bt-hci).
 Both offer MIT or Apache-2.0. See the [Embassy notice](LICENSE-Embassy).
 
+Use `make fetch-bluetooth` to fetch just these locked sources. In an
+offline update of a compatible TV, use `make build-part-update PART=bluetooth
+BLUETOOTH_ACTION=add HUB_BASE=ARCHIVE OUT=NEW_FOLDER`. Choose `update` for
+an installed program or `remove` for removal. Remove saved devices from
+the menu first if their bonds should also be forgotten. Adding or updating
+the optional program also works with `PART=base-hub-network`. Without a
+Bluetooth action, that build keeps the installed extras as they are.
+
 For each build, run `python3 -BI bluetooth/prepare.py VERIFIED_VENDOR PRIVATE_VENDOR`
 with Cargo's verified, versioned package directories. Point this package's
 offline Cargo source replacement at the private directory. Preparation
