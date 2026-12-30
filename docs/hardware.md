@@ -139,10 +139,17 @@ to HDMI-5 kept the count at one.
 
 This event preceded the link request for the new format, picture
 setup and uncover in [Picture::follow](../base/src/picture.rs).
-The processor can change state while Base waits for its signal
-query. The next useful comparison is the start and end of that
-query. No driver message identified a client. The cause and
-the actual first picture on the panel remain open.
+On `2c7267c6f9cb` a second comparison timed the query itself.
+The preceding request returned within 1 ms. The request which
+recognized HDMI-1 took 156 ms. The count changed **during that
+request**, about 12–72 ms after its start and 84–144 ms before it
+returned. These estimates include the sample interval and clock
+resolution. The delay to the log is still unknown.
+
+The driver recorded no cause. There is no known visible effect.
+Leave the cause open and retain the existing protection. Revisit
+only if there is evidence of a picture problem. This single count
+is separate from the much larger burst during internal Dolby Vision.
 
 ## The video decoder
 

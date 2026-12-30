@@ -104,7 +104,7 @@ File playback from a physical drive is still unverified.
 
 | Choice | What Player can open |
 | --- | --- |
-| Videos | MP4, M4V, [compatible MOV](changes/player-install.md#quicktime-files-from-a-camera), MKV and WebM with supported video. The title page checks the contents before Play. There is no server to make an alternate copy. |
+| Videos | MP4, M4V, [compatible MOV](changes/player-install.md#quicktime-files-from-a-camera), MKV and WebM with supported video. The title page checks the contents before Play and offers [matching subtitles](#subtitles-on-usb). There is no server to make an alternate copy. |
 | Photos | JPEG and [PNG](changes/player-install.md#fitting-a-4k-png-from-usb) up to 10 MiB. For PNG use a non-interlaced file with 8 bits per channel, up to 4096 pixels on each side. OK opens a photo. Use the arrows or start a slideshow. |
 | Music | MP3, FLAC and PCM WAV in mono or stereo at 8–96 kHz. AAC in M4A or ADTS (`.aac` or `.adts`). |
 
@@ -130,6 +130,32 @@ are unsupported. A file extension alone cannot identify a codec.
 A folder can have up to 5,000 matching items among 20,000 entries.
 Keep folders within 18 levels of the drive root. Hidden files,
 system folders and unsupported files stay out of the list.
+
+### Subtitles on USB
+
+Keep a UTF-8 SubRip file in the same folder as the movie. For
+`Day 1.mp4`, Player recognizes these names.
+
+| File | Choice on the TV |
+| --- | --- |
+| `Day 1.srt` | SubRip |
+| `Day 1.en.srt` | English |
+| `Day 1.spa.sdh.srt` | Spanish, SDH |
+| `Day 1.pt-BR.forced.srt` | Portuguese, BR Forced |
+
+Open the movie, choose **Subtitles** and select a track. Select
+**Play** or **Play Without Sound**. To switch while watching, press
+Up or Down, then choose **Subtitles**. Select **Off** to clear
+the text. The labels **SDH**, **CC** and **Forced** help you tell
+files apart. Player leaves the choice to you.
+
+Use a name that matches the part before the movie extension. Capital letters
+can differ for ordinary English letters when only one name matches.
+When both `Trip.mp4` and `Trip.en.mp4` exist, `Trip.en.srt`
+belongs to `Trip.en.mp4`. SubRip files stay out of the folder list.
+Player lists up to 96 tracks per movie from the first 5,000 SubRip
+files of up to 1 MiB each in the folder. The TV shows up to three
+lines of text and identifies languages its fonts cannot display.
 
 ## Native Jellyfin on the M60-D1
 
@@ -355,9 +381,12 @@ programs in the same restart.
 
 ## Music in development
 
-Music and [audiobooks](../player/README.md#audiobooks) from Jellyfin work in
-[the lab](../player/README.md#songs-in-a-row) and have not been on the TV. An album arrives there as one stream without
-a gap between its songs. Base draws the [screen of a song](../base/src/view/hub/song.rs)
+On the reference TV, [Jellyfin browsing](changes/player-install.md#browsing-and-playing-from-a-signed-in-jellyfin-library)
+reached the songs of an album and Back restored the cover. Large
+libraries can hit the 5,000-item limit or time out. Listening and
+[audiobooks](../player/README.md#audiobooks) still need a TV check.
+In [the lab](../player/README.md#songs-in-a-row) an album arrives
+as one stream without a gap between its songs. Base draws the [screen of a song](../base/src/view/hub/song.rs)
 itself, with no picture in the stream. The picture processor carries that
 screen as it carries every page, so the time after which the TV turns off
 without a picture should not run. That follows from the source and a test
@@ -393,6 +422,10 @@ both servers opened on the first try. A later
 reached the final picture with sound excluded. Other clips were
 refused before playback. [Three title checks](changes/player-install.md#returning-to-three-previously-refused-titles)
 confirmed one timing improvement and two remaining failures.
+In a [larger sample](changes/player-install.md#checking-thirty-home-videos)
+the most frequent remaining limits were H.264 width and rotation.
+For the best chance of playback, use an upright copy with H.264
+video up to 1920 pixels wide and 1088 pixels high.
 Photos use the 1080p graphics layer in
 Base. Videos use the same file readers as Jellyfin for MP4,
 [Matroska and WebM](changes/player-install.md#home-videos-in-other-containers).

@@ -1695,3 +1695,113 @@ afterwards. The four screen samples had red at 255, green at
 channels were zero. Back released the drive. The drive image
 matched its original hash. The guest cannot establish the speed
 or picture of a physical drive on the TV.
+
+## SubRip files beside USB movies
+
+USB titles previously returned no subtitle tracks. The
+[folder reader](../../player/src/usb/files/captions.rs) now
+matches a SubRip filename to the longest matching movie name
+in the current folder. An exact spelling takes priority over
+a difference in capitalization. A match needs a regular file
+on the same volume. The catalog holds names and file information
+for this visit. Player opens the text only for a selected track.
+The [track chooser](../../player/src/pages/details.rs) and
+[timed lines](../../player/src/subtitles.rs) are shared with
+Jellyfin.
+
+The generated test had `Day 1.mp4`, `Day 10.mp4`, three
+[caption files](../lumo-player.md#subtitles-on-usb) and two
+unrelated ones. Before the change the first title had zero
+tracks. It now offers SubRip, English and Spanish SDH. The
+second title stays empty. The English track had the expected
+line at two seconds, with no text at zero or nine seconds.
+Closing the drive connection blocked a further read.
+
+The ARM guest for `2c7267c6f9cb` passed the two file checks. The
+virtual phone selected the second track and Play Without Sound.
+The expected English line appeared in rows 964–1019. At the end
+Player returned to the title. Back released the virtual drive
+and its contents matched the original. The TV received the same
+build. No physical drive was used for movie playback.
+
+## Browsing and playing from a signed-in Jellyfin library
+
+On `2c7267c6f9cb` the reference TV opened the first page in
+1.15 s. The paired remote selected the second group in Movies,
+Shows and Albums, a tile in that group and, for a show, a season
+and an episode. Back restored each selection, including the same
+group and library card. No notices appeared. Times include the
+remote request and the read confirming focus. The movie and
+episode matched their entries in the list.
+
+| Visit | Opening the list | Opening the selected item | Back to the same tile |
+| --- | ---: | ---: | ---: |
+| Movies | 369 ms | 388 ms | 433 ms |
+| Shows | 416 ms | 409 ms for the episode | 459 ms |
+| Albums | 5,630 ms | 1,114 ms to the songs | 5,652 ms |
+
+Albums and artists reached Player's 5,000-item limit. The server
+total is unavailable through that version of Player. Songs
+returned an error after 8.01 s. [Shelves](../../player/src/pages/shelves.rs)
+kept one list, so opening the songs displaced the albums. Back
+had to fetch up to 20 pages again. Player's resident high water
+rose from 10,844 KiB after Movies to 12,060 KiB after Albums,
+then 12,828 KiB including the music list reads.
+
+For the playback check the remote opened an unwatched short film
+from Movies. The TV was silent throughout. The title page expected
+the original file. Delivery method and codec were unconfirmed.
+Relative to an uptime read just before Play, the processor reported
+1080p24 after 2.22 s and marked it visible after 2.61 s. Back at
+40.71 s stopped the sample. At that point Base counted 921 pictures
+written, 912 taken, 914 decoded, 901 shown and **zero left out**.
+Stopping can leave pictures queued. There was no clock wait.
+Player used 9,712 KiB of resident memory during playback.
+No live log was collected. These counts cannot establish panel
+quality, audible playback or completion of the film.
+
+Player offered Resume on the local title after Back. The server
+still listed the film as unwatched with no saved position.
+Continue Watching was unchanged in size. Exit restored HDMI-5 at
+1080p120 SDR with low latency on. Both accounts remained saved.
+
+## Checking thirty home videos
+
+A visit to Short Videos on `2c7267c6f9cb` checked 30 Immich
+title pages across seven groups. The video reader checks the
+file served by Immich before Play. Thirteen titles stopped at
+the outer MP4 boxes. The test stopped at each title and used
+Back to confirm the selected tile. No pictures were played.
+
+The [file reader](../../player/src/mp4/boxes.rs) in
+`04bb6f53ec57` accepts an empty media box before the real data,
+an identical second index and a trailer after a complete movie.
+A second index differing in one byte failed the new test before
+the comparison was added. Player checks it in 4 KiB chunks.
+A truncated movie box, conflicting indexes and multiple nonempty
+media boxes remain refusals. Five checks passed on the host and
+in a single ARM guest start. The update replaced only Player.
+
+The TV rechecked just the thirteen previously rejected positions.
+Eight reached the H.264 width check, four needed rotation and
+one failed the check on the spacing between sound and picture.
+None became playable. These results do not establish which kind
+of extra data was present. Positions assume stable server ordering.
+The second column of results carries forward the other 17 checks.
+
+| Reason on the title page or in the fixed diagnostic | First 30 | After rechecking 13 |
+| --- | ---: | ---: |
+| Play offered | 4 | 4 |
+| Outer container | 13 | 0 |
+| H.264 width | 4 | 12 |
+| Rotation | 5 | 9 |
+| H.264 height | 2 | 2 |
+| Frame rate | 1 | 1 |
+| Sample table | 1 | 1 |
+| Sound and picture interleave | 0 | 1 |
+
+Median selection to title was 418.5 ms in the first group of
+checks and 418 ms in the second. Back always restored the tile.
+The second visit reached a resident high water of 10,112 KiB.
+Both accounts remained saved. Exit returned to HDMI-5 at
+1080p120 SDR with low latency on.

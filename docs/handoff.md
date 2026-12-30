@@ -5,7 +5,23 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `bb682e393827` from `6c4f5c8`. The
+**Installed release** `04bb6f53ec57` from `94dc30b` updates
+the Player movie reader. [Thirteen Immich titles](changes/player-install.md#checking-thirty-home-videos)
+passed the container check and stopped at later checks. Four of
+30 offer Play. Both sign-ins saved, Web Engine `ccfba74798db`
+unchanged. No pending trial. HDMI-5 1080p120 SDR, low latency on.
+
+**Previous release** `2c7267c6f9cb` from `23efc89`. On the TV,
+[Jellyfin](changes/player-install.md#browsing-and-playing-from-a-signed-in-jellyfin-library)
+opened films, shows, seasons, episodes and album tracks. A short
+film played at 1080p24 with 901 pictures shown and zero left out
+before Back. Large music libraries hit the item or time limit.
+The [HDMI-1 count](hardware.md#first-recognition-on-the-main-chip)
+rose during the first successful signal query. No further timing
+work unless picture problems arise. The ARM guest checked
+[SubRip](changes/player-install.md#subrip-files-beside-usb-movies).
+
+**Previous release** `bb682e393827` from `6c4f5c8`. The
 [USB guide](lumo-player.md#usb-drive) shows the picker and folder
 controls. A [4K PNG](changes/player-install.md#fitting-a-4k-png-from-usb)
 opened in the ARM guest. Physical USB file playback needs separate
