@@ -100,7 +100,7 @@ fn word(bytes: &[u8]) -> Option<usize> {
 }
 
 /// The largest size with the same form that has room. A picture never gets larger.
-fn fit([width, height]: [usize; 2], room: [u16; 2]) -> [usize; 2] {
+pub(crate) fn fit([width, height]: [usize; 2], room: [u16; 2]) -> [usize; 2] {
     let [most_wide, most_high] = room.map(usize::from);
     if width <= most_wide && height <= most_high {
         return [width, height];

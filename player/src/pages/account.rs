@@ -208,8 +208,9 @@ pub(super) fn try_again(why: &str) -> Page {
 
 impl Visit {
     pub(super) fn root(&mut self, library: &mut dyn Library, poll: bool) -> Page {
+        library.release_usb();
         let status = library.identity();
-        if !matches!(status, Account::Code { .. }) && sources::multiple(library) {
+        if self.local || !matches!(status, Account::Code { .. }) && sources::multiple(library) {
             return self.sources(library);
         }
         let offers = match status {
@@ -377,7 +378,8 @@ impl Visit {
 
     /// Dropping a visit must not consume a newly confirmed code.
     pub fn leave(self, library: &mut dyn Library) {
-        if matches!(library.identity(), Account::Code { .. }) {
+        library.release_usb();
+        if !self.local && matches!(library.identity(), Account::Code { .. }) {
             let _ = library.sign_out();
         }
     }

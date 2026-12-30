@@ -8,10 +8,11 @@ pub enum Source {
     Jellyfin,
     Immich,
     Music,
+    Usb,
 }
 
 impl Source {
-    pub const ALL: [Self; 3] = [Self::Jellyfin, Self::Immich, Self::Music];
+    pub const ALL: [Self; 4] = [Self::Jellyfin, Self::Immich, Self::Music, Self::Usb];
 
     /// Stable focus on the first page, independent of the server address.
     pub fn page(self) -> &'static str {
@@ -19,6 +20,7 @@ impl Source {
             Self::Jellyfin => "source-jellyfin",
             Self::Immich => "source-immich",
             Self::Music => "source-music",
+            Self::Usb => "source-usb",
         }
     }
 
@@ -27,6 +29,7 @@ impl Source {
             Self::Jellyfin => "Jellyfin",
             Self::Immich => "Immich",
             Self::Music => "Navidrome",
+            Self::Usb => "USB Drive",
         }
     }
 

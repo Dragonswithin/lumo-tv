@@ -140,3 +140,22 @@ fn a_cut_off_film_waits_for_its_source_and_never_opens_in_another() {
         assert_eq!(asked(&mut tv).as_deref(), expected);
     }
 }
+
+#[test]
+fn a_replaced_drive_never_reopens_a_title() {
+    use lumo_line::player::browse::Source;
+    let now = Instant::now();
+    let News::Film(film) = report(State::Plays, 20, 0) else {
+        panic!()
+    };
+    let mut saved = Unfinished::of(&film, Some("title.0"), now);
+    assert!(saved.is_some());
+    Unfinished::observe(
+        &mut saved,
+        &film,
+        Some("title.u-314"),
+        Some(Source::Usb),
+        now,
+    );
+    assert!(saved.is_none());
+}

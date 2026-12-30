@@ -182,7 +182,8 @@ impl Shelf {
             ..Page::default()
         };
         // A search finds songs beside films, and nobody means all of them.
-        let is_mixed = is_mixed(&self.name);
+        let is_mixed = is_mixed(&self.name)
+            || self.name.starts_with("list.u-") && self.section() == Section::Library;
         let is_photo = |item: &&Item| item.kind == Kind::Photo;
         let count = items.iter().filter(is_photo).count();
         let rows = |from: usize, items: &[Item]| -> Vec<Row> {
@@ -206,6 +207,8 @@ impl Shelf {
                 .push(
                     Row::new("back", "Back", Value::Leave).with_help(if self.name == "found" {
                         "No matching titles."
+                    } else if self.name.starts_with("list.u-") {
+                        "No matching media in this folder."
                     } else {
                         "There is nothing here yet."
                     }),
@@ -278,7 +281,9 @@ impl Visit {
 
     /// Use the display clock. Buffered video has not been watched.
     pub fn stopped(&mut self, id: &str, position: Duration, finished: bool) {
-        self.home = None;
+        if self.source != Some(Source::Usb) {
+            self.home = None;
+        }
         self.song = None;
         let set = |item: &mut Item| {
             if item.id == id {

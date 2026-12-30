@@ -69,6 +69,7 @@ fn ask(id: &str, title: &str, text: &str) -> Row {
 #[derive(Default)]
 pub struct Visit {
     ticket: u64,
+    local: bool,
     pub(crate) clients: usize,
     access: Access,
     setup: account::Setup,
@@ -119,9 +120,37 @@ impl Visit {
         }
     }
 
+    pub(crate) fn local_only(mut self, local: bool) -> Self {
+        self.local = local;
+        self
+    }
+
+    /// Never let a page name turn a drive into an account or a local
+    /// visit into a network request. USB IDs are opaque, even to Base.
+    fn allowed(&self, library: &dyn Library, name: &str) -> bool {
+        if name == player::ROOT {
+            return true;
+        }
+        if name == Source::Usb.page() {
+            return library.has_usb() && matches!(self.source, None | Some(Source::Usb));
+        }
+        let file = name.split_once('.').is_some_and(|(kind, id)| {
+            matches!(kind, "list" | "title" | "chapters" | "sound" | "subtitles")
+                && crate::usb::owns(id)
+        });
+        if self.source == Some(Source::Usb) {
+            file || matches!(name, player::TRACKS | player::FILM)
+        } else {
+            !self.local && !file
+        }
+    }
+
     /// An assistant may start only a title already open on the TV, or
     /// a song or a chapter in the list there.
     pub(crate) fn offer(&self) -> Option<Program> {
+        if self.source == Some(Source::Usb) {
+            return None;
+        }
         let (name, _) = self.visible.as_ref()?;
         if let Some(shelf) = self.shelf.as_ref().filter(|shelf| shelf.has(name)) {
             let queue = Queue::resume(&shelf.items);
@@ -147,6 +176,9 @@ impl Visit {
     }
 
     pub fn access(&self) -> Access {
+        if self.local || self.source == Some(Source::Usb) {
+            return Access::Off;
+        }
         self.access
     }
 
@@ -160,7 +192,7 @@ impl Visit {
             Order::Page(name) | Order::Choose { page: name, .. } => name,
         };
         let (ticket, name) = player::read_address(address).ok_or(STALE)?;
-        if ticket != self.ticket {
+        if ticket != self.ticket || !self.allowed(library, name) {
             return Err(STALE);
         }
         let is_over_film = [player::TRACKS, player::FILM].contains(&name)
@@ -168,6 +200,14 @@ impl Visit {
             || medium(name).is_ok();
         if watching && !is_over_film {
             return Err("Stop the film first.");
+        }
+        if !watching
+            && name != player::ROOT
+            && self.source == Some(Source::Usb)
+            && self.home.is_some()
+            && !library.same_usb()
+        {
+            return self.drive_gone(library, address, name);
         }
         let signed_in = matches!(library.identity(), Account::SignedIn { .. });
         let target = match order {
@@ -187,7 +227,14 @@ impl Visit {
         });
         let (next, effect, page) = match result {
             Ok(reply) => reply,
-            Err(why) if self.source.is_some_and(|s| !sources::signed_in(library, s)) => {
+            Err(crate::usb::CHANGED) if self.source == Some(Source::Usb) => {
+                return self.drive_gone(library, address, name);
+            }
+            Err(why)
+                if self
+                    .source
+                    .is_some_and(|s| s != Source::Usb && !sources::signed_in(library, s)) =>
+            {
                 self.forget();
                 let mut page = self.root(library, false);
                 page.about = words::cut(why, 64);
@@ -225,6 +272,12 @@ impl Visit {
         if name == player::ROOT {
             return Ok(self.root(library, poll));
         }
+        if !self.allowed(library, name) {
+            return Err(STALE);
+        }
+        if name == Source::Usb.page() {
+            return self.drive(library);
+        }
         if let Some(which) = special::page(name) {
             return self.logins.page(library, which);
         }
@@ -238,7 +291,9 @@ impl Visit {
             }
             _ => {}
         }
-        if !matches!(library.identity(), Account::SignedIn { .. }) {
+        if self.source != Some(Source::Usb)
+            && !matches!(library.identity(), Account::SignedIn { .. })
+        {
             return Err(STALE);
         }
         if let Some(source) = Source::read(name) {
@@ -271,8 +326,9 @@ impl Visit {
                     let title = match library.title(id) {
                         Ok(title) => title,
                         Err(why)
-                            if self.source == Some(Source::Immich)
-                                && sources::signed_in(library, Source::Immich) =>
+                            if (self.source == Some(Source::Usb) && why != crate::usb::CHANGED)
+                                || (self.source == Some(Source::Immich)
+                                    && sources::signed_in(library, Source::Immich)) =>
                         {
                             let item = self
                                 .shelf
@@ -373,7 +429,11 @@ impl Visit {
                 library.sign_out()?;
                 self.forget();
             }
-            _ if !matches!(library.identity(), Account::SignedIn { .. }) => return Err(STALE),
+            _ if self.source != Some(Source::Usb)
+                && !matches!(library.identity(), Account::SignedIn { .. }) =>
+            {
+                return Err(STALE);
+            }
             (_, "search", Choice::Text(words))
                 if name == player::ROOT || Source::read(name).is_some() =>
             {

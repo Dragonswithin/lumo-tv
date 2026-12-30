@@ -22,6 +22,7 @@ pub(crate) const MOST: usize = 12;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Sources,
+    Insert,
     Home(Source),
     Shelf(Section),
     Record(Section),
@@ -53,6 +54,14 @@ impl Layout {
                 return None;
             }
             (Page::Sources, n, 1, tools)
+        } else if name == Source::Usb.page() {
+            if count == 2 && rows[0].id == "retry" && rows[1].id == "back" {
+                (Page::Insert, 2, 1, 0)
+            } else if rows.last()?.id == "retry" {
+                (Page::Home(Source::Usb), 4, 2, 1)
+            } else {
+                return None;
+            }
         } else if let Some(source) = Source::read(name) {
             // A failed request needs the explanation and retry in the
             // regular list. A successful home ends in Search and Settings.

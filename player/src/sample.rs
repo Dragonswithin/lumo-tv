@@ -505,7 +505,7 @@ impl Library for Sample {
                     ..Home::default()
                 })
             }
-            Source::Music => Ok(Home::default()),
+            Source::Music | Source::Usb => Ok(Home::default()),
         }
     }
 
@@ -514,7 +514,7 @@ impl Library for Sample {
         found.retain(|item| match source {
             Source::Immich => item.kind == Kind::Photo,
             Source::Jellyfin => item.kind != Kind::Photo,
-            Source::Music => false,
+            Source::Music | Source::Usb => false,
         });
         Ok(found)
     }

@@ -125,6 +125,10 @@ impl Tv {
             // Somebody may have connected another device.
             self.settings.forget_heard();
         }
+        if *setting == NETWORK && value != self.value(setting) {
+            // A visit's permission to use the network is fixed on entry.
+            self.close_player();
+        }
         self.settings.set(setting, self.input, value);
         if *setting == HUB || *setting == crate::settings::general::HIDE_INPUT {
             self.check_hub();

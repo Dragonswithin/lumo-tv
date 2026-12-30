@@ -138,7 +138,7 @@ const PROGRAMS: [Program; 5] = [
         folder: "/tmp/lumo-player",
         settings: "/data/lumo-player",
         switch: &PLAYER,
-        needs: &NETWORK,
+        needs: &HUB,
         // The same ceiling as Hub. File reads and the movie queue are bounded.
         limit: Some(LIMIT),
         secrets: None,
@@ -205,15 +205,13 @@ impl Parts {
                 note!("{}: {error}", program.path);
             }
         }
-        // Do not start or advertise a server client with no way to use it.
+        // The Player needs Hub to draw it. USB works without Network.
         let there = PROGRAMS.iter().filter(|program| {
             program.is_there()
                 && (program.switch != &PLAYER
-                    || [&HUB, &NETWORK].into_iter().all(|part| {
-                        PROGRAMS
-                            .iter()
-                            .any(|other| other.switch == part && other.is_there())
-                    }))
+                    || PROGRAMS
+                        .iter()
+                        .any(|other| other.switch == &HUB && other.is_there()))
         });
         let parts = there.filter_map(|program| {
             let wish = program.wish(settings);
@@ -358,7 +356,7 @@ impl Program {
     fn wish(&self, settings: &Settings) -> Wish {
         let on = |setting| settings.value(setting, Input::ALL[0]) != 0;
         Wish {
-            runs: on(self.switch) && on(self.needs) && (self.switch != &PLAYER || on(&HUB)),
+            runs: on(self.switch) && on(self.needs),
             keeps: self
                 .secrets
                 .is_none_or(|(switch, _)| on(switch) && on(self.switch)),
@@ -966,13 +964,13 @@ mod tests {
         assert_eq!(wanted("google_terms = On"), [true; 5]);
         assert_eq!(
             wanted("google_terms = On\nnetwork = Off"),
-            [false, false, true, false, false]
+            [false, false, true, false, true]
         );
         assert_eq!(
             wanted("phone_control = Off"),
             [true, false, true, false, true]
         );
-        assert_eq!(wanted("network = Off"), [false, false, true, false, false]);
+        assert_eq!(wanted("network = Off"), [false, false, true, false, true]);
         assert_eq!(wanted("hub = Off"), [true, true, false, false, false]);
         assert_eq!(wanted("player = Off"), [true, true, true, false, false]);
         // What apps have stored stays without the network, but not without the owner's two choices.

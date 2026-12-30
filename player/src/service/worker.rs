@@ -23,7 +23,7 @@ use std::time::Duration;
 
 pub(super) enum Job {
     /// The number of the visit, and the day at the place of the TV.
-    Enter(u64, Option<Day>),
+    Enter(u64, Option<Day>, bool),
     Inspect {
         client: u64,
         name: String,
@@ -105,11 +105,13 @@ fn run(
 ) {
     let mut session: Option<Session> = None;
     while let Some(Task(owner, job)) = jobs.recv() {
-        if let Job::Enter(ticket, today) = job {
+        if let Job::Enter(ticket, today, local) = job {
+            // The previous selection cannot survive a new visit.
+            library.release_usb();
             library.set_day(today);
             session = Some(Session {
                 owner,
-                visit: Visit::new(ticket),
+                visit: Visit::new(ticket).local_only(local),
             });
             continue;
         }
@@ -423,7 +425,10 @@ mod tests {
         )
         .unwrap();
         service.run(&mut server).unwrap();
-        assert!(matches!(queue.recv().unwrap().1, Job::Enter(42, Some(_))));
+        assert!(matches!(
+            queue.recv().unwrap().1,
+            Job::Enter(42, Some(_), false)
+        ));
         (service, server, queue, remote, client)
     }
 
@@ -560,8 +565,11 @@ mod tests {
     #[test]
     fn a_full_queue_protects_the_last_report_and_visit_cleanup() {
         let (worker, queue) = blocked();
-        assert!(worker.queue(1, Job::Enter(4, None)).unwrap());
-        assert!(matches!(queue.recv(), Some(Task(1, Job::Enter(4, None)))));
+        assert!(worker.queue(1, Job::Enter(4, None, false)).unwrap());
+        assert!(matches!(
+            queue.recv(),
+            Some(Task(1, Job::Enter(4, None, false)))
+        ));
         for i in 1..=20 {
             assert!(worker.queue(1, inspect(i)).unwrap());
         }
@@ -579,11 +587,11 @@ mod tests {
         // Repeated visits that cannot reach the blocked worker should
         // neither lose the preceding cleanup nor accumulate.
         for next in 2..=80 {
-            assert!(worker.queue(next, Job::Enter(next, None)).unwrap());
+            assert!(worker.queue(next, Job::Enter(next, None, false)).unwrap());
             assert!(worker.queue(next, inspect(2)).unwrap());
             assert!(worker.queue(next, Job::Leave).unwrap());
         }
-        assert!(worker.queue(81, Job::Enter(99, None)).unwrap());
+        assert!(worker.queue(81, Job::Enter(99, None, false)).unwrap());
         drop(worker);
         assert!(matches!(
             queue.recv(),
@@ -591,7 +599,10 @@ mod tests {
         ));
         assert!(matches!(queue.recv(),Some(Task(1,Job::Report(Moment::Ends,p))) if p==at));
         assert!(matches!(queue.recv(), Some(Task(1, Job::Leave))));
-        assert!(matches!(queue.recv(), Some(Task(81, Job::Enter(99, None)))));
+        assert!(matches!(
+            queue.recv(),
+            Some(Task(81, Job::Enter(99, None, false)))
+        ));
         assert!(queue.recv().is_none());
     }
 

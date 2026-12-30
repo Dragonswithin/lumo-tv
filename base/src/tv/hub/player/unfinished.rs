@@ -29,7 +29,9 @@ impl Unfinished {
         source: Option<Source>,
         now: Instant,
     ) {
-        if !film.has_pictures() {
+        // A USB ID belongs only to this scan. A new visit can have
+        // another stick in the same socket.
+        if !film.has_pictures() || source == Some(Source::Usb) {
             *saved = None;
         } else if let Some(previous) = saved {
             previous.seen = now;

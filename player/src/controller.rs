@@ -558,7 +558,7 @@ impl Playback for Controller {
     }
 
     fn order(&mut self, order: Order, now: Instant) {
-        if self.done || matches!(order, Order::Visit(..)) {
+        if self.done || matches!(order, Order::Visit(..) | Order::Local(_)) {
             return;
         }
         self.taken = self.taken.saturating_add(1);
@@ -608,7 +608,7 @@ impl Playback for Controller {
                 }
                 self.tell();
             }
-            Order::Visit(..) | Order::Next | Order::Previous => {}
+            Order::Visit(..) | Order::Local(_) | Order::Next | Order::Previous => {}
         }
     }
 

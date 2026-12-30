@@ -13,7 +13,7 @@ use crate::immich::{self, Immich};
 use crate::jellyfin::Jellyfin;
 use crate::library::*;
 use crate::subsonic::{self, Subsonic};
-use crate::wire;
+use crate::{usb, wire};
 use lumo_line::player::{art::Art, day::Day};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -24,6 +24,7 @@ enum Side {
     #[default]
     Main,
     Special(Special),
+    Usb,
 }
 
 const MUSIC: Side = Side::Special(Special::Music);
@@ -31,7 +32,9 @@ const PHOTOS: Side = Side::Special(Special::Photos);
 
 impl Side {
     fn of(name: &str) -> Self {
-        if subsonic::is_own(name) {
+        if usb::owns(name) {
+            Self::Usb
+        } else if subsonic::is_own(name) {
             MUSIC
         } else if immich::is_own(name) {
             PHOTOS
@@ -45,6 +48,7 @@ pub struct Servers {
     main: Jellyfin,
     music: Subsonic,
     photos: Immich,
+    usb: usb::Drive,
     /// Of what was opened last, and of what plays.
     opened: Side,
     playing: Side,
@@ -63,6 +67,7 @@ impl Pictures for Covers {
             Side::Main => &self.main,
             MUSIC => &self.music,
             PHOTOS => &self.photos,
+            Side::Usb => return None,
         };
         side.as_ref()?.picture(name)
     }
@@ -135,6 +140,7 @@ impl Servers {
             main,
             music,
             photos,
+            usb: usb::Drive::default(),
             opened: Side::default(),
             playing: Side::default(),
         }
@@ -177,6 +183,18 @@ impl Servers {
 }
 
 impl Library for Servers {
+    fn has_usb(&self) -> bool {
+        true
+    }
+
+    fn same_usb(&mut self) -> bool {
+        self.usb.attached()
+    }
+
+    fn release_usb(&mut self) {
+        self.usb.release();
+    }
+
     fn set_day(&mut self, today: Option<Day>) {
         self.photos.set_day(today);
     }
@@ -242,6 +260,7 @@ impl Library for Servers {
             Source::Jellyfin => self.main.home(),
             Source::Immich => self.photos.home(true),
             Source::Music => self.music.home(true),
+            Source::Usb => self.usb.home(),
         }
     }
 
@@ -250,6 +269,7 @@ impl Library for Servers {
             Source::Jellyfin => self.main.search(query),
             Source::Immich => self.photos.search(query),
             Source::Music => self.music.search(query),
+            Source::Usb => Err(usb::CHOOSE),
         }
     }
 
@@ -272,6 +292,7 @@ impl Library for Servers {
             Side::Main => self.main.list(id),
             MUSIC => self.music.list(id),
             PHOTOS => self.photos.list(id),
+            Side::Usb => self.usb.list(id),
         }
     }
 
@@ -303,6 +324,7 @@ impl Library for Servers {
     fn title(&mut self, id: &str) -> Result<Title> {
         match Side::of(id) {
             PHOTOS => self.photos.title(id),
+            Side::Usb => self.usb.title(id),
             _ => self.main.title(id),
         }
     }
@@ -311,6 +333,7 @@ impl Library for Servers {
         self.opened = Side::of(&wish.id);
         match self.opened {
             PHOTOS => self.photos.open(wish),
+            Side::Usb => self.usb.open(wish),
             _ => self.main.open(wish),
         }
     }
@@ -328,6 +351,7 @@ impl Library for Servers {
         match self.opened {
             // It has sent the best that it has.
             PHOTOS => Err(immich::UNFIT),
+            Side::Usb => Err(usb::UNFIT),
             _ => self.main.convert(wish),
         }
     }
@@ -337,11 +361,15 @@ impl Library for Servers {
         match self.opened {
             Side::Main => self.main.song(id, from),
             MUSIC => self.music.song(id, from),
+            Side::Usb => self.usb.song(id, from),
             PHOTOS => Err("There is no music on a photo server."),
         }
     }
 
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
+        if Side::of(id) != Side::Main {
+            return Err("No subtitles for this video.");
+        }
         self.main.subtitles(id, number)
     }
 
@@ -353,7 +381,7 @@ impl Library for Servers {
             Side::Main => self.main.report(moment, position),
             MUSIC => self.music.report(moment, position),
             // It does not want to know.
-            PHOTOS => Ok(()),
+            PHOTOS | Side::Usb => Ok(()),
         }
     }
 
@@ -365,6 +393,9 @@ impl Library for Servers {
     }
 
     fn pictures(&self) -> Option<Arc<dyn Pictures>> {
+        if let Some(media) = self.usb.pictures() {
+            return Some(media);
+        }
         let (main, music, photos) = (
             self.main.pictures(),
             self.music.pictures(),
@@ -427,6 +458,7 @@ mod tests {
         assert_eq!(Side::of(id), Side::Main);
         assert_eq!(Side::of("sm-albums"), MUSIC);
         assert_eq!(Side::of("pm-albums"), PHOTOS);
+        assert_eq!(Side::of("u-4523af"), Side::Usb);
     }
 
     #[test]

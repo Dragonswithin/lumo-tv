@@ -169,7 +169,7 @@ pub static HUB: Setting = Setting {
 pub static PLAYER: Setting = Setting {
     path: "lumo/player",
     title: lumo_line::player::NAME,
-    help: "Play films from your server in Lumo Hub. Requires the network. Turning this off keeps your sign-in.",
+    help: "Browse USB drives and home servers in Lumo Hub. Turning this off keeps your sign-ins.",
     kind: Kind::Switch,
     scope: Scope::Tv,
     usual: Usual::Value(1),

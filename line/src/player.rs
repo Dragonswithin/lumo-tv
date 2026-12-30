@@ -90,6 +90,21 @@ pub const CHOOSE_CAPTIONS: &str = "closed_captions/choose";
 /// Version 3 adds photo rows and starting playback from a chapter list.
 pub const DOOR: &str = "/tmp/lumo-base/player-0003.sock";
 
+/// Only Player can ask for read-only volumes here. One connection
+/// owns the mounts. Base returns their count and one format per volume.
+/// On each subsequent zero byte, one byte says if these drives remain.
+/// An unsupported drive has a count of 255. No paths cross the socket.
+pub mod usb {
+    pub const DOOR: &str = "/tmp/lumo-base/volumes.sock";
+    pub const FOLDER: &str = "/dev/lumo-player-media";
+    pub const MOST: usize = 4;
+    pub const UNREADABLE: u8 = u8::MAX;
+    pub const FAT: u8 = 1;
+    pub const EXFAT: u8 = 2;
+    pub const NTFS: u8 = 3;
+    pub const EXT: u8 = 4;
+}
+
 /// A direct AVC file can declare a default duration. It is a hint,
 /// never a decoder limit. 23.976 and 24 use the same display line.
 /// At most two parts per thousand allow the fractional rate and
@@ -152,6 +167,8 @@ pub fn read_address(address: &str) -> Option<(u64, &str)> {
 pub enum Order {
     /// The first one, with the number of the visit and the day on which it begins.
     Visit(u64, Option<Day>),
+    /// A visit without permission to contact a server.
+    Local(u64),
     /// Go on after a pause. It changes nothing in a film that plays.
     Play,
     Pause,
@@ -171,6 +188,7 @@ impl Order {
     fn word(self) -> &'static str {
         match self {
             Self::Visit(..) => "visit",
+            Self::Local(_) => "local",
             Self::Play => "play",
             Self::Pause => "pause",
             Self::Stop => "stop",
@@ -188,6 +206,7 @@ impl Order {
                 fields.push(("ticket", Json::Number(ticket as i64)));
                 fields.extend(today.map(|day| ("today", day.to_string().into())));
             }
+            Self::Local(ticket) => fields.push(("ticket", Json::Number(ticket as i64))),
             Self::Seek(to) => fields.push(("to", milliseconds(to))),
             Self::Captions(on) => fields.push(("on", on.into())),
             _ => {}
@@ -203,6 +222,7 @@ impl Order {
                 let today = fields.text("today").and_then(Day::read);
                 number(&fields, "ticket").map(|ticket| Self::Visit(ticket, today))
             }
+            "local" => number(&fields, "ticket").map(Self::Local),
             "play" => Some(Self::Play),
             "pause" => Some(Self::Pause),
             "stop" => Some(Self::Stop),
@@ -513,6 +533,7 @@ mod tests {
         let place = Duration::from_millis(83_004);
         for order in [
             Order::Visit(7, None),
+            Order::Local(7),
             Order::Visit(7, Day::new(2026, 12, 29)),
             Order::Play,
             Order::Pause,

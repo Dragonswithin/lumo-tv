@@ -28,6 +28,8 @@ pub mod service;
 pub mod subsonic;
 pub mod subtitles;
 pub mod transport;
+mod usb;
+mod video;
 pub mod wire;
 pub mod words;
 mod work;

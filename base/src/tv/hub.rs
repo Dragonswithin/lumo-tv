@@ -173,10 +173,11 @@ impl Visit {
 
 impl Tv {
     pub(crate) fn player_enabled(&self) -> bool {
-        self.has_hub()
-            && [&PLAYER, &NETWORK]
-                .into_iter()
-                .all(|switch| self.parts.contains(&switch) && self.value(switch) != 0)
+        self.has_hub() && self.parts.contains(&&PLAYER) && self.value(&PLAYER) != 0
+    }
+
+    pub fn player_online(&self) -> bool {
+        self.parts.contains(&&NETWORK) && self.value(&NETWORK) != 0
     }
 
     pub fn has_hub(&self) -> bool {

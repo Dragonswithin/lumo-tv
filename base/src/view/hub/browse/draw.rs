@@ -54,6 +54,7 @@ fn button(c: &mut Canvas, area: Area, row: &Item, active: bool) {
 impl Layout {
     fn tool(self, at: usize) -> Area {
         match self.page {
+            Page::Home(Source::Usb) => Area::new(SAFE.right() - 274, 157, 274, 72),
             Page::Sources => Area::new(SAFE.right() - 264, 923, 264, 80),
             _ => Area::new(
                 SAFE.right() - 440 + 228 * (at - self.cells) as i32,
@@ -81,6 +82,8 @@ impl Layout {
         let width = (SAFE.width - (n - 1) * SPACE) / n;
         let x = SAFE.x + column * (width + SPACE);
         match self.page {
+            Page::Insert => Area::new(817 + column * 376, 663, 340, 88),
+            Page::Home(Source::Usb) if self.cells <= 4 => Area::new(x, 391, width, 290),
             Page::Sources if n == 1 => Area::new(490, 312, 940, 516),
             Page::Sources => Area::new(x, 312, width, 516),
             Page::Home(_) => Area::new(x, 269 + line * 324, width, 290),
@@ -108,6 +111,20 @@ impl Browse {
         if !c.visible(HEAD).is_empty() {
             self.heading(hub, c);
         }
+        if layout.page == Page::Insert {
+            let panel = Area::new(SAFE.x, 300, SAFE.width, 530);
+            c.rounded(panel, 34, PANEL);
+            illustration::source(c, Area::new(SAFE.x + 24, 324, 637, 482), Source::Usb, PANEL);
+            let area = Area::new(817, 0, 946, 0);
+            text(c, &NAME, area, 438, WHITE, &hub.page.about);
+            for (i, line) in BODY
+                .lines(&hub.page.rows[0].help, area.width, 3)
+                .iter()
+                .enumerate()
+            {
+                c.text(&BODY, area.x, 507 + 53 * i as i32, SOFT, line);
+            }
+        }
         for at in visible.clone() {
             let cell = layout.cell(at, visible.start);
             if c.visible(pad(cell, 12)).is_empty() {
@@ -116,6 +133,7 @@ impl Browse {
             let row = &hub.page.rows[at];
             let active = at == current;
             match layout.page {
+                Page::Insert => button(c, cell, row, active),
                 Page::Sources => source_card(c, cell, row, active),
                 Page::Home(_) if at < layout.featured => highlight(c, cell, hub, at, active),
                 Page::Home(source) => home(c, cell, hub, source, at, active),
@@ -176,6 +194,17 @@ impl Browse {
                 text(c, &SMALL, area, 975, SOFT, message);
                 return;
             }
+            Page::Insert => {
+                text(
+                    c,
+                    &SMALL,
+                    area,
+                    973,
+                    SOFT,
+                    "Read only    ·    Remove the drive before restarting the TV.",
+                );
+                return;
+            }
             Page::Home(_) => {
                 let summary = note(row);
                 let task = if !row.help.is_empty() {
@@ -234,32 +263,61 @@ fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool) {
     } else {
         c.rim(a, 30, 2, RIM)
     }
-    let picture = Area::new(a.x + 14, a.y + 14, a.width - 28, 284);
+    let narrow = a.width < 500;
+    let picture = Area::new(
+        a.x + 14,
+        a.y + 14,
+        a.width - 28,
+        if narrow { 224 } else { 284 },
+    );
     illustration::source(c, picture, source, if active { ACTIVE } else { PANEL });
     let left = a.x + 34;
     let band = Area::new(left, 0, a.width - 68, 0);
     let label = note(row);
     let status_width = SMALL.width(label);
-    let title = Area::new(left, 0, band.width - status_width - 45, 0);
+    let title = if narrow {
+        band
+    } else {
+        Area::new(left, 0, band.width - status_width - 45, 0)
+    };
     let font = if NAME.width(&row.title) > title.width {
         &LABEL
     } else {
         &NAME
     };
-    text(c, font, title, a.y + 370, WHITE, &row.title);
+    text(
+        c,
+        font,
+        title,
+        a.y + if narrow { 312 } else { 370 },
+        WHITE,
+        &row.title,
+    );
     let end = a.right() - 35;
-    let dot = Area::new(end - status_width - 25, a.y + 347, 13, 13);
+    let status_end = if narrow {
+        left + status_width + 25
+    } else {
+        end
+    };
+    let baseline = a.y + if narrow { 476 } else { 365 };
+    let dot = Area::new(status_end - status_width - 25, baseline - 18, 13, 13);
     c.rounded(dot, 7, if label == "Signed in" { MINT } else { SOFT });
-    right(c, &SMALL, end, a.y + 365, SOFT, label);
+    right(c, &SMALL, status_end, baseline, SOFT, label);
     for (i, words) in SMALL
-        .lines(&row.help, band.width - 36, 2)
+        .lines(&row.help, band.width - if narrow { 0 } else { 36 }, 2)
         .iter()
         .enumerate()
     {
-        c.text(&SMALL, left, a.y + 428 + i as i32 * 44, SOFT, words);
+        c.text(
+            &SMALL,
+            left,
+            a.y + if narrow { 366 } else { 428 } + i as i32 * 44,
+            SOFT,
+            words,
+        );
     }
     if active {
-        illustration::arrow(c, end - 16, a.y + 417, MINT);
+        illustration::arrow(c, end - 16, a.y + if narrow { 465 } else { 417 }, MINT);
     }
 }
 
@@ -354,7 +412,9 @@ fn home(c: &mut Canvas, a: Area, hub: &Hub, source: Source, at: usize, active: b
                 _ => 0,
             }) % PALETTES.len();
         c.rounded(media, 16, PALETTES[index]);
-        let symbol = if source == Source::Music {
+        let symbol = if source == Source::Usb {
+            ["folder", "pm-videos", "photo", "music"][at % 4]
+        } else if source == Source::Music {
             "music"
         } else {
             match row.help.as_str() {

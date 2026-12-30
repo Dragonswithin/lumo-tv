@@ -40,7 +40,16 @@ fn visit_speaks_both_ways_and_closes_both_sockets() {
     let door = root.0.join("film");
     let server = UnixListener::bind(server::socket(&root.0)).unwrap();
     let (send, events) = channel();
-    let mut visit = Visit::open(&send, 5, Day::new(2026, 12, 29), &root.0, &door, user()).unwrap();
+    let mut visit = Visit::open(
+        &send,
+        5,
+        Day::new(2026, 12, 29),
+        true,
+        &root.0,
+        &door,
+        user(),
+    )
+    .unwrap();
     let mut control = BufReader::new(server.accept().unwrap().0);
     control.get_ref().set_read_timeout(Some(TIMELY)).unwrap();
     let mut line = String::new();
@@ -114,13 +123,24 @@ fn a_wrong_peer_is_never_sent_a_visit_and_oversized_news_ends_it() {
     let door = root.0.join("film");
     let server = UnixListener::bind(server::socket(&root.0)).unwrap();
     let (send, events) = channel();
-    let result = Visit::open(&send, 5, None, &root.0, &door, user().wrapping_add(1));
+    let result = Visit::open(
+        &send,
+        5,
+        None,
+        false,
+        &root.0,
+        &door,
+        user().wrapping_add(1),
+    );
     assert!(result.is_err_and(|e| e.kind() == ErrorKind::PermissionDenied));
     let mut rejected = server.accept().unwrap().0;
     assert_eq!(rejected.read(&mut [0; 1]).unwrap(), 0);
     assert!(!door.exists());
-    let _visit = Visit::open(&send, 6, None, &root.0, &door, user()).unwrap();
+    let _visit = Visit::open(&send, 6, None, false, &root.0, &door, user()).unwrap();
     let mut sender = server.accept().unwrap().0;
+    let mut message = String::new();
+    BufReader::new(&sender).read_line(&mut message).unwrap();
+    assert_eq!(Order::read(message.trim_end()), Some(Order::Local(6)));
     sender.write_all(&vec![b'a'; LONGEST + 1]).unwrap();
     assert!(matches!(next(&events), Message::Closed(6)));
 }

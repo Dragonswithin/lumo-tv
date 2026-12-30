@@ -304,7 +304,9 @@ fn sharing_a_page_name_cannot_share_a_visit() {
     tv.change(&NETWORK, 0, now);
     assert!(tv.player_visit().is_none() && tv.needs_web_offers());
     tv.web_offers(None);
-    assert!(tv.hub_frame().unwrap().page.rows.is_empty());
+    assert_eq!(tv.hub_frame().unwrap().page.rows[0].id, LINK);
+    press(&mut tv, Key::Ok, now);
+    assert!(tv.player_visit().is_some() && !tv.player_online());
 }
 
 #[test]
@@ -1254,6 +1256,31 @@ fn sources(tv: &mut Tv, now: Instant) {
     });
     let ask = tv.ask_hub().expect("the first page");
     send_page(tv, ask, ROOT, Vec::from(rows), "Sources", now);
+}
+
+#[test]
+fn a_new_drive_selects_the_first_folder_instead_of_check_again() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let usb = "source-usb";
+    let link = |id: &str| {
+        Row::new(
+            id,
+            id,
+            Value::Page {
+                id: id.into(),
+                summary: String::new(),
+            },
+        )
+    };
+    let refresh = || Row::new("retry", "Check Again", Value::Action);
+    let ask = tv.ask_hub().unwrap();
+    send_page(&mut tv, ask, ROOT, vec![link(usb)], "Sources", now);
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, usb, vec![refresh(), leave()], now);
+    press(&mut tv, Key::Ok, now);
+    answer(&mut tv, usb, vec![link("u-a"), refresh()], now);
+    assert_eq!(tv.hub.as_ref().unwrap().row().unwrap().id, "u-a");
 }
 
 #[test]

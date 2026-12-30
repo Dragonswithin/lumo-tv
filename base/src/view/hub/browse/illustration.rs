@@ -60,6 +60,7 @@ pub(super) fn source(c: &mut Canvas, area: Area, source: Source, ground: u32) {
         Source::Jellyfin => (0x202458, 0x785baa),
         Source::Immich => (0xd77f7c, 0xffd780),
         Source::Music => (0x114459, 0x217e81),
+        Source::Usb => (0x502339, 0xb04e43),
     };
     if source != Source::Immich {
         sky(c, area, top, bottom, ground);
@@ -71,9 +72,42 @@ pub(super) fn source(c: &mut Canvas, area: Area, source: Source, ground: u32) {
                 Source::Jellyfin => cinema(c, w),
                 Source::Immich => mountain(c, w, h, ground),
                 Source::Music => vinyl(c, w),
+                Source::Usb => drive(c, w),
             }
         })
     });
+}
+
+fn drive(c: &mut Canvas, w: i32) {
+    // A thumb drive with a lanyard eyelet and a two-window connector.
+    // All of it fits the narrower four-source card.
+    for (x, y, r) in [(-111, -81, 6), (94, 83, 4), (48, -82, 3), (-68, 83, 3)] {
+        disk(c, x, y, r, 0xb0ffbf94);
+    }
+    for side in [-1, 1] {
+        for (d, y) in [(25, 0), (53, 37), (42, -45)] {
+            let x = side * (w - d);
+            stroke(c, (x, y), (x - side * 38, y), 3, 0x70ffc5ad);
+        }
+    }
+    c.rounded(Area::new(-134, -51, 214, 123), 35, 0x734d1d33);
+    c.rounded(Area::new(41, -45, 92, 90), 8, 0xffffe9ce);
+    for y in [-27, 10] {
+        c.rounded(Area::new(94, y, 22, 17), 3, 0xff723946);
+    }
+    c.rounded(Area::new(-138, -61, 212, 122), 34, 0xfffd9c62);
+    c.rounded(Area::new(-138, -61, 203, 114), 34, 0xffffc27e);
+    disk(c, -107, -4, 14, 0xffc16448);
+    disk(c, -107, -4, 9, 0xff742f41);
+    stroke(c, (-55, -4), (29, -4), 5, 0xff68283d);
+    disk(c, -56, -4, 8, 0xff68283d);
+    triangle(c, 33, -4, 10, 0xff68283d);
+    for (x, y) in [(-37, -28), (-17, 20)] {
+        stroke(c, (x, -4), (x + 19, y), 5, 0xff68283d);
+        stroke(c, (x + 19, y), (x + 38, y), 5, 0xff68283d);
+    }
+    disk(c, 1, -28, 7, 0xff68283d);
+    c.rounded(Area::new(14, 13, 14, 14), 2, 0xff68283d);
 }
 
 fn cinema(c: &mut Canvas, w: i32) {

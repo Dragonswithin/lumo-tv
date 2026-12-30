@@ -152,6 +152,7 @@ pub(super) fn all(items: &[Item]) -> Vec<Row> {
     let length: Duration = songs().map(|song| song.length).sum();
     let about = match count {
         0 | 1 => return Vec::new(),
+        count if length.is_zero() => format!("{count} songs"),
         count => format!("{count} songs · {}", words::long(length)),
     };
     let row = |id, title, help: String| {

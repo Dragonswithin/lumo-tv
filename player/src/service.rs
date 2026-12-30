@@ -176,10 +176,16 @@ impl Service {
     }
 
     fn remote(&mut self, socket: &mut Server, client: u64, order: Order) -> Result<()> {
-        if let Order::Visit(ticket, today) = order {
+        if let Order::Visit(ticket, _) | Order::Local(ticket) = order {
+            let (today, local) = match order {
+                Order::Visit(_, day) => (day, false),
+                _ => (None, true),
+            };
             if ticket == 0
                 || self.room.is_some()
-                || !self.worker.queue(client, Job::Enter(ticket, today))?
+                || !self
+                    .worker
+                    .queue(client, Job::Enter(ticket, today, local))?
             {
                 socket.disconnect(client);
                 return Ok(());

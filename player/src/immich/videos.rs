@@ -15,76 +15,12 @@
 use super::catalog::taken;
 use super::names::Name;
 use super::*;
-use crate::library::{Data, File, Kind, Picture, Range, Title, Wish};
-use crate::matroska::{self, Format, HomeSound};
-use crate::mp4::{Movie, Step};
-use std::io::{BufReader, Read};
+use crate::library::{Data, File, Kind, Title, Wish};
+use crate::mp4::Step;
+use crate::video::{self, Container};
 
 pub(super) const TURNED: &str = "This video needs a rotated copy from Immich to play upright.";
 pub(crate) const UNFIT: &str = "This TV cannot play the form in which the server has this video.";
-
-/// Look at the returned bytes. The name and MIME type in the catalog
-/// describe the original, which can be a completely different container.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Container {
-    #[default]
-    Unknown,
-    Mp4,
-    Matroska,
-    QuickTime,
-    Avi,
-}
-
-impl Container {
-    fn read(data: &[u8; 12]) -> Self {
-        match (&data[..4], &data[4..8], &data[8..]) {
-            (b"\x1a\x45\xdf\xa3", _, _) => Self::Matroska,
-            (b"RIFF", _, b"AVI ") => Self::Avi,
-            (_, b"ftyp", b"qt  ") => Self::QuickTime,
-            (_, b"ftyp", _) => Self::Mp4,
-            _ => Self::Unknown,
-        }
-    }
-
-    fn preview(
-        self,
-        file: Box<dyn File>,
-        length: u64,
-        step: &mut Step,
-    ) -> io::Result<Option<(Format, bool)>> {
-        match self {
-            Self::Mp4 => Movie::preview(file, length, step),
-            Self::Matroska => {
-                let (movie, only_picture) = matroska::Movie::home(file, HomeSound::Preview)?;
-                Ok(Some((movie.tracks.video.format, only_picture)))
-            }
-            _ => Err(ErrorKind::Unsupported.into()),
-        }
-    }
-
-    fn play(self, file: Box<dyn File>, length: u64, video_only: bool) -> io::Result<Option<Data>> {
-        match self {
-            Self::Mp4 => {
-                let movie = if video_only {
-                    Movie::direct(file, length, None)?
-                } else {
-                    Movie::first_sound(file, length)?
-                };
-                Ok(movie.map(|m| Data::Mp4(Box::new(m))))
-            }
-            Self::Matroska => {
-                let sound = if video_only {
-                    HomeSound::None
-                } else {
-                    HomeSound::First
-                };
-                let (movie, _) = matroska::Movie::home(file, sound)?;
-                Ok(Some(Data::Matroska(Box::new(movie))))
-            }
-            _ => Err(ErrorKind::Unsupported.into()),
-        }
-    }
-}
 
 fn explanation(step: Step) -> &'static str {
     match step {
@@ -123,15 +59,9 @@ impl Active {
         let mut step = Step::Container;
         let mut kind = Container::Unknown;
         let movie = file.index(until, |file, length| {
-            // Keep the prefix in the read buffer so the ordinary open
-            // still uses the first range request. A split across shorter
-            // reads can safely seek on the same checked file.
-            let mut file = BufReader::with_capacity(256, file);
-            let mut header = [0; 12];
-            file.read_exact(&mut header)?;
-            kind = Container::read(&header);
-            file.seek_relative(-(header.len() as i64))?;
-            parse(kind, Box::new(file), length, &mut step)
+            let (reader, file) = video::identify(file)?;
+            kind = reader;
+            parse(kind, file, length, &mut step)
         });
         match movie {
             Ok(Some(movie)) => Ok(movie),
@@ -179,26 +109,7 @@ impl Active {
                 GONE
             })?;
         let (format, only_picture) = self.movie(id, until, Container::preview)?;
-        let Format::Video(_, [width, height]) = format else {
-            return Err(UNFIT);
-        };
-        Ok(Title {
-            only_picture,
-            about: item.note.clone().unwrap_or_default(),
-            item,
-            picture: Picture {
-                width: width.into(),
-                height: height.into(),
-                // The copies are. Nothing here says it of an original.
-                range: Range::Sdr,
-                is_original: true,
-            },
-            tracks: Vec::new(),
-            parts: Vec::new(),
-            next: None,
-            marks: Vec::new(),
-            skips: Vec::new(),
-        })
+        video::title(item, format, only_picture, UNFIT)
     }
 }
 
@@ -218,24 +129,10 @@ impl Immich {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_bytes_choose_the_reader_even_if_the_name_or_mime_type_is_wrong() {
-        for (header, expected) in [
-            (*b"\x00\x00\x00\x20ftypisom", Container::Mp4),
-            (*b"\x00\x00\x00\x20ftypqt  ", Container::QuickTime),
-            (*b"\x1a\x45\xdf\xa3abcdefgh", Container::Matroska),
-            (*b"RIFF\x20\x00\x00\x00AVI ", Container::Avi),
-            (*b"abcdefghijkl", Container::Unknown),
-        ] {
-            assert_eq!(Container::read(&header), expected);
-        }
-        for reason in [Step::Rate, Step::AvcWidth, Step::AvcHeight, Step::HevcSize] {
-            assert!(explanation(reason).len() <= 80);
-            assert_ne!(explanation(reason), UNFIT);
-        }
+#[test]
+fn the_reason_fits_the_title_page() {
+    for reason in [Step::Rate, Step::AvcWidth, Step::AvcHeight, Step::HevcSize] {
+        assert!(explanation(reason).len() <= 80);
+        assert_ne!(explanation(reason), UNFIT);
     }
 }

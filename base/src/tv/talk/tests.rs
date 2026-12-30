@@ -869,7 +869,7 @@ fn player_switch_requires_the_extra_and_keeps_its_value_offline() {
     program.tv.found(vec![&HUB, &PLAYER, &NETWORK]);
     assert!(program.tv.player_enabled());
     program.tv.change(&NETWORK, 0, program.now);
-    assert!(!program.tv.player_enabled());
+    assert!(program.tv.player_enabled() && !program.tv.player_online());
     program.ask(change("Off")).unwrap();
     program.tv.change(&NETWORK, 1, program.now);
     assert!(!program.tv.player_enabled());

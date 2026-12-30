@@ -156,7 +156,8 @@ impl super::Visit {
         // offer Resume above Play from Beginning after a stop. Keep an
         // explicit chapter or song selection when the list comes back.
         let prefer_first = page.rows.first().is_some_and(|row| {
-            name == "servers" && row.id.starts_with("server.")
+            name == player::browse::Source::Usb.page() && keep.as_deref() == Some("retry")
+                || name == "servers" && row.id.starts_with("server.")
                 || matches!(name, ROOT | "setup") && row.id == "reconnect"
                 || (name.starts_with("title.") || name.starts_with("list."))
                     && keep.as_deref() == Some("play")
@@ -274,7 +275,7 @@ impl Tv {
         }
     }
 
-    pub(super) fn close_player(&mut self) {
+    pub(in crate::tv) fn close_player(&mut self) {
         let Some(visit) = self.hub.as_mut() else {
             return;
         };

@@ -46,13 +46,20 @@ fn picker(setup: bool) -> Hub {
         (Source::Jellyfin, "Movies, shows, music and books"),
         (Source::Immich, "Photos, albums and videos"),
         (Source::Music, "Music from a Subsonic server"),
+        (Source::Usb, "Videos, photos and music"),
     ] {
         if setup || s != Source::Music {
             rows.push(
                 link(
                     s.page(),
                     s.name(),
-                    if setup { "Set up" } else { "Signed in" },
+                    if s == Source::Usb {
+                        "Local"
+                    } else if setup {
+                        "Set up"
+                    } else {
+                        "Signed in"
+                    },
                 )
                 .with_help(help),
             );
@@ -64,6 +71,32 @@ fn picker(setup: bool) -> Hub {
         );
     }
     sample(ROOT, "Choose a source", "Sources", rows)
+}
+
+fn usb(present: bool) -> Hub {
+    let mut rows = Vec::new();
+    if present {
+        for (i, title) in ["All Files", "Videos", "Photos", "Music"]
+            .into_iter()
+            .enumerate()
+        {
+            rows.push(
+                link(&format!("u-{i}"), title, "exFAT").with_help("Browse folders on this drive."),
+            );
+        }
+    }
+    rows.push(
+        Item::new("retry", "Check Again", Kind::Action)
+            .with_help("Insert a drive while the TV is on, then choose Check Again."),
+    );
+    if !present {
+        rows.push(Item::new("back", "Back", Kind::Action));
+    }
+    let mut hub = sample(Source::Usb.page(), "USB Drive", "", rows);
+    if !present {
+        hub.page.about = "No drive connected".into();
+    }
+    hub
 }
 
 fn home(source: Source) -> Hub {
@@ -225,6 +258,8 @@ fn pages() -> impl Iterator<Item = (&'static str, Hub)> {
         ("setup", picker(true)),
         ("jellyfin", home(Source::Jellyfin)),
         ("immich", home(Source::Immich)),
+        ("usb", usb(true)),
+        ("insert", usb(false)),
         ("movies", collection(Section::Movies)),
         ("albums", collection(Section::Albums)),
         ("photos", collection(Section::Photos)),

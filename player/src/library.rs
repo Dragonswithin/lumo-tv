@@ -352,6 +352,14 @@ pub trait Pictures: Send + Sync {
 pub trait Library: Send {
     /// The day at the place of the TV, at the start of each visit. `None` if the TV does not know it.
     fn set_day(&mut self, _today: Option<Day>) {}
+    /// A local source. It has no account, server or saved connection.
+    fn has_usb(&self) -> bool {
+        false
+    }
+    fn release_usb(&mut self) {}
+    fn same_usb(&mut self) -> bool {
+        false
+    }
     /// Local status. Never sends a request, including when a code is visible. Without the server with
     /// everything, it is the one of the first `Special` server that somebody has signed in to.
     fn identity(&self) -> Account;

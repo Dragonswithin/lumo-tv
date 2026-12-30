@@ -179,7 +179,7 @@ impl Showing {
                 self.paused = false;
                 self.aim(Duration::ZERO);
             }
-            Order::Visit(..) => {}
+            Order::Visit(..) | Order::Local(_) => {}
         }
     }
 }

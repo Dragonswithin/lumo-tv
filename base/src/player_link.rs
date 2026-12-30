@@ -3,6 +3,7 @@
 //! for a server call, a full socket queue or a reader thread to stop.
 //! Player and Web have distinct socket paths and process identities.
 //! Films and posters each have a door of their own, open for the visit.
+mod volumes;
 use super::{Event, web::Door};
 use lumo_base::{parts::connect_guest, tv::Tv};
 use lumo_line::{
@@ -21,6 +22,10 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::mpsc::{Sender, SyncSender, sync_channel};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -70,6 +75,8 @@ struct Visit {
     ticket: u64,
     control: UnixStream,
     _doors: [Door; 2],
+    _volumes: Option<Door>,
+    active: Arc<AtomicBool>,
 }
 
 impl Visit {
@@ -77,6 +84,7 @@ impl Visit {
         events: &Sender<Event>,
         ticket: u64,
         today: Option<Day>,
+        online: bool,
         folder: &Path,
         door: &Path,
         uid: u32,
@@ -102,7 +110,21 @@ impl Visit {
             }
         })?;
         let reader = Lines::new(control.try_clone()?, LONGEST)?;
-        writeln!(control, "{}", Order::Visit(ticket, today).line())?;
+        let active = Arc::new(AtomicBool::new(true));
+        let here = active.clone();
+        let name = Path::new(player::usb::DOOR).file_name().unwrap_or_default();
+        // An absent drive reader never takes the servers down with it.
+        let volumes = Door::open(&door.with_file_name(name), uid, move |stream| {
+            let _ = volumes::serve(stream, &here);
+            here.load(Ordering::Acquire)
+        })
+        .ok();
+        let order = if online {
+            Order::Visit(ticket, today)
+        } else {
+            Order::Local(ticket)
+        };
+        writeln!(control, "{}", order.line())?;
         let tell = events.clone();
         thread::Builder::new()
             .name("player news".into())
@@ -114,6 +136,8 @@ impl Visit {
             ticket,
             control,
             _doors: [films, posters],
+            _volumes: volumes,
+            active,
         })
     }
     fn send(&mut self, line: &str) -> Result<()> {
@@ -124,6 +148,7 @@ impl Visit {
 impl Drop for Visit {
     fn drop(&mut self) {
         // A blocked read in another thread does not retain permission.
+        self.active.store(false, Ordering::Release);
         let _ = self.control.shutdown(Shutdown::Both);
     }
 }
@@ -190,7 +215,15 @@ impl Player {
         }
         self.retry = None;
         if self.current.is_none() {
-            match Visit::open(&self.events, ticket, tv.today(), run, door, user) {
+            match Visit::open(
+                &self.events,
+                ticket,
+                tv.today(),
+                tv.player_online(),
+                run,
+                door,
+                user,
+            ) {
                 Ok(visit) => self.current = Some(visit),
                 Err(e)
                     if matches!(
