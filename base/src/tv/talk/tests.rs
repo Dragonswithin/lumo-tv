@@ -878,3 +878,85 @@ fn player_switch_requires_the_extra_and_keeps_its_value_offline() {
     program.tv.change(&HUB, 0, program.now);
     assert!(!program.tv.player_enabled());
 }
+
+#[test]
+fn selecting_hub_or_requesting_an_app_shows_the_hub_input_once() {
+    for request in [
+        json!({"order":"set","path":CURRENT_INPUT.path,"value":hub::NAME}),
+        json!({"order":"app","id":"app.scoreboard"}),
+    ] {
+        let mut p = Program::new("");
+        p.tv.found(vec![&HUB]);
+        p.tv.plugged([true; 5], p.now);
+        p.ask(request).unwrap();
+        assert_eq!(p.tv.connected(Input::APP), None);
+        assert_eq!(p.orders, [Order::Show(Input::APP)]);
+        assert_eq!(p.value(CURRENT_INPUT.path), hub::NAME);
+        assert_eq!(
+            p.ask(json!({"order":"input"})),
+            Ok(Some(json!({"input":hub::ID})))
+        );
+        let state = p.state();
+        let inputs = state["inputs"].as_array().unwrap();
+        let selected = inputs.iter().find(|row| row["id"] == hub::ID).unwrap();
+        assert_eq!(selected["opening"], true);
+        assert!(state["picture"].is_null() && state["foreground"].is_null());
+        let screen = p.ask(json!({"order":"screen"})).unwrap().unwrap();
+        assert_eq!(
+            screen["screen"]["input"],
+            json!({
+                "id":hub::ID,"name":hub::NAME,"picture":null,"sound":null
+            })
+        );
+        // An earlier HDMI read must not authorize a switch out of Hub.
+        assert_eq!(
+            p.ask(
+                json!({"order":"set","path":CURRENT_INPUT.path,"value":"HDMI-5","from":"HDMI-1"})
+            ),
+            Err(OTHER_VALUE.into())
+        );
+        assert_eq!(p.orders, [Order::Show(Input::APP)]);
+    }
+}
+
+#[test]
+fn losing_hub_leaves_the_chooser_without_a_selected_socket() {
+    let mut p = Program::new("");
+    p.tv.found(vec![&HUB]);
+    p.set(CURRENT_INPUT.path, hub::NAME);
+    p.tv.hub_running(false, p.now);
+    assert_eq!(p.value(CURRENT_INPUT.path), "");
+    assert_eq!(
+        p.ask(json!({"order":"input"})),
+        Ok(Some(json!({"input":null})))
+    );
+    let screen = p.ask(json!({"order":"screen"})).unwrap().unwrap();
+    assert!(screen["screen"]["choice"].is_object());
+    assert_eq!(
+        screen["screen"]["input"],
+        json!({
+            "id":null,"name":null,"picture":null,"sound":null
+        })
+    );
+    p.set(CURRENT_INPUT.path, "HDMI-5");
+    assert_eq!(p.value(CURRENT_INPUT.path), "HDMI-5");
+}
+
+#[test]
+fn standby_remembers_hub_without_seeing_an_app() {
+    let mut p = Program::new("power_mode = Quick Start\n");
+    p.tv.found(vec![&HUB]);
+    p.set(CURRENT_INPUT.path, hub::NAME);
+    p.done(json!({"order":"press","key":"off"}));
+    assert!(p.tv.is_asleep());
+    assert_eq!(p.value(CURRENT_INPUT.path), hub::NAME);
+    assert!(p.state()["foreground"].is_null());
+    assert_eq!(
+        p.ask(json!({"order":"input"})),
+        Ok(Some(json!({"input":null})))
+    );
+    let screen = p.ask(json!({"order":"screen"})).unwrap().unwrap();
+    assert_eq!(screen["screen"]["input"]["id"], hub::ID);
+    p.done(json!({"order":"press","key":"on"}));
+    assert_eq!(p.value(CURRENT_INPUT.path), hub::NAME);
+}

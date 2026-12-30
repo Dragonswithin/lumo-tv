@@ -76,7 +76,8 @@
 //!   sound bar or the optical socket. It is null without sound, and stays the same through
 //!   pauses.
 //! - `inputs`: for each one its `id` and whether a device is `connected`, which is null as
-//!   long as nobody knows.
+//!   long as nobody knows. Hub is selected as soon as the TV switches inputs.
+//!   Its `opening` flag stays true until the first page is visible.
 //! - `devices`: everybody who has told the TV a name over HDMI-CEC. `address` is the number that
 //!   it has there, `input` the `id` of the socket that leads to it, and `name` what it calls
 //!   itself. A device without HDMI-CEC is not in this list.
@@ -323,12 +324,18 @@ impl Tv {
             "transport" => self.transport_action(fields, now),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
+                let before = self.input;
                 let accepted = match fields.get("ticket") {
                     None => self.prepare_shortcut(id, now),
                     Some(Value::Text(t)) => self.take_shortcut(id, t, now),
                     _ => false,
                 };
-                accepted.then_some(None).ok_or(NO_VALUE)
+                if !accepted {
+                    return Err(NO_VALUE);
+                }
+                // Preparing Apps from another input selects Hub once.
+                // Confirming the ticket must not retune the display.
+                Ok((before != self.input).then_some(Order::Show(self.input)))
             }
             "set" => self.set(path()?, fields.get("value"), now),
             "do" => self.start(path()?, fields.text("value"), now),
@@ -434,8 +441,7 @@ impl Tv {
             if !self.has_hub() || self.asleep || self.listening {
                 return Err(NO_VALUE);
             }
-            self.open_hub(now);
-            return Ok(None);
+            return Ok(self.open_hub(now));
         }
         if [&HUB, &PLAYER]
             .into_iter()
@@ -464,6 +470,10 @@ impl Tv {
         let (setting, input) = find(path).ok_or(NO_SETTING)?;
         let input = input.unwrap_or(self.input);
         let value = self.number(setting, input, value).ok_or(NO_VALUE)?;
+        // Hub enters only through open_hub above, including its lock check.
+        if *setting == CURRENT_INPUT && Input::at(value).is_none() {
+            return Err(NO_VALUE);
+        }
         let is_cast = *setting == CURRENT_INPUT && Input::at(value) == Some(Input::CAST);
         if is_cast && !self.has_cast() {
             return Err(NO_VALUE);
@@ -525,9 +535,14 @@ impl Tv {
         }
     }
 
+    /// Standby closes the visit but keeps the input to show on wake.
+    pub(super) fn hub_current(&self) -> bool {
+        self.hub_selected() || (self.asleep && self.input == Input::APP && self.has_hub())
+    }
+
     /// The input whose picture can be seen.
     fn shown_input(&self) -> Option<String> {
-        if self.asleep || self.listening {
+        if self.asleep || self.listening || self.hub_unavailable() {
             return None;
         }
         Some(match self.hub_selected() {
@@ -560,10 +575,7 @@ impl Tv {
             inputs.push(Value::Object(vec![
                 ("id", hub::ID.into()),
                 ("connected", Value::Nothing),
-                (
-                    "opening",
-                    (self.hub.is_some() && !self.hub_selected()).into(),
-                ),
+                ("opening", self.hub_opening().into()),
             ]));
         }
         let picture = self.signal.map(|signal| {
@@ -678,8 +690,10 @@ impl Tv {
 
     /// The value of a setting as the network interface has it.
     fn word(&self, setting: &Setting, input: Input) -> Value {
-        if *setting == CURRENT_INPUT && self.hub_selected() {
-            return hub::NAME.into();
+        if *setting == CURRENT_INPUT && self.input == Input::APP {
+            // Keep the phone's text setting writable while the TV
+            // waits for a replacement for a missing startup input.
+            return if self.hub_current() { hub::NAME } else { "" }.into();
         }
         self.word_for(setting, input, self.value_of(setting, input))
     }

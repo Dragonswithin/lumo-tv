@@ -16,7 +16,8 @@
 //!
 //! - `on` and `lit`: whether the TV is on, and whether its screen is.
 //! - `input`: the chosen one with its `id`, `name`, `picture` and `sound`. The last two are the
-//!   form of what arrives, or null.
+//!   form of what arrives, or null. Hub stays selected throughout an app.
+//!   If a saved Hub is unavailable, the chooser has no selected ID or name.
 //! - `volume`, `choice` of an input, `notice` and `menu`, or null for what is not there.
 //!   The `focus` of the menu is the number of a row, or null for its title, where OK goes
 //!   back. `opening` is there while the next page waits for its program. The `clock` is
@@ -29,6 +30,7 @@
 //!   sends it along with a key as `seen` can be sure to press it on this screen.
 use super::Tv;
 use super::talk::{TV_NAME, id, name_path, path_for};
+use crate::input::Input;
 use crate::keyboard::{Cap, Focus, Keyboard};
 use crate::menu::Menu;
 use crate::menu::index::{Listed, What, list};
@@ -94,24 +96,24 @@ impl Tv {
     /// What a person can see, for the order `screen`.
     pub(super) fn describe_screen(&self) -> Value {
         let scene = scene(self, false);
-        let signal = self.about_picture();
-        let sound = self.sound().map(|sound| sound.format.title());
-        let socket = Value::Object(vec![
-            ("id", id(self.input()).into()),
-            ("name", self.name_of(self.input()).into()),
-            ("picture", signal.into()),
-            ("sound", sound.into()),
-        ]);
-        let input = if self.hub_selected() {
+        let input = if self.input() == Input::APP {
+            let selected = self.hub_current();
             Value::Object(vec![
-                ("id", hub::ID.into()),
-                ("name", hub::NAME.into()),
+                ("id", selected.then_some(hub::ID).into()),
+                ("name", selected.then_some(hub::NAME).into()),
                 ("picture", Value::Nothing),
                 ("sound", Value::Nothing),
-                ("retained", socket),
             ])
         } else {
-            socket
+            Value::Object(vec![
+                ("id", id(self.input()).into()),
+                ("name", self.name_of(self.input()).into()),
+                ("picture", self.about_picture().into()),
+                (
+                    "sound",
+                    self.sound().map(|sound| sound.format.title()).into(),
+                ),
+            ])
         };
         let private = self.player_visit().is_some();
         let visit = scene.hub.map(|frame| {
@@ -191,6 +193,7 @@ impl Tv {
         (
             self.has_hub(),
             self.hub_selected(),
+            self.hub_unavailable(),
             self.hub_ready(),
             self.pin.is_some(),
         )

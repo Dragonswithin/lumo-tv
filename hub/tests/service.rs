@@ -203,6 +203,9 @@ fn sample_mcp_inspects_and_plays_data_without_installing_anything() {
     assert_eq!(status["scope"], "sample");
     assert_eq!(status["can_edit_favorites"], false);
     assert_eq!(status["layout"], "watch");
+    assert_eq!(status["source"], "lumohub");
+    assert_eq!(status["source_name"], "Lumo Hub");
+    assert!(status.get("retained").is_none());
     assert_eq!(status["defaults"], json!(["store", "guide", "assistant"]));
     let list = mcp.tool("hub_catalog", json!({}));
     let packages = list["apps"].as_array().unwrap();

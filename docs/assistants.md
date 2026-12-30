@@ -53,6 +53,12 @@ on the TV until you change it or remove Player.
 
 Only the first three are there until the owner allows more.
 
+`tv_status` reports `input` and `input_name`. For Lumo Hub these stay
+`lumohub` and `Lumo Hub` while an app opens or plays. If the saved Hub
+is unavailable, both are null. Use `tv_screen` to read the input chooser.
+The separate [Hub inspector](../hub/README.md#ai-tools) identifies the
+Hub package even when it is running against a sample library.
+
 **Looking comes before changing.** A change names the value that the assistant has seen
 (`from`), and a key names the screen (`mark` and `seen`). The TV compares them at the moment
 of the change. If a person was there first, nothing happens and the answer is `changed`.

@@ -160,7 +160,9 @@ fn television(
             println!("{order:?}");
             match order {
                 Order::Off => return Ok(()),
-                Order::Show(_) | Order::Wake(_) => tv.picture(Some(signal), now),
+                Order::Show(input) | Order::Wake(input) => {
+                    tv.picture(input.is_socket().then_some(signal), now)
+                }
                 _ => {}
             }
         }

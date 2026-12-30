@@ -936,3 +936,42 @@ fn caption_changes_follow_a_movie_without_leaking_its_receipt() {
     }
     assert_eq!(movie.borrow().orders.len(), 5);
 }
+
+#[test]
+fn the_phone_sees_hub_even_before_its_first_page() {
+    use lumo_line::hub;
+    let mut lab = Lab::new("hub-source");
+    lab.base
+        .borrow_mut()
+        .tv
+        .found(vec![&lumo_base::settings::general::HUB]);
+    lab.show((1920, 1080), false, 60);
+    lab.set(CURRENT_INPUT, hub::NAME);
+    let read =
+        |lab: &mut Lab, path: &str| lab.get(&format!("{LIVE}/{path}"))["ITEMS"][0]["VALUE"].clone();
+    assert_eq!(read(&mut lab, CURRENT_INPUT), hub::NAME);
+    assert_eq!(
+        read(
+            &mut lab,
+            "system/system_information/tv_information/source_type"
+        ),
+        hub::NAME
+    );
+    let selected = |lab: &mut Lab| {
+        let inputs = read(lab, "devices/current_inputs");
+        inputs
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["SELECTED"] == true)
+            .map(|i| i["CNAME"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected(&mut lab), [hub::ID]);
+    assert!(lab.get("/app/current")["ITEM"]["VALUE"].is_null());
+    lab.base.borrow_mut().tv.hub_running(false, Instant::now());
+    assert_eq!(read(&mut lab, CURRENT_INPUT), "");
+    assert!(selected(&mut lab).is_empty());
+    lab.set(CURRENT_INPUT, "HDMI-2");
+    assert_eq!(selected(&mut lab), ["hdmi2"]);
+}

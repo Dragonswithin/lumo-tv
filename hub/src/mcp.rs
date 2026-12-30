@@ -31,7 +31,7 @@ fn tools(editable: bool) -> Value {
     let mut tools = vec![
         item(
             "hub_status",
-            "Read session scope, permissions and favorites. Null favorites follow the defaults.",
+            "Read the Hub input name, session scope, permissions and favorites. Use tv_status for the TV's current selection. Null favorites follow the defaults.",
             json!({}),
             vec![],
             true,
@@ -113,7 +113,8 @@ impl Hub {
                 );
                 json!({"scope":if self.folder.is_some() {"local"}else{"sample"},"can_edit_favorites":editable,
                     "revision":self.revision,"favorites":self.library.pins,"favorite_ids":ids,
-                    "defaults":Self::DEFAULTS,"layout":lumo_line::hub::ROOT,"source":lumo_line::hub::ID})
+                    "defaults":Self::DEFAULTS,"layout":lumo_line::hub::ROOT,
+                    "source":lumo_line::hub::ID,"source_name":lumo_line::hub::NAME})
             }
             "hub_catalog" if count == Some(0) => {
                 let mut ids: BTreeSet<_> = self.catalog.offers.keys().collect();

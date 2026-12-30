@@ -1,10 +1,13 @@
 # Lumo Hub
 
-**The optional full-screen input for Lumo TV.** Choose **Lumo Hub** in
-Inputs, just as you would choose HDMI-1. Home in Lumo Remote can stay
-assigned to another destination. The TV's native Home command opens Hub
-when it is available and returns to the picture when pressed again.
-Power-on keeps its existing behavior.
+**Lumo Hub is an optional input for Lumo TV.** Select **Lumo Hub** in
+Inputs or use the TV's Home command. Lumo Remote can still assign its
+Home button to another destination. Selecting Hub stops the HDMI picture
+and sound. To watch a connected device, select its input.
+
+The TV remembers the input across standby and restart unless you choose
+a startup input. If the saved Hub is unavailable, the TV asks you to
+choose an input.
 
 Hub is built for [Lumo TV as the only system](../docs/alone.md). The base
 supplies the display, inputs and remote controls. Hub is an optional
@@ -13,24 +16,24 @@ package. See the [Hub checks](../docs/changes/hub.md) and the
 
 ## The first screen
 
-![Native Watch screen with Return selected, a sample Media PC on HDMI-5 and the TV clock](../docs/lumo-hub.png)
-
-**Watch** opens with the input you came from. The TV adds its name and live
-picture and sound readings without sending them to Hub. If the picture
-disappears, Watch says so and keeps the focus where you left it. Nothing
-needs a network connection. [Resuming a show](../docs/roadmap.md#lumo-hub)
-will require a player and permission to show viewing history.
+**Watch** opens on **Apps**. Right selects **Devices**. Down reaches your
+favorites. Another Down reaches App Store, Remote guide, TV tools and
+Favorites. You can use the page without a network connection.
 
 | From | What to do |
 | --- | --- |
-| HDMI | Press Input, Up and OK. Or choose Lumo Hub in the phone's input list. |
-| Watch | OK returns directly to the picture. Right and OK open Signal info. Down selects the first favorite. Down again reaches Apps. |
-| Illustrated shortcuts | App Store, Remote guide and Home Assistant are the defaults. Press OK on a shortcut to open it. The current input and its details stay above the row even if you clear it. |
+| Another input | Press Input, select Lumo Hub and press OK. Or select Lumo Hub in the phone's input list. |
+| Watch | OK opens the highlighted item. Back stays on this page. |
+| Shortcuts | App Store, Remote guide and Home Assistant are the defaults. Press OK on a shortcut to open it. |
 | Favorites | The star opens Edit favorites. Pin up to four items in order. Hidden inputs can still be unpinned. Clearing the row leaves Choose favorites. Restore defaults asks first and keeps installed apps. |
 | Apps | Open an enabled app. App Store manages local apps. The owner can install [web apps](../web/README.md) separately. |
-| Devices | Select a visible HDMI input. Names, connection readings and signal details come from the base. No analog or Cast source is advertised by this build. |
-| TV tools | Read the current signal, look up the controls or open Home Assistant setup. |
-| In an app | Back leaves the app. Back on another page restores its parent and focus. Back at the top or Exit returns directly to the picture. Menu, volume, mute, power and the pairing PIN stay with the TV. |
+| Devices | Select a visible HDMI input by name. |
+| TV tools | Learn how to check a signal, look up the controls or open Home Assistant setup. |
+| In an app | Back moves up a page. When the app closes, Hub restores focus to its card, including after a phone launch. Home or Exit goes to Watch. |
+
+Menu, volume, mute, power and the pairing PIN stay with the TV. A Cast
+session that automatically changed inputs can return to the previous
+input, including Hub. Selecting another input yourself takes precedence.
 
 The base draws the [Hub](../base/src/view/hub.rs) on its existing 1920 × 1080
 canvas. It reuses the [palette and safe area](../base/src/view/style.rs),
@@ -40,35 +43,29 @@ cards](../base/src/view/hub/watch/art.rs) are illustrations. The base draws
 each of them once and after that only copies it. They require no downloads,
 browser or extra framebuffer.
 
-What changes also moves:
+### Navigation and drawing
 
-* The pages are like floors below the picture of the input. A page comes in
-  from below and with Back from above. The [display
+* A page comes in from below and with Back from above. The [display
   layer](../base/src/slide.rs) moves the whole screen for that, so nothing
   is drawn again on the way.
 * The bar of the focus glides to its next place. The words that belong to it
   follow when it is there.
 * The menu and the choice of the input move over the page. Below the panel
   of the menu there is a flat color, so nothing shines through its words.
-  Exit takes the menu and the Hub away together.
+  Exit brings you back to Watch.
 * The word Opening only appears when an answer takes longer than 150 ms.
   Until then the page before it stays.
 
-A signal change updates one line. Counting a point updates the two score
-headings and leaves the rest of the screen alone. At rest the renderer asks
-for no more frames.
+Counting a point updates the two score headings and leaves the rest of the
+screen alone. At rest the renderer asks for no more frames.
 
 ## Web apps
 
 With [Lumo Web Engine](../web/README.md) installed, choose **Apps** and
 open **Lumo Web Engine** for a local screen check. Installed web apps
-have their own entries here. Select **Immich Lite** or **Litefin**.
-A [configured package](../web/README.md#set-a-server-for-each-visit)
-supplies the server address on every visit. Sign in to browse.
-Press OK on an address field to type with the
-TV keyboard. Litefin may need one OK to focus the field first. Choose
-**Done** to replace the field. Back returns to Apps and Exit returns
-directly to the picture. On exit, the TV discards local browser data.
+have their own entries here. Choose **Done** to replace a field after
+typing with the TV keyboard. Back leaves the app at its card in Apps.
+Exit goes to Watch. The TV discards local browser data when the app closes.
 See [the third-party app list](../web/README.md#find-an-app) for the
 reviewed downloads and server requirements.
 
@@ -170,15 +167,17 @@ the TV. It gives the TV no access to lights, cameras or dashboards.
 
 ## Boundaries and rollback
 
-The [base](../base/src/tv/hub.rs) keeps its physical HDMI input while a
-Hub visit is open. It handles all keys, timers, rendering and source
-changes. The optional process supplies [bounded pages](../line/src/hub.rs)
-over a private local socket. A worker asks for each page away from the
+The [base](../base/src/tv/hub.rs) selects the internal display path for
+Hub. It handles all keys, timers, rendering and source changes. The
+optional process supplies [bounded pages](../line/src/hub.rs) over a
+private local socket. A worker asks for each page away from the
 TV loop. A delayed answer cannot reclaim the screen. Only after a frame
 and its focus have been drawn, clear of a departing menu, does OK act.
 The [phone API](../phone/src/inputs.rs) exposes `lumohub` in both source
-lists. Readback changes after display acknowledgement. The base screen
-report keeps the underlying socket in `input.retained`.
+lists. The selected source is **Lumo Hub** from the moment the TV changes
+inputs, including startup, menus and app playback. The phone waits for
+the first Hub page before confirming a selection. The foreground app
+is reported separately once its picture is visible.
 
 The process runs as a separate unprivileged user. It has no network at all
 and can never get more rights. The base also gives it a
@@ -221,7 +220,7 @@ are absolute. There is no new network listener.
 
 | Tool | Result |
 | --- | --- |
-| `hub_status` | Check the connection, sample or local scope, layout, default shortcuts, permissions, saved favorites and revision. |
+| `hub_status` | Read the Hub input ID and name, sample or local scope, layout, default shortcuts, permissions, saved favorites and revision. For the TV's actual selection use Phone Control's `tv_status`. |
 | `hub_catalog` | Separate titles, versions, publishers and sizes for installed copies and offers. A null publisher for a listed version means unverified. Also reports permissions and skipped packages. |
 | `hub_app` | Inspect a package by ID, including its publisher, permissions and first screen. |
 | `hub_preview` | Follow numbered choices in a fresh, isolated session. Try `{"id":"quickcount","choices":[2,1,3,2,1]}`. |
@@ -243,10 +242,10 @@ Use private SSD scratch for output and discard it when done.
 | Command | Checks |
 | --- | --- |
 | `make test-base test-hub` | Base behavior, Hub, package tests, virtual remote, frame comparisons and a real process pair using stdio |
-| `make check-base-remote` | Lumo Remote's released client against disposable TV services, including Home remapping and a full Scoreboard install, play, disable, re-enable, removal and exit to HDMI-5 |
+| `make check-base-remote` | Lumo Remote's released client against disposable TV services, including Home remapping and a full Scoreboard install, play, disable, re-enable, removal, exit to Watch and explicit HDMI selection |
 | `make check-hub-assistant` | Home Assistant's pinned client on loopback after `make fetch-home-assistant` |
 | `make check-hub-core HASS_PYTHON=/absolute/path/to/venv/bin/python` | Full Core discovery, PIN setup, source switching and remote keys on an isolated network. Use Python 3.14 and the [test dependencies](tests/core-requirements.txt). It creates a fresh configuration, uses no home network and installs nothing. |
-| `make check-hub-arm` | Pixel identity of the host and ARMv7 renderers in 32 scenes, including a missing signal and a fourth favorite with a two-line name. No additional draws at rest. |
+| `make check-hub-arm` | Pixel identity of the host and ARMv7 renderers across the Hub pages and focus positions. No additional draws at rest. |
 | `make check-hub-rights` | Private user and socket, catalog access, restart without the catalog and empty directories after removal. Requires user namespaces with subordinate IDs, `setpriv` and `jq`. |
 | `make build-hub OUT=FOLDER` | Static ARMv7 binary and separate sample catalog for a lab build |
 | `make build-hub-release OUT=NEW_FOLDER` | Private update for an existing Lumo-only release. Builds the matching base, phone service, inventory tool and Hub. Set `HUB_CATALOG` to supply other local offers. |

@@ -216,7 +216,11 @@ impl Now<'_> {
             "model_name" => MODEL.into(),
             "version" => self.device.version.into(),
             "software" => SOFTWARE.into(),
-            "source_type" => "HDMI".into(),
+            "source_type" => match self.tv.word(super::CURRENT_INPUT)? {
+                "" => return None,
+                source @ (lumo_line::hub::NAME | lumo_line::cast::NAME) => source.into(),
+                _ => "HDMI".into(),
+            },
             "resolution" => resolution(picture)?.into(),
             "vertical_frequency" => picture["rate"].as_u64()?.into(),
             "audio_type" => sound["format"].as_str()?.into(),

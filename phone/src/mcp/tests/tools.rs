@@ -556,3 +556,26 @@ fn every_change_reaches_the_base() {
     let changes = done.iter().filter(|order| order["order"] != "screen");
     assert!(changes.count() >= 7);
 }
+
+#[test]
+fn hub_status_and_screen_agree_while_the_first_page_opens() {
+    let mut room = Room::new("tools-hub").allow();
+    room.lab
+        .base
+        .borrow_mut()
+        .tv
+        .found(vec![&lumo_base::settings::general::HUB]);
+    room.lab.set("devices/current_input", "Lumo Hub");
+    let status = room.tool("tv_status", json!({})).unwrap();
+    let input = &room.screen()["input"];
+    assert_eq!(status["input"], "lumohub");
+    assert_eq!(status["input_name"], "Lumo Hub");
+    assert_eq!(status["input"], input["id"]);
+    assert_eq!(status["input_name"], input["name"]);
+    assert!(input.get("retained").is_none());
+    let switch = json!({"input":"hdmi4","from":"lumohub"});
+    assert_eq!(
+        room.tool("tv_switch_input", switch).unwrap()["after"],
+        "hdmi4"
+    );
+}
