@@ -14,6 +14,8 @@
 //! - `api`: who may ask for what. The answers are in the modules after it.
 //! - `pairing`, `phones`: how a phone gets its key, and which ones have one.
 //! - `pages`: the same in the menu of the TV.
+//! - `setup`: the first pairing over Bluetooth with a code on the TV. Only with the feature
+//!   `bluetooth-setup`, which no release has.
 //! - `about`, `device`: what this TV is.
 //! - `settings`, `inputs`: everything that can be set, and what the TV tells about itself.
 //! - `network`: how the TV is connected, and the radio networks.
@@ -51,6 +53,8 @@ pub mod responder;
 pub mod server;
 pub mod service;
 pub mod settings;
+#[cfg(feature = "bluetooth-setup")]
+pub mod setup;
 pub mod state;
 pub mod store;
 pub mod system;

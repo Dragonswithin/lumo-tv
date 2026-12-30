@@ -6,6 +6,15 @@ publish = false
 license = "GPL-2.0-or-later"
 description = "Lets phones and other remotes in the home network control Lumo TV, with the commands of the TV's original interface"
 
+[features]
+# The first pairing over Bluetooth with a code on the TV. Off in every release until the owner of the
+# project allows it. `tools/base.sh` never sets it and refuses a program that has it.
+bluetooth-setup = []
+
+[[example]]
+name = "setup_channel"
+required-features = ["bluetooth-setup"]
+
 [dependencies]
 httparse = "1"
 libc = "0.2"
@@ -16,7 +25,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde_json = "1"
 
 [dev-dependencies]
-lumo-base = { path = "../base", features = ["phone-lab"] }
+lumo-base = { path = "../base", features = ["phone-lab", "bluetooth-setup"] }
 lumo-home = { path = "../home" }
 lumo-line = { path = "../line", features = ["dice"] }
 lumo-net = { path = "../net" }

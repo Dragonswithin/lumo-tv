@@ -15,6 +15,9 @@ menu-gpu = []
 avc-timestamps = []
 # The phone test supplies a disposable Hub library and an unprivileged owner.
 phone-lab = []
+# The first pairing over Bluetooth with a code on the TV. Off in every release until the owner of the
+# project allows it. `tools/base.sh` never sets it and refuses a program that has it.
+bluetooth-setup = []
 
 [dependencies]
 memchr = "2"
