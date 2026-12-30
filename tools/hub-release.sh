@@ -8,7 +8,7 @@ export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --base-hub || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --base-network || $mode == --phone || $mode == --updater ||
-    $mode == --base-hub-network || $mode == --bluetooth ||
+    $mode == --base-hub-network || $mode == --base-phone-updater || $mode == --bluetooth ||
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ||
     $mode == --player-add-with-base-phone || $mode == --player-update-with-base-phone ||
@@ -98,7 +98,7 @@ rm -rf -- "$work/tree"
 
 # The optional program and its notice always travel together. A combined
 # update preserves every other addition, including the installed Player.
-if [[ $mode == --bluetooth || $mode == --base-hub-network ]]; then
+if [[ $mode == --bluetooth || $mode == --base-hub-network || $mode == --base-phone-updater ]]; then
     bt=$files/additions/lumo-bluetooth
     notice=$files/additions/Embassy-LICENSE
     case ${BLUETOOTH_ACTION:-keep} in
@@ -121,6 +121,12 @@ if [[ $mode == --bluetooth || $mode == --base-hub-network ]]; then
     if [[ $mode == --base-hub-network ]]; then
         [[ -s $files/lumo-hub ]] || stop 'Install Hub before updating its program.'
         install -m 755 -t "$files" -- "$binaries"/lumo-{base,hub,net}
+    elif [[ $mode == --base-phone-updater ]]; then
+        [[ -s $files/lumo-update ]] || stop 'Install the USB updater before updating it.'
+        if [[ -e $bt && ${BLUETOOTH_ACTION:-keep} == keep ]]; then
+            stop 'Include the installed Bluetooth worker with its matching phone transport.'
+        fi
+        install -m 755 -t "$files" -- "$binaries"/lumo-{base,phone,start,update}
     fi
 elif [[ $mode == --base ]]; then
     # The existing extras, including their launchers and catalog, stay intact.
