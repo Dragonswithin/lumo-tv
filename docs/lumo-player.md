@@ -302,7 +302,9 @@ accounts saved. [On the source picker](changes/player-install.md#source-selectio
 both servers opened on the first try. A later
 [home video on the TV](changes/player-install.md#one-home-video-through-the-last-picture)
 reached the final picture with sound excluded. Other clips were
-refused before playback. Photos use the 1080p graphics layer in
+refused before playback. [Three title checks](changes/player-install.md#returning-to-three-previously-refused-titles)
+confirmed one timing improvement and two remaining failures.
+Photos use the 1080p graphics layer in
 Base. Videos use the same file readers as Jellyfin for MP4,
 [Matroska and WebM](changes/player-install.md#home-videos-in-other-containers).
 Further checks on the TV include

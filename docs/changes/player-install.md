@@ -1273,3 +1273,24 @@ audible stream for a picture-only request.
 
 No change to the server or TV decoder limits. Revert the home
 video container change to require MP4 again.
+
+## Returning to three previously refused titles
+
+The Player update from `d3b9e51` included the timing change
+`df8da26`. Both builds produced `05f2243f755e`. One headless ARM
+start matched all 12 program and library files and passed the
+five selected checks. The reference TV kept the update with
+both accounts intact.
+
+On Immich the tile that stopped during the sample checks now
+offered Play in 868 ms. One other title had too many rows for
+H.264, which takes up to 1,088 on this set. The third had an
+MP4 prefix but failed during the container read. That result
+does not establish whether other refused files share its cause.
+The comparison used the same positions in Short Videos. A library
+can change between visits.
+
+No film started. Back restored the tile, group and selected
+source. Exit returned to HDMI-5 at 1080p120 SDR, low latency
+on. The memory guard count was zero before and after browsing.
+This does not explain the earlier first-use event.

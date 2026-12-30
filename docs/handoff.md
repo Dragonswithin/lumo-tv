@@ -5,7 +5,14 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `0bc0712791bb` from `1d58081`. Only Player
+**Installed release** `05f2243f755e` from `d3b9e51`. Only Player
+changed. The [previous sample refusal](changes/player-install.md#returning-to-three-previously-refused-titles)
+reached Play after the timing fix. One AVC film was too tall
+for the chip, and one MP4 failed to open. Title checks only.
+Both accounts saved. No pending trial. Web Engine `ccfba74798db`
+unchanged. HDMI-5 1080p120 SDR low latency on.
+
+**Previous release** `0bc0712791bb` from `1d58081`. Only Player
 changed. A [real Immich video](changes/player-install.md#one-home-video-through-the-last-picture)
 finished with 95 of 95 pictures counted in Play Without Sound.
 Ten other titles stopped before Play. Five sizes, four containers
