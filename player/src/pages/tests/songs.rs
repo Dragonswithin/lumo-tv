@@ -241,3 +241,67 @@ fn a_book_that_somebody_has_begun_is_on_the_first_page() {
     let (found, _) = ask_page(&mut v, &mut s, &words, false);
     assert_eq!(found.rows[0].help, "Audiobook · Ines Hart · 2 h 1 min");
 }
+
+#[test]
+fn a_usb_album_can_have_other_folders_beside_its_tracks() {
+    use crate::library::Item;
+    use player::browse::Section;
+
+    let mut shelf = shelves::Shelf {
+        name: "list.u-a".into(),
+        title: "Concert".into(),
+        items: vec![
+            Item::new("u-b".into(), Kind::Folder, "Extras".into()),
+            Item::new("u-c".into(), Kind::Song, "2.mp3".into()),
+            Item::new("u-d".into(), Kind::Song, "10.mp3".into()),
+        ],
+    };
+    let album = shelf.page(None).unwrap();
+    assert_eq!(
+        titles(&album),
+        ["Play", "Shuffle", "Extras", "2.mp3", "10.mp3"]
+    );
+    assert_eq!(album.summary, Section::Tracks.label());
+    assert_eq!(album.rows[0].help, "2 songs");
+    assert_eq!(album.rows[2].help, "Folder");
+    assert_eq!(target(&album.rows[2]), "list.u-b");
+    for command in ["play", "shuffle"] {
+        let q = super::super::songs::chosen(&shelf.items, command).unwrap();
+        assert_eq!(q.songs.len(), 2);
+        assert_eq!(q.find("u-b"), None);
+        assert_ne!(q.find("u-c"), q.find("u-d"));
+    }
+
+    shelf
+        .items
+        .push(Item::new("u-e".into(), Kind::Video, "Show.mp4".into()));
+    let mixed = shelf.page(None).unwrap();
+    assert_eq!(mixed.summary, Section::Library.label());
+    assert_eq!(titles(&mixed), ["Extras", "2.mp3", "10.mp3", "Show.mp4"]);
+    shelf.items.truncate(1);
+    let folders = shelf.page(None).unwrap();
+    assert_eq!(folders.summary, Section::Collections.label());
+    assert_eq!(titles(&folders), ["Extras"]);
+}
+
+#[test]
+fn a_grouped_usb_album_keeps_the_whole_queue_on_its_index() {
+    use crate::library::Item;
+    let mut items = vec![Item::new("u-a".into(), Kind::Folder, "Booklet".into())];
+    items.extend((1..=120).map(|i| Item::new(format!("u-{i:x}"), Kind::Song, format!("{i}.mp3"))));
+    let shelf = shelves::Shelf {
+        name: "list.u-0".into(),
+        title: "Box set".into(),
+        items,
+    };
+    let index = shelf.page(None).unwrap();
+    assert_eq!(titles(&index)[..2], ["Play", "Shuffle"]);
+    assert_eq!(index.rows[0].help, "120 songs");
+    let first = shelf.page(Some(0)).unwrap();
+    assert_eq!(first.rows[0].help, "Folder");
+    let last = shelf.page(Some(index.rows.len() - 3)).unwrap();
+    let end = last.rows.last().unwrap();
+    assert_eq!(end.title, "120.mp3");
+    let q = super::super::songs::chosen(&shelf.items, &end.id).unwrap();
+    assert_eq!((q.at, q.songs.len()), (119, 120));
+}

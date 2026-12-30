@@ -230,6 +230,41 @@ fn collection(which: Section) -> Hub {
     hub
 }
 
+fn usb_files(tracks: bool) -> Hub {
+    let mut rows = vec![link("list.u-b", "Extras", "Folder")];
+    for (id, name) in [("u-c", "2.mp3"), ("u-d", "10.mp3")] {
+        rows.push(Item::new(
+            id,
+            name,
+            Kind::Pick {
+                chosen: false,
+                note: String::new(),
+            },
+        ));
+    }
+    let section = if tracks {
+        rows.insert(
+            0,
+            Item::new("play", "Play", Kind::Action).with_help("2 songs"),
+        );
+        rows.insert(1, Item::new("shuffle", "Shuffle", Kind::Action));
+        Section::Tracks
+    } else {
+        rows.push(link("title.u-e", "Film.mp4", "Video"));
+        rows.push(Item::new(
+            "u-f",
+            "Cover.jpg",
+            Kind::Photo(lumo_line::page::Photo {
+                name: "u-f".into(),
+                number: 1,
+                count: 1,
+            }),
+        ));
+        Section::Library
+    };
+    sample("list.u-a", "Concert", section.label(), rows)
+}
+
 fn title() -> Hub {
     let rows = [
         "Resume at 15:02",
@@ -265,6 +300,8 @@ fn pages() -> impl Iterator<Item = (&'static str, Hub)> {
         ("jellyfin", home(Source::Jellyfin)),
         ("immich", home(Source::Immich)),
         ("usb", usb(true)),
+        ("usb-files", usb_files(false)),
+        ("usb-album", usb_files(true)),
         ("insert", usb(false)),
         ("movies", collection(Section::Movies)),
         ("albums", collection(Section::Albums)),
@@ -329,8 +366,9 @@ fn changing_focus_or_one_cover_repaints_every_changed_pixel() {
             );
         };
         let old = hub.clone();
-        hub.focus = Some(1);
-        hub.art = hub.covers.get(1).cloned();
+        let at = if name == "usb-album" { 2 } else { 1 };
+        hub.focus = Some(at);
+        hub.art = hub.covers.get(at).cloned();
         test(&mut hub, &old);
         if layout.gallery(1).is_some() && !hub.covers.is_empty() {
             let old = hub.clone();

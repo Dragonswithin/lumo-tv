@@ -70,6 +70,7 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     let kind = match item.kind {
         // It is among photos in every list.
         Kind::Video => Some("Video".into()),
+        Kind::Folder if crate::usb::owns(&item.id) => Some("Folder".into()),
         _ if !is_mixed => None,
         Kind::Show => Some("Show".into()),
         // Somebody has put it together, as a collection or a playlist.
@@ -170,7 +171,13 @@ impl Shelf {
             return Section::Library;
         };
         if !self.items.iter().all(|item| item.kind == first.kind) {
-            return if all(|k| matches!(k, Kind::Video | Kind::Photo)) {
+            // A USB album can also have a subfolder for artwork or
+            // another disc. The queue selects only this folder's songs.
+            return if self.name.starts_with("list.u-")
+                && all(|k| matches!(k, Kind::Song | Kind::Folder))
+            {
+                Section::Tracks
+            } else if all(|k| matches!(k, Kind::Video | Kind::Photo)) {
                 Section::Photos
             } else if all(|k| matches!(k, Kind::Film | Kind::Show | Kind::Episode | Kind::Season)) {
                 Section::Movies
@@ -199,14 +206,15 @@ impl Shelf {
 
     pub fn page(&self, group: Option<usize>) -> Result<Page> {
         let items = &self.items;
+        let section = self.section();
         let mut page = Page {
             title: words::cut(&self.title, 64),
-            summary: self.section().label().into(),
+            summary: section.label().into(),
             ..Page::default()
         };
         // A search finds songs beside films, and nobody means all of them.
-        let is_mixed = is_mixed(&self.name)
-            || self.name.starts_with("list.u-") && self.section() == Section::Library;
+        let is_mixed =
+            is_mixed(&self.name) || self.name.starts_with("list.u-") && section == Section::Library;
         let is_photo = |item: &&Item| item.kind == Kind::Photo;
         let count = items.iter().filter(is_photo).count();
         let rows = |from: usize, items: &[Item]| -> Vec<Row> {

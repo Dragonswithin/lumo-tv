@@ -107,8 +107,12 @@ Folders come first. [Numbers in names](changes/player-install.md#numbered-files-
 keep their order in the queue, so Track 2 plays before Track 10.
 Choose Music to keep the folders and show only songs. In a folder
 with several songs, choose Play to start from the first song, Shuffle
-for a different order or select the song to start with. M4A needs a
-single supported AAC track. Apple Lossless and protected purchases
+for a different order or select the song to start with. The queue
+includes songs from every page of this folder. Open a subfolder
+to play its songs separately. In All Files, the icons distinguish
+folders, music, pictures and videos even before a picture loads.
+
+M4A needs a single supported AAC track. Apple Lossless and protected purchases
 are unsupported. A file extension alone cannot identify a codec.
 
 A folder can have up to 5,000 matching items among 20,000 entries.

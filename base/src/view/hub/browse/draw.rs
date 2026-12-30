@@ -474,6 +474,7 @@ fn cover(c: &mut Canvas, a: Area, hub: &Hub, section: Section, at: usize, active
         Section::Movies | Section::Shows | Section::Seasons | Section::Books
     );
     let is_music = matches!(section, Section::Music | Section::Albums | Section::Artists);
+    let opens_title = matches!(&row.value, Kind::Page { id, .. } if id.starts_with("title."));
     if active {
         focus(c, media, 14)
     }
@@ -490,6 +491,11 @@ fn cover(c: &mut Canvas, a: Area, hub: &Hub, section: Section, at: usize, active
             Section::Photos => "photo",
             Section::Videos => "pm-videos",
             Section::People => "pm-people",
+            // In a mixed folder the action still identifies the file,
+            // even before its thumbnail arrives.
+            Section::Library if matches!(row.value, Kind::Photo(_)) => "photo",
+            Section::Library if matches!(row.value, Kind::Pick { .. }) => "music",
+            Section::Library if opens_title => "pm-videos",
             _ if is_film => "movies",
             _ if is_music => "music",
             _ => "folder",
@@ -498,8 +504,7 @@ fn cover(c: &mut Canvas, a: Area, hub: &Hub, section: Section, at: usize, active
         illustration::symbol(c, a.x + a.width / 2, a.y + media.height / 2, glyph);
     }
     let play = section == Section::Videos
-        || matches!(section, Section::Photos | Section::Library)
-            && matches!(&row.value, Kind::Page {id, ..} if id.starts_with("title."));
+        || matches!(section, Section::Photos | Section::Library) && opens_title;
     if play {
         illustration::play(c, media.right() - 38, media.bottom() - 38);
     }
@@ -563,13 +568,34 @@ fn feature(c: &mut Canvas, hub: &Hub, page: Page) {
     if let Some(art) = hub.art.as_ref().filter(|a| !a.is_none()) {
         thumbnail::draw(c, image, art, Fit::Whole, 14, PANEL);
     } else {
-        let glyph = if title { "movies" } else { "music" };
+        let glyph = if title {
+            "movies"
+        } else if hub
+            .item()
+            .is_some_and(|r| matches!(r.value, Kind::Page { .. }))
+        {
+            "folder"
+        } else {
+            "music"
+        };
         illustration::symbol(c, card.x + card.width / 2, card.y + card.height / 2, glyph);
     }
     let first = if title {
         &hub.page.about
     } else {
-        hub.item().map_or("", |row| &row.help)
+        // The footer has room for the full album or track description.
+        // Use the shorter line beside the list for the remote action.
+        match hub.item().map(|row| (&row.value, row.id.as_str())) {
+            Some((Kind::Page { .. }, _)) => "OK   Open",
+            Some((Kind::Pick { .. }, _)) if page == Page::Record(Section::Chapters) => {
+                "OK   Play from this chapter"
+            }
+            Some((Kind::Pick { .. }, _)) => "OK   Play from this track",
+            Some((_, "resume")) => "OK   Continue listening",
+            Some((_, "shuffle")) => "OK   Play in random order",
+            Some((_, "play")) => "OK   Play from the beginning",
+            _ => "",
+        }
     };
     text(c, &BODY, card, 825, WHITE, first);
     if title {
