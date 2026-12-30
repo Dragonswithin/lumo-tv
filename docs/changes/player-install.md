@@ -1313,8 +1313,8 @@ and libraries matched in the headless ARM guest. With no account and
 no drive, the remote selected USB and reached Check Again. After
 insertion it found four read-only volumes. The generated FAT32 volume
 opened a PNG, a JPEG inside a folder and a silent MP4 through the
-end. NTFS and a compatible ext4 volume each opened a JPEG. On exFAT
-the test covered an empty folder. Removing the image and choosing a
+end. NTFS and a compatible ext4 volume each opened a JPEG. The exFAT
+partition contained only an empty folder. Removing the image and choosing a
 folder returned to Check Again with no mounts left. Back focused USB.
 The image digest was unchanged.
 
@@ -1331,3 +1331,13 @@ the appearance of the pictures on the panel remain to be checked.
 Both sign-ins survived. Exit restored HDMI-5 at 1080p120 SDR with
 low latency on. The memory guard remained at zero. To remove USB
 support restore the previous matched Base and Player together.
+
+### Media on an exFAT drive without a partition table
+
+On the same release the headless ARM guest opened a separate
+exFAT image with three generated files. Player mounted the whole
+disk only on request. Photos opened a JPEG with an accented name.
+Videos offered the MKV, entered Play Without Sound and returned
+to that choice. Music listed the AAC file. Back released the
+drive while it was still connected. The image digest was unchanged.
+No audio or panel observation.

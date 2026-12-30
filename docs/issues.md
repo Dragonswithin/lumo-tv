@@ -95,8 +95,9 @@ and the earlier manager comparison have different scope.
 * [USB Drive](changes/player-install.md#usb-drive-as-a-source) on
   `d5470c83c14f` opened a FAT32 drive on demand and released it
   on Back. Zero writes. The guest opened pictures on FAT32, NTFS
-  and compatible ext4, a silent MP4 on FAT32 and an empty folder
-  on exFAT. Check media from a separate drive on the TV.
+  and compatible ext4, a silent MP4 on FAT32 and a [JPEG and MKV
+  on a whole exFAT drive](changes/player-install.md#media-on-an-exfat-drive-without-a-partition-table).
+  Check media from a separate drive on the TV.
 * [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
   returned to the second movie after playback. A longer film resumed at
   40.96 s in a fresh browser session. The [menu observer](changes/web.md#back-from-a-litefin-track-menu)

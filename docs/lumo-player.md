@@ -70,6 +70,12 @@ recovery are skipped. Even a read-only mount can otherwise
 [replay a journal](https://www.kernel.org/doc/Documentation/filesystems/ext4.txt),
 so the reader also disables replay.
 
+Use a partitioned drive or format the whole drive as one volume.
+The [ARM guest](changes/player-install.md#usb-drive-as-a-source)
+opened photos on FAT32, exFAT, NTFS and a compatible ext4 volume.
+The reference TV recognized a FAT32 volume and released it on Back.
+File playback from a physical drive is still unverified.
+
 | Choice | What Player can open |
 | --- | --- |
 | Videos | MP4, M4V, MKV and WebM with supported video. The title page checks the contents before Play. There is no server to make an alternate copy. |
