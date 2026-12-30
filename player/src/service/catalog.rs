@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A paired controller's short-lived library references. Keep the recipe
-//! for each list and the keys already issued, never a second media index.
+//! A paired controller's short-lived references and one bounded snapshot.
 mod rows;
 #[cfg(test)]
 mod tests;
 
 use crate::library::{Account, Home, Item, Kind, Library, MOST_ITEMS, Source, Special};
 use crate::logins::random_id;
-use rows::{Rows, Shelf};
+use rows::{Rows, Shelf, Snapshot};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 const LISTS: usize = 8;
 const REFERENCES: usize = 200;
+const SNAPSHOT_BYTES: usize = 4 * 1024 * 1024;
+const SNAPSHOT_LIFE: Duration = Duration::from_secs(60);
 const UNAVAILABLE: &str = "UNAVAILABLE";
 const STALE: &str = "STALE";
 type Result<T> = std::result::Result<T, &'static str>;
@@ -156,13 +158,54 @@ pub(super) struct Catalog {
     visit: String,
     lists: VecDeque<List>,
     usb: Option<Usb>,
+    snapshot: Option<Snapshot>,
 }
 
 impl Catalog {
+    // Leave an unrelated stick in the service loop. A blocked network
+    // operation must not keep it mounted after cancellation or expiry.
+    pub(super) fn dispatch(&mut self, request: &Value) -> Self {
+        let mut work = std::mem::take(self);
+        if work.usb.is_some() {
+            let usb = work.lists.iter().any(|list| {
+                list.refs.iter().any(|(token, key)| {
+                    request["REF"] == *token
+                        && (matches!(key, Key::Source(Source::Usb))
+                            || list.path.source() == Ok(Source::Usb))
+                })
+            });
+            if !usb {
+                self.usb = work.usb.take();
+            }
+        }
+        work
+    }
+
+    pub(super) fn finish(&mut self, mut work: Self) {
+        if work.usb.is_none() {
+            work.usb = self.usb.take();
+        }
+        *self = work;
+    }
+
+    pub(super) fn expiry(&self) -> Option<Instant> {
+        self.snapshot.as_ref().map(|s| s.touched + SNAPSHOT_LIFE)
+    }
+
+    pub(super) fn expire(&mut self, now: Instant) {
+        if self.expiry().is_some_and(|end| now >= end) {
+            self.snapshot = None;
+        }
+    }
+
     /// A drive is pinned only after its first successful home read.
     /// Expire the visit if Base can no longer confirm that same drive.
     pub(super) fn connected(&mut self) -> bool {
-        self.usb.as_mut().is_none_or(|usb| usb.reader.same_usb())
+        let here = self.usb.as_mut().is_none_or(|usb| usb.reader.same_usb());
+        if !here {
+            self.snapshot = None;
+        }
+        here
     }
 
     fn list(&mut self, path: Path) -> Result<&mut List> {
@@ -304,8 +347,34 @@ impl Catalog {
             .as_u64()
             .filter(|n| (1..=20).contains(n))
             .ok_or(UNAVAILABLE)?;
+        let (offset, limit) = (offset as usize, limit as usize);
+        if let Ok(source) = path.source()
+            && !available(library, local, source)
+        {
+            self.snapshot = None;
+            return Err(UNAVAILABLE);
+        }
+        // Only paging can use a snapshot. TITLE and any other operation
+        // using recheck always read the original list again.
+        if offset > 0
+            && let Some(snapshot) = &mut self.snapshot
+            && let Some(list) = self
+                .lists
+                .iter_mut()
+                .find(|l| l.path == path && l.id == snapshot.list.as_ref())
+        {
+            snapshot.touched = Instant::now();
+            return snapshot.page(list, offset, limit, cap);
+        }
+        self.snapshot = None;
         let rows = self.with_rows(library, local, &path, |_, rows| Ok(rows))?;
-        rows.page(self.list(path)?, offset as usize, limit as usize, cap)
+        let list = self.list(path)?;
+        let Some(snapshot) = rows.snapshot(&list.id, Instant::now()) else {
+            return rows.page(list, offset, limit, cap);
+        };
+        let page = snapshot.page(list, offset, limit, cap)?;
+        self.snapshot = Some(snapshot);
+        Ok(page)
     }
 
     pub(super) fn read(
@@ -325,6 +394,7 @@ impl Catalog {
         if !self.connected() {
             return json!({"STATE": STALE});
         }
+        self.expire(Instant::now());
         match self.query(library, local, request, cap) {
             Ok(result) if result.to_string().len() <= cap => result,
             Ok(_) => json!({"STATE": UNAVAILABLE}),
@@ -332,3 +402,6 @@ impl Catalog {
         }
     }
 }
+
+#[cfg(test)]
+mod http_tests;

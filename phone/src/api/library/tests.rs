@@ -12,6 +12,7 @@ struct Panel {
     jobs: Vec<Value>,
     result: Option<Value>,
     canceled: usize,
+    touches: usize,
 }
 
 impl Program for Rc<RefCell<Panel>> {
@@ -39,6 +40,11 @@ impl Program for Rc<RefCell<Panel>> {
     }
     fn tell(&mut self, v: &Value) -> Result<(), Failure> {
         assert_eq!(v["order"], "library-job");
+        if v["touch"] == true {
+            assert_eq!(v.as_object().unwrap().len(), 4);
+            self.borrow_mut().touches += 1;
+            return Ok(());
+        }
         assert_eq!(v.as_object().unwrap().len(), 3);
         self.borrow_mut().canceled += 1;
         Ok(())
@@ -208,6 +214,33 @@ fn radio(lab: &mut Lab, method: &str, path: &str, data: &str) -> Value {
         unreachable!()
     };
     answer.body
+}
+
+#[test]
+fn the_last_answer_expires_while_status_reads_keep_the_cursor_alive_then_idle_drops_it() {
+    let (mut lab, panel) = open("library-deadlines");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    panel.borrow_mut().result = Some(page());
+    assert_eq!(
+        lab.ask("PUT", PATH, &list(&v, 1, 20).to_string()).body["ITEM"]["STATE"],
+        "PAGE"
+    );
+    let first = lab.interface.deadline().unwrap();
+    let status = request(Some(lab.key()), "GET", PATH, "");
+    let later = first - Duration::from_secs(5);
+    assert_eq!(
+        lab.interface.answer(&status, later).body["ITEM"]["VISIT"],
+        v["VISIT"]
+    );
+    assert_eq!(panel.borrow().touches, 1);
+    lab.interface.go_on(first);
+    assert!(lab.interface.library.0[0].last.is_none());
+    assert_eq!(panel.borrow().canceled, 0);
+    assert_eq!(lab.interface.deadline(), Some(later + LIFE));
+    lab.interface.go_on(later + LIFE);
+    assert_eq!(panel.borrow().canceled, 1);
+    assert!(lab.interface.deadline().is_none());
 }
 
 #[test]

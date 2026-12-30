@@ -200,9 +200,8 @@ pub fn only_asks(line: &str) -> bool {
         return false;
     };
     let order = fields.text("order").unwrap_or_default();
-    if order == "library-job" {
-        return fields.0.len() == 4 && fields.get("seq").is_some();
-    }
+    // A library poll can refresh a cursor on the Player owner socket.
+    // It needs the dispatch cycle but never counts as a key press.
     if matches!(order, "transport" | "pointer" | "library" | UPDATE) {
         return fields.0.len() == 1;
     }

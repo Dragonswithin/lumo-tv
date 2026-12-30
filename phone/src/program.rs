@@ -55,7 +55,12 @@ impl Program for Neighbor {
     }
 
     fn tell(&mut self, order: &Value) -> Result<(), Failure> {
-        let client = Client::open(&self.0, PATIENCE);
+        let patience = if order["order"] == "library-job" {
+            Duration::from_millis(20)
+        } else {
+            PATIENCE
+        };
+        let client = Client::open(&self.0, patience);
         let done = client.and_then(|client| client.tell(&order.to_string()));
         done.map_err(|_| Failure::Silent)
     }

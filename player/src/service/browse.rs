@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! An independent request from Base, bound to the open TV visit. There is
 //! no way to enter Player, choose a settings row, or change an account here.
-use super::{Job, Server, Service, catalog::Catalog};
+mod lane;
+use super::{Server, Service, catalog::Catalog};
 use crate::library::{Account, Library, Special};
+pub(super) use lane::Lane;
 use serde_json::{Value, json};
 use std::io;
 use std::time::{Duration, Instant};
@@ -91,7 +93,7 @@ impl Service {
             respond(socket, client, &json!({"STATE":"UNAVAILABLE"}));
             return Ok(());
         };
-        let Some(room) = self
+        let Some(_room) = self
             .room
             .as_ref()
             .filter(|r| r.ticket == request.ticket && r.owner != client && socket.has(r.owner))
@@ -99,88 +101,21 @@ impl Service {
             respond(socket, client, &json!({"STATE":"CLOSED"}));
             return Ok(());
         };
-        if !self.worker.queue(room.owner, Job::Browse(request))? {
-            respond(socket, client, &json!({"STATE":"BUSY"}));
-        }
+        self.browsers.queue(socket, request, Instant::now());
         Ok(())
     }
 }
 
 #[derive(PartialEq, Eq)]
-struct Accounts([Option<Account>; 3]);
+pub(super) struct Accounts([Option<Account>; 3]);
 
 impl Accounts {
-    fn read(library: &dyn Library) -> Self {
+    pub(super) fn read(library: &dyn Library) -> Self {
         let [music, photos] = Special::ALL.map(|s| library.special_account(s));
         Self(
             [Some(library.main_account()), photos, music]
                 .map(|a| a.filter(|a| matches!(a, Account::SignedIn { .. }))),
         )
-    }
-}
-
-struct Cursor {
-    handle: String,
-    catalog: Catalog,
-    touched: Instant,
-}
-
-pub(super) struct Browsers {
-    ticket: u64,
-    local: bool,
-    accounts: Accounts,
-    cursors: Vec<Cursor>,
-}
-
-impl Browsers {
-    pub fn new(ticket: u64, local: bool, library: &dyn Library) -> Self {
-        Self {
-            ticket,
-            local,
-            accounts: Accounts::read(library),
-            cursors: vec![],
-        }
-    }
-
-    pub fn changed(&mut self, library: &dyn Library) -> bool {
-        let current = Accounts::read(library);
-        if current == self.accounts && self.cursors.iter_mut().all(|c| c.catalog.connected()) {
-            return false;
-        }
-        self.accounts = current;
-        self.cursors.clear();
-        true
-    }
-
-    pub fn read(&mut self, request: &Request, library: &mut dyn Library) -> Value {
-        if request.ticket != self.ticket {
-            return json!({"STATE":"CLOSED"});
-        }
-        let now = Instant::now();
-        self.expire(now);
-        let handle = request.body["VISIT"].as_str().unwrap();
-        let mut cursor = if let Some(index) = self.cursors.iter().position(|c| c.handle == handle) {
-            self.cursors.remove(index)
-        } else {
-            if self.cursors.len() >= 2 {
-                self.cursors.remove(0);
-            }
-            Cursor {
-                handle: handle.into(),
-                catalog: Catalog::default(),
-                touched: now,
-            }
-        };
-        let result = cursor
-            .catalog
-            .read(library, self.local, &request.body, request.cap());
-        cursor.touched = Instant::now();
-        self.cursors.push(cursor);
-        result
-    }
-    pub fn expire(&mut self, now: Instant) {
-        self.cursors
-            .retain(|c| now.saturating_duration_since(c.touched) < Duration::from_secs(30));
     }
 }
 
@@ -259,20 +194,14 @@ mod tests {
     fn library_job_rechecks_source_and_local_only_and_drops_old_cursors() {
         let mut sample = Sample::default();
         let request = Request::read(2, &format!("library 42 1 {}", root())).unwrap();
-        let mut local = Browsers::new(42, true, &sample);
-        assert_eq!(local.read(&request, &mut sample)["ROWS"], json!([]));
-        let mut browsers = Browsers::new(42, false, &sample);
-        assert!(!browsers.changed(&sample));
+        let mut local = Catalog::default();
         assert_eq!(
-            browsers.read(&request, &mut sample)["ROWS"][0]["KIND"],
-            "source"
+            local.read(&mut sample, true, &request.body, request.cap())["ROWS"],
+            json!([])
         );
+        let accounts = Accounts::read(&sample);
         sample.sign_out().unwrap();
-        assert!(browsers.changed(&sample));
-        assert!(browsers.cursors.is_empty());
-        browsers.read(&request, &mut sample);
-        browsers.expire(Instant::now() + Duration::from_secs(31));
-        assert!(browsers.cursors.is_empty());
+        assert!(accounts != Accounts::read(&sample));
         let mut too_many = root();
         too_many["LIMIT"] = 9.into();
         assert!(Request::read(1, &format!("library 42 1 {too_many}")).is_none());

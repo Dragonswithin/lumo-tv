@@ -42,6 +42,7 @@ struct Room {
 pub struct Service {
     tv_user: u32,
     worker: Worker,
+    browsers: browse::Lane,
     easel: Easel,
     door: PathBuf,
     transport: Transport,
@@ -78,6 +79,7 @@ impl Service {
         Ok(Self {
             tv_user,
             easel: Easel::start(source.clone(), door.with_file_name(door_of_pictures))?,
+            browsers: browse::Lane::start()?,
             worker: Worker::start(library, source, access)?,
             door,
             transport: Transport::new()?,
@@ -86,18 +88,21 @@ impl Service {
     }
 
     pub fn files(&self) -> impl Iterator<Item = BorrowedFd<'_>> {
-        std::iter::once(self.worker.as_fd()).chain(self.transport.files())
+        [self.worker.as_fd(), self.browsers.as_fd()]
+            .into_iter()
+            .chain(self.transport.files())
     }
 
     pub fn timeout(&self) -> Duration {
         if self.room.is_some() {
-            self.transport.timeout()
+            self.transport.timeout().min(self.browsers.timeout())
         } else {
             Duration::from_secs(30)
         }
     }
 
     pub fn leave(&mut self, socket: &mut Server) -> Result<()> {
+        self.browsers.clear(socket);
         self.transport.leave(Instant::now());
         self.effects(socket)?;
         if let Some(mut room) = self.room.take() {
@@ -286,18 +291,16 @@ impl Service {
                 room.access = item.access;
             }
             match item.answer {
-                Answer::Browsed {
-                    client,
-                    ticket,
-                    data,
+                Answer::Sources {
+                    reader,
+                    local,
+                    changed,
                 } => {
-                    if ticket == room.ticket && socket.has(room.owner) && socket.has(client) {
-                        browse::respond(socket, client, &data);
-                    } else {
-                        socket.disconnect(client);
+                    self.browsers.sources(socket, local, reader);
+                    if changed {
+                        socket.say(room.owner, &News::LibraryChanged.line());
                     }
                 }
-                Answer::LibraryChanged => socket.say(room.owner, &News::LibraryChanged.line()),
                 Answer::Inspected(client, data) => room.assistants.inspected(socket, client, data),
                 Answer::Page {
                     offer,
@@ -362,6 +365,7 @@ impl Service {
 
     pub fn run(&mut self, socket: &mut Server) -> Result<()> {
         let arrived = socket.news();
+        self.browsers.expire(socket, Instant::now());
         if self
             .room
             .as_ref()
@@ -379,6 +383,10 @@ impl Service {
             }
             if arrived.user(client) != Some(self.tv_user) {
                 socket.disconnect(client);
+            } else if self.room.as_ref().is_some_and(|r| r.owner == client)
+                && self.browsers.control(socket, line, Instant::now())
+            {
+                continue;
             } else if let Some(request) = assistant::Request::read(line) {
                 self.assistant(socket, client, request)?;
             } else if self.room.as_ref().is_some_and(|r| r.assistants.has(client)) {
@@ -398,6 +406,11 @@ impl Service {
             }
         }
         self.deliver(socket)?;
+        if let Some(room) = &self.room {
+            self.browsers.follow(socket, room)?
+        } else {
+            self.browsers.drain(socket)
+        }
         self.transport.run(Instant::now());
         self.effects(socket)?;
         self.verify(socket, Instant::now());

@@ -643,6 +643,11 @@ fn phone_catalog_has_a_separate_cursor_and_shares_only_the_read_only_mount() {
     tv.release();
     assert!(phone.attached());
     assert!(phone.files.open(&second[0].id, Kind::Photo).is_ok());
+    // Base closed the mount when the stick was pulled, even though a
+    // paired controller still has a cursor into its last folder.
+    drop(base);
+    assert!(!phone.attached());
+    assert!(phone.checked(&second[0].id, Kind::Photo).is_err());
     phone.release();
     assert!(tv.shared.lock().unwrap().upgrade().is_none());
 }

@@ -221,12 +221,18 @@ impl Interface {
     /// When there is something to do even if nobody asks.
     pub fn deadline(&self) -> Option<Instant> {
         let order = self.later.front().map(|(time, _)| *time);
-        self.pairing.deadline().into_iter().chain(order).min()
+        self.pairing
+            .deadline()
+            .into_iter()
+            .chain(order)
+            .chain(self.library.deadline())
+            .min()
     }
 
     /// Do what has its time now.
     pub fn go_on(&mut self, now: Instant) {
         self.pairing.expire(&mut *self.base, now);
+        self.library.expire(&mut *self.base, now);
         while let Some((_, order)) = self.later.pop_front_if(|(time, _)| *time <= now) {
             self.change_connection(&order);
         }
@@ -235,6 +241,7 @@ impl Interface {
     /// Leave nothing on the screen, and no order behind.
     pub fn end(&mut self) {
         self.pairing.end(&mut *self.base);
+        self.library.end(&mut *self.base);
         for (_, order) in std::mem::take(&mut self.later) {
             self.change_connection(&order);
         }

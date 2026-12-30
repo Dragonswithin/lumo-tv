@@ -373,6 +373,12 @@ pub struct VideoInfo {
 }
 
 pub trait Library: Send {
+    /// An isolated view of the current sign-ins for one TV visit. This
+    /// copies no playback state, writable login files or live USB mount.
+    fn phone_reader(&self) -> Option<Box<dyn Library>> {
+        None
+    }
+
     /// An independent reader for the paired phone. Network readers are
     /// short-lived and cannot change saved sign-ins or the TV's selection.
     /// A stateless sample may serve the same reads directly.

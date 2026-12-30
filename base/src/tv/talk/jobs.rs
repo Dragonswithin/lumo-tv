@@ -11,6 +11,8 @@ use lumo_line::{
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod cursors;
+
 const LIFE: Duration = Duration::from_secs(30);
 const VISITS: usize = 2;
 // The line server limits requests to 4 KiB. Keep replies small too:
@@ -21,6 +23,7 @@ const RESULT: usize = 64 * 1024;
 #[derive(Clone, Default)]
 pub(in crate::tv) struct Jobs {
     visits: Vec<Job>,
+    cursors: cursors::Cursors,
     // If a phone leaves while the worker is reading, drain that reply
     // before dispatching again. It must not revive the canceled job.
     waiting: Option<Order>,
@@ -60,18 +63,24 @@ impl Job {
 
 impl Jobs {
     pub(in crate::tv) fn next(&self) -> Option<Instant> {
-        self.visits.iter().map(|v| v.until).min()
+        self.visits
+            .iter()
+            .map(|v| v.until)
+            .chain(self.cursors.next())
+            .min()
     }
 
     pub(in crate::tv) fn after_sleep(&mut self) -> Self {
         Self {
             waiting: self.waiting.take(),
-            visits: vec![],
+            // The previous owner socket closes and releases every cursor.
+            ..Self::default()
         }
     }
 
     pub(in crate::tv) fn clear(&mut self) {
         self.visits.clear();
+        self.cursors.expire(None);
     }
 
     fn exchange(&mut self, call: Call<'_>, now: Instant) -> Result<String, &'static str> {
@@ -141,6 +150,7 @@ impl<'a> Call<'a> {
         }
         let seq = match fields.0.len() {
             3 => None,
+            4 if fields.get("touch") == Some(&Value::Flag(true)) => None,
             4 | 6 => {
                 let Value::Number(n) = fields.get("seq")? else {
                     return None;
@@ -218,10 +228,11 @@ impl Tv {
     }
 
     pub(in crate::tv) fn expire_library_jobs(&mut self, now: Instant) {
-        if self.library_jobs.visits.is_empty() {
+        if self.library_jobs.visits.is_empty() && self.library_jobs.cursors.next().is_none() {
             return;
         }
         let ticket = self.browse_ticket();
+        self.library_jobs.cursors.expire(ticket.map(|t| (t, now)));
         self.library_jobs
             .visits
             .retain(|j| j.until > now && Some(j.ticket) == ticket);
@@ -237,7 +248,30 @@ impl Tv {
         match self.browse_ticket() {
             None => Ok(state("CLOSED")),
             Some(ticket) if ticket != call.ticket => Ok(state("STALE")),
-            Some(_) => self.library_jobs.exchange(call, now),
+            Some(ticket) => {
+                let owner = self.player_visit().ok_or(NO_VALUE)?;
+                let visit = call.visit;
+                let seq = call.seq;
+                let jobs = &mut self.library_jobs;
+                if fields.get("touch").is_some() {
+                    jobs.cursors.touch(visit, now);
+                    return Ok(state("READY"));
+                }
+                if seq.is_none() {
+                    jobs.cursors.end(visit);
+                } else if call.order.is_some() && !jobs.cursors.has_room(visit) {
+                    return Ok(state("BUSY"));
+                }
+                let answer = jobs.exchange(call, now)?;
+                if jobs
+                    .visits
+                    .iter()
+                    .any(|j| j.visit == visit && Some(j.seq) == seq)
+                {
+                    jobs.cursors.browse(owner, ticket, visit, now);
+                }
+                Ok(answer)
+            }
         }
     }
 

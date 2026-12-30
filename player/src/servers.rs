@@ -183,6 +183,19 @@ impl Servers {
 }
 
 impl Library for Servers {
+    fn phone_reader(&self) -> Option<Box<dyn Library>> {
+        let mut reader = Self::new(
+            self.main.reader(true),
+            self.music.reader(true),
+            self.photos.reader(true),
+        );
+        reader.main.isolate();
+        reader.music.isolate();
+        reader.photos.isolate();
+        reader.usb = self.usb.reader();
+        Some(Box::new(reader))
+    }
+
     fn catalog_reader(&self, source: Source) -> Option<Box<dyn Library>> {
         // Only this source's signed-in client can answer. In particular
         // the longer lived USB reader retains no network accounts.

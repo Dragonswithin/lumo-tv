@@ -264,6 +264,12 @@ pub struct Subsonic {
 }
 
 impl Subsonic {
+    pub(crate) fn isolate(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.client.isolate();
+        }
+    }
+
     /// The library home resets the alphabet index. Keep it separate
     /// from the TV's current page and any album scan in progress.
     pub(crate) fn reader(&self, selected: bool) -> Self {

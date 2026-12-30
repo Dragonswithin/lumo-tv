@@ -122,6 +122,12 @@ pub struct Immich {
 }
 
 impl Immich {
+    pub(crate) fn isolate(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.client.isolate();
+        }
+    }
+
     pub(crate) fn reader(&self, selected: bool) -> Self {
         let mut reader = Self::new(self.roots.clone());
         if selected {

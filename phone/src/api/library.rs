@@ -27,6 +27,7 @@ struct Visit {
     last: Option<Operation>,
     seen: Instant,
     granted: bool,
+    browsing: bool,
 }
 
 struct Operation {
@@ -62,11 +63,7 @@ impl Operation {
 
 impl Visit {
     fn cancel(&self, base: &mut dyn Program) {
-        if self
-            .last
-            .as_ref()
-            .is_some_and(|o| o.body["OP"] != "ASK" && o.result["STATE"] != ALLOW)
-        {
+        if self.browsing {
             let _ =
                 base.tell(&json!({"order":"library-job","ticket":self.ticket,"visit":self.handle}));
         }
@@ -86,6 +83,32 @@ impl Visit {
 }
 
 impl Visits {
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.0
+            .iter()
+            .map(|v| v.last.as_ref().map_or(v.seen, |op| op.sent.min(v.seen)) + LIFE)
+            .min()
+    }
+
+    pub(super) fn expire(&mut self, base: &mut dyn Program, now: Instant) {
+        self.0.retain_mut(|v| {
+            if !v.active(now) {
+                v.cancel(base);
+                return false;
+            }
+            if v.last.as_ref().is_some_and(|op| op.sent + LIFE <= now) {
+                v.last = None;
+            }
+            true
+        });
+    }
+
+    pub(super) fn end(&mut self, base: &mut dyn Program) {
+        for v in self.0.drain(..) {
+            v.cancel(base);
+        }
+    }
+
     pub(super) fn refresh(&mut self, phones: &Phones, base: &mut dyn Program, now: Instant) {
         self.0.retain(|v| {
             let live = v.retain_access(phones) && v.active(now);
@@ -283,6 +306,7 @@ fn exchange(
             if !allowed {
                 return Ok(result);
             }
+            v.browsing = true;
             return last.progress(base, &ticket, &v.handle, true, radio);
         }
         if !allowed
@@ -318,10 +342,16 @@ fn exchange(
                 last: None,
                 seen: now,
                 granted: allowed,
+                browsing: false,
             });
             visits.last_mut().unwrap()
         }
     };
+    // The five-second status read keeps the cursor alive, but never
+    // extends the lifetime of an old answer or refreshes a list.
+    if v.browsing {
+        base.tell(&json!({"order":"library-job","ticket":v.ticket,"visit":v.handle,"touch":true}))?;
+    }
     v.seen = now;
     v.granted = allowed;
     Ok(json!({"VERSION":1,"STATE":state,"VISIT":v.handle,"NEXT":v.next}))

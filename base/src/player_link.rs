@@ -114,8 +114,13 @@ impl Visit {
         let here = active.clone();
         let name = Path::new(player::usb::DOOR).file_name().unwrap_or_default();
         // An absent drive reader never takes the servers down with it.
+        let changed = events.clone();
         let volumes = Door::open(&door.with_file_name(name), uid, move |stream| {
-            let _ = volumes::serve(stream, &here);
+            let _ = volumes::serve(stream, &here, || {
+                pass(&changed, |ack| {
+                    Message::Said(ticket, News::LibraryChanged, ack)
+                });
+            });
             here.load(Ordering::Acquire)
         })
         .ok();
@@ -246,7 +251,11 @@ impl Player {
         };
         let order = tv.player_order().map(|order| order.line());
         let look = tv.player_look(now).map(|name| art::look(&name));
-        let mut lines = order.into_iter().chain(look);
+        // Cursor lifetime is independent of playback acknowledgments.
+        let mut lines = order
+            .into_iter()
+            .chain(look)
+            .chain(tv.library_updates(ticket));
         if lines.any(|line| visit.send(&line).is_err()) {
             self.current = None;
             tv.player_failed(ticket, now);

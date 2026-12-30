@@ -126,7 +126,12 @@ struct Entry {
     heard: u32,
 }
 
+#[derive(Clone)]
 pub struct Sample {
+    #[cfg(test)]
+    pub(crate) phone_search: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)]
+    phone: bool,
     account: Account,
     /// `None` without a place for such a server, in the order of `Special::ALL`.
     special: [Option<Account>; 2],
@@ -162,6 +167,10 @@ impl Default for Sample {
     /// Somebody is signed in and has begun a few things.
     fn default() -> Self {
         let mut sample = Self {
+            #[cfg(test)]
+            phone_search: None,
+            #[cfg(test)]
+            phone: false,
             special: [None, None],
             account: Account::SignedIn {
                 server: SERVER.into(),
@@ -390,6 +399,16 @@ fn track(number: usize, stream: &Stream, all: &[Stream]) -> Track {
 }
 
 impl Library for Sample {
+    fn phone_reader(&self) -> Option<Box<dyn Library>> {
+        let reader = self.clone();
+        #[cfg(test)]
+        let reader = Self {
+            phone: true,
+            ..reader
+        };
+        Some(Box::new(reader))
+    }
+
     fn identity(&self) -> Account {
         let all = [
             Some(&self.account),
@@ -510,6 +529,12 @@ impl Library for Sample {
     }
 
     fn source_search(&mut self, source: Source, query: &str) -> Result<Vec<Item>> {
+        #[cfg(test)]
+        if self.phone
+            && let Some(begin) = self.phone_search.take()
+        {
+            begin();
+        }
         let mut found = self.search(query)?;
         found.retain(|item| match source {
             Source::Immich => item.kind == Kind::Photo,

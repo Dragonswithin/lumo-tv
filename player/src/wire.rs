@@ -151,6 +151,11 @@ fn safe(value: &str) -> bool {
 }
 
 impl Client {
+    /// A slow phone search must not occupy the TV's three connections.
+    pub(crate) fn isolate(&mut self) {
+        self.pool = pool::Pool::default();
+    }
+
     /// Create a session for one owner-selected server. The caller
     /// provides the public trust store and a local application ID.
     pub fn new(address: &str, device: &str, roots: Arc<RootCertStore>) -> Result<Self> {

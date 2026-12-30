@@ -188,7 +188,11 @@ fn volume(number: usize, part: &Part) -> Result<(Slot, u8)> {
     Ok((slot, code?))
 }
 
-pub(super) fn serve(mut stream: UnixStream, active: &AtomicBool) -> Result<()> {
+pub(super) fn serve(
+    mut stream: UnixStream,
+    active: &AtomicBool,
+    invalidate: impl FnOnce(),
+) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_millis(500)))?;
     stream.set_write_timeout(Some(Duration::from_secs(1)))?;
     if !active.load(Ordering::Acquire) {
@@ -227,26 +231,64 @@ pub(super) fn serve(mut stream: UnixStream, active: &AtomicBool) -> Result<()> {
     }
     reply[0] = held.len() as u8;
     stream.write_all(&reply)?;
-    while active.load(Ordering::Acquire) {
-        let mut check = [0];
-        match stream.read(&mut check) {
-            Ok(1) if check == [0] && active.load(Ordering::Acquire) && before == scan()? => {
-                stream.write_all(&[1])?;
-            }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted
-                ) => {}
-            _ => break,
-        }
+    let changed = monitor(stream, active, || Ok(scan()? == before))?;
+    drop(held);
+    if changed {
+        invalidate();
     }
     Ok(())
+}
+
+// The last phone may still have an idle cursor or be waiting for a different
+// server. Drop the read-only mounts on removal without waiting for its next
+// request. Only check the same drive identities we already use on a read.
+fn monitor(
+    mut stream: UnixStream,
+    active: &AtomicBool,
+    mut same: impl FnMut() -> Result<bool>,
+) -> Result<bool> {
+    while active.load(Ordering::Acquire) {
+        let mut check = [0];
+        let reply = match stream.read(&mut check) {
+            Ok(1) if check == [0] => true,
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => false,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            _ => break,
+        };
+        if !active.load(Ordering::Acquire) {
+            break;
+        }
+        if !same().unwrap_or(false) {
+            return Ok(true);
+        }
+        if reply {
+            stream.write_all(&[1])?;
+        }
+    }
+    Ok(false)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removal_ends_an_idle_phone_mount_and_a_read_in_progress() {
+        for idle in [true, false] {
+            let (base, mut phone) = UnixStream::pair().unwrap();
+            base.set_read_timeout(Some(Duration::from_millis(20)))
+                .unwrap();
+            if !idle {
+                phone.write_all(&[0]).unwrap();
+            }
+            let active = AtomicBool::new(true);
+            assert!(monitor(base, &active, || Ok(false)).unwrap());
+            assert_eq!(phone.read(&mut [0]).unwrap(), 0);
+        }
+        let (base, phone) = UnixStream::pair().unwrap();
+        drop(phone);
+        assert!(!monitor(base, &AtomicBool::new(true), || panic!()).unwrap());
+    }
 
     #[test]
     fn sticks_without_or_with_partitions_but_no_internal_storage() {

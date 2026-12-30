@@ -116,6 +116,14 @@ queries of 1 through 128 characters with at least one non-space character.
 Ask for up to 20 rows on Wi-Fi or 8 on Bluetooth. Replies fit in 16 KiB
 or 4 KiB respectively. Always use the returned offset for the next page.
 
+Offset zero starts a fresh list or search. Later pages use the same
+snapshot for up to 60 seconds after the last page read. Player retains
+only the newest snapshot for each of two controllers, up to 4 MiB each.
+Larger lists and evicted snapshots load again. Drop duplicate references
+and follow NEXT_OFFSET even if the order changes. The five-second status
+read keeps the visit open. After 30 seconds without activity the TV
+releases the cursor and any drive it held.
+
 LIST and REF are opaque 32-digit lowercase hexadecimal strings belonging
 to one controller visit. Each visit retains eight lists with up to 200
 recent references each. On STALE, read the parent again. An unavailable

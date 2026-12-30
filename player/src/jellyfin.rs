@@ -171,6 +171,12 @@ pub struct Jellyfin {
 }
 
 impl Jellyfin {
+    pub(crate) fn isolate(&mut self) {
+        if let Session::Active(session) = &mut self.session {
+            session.client.isolate();
+        }
+    }
+
     /// A title can choose a different edition. Never use it to change
     /// the TV's current choice, or expire its stored login on a read.
     pub(crate) fn reader(&self, selected: bool) -> Self {
@@ -302,6 +308,12 @@ impl Jellyfin {
 }
 
 impl Library for Jellyfin {
+    fn phone_reader(&self) -> Option<Box<dyn Library>> {
+        let mut reader = self.reader(true);
+        reader.isolate();
+        Some(Box::new(reader))
+    }
+
     fn catalog_reader(&self, source: Source) -> Option<Box<dyn Library>> {
         Some(Box::new(self.reader(source == Source::Jellyfin)))
     }

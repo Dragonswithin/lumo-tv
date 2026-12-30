@@ -3,6 +3,8 @@ use super::*;
 use lumo_line::player::News;
 use serde_json::{Value as Json, json};
 
+mod cursors;
+
 const FIRST: &str = "00112233445566778899aabbccddeeff";
 const SECOND: &str = "ffeeddccbbaa99887766554433221100";
 const THIRD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -71,7 +73,7 @@ fn library_job_matches_the_request_and_does_not_touch_the_display() {
     let put = search(ticket, FIRST, 1);
     let read = poll(ticket, FIRST, 1);
     assert!(!crate::tv::only_asks(&put.to_string()));
-    assert!(crate::tv::only_asks(&read.to_string()));
+    assert!(!crate::tv::only_asks(&read.to_string()));
     assert_eq!(check(&mut tv, &put, now)["STATE"], "PENDING");
     let ask = next(&mut tv);
     let Request::Page(id) = &ask.order else {
