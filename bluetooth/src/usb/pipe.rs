@@ -84,26 +84,25 @@ impl Pipe {
             self.missing.get_or_insert(now + IDLE);
             return Ok(true);
         }
+        let events = self.reader.events;
+        let kind = if events {
+            PacketKind::Event
+        } else {
+            PacketKind::AclData
+        };
         loop {
-            // Restore request order first. A longer interrupt completion
-            // contains full endpoint packets and possibly one short tail.
-            // All pieces share one receipt time. Forward a zero completion
-            // once, and leave bulk data and errors whole.
-            if let Ok(bytes) = &data
-                && self.reader.events
-                && bytes.len() > 16
-            {
-                for part in bytes.chunks(16) {
-                    if !self.piece(Ok(part), out, now)? {
-                        return Ok(false);
-                    }
+            let piece = match data {
+                Ok(ref bytes) => Ok(bytes.as_slice()),
+                Err(error) => Err(error),
+            };
+            let next = self.reader.receive(piece, now).inspect_err(|_| {
+                if !self.reader.bytes.is_empty() {
+                    diagnostics::partial(events);
                 }
-            } else {
-                let piece = match data {
-                    Ok(ref bytes) => Ok(bytes.as_slice()),
-                    Err(error) => Err(error),
-                };
-                if !self.piece(piece, out, now)? {
+            })?;
+            if let Some(record) = next {
+                diagnostics::received(events);
+                if !out.put(Some((kind, record))) {
                     return Ok(false);
                 }
             }
@@ -114,23 +113,6 @@ impl Pipe {
             };
             data = waiting;
         }
-    }
-
-    fn piece(&mut self, piece: io::Result<&[u8]>, out: &Inbox, now: Instant) -> io::Result<bool> {
-        let events = self.reader.events;
-        let next = self.reader.receive(piece, now).inspect_err(|_| {
-            if !self.reader.bytes.is_empty() {
-                diagnostics::partial(events);
-            }
-        })?;
-        let Some(record) = next else { return Ok(true) };
-        diagnostics::received(events);
-        let kind = if events {
-            PacketKind::Event
-        } else {
-            PacketKind::AclData
-        };
-        Ok(out.put(Some((kind, record))))
     }
 }
 
@@ -144,25 +126,23 @@ mod tests {
     const ACL: [u8; 9] = [1, 32, 5, 0, 1, 0, 64, 0, 1];
 
     #[test]
-    fn a_long_read_starts_one_partial_deadline_and_bulk_keeps_its_boundary() {
+    fn an_interleaved_reply_keeps_the_deadline_and_bulk_keeps_its_boundary() {
         let (_wire, out) = wire::channel(|_, _| Ok(()));
         let now = Instant::now();
         let mut events = Pipe::new(true);
-        let mut first = vec![0; 64];
-        // Two 16-byte events then the first 32 bytes of a 45-byte event.
-        for (at, size) in [(0, 16), (16, 16), (32, 45)] {
-            first[at..at + 4].copy_from_slice(&[62, size - 2, 2, 1]);
-            first[at + 12] = size - 14;
-        }
+        let mut first = vec![0; 16];
+        first[..4].copy_from_slice(&[62, 43, 2, 1]);
+        first[12] = 31;
         events.deliver(0, Ok(first), &out, now).unwrap();
+        events.deliver(1, Ok(vec![0; 16]), &out, now).unwrap();
         assert_eq!(events.reader.bytes.len(), 32);
         assert_eq!(events.reader.deadline, Some(now + IDLE));
         events
-            .deliver(1, Ok(STOP.to_vec()), &out, now + IDLE / 2)
+            .deliver(2, Ok(STOP.to_vec()), &out, now + IDLE / 2)
             .unwrap();
         assert_eq!(events.reader.deadline, Some(now + IDLE));
         events
-            .deliver(2, Ok(vec![0; 13]), &out, now + IDLE / 2)
+            .deliver(3, Ok(vec![0; 13]), &out, now + IDLE / 2)
             .unwrap();
         assert!(events.reader.bytes.is_empty() && events.reader.deadline.is_none());
 

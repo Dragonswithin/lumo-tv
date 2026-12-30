@@ -58,8 +58,8 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(events: bool, event_bytes: usize) -> Self {
-        let limit = (if events { event_bytes } else { MAX }) as i32;
+    fn new(events: bool) -> Self {
+        let limit = if events { 16 } else { MAX as i32 };
         Self {
             urb: UnsafeCell::new(Urb {
                 kind: if events { 1 } else { 3 }, // interrupt or bulk IN
@@ -98,18 +98,15 @@ impl Slot {
 
 #[test]
 fn completion_cannot_exceed_or_change_its_requested_length() {
-    for event_bytes in [16, 64] {
-        for events in [true, false] {
-            let mut slot = Slot::new(events, event_bytes);
-            let limit = if events { event_bytes } else { MAX };
-            slot.urb.get_mut().actual = limit as i32;
-            assert_eq!(slot.take().unwrap().len(), limit);
-            slot.urb.get_mut().actual += 1;
-            assert_eq!(slot.take().unwrap_err().kind(), ErrorKind::InvalidData);
-            slot.urb.get_mut().actual = 1;
-            slot.urb.get_mut().length = if limit == 16 { 64 } else { 16 };
-            assert_eq!(slot.take().unwrap_err().kind(), ErrorKind::InvalidData);
-        }
+    for (events, limit) in [(true, 16), (false, 512)] {
+        let mut slot = Slot::new(events);
+        slot.urb.get_mut().actual = limit;
+        assert_eq!(slot.take().unwrap().len(), limit as usize);
+        slot.urb.get_mut().actual += 1;
+        assert_eq!(slot.take().unwrap_err().kind(), ErrorKind::InvalidData);
+        slot.urb.get_mut().actual = 1;
+        slot.urb.get_mut().length = limit - 1;
+        assert_eq!(slot.take().unwrap_err().kind(), ErrorKind::InvalidData);
     }
 }
 
@@ -121,10 +118,8 @@ struct Queue<'a> {
 }
 
 impl<'a> Queue<'a> {
-    fn new(file: &'a File, event_bytes: usize) -> Self {
-        let slots = (0..COUNT)
-            .map(|i| Slot::new(i < EVENTS, event_bytes))
-            .collect();
+    fn new(file: &'a File) -> Self {
+        let slots = (0..COUNT).map(|i| Slot::new(i < EVENTS)).collect();
         Self {
             file,
             slots,
@@ -329,19 +324,14 @@ impl Drop for ReaderThread {
     }
 }
 
-pub(super) fn start(
-    file: Arc<File>,
-    signal: File,
-    out: Inbox,
-    event_bytes: usize,
-) -> io::Result<ReaderThread> {
+pub(super) fn start(file: Arc<File>, signal: File, out: Inbox) -> io::Result<ReaderThread> {
     let stop = Arc::new(signal);
     let wake = stop.clone();
     let (ready, armed) = mpsc::channel();
     let worker = thread::Builder::new()
         .stack_size(96 * 1024)
         .spawn(move || {
-            let mut queue = Queue::new(&file, event_bytes);
+            let mut queue = Queue::new(&file);
             let result = receive(&mut queue, &wake, &out, ready);
             let result = result.and(queue.close());
             if result.is_err() {

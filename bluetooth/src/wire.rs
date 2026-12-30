@@ -83,6 +83,9 @@ pub struct Inbox {
 
 impl Inbox {
     pub fn put(&self, p: Option<Packet>) -> bool {
+        if let Some((PacketKind::Event, bytes)) = &p {
+            diagnostics::TRACKER.received(bytes);
+        }
         let open = self.packets.send(p).is_ok();
         self.owner.unpark();
         open
@@ -109,6 +112,20 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
 }
 
 impl Wire {
+    fn transmit(&self, kind: PacketKind, bytes: &[u8]) -> Result<(), Error> {
+        let send = || (self.send)(kind, bytes);
+        let result = match (kind, bytes) {
+            (PacketKind::Cmd, [13 | 14, 32, ..]) => {
+                diagnostics::TRACKER.send(u16::from_le_bytes([bytes[0], bytes[1]]), send)
+            }
+            _ => send(),
+        };
+        result.map_err(|_| {
+            diagnostics::failed(Reason::UsbWrite);
+            Error::InvalidValue
+        })
+    }
+
     fn poll_command(&self, cx: &mut Context<'_>) -> Result<(), Error> {
         if let Some(pending) = self.pending.borrow_mut().as_mut()
             && let Some(bytes) = pending.due(cx)?
@@ -122,10 +139,7 @@ impl Wire {
                 return Ok(());
             }
             diagnostics::retry();
-            (self.send)(PacketKind::Cmd, &bytes).map_err(|_| {
-                diagnostics::failed(Reason::UsbWrite);
-                Error::InvalidValue
-            })?;
+            self.transmit(PacketKind::Cmd, &bytes)?;
         }
         Ok(())
     }
@@ -306,10 +320,7 @@ impl Transport for Wire {
                 thread::current().unpark();
             }
         }
-        (self.send)(P::KIND, bytes).map_err(|_| {
-            diagnostics::failed(Reason::UsbWrite);
-            Error::InvalidValue
-        })
+        self.transmit(P::KIND, bytes)
     }
 }
 

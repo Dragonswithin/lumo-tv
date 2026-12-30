@@ -35,17 +35,9 @@ data or shutdown. A private eventfd created before the sandbox
 wakes the reader at shutdown to cancel and reap outstanding requests.
 Only descriptor 3 can submit, cancel or reap USB requests.
 
-For a discovery measurement, an empty, single-link regular file
-`/run/interrupt-64` inside the worker's volatile directory, owned by
-root with mode 0600, selects 64-byte interrupt reads at startup. The
-normal size is 16. Cleanup always uses 16. After ordering the completed
-requests, the reader splits them at the 16-byte endpoint boundary.
-An exact multiple of 16 bytes can wait for another event or a terminating
-empty packet. Remove the marker between comparisons. A restart of the TV
-also clears it. The exit report gives the read size and splits length
-mismatches by expected and actual piece size and by the time since the
-previous piece reached the reader (under 2 ms or longer). Pieces from
-one completion have the same time.
+The interrupt read size is fixed at 16 bytes. The exit report splits
+length mismatches by expected and actual piece size and by the time
+since the previous piece reached the reader (under 2 ms or longer).
 
 The worker accepts empty USB transfers between or within packets on
 both endpoints. It backs off on an empty read, and fails after a full
@@ -57,6 +49,10 @@ For an interrupted event, the next transfer should contain 16 bytes
 or the remaining length, whichever is smaller. A matching transfer is
 always data. At a different length a complete, validated event can
 pass through immediately while the original waits for its next part.
+When the controller accepts a new connection request after scanning
+has ended, the reader drops any unfinished advertising report. This
+keeps the connection event separate even if its first 16 bytes would
+otherwise fit that report.
 Bulk ACL transfers use their own framing. On either pipe, 100 ms
 without progress discards an unfinished record or skips a missing
 completion. Already queued reads are processed before this check.
@@ -82,6 +78,25 @@ eight links retain the last interval,
 latency, supervision timeout, elapsed seconds and disconnect reason.
 Panic reports use a fixed source file list and a line number. No
 packet, device identifier, key or worker text enters the log.
+
+If an interrupt continuation has the wrong length, a second line counts
+the first eight distinct combinations. Each group gives the event code,
+LE subevent, advertising report count, announced and received byte
+totals, tail match and frequency. Numbers are decimal. Unused fields
+are zero. Both totals include the two-byte event header. Received bytes
+include the unexpected piece. A tail match of 1 means that a short
+piece has exactly the announced length modulo 16. Further combinations
+still contribute to the overall wrong-length count.
+
+The connections line counts successful writes of LE Create Connection
+(`200d`) and LE Create Connection Cancel (`200e`), including a repeated
+cancel and the initial cleanup. It gives the last outgoing Connection
+Complete status in hex and the milliseconds from that attempt's write,
+including failures. A command acknowledgement alone leaves the completion
+unchanged. An incoming phone connection does not use the outgoing timer.
+The last Create command status also gives the number of command credits.
+Zero means the host must wait for more credits before sending even a
+cancel. The count of zero-credit replies covers the entire worker run.
 
 The input wire format is [line's private socket](../line/src/radio.rs).
 The menu must show pairing digits on the local screen only, clear them

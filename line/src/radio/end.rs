@@ -79,9 +79,123 @@ pub fn source(file: &str) -> u8 {
 pub const LENGTHS: usize = 68;
 pub const HEADER: usize = LENGTHS + 6 * 4;
 pub const LINKS: usize = 8;
-pub const SIZE: usize = HEADER + LINKS * 12;
+// An older Base reads this prefix. A newer Base also accepts that exact
+// size from an older worker, which may append abort text after a panic.
+pub const PREFIX: usize = HEADER + LINKS * 12;
+pub const BUCKETS: usize = 8;
+const TAG: [u8; 4] = [0, 1, BUCKETS as u8, 12];
+const TABLE: usize = PREFIX + TAG.len();
+pub const CONNECTIONS: usize = TABLE + BUCKETS * 12;
+pub const SIZE: usize = CONNECTIONS + 20;
 const _: () = assert!(SIZE <= 384);
 pub struct Report(pub [u8; SIZE]);
+
+/// Each row contains an event code, LE subevent, advertising report
+/// count, tail match, two u16 sizes and a saturating u32 frequency.
+pub fn write_mismatches(raw: &mut [u8; SIZE], rows: &[([u8; 8], u32); BUCKETS]) {
+    raw[PREFIX..TABLE].copy_from_slice(&TAG);
+    for (out, (fields, count)) in raw[TABLE..CONNECTIONS]
+        .as_chunks_mut::<12>()
+        .0
+        .iter_mut()
+        .zip(rows)
+    {
+        out[..8].copy_from_slice(fields);
+        out[8..].copy_from_slice(&count.to_le_bytes());
+    }
+}
+
+/// Outgoing LE connections. A missing completion differs from a success
+/// with status zero in less than a millisecond.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Connections {
+    pub attempts: u32,
+    pub cancels: u32,
+    pub complete: Option<(u8, u32)>,
+    pub credits: Option<u8>,
+    pub zero_credits: u16,
+}
+
+impl Connections {
+    pub fn write(self, raw: &mut [u8; SIZE]) {
+        let out = &mut raw[CONNECTIONS..];
+        let (status, ms) = self.complete.unwrap_or_default();
+        out[..4].copy_from_slice(&[0, 1, u8::from(self.complete.is_some()), status]);
+        out[4..8].copy_from_slice(&self.attempts.to_le_bytes());
+        out[8..12].copy_from_slice(&self.cancels.to_le_bytes());
+        out[12..16].copy_from_slice(&ms.to_le_bytes());
+        out[16] = u8::from(self.credits.is_some());
+        out[17] = self.credits.unwrap_or_default();
+        out[18..].copy_from_slice(&self.zero_credits.to_le_bytes());
+    }
+}
+
+impl fmt::Display for Connections {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "attempts {} cancels {} complete ",
+            self.attempts, self.cancels
+        )?;
+        match self.complete {
+            Some((status, ms)) => write!(f, "{status:02x} after {ms}ms"),
+            None => write!(f, "none"),
+        }?;
+        if let Some(credits) = self.credits {
+            write!(f, " credits {credits}")?;
+        } else {
+            write!(f, " credits unknown")?;
+        }
+        write!(f, " zero {}", self.zero_credits)
+    }
+}
+
+impl Report {
+    pub fn connections(&self) -> Option<Connections> {
+        let fields = self.0[CONNECTIONS..].as_chunks::<4>().0;
+        let [0, 1, present @ 0..=1, status] = fields[0] else {
+            return None;
+        };
+        let [has_credits @ 0..=1, credits, low, high] = fields[4] else {
+            return None;
+        };
+        Some(Connections {
+            attempts: u32::from_le_bytes(fields[1]),
+            cancels: u32::from_le_bytes(fields[2]),
+            complete: (present == 1).then(|| (status, u32::from_le_bytes(fields[3]))),
+            credits: (has_credits == 1).then_some(credits),
+            zero_credits: u16::from_le_bytes([low, high]),
+        })
+    }
+
+    /// A separate line keeps even eight links and eight event groups
+    /// within the log limit. Never interpret old abort text as a table.
+    pub fn mismatches(&self) -> Option<impl fmt::Display + '_> {
+        let rows = self.0[TABLE..CONNECTIONS].as_chunks::<12>().0;
+        (self.0[PREFIX..TABLE] == TAG && rows[0][8..] != [0; 4]).then_some(Histogram(rows))
+    }
+}
+
+struct Histogram<'a>(&'a [[u8; 12]]);
+
+impl fmt::Display for Histogram<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "event/subevent/reports/announced/received/tail/count")?;
+        for &[event, subevent, reports, tail, a, b, c, d, e, g, h, i] in self.0 {
+            let count = u32::from_le_bytes([e, g, h, i]);
+            if count == 0 {
+                break;
+            }
+            let announced = u16::from_le_bytes([a, b]);
+            let received = u16::from_le_bytes([c, d]);
+            write!(
+                f,
+                " {event}/{subevent}/{reports}/{announced}/{received}/{tail}/{count}"
+            )?;
+        }
+        Ok(())
+    }
+}
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -138,7 +252,7 @@ impl fmt::Display for Report {
                 " reader <2/2+ms got:need short:16 {short}/{short_late} 16:short {full}/{full_late} other {other}/{other_late}"
             )?;
         }
-        let links = self.0[HEADER..].as_chunks::<12>().0;
+        let links = self.0[HEADER..PREFIX].as_chunks::<12>().0;
         // Allow space for Base's prefix even when every count is saturated.
         // Share the timing headings for a long history so no link gets cut off.
         let verbose_limit = if mismatches { 4 } else { 6 };
@@ -192,6 +306,50 @@ mod tests {
             assert!(line.contains("ACL wrong length 4294967295 idle 4294967295"));
             assert!(line.contains("short:16 4294967295/4294967295"));
             assert!(line.ends_with("4294967295s\n"));
+        }
+    }
+
+    #[test]
+    fn mismatch_counts_fit_a_separate_log_line_without_changing_links() {
+        let mut raw = [0; SIZE];
+        assert_eq!(PREFIX, 188);
+        assert!(Report(raw).mismatches().is_none());
+        let text = Report(raw).to_string();
+        write_mismatches(&mut raw, &Default::default());
+        assert!(Report(raw).mismatches().is_none());
+        write_mismatches(&mut raw, &[([255; 8], u32::MAX); BUCKETS]);
+        let report = Report(raw);
+        assert_eq!(report.to_string(), text);
+        let counts = report.mismatches().unwrap();
+        let line = format!("<6>lumo: Bluetooth mismatches {counts}\n");
+        assert!(line.len() <= 960);
+        assert_eq!(line.matches("/4294967295").count(), BUCKETS);
+    }
+
+    #[test]
+    fn connection_totals_do_not_turn_missing_answers_into_successes() {
+        let mut raw = [0; SIZE];
+        assert_eq!(CONNECTIONS, 288);
+        assert_eq!(Report(raw).connections(), None);
+        for (complete, expected) in [
+            (None, "none"),
+            (Some((0, 0)), "00 after 0ms"),
+            (Some((62, 530)), "3e after 530ms"),
+        ] {
+            let counts = Connections {
+                attempts: 2,
+                cancels: 1,
+                complete,
+                credits: Some(0),
+                zero_credits: 1,
+            };
+            counts.write(&mut raw);
+            assert_eq!(raw[..CONNECTIONS], [0; CONNECTIONS]);
+            assert_eq!(Report(raw).connections(), Some(counts));
+            assert_eq!(
+                counts.to_string(),
+                format!("attempts 2 cancels 1 complete {expected} credits 0 zero 1")
+            );
         }
     }
 

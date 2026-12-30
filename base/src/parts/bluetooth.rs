@@ -402,15 +402,31 @@ fn clean() -> Result<()> {
     }
 }
 
-fn report(child: &mut Child, status: std::process::ExitStatus) {
-    use lumo_line::radio::end::{Report, SIZE};
-    // After wait the only writer has exited. Ignore arbitrary output,
-    // including a Rust abort message following a valid panic record.
+fn read_report(mut pipe: impl Read) -> Result<lumo_line::radio::end::Report> {
+    use lumo_line::radio::end::{CONNECTIONS, PREFIX, Report, SIZE};
     let mut raw = [0; SIZE];
-    if let Some(mut pipe) = child.stderr.take()
-        && pipe.read_exact(&mut raw).is_ok()
-    {
-        crate::note!("Bluetooth worker {}", Report(raw));
+    pipe.read_exact(&mut raw[..PREFIX])?;
+    // Older workers stop after the link history or mismatch table.
+    // Use only complete extensions.
+    for (start, end) in [(PREFIX, CONNECTIONS), (CONNECTIONS, SIZE)] {
+        if pipe.read_exact(&mut raw[start..end]).is_err() {
+            raw[start..].fill(0);
+            break;
+        }
+    }
+    Ok(Report(raw))
+}
+
+fn report(child: &mut Child, status: std::process::ExitStatus) {
+    // After wait the only writer has exited. Never log worker text.
+    if let Some(report) = child.stderr.take().and_then(|p| read_report(p).ok()) {
+        crate::note!("Bluetooth worker {report}");
+        if let Some(counts) = report.mismatches() {
+            crate::note!("Bluetooth mismatches {counts}");
+        }
+        if let Some(counts) = report.connections() {
+            crate::note!("Bluetooth connections {counts}");
+        }
     } else if !status.success() {
         crate::note!("Bluetooth worker ended without a report ({status})");
     }
@@ -473,6 +489,45 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_accepts_old_workers_and_only_complete_mismatch_tables() {
+        use lumo_line::radio::end::{
+            BUCKETS, CONNECTIONS, Connections, PREFIX, SIZE, write_mismatches,
+        };
+        let mut raw = [0; SIZE];
+        raw[11] = 16;
+        let mut rows = [([0; 8], 0); BUCKETS];
+        rows[0] = ([62, 2, 1, 1, 45, 0, 29, 0], 7);
+        write_mismatches(&mut raw, &rows);
+        let counts = Connections {
+            attempts: 3,
+            cancels: 2,
+            complete: Some((62, 553)),
+            credits: Some(1),
+            zero_credits: 0,
+        };
+        counts.write(&mut raw);
+        assert!(read_report(&raw[..PREFIX - 1]).is_err());
+        for n in PREFIX..SIZE {
+            let report = read_report(&raw[..n]).unwrap();
+            assert!(report.to_string().contains(" read 16"));
+            assert_eq!(report.mismatches().is_some(), n >= CONNECTIONS);
+            assert!(report.connections().is_none());
+        }
+        let report = read_report(&raw[..]).unwrap();
+        assert_eq!(report.connections(), Some(counts));
+        assert!(
+            report
+                .mismatches()
+                .unwrap()
+                .to_string()
+                .ends_with(" 62/2/1/45/29/1/7")
+        );
+        raw[PREFIX..].fill(b'x');
+        assert!(read_report(&raw[..]).unwrap().mismatches().is_none());
+        assert!(read_report(&raw[..]).unwrap().connections().is_none());
+    }
 
     fn descriptor() -> Vec<u8> {
         let mut device = vec![0; 18];

@@ -104,10 +104,6 @@ impl Queue {
 }
 
 impl Bus {
-    fn event_bytes(&self) -> usize {
-        if self.case == "four_packets" { 64 } else { 16 }
-    }
-
     fn send(&self, packet: Packet) {
         assert!(
             self.queue.lock().unwrap().arrival(packet),
@@ -343,7 +339,7 @@ pub unsafe fn ioctl<T>(fd: i32, request: system::c_ulong, arg: *mut T) -> i32 {
         let req = unsafe { &*arg.cast::<Urb>() };
         assert_eq!(req.signal, 0);
         let pipe = match (req.kind, req.endpoint, req.len) {
-            (1, 0x81, length) if length == bus.event_bytes() as i32 => 0,
+            (1, 0x81, 16) => 0,
             (3, 0x82, 512) => 1,
             _ => panic!("unexpected USB request"),
         };
@@ -438,20 +434,13 @@ fn usb_child() {
         .is_ok()
     );
     let bus = BUS.get().unwrap();
-    let opened = usb::open(|| Ok(()), bus.event_bytes());
+    let opened = usb::open(|| Ok(()));
     if bus.case == "partial" {
         assert!(matches!(opened, Err(e) if e.raw_os_error() == Some(system::ENOMEM)));
         bus.queue.lock().unwrap().drained(19);
         std::process::exit(0);
     }
     let (wire, reader) = opened.unwrap();
-    if bus.case == "four_packets" {
-        mixed_reads(bus, &wire);
-        reader.finish().unwrap();
-        bus.queue.lock().unwrap().drained(20);
-        diagnostics::finish(true, None);
-        std::process::exit(0);
-    }
     if bus.case == "busy" {
         busy::run(bus, &wire, || reader.finish().unwrap());
         std::process::exit(0);
@@ -528,9 +517,7 @@ fn check(case: &str) {
         .stdin(Stdio::from(OwnedFd::from(worker)))
         .stdout(Stdio::null())
         .stderr(
-            if interleaved_count(case).is_some()
-                || matches!(case, "missing" | "busy" | "four_packets")
-            {
+            if interleaved_count(case).is_some() || matches!(case, "missing" | "busy") {
                 Stdio::piped()
             } else {
                 Stdio::inherit()
@@ -577,7 +564,7 @@ fn check(case: &str) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(_) => panic!("unexpected read error"),
         }
-        if matches!(case, "busy" | "four_packets") {
+        if case == "busy" {
             enforce_deadline(&mut child);
             continue;
         }
@@ -616,7 +603,7 @@ fn check(case: &str) {
     println!(
         "{case} listen={listening} failed={failed} stop={stopped} EOF_ms={eof} exit={code} active={active}"
     );
-    if matches!(case, "busy" | "four_packets") {
+    if case == "busy" {
         let mut report = [0; end::SIZE];
         child
             .stderr
@@ -630,12 +617,6 @@ fn check(case: &str) {
             "idle despite a waiting completion"
         );
         assert_eq!(code, 0, "incomplete report");
-        if case == "four_packets" {
-            let totals = report[12..end::HEADER].as_chunks::<4>().0;
-            let total = |index: usize| u32::from_le_bytes(totals[index]);
-            assert_eq!([total(1), total(2), total(3), total(4)], [6, 1, 0, 0]);
-            assert_eq!([total(9), total(10), total(11)], [1, 0, 0]);
-        }
     } else if case == "partial" {
         assert!(!listening && !stopped && !active && code == 0);
     } else if matches!(case, "refused" | "disabled") {
@@ -715,44 +696,6 @@ fn interleaved_traffic() {
 
 #[path = "usb/busy.rs"]
 mod busy;
-
-fn mixed_reads(bus: &Bus, wire: &lumo_bluetooth::wire::Wire) {
-    use bt_hci::{ControllerToHostPacket, transport::Transport};
-    use lumo_bluetooth::wire::wait;
-
-    let ad = event(32, false, 1);
-    let response = event(45, true, 1);
-    let reply = &[14, 4, 1, 1, 32, 0][..];
-    {
-        let mut q = bus.queue.lock().unwrap();
-        assert_eq!(q.posted.each_ref().map(VecDeque::len), [16, 4]);
-        // A full-packet event and the subsequent command reply arrive in
-        // one request. The next full 64 bytes end inside a scan response.
-        // Then a short reply interrupts the following response.
-        for data in [
-            vec![],
-            [ad.as_slice(), reply].concat(),
-            [ad.as_slice(), &response[..32]].concat(),
-            response[32..].to_vec(),
-            [&response[..16], reply].concat(),
-            response[16..].to_vec(),
-        ] {
-            assert!(q.arrival(Ok(data)));
-        }
-        q.ready.make_contiguous().reverse();
-    }
-    for bytes in [ad.as_slice(), reply, &ad, &response, reply, &response] {
-        let mut buffer = [0; 259];
-        let packet = wait(wire.read::<ControllerToHostPacket>(&mut buffer)).unwrap();
-        assert!(matches!(packet, ControllerToHostPacket::Event(e)
-            if e.kind.0 == bytes[0] && e.data == &bytes[2..]));
-    }
-}
-
-#[test]
-fn four_packet_reads_preserve_mixed_event_order_and_short_tails() {
-    check("four_packets");
-}
 
 #[test]
 fn a_full_inbox_must_not_expire_a_ready_completion() {

@@ -4,6 +4,7 @@
 use super::*;
 
 const STOP: &[u8] = &[14, 4, 1, 12, 32, 0];
+const ACCEPTED: &[u8] = &[15, 4, 0, 1, 13, 32];
 const DISCONNECT: &[u8] = &[5, 4, 0, 1, 0, 19];
 const COMPLETED: &[u8] = &[19, 5, 1, 1, 0, 1, 0];
 const CONNECTION: &[u8] = &[
@@ -31,28 +32,8 @@ fn feed(input: &mut Reader, parts: &[&[u8]]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-// Model interrupt IN with no terminating zero-length packet. A full
-// 16-byte packet only completes a request when its buffer fills. Split
-// completed requests back into endpoint packets for the real reader.
-fn request(
-    length: usize,
-    pending: &mut Vec<u8>,
-    reader: &mut Reader,
-    bytes: &[u8],
-) -> Vec<Vec<u8>> {
-    let mut delivered = Vec::new();
-    for packet in bytes.chunks(16) {
-        pending.extend_from_slice(packet);
-        if pending.len() == length || packet.len() < 16 {
-            delivered.extend(feed(reader, &pending.chunks(16).collect::<Vec<_>>()));
-            pending.clear();
-        }
-    }
-    delivered
-}
-
 #[test]
-fn longer_requests_can_hold_complete_discovery_events_until_another_packet() {
+fn full_interrupt_packets_deliver_discovery_events_without_a_following_packet() {
     use bt_hci::event::le::LeEvent;
 
     let mut small = ad(16);
@@ -76,21 +57,8 @@ fn longer_requests_can_hold_complete_discovery_events_until_another_packet() {
         };
         assert_eq!(report.reports.len(), if event.len() == 48 { 2 } else { 1 });
         assert!(report.reports.iter().all(|r| r.is_ok()));
-        for length in [16, 64, 272] {
-            let mut reader = events();
-            let mut pending = Vec::new();
-            let got = request(length, &mut pending, &mut reader, &event);
-            if length == 16 || event.len() == 45 {
-                // The 45-byte control has a 13-byte final packet.
-                assert_eq!(got, [event.as_slice()]);
-            } else {
-                assert!(got.is_empty() && pending == event);
-                assert!(reader.bytes.is_empty() && reader.deadline.is_none());
-                let released = request(length, &mut pending, &mut reader, STOP);
-                assert_eq!(released, [event.as_slice(), STOP]);
-            }
-            assert!(pending.is_empty());
-        }
+        let parts = event.chunks(16).collect::<Vec<_>>();
+        assert_eq!(feed(&mut events(), &parts), [event.as_slice()]);
     }
 }
 
@@ -109,6 +77,59 @@ fn answer_between_transfers_preserves_the_report() {
         &[&bytes[..16], STOP, &bytes[16..32], &bytes[32..]],
     );
     assert_eq!(got, [STOP, &bytes]);
+}
+
+#[test]
+fn accepted_connection_ends_an_unfinished_scan_report() {
+    for size in [32, 36, 45] {
+        let mut report = ad(size);
+        report[4] = 4;
+        let got = feed(
+            &mut events(),
+            &[
+                &report[..16],
+                STOP,
+                ACCEPTED,
+                &CONNECTION[..16],
+                &CONNECTION[16..],
+            ],
+        );
+        assert_eq!(got, [STOP, ACCEPTED, CONNECTION]);
+    }
+}
+
+#[test]
+fn short_scan_tail_then_connection_is_still_two_distinct_records() {
+    for n in [3, 5, 14, 15] {
+        let got = feed(
+            &mut events(),
+            &[
+                &ad(32)[..16],
+                &[0; 15][..n],
+                &CONNECTION[..16],
+                &CONNECTION[16..],
+            ],
+        );
+        assert_eq!(got, [CONNECTION]);
+    }
+}
+
+#[test]
+fn rejection_and_non_advertising_fragments_keep_their_continuation() {
+    let mut rejected = ACCEPTED.to_vec();
+    rejected[2] = 12;
+    let report = ad(32);
+    assert_eq!(
+        feed(&mut events(), &[&report[..16], &rejected, &report[16..]]),
+        [rejected, report]
+    );
+    assert_eq!(
+        feed(
+            &mut events(),
+            &[&CONNECTION[..16], ACCEPTED, &CONNECTION[16..]]
+        ),
+        [ACCEPTED, CONNECTION]
+    );
 }
 
 #[test]
@@ -139,7 +160,7 @@ fn missing_tail_then_two_short_events_and_a_long_one() {
 
 #[test]
 fn matching_tail_is_data_even_if_it_looks_like_an_event() {
-    for lookalike in [STOP, DISCONNECT] {
+    for lookalike in [STOP, DISCONNECT, ACCEPTED, &CONNECTION[..16]] {
         for interrupted in [false, true] {
             let mut bytes = ad(16 + lookalike.len());
             bytes[16..].copy_from_slice(lookalike);

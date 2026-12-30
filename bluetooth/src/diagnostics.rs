@@ -3,13 +3,17 @@
 //! local opcode and controller status, never packet content or peer data.
 use bt_hci::event::{Event, le::LeEvent};
 use bt_hci::param::{ConnHandle, Status};
-use lumo_line::radio::end::{HEADER, LINKS, Reason, SIZE, source};
+use lumo_line::radio::end::{HEADER, LINKS, PREFIX, Reason, SIZE, source};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+mod connection;
+pub(crate) use connection::TRACKER;
+mod mismatch;
+pub use mismatch::event_mismatch;
+
 static REASON: AtomicU8 = AtomicU8::new(0);
-static REQUEST_SIZE: AtomicU8 = AtomicU8::new(0);
 static COMMAND: AtomicU32 = AtomicU32::new(0);
 static RETRIES: AtomicU32 = AtomicU32::new(0);
 static INTERLEAVED: AtomicU32 = AtomicU32::new(0);
@@ -48,10 +52,6 @@ fn endpoint(events: bool) -> &'static Endpoint {
 
 pub fn failed(at: Reason) {
     let _ = REASON.compare_exchange(0, at as u8, Relaxed, Relaxed);
-}
-
-pub fn request_size(bytes: usize) {
-    REQUEST_SIZE.store(bytes as u8, Relaxed);
 }
 
 fn count(n: &AtomicU32) {
@@ -148,7 +148,7 @@ impl History {
     }
 
     fn write(&self, raw: &mut [u8; SIZE], now: Instant) {
-        for (out, link) in raw[HEADER..]
+        for (out, link) in raw[HEADER..PREFIX]
             .as_chunks_mut::<12>()
             .0
             .iter_mut()
@@ -271,8 +271,10 @@ pub fn finish(success: bool, panic: Option<&std::panic::PanicHookInfo<'_>>) {
     raw[8] = (command >> 16) as u8 & 3;
     raw[9] = (command >> 20) as u8 & 1;
     raw[10] = (command >> 24) as u8;
-    raw[11] = REQUEST_SIZE.load(Relaxed);
+    raw[11] = 16;
     totals(&mut raw, &RETRIES, &ENDPOINTS, &INTERLEAVED, &SHAPES);
+    mismatch::write(&mut raw);
+    TRACKER.write(&mut raw);
     // Never wait, including for a panic inside the event observer itself.
     if let Ok(history) = HISTORY.try_lock() {
         history.write(&mut raw, Instant::now());
@@ -350,7 +352,7 @@ mod tests {
         totals(&mut raw, &retry, &endpoints, &interleaved, &shapes);
         assert_eq!(raw[48..LENGTHS], [255; 20]);
         assert_eq!(raw[LENGTHS..HEADER], [0; 24]);
-        assert_eq!(raw[HEADER..], [0; LINKS * 12]);
+        assert_eq!(raw[HEADER..PREFIX], [0; LINKS * 12]);
     }
 
     #[test]
@@ -371,7 +373,7 @@ mod tests {
         let zero = AtomicU32::new(0);
         totals(&mut raw, &zero, &endpoints, &zero, &counters);
         assert_eq!(raw[..LENGTHS], [0; 68]);
-        assert_eq!(raw[HEADER..], [0; LINKS * 12]);
+        assert_eq!(raw[HEADER..PREFIX], [0; LINKS * 12]);
         assert!(
             Report(raw)
                 .to_string()

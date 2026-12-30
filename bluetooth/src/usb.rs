@@ -205,9 +205,18 @@ impl Reader {
                     )
                 {
                     diagnostics::interleaved();
+                    // We finish scanning before creating a link. Once the
+                    // controller accepts LE Create Connection, a pending
+                    // report must not absorb the start of Connection Complete.
+                    if matches!(data, [0x0f, 4, 0, _, 0x0d, 0x20])
+                        && matches!(self.bytes.as_slice(), [0x3e, _, 2 | 11 | 13, ..])
+                    {
+                        self.discard()?;
+                    }
                     return Ok(Some(data.to_vec()));
                 }
                 diagnostics::wrong_length(true);
+                diagnostics::event_mismatch(&self.bytes, data.len());
                 if let Some(previous) = previous {
                     diagnostics::event_length(
                         expected,
@@ -269,15 +278,7 @@ impl Reader {
 /// Set up the stop signal before installing the filter. No radio traffic
 /// or worker threads until the sandbox succeeds. The two queues have to
 /// be full before the controller can answer the first command.
-pub fn open(
-    sandbox: impl FnOnce() -> io::Result<()>,
-    event_bytes: usize,
-) -> io::Result<(Wire, queue::ReaderThread)> {
-    // Only the ordinary one-packet read and the explicit four-packet
-    // trial are supported. The endpoint itself still sends 16 bytes.
-    if !matches!(event_bytes, 16 | 64) {
-        return Err(ErrorKind::InvalidInput.into());
-    }
+pub fn open(sandbox: impl FnOnce() -> io::Result<()>) -> io::Result<(Wire, queue::ReaderThread)> {
     // SAFETY: the launcher supplies a live descriptor at 3. Test it before
     // allocating another descriptor so a missing one cannot be replaced.
     checked(unsafe { libc::fcntl(3, libc::F_GETFD) })?;
@@ -287,7 +288,7 @@ pub fn open(
     sandbox()?;
     let writer = usb.clone();
     let (wire, inbox) = wire::channel(move |kind, bytes| send(&writer, kind, bytes));
-    let reader = queue::start(usb, stop, inbox, event_bytes)?;
+    let reader = queue::start(usb, stop, inbox)?;
     Ok((wire, reader))
 }
 
@@ -315,15 +316,6 @@ mod tests {
         Reader {
             events,
             ..Reader::default()
-        }
-    }
-
-    #[test]
-    fn unsupported_read_sizes_are_refused_before_opening_the_descriptor() {
-        for n in [0, 15, 32, 63, 65, 272, usize::MAX] {
-            assert!(
-                matches!(open(|| unreachable!(), n), Err(e) if e.kind() == ErrorKind::InvalidInput)
-            );
         }
     }
 
