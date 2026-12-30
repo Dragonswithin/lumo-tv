@@ -240,6 +240,9 @@ LICENSED_WORKERS = {
     # 6ee0ad6602b4, Source selection and library galleries.
     "4df81df44e2457de0c7602619752a932c31a03f11fe8a4ae8560c21d33a8492a":
         "c0fa0b525a953f52655fa96b61bfb2e5c00658e15e494866b275376e056f3d7c",
+    # d5470c83c14f, read-only USB source and isolated final VP9 handoff.
+    "fd90698bf27b101a86b07b76daea2aa3fb1d4e0b3ab560bf066f3501be4130cc":
+        "b50be14f257a01799f5ab81d1aa3e5673a86db375e8303e1ec6c44424c30fde9",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}

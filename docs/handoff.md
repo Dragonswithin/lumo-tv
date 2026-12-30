@@ -5,7 +5,16 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `05f2243f755e` from `d3b9e51`. Only Player
+**Installed release** `d5470c83c14f` from `ac4761f`. Player and
+Base changed. [USB Drive](changes/player-install.md#usb-drive-as-a-source)
+appeared after Jellyfin and Immich. One FAT32 drive, four categories,
+zero writes. Back released it. No file opened on this drive.
+[VP9 end comparison](changes/movie-completion.md#an-isolated-final-timestamp)
+included, physical seek confirmation pending. Both accounts saved,
+Web Engine `ccfba74798db` unchanged. No pending trial. HDMI-5
+1080p120 SDR low latency on.
+
+**Previous release** `05f2243f755e` from `d3b9e51`. Only Player
 changed. The [previous sample refusal](changes/player-install.md#returning-to-three-previously-refused-titles)
 reached Play after the timing fix. One AVC film was too tall
 for the chip, and one MP4 failed to open. Title checks only.

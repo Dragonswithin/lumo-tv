@@ -1294,3 +1294,40 @@ No film started. Back restored the tile, group and selected
 source. Exit returned to HDMI-5 at 1080p120 SDR, low latency
 on. The memory guard count was zero before and after browsing.
 This does not explain the earlier first-use event.
+
+## USB Drive as a source
+
+On `05f2243f755e` both servers were signed in and local files had no
+entry point. Choose USB without a network account. Base opens the
+volumes on request and releases them on leaving the source. Player
+reads folders and files as its own user. No change to the updater.
+
+The guest found a problem in the first build. All four filesystems
+mounted. The worker opening a directory through its name under
+`/proc/self/fd` got permission denied. The same user could read the
+folder directly. Reading through the open directory instead left
+permissions unchanged and fixed browsing.
+
+Two builds from `ac4761f` produced `d5470c83c14f`. All twelve binaries
+and libraries matched in the headless ARM guest. With no account and
+no drive, the remote selected USB and reached Check Again. After
+insertion it found four read-only volumes. The generated FAT32 volume
+opened a PNG, a JPEG inside a folder and a silent MP4 through the
+end. NTFS and a compatible ext4 volume each opened a JPEG. On exFAT
+the test covered an empty folder. Removing the image and choosing a
+folder returned to Check Again with no mounts left. Back focused USB.
+The image digest was unchanged.
+
+On the reference TV the normal updater kept this build. Lumo Player
+opened with Jellyfin selected. Two Right presses reached USB Drive
+through Immich. OK brought up the first category in 375 ms. A single
+FAT32 volume was mounted read-only with device files, execution and
+set-user-ID disabled. The remote reached All Files, Videos, Photos,
+Music and Check Again. Back returned to the USB card and released
+the volume. The disk recorded zero writes. The test stopped before
+opening a folder on that drive. Real media playback from USB and
+the appearance of the pictures on the panel remain to be checked.
+
+Both sign-ins survived. Exit restored HDMI-5 at 1080p120 SDR with
+low latency on. The memory guard remained at zero. To remove USB
+support restore the previous matched Base and Player together.

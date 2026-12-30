@@ -91,7 +91,12 @@ and the earlier manager comparison have different scope.
   cleared it and restored it. [On the TV](changes/player-install.md#captions-from-a-paired-remote)
   the caption control changed Off and On while a sample movie held
   at 1,941 ms. Confirm the actual text and its placement on the panel.
-  Check analog video, USB media and full-size photos separately.
+  Check analog video and the panel appearance of full-size photos.
+* [USB Drive](changes/player-install.md#usb-drive-as-a-source) on
+  `d5470c83c14f` opened a FAT32 drive on demand and released it
+  on Back. Zero writes. The guest opened pictures on FAT32, NTFS
+  and compatible ext4, a silent MP4 on FAT32 and an empty folder
+  on exFAT. Check media from a separate drive on the TV.
 * [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
   returned to the second movie after playback. A longer film resumed at
   40.96 s in a fresh browser session. The [menu observer](changes/web.md#back-from-a-litefin-track-menu)
@@ -173,8 +178,10 @@ and the earlier manager comparison have different scope.
   preserved packets on the host and ARM CPU. On `d64ff51d8f74` a
   paused ten-second jump worked but the [VP9 end check](changes/movie-completion.md#vp9-pictures-before-the-seek-target)
   timed out. On `d3581bef086b` the reported last timestamp was
-  one millisecond short and Resume still appeared. Check the
-  timestamp, the panel and a converted soundtrack separately.
+  one millisecond short and Resume still appeared. The
+  [isolated final timestamp](changes/movie-completion.md#an-isolated-final-timestamp)
+  correction is in `d5470c83c14f`. Check the final action after
+  seeking, the panel and a converted soundtrack separately.
   [Last Search](changes/player-install.md#returning-to-the-last-server-search)
   recovered from a wrong port in the isolated Jellyfin lab.
   After [Quick Connect was enabled](changes/player-install.md#a-server-with-quick-connect-turned-off)
