@@ -316,9 +316,8 @@ fn walk(program: &str, path: &str) -> Result<()> {
         .ok_or_else(|| wrong("a bad end"))
 }
 
-/// With the pointer and the keyboard, as a person does it. The start menu is in the lower
-/// left corner of the picture and opens with its first entry selected.
-/// Chooses Browser in the start menu.
+/// Chooses Browser with the pointer and the keyboard, as a person does it. The start menu is
+/// in the lower left corner of the picture and opens with its first entry selected.
 fn choose_browser(visit: &Visit, picture: Option<&str>) -> Result<()> {
     const BUTTON: u16 = 0x110;
     let motion = |dx, dy| Ask::Input(Input::Motion { dx, dy }).send(&visit.line);
