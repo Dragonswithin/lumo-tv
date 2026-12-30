@@ -45,6 +45,9 @@ One LE credit-based L2CAP channel carries the existing TLS connection.
 Begin with TLS, use the usual pinned TV certificate, Host header and token,
 and send requests in order. Respect the negotiated SDU size up to 512 bytes.
 Split or join data as needed. A packet boundary has no HTTP meaning.
+Use Content-Length to read a complete JSON response. Successful Bluetooth
+replies to the power status and key endpoints omit Content-Type and
+Cache-Control to fit in fewer radio packets. Network responses are unchanged.
 Open the channel within eight seconds of connecting. Send the first
 authenticated request within five seconds of opening the channel.
 After a recognized session ends, the phone has eight seconds to open

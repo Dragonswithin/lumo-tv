@@ -8,6 +8,7 @@
 //!
 //! Nothing here waits. `go_on` does what is possible at once, and `server` calls it again
 //! when there is more to read or to write.
+use crate::bluetooth::Counts;
 use crate::http::{self, Request, Unclear};
 use crate::reply::{Delivery, Pending, Refusal, Reply};
 use rustls::{ServerConfig, ServerConnection};
@@ -104,11 +105,12 @@ impl<S: Read + Write + AsFd> Connection<S> {
     pub(crate) fn go_on(
         &mut self,
         now: Instant,
+        mut radio: Option<&mut Counts>,
         answer: &mut impl FnMut(&Request, Option<Pending>) -> Delivery,
     ) -> Result<()> {
         let mut has_answered = false;
         self.receive()?;
-        while self.send() {
+        while self.send(radio.as_deref_mut()) {
             if self.last {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
@@ -122,13 +124,22 @@ impl<S: Read + Write + AsFd> Connection<S> {
                 }
                 (request, Some(wait))
             } else {
-                match http::take(&mut self.input) {
+                let next = http::take(&mut self.input);
+                if !matches!(next, Ok(None))
+                    && let Some(counts) = radio.as_deref_mut()
+                {
+                    counts.start();
+                }
+                match next {
                     Ok(None) if self.has_left => return Err(ErrorKind::UnexpectedEof.into()),
                     Ok(None) => break,
                     Ok(Some(request)) => (request, None),
                     Err(Unclear(code)) => {
                         self.last = true;
-                        self.say(&Reply::bare(code, Refusal::INVALID_PARAMETER))?;
+                        self.say(
+                            &Reply::bare(code, Refusal::INVALID_PARAMETER),
+                            radio.as_deref_mut(),
+                        )?;
                         continue;
                     }
                 }
@@ -136,7 +147,7 @@ impl<S: Read + Write + AsFd> Connection<S> {
             match answer(&request, pending) {
                 Delivery::Now(reply) => {
                     self.last = request.last;
-                    self.say(&reply)?;
+                    self.say(&reply, radio.as_deref_mut())?;
                 }
                 Delivery::Later(wait) => {
                     self.waiting = Some((request, wait));
@@ -176,7 +187,7 @@ impl<S: Read + Write + AsFd> Connection<S> {
                 Ok(state) => state,
                 Err(why) => {
                     // The phone hears what was wrong, if that is possible at once.
-                    self.send();
+                    self.send(None);
                     return Err(Error::other(why));
                 }
             };
@@ -190,8 +201,11 @@ impl<S: Read + Write + AsFd> Connection<S> {
         Ok(())
     }
 
-    fn say(&mut self, reply: &Reply) -> Result<()> {
-        let answer = http::answer(reply.code, &reply.body, self.last);
+    fn say(&mut self, reply: &Reply, radio: Option<&mut Counts>) -> Result<()> {
+        let answer = match radio {
+            Some(counts) => counts.answer(reply, self.last),
+            None => http::answer(reply.code, &reply.body, self.last),
+        };
         self.tls.writer().write_all(&answer)?;
         if self.last {
             self.tls.send_close_notify();
@@ -200,7 +214,7 @@ impl<S: Read + Write + AsFd> Connection<S> {
     }
 
     /// Send what waits. The answer is whether nothing waits any more.
-    fn send(&mut self) -> bool {
+    fn send(&mut self, mut radio: Option<&mut Counts>) -> bool {
         while self.tls.wants_write() {
             match self.tls.write_tls(&mut self.stream) {
                 Ok(_) => {}
@@ -208,8 +222,16 @@ impl<S: Read + Write + AsFd> Connection<S> {
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 // Nobody hears it any more. The connection is over once everything that
                 // the phone has said is read.
-                Err(_) => drop(self.tls.write_tls(&mut sink())),
+                Err(_) => {
+                    if let Some(counts) = radio.take() {
+                        counts.flushed(false);
+                    }
+                    drop(self.tls.write_tls(&mut sink()));
+                }
             }
+        }
+        if let Some(counts) = radio {
+            counts.flushed(true);
         }
         true
     }

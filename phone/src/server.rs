@@ -95,7 +95,7 @@ impl Server {
         mut answer: impl FnMut(&Request, Option<Pending>) -> Delivery,
     ) {
         self.connections.retain_mut(|connection| {
-            connection.go_on(now, &mut answer).is_ok() && connection.deadline() > now
+            connection.go_on(now, None, &mut answer).is_ok() && connection.deadline() > now
         });
         if !self.taken.is_empty() && self.again <= now {
             self.take();

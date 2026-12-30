@@ -6,7 +6,7 @@ use crate::api::Interface;
 use crate::connection::Connection;
 use crate::phones::{Phone, Rights};
 use crate::reply::{Delivery, Fields, Refusal, Reply};
-use crate::{mcp, pairing};
+use crate::{about, http, keys, mcp, pairing};
 use lumo_line::transport::Replies;
 use rustls::ServerConfig;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use std::os::unix::{
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const FIRST: Duration = Duration::from_secs(5);
 
@@ -137,6 +137,116 @@ struct Visit {
     // retain the HTTP authorization field between requests.
     owner: Option<Phone>,
     first: Instant,
+    counts: Counts,
+}
+
+// Count each complete HTTP request once, even when the answer needs a
+// later confirmation from Base. No request or reply data is retained.
+#[derive(Default)]
+pub(crate) struct Counts {
+    requests: u32,
+    replies: u32,
+    pairing: u32,
+    invalid: u32,
+    unsupported: u32,
+    other: u32,
+    longest: Duration,
+    started: Option<Instant>,
+    queued: bool,
+    // Start on the client's time scale, duration on the monotonic clock.
+    timing: Vec<(u128, Option<u128>)>,
+}
+
+impl Counts {
+    pub fn start(&mut self) {
+        self.requests = self.requests.saturating_add(1);
+        self.started = Some(Instant::now());
+        if self.timing.len() < 32 {
+            let utc = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default();
+            self.timing.push((utc.as_millis(), None));
+        }
+    }
+
+    pub fn answer(&mut self, reply: &Reply, last: bool) -> Vec<u8> {
+        let status = reply.body["STATUS"]["RESULT"].as_str().unwrap_or_default();
+        let refused = match status {
+            "SUCCESS" => None,
+            "REQUIRES_PAIRING" => Some(&mut self.pairing),
+            "URI_NOT_FOUND" | "NOT_SUPPORTED" | "READ_ONLY_ERROR" => Some(&mut self.unsupported),
+            "INVALID_PARAMETER" | "VALUE_OUT_OF_RANGE" | "TYPE_ERROR" | "HASHVAL_ERROR" => {
+                Some(&mut self.invalid)
+            }
+            _ => Some(&mut self.other),
+        };
+        if let Some(n) = refused {
+            *n = n.saturating_add(1);
+        }
+        // Both Bluetooth clients already expect JSON on these two paths.
+        // The direct stream has no HTTP cache.
+        let compact = reply.code == 200
+            && status == "SUCCESS"
+            && matches!(reply.body["URI"].as_str(), Some(about::POWER | keys::PATH));
+        let bytes = http::response(reply.code, &reply.body, last, compact);
+        if let Some(start) = self.started.take() {
+            let took = start.elapsed();
+            self.longest = self.longest.max(took);
+            if let Some((_, duration)) = self.timing.get_mut(self.requests as usize - 1) {
+                *duration = Some(took.as_micros());
+            }
+        }
+        self.queued = true;
+        bytes
+    }
+
+    // Handing the complete TLS answer to Base is the last point we can
+    // observe. A stalled or closed pipe must not count as a reply.
+    pub fn flushed(&mut self, delivered: bool) {
+        if std::mem::take(&mut self.queued) && delivered {
+            self.replies = self.replies.saturating_add(1);
+        }
+    }
+
+    // Base keeps at most 200 bytes per line. Batch the complete visit at
+    // exit, with up to 32 start/duration pairs in request order. A dash
+    // denotes an unfinished request. Number the first request on each line.
+    fn summary(&self) -> String {
+        let mut text = format!(
+            "Bluetooth phone requests {} replies {} refused pairing {} invalid {} unsupported {} other {} unsent {} longest_us {}",
+            self.requests,
+            self.replies,
+            self.pairing,
+            self.invalid,
+            self.unsupported,
+            self.other,
+            self.requests - self.replies,
+            self.longest.as_micros()
+        );
+        let mut width = 0;
+        for (i, (utc, duration)) in self.timing.iter().enumerate() {
+            let pair = match duration {
+                Some(us) => format!(" {utc}/{us}"),
+                None => format!(" {utc}/-"),
+            };
+            if width == 0 || width + pair.len() > 200 {
+                let label = format!("Bluetooth phone UTC_ms/us from {}", i + 1);
+                text.push('\n');
+                text.push_str(&label);
+                width = label.len();
+            }
+            text.push_str(&pair);
+            width += pair.len();
+        }
+        text.push('\n');
+        text
+    }
+}
+
+impl Drop for Visit {
+    fn drop(&mut self) {
+        let _ = std::io::stderr().write_all(self.counts.summary().as_bytes());
+    }
 }
 
 impl Visit {
@@ -163,7 +273,7 @@ impl Visit {
             return false;
         }
         let owner = &mut self.owner;
-        let result = self.connection.go_on(now, &mut |request, pending| {
+        let mut answer = |request: &http::Request, pending| {
             let path = request.uri.split('?').next().unwrap_or_default();
             let phone = request.key.as_deref().and_then(|key| api.phones.find(key));
             let blocked = matches!(
@@ -180,7 +290,10 @@ impl Visit {
             owner.get_or_insert_with(|| phone.clone());
             self.recognized.store(true, Ordering::Relaxed);
             api.deliver(request, now, pending)
-        });
+        };
+        let result = self
+            .connection
+            .go_on(now, Some(&mut self.counts), &mut answer);
         result.is_ok() && self.live(api)
     }
 }
@@ -216,6 +329,7 @@ impl Remote {
                     recognized,
                     first: now + FIRST,
                     owner: None,
+                    counts: Counts::default(),
                 });
             }
         }
@@ -226,7 +340,9 @@ impl Remote {
 mod tests {
     use super::*;
     use crate::{api::tests::Lab, identity::tests::pair, store::tests::Scratch};
-    use rustls::{ClientConnection, StreamOwned, pki_types::ServerName};
+    use rustls::{
+        ClientConnection, Connection as Tls, ServerConnection, StreamOwned, pki_types::ServerName,
+    };
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::Ipv4Addr;
     use std::os::unix::fs::DirBuilderExt;
@@ -258,6 +374,133 @@ mod tests {
             }
             self.1.bytes.read(b)
         }
+    }
+
+    /// Drain handshake records, including session tickets, before measuring.
+    fn exchange(from: &mut Tls, to: &mut Tls) {
+        while from.wants_write() {
+            let mut bytes = Vec::new();
+            from.write_tls(&mut bytes).unwrap();
+            let mut input = bytes.as_slice();
+            while !input.is_empty() {
+                assert!(to.read_tls(&mut input).unwrap() > 0);
+                to.process_new_packets().unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn power_and_key_save_radio_packets_and_use_one_tls_record() {
+        let (config, client) = pair();
+        let mut tv = Tls::Server(ServerConnection::new(config).unwrap());
+        let mut phone = Tls::Client(
+            ClientConnection::new(client, ServerName::from(Ipv4Addr::LOCALHOST)).unwrap(),
+        );
+        while phone.wants_write() || tv.wants_write() {
+            exchange(&mut phone, &mut tv);
+            exchange(&mut tv, &mut phone);
+        }
+        assert!(!tv.is_handshaking());
+        let mut lab = Lab::new("bt-length");
+        let press = r#"{"KEYLIST":[{"CODESET":3,"CODE":8,"ACTION":"KEYPRESS"}]}"#;
+        let mut counts = Counts::default();
+        for (reply, expected) in [
+            (
+                lab.ask("GET", about::POWER, ""),
+                [(261, 283, 12), (204, 226, 9)],
+            ),
+            (
+                lab.ask("PUT", keys::PATH, press),
+                [(166, 188, 8), (109, 131, 6)],
+            ),
+        ] {
+            assert_eq!(reply.body["STATUS"]["RESULT"], "SUCCESS");
+            let original = http::answer(reply.code, &reply.body, false);
+            counts.start();
+            let compact = counts.answer(&reply, false);
+            assert_eq!(
+                std::str::from_utf8(&original)
+                    .unwrap()
+                    .replace("Cache-Control: no-store\r\n", "")
+                    .replace("Content-Type: application/json\r\n", "")
+                    .as_bytes(),
+                compact
+            );
+            for (answer, size) in [original, compact].into_iter().zip(expected) {
+                tv.writer().write_all(&answer).unwrap();
+                let mut record = Vec::new();
+                while tv.wants_write() {
+                    tv.write_tls(&mut record).unwrap();
+                }
+                let n = u16::from_be_bytes([record[3], record[4]]) as usize;
+                assert_eq!(record.len(), n + 5);
+                // At the worker's 245-byte limit, each SDU also needs
+                // four bytes of L2CAP header and two for its length.
+                let chunks: usize = record.chunks(245).map(|s| (s.len() + 6).div_ceil(27)).sum();
+                println!(
+                    "HTTP {} TLS {} packets_at_27 {chunks}",
+                    answer.len(),
+                    record.len()
+                );
+                assert_eq!((answer.len(), record.len(), chunks), size);
+            }
+            counts.flushed(true);
+        }
+        assert_eq!((counts.requests, counts.replies), (2, 2));
+    }
+
+    #[test]
+    fn refusals_and_lost_answers_are_counted_without_changing_their_headers() {
+        let mut counts = Counts::default();
+        for (why, delivered) in [
+            (Refusal::INVALID_PARAMETER, true),
+            (Refusal::URI_NOT_FOUND, true),
+            (Refusal::BUSY, false),
+        ] {
+            counts.start();
+            // A confirmation wait may finish an earlier TLS flush.
+            counts.flushed(true);
+            let refusal = Reply::new(keys::PATH, Err(why), Fields::new());
+            assert_eq!(
+                counts.answer(&refusal, true),
+                http::answer(200, &refusal.body, true)
+            );
+            counts.flushed(delivered);
+            counts.flushed(true);
+        }
+        assert_eq!((counts.requests, counts.replies), (3, 2));
+        assert_eq!(
+            (counts.invalid, counts.unsupported, counts.other),
+            (1, 1, 1)
+        );
+    }
+
+    #[test]
+    fn visit_times_are_bounded_and_never_contain_request_data() {
+        let mut counts = Counts::default();
+        let reply = Reply::new("/private", Ok(()), Fields::new());
+        for _ in 0..40 {
+            counts.start();
+            counts.answer(&reply, false);
+            counts.flushed(true);
+        }
+        counts.start();
+        let summary = counts.summary();
+        assert!(summary.starts_with("Bluetooth phone requests 41 replies 40"));
+        assert!(summary.contains("unsent 1"));
+        assert!(!summary.contains("private"));
+        assert!(summary.lines().all(|line| line.len() <= 200));
+        assert_eq!(counts.timing.len(), 32);
+        let times = summary
+            .lines()
+            .skip(1)
+            .flat_map(|line| line.split_whitespace().skip(5));
+        assert!(
+            times.eq(counts
+                .timing
+                .iter()
+                .map(|(utc, us)| format!("{utc}/{}", us.unwrap())))
+        );
     }
 
     #[test]
@@ -383,6 +626,8 @@ mod tests {
             remote.follow(Instant::now(), &mut lab.interface);
         }
         assert!(remote.current.as_ref().unwrap().owner.is_some());
+        let counts = &remote.current.as_ref().unwrap().counts;
+        assert_eq!((counts.requests, counts.replies, counts.pairing), (4, 4, 2));
         assert!(lab.interface.phones.remove("phone-1").unwrap());
         remote.follow(Instant::now(), &mut lab.interface);
         assert!(remote.current.is_none());

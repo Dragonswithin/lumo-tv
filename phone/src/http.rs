@@ -139,6 +139,10 @@ fn field<'a>(headers: &[Header<'a>], name: &str) -> Result<Option<&'a str>, Uncl
 /// The whole answer. `last` says that the connection ends with it. An answer can do without
 /// a body, which is null then.
 pub fn answer(code: u16, body: &Value, last: bool) -> Vec<u8> {
+    response(code, body, last, false)
+}
+
+pub(crate) fn response(code: u16, body: &Value, last: bool, compact: bool) -> Vec<u8> {
     let reason = match code {
         200 => "OK",
         202 => "Accepted",
@@ -154,6 +158,7 @@ pub fn answer(code: u16, body: &Value, last: bool) -> Vec<u8> {
     };
     let (kind, body) = match body {
         Value::Null => ("", String::new()),
+        body if compact => ("", body.to_string()),
         body => ("Content-Type: application/json\r\n", body.to_string()),
     };
     // HTTP wants these with their codes, which only assistants get.
@@ -163,9 +168,14 @@ pub fn answer(code: u16, body: &Value, last: bool) -> Vec<u8> {
         _ => "",
     };
     let end = if last { "Connection: close\r\n" } else { "" };
+    let cache = if compact {
+        ""
+    } else {
+        "Cache-Control: no-store\r\n"
+    };
     let head = format!(
         "HTTP/1.1 {code} {reason}\r\n{kind}\
-         Content-Length: {}\r\nCache-Control: no-store\r\n{more}{end}\r\n",
+         Content-Length: {}\r\n{cache}{more}{end}\r\n",
         body.len()
     );
     (head + &body).into_bytes()
