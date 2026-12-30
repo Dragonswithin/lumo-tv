@@ -878,7 +878,19 @@ impl Picture {
         if self.stage == Stage::Waiting && self.link.settled(&self.chips, input.path()) {
             self.uncover();
             self.stage = Stage::Shown;
-            self.calm = Instant::now() + BUSY;
+            let shown = Instant::now();
+            self.calm = shown + BUSY;
+            // Measure only from the observations already made. Even the
+            // single log write waits until the chips have uncovered.
+            if let Path::Chip(_) = input.path()
+                && let Some((first, current)) = self.arrival.picture_wait(shown)
+            {
+                note!(
+                    "{input}: first picture recognized {} ms before uncover, current format {} ms",
+                    first.as_millis(),
+                    current.as_millis()
+                );
+            }
             // Nothing moves and nobody hears anything before a movie begins, so a question that
             // waits for the converter's work does no harm. The movie begins after its answer.
             if is_new_line && self.movie().is_some() {

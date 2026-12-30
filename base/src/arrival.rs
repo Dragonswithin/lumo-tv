@@ -28,6 +28,9 @@ pub struct Arrival {
     seen: Seen,
     /// Since when it is like that.
     since: Instant,
+    /// First recognized format in this search, even if it changes
+    /// before uncover. This timestamp never drives an input decision.
+    first_picture: Option<Instant>,
     /// Whether the socket has sent anything yet.
     has_sent: bool,
     /// Whether this signal has had its new start, and whether that did not help.
@@ -43,6 +46,7 @@ impl Arrival {
         Self {
             seen: Seen::Nothing,
             since: now,
+            first_picture: None,
             has_sent: false,
             is_second: false,
             is_lost: false,
@@ -69,7 +73,17 @@ impl Arrival {
         };
         self.is_lost = self.is_second && has_failed;
         self.has_sent |= seen != Seen::Nothing;
+        if let Seen::Picture(_) = seen {
+            self.first_picture.get_or_insert(now);
+        }
         (self.seen, self.since) = (seen, now);
+    }
+
+    /// Ages of the first and the current recognized format at uncover.
+    /// Forget the first one so a later change starts a fresh measurement.
+    pub fn picture_wait(&mut self, now: Instant) -> Option<(Duration, Duration)> {
+        self.seen.picture()?;
+        Some((now - self.first_picture.take()?, now - self.since))
     }
 
     /// Whether the processor should know by now what arrives.
@@ -152,6 +166,30 @@ mod tests {
             hopes.push(arrival.has_hope(now));
         }
         (starts, hopes)
+    }
+
+    #[test]
+    fn recognition_times_follow_the_picture_across_a_brief_interruption() {
+        let start = Instant::now();
+        let now = |n| start + at(n);
+        let mut signal = Arrival::new(start);
+        signal.look(Seen::Unknown, now(1));
+        assert_eq!(signal.picture_wait(now(2)), None);
+        signal.look(picture(), now(3));
+        signal.look(Seen::Nothing, now(4));
+        assert_eq!(signal.picture_wait(now(5)), None);
+        signal.look(picture(), now(6));
+        signal.look(picture(), now(7));
+        assert_eq!(signal.picture_wait(now(9)), Some((at(6), at(3))));
+        assert_eq!(signal.picture_wait(now(10)), None);
+        signal.look(Seen::Nothing, now(11));
+        signal.look(picture(), now(12));
+        assert_eq!(signal.picture_wait(now(14)), Some((at(2), at(2))));
+        signal.look(Seen::Unknown, now(15));
+        signal.look(picture(), now(16));
+        signal.start_again(now(17));
+        signal.look(picture(), now(18));
+        assert_eq!(signal.picture_wait(now(22)), Some((at(4), at(4))));
     }
 
     #[test]
