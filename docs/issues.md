@@ -65,7 +65,8 @@ and the earlier manager comparison have different scope.
   Wi-Fi received packets with Ethernet preferred. Test Wi-Fi alone,
   Ethernet transitions and address changes. The clock was within
   one second of the host after restart. Check drift and resync. Keep Bluetooth
-  pairing in the virtual setup.
+  pairing in the virtual setup, except for the
+  [first one with the owner](../AGENTS.md#protect-the-tv).
 * [First pairing and lost-phone replacement](bluetooth.md#first-use-and-replacement-on-bare-base)
   passed in an isolated network with Base, Phone Control, simulated
   rear buttons and a replacement over virtual Bluetooth. Check physical
