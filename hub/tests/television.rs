@@ -438,7 +438,11 @@ fn the_setup_and_remote_guides_have_a_forward_and_return_path() {
     room.at("watch", "assistant");
     room.keys("down ok down ok");
     room.at("guide", "open");
-    room.keys("ok ok ok");
+    room.keys("ok");
+    room.at("guide", "arrows");
+    room.keys("ok");
+    room.at("guide", "keyboard");
+    room.keys("ok ok");
     room.at("guide", "volume");
     room.keys("ok");
     room.at("tools", "guide");

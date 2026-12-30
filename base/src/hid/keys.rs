@@ -67,7 +67,7 @@ impl Keys {
             let key = match code {
                 1 | 158 => Some(Key::Back),
                 28 | 96 => Some(Key::Ok),
-                102 | 172 => Some(Key::Home),
+                172 => Some(Key::Home),
                 139 => Some(Key::Menu),
                 113 => Some(Key::Mute),
                 114 => Some(Key::Quieter),
@@ -109,6 +109,7 @@ impl Keys {
         }
         let shift = self.held(42) || self.held(54);
         match code {
+            102 | 107 if press == Press::Down => Some(Event::Boundary { end: code == 107 }),
             14 => Some(Event::Backspace),
             15 => Some(Event::Tab { reverse: shift }),
             111 => Some(Event::Delete),
@@ -139,6 +140,14 @@ fn text(code: usize, shift: bool, caps: bool) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_home_and_end_are_distinct_from_the_hub_key() {
+        let mut keys = Keys::default();
+        assert!(keys.key(102, 1) == Some(Event::Boundary { end: false }));
+        assert!(keys.key(107, 1) == Some(Event::Boundary { end: true }));
+        assert!(keys.key(172, 1) == Some(Event::Key(Key::Home, Press::Down)));
+    }
 
     #[test]
     fn editing_is_distinct_from_remote_actions() {

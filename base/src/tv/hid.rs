@@ -18,6 +18,7 @@ pub(super) struct Pointer {
     down: Option<Target>,
     targets: Targets,
     wheel: [i32; 2],
+    next_seek: Option<Instant>,
 }
 
 impl Default for Pointer {
@@ -29,6 +30,7 @@ impl Default for Pointer {
             down: None,
             targets: vec![],
             wheel: [0; 2],
+            next_seek: None,
         }
     }
 }
@@ -151,7 +153,18 @@ impl Tv {
     }
 
     fn roll(&mut self, x: i32, y: i32, now: Instant) -> Option<Order> {
+        // A free-spinning wheel can send a burst long after a touch.
+        // Ignore it during the quarter-second guard, even partial steps.
+        let movie = self.film_has_keys();
+        if movie && self.pointer.next_seek.is_some_and(|t| now < t) {
+            self.pointer.wheel = [0; 2];
+            return None;
+        }
         let key = self.pointer.roll(x, y)?;
+        if movie {
+            self.pointer.wheel = [0; 2];
+            self.pointer.next_seek = Some(now + Duration::from_millis(250));
+        }
         self.pointer.down = None;
         if self.menu.is_none() && self.choice.is_none() && self.hub.is_some() {
             let key = match key {
@@ -218,6 +231,7 @@ impl Tv {
             && matches!(
                 event,
                 Event::Text(_)
+                    | Event::Boundary { .. }
                     | Event::Delete
                     | Event::Backspace
                     | Event::Key(Key::Back | Key::Ok | Key::Left | Key::Right, _)
@@ -255,6 +269,7 @@ impl Tv {
                 return self.local_tap(Key::Back, now);
             }
             Event::Wheel { x, y } => return self.roll(x, y, now),
+            Event::Boundary { end: false } => return self.local_tap(Key::Home, now),
             Event::Key(k, _) => return self.local_tap(k, now),
             Event::Tab { reverse } => {
                 return self.local_tap(if reverse { Key::Up } else { Key::Down }, now);

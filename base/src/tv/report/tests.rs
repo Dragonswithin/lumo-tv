@@ -405,6 +405,11 @@ fn hid_edits_stay_local_and_escape_cancels() {
         a.tv.hid(e, a.now);
     }
     assert!(a.tv.keyboard().is_some_and(|k| k.text().ends_with(&['y'])));
+    for end in [false, true] {
+        a.tv.hid(Event::Boundary { end }, a.now);
+        let entry = a.tv.keyboard().unwrap();
+        assert!(entry.cursor() == if end { entry.text().len() } else { 0 });
+    }
     assert!(a.screen()["keyboard"]["text"].is_null());
     a.tv.hid(Event::Key(Key::Back, Press::Down), a.now);
     assert!(a.tv.keyboard().is_none());

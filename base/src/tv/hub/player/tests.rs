@@ -829,6 +829,27 @@ fn caption_chooser_uses_the_same_visible_tracks_page() {
 }
 
 #[test]
+fn spinning_wheel_discards_even_partial_steps_between_movie_jumps() {
+    let now = Instant::now();
+    let (mut tv, _) = playing(now);
+    for ms in (0..1000).step_by(10) {
+        let y = if ms % 250 == 240 { -119 } else { -120 };
+        tv.hid(
+            crate::hid::Event::Wheel { x: 0, y },
+            now + Duration::from_millis(ms),
+        );
+    }
+    tv.hid(
+        crate::hid::Event::Wheel { x: 0, y: -1 },
+        now + Duration::from_secs(1),
+    );
+    assert_eq!(
+        tv.player_order(),
+        Some(Control::Seek(Duration::from_secs(60)))
+    );
+}
+
+#[test]
 fn held_skips_accumulate_until_the_display_confirms_the_previous_jump() {
     let now = Instant::now();
     let (mut tv, ticket) = playing(now);

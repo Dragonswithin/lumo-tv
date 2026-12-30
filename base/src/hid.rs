@@ -26,6 +26,9 @@ pub enum Button {
 pub enum Event {
     Key(Key, Press),
     Text(char),
+    Boundary {
+        end: bool,
+    },
     Backspace,
     Delete,
     Tab {

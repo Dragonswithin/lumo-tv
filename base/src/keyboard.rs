@@ -335,6 +335,14 @@ impl Keyboard {
         use crate::hid::Event;
         match action {
             Event::Text(c) if !c.is_control() => self.write(c, now),
+            Event::Boundary { end } => {
+                if !self.text.is_empty() {
+                    self.focus = Focus::Text;
+                    self.cursor = if end { self.text.len() } else { 0 };
+                    self.fresh = None;
+                }
+                return false;
+            }
             Event::Backspace => self.delete(),
             Event::Delete => {
                 if self.cursor < self.text.len() {
