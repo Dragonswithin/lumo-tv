@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Polite shutdown of normal labwc windows, inside the desktop account.
+//! Polite shutdown of normal labwc windows, inside the desktop account, and the way to bring
+//! one of them to the front.
 //! Every query has its own connection. Layer surfaces are outside this protocol.
 use crate::bridge::display;
 use crate::invalid;
-use crate::wire::{DISPLAY, TOPLEVEL, Wire};
+use crate::wire::{DISPLAY, SEAT, TOPLEVEL, Wire};
 use std::collections::BTreeSet;
 use std::io::{ErrorKind, Result};
 use std::time::{Duration, Instant};
 
 // wlr-foreign-toplevel-management-unstable-v1, bound at version 1.
 const TOPLEVEL_EVENT: u16 = 0;
+const APP: u16 = 1;
+const UNSET_MINIMIZED: u16 = 3;
+const ACTIVATE: u16 = 4;
 const CLOSE: u16 = 5;
 const CLOSED: u16 = 6;
 const DESTROY: u16 = 7;
@@ -32,6 +36,34 @@ pub fn return_to_hub() -> Result<bool> {
     let end = Instant::now() + Duration::from_secs(2);
     let mut wire = Wire::connect_until(&display()?, end)?;
     manage(&mut wire, end, true, true)
+}
+
+/// Bring the newest window of this program to the front, also one that is only in the
+/// taskbar. False if it has none.
+pub fn raise(app: &str, wait: Duration) -> Result<bool> {
+    let end = Instant::now() + wait;
+    raise_with(&mut Wire::connect_until(&display()?, end)?, app, end)
+}
+
+fn raise_with(wire: &mut Wire, app: &str, end: Instant) -> Result<bool> {
+    let mut sync = barrier(wire)?;
+    let (mut found, mut sent) = (None, false);
+    while let Some(event) = wire.event(end)? {
+        if event.object == sync {
+            // The first answer comes after the list of windows, the second after our wish.
+            let Some(handle) = found.filter(|_| !sent) else {
+                return Ok(sent);
+            };
+            wire.send(handle, UNSET_MINIMIZED, &[])?;
+            wire.send(handle, ACTIVATE, &[SEAT])?;
+            (sync, sent) = (barrier(wire)?, true);
+        } else if event.object >= SERVER_IDS && event.op == APP && event.text()? == app.as_bytes() {
+            found = Some(event.object);
+        } else if event.op == CLOSED && Some(event.object) == found {
+            return Ok(false);
+        }
+    }
+    Err(ErrorKind::TimedOut.into())
 }
 
 fn query(wait: Duration, close: bool) -> Result<bool> {
@@ -148,6 +180,11 @@ mod tests {
         }
         let result = track(&mut wire, Instant::now() + Duration::from_millis(40), close)?;
         drop(wire);
+        Ok((result, requests(peer)?))
+    }
+
+    /// Everything that was asked of windows.
+    fn requests(mut peer: std::os::unix::net::UnixStream) -> Result<Vec<(u32, u16)>> {
         let mut bytes = Vec::new();
         peer.read_to_end(&mut bytes)?;
         let mut handles = vec![];
@@ -159,7 +196,38 @@ mod tests {
             }
             bytes.drain(..(header >> 16) as usize);
         }
-        Ok((result, handles))
+        Ok(handles)
+    }
+
+    #[test]
+    fn only_the_window_of_that_program_comes_to_the_front() -> Result<()> {
+        for (wanted, expected) in [
+            ("browser-ui", vec![(B, UNSET_MINIMIZED), (B, ACTIVATE)]),
+            ("browser", vec![]),
+        ] {
+            let (mut wire, mut peer) = test_pair()?;
+            let callback = wire.id()? + 1;
+            let mut tell = |id: u32, op: u16, body: &[u8]| {
+                let header = ((8 + body.len() as u32) << 16) | u32::from(op);
+                let head = [id.to_ne_bytes(), header.to_ne_bytes()].concat();
+                peer.write_all(&[&head, body].concat())
+            };
+            for (handle, name) in [
+                (A, &b"\x07\0\0\0editor\0\0"[..]),
+                (B, b"\x0b\0\0\0browser-ui\0\0"),
+            ] {
+                tell(TOPLEVEL, TOPLEVEL_EVENT, &handle.to_ne_bytes())?;
+                tell(handle, APP, name)?;
+            }
+            for id in [callback, callback + 1] {
+                tell(id, 0, &[0; 4])?;
+            }
+            let end = Instant::now() + Duration::from_millis(40);
+            assert_eq!(raise_with(&mut wire, wanted, end)?, !expected.is_empty());
+            drop(wire);
+            assert_eq!(requests(peer)?, expected);
+        }
+        Ok(())
     }
 
     #[test]

@@ -8,9 +8,11 @@
 //! poll sends + to release the held frame. Only one may be outstanding.
 //! The count ASKED is no frame: a program in the desktop asks for the browser. It can come
 //! between any two frames, has nothing after it and needs no +.
+//! The owner answers over the seat socket: OPEN and then marker W with the new window's
+//! socket, or SHOW for the window that is there.
 //! Any I/O or validation error terminates the session.
 #[cfg(feature = "inside")]
-use crate::{Bridge, request::Requests};
+use crate::{Bridge, request::Requests, window::Window};
 use crate::{HEIGHT, Input, Rect, WIDTH, invalid};
 use lumo_line::desktop::{receive_file, send_file};
 use std::fs::File;
@@ -27,6 +29,8 @@ use std::time::Duration;
 use std::time::Instant;
 
 const ASKED: u32 = u32::MAX;
+const OPEN: u32 = 9;
+const SHOW: u32 = 10;
 
 fn number(stream: &mut &UnixStream) -> Result<u32> {
     let mut raw = [0; 4];
@@ -68,6 +72,7 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
     let input = receive_file(stream, b'I', false)?;
     let mut input = &UnixStream::from(std::os::fd::OwnedFd::from(input));
     let mut requests = Requests::open()?;
+    let mut window = Window::default();
     let mut wakes = 0u32;
     let mut ready = true;
     loop {
@@ -126,6 +131,14 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
                 8 => {
                     let closed = crate::windows::close_all(Duration::from_secs(2)).unwrap_or(false);
                     input.write_all(&u32::from(closed).to_ne_bytes())?;
+                }
+                OPEN => {
+                    let line = receive_file(input, b'W', false)?;
+                    // Without the program the other end closes, and that says enough.
+                    let _ = window.open(line);
+                }
+                SHOW => {
+                    let _ = window.show();
                 }
                 _ => return Err(invalid("bad desktop input")),
             }
@@ -243,6 +256,17 @@ impl Sender {
             Input::Cancel => self.request(4, 0, 0),
             _ => Ok(()),
         }
+    }
+    /// Starts the browser's window in the desktop, with `line` for its requests and replies.
+    pub fn open_window(&mut self, line: &UnixStream) -> Result<()> {
+        self.request(OPEN, 0, 0)?;
+        let sent = send_file(&self.stream, b"W", Some(line.as_fd()));
+        self.failed = sent.is_err();
+        sent
+    }
+    /// Brings that window to the front.
+    pub fn show_window(&mut self) -> Result<()> {
+        self.request(SHOW, 0, 0)
     }
     pub fn stop(mut self) -> Result<()> {
         self.request(0, 0, 0)
@@ -412,6 +436,16 @@ mod tests {
         for field in [1, 1, 0, 1, 1] {
             word(&mut reply, field);
         }
+        let (line, mut window) = UnixStream::pair()?;
+        owner.keys.open_window(&line)?;
+        drop(line);
+        for expected in [OPEN, 0, 0] {
+            assert_eq!(number(&mut s)?, expected);
+        }
+        writeln!(receive_file(&peer, b'W', false)?, "x")?;
+        let mut said = [0; 2];
+        window.read_exact(&mut said)?;
+        assert_eq!(&said, b"x\n", "the window has the other end");
         // A request comes between two frames and changes nothing about them.
         (&a).write_all(&ASKED.to_ne_bytes())?;
         assert!(owner.poll(Duration::ZERO)?.is_none());

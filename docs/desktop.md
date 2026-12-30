@@ -57,9 +57,16 @@ program, so another input, Cast or standby pauses the desktop like Home does.
 
 A program of the desktop can ask `lumo-desktop` for one thing only, the browser.
 It sends one byte to the helper's socket, and no answer comes back. What it asks
-for is decided outside. Nothing starts the browser's window yet. When the tabs
-exist, `lumo-desktop` starts it at the first request and not with the desktop,
-because it needs memory and time.
+for is decided outside:
+
+- **No tabs in this version:** Base says so. This is the case today.
+- **First request:** `lumo-desktop` makes a socket pair. The helper starts
+  `browser-ui` with one end, and [the broker](../desktop/src/browser/broker.rs)
+  serves the other one. The window doesn't start with the desktop, because it
+  needs memory and time.
+- **The window is open:** it comes to the front, also from the taskbar.
+
+If the window ends or breaks the rules, its tabs end and the desktop goes on.
 
 The card's name inside Lumo is `web.desktop`. An older Hub refuses its whole
 list of cards if one has an unknown kind of name, and that Hub may be the
@@ -231,6 +238,12 @@ kernel's note about an error.
 | Back, open again, Repair, OK | Repaired and checked after 1.0 s, then the desktop opened |
 | Afterwards | All five entries of the lost folder were in **Recovered** |
 | All superblocks cleared | "The files of Desktop can't be repaired" after 0.5 s, nothing changed |
+
+**The browser's window** in the same kind of guest, with a build in which tabs
+are switched on but no page is installed: the window started 68 ms after the
+choice in the start menu, came back from the taskbar, and opened again after it
+was killed. The tab said that it had stopped, which is right without a page.
+After the end nothing was left.
 
 Not tested: the browser's tabs from the mounted image, keyboard and mouse of the
 TV, sound, `Return to Hub`, unsaved work, a real power cut, the PIN lock and

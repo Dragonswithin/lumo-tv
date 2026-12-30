@@ -2,7 +2,8 @@
 //! Stands in for Base in a private ARM guest. Never for a TV.
 //!
 //!     visit PROGRAM walk PICTURE.ppm    open, look, pause, resume, end
-//!     visit PROGRAM browser PICTURE.ppm choose Browser in the start menu
+//!     visit PROGRAM browser PICTURE.ppm choose Browser in the start menu, there is none yet
+//!     visit PROGRAM window PICTURE.ppm  the same with one, three times with a crash between
 //!     visit PROGRAM crash PART          open, then kill base, program, monitor, helper or manager
 //!     visit FILE read AT COUNT          these bytes of a file, to standard output
 //!     visit FILE write AT               standard input over the bytes from there on
@@ -317,11 +318,9 @@ fn walk(program: &str, path: &str) -> Result<()> {
 
 /// With the pointer and the keyboard, as a person does it. The start menu is in the lower
 /// left corner of the picture and opens with its first entry selected.
-fn browser(program: &str, path: &str) -> Result<()> {
+/// Chooses Browser in the start menu.
+fn choose_browser(visit: &Visit, picture: Option<&str>) -> Result<()> {
     const BUTTON: u16 = 0x110;
-    let mut visit = Visit::open(program)?;
-    visit.first()?;
-    visit.settle(3)?;
     let motion = |dx, dy| Ask::Input(Input::Motion { dx, dy }).send(&visit.line);
     let press = |code| -> Result<()> {
         for value in [1, 0] {
@@ -338,13 +337,80 @@ fn browser(program: &str, path: &str) -> Result<()> {
         press(108)?;
     }
     visit.settle(1)?;
-    visit.save(path)?;
-    press(28)?;
-    let took = visit.until(|news| matches!(news, News::NoBrowser))?;
-    println!("Browser answered in {} ms", took.as_millis());
+    if let Some(path) = picture {
+        visit.save(path)?;
+    }
+    press(28)
+}
+
+fn end(mut visit: Visit) -> Result<()> {
     Ask::Close(End::Update).send(&visit.line)?;
     visit.until(|news| matches!(news, News::Ended(None)))?;
     visit.program.wait().map(|_| ())
+}
+
+fn browser(program: &str, path: &str) -> Result<()> {
+    let mut visit = Visit::open(program)?;
+    visit.first()?;
+    visit.settle(3)?;
+    choose_browser(&visit, Some(path))?;
+    let took = visit.until(|news| matches!(news, News::NoBrowser))?;
+    println!("Browser answered in {} ms", took.as_millis());
+    end(visit)
+}
+
+/// For a `lumo-desktop` that has parts for a browser.
+fn window(program: &str, path: &str) -> Result<()> {
+    let windows = || -> Vec<i32> {
+        let list = processes().into_iter();
+        let list = list.filter(|p| p.user == USER && p.name == "browser-ui");
+        list.map(|p| p.id).collect()
+    };
+    let mut visit = Visit::open(program)?;
+    visit.first()?;
+    visit.settle(3)?;
+    let mut last = None;
+    for (step, what) in ["opens", "comes to the front", "opens after a crash"]
+        .iter()
+        .enumerate()
+    {
+        choose_browser(&visit, None)?;
+        let begun = Instant::now();
+        while windows().is_empty() && begun.elapsed() < Duration::from_secs(10) {
+            visit.change(Duration::from_millis(20))?;
+        }
+        println!(
+            "{what}: the program is there after {} ms",
+            begun.elapsed().as_millis()
+        );
+        visit.settle(4)?;
+        visit.save(&path.replace('.', &format!("-{step}.")))?;
+        let [now] = windows()[..] else {
+            return Err(wrong(format!("{} windows", windows().len())));
+        };
+        if (last == Some(now)) != (step == 1) {
+            return Err(wrong("another window than expected"));
+        }
+        last = Some(now);
+        if step == 0 {
+            // It fills the screen. Its button for the taskbar is at this place.
+            for (dx, dy) in [(-4000, -4000), (1774, 30)] {
+                Ask::Input(Input::Motion { dx, dy }).send(&visit.line)?;
+            }
+            for value in [1, 0] {
+                let code = 0x110;
+                Ask::Input(Input::Key { code, value }).send(&visit.line)?;
+            }
+            visit.settle(4)?;
+            visit.save(&path.replace('.', "-away."))?;
+        }
+        if step == 1 {
+            // SAFETY: a process of this guest that was just listed.
+            unsafe { libc::kill(now, libc::SIGKILL) };
+            visit.settle(2)?;
+        }
+    }
+    end(visit)
 }
 
 fn crash(program: &str, part: &str) -> Result<()> {
@@ -414,10 +480,11 @@ fn main() -> Result<()> {
     match args[..] {
         [program, "walk", path] => walk(program, path)?,
         [program, "browser", path] => browser(program, path)?,
+        [program, "window", path] => window(program, path)?,
         [program, "crash", part] => crash(program, part)?,
         _ => {
             return Err(wrong(
-                "visit PROGRAM walk PICTURE | browser PICTURE | crash PART, visit FILE read AT COUNT | write AT",
+                "visit PROGRAM walk PICTURE | browser PICTURE | window PICTURE | crash PART, visit FILE read AT COUNT | write AT",
             ));
         }
     }

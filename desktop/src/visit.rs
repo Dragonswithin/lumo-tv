@@ -2,6 +2,8 @@
 //! One visit to the desktop, for Base. `serve` answers the messages of
 //! `lumo_line::desktop`, which Base sends over the program's standard input, and passes on
 //! what the desktop's helper reports over `channel`. If Base goes away, the desktop ends.
+//! `browser::broker` serves the browser's window and tabs, on the same thread.
+use crate::browser::{Broker, Parts};
 use crate::channel::{Control, Receiver, Sender};
 use crate::session::{Decision, Session};
 use crate::stages;
@@ -29,13 +31,61 @@ enum Finish {
     NoPicture,
 }
 
-/// Runs until the desktop has ended. No process of it is left then.
-pub fn serve(owner: &UnixStream, mut session: Session) -> std::result::Result<(), Trouble> {
+/// The browser of this visit. Its window starts when somebody first asks for it.
+struct Browser<'a> {
+    session: &'a Session,
+    parts: Option<Parts<'a>>,
+    broker: Option<Broker<'a>>,
+}
+
+impl Browser<'_> {
+    fn open(&mut self, owner: &UnixStream, keys: &mut Sender) -> Result<()> {
+        if self.broker.is_some() {
+            return keys.show_window();
+        }
+        let Some(parts) = self.parts else {
+            return News::NoBrowser.write(owner);
+        };
+        let (ours, window) = UnixStream::pair()?;
+        keys.open_window(&window)?;
+        self.broker = Some(Broker::new(self.session, parts, ours));
+        Ok(())
+    }
+
+    fn watch(&self, out: &mut Vec<libc::pollfd>) {
+        if let Some(broker) = &self.broker {
+            broker.watch(out);
+        }
+    }
+
+    fn due(&self) -> Option<Instant> {
+        self.broker.as_ref()?.due()
+    }
+
+    /// An error is one of the window. It closes the browser and not the desktop.
+    fn serve(&mut self) {
+        let stays = self
+            .broker
+            .as_mut()
+            .is_none_or(|b| b.serve().unwrap_or(false));
+        if !stays {
+            self.broker = None;
+        }
+    }
+}
+
+/// Runs until the desktop has ended. No process of it is left then. Without `parts` there is
+/// no browser, and Base says so when somebody chooses it.
+pub fn serve(
+    owner: &UnixStream,
+    mut session: Session,
+    parts: Option<Parts<'_>>,
+) -> std::result::Result<(), Trouble> {
     // A message is complete once it starts. A Base that hangs must not keep the desktop.
     owner.set_read_timeout(Some(Duration::from_secs(2)))?;
     owner.set_write_timeout(Some(Duration::from_secs(10)))?;
     let mut shown = false;
-    let finish = run(owner, &session, &mut shown);
+    let finish = run(owner, &session, parts, &mut shown);
     let end = Instant::now() + LAST;
     let mut code = None;
     while matches!(finish, Ok(Finish::Gone)) && code.is_none() && Instant::now() < end {
@@ -52,7 +102,12 @@ pub fn serve(owner: &UnixStream, mut session: Session) -> std::result::Result<()
     }
 }
 
-fn run(owner: &UnixStream, session: &Session, shown: &mut bool) -> Result<Finish> {
+fn run(
+    owner: &UnixStream,
+    session: &Session,
+    parts: Option<Parts<'_>>,
+    shown: &mut bool,
+) -> Result<Finish> {
     let end = Instant::now() + FIRST;
     // Before the first picture nothing is open that could be lost, so Pause ends it too.
     let early = |ask| matches!(ask, Ask::Pause | Ask::Close(_) | Ask::Choose(_));
@@ -113,7 +168,12 @@ fn run(owner: &UnixStream, session: &Session, shown: &mut bool) -> Result<Finish
     }])
     .write(owner)?;
     *shown = true;
-    live(owner, session, &mut keys, &mut frames)
+    let browser = Browser {
+        session,
+        parts,
+        broker: None,
+    };
+    live(owner, session, browser, &mut keys, &mut frames)
 }
 
 /// `held` is a change that Base hasn't taken. `due` means that it has, and that the helper
@@ -122,6 +182,7 @@ fn run(owner: &UnixStream, session: &Session, shown: &mut bool) -> Result<Finish
 fn live(
     owner: &UnixStream,
     session: &Session,
+    mut browser: Browser<'_>,
     keys: &mut Sender,
     frames: &mut Receiver<'_>,
 ) -> Result<Finish> {
@@ -135,13 +196,26 @@ fn live(
                 None => return Ok(Finish::Gone),
             }
         }
+        if frames.browser_asked() && browser.open(owner, keys).is_err() {
+            return Ok(Finish::Gone);
+        }
         let channel = if visible && !held && !due {
             session.channel().as_raw_fd()
         } else {
             -1
         };
         let monitor = session.notification().as_fd().as_raw_fd();
-        let [asked, picture, notified] = ready([owner.as_raw_fd(), channel, monitor], None)?;
+        let (mut tabs, mut due_at) = (Vec::new(), None);
+        if visible {
+            browser.watch(&mut tabs);
+            due_at = browser.due();
+        }
+        let wait = due_at.map(|at| at.saturating_duration_since(Instant::now()));
+        let [asked, picture, notified] =
+            ready_with([owner.as_raw_fd(), channel, monitor], &mut tabs, wait)?;
+        if tabs.iter().any(|fd| fd.revents != 0) || due_at.is_some_and(|at| at <= Instant::now()) {
+            browser.serve();
+        }
         if notified {
             match session.pressure_pending(Duration::ZERO) {
                 Ok(true) => News::Memory.write(owner)?,
@@ -196,12 +270,7 @@ fn live(
 /// Lets the helper go on and passes a change to Base if there is one. None if it is gone.
 fn change(owner: &UnixStream, frames: &mut Receiver<'_>) -> Result<Option<bool>> {
     match frames.poll(Duration::ZERO) {
-        Ok(None) => {
-            if frames.browser_asked() {
-                News::NoBrowser.write(owner)?;
-            }
-            Ok(Some(false))
-        }
+        Ok(None) => Ok(Some(false)),
         Ok(Some(update)) => {
             News::Changed(update.damage).write(owner)?;
             Ok(Some(true))
@@ -210,24 +279,36 @@ fn change(owner: &UnixStream, frames: &mut Receiver<'_>) -> Result<Option<bool>>
     }
 }
 
-/// Which of them can be read or have ended. A negative number is left out.
 fn ready<const N: usize>(fds: [RawFd; N], wait: Option<Duration>) -> Result<[bool; N]> {
-    let mut list = fds.map(|fd| libc::pollfd {
+    ready_with(fds, &mut Vec::new(), wait)
+}
+
+/// Which of them can be read or have ended. A negative number is left out. `more` gets its
+/// answers in place.
+fn ready_with<const N: usize>(
+    fds: [RawFd; N],
+    more: &mut Vec<libc::pollfd>,
+    wait: Option<Duration>,
+) -> Result<[bool; N]> {
+    let fds = fds.map(|fd| libc::pollfd {
         fd,
         events: libc::POLLIN,
         revents: 0,
     });
+    more.splice(..0, fds);
     // Rounded up, so that a last half millisecond doesn't become a busy loop.
     let millis = wait.map_or(-1, |t| t.as_millis().min(60_000) as i32 + 1);
-    // SAFETY: poll writes only to this array.
-    if unsafe { libc::poll(list.as_mut_ptr(), N as _, millis) } < 0 {
+    // SAFETY: poll writes only to this list.
+    let found = unsafe { libc::poll(more.as_mut_ptr(), more.len() as _, millis) };
+    if found < 0 {
         let error = std::io::Error::last_os_error();
         if error.kind() != ErrorKind::Interrupted {
             return Err(error);
         }
-        return Ok([false; N]);
+        more.iter_mut().for_each(|fd| fd.revents = 0);
     }
-    Ok(list.map(|fd| fd.revents != 0))
+    let mut first = more.drain(..N).map(|fd| fd.revents != 0);
+    Ok([(); N].map(|()| first.next().unwrap_or(false)))
 }
 
 #[cfg(test)]
@@ -242,6 +323,16 @@ mod tests {
         drop(a);
         assert_eq!(ready([b.as_raw_fd(), -1], None)?, [true, false]);
         assert!(Ask::read(&b).is_err());
+        let mut more = vec![libc::pollfd {
+            fd: b.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        assert_eq!(
+            ready_with([-1, b.as_raw_fd(), -1], &mut more, None)?,
+            [false, true, false]
+        );
+        assert!(more.len() == 1 && more[0].revents != 0);
         Ok(())
     }
 }

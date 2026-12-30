@@ -37,6 +37,10 @@ export WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland
 export XKB_DEFAULT_LAYOUT="$2" XKB_DEFAULT_VARIANT="$3"
 /bin/bash /usr/local/bin/lumo-session "$1" "$2" "$3" "$4" "$5" </dev/null >/dev/null 2>&1 &
 desktop=$!
+# For the browser's window, which the helper starts. The others get theirs in the session.
+export TZ="$5" XDG_CURRENT_DESKTOP=LXQt:labwc QT_QPA_PLATFORM=wayland QT_QPA_PLATFORMTHEME=lxqt
+export QT_STYLE_OVERRIDE=Fusion QT_QUICK_BACKEND=software QT_FONT_DPI=96 NO_AT_BRIDGE=1
+[[ $1 == 1920 ]] && export QT_SCALE_FACTOR=1.5
 for ((i = 0; i < 400; i++)); do
     [[ -S /run/user/wayland-0 && ( $1 == 1280 || -e /run/user/lumo-ready ) ]] && break
     kill -0 "$desktop" 2>/dev/null || exit 1
@@ -176,7 +180,8 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
         .map_err(Trouble::from)
         .and_then(|session| {
             stages::over("the session has begun");
-            visit::serve(owner, session)
+            // None until the tabs run from the image, see `browser::Parts`.
+            visit::serve(owner, session, None)
         });
     // Also after a crash of the desktop. The first failure is the one to report.
     let closed = place.close();

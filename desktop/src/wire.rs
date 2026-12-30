@@ -44,6 +44,13 @@ impl Event {
             .ok_or_else(|| invalid("short Wayland event"))?;
         Ok(u32::from_ne_bytes(bytes.try_into().unwrap()))
     }
+
+    /// The text of an event that has nothing else, without its last zero.
+    pub fn text(&self) -> Result<&[u8]> {
+        let end = 4 + self.arg(0)? as usize;
+        let text = self.body.get(4..end.saturating_sub(1).max(4));
+        text.ok_or_else(|| invalid("short Wayland text"))
+    }
 }
 
 pub struct Wire {
