@@ -33,7 +33,8 @@ early, because its network process once locked up at a start. That needs
 the system bus to be opened while the first network session is set up. In
 the source only the disk cache does this, and WebKit makes no disk cache
 for the private sessions that [the viewer](../../../runtime/view.c) uses.
-A viewer that keeps a session on the TV needs that change first.
+In [20 guest starts](../../../../docs/changes/web.md#the-next-engine) the
+network process showed no trace of such a lookup. A viewer that keeps a session on the TV needs that change first.
 
 The default build includes the source hook in [external.py](../gst/external.py).
 Each process must opt in. With `LUMO_WPE_EXTERNAL=1` and the private

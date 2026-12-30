@@ -513,6 +513,49 @@ Memory is the proportional share of the visit's processes, without the GPU.
 The change sends 353 kB and took 9 s in the guest. No page with `monospace`,
 no film and no online app was opened.
 
+## The next engine
+
+**December 30, 2026 · two ARM guests, not on the TV**
+
+One engine carries everything that was waiting: the [library with the Dolby
+Vision limit](../../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv),
+the [launcher](../../web/runtime/launch.c) that reports how the view ended when a
+helper ends first, and the [fonts](#fonts-without-a-scan). The other 165 files
+are the same bytes as in `ccfba74798db`. The old launcher source still gives the
+launcher on the TV byte for byte.
+
+| | Installed `ccfba74798db` | Next `8d5d4064339f` |
+| --- | --- | --- |
+| First picture, first start | 4.0 s, recorded | 4.1 s |
+| First picture, second start | 1.7 s, recorded | 1.8 s |
+| Memory of the visit | 96.5 MiB, recorded | 96.5 MiB |
+| Twenty more starts | not run | all 20, 1.8 to 3.1 s |
+| `monospace` | the ordinary font | a fixed-width font |
+| Dolby Vision profile 5, if the TV offers it | every level, also 60 fps | levels 01 to 07, up to 30 fps |
+
+**Scrolling is the same.** The first guest ran each engine once, minutes apart on
+a busy computer, and showed 48 ms per frame before and 77 ms after the update. In
+a second guest the engines took turns, three times each. The median frame took 63
+to 67 ms with the installed engine, 56 to 69 ms with the fonts alone and 63 to 65
+ms with the next one. That guest did not measure processor time. While scrolling
+in the first one, the visit and the base used 151 and 160 percent of one core.
+
+**Dolby Vision.** The probe told the engine that the TV can do it, as the base
+does after its player has found out. For profile 5, `isTypeSupported` and
+`canPlayType` accepted levels 01, 06 and 07 and refused 08, 09 and 10. These two and
+`mediaCapabilities` accepted 24 and 30 fps and refused 60. The installed engine
+accepted all of it. Profile 8 is not limited. No film was played.
+
+**The network process** never held up a start. A lookup of the system bus leaves a
+thread behind for some seconds. The network process had none at the first picture of
+the 20 starts, and none at the end of the nine visits in the second guest. The page's
+process had one in six of those nine, so the check can see it. This is why the
+[start change of the desktop browser](../../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
+stays out.
+
+The change sends 60 MB and took 22 s in the guest. It needs 95 MB free. The guest
+has no picture chips of the TV, so these are not times of the TV.
+
 ## What the pixel counts mean
 
 A single 1920 × 1080 BGRA frame uses 8,294,400 bytes. A 3840 × 2160

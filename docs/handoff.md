@@ -23,10 +23,10 @@ Everything else is byte for byte as installed. Built with
 - The next visit updates in standby, wakes once and only reads the trial.
   It confirms nothing. A full restart or power loss during the trial
   brings back `0eedca2cfeaf`. Read the version again after a day of use.
-- Fonts — system `eaacd4040090` with Web Engine `21c1e3e382d2` is ready and not
-  installed. Only the [font part](changes/web.md#fonts-without-a-scan) differs from
-  `9ac5c264bc1b` with `ccfba74798db`. One guest update passed and no start scanned the
-  fonts. It did not open apps faster there. Film check was not run.
+- Web Engine — system `f77729bbe4d5` with engine `8d5d4064339f` is ready and not
+  installed. It adds the [new library, the launcher and the fonts](changes/web.md#the-next-engine)
+  to `9ac5c264bc1b` with `ccfba74798db`, and replaces the package with the fonts alone.
+  Two guests passed. It did not open apps or scroll faster there. No film was played.
 - WebKit — the recipe gave the [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
   `339cff2b…` byte for byte from an empty folder. It now pins the next one, `c5eb08f7…`,
   which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5.
