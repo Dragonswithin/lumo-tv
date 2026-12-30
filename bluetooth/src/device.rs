@@ -371,9 +371,12 @@ async fn connect<'a>(
         let _attempt = Attempt(links);
         match with_deadline(deadline.min(now + limit), central.connect(&config)).await {
             Ok(Ok(link)) if links.borrow_mut().claim(link.handle()) => return Ok(link),
-            // TrouBLE 0.8 reports an unsuccessful LE Connection Complete
-            // as Timeout. Retry that and our own elapsed timer only.
-            Ok(Err(BleHostError::BleHost(Error::Timeout))) | Err(_) => continue,
+            // TrouBLE maps failed completions to Timeout. Also allow the
+            // controller time to leave scanning if Create was disallowed.
+            Ok(Err(BleHostError::BleHost(
+                Error::Timeout | Error::Hci(bt_hci::param::Error::CMD_DISALLOWED),
+            )))
+            | Err(_) => continue,
             Ok(_) => return Err(End::Gone),
         }
     }

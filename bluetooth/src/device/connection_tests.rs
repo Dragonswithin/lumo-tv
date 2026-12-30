@@ -13,6 +13,8 @@ enum Case {
     NoCredit,
     Mixed,
     SecondSucceeds,
+    Busy,
+    BusyOnce,
     Rejected,
     Back,
     Saved,
@@ -42,7 +44,11 @@ fn attempts(case: Case) -> Vec<u16> {
                     assert!(now - before >= Duration::from_millis(250));
                 }
                 trace.borrow_mut().push(op);
-                let status = if case == Case::Rejected { 12 } else { 0 };
+                let status = match (case, trace.borrow().len()) {
+                    (Case::Rejected, _) => 0x12,
+                    (Case::Busy, _) | (Case::BusyOnce, 1) => 0x0c,
+                    _ => 0,
+                };
                 let credit = u8::from(case != Case::NoCredit);
                 send(vec![15, 4, status, credit, 13, 32]);
                 let complete = |status| {
@@ -59,6 +65,7 @@ fn attempts(case: Case) -> Vec<u16> {
                         complete(2);
                         complete(0);
                     }
+                    (Case::BusyOnce, 3) => complete(0),
                     _ => {}
                 }
                 return Ok(());
@@ -100,7 +107,7 @@ fn attempts(case: Case) -> Vec<u16> {
             let result = start.await;
             assert_eq!(
                 result.is_ok(),
-                matches!(case, Case::SecondSucceeds | Case::Mixed)
+                matches!(case, Case::SecondSucceeds | Case::Mixed | Case::BusyOnce)
             );
             if result.is_ok() {
                 return;
@@ -133,11 +140,19 @@ fn attempts(case: Case) -> Vec<u16> {
 }
 
 #[test]
+fn create_disallowed_after_scan_retries_only_within_the_budget() {
+    let pair = [0x200d, 0x200e];
+    assert_eq!(attempts(Case::Busy), pair.repeat(3));
+    assert_eq!(attempts(Case::BusyOnce), [0x200d, 0x200e, 0x200d]);
+    assert_eq!(attempts(Case::Rejected), pair);
+}
+
+#[test]
 fn connection_retry_waits_for_cancel_and_stops_after_three() {
     let pair = [0x200d, 0x200e];
     assert_eq!(attempts(Case::NoCompletion), pair.repeat(3));
     assert_eq!(attempts(Case::SecondSucceeds), [0x200d, 0x200e, 0x200d]);
-    for case in [Case::Rejected, Case::Back, Case::Saved] {
+    for case in [Case::Back, Case::Saved] {
         assert_eq!(attempts(case), pair);
     }
 }
