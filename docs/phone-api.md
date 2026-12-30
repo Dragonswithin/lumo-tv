@@ -54,6 +54,28 @@ Turning off the switch or removing that phone ends the stream. After a
 disconnect, never replay a key whose delivery is uncertain. Casting and
 the soundbar's own controls still need the network.
 
+### Volume keys
+
+A paired controller can read `GET /lumo/volume` over the network or
+Bluetooth. The same access rules apply as for `GET /lumo/bluetooth`.
+There is no PUT. A successful reply has `ITEM.VERSION` equal to `1` and
+one of the following values in `ITEM.TARGET`.
+
+| Target | What a volume key controls now |
+| --- | --- |
+| `TV` | The TV level for its speakers or a variable analog output. |
+| `SOUNDBAR` | The active HDMI-CEC soundbar on the return channel, even if it reports no level. |
+| `NONE` | No adjustable output, standby, or a visible power warning that consumes the next key. |
+
+Optical and fixed analog outputs have their own levels. With TV speakers
+off and no active HDMI soundbar, only Variable analog makes the TV level
+effective. Turning off just the screen leaves volume controls available.
+
+This is a live reading. If the bar disconnects while a key is held,
+the next read follows the new route. The read never presses a key or
+reserves an output. Keep using `/key_command/` and the existing audio
+settings for volume and mute. If the read fails, the target is unknown.
+
 ### Pairing a phone
 
 Open **Menu → System → Set Up a Phone**. With no remote, press

@@ -1245,7 +1245,7 @@ impl Tv {
     /// rules of its own for both.
     fn turn(&mut self, way: Direction, held: bool, now: Instant) -> Option<Order> {
         self.volume_until = Some(now + VOLUME_STAYS);
-        if self.bar.plays() {
+        if self.sound_bar_plays() {
             let wish = if held { Wish::Hold } else { Wish::Step };
             self.wish(wish(way), now);
             return None;

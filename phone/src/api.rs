@@ -27,6 +27,7 @@ use std::time::Instant;
 
 const PLAYER: &str = "/lumo/player";
 const BLUETOOTH: &str = "/lumo/bluetooth";
+const VOLUME: &str = "/lumo/volume";
 
 pub struct Interface {
     pub base: Box<dyn Program>,
@@ -112,6 +113,18 @@ impl Interface {
             inputs::APPS => inputs::installed(&mut *self.base),
             inputs::APP => inputs::current_app(&State::ask(&mut *self.base)?),
             PLAYER => player_transport(&mut *self.base, None),
+            VOLUME => {
+                let lines = self.base.ask(&json!({"order":"volume-target"}))?;
+                let [line] = lines.as_slice() else {
+                    return Err(Refusal::FAILURE);
+                };
+                let Some(target @ ("TV" | "SOUNDBAR" | "NONE")) = line["volume-target"].as_str()
+                else {
+                    return Err(Refusal::FAILURE);
+                };
+                let item = json!({"VERSION":1, "TARGET":target});
+                Ok(Fields::from_iter([("ITEM".into(), item)]))
+            }
             BLUETOOTH => {
                 let lines = self.base.ask(&json!({"order":"bluetooth-remote"}))?;
                 crate::bluetooth::item(&lines)
@@ -137,7 +150,7 @@ impl Interface {
         match path {
             keys::PATH => keys::press(base, body),
             PLAYER => player_transport(base, Some(body)).map(|reply| *fields = reply),
-            inputs::APP | inputs::APPS => Err(Refusal::READ_ONLY_ERROR),
+            inputs::APP | inputs::APPS | VOLUME => Err(Refusal::READ_ONLY_ERROR),
             pairing::START | pairing::PAIR | pairing::CANCEL => {
                 let pairing = &mut self.pairing;
                 let item = pairing.answer(base, &mut self.phones, now, (path, body))?;

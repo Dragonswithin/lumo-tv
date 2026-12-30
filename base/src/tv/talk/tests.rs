@@ -96,6 +96,7 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         "graphics",
         "focus",
         "quick-connect",
+        "volume-target",
         "input",
     ] {
         assert!(asks(order), "{order}");
@@ -109,6 +110,26 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         assert!(!asks(order), "{order}");
     }
     assert!(!only_asks("{\"order\":") && !only_asks(""));
+}
+
+#[test]
+fn volume_target_distinguishes_screen_off_from_standby_and_a_key_that_cancels_sleep() {
+    let mut program = Program::new("");
+    let check = |p: &mut Program, target: &str| {
+        let reply = p.ask(json!({"order":"volume-target"})).unwrap();
+        assert_eq!(reply, Some(json!({"volume-target":target})));
+    };
+    program.set("timers/sleep_timer", "30 minutes");
+    program.now += Duration::from_secs(29 * 60);
+    program.tv.pass(program.now);
+    check(&mut program, "NONE");
+    program.done(json!({"order":"press","key":"louder"}));
+    assert_eq!(program.tv.volume(), 20);
+    check(&mut program, "TV");
+    program.done(json!({"order":"press","key":"listen"}));
+    check(&mut program, "TV");
+    program.done(json!({"order":"press","key":"off"}));
+    check(&mut program, "NONE");
 }
 
 #[test]

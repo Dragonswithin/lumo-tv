@@ -46,6 +46,7 @@
 //! - `{"order":"settings"}` and `{"order":"screen"}` describe the TV for somebody who
 //!   cannot see it, see `report`.
 //! - `{"order":"apps"}` lists installed app IDs, names, availability and locks.
+//! - `{"order":"volume-target"}` asks which output a volume key can control now.
 //! - `{"order":"transport"}` reads the current Player item for a paired phone.
 //!   Include its `id` and an `action` to control it, with `position_ms` only for a seek.
 //!   A successful action returns the same fields with the requested change.
@@ -97,7 +98,7 @@ use crate::dolby;
 use crate::input::Input;
 use crate::keys::Key;
 use crate::settings::cast;
-use crate::settings::general::{CURRENT_INPUT, HUB, PLAYER};
+use crate::settings::general::{CURRENT_INPUT, HUB, PLAYER, VOLUME};
 use crate::settings::modes::Refused;
 use crate::settings::{Kind, Setting, all};
 use crate::signal::Hdr;
@@ -196,6 +197,7 @@ pub fn only_asks(line: &str) -> bool {
         "focus",
         "quick-connect",
         "bluetooth-remote",
+        "volume-target",
         "input",
         "input-counts",
         "apps",
@@ -235,6 +237,7 @@ impl Tv {
             "input-counts" => Some(("input-counts", self.input_counts())),
             "input" => Some(("input", self.shown_input().into())),
             "bluetooth-remote" => Some(("bluetooth-remote", self.remote_info())),
+            "volume-target" => Some(("volume-target", self.volume_target().into())),
             _ => None,
         };
         answer.extend(words.map(|words| Value::Object(vec![words]).to_string()));
@@ -280,6 +283,21 @@ impl Tv {
         };
         answer.push(Value::Object(end).to_string());
         (answer, outcome.ok().flatten().filter(counts))
+    }
+
+    /// Follow the routing of `press` and `turn`. An active bar takes
+    /// keys even when it does not report a level. Without it the TV
+    /// can remember a volume that none of its current outputs follows.
+    fn volume_target(&self) -> &'static str {
+        if self.asleep || (!self.listening && self.timers.warning().is_some()) {
+            "NONE"
+        } else if self.sound_bar_plays() {
+            "SOUNDBAR"
+        } else if self.obstacle(&VOLUME).is_some() {
+            "NONE"
+        } else {
+            "TV"
+        }
     }
 
     /// Why an order does not count, if the TV is not as its sender has seen it.
@@ -331,7 +349,9 @@ impl Tv {
         let key = || key().ok_or("no such key");
         match order {
             "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
-            | "quick-connect" | "apps" | "bluetooth-remote" | "input-counts" => Ok(None),
+            | "quick-connect" | "apps" | "bluetooth-remote" | "volume-target" | "input-counts" => {
+                Ok(None)
+            }
             // This is a separate order so rights::may never admits a
             // phone's regular "do" request through the updater's path.
             UPDATE if self.listening => Err("the screen is off"),

@@ -128,6 +128,72 @@ impl Lab {
 const ASK: &str = "/menu_native/dynamic/tv_settings/audio";
 
 #[test]
+fn volume_target_requires_a_controller_and_only_reads_one_live_value() {
+    let mut lab = Lab::new("volume-rights");
+    let assistant = lab
+        .interface
+        .phones
+        .add_assistant("local", "Reader")
+        .unwrap();
+    for key in [None, Some(assistant.as_str())] {
+        assert_eq!(lab.ask_with(key, "GET", VOLUME, "").code, 403);
+    }
+    assert_eq!(
+        lab.ask("PUT", VOLUME, "{}").body["STATUS"]["RESULT"],
+        "READ_ONLY_ERROR"
+    );
+    assert!(lab.base.borrow().orders.is_empty());
+    let answer = lab.get(VOLUME);
+    assert_eq!(answer["STATUS"]["RESULT"], "SUCCESS");
+    assert_eq!(answer["ITEM"], json!({"VERSION":1,"TARGET":"TV"}));
+    assert_eq!(lab.base.borrow().orders, [json!({"order":"volume-target"})]);
+    lab.base.borrow_mut().runs = false;
+    let lost = lab.get(VOLUME);
+    assert_eq!(lost["STATUS"]["RESULT"], "BUSY");
+    assert!(lost.get("ITEM").is_none());
+}
+
+#[test]
+fn volume_target_follows_a_bar_even_without_a_level_and_rechecks_during_a_hold() {
+    let mut lab = Lab::new("volume-bar");
+    let target = |lab: &mut Lab| lab.get(VOLUME)["ITEM"]["TARGET"].take();
+    lab.hear(&[0x5f, 0x84, 0x10, 0, 5]);
+    assert_eq!(target(&mut lab), "TV"); // Present but not playing.
+    lab.hear(&[0x50, 0xc0]);
+    lab.base
+        .borrow_mut()
+        .tv
+        .return_channel(true, Instant::now());
+    lab.hear(&[0x5f, 0x72, 1]);
+    assert_eq!(target(&mut lab), "SOUNDBAR");
+    lab.hear(&[0x50, 0x7a, 35]);
+    let level = format!("{ASK}/volume");
+    assert_eq!(lab.get(&level)["ITEMS"][0]["VALUE"], 35);
+    let held = r#"{"KEYLIST":[{"CODESET":5,"CODE":1,"ACTION":"KEYDOWN"}]}"#;
+    let pressed = lab.ask("PUT", keys::PATH, held);
+    assert_eq!(pressed.body["STATUS"]["RESULT"], "SUCCESS");
+    assert_eq!(target(&mut lab), "SOUNDBAR");
+    lab.hear(&[0x50, 0xc5]); // Return channel lost before key-up.
+    assert_eq!(target(&mut lab), "TV");
+    assert_eq!(lab.get(&level)["ITEMS"][0]["VALUE"], 20);
+    let released = held.replace("KEYDOWN", "KEYUP");
+    lab.ask("PUT", keys::PATH, &released);
+    assert_eq!(target(&mut lab), "TV");
+}
+
+#[test]
+fn volume_target_ignores_fixed_optical_and_follows_variable_analog() {
+    let mut lab = Lab::new("volume-optical");
+    lab.set("audio/tv_speakers", "Off");
+    assert_eq!(lab.get(VOLUME)["ITEM"]["TARGET"], "NONE");
+    lab.set("audio/digital_audio_out", "Bitstream");
+    lab.play(Format::DolbyDigital, Format::DolbyDigital);
+    assert_eq!(lab.get(VOLUME)["ITEM"]["TARGET"], "NONE");
+    lab.set("audio/analog_audio_out", "Variable");
+    assert_eq!(lab.get(VOLUME)["ITEM"]["TARGET"], "TV");
+}
+
+#[test]
 fn saved_control_returns_after_a_temporary_list_read_error() {
     use std::fs::{Permissions, set_permissions};
     use std::os::unix::fs::PermissionsExt;
