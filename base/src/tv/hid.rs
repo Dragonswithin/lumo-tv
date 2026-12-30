@@ -143,6 +143,7 @@ impl Tv {
     }
 
     pub(crate) fn pointer_frame(&mut self, view: &View, scene: &Scene) {
+        self.touchpad.presented(self.pointer(), Instant::now);
         if !self.accepts_pointer() {
             self.pointer.hide();
             self.pointer.targets.clear();
@@ -324,6 +325,9 @@ impl Tv {
                 if source == Source::Touchpad {
                     let travel = u64::from(x.abs_diff(p.x) + y.abs_diff(p.y));
                     self.touchpad.travel = self.touchpad.travel.saturating_add(travel);
+                    self.touchpad.changed |= travel != 0;
+                } else {
+                    self.touchpad.changed = false;
                 }
                 p.until = Some(now + STAYS);
                 if p.target() != p.down {

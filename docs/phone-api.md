@@ -87,9 +87,11 @@ An assistant or an unpaired phone cannot use it. `GET` returns
 Check again when the screen changes. `URI_NOT_FOUND` means the TV
 does not support this feature.
 
-The pointer works on the input cards, ordinary menu lists, Lumo Hub
-and Lumo Player. It stays out of PIN and text entry, Bluetooth setup,
-Web apps and the HDMI picture itself.
+The touchpad works on the input cards, ordinary menu lists and Lumo Hub.
+It stays out of PIN and text entry, Bluetooth setup, Lumo Player, other
+apps and the HDMI picture itself. In standby or on an unsupported screen,
+the TV still returns version 1 with availability set to false. These
+reads neither wake the TV nor postpone automatic power off.
 
 Send a `PUT` with `VERSION` 1, a random unsigned 32-bit `VISIT` for
 each opening of the pad, a positive `SEQ` starting at 1 and an array
@@ -106,7 +108,7 @@ The TV acknowledges a repeated sequence without applying it again.
 A new visit releases the old one. While holding a button, send at
 least one batch every 400 ms. An empty array keeps the hold alive.
 One second of silence releases both buttons. The TV keeps only local
-totals for movement count and distance. The phone cannot read them.
+counts, movement distance and timing summaries. The phone cannot read them.
 
 ### Pairing a phone
 

@@ -62,6 +62,58 @@ fn four_frames_keep_signed_remainders_and_count_each_move_once() {
     assert_eq!(tv.touchpad_travel(), 114);
     tv.pass(next + SILENCE * 2);
     assert!(tv.touchpad.next().is_none());
+    assert_eq!(tv.touchpad_profile(), (0, 0, false, 0, 0));
+}
+
+#[test]
+fn only_new_visible_positions_count_after_exchange_and_gaps_restart_each_visit() {
+    let now = Instant::now();
+    let mut tv = menu(now);
+    put(&mut tv, "7 1 M 80 4", now);
+    tv.pass(now + PICTURE);
+    assert_eq!(tv.touchpad_profile().0, 0);
+    let first = now + Duration::from_secs(5);
+    tv.touchpad.presented(tv.pointer(), || first);
+    assert_eq!(tv.touchpad_profile(), (1, 0, false, 0, 0));
+    tv.touchpad.presented(tv.pointer(), || panic!());
+    for (step, delay) in [(2, 18_020), (3, 34_021)] {
+        tv.pass(now + PICTURE * step);
+        tv.touchpad
+            .presented(tv.pointer(), || first + Duration::from_micros(delay));
+    }
+    assert_eq!(tv.touchpad_profile(), (3, 18_020, false, 0, 0));
+    let later = now + PICTURE * 5;
+    put(&mut tv, "7 2 M 40 0", later);
+    put(&mut tv, "7 3 M -40 0", later);
+    tv.pass(later + PICTURE * 3);
+    tv.touchpad.presented(tv.pointer(), || panic!());
+    tv.hid(Event::Motion { dx: 30, dy: 0 }, later + PICTURE * 4);
+    tv.touchpad.presented(tv.pointer(), || panic!());
+    assert_eq!(tv.touchpad_profile(), (3, 18_020, false, 0, 0));
+    put(&mut tv, "8 1 M 40 0", later + PICTURE * 5);
+    assert_eq!(tv.touchpad_profile(), (0, 0, false, 0, 0));
+    super::super::tests::render(&mut tv, later + PICTURE * 5);
+    assert_eq!(tv.touchpad_profile(), (1, 0, false, 0, 0));
+}
+
+#[test]
+fn silence_is_measured_from_the_last_fresh_batch_and_only_for_a_held_left_button() {
+    let now = Instant::now();
+    let mut tv = menu(now);
+    put(&mut tv, "1 1 M 80 4 D 1", now);
+    assert!(!tv.touchpad_profile().2);
+    tv.pass(now + PICTURE * 3);
+    assert!(tv.touchpad_profile().2);
+    let last = now + SILENCE / 2;
+    put(&mut tv, "1 2", last);
+    put(&mut tv, "1 2", now + SILENCE);
+    let late = last + Duration::from_millis(1037);
+    put(&mut tv, "1 3", late);
+    assert_eq!(tv.touchpad_profile(), (0, 0, false, 1, 1037));
+    tv.pass(late + SILENCE);
+    put(&mut tv, "2 1 D 1 X", late + SILENCE);
+    tv.pass(late + SILENCE * 2);
+    assert_eq!(tv.touchpad_profile(), (0, 0, false, 1, 1037));
 }
 
 #[test]
@@ -92,6 +144,7 @@ fn cancel_silence_and_changed_visit_never_act_as_up() {
     put(&mut tv, "0 4 D 1", start + SILENCE / 2);
     tv.pass(start + SILENCE);
     assert!(tv.pointer.down.is_none());
+    assert_eq!(tv.touchpad_profile(), (0, 0, false, 1, 1000));
     let later = start + SILENCE;
     assert_eq!(put(&mut tv, "0 5 U 1", later), None);
     put(&mut tv, "0 6 D 1", later);
@@ -126,6 +179,7 @@ fn only_the_owner_can_finish_or_cancel_a_button_press() {
             put(&mut tv, "0 3 U 1", at)
         } else {
             tv.hid(left(Press::Down), at);
+            assert!(!tv.touchpad_profile().2);
             put(&mut tv, "0 2 X", at);
             assert!(tv.touchpad(Batch::read("3 1 U 1").unwrap(), at).is_err());
             tv.hid(left(Press::Up), at)
@@ -148,6 +202,7 @@ fn a_hardware_key_stops_the_glide_and_a_right_click_is_back_once() {
     let next = now + PICTURE * 6;
     put(&mut tv, "7 2 D 2 U 2", next);
     assert!(tv.menu().is_none());
+    assert!(!tv.touchpad_profile().2);
     tv.press(Key::Menu, next);
     put(&mut tv, "7 2 D 2 U 2", next);
     assert!(tv.menu().is_some());

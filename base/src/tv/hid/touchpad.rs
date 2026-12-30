@@ -20,6 +20,13 @@ enum Pending {
     Action(Event),
 }
 
+#[derive(Clone, Copy, Default)]
+struct Frames {
+    count: u64,
+    gap_us: u64,
+    last: Option<Instant>,
+}
+
 #[derive(Clone, Default)]
 pub(in crate::tv) struct Touchpad {
     visit: Option<(u32, u64)>,
@@ -30,6 +37,11 @@ pub(in crate::tv) struct Touchpad {
     expires: Option<Instant>,
     motions: u64,
     pub(super) travel: u64,
+    pub(super) changed: bool,
+    shown: Option<(i32, i32)>,
+    frames: Frames,
+    timeouts: u64,
+    release_ms: u64,
 }
 
 impl std::fmt::Debug for Touchpad {
@@ -45,8 +57,30 @@ impl Touchpad {
             retired: self.retired.clone(),
             motions: self.motions,
             travel: self.travel,
+            frames: Frames {
+                last: None,
+                ..self.frames
+            },
+            timeouts: self.timeouts,
+            release_ms: self.release_ms,
             ..Self::default()
         }
+    }
+
+    // Only acknowledged frames count. Multiple movements before an
+    // exchange can leave the cursor exactly where it was.
+    pub(super) fn presented(&mut self, point: Option<(i32, i32)>, clock: impl FnOnce() -> Instant) {
+        let previous = std::mem::replace(&mut self.shown, point);
+        if !std::mem::take(&mut self.changed) || point.is_none() || previous == point {
+            return;
+        }
+        let now = clock();
+        let frames = &mut self.frames;
+        if let Some(last) = frames.last.replace(now) {
+            let gap = now.saturating_duration_since(last).as_micros() as u64;
+            frames.gap_us = frames.gap_us.max(gap);
+        }
+        frames.count = frames.count.saturating_add(1);
     }
 
     pub(in crate::tv) fn next(&self) -> Option<Instant> {
@@ -149,19 +183,42 @@ impl Tv {
         self.touchpad.travel
     }
 
+    pub(in crate::tv) fn touchpad_profile(&self) -> (u64, u64, bool, u64, u64) {
+        let pad = &self.touchpad;
+        (
+            pad.frames.count,
+            pad.frames.gap_us,
+            pad.buttons[0],
+            pad.timeouts,
+            pad.release_ms,
+        )
+    }
+
     pub(in crate::tv) fn pointer_available(&self) -> bool {
         self.accepts_pointer()
             && self
                 .menu
                 .as_ref()
                 .is_none_or(|m| !m.is_opening() && !m.radio_open())
-            && (self.choice.is_some() || self.menu.is_some() || self.hub_ready())
+            && (self.choice.is_some()
+                || self.menu.is_some()
+                || self.foreground().as_deref() == Some(lumo_line::hub::ID))
     }
 
     fn release_touchpad(&mut self) {
         self.touchpad.clear();
         if self.pointer.source == Source::Touchpad {
             self.pointer.release();
+        }
+    }
+
+    fn expire_touchpad(&mut self, now: Instant) {
+        if let Some(end) = self.touchpad.expires.filter(|end| *end <= now) {
+            if self.touchpad.buttons[0] {
+                self.touchpad.timeouts = self.touchpad.timeouts.saturating_add(1);
+                self.touchpad.release_ms = (SILENCE + (now - end)).as_millis() as u64;
+            }
+            self.release_touchpad();
         }
     }
 
@@ -187,9 +244,7 @@ impl Tv {
             }
         }
         let mut samples = batch.events.as_slice();
-        if self.touchpad.expires.is_some_and(|end| end <= now) {
-            self.release_touchpad();
-        }
+        self.expire_touchpad(now);
         // A leading Cancel immediately discards a pending gesture. A
         // later one follows earlier presses and releases in this batch.
         if let [Sample::Cancel, rest @ ..] = samples {
@@ -215,6 +270,10 @@ impl Tv {
             }
             samples = &[];
         }
+        if self.touchpad.visit.is_none() {
+            self.touchpad.frames = Frames::default();
+            self.touchpad.changed = false;
+        }
         self.touchpad.visit = Some((batch.visit, batch.seq));
         if samples.is_empty() && !batch.events.is_empty() {
             return Ok(None);
@@ -227,8 +286,9 @@ impl Tv {
     }
 
     pub(in crate::tv) fn touchpad_frame(&mut self, now: Instant) -> Option<Order> {
-        let expires = self.touchpad.expires?;
-        if now >= expires || !self.pointer_available() {
+        self.expire_touchpad(now);
+        self.touchpad.expires?;
+        if !self.pointer_available() {
             self.release_touchpad();
             return None;
         }

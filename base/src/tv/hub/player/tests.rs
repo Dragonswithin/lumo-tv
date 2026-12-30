@@ -106,6 +106,7 @@ fn foreground_player_requires_presentation_and_hides_private_pages() {
     assert_eq!(tv.foreground(), None);
     tv.presented(&scene(&tv, false));
     assert_eq!(tv.foreground().as_deref(), Some("lumohub"));
+    assert!(tv.pointer_available());
     press(&mut tv, Key::Ok, now);
     assert_eq!(tv.foreground(), None);
     let mut tv = open(now);
@@ -114,6 +115,7 @@ fn foreground_player_requires_presentation_and_hides_private_pages() {
     assert_eq!(tv.foreground(), None);
     tv.presented(&scene(&tv, false));
     assert_eq!(tv.foreground().as_deref(), Some("lumoplayer"));
+    assert!(!tv.pointer_available());
     press(&mut tv, Key::Menu, now);
     assert_eq!(tv.foreground(), None);
     tv.hub_running(false, now);

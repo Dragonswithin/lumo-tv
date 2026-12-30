@@ -76,6 +76,7 @@ fn foreground_reports_no_local_counters_or_destination_under_a_pin() {
     let mut t = tv(now, "run.hdmi1.5.9.21", link("next", "run.hdmi1.6.9.22"));
     t.presented(&scene(&t, false));
     assert_eq!(t.foreground().as_deref(), Some("app.hdmi1"));
+    assert!(!t.pointer_available());
     key(&mut t, Key::Ok, now);
     assert_eq!(t.foreground(), None);
     let mut t = apps(now);

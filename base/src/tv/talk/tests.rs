@@ -138,8 +138,29 @@ fn pointer_read_is_quiet_and_bad_batches_have_no_effect() {
     }
     assert_eq!(
         p.ask(json!({"order":"pointer-counts"})),
-        Ok(Some(json!({"pointer-counts":{"moves":1,"travel":21}})))
+        Ok(Some(
+            json!({"pointer-counts":{"moves":1,"travel":21,"frames":0,"gap_us":0,"held":false,"timeouts":0,"release_ms":0}})
+        ))
     );
+}
+
+#[test]
+fn pointer_polls_neither_keep_the_tv_awake_nor_turn_it_on() {
+    for seconds in [2, 3] {
+        let mut p = Program::new("power_mode = Quick Start\n");
+        p.tv.picture(None, p.now);
+        let start = p.now;
+        for elapsed in (0..=720).step_by(seconds) {
+            p.now = start + Duration::from_secs(elapsed);
+            p.tv.pass(p.now);
+            assert_eq!(
+                p.ask(json!({"order":"pointer"})),
+                Ok(Some(json!({"pointer":false})))
+            );
+            assert_eq!(p.tv.is_asleep(), elapsed >= 600);
+        }
+        assert!(p.orders.is_empty());
+    }
 }
 
 #[test]

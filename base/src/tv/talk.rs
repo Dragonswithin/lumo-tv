@@ -237,13 +237,21 @@ impl Tv {
                 Value::Object(vec![("code", self.quick_connect_code().into())]),
             )),
             // Local test totals only. No coordinates or per-controller history.
-            "pointer-counts" => Some((
-                "pointer-counts",
-                Value::Object(vec![
-                    ("moves", (self.touchpad_count() as i64).into()),
-                    ("travel", (self.touchpad_travel() as i64).into()),
-                ]),
-            )),
+            "pointer-counts" => {
+                let (frames, gap, held, timeouts, release) = self.touchpad_profile();
+                Some((
+                    "pointer-counts",
+                    Value::Object(vec![
+                        ("moves", (self.touchpad_count() as i64).into()),
+                        ("travel", (self.touchpad_travel() as i64).into()),
+                        ("frames", (frames as i64).into()),
+                        ("gap_us", (gap as i64).into()),
+                        ("held", held.into()),
+                        ("timeouts", (timeouts as i64).into()),
+                        ("release_ms", (release as i64).into()),
+                    ]),
+                ))
+            }
             "input-counts" => Some(("input-counts", self.input_counts())),
             "input" => Some(("input", self.shown_input().into())),
             "bluetooth-remote" => Some(("bluetooth-remote", self.remote_info())),
