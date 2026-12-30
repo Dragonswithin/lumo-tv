@@ -59,6 +59,67 @@ fn full_interrupt_packets_deliver_discovery_events_without_a_following_packet() 
         assert!(report.reports.iter().all(|r| r.is_ok()));
         let parts = event.chunks(16).collect::<Vec<_>>();
         assert_eq!(feed(&mut events(), &parts), [event.as_slice()]);
+        if event.len().is_multiple_of(16) {
+            for next in [
+                ad(45).as_slice(),
+                STOP,
+                ACCEPTED,
+                CONNECTION,
+                COMPLETED,
+                DISCONNECT,
+            ] {
+                let mut input = events();
+                let mut got = feed(&mut input, &parts);
+                got.extend(feed(&mut input, &[&[0xb7]]));
+                got.extend(feed(&mut input, &next.chunks(16).collect::<Vec<_>>()));
+                assert_eq!(got, [event.as_slice(), next]);
+            }
+        }
+    }
+}
+
+#[test]
+fn stray_before_a_real_empty_transfer_cannot_join_the_next_header() {
+    let report = ad(32);
+    let mut input = events();
+    let got = feed(&mut input, &[&report[..16], &report[16..], &[0], &[], STOP]);
+    assert_eq!(got, [report.as_slice(), STOP]);
+    assert_eq!(input.discarded, 0);
+}
+
+#[test]
+fn one_byte_remaining_at_the_end_of_an_event_is_payload() {
+    let mut report = ad(33);
+    report[32] = 0xba;
+    let mut input = events();
+    let got = feed(
+        &mut input,
+        &[&report[..16], &report[16..32], &report[32..], STOP],
+    );
+    assert_eq!(got, [report.as_slice(), STOP]);
+}
+
+#[test]
+fn a_one_byte_prefix_must_not_turn_the_next_le_event_code_into_a_length() {
+    // Reconstruct the eight observed header/length combinations with
+    // synthetic reports. Their original contents were never recorded.
+    for (prefix, total) in [
+        (0, 43),
+        (0, 45),
+        (0, 46),
+        (183, 45),
+        (186, 25),
+        (186, 46),
+        (195, 25),
+        (195, 45),
+    ] {
+        let mut input = events();
+        let report = ad(32);
+        let next = ad(total - 1);
+        let mut got = feed(&mut input, &[&report[..16], &report[16..], &[prefix]]);
+        got.extend(feed(&mut input, &next.chunks(16).collect::<Vec<_>>()));
+        assert_eq!(got, [report, next]);
+        assert_eq!(input.discarded, 0);
     }
 }
 

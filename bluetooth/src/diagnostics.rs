@@ -17,6 +17,7 @@ static REASON: AtomicU8 = AtomicU8::new(0);
 static COMMAND: AtomicU32 = AtomicU32::new(0);
 static RETRIES: AtomicU32 = AtomicU32::new(0);
 static INTERLEAVED: AtomicU32 = AtomicU32::new(0);
+static STRAYS: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 static ENDPOINTS: [Endpoint; 2] = [const { Endpoint::new() }; 2];
 static SHAPES: [AtomicU32; 6] = [const { AtomicU32::new(0) }; 6];
 
@@ -69,6 +70,9 @@ pub fn partial(events: bool) {
 }
 pub fn interleaved() {
     count(&INTERLEAVED);
+}
+pub fn stray(after_full: bool) {
+    count(&STRAYS[usize::from(!after_full)]);
 }
 pub fn wrong_length(events: bool) {
     count(&endpoint(events).wrong_length);
@@ -275,6 +279,7 @@ pub fn finish(success: bool, panic: Option<&std::panic::PanicHookInfo<'_>>) {
     totals(&mut raw, &RETRIES, &ENDPOINTS, &INTERLEAVED, &SHAPES);
     mismatch::write(&mut raw);
     TRACKER.write(&mut raw);
+    lumo_line::radio::end::write_strays(&mut raw, STRAYS[0].load(Relaxed), STRAYS[1].load(Relaxed));
     // Never wait, including for a panic inside the event observer itself.
     if let Ok(history) = HISTORY.try_lock() {
         history.write(&mut raw, Instant::now());

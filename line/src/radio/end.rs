@@ -86,7 +86,9 @@ pub const BUCKETS: usize = 8;
 const TAG: [u8; 4] = [0, 1, BUCKETS as u8, 12];
 const TABLE: usize = PREFIX + TAG.len();
 pub const CONNECTIONS: usize = TABLE + BUCKETS * 12;
-pub const SIZE: usize = CONNECTIONS + 20;
+pub const STRAYS: usize = CONNECTIONS + 20;
+const STRAY_TAG: [u8; 4] = [0, 1, 2, 4];
+pub const SIZE: usize = STRAYS + 12;
 const _: () = assert!(SIZE <= 384);
 pub struct Report(pub [u8; SIZE]);
 
@@ -118,7 +120,7 @@ pub struct Connections {
 
 impl Connections {
     pub fn write(self, raw: &mut [u8; SIZE]) {
-        let out = &mut raw[CONNECTIONS..];
+        let out = &mut raw[CONNECTIONS..STRAYS];
         let (status, ms) = self.complete.unwrap_or_default();
         out[..4].copy_from_slice(&[0, 1, u8::from(self.complete.is_some()), status]);
         out[4..8].copy_from_slice(&self.attempts.to_le_bytes());
@@ -150,9 +152,25 @@ impl fmt::Display for Connections {
     }
 }
 
+/// One-byte transfers at event boundaries, after a full final USB
+/// packet and elsewhere. This extension carries no packet data.
+pub fn write_strays(raw: &mut [u8; SIZE], after_full: u32, elsewhere: u32) {
+    let out = &mut raw[STRAYS..];
+    out[..4].copy_from_slice(&STRAY_TAG);
+    out[4..8].copy_from_slice(&after_full.to_le_bytes());
+    out[8..].copy_from_slice(&elsewhere.to_le_bytes());
+}
+
 impl Report {
+    pub fn strays(&self) -> Option<[u32; 2]> {
+        let [tag, full, other] = *self.0[STRAYS..].as_chunks::<4>().0 else {
+            return None;
+        };
+        (tag == STRAY_TAG).then(|| [u32::from_le_bytes(full), u32::from_le_bytes(other)])
+    }
+
     pub fn connections(&self) -> Option<Connections> {
-        let fields = self.0[CONNECTIONS..].as_chunks::<4>().0;
+        let fields = self.0[CONNECTIONS..STRAYS].as_chunks::<4>().0;
         let [0, 1, present @ 0..=1, status] = fields[0] else {
             return None;
         };

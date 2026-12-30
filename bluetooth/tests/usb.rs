@@ -218,6 +218,16 @@ fn inject(bus: &Bus) {
             }
             return;
         }
+        "strays" => {
+            for size in [16, 32, 48, 30] {
+                send(&event(size, false, 1));
+                bus.send(Ok(vec![0xba]));
+            }
+            // The last mouse report ends with a genuine one-byte tail.
+            // All fifteen transfers fit in one turn of the virtual bus.
+            send(&event(33, false, 2));
+            return;
+        }
         "empty16" | "empty32" | "empty48" => {
             let n = bus.case[5..].parse().unwrap();
             send(&event(n, false, 1));
@@ -461,7 +471,7 @@ fn usb_child() {
     if let Some(count) = interleaved_count(&bus.case) {
         assert_eq!(queue.fragments, 2 * count as usize);
     }
-    if interleaved_count(&bus.case).is_some() || bus.case == "missing" {
+    if interleaved_count(&bus.case).is_some() || matches!(bus.case.as_str(), "missing" | "strays") {
         // Only this child's private pipe receives the fixed exit report
         // and count of genuine controller replies. No per-packet logging.
         diagnostics::finish(result.is_ok(), None);
@@ -517,7 +527,7 @@ fn check(case: &str) {
         .stdin(Stdio::from(OwnedFd::from(worker)))
         .stdout(Stdio::null())
         .stderr(
-            if interleaved_count(case).is_some() || matches!(case, "missing" | "busy") {
+            if interleaved_count(case).is_some() || matches!(case, "missing" | "busy" | "strays") {
                 Stdio::piped()
             } else {
                 Stdio::inherit()
@@ -627,6 +637,15 @@ fn check(case: &str) {
             check_delivery(child.stderr.take().unwrap(), count, 0);
             assert!(first && last, "lost a complete input advertisement");
         }
+        if case == "strays" {
+            let mut raw = [0; end::SIZE];
+            child.stderr.take().unwrap().read_exact(&mut raw).unwrap();
+            let report = end::Report(raw);
+            assert_eq!(report.strays(), Some([3, 1]));
+            assert!(report.mismatches().is_none());
+            assert!(report.to_string().contains("partial 0 skipped 0"));
+            assert!(first && last);
+        }
         if case == "missing" {
             check_delivery(child.stderr.take().unwrap(), 0, 1);
         }
@@ -641,6 +660,11 @@ fn check(case: &str) {
             assert!(first, "lost a complete input advertisement");
         }
     }
+}
+
+#[test]
+fn isolated_bytes_count_separately_after_full_and_short_packets() {
+    check("strays");
 }
 
 #[test]

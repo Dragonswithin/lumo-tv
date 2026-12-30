@@ -403,12 +403,11 @@ fn clean() -> Result<()> {
 }
 
 fn read_report(mut pipe: impl Read) -> Result<lumo_line::radio::end::Report> {
-    use lumo_line::radio::end::{CONNECTIONS, PREFIX, Report, SIZE};
+    use lumo_line::radio::end::{CONNECTIONS, PREFIX, Report, SIZE, STRAYS};
     let mut raw = [0; SIZE];
     pipe.read_exact(&mut raw[..PREFIX])?;
-    // Older workers stop after the link history or mismatch table.
-    // Use only complete extensions.
-    for (start, end) in [(PREFIX, CONNECTIONS), (CONNECTIONS, SIZE)] {
+    // Each older worker may stop after any complete extension.
+    for (start, end) in [(PREFIX, CONNECTIONS), (CONNECTIONS, STRAYS), (STRAYS, SIZE)] {
         if pipe.read_exact(&mut raw[start..end]).is_err() {
             raw[start..].fill(0);
             break;
@@ -423,6 +422,9 @@ fn report(child: &mut Child, status: std::process::ExitStatus) {
         crate::note!("Bluetooth worker {report}");
         if let Some(counts) = report.mismatches() {
             crate::note!("Bluetooth mismatches {counts}");
+        }
+        if let Some([full, other]) = report.strays() {
+            crate::note!("Bluetooth stray bytes after full {full} elsewhere {other}");
         }
         if let Some(counts) = report.connections() {
             crate::note!("Bluetooth connections {counts}");
@@ -493,7 +495,7 @@ mod tests {
     #[test]
     fn report_accepts_old_workers_and_only_complete_mismatch_tables() {
         use lumo_line::radio::end::{
-            BUCKETS, CONNECTIONS, Connections, PREFIX, SIZE, write_mismatches,
+            BUCKETS, CONNECTIONS, Connections, PREFIX, SIZE, STRAYS, write_mismatches, write_strays,
         };
         let mut raw = [0; SIZE];
         raw[11] = 16;
@@ -508,15 +510,18 @@ mod tests {
             zero_credits: 0,
         };
         counts.write(&mut raw);
+        write_strays(&mut raw, 358, 1);
         assert!(read_report(&raw[..PREFIX - 1]).is_err());
         for n in PREFIX..SIZE {
             let report = read_report(&raw[..n]).unwrap();
             assert!(report.to_string().contains(" read 16"));
             assert_eq!(report.mismatches().is_some(), n >= CONNECTIONS);
-            assert!(report.connections().is_none());
+            assert_eq!(report.connections(), (n >= STRAYS).then_some(counts));
+            assert!(report.strays().is_none());
         }
         let report = read_report(&raw[..]).unwrap();
         assert_eq!(report.connections(), Some(counts));
+        assert_eq!(report.strays(), Some([358, 1]));
         assert!(
             report
                 .mismatches()
@@ -527,6 +532,7 @@ mod tests {
         raw[PREFIX..].fill(b'x');
         assert!(read_report(&raw[..]).unwrap().mismatches().is_none());
         assert!(read_report(&raw[..]).unwrap().connections().is_none());
+        assert!(read_report(&raw[..]).unwrap().strays().is_none());
     }
 
     fn descriptor() -> Vec<u8> {

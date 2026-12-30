@@ -89,6 +89,11 @@ const IDLE: Duration = Duration::from_millis(100);
 
 /// USB transfer boundaries can fall inside one HCI packet. Do not
 /// search inside a transfer for a new header, especially in HID data.
+/// A complete event ending on a full 16-byte interrupt packet may be
+/// followed by one stray byte. Retaining it makes the next LE event
+/// code (0x3e) look like a length of 62. A short interrupt transfer
+/// ends a packet, so one byte alone cannot start a two-byte header.
+/// Within a pending event a one-byte final transfer is legitimate.
 #[derive(Default)]
 struct Reader {
     events: bool,
@@ -98,6 +103,7 @@ struct Reader {
     discarded: u8,
     empty_since: Option<Instant>,
     last_event: Option<Instant>,
+    after_full: bool,
 }
 
 impl Reader {
@@ -150,6 +156,7 @@ impl Reader {
     fn discard(&mut self) -> io::Result<()> {
         diagnostics::partial(self.events);
         self.bytes.clear();
+        self.after_full = false;
         self.deadline = None;
         self.gap = false;
         self.discarded += 1;
@@ -165,6 +172,7 @@ impl Reader {
         // Reader receipt after queue reordering, not bus or controller time.
         // A batch of released completions may share one timestamp. Include
         // successful empty transfers and interleaved events, never errors.
+        let after_full = std::mem::take(&mut self.after_full);
         let previous = if self.events && input.is_ok() {
             self.last_event.replace(now)
         } else {
@@ -190,6 +198,10 @@ impl Reader {
             other => other?,
         };
         if self.events {
+            if data.len() == 1 && self.bytes.is_empty() {
+                diagnostics::stray(after_full);
+                return Ok(None);
+            }
             let expected = self
                 .size(&self.bytes)
                 .map(|size| (size - self.bytes.len()).min(16));
@@ -267,6 +279,7 @@ impl Reader {
         if size > 259 || self.bytes.len() > size {
             self.discard()?;
         } else if self.bytes.len() == size {
+            self.after_full = self.events && size.is_multiple_of(16);
             self.discarded = 0;
             self.deadline = None;
             return Ok(Some(std::mem::take(&mut self.bytes)));
@@ -320,11 +333,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_transfers_between_packets_and_inside_headers_and_bodies_keep_every_byte() {
+    fn empty_transfers_inside_packets_keep_real_data_including_a_split_bulk_header() {
         let now = Instant::now();
         for (events, packet) in [(true, event(32)), (false, ACL.to_vec())] {
             let mut input = reader(events);
-            for split in [1, packet.len() / 2] {
+            // Only bulk accepts a split header. LE ACL here is at most
+            // 27 data bytes plus four header bytes on a 512-byte endpoint.
+            for &split in if events { &[16][..] } else { &[1, 8][..] } {
                 assert!(input.receive(Ok(&[]), now).unwrap().is_none());
                 assert!(input.receive(Ok(&packet[..split]), now).unwrap().is_none());
                 assert!(input.receive(Ok(&[]), now).unwrap().is_none());
@@ -336,6 +351,18 @@ mod tests {
                 assert!(got.as_ref() == Some(&packet));
             }
         }
+    }
+
+    #[test]
+    fn full_le_acl_payload_is_short_on_the_bulk_endpoint() {
+        let mut acl = [0; 31];
+        acl[..8].copy_from_slice(&[1, 32, 27, 0, 23, 0, 4, 0]);
+        let mut input = reader(false);
+        let now = Instant::now();
+        assert_eq!(input.receive(Ok(&acl), now).unwrap().unwrap(), acl);
+        assert!(!input.after_full);
+        assert!(input.receive(Ok(&acl[..1]), now).unwrap().is_none());
+        assert_eq!(input.receive(Ok(&acl[1..]), now).unwrap().unwrap(), acl);
     }
 
     #[test]

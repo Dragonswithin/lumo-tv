@@ -39,6 +39,14 @@ The interrupt read size is fixed at 16 bytes. The exit report splits
 length mismatches by expected and actual piece size and by the time
 since the previous piece reached the reader (under 2 ms or longer).
 
+A one-byte interrupt transfer at an event boundary cannot contain an
+event header. The reader drops just that byte and counts whether the
+previous event ended on a full 16-byte packet. The two totals let a
+search show how often this follows a full packet and how often it
+happens elsewhere. A one-byte tail within a report stays part of it.
+The 512-byte bulk endpoint keeps its own framing. With a 27-byte LE
+payload and a four-byte header, this radio never fills that endpoint.
+
 The worker accepts empty USB transfers between or within packets on
 both endpoints. It backs off on an empty read, and fails after a full
 second of consecutive empty reads. Following an interrupted partial
