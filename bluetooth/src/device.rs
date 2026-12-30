@@ -107,10 +107,11 @@ async fn discover(client: &Client<'_>, link: &ConnectionRef<'_>) -> Result<Layou
         .read_handle(handle, &mut bytes)
         .await
         .map_err(|_| End::Unsupported)?;
-    let map = Descriptor::parse(&bytes[..size]).ok_or(End::Unsupported)?;
-    if map.kind() == Kind::Keyboard && !link.security_level().is_ok_and(|s| s.authenticated()) {
-        return Err(End::Unsupported);
-    }
+    let map = Descriptor::for_link(
+        &bytes[..size],
+        link.security_level().is_ok_and(|s| s.authenticated()),
+    )
+    .ok_or(End::Unsupported)?;
     let mut layout = Layout {
         map,
         reports: Vec::new(),
@@ -231,6 +232,9 @@ async fn reports(
                     return Err(End::Unsupported);
                 }
                 for event in out.drain(..) {
+                    if event == Input::Cancel {
+                        repeat = None;
+                    }
                     if let Input::Key { code, value } = event {
                         if value == 1
                             && matches!(code,2..=14|16..=27|30..=41|43..=53|57|71..=83|103|105|106|108|111)

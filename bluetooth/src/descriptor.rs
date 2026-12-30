@@ -60,12 +60,11 @@ struct Collection {
 
 #[derive(Clone, Copy)]
 enum Action {
-    Zero,
     Key(u16),
     Array(Usage),
     Relative(usize, i32),
     Pad(Usage),
-    Hat { nullable: bool },
+    Hat,
 }
 
 struct Field {
@@ -74,6 +73,7 @@ struct Field {
     low: i32,
     high: i32,
     action: Action,
+    pointer: bool,
 }
 
 struct Report {
@@ -89,6 +89,7 @@ pub(crate) struct Descriptor {
     pad: Pad,
     // Some pads use Z and Rz for triggers, others for the second stick.
     rx_ry: bool,
+    invalid: u8,
 }
 
 fn signed(value: u32, width: usize) -> i32 {
@@ -115,6 +116,7 @@ impl Descriptor {
             reports: Vec::new(),
             pad: Pad::default(),
             rx_ry: false,
+            invalid: 0,
         };
         let (mut g, mut local) = (Globals::default(), Local::default());
         let mut saved = Vec::new();
@@ -125,14 +127,14 @@ impl Descriptor {
             let (data, tail) = rest.split_at_checked(n)?;
             map = tail;
             let tag = prefix & 0xfc;
-            if (n == 0) != matches!(tag, 0xa4 | 0xb4 | 0xc0) {
+            if n != 0 && matches!(tag, 0xa4 | 0xb4 | 0xc0) {
                 return None;
             }
             let value = data
                 .iter()
                 .rev()
                 .fold(0u32, |v, b| (v << 8) | u32::from(*b));
-            let sign = || signed(value, n * 8);
+            let sign = || if n == 0 { 0 } else { signed(value, n * 8) };
             let upper = |low| {
                 if low < 0 {
                     Some(sign())
@@ -156,6 +158,9 @@ impl Descriptor {
                 0x94 => g.count = value as usize,
                 0xa4 if saved.len() < DEPTH => saved.push(g),
                 0xb4 => g = saved.pop()?,
+                // Designator and string indices/ranges describe the controls.
+                // They do not supply usages or consume bits in the report.
+                0x38 | 0x48 | 0x58 | 0x78 | 0x88 | 0x98 => {}
                 0x08 if local.first.is_none() => local.add(usage, usage)?,
                 0x18 if local.first.is_none() => local.first = Some(usage),
                 0x28 => {
@@ -217,10 +222,35 @@ impl Descriptor {
         if result.reports.len() > 1 && result.reports.iter().any(|r| r.id == 0) {
             return None;
         }
-        result
-            .reports
-            .retain(|r| r.fields.iter().any(|f| !matches!(f.action, Action::Zero)));
+        if result.kind == Kind::Controller {
+            // The Share button in the gamepad collection belongs to the
+            // game, but a sibling keyboard must never control TV settings.
+            for report in &mut result.reports {
+                report
+                    .fields
+                    .retain(|f| matches!(f.action, Action::Pad(_) | Action::Hat));
+            }
+        }
+        result.reports.retain(|r| !r.fields.is_empty());
         (!result.reports.is_empty()).then_some(result)
+    }
+
+    /// A mouse may advertise an extra keyboard for shortcuts. With
+    /// encryption alone restrict it to the pointer, buttons and wheel.
+    /// Keep each field's original bit offset, even within a shared ID.
+    pub(crate) fn for_link(bytes: &[u8], authenticated: bool) -> Option<Self> {
+        let mut map = Self::parse(bytes)?;
+        if !authenticated && matches!(map.kind, Kind::Keyboard | Kind::Mouse) {
+            for r in &mut map.reports {
+                r.fields.retain(|f| f.pointer);
+            }
+            map.reports.retain(|r| !r.fields.is_empty());
+            if map.reports.is_empty() {
+                return None;
+            }
+            map.kind = Kind::Mouse;
+        }
+        Some(map)
     }
 
     fn input(
@@ -249,24 +279,21 @@ impl Descriptor {
             return None;
         }
         let Collection { app, wheel } = collection;
-        if app == Kind::Unknown {
+        if app == Kind::Unknown || flags & 1 != 0 {
             return Some(());
         }
-        let constant = flags & 1 != 0;
         let relative = flags & 4 != 0;
-        if !constant && (g.size > 16 || g.low >= g.high || flags & !0x46 != 0) {
+        if g.size > 16 || g.low >= g.high || flags & !0x46 != 0 {
             return None;
         }
-        if !constant {
+        {
             let top = 1_i32 << (g.size - usize::from(g.low < 0));
             if g.low < -top || g.high >= top {
                 return None;
             }
         }
         for i in 0..g.count {
-            let action = if constant {
-                Action::Zero
-            } else if flags & 2 == 0 {
+            let action = if flags & 2 == 0 {
                 // A selector indexes the declared range, starting at
                 // Logical Minimum. Never trust a selector as a key code.
                 let &[((page, first), last)] = local.groups.as_slice() else {
@@ -297,9 +324,7 @@ impl Descriptor {
                         if !matches!((g.low, g.high), (1, 8) | (0, 7)) {
                             return None;
                         }
-                        Action::Hat {
-                            nullable: flags & 0x40 != 0,
-                        }
+                        Action::Hat
                     }
                     (Kind::Controller, (1, 0x30..=0x35) | (2, 0xc4 | 0xc5), false) => {
                         self.rx_ry |= matches!(usage, (1, 0x33 | 0x34));
@@ -319,23 +344,22 @@ impl Descriptor {
                     _ => continue,
                 }
             };
-            if !constant {
-                self.kind = match (self.kind, app) {
-                    (Kind::Unknown, kind) => kind,
-                    (Kind::Controller, Kind::Controller) => Kind::Controller,
-                    // Game controls must stay in the foreground app.
-                    (Kind::Controller, _) | (_, Kind::Controller) => return None,
-                    (Kind::Keyboard, _) | (_, Kind::Keyboard) => Kind::Keyboard,
-                    (Kind::Mouse, _) | (_, Kind::Mouse) => Kind::Mouse,
-                    _ => Kind::Remote,
-                };
-            }
+            self.kind = match (self.kind, app) {
+                (Kind::Controller, _) | (_, Kind::Controller) => Kind::Controller,
+                (Kind::Keyboard, _) | (_, Kind::Keyboard) => Kind::Keyboard,
+                (Kind::Mouse, _) | (_, Kind::Mouse) => Kind::Mouse,
+                _ => Kind::Remote,
+            };
+            let pointer = app == Kind::Mouse
+                && flags & 2 != 0
+                && matches!(local.usage(i), Some((1, 0x30 | 0x31 | 0x38) | (9, _)));
             report.fields.push(Field {
                 bit: start + g.size * i,
                 width: g.size,
                 low: g.low,
                 high: g.high,
                 action,
+                pointer,
             });
         }
         Some(())
@@ -349,9 +373,23 @@ impl Descriptor {
         self.reports.iter().any(|r| r.id == id)
     }
 
-    /// A bad notification changes neither held controls nor the caller's
-    /// output. A disconnect discards this descriptor and cancels the device.
+    /// A lost or malformed report releases held keys (including repeats).
+    /// Sixteen consecutive failures indicate an incompatible report layout.
     pub(crate) fn report(&mut self, id: u8, data: &[u8], out: &mut Vec<Input>) -> bool {
+        if self.decode(id, data, out) {
+            self.invalid = 0;
+            return true;
+        }
+        for r in &mut self.reports {
+            r.held = Keys::default();
+        }
+        self.pad = Pad::default();
+        out.push(Input::Cancel);
+        self.invalid = self.invalid.saturating_add(1);
+        self.invalid < 16
+    }
+
+    fn decode(&mut self, id: u8, data: &[u8], out: &mut Vec<Input>) -> bool {
         let Some(index) = self.reports.iter().position(|r| r.id == id) else {
             return false;
         };
@@ -422,28 +460,21 @@ impl Field {
             .rev()
             .fold(0u64, |v, b| (v << 8) | u64::from(*b));
         let raw = ((raw >> (self.bit % 8)) & ((1u64 << self.width) - 1)) as u32;
-        if matches!(self.action, Action::Zero) {
-            return (raw == 0).then_some(());
-        }
         let value = if self.low < 0 {
             signed(raw, self.width)
         } else {
             raw as i32
         };
-        if !(self.low..=self.high).contains(&value) {
-            // The two common encodings are 1..8 with zero neutral,
-            // and 0..7 with eight or all ones neutral.
-            if matches!(self.action, Action::Hat { nullable: true })
-                && ((self.low == 1 && value == 0)
-                    || (self.low == 0 && (value == 8 || value == (1 << self.width) - 1)))
-            {
+        let valid = (self.low..=self.high).contains(&value);
+        if !valid && !matches!(self.action, Action::Pad(_)) {
+            // Null values contribute no key or motion. Hat state is
+            // shared between report IDs, so explicitly release it.
+            if matches!(self.action, Action::Hat) {
                 next.pad.hat = 0;
-                return Some(());
             }
-            return None;
+            return Some(());
         }
         match self.action {
-            Action::Zero => {}
             Action::Key(code) => {
                 if value != 0 {
                     next.held.press(code)?
@@ -462,11 +493,14 @@ impl Field {
             Action::Relative(index, unit) => {
                 next.motion[index] = next.motion[index].checked_add(value * unit)?;
             }
-            Action::Hat { .. } => next.pad.hat = (value - self.low + 1) as u8,
+            Action::Hat => next.pad.hat = (value - self.low + 1) as u8,
             Action::Pad(usage) => {
                 let pad = &mut next.pad;
                 // Round the full declared range to our wire units.
                 let scale = |limit: u32| {
+                    if !valid {
+                        return if limit == 65535 { 32768 } else { 0 };
+                    }
                     let range = (self.high - self.low) as u32;
                     (((value - self.low) as u32 * limit + range / 2) / range) as u16
                 };
@@ -481,13 +515,13 @@ impl Field {
                     (2, 0xc4) => pad.triggers[1] = scale(1023),
                     (9, 1..=15) => {
                         let mask = 1u16 << (usage.1 - 1);
-                        if value == 0 {
+                        if !valid || value == 0 {
                             pad.buttons &= !mask
                         } else {
                             pad.buttons |= mask
                         }
                     }
-                    (12, 0xb2) => pad.share = value != 0,
+                    (12, 0xb2) => pad.share = valid && value != 0,
                     _ => return None,
                 }
             }
@@ -699,31 +733,70 @@ mod tests {
     }
 
     #[test]
-    fn invalid_values_never_change_a_chord_or_other_output() {
-        let mut d = Descriptor::parse(&map(KEYBOARD)).unwrap();
+    fn unauthenticated_mouse_never_sends_keys_or_consumer_controls() {
+        assert!(Descriptor::for_link(&map(KEYBOARD), false).is_none());
+        assert!(Descriptor::for_link(&map(KEYBOARD), true).is_some());
+        let composite = [map(KEYBOARD), map(MOUSE), map(REMOTE)].concat();
+        let mut d = Descriptor::for_link(&composite, false).unwrap();
+        assert!(d.kind() == Kind::Mouse && !d.accepts(2));
         let mut out = Vec::new();
-        assert!(d.report(1, &[1, 0, 4, 0, 0, 0, 0, 0], &mut out));
-        let before = out.clone();
-        for invalid in [
-            [0, 0, 1, 0, 0, 0, 0, 0],
-            [0, 0, 9, 9, 0, 0, 0, 0],
-            [0, 1, 0, 0, 0, 0, 0, 0],
-            [0, 0, 102, 0, 0, 0, 0, 0],
-        ] {
-            assert!(!d.report(1, &invalid, &mut out));
-        }
-        assert!(!d.report(1, &[0; 9], &mut out));
-        assert!(!d.report(1, &[0; 7], &mut out));
-        assert!(!d.report(2, &[0; 8], &mut out));
-        assert!(out == before);
-        out.clear();
-        assert!(d.report(1, &[0; 8], &mut out));
+        let report = [1, 0, 4, 0, 0, 0, 0, 0, 1, 23, 0, 1];
+        assert!(d.report(1, &report, &mut out));
         assert!(
             out == [
-                Input::Key { code: 30, value: 0 },
-                Input::Key { code: 29, value: 0 }
+                Input::Key {
+                    code: 272,
+                    value: 1
+                },
+                Input::Motion { dx: 23, dy: 0 },
+                Input::Wheel { x: 0, y: 120 }
             ]
         );
+        let mut d = Descriptor::for_link(&composite, true).unwrap();
+        out.clear();
+        assert!(d.accepts(2) && d.report(1, &report, &mut out));
+        assert!(out.contains(&Input::Key { code: 30, value: 1 }));
+    }
+
+    #[test]
+    fn short_zero_and_unused_local_items_do_not_change_keys() {
+        let bytes = map(&KEYBOARD.replace("15 00", "14 38 49 03 59 05 78 89 03 99 05"));
+        let mut d = Descriptor::parse(&bytes).unwrap();
+        let mut out = Vec::new();
+        assert!(d.report(1, &[0, 255, 4, 0, 0, 0, 0, 0], &mut out));
+        assert!(d.report(1, &[0, 127, 102, 0, 0, 0, 0, 0], &mut out));
+        assert!(
+            out == [
+                Input::Key { code: 30, value: 1 },
+                Input::Key { code: 30, value: 0 }
+            ]
+        );
+    }
+
+    #[test]
+    fn an_invalid_report_releases_the_chord_and_a_good_report_clears_the_streak() {
+        let mut d = Descriptor::parse(&map(KEYBOARD)).unwrap();
+        let mut out = Vec::new();
+        let held = [1, 0, 4, 0, 0, 0, 0, 0];
+        assert!(d.report(1, &held, &mut out));
+        let initial = std::mem::take(&mut out);
+        for data in [
+            &[0; 7][..],
+            &[0; 9],
+            &[0, 0, 1, 0, 0, 0, 0, 0],
+            &[0, 0, 9, 9, 0, 0, 0, 0],
+        ] {
+            assert!(d.report(1, data, &mut out));
+            assert!(out == [Input::Cancel]);
+            out.clear();
+        }
+        assert!(d.report(1, &held, &mut out));
+        assert!(out == initial);
+        for count in 1..=16 {
+            out.clear();
+            assert_eq!(d.report(1, &[], &mut out), count < 16);
+            assert!(out == [Input::Cancel]);
+        }
     }
 
     #[test]
@@ -761,8 +834,8 @@ mod tests {
         let mut out = Vec::new();
         assert!(d.kind() == Kind::Mouse);
         assert!(d.report(1, &[1, 12, 249, 255], &mut out));
-        assert!(!d.report(1, &[16, 12, 249, 255], &mut out));
-        assert!(!d.report(1, &[0, 128, 1, 0], &mut out));
+        assert!(d.report(1, &[249, 0, 0, 0], &mut out));
+        assert!(d.report(1, &[0, 128, 0, 0], &mut out));
         assert!(d.report(1, &[0; 4], &mut out));
         assert!(
             out == [
@@ -864,11 +937,6 @@ mod tests {
                 .collect::<Vec<_>>();
             let mut out = Vec::new();
             assert!(d.report(1, &data, &mut out));
-            data[9] |= 4;
-            assert!(!d.report(1, &data, &mut out));
-            data.fill(0);
-            data[if other { 14 } else { 12 }] = 9;
-            assert!(!d.report(1, &data, &mut out));
             assert!(
                 out == [Input::Controller {
                     sticks: [111, 65432, 432, 50123],
@@ -878,6 +946,13 @@ mod tests {
                     share: true
                 }]
             );
+            data[9] |= 4;
+            assert!(d.report(1, &data, &mut out));
+            assert!(out[0] == out[1]);
+            data.fill(0);
+            data[if other { 14 } else { 12 }] = 9;
+            assert!(d.report(1, &data, &mut out));
+            assert!(matches!(out.last(), Some(Input::Controller { hat: 0, .. })));
         }
     }
 
@@ -916,7 +991,15 @@ mod tests {
             ]
         ));
         desc.extend(map(REMOTE));
-        assert!(Descriptor::parse(&desc).is_none());
+        desc.extend(map(&KEYBOARD.replace("85 01", "85 03")));
+        let mut d = Descriptor::for_link(&desc, false).unwrap();
+        assert!(d.kind() == Kind::Controller && !d.accepts(3));
+        out.clear();
+        assert!(d.report(2, &[1, 0xcd, 0], &mut out));
+        assert!(matches!(
+            out.as_slice(),
+            [Input::Controller { buttons: 1, .. }]
+        ));
     }
 
     #[test]
