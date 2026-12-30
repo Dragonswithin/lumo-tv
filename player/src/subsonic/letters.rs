@@ -48,7 +48,7 @@ fn initial(name: &str) -> Letter {
     }
 }
 
-fn ordered(entry: &Album) -> Letter {
+pub(super) fn ordered(entry: &Album) -> Letter {
     initial(
         entry
             .sort_name
@@ -56,6 +56,27 @@ fn ordered(entry: &Album) -> Letter {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| entry.name.strip_prefix("The ").unwrap_or(&entry.name)),
     )
+}
+
+/// Keep the TV and the complete library on the same search tree. The
+/// predicate can ask for the next missing probe instead of blocking here.
+pub(super) fn block<E>(
+    mut before: impl FnMut(usize) -> std::result::Result<bool, E>,
+) -> std::result::Result<usize, E> {
+    let (mut low, mut high) = (0, 1);
+    while before(high)? {
+        low = high;
+        high *= 2;
+    }
+    while high > low + 1 {
+        let mid = (low + high) / 2;
+        if before(mid)? {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    Ok(low)
 }
 
 enum Selection {
@@ -209,20 +230,7 @@ impl Active {
         if let Some(&at) = self.index.cuts.get(&target) {
             return Ok(at);
         }
-        let (mut low, mut high) = (0, 1);
-        while self.before(high, target, until)? {
-            low = high;
-            high *= 2;
-        }
-        while high > low + 1 {
-            let mid = (low + high) / 2;
-            if self.before(mid, target, until)? {
-                low = mid;
-            } else {
-                high = mid;
-            }
-        }
-        let start = low * STEP;
+        let start = block(|at| self.before(at, target, until))? * STEP;
         let list = self.album_page("alphabeticalByName", start, STEP, until)?;
         let at = start + list.partition_point(|entry| target.is_none_or(|t| ordered(entry) < t));
         self.index.cuts.insert(target, at);

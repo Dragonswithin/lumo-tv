@@ -5,6 +5,7 @@
 //! music server finds that in the path, so its client has no such field.
 mod endpoint;
 mod http;
+mod pool;
 #[cfg(test)]
 mod tests;
 use crate::library::PATIENCE;
@@ -121,6 +122,7 @@ impl Read for Stream {
 #[derive(Clone)]
 pub struct Client {
     origin: Origin,
+    pool: pool::Pool,
     tls: Option<Arc<ClientConfig>>,
     /// Who asks, for Jellyfin and Immich.
     auth: Option<String>,
@@ -184,6 +186,7 @@ impl Client {
         };
         Ok(Self {
             origin,
+            pool: Default::default(),
             tls,
             auth: None,
         })
@@ -198,6 +201,7 @@ impl Client {
         if !safe(token) || auth.contains("Token=") {
             return Err(bad());
         }
+        self.pool = Default::default();
         *auth += &format!(", Token=\"{token}\"");
         Ok(self)
     }
@@ -209,6 +213,7 @@ impl Client {
         }
         Ok(Self {
             auth: Some(format!("Bearer {key}")),
+            pool: Default::default(),
             ..self
         })
     }
@@ -247,21 +252,42 @@ impl Client {
             head += &format!("Range: bytes={at}-\r\n");
         }
         head += "\r\n";
+        let mut channel = self.connect(until)?;
+        channel.request(head.as_bytes(), &body)?;
+        response(BufReader::with_capacity(32 * 1024, channel), at)
+    }
+
+    fn connect(&self, until: Instant) -> Result<Channel> {
         remaining(until)?;
         let net = self.origin.connect(until)?;
         let socket = Socket { net, until };
-        let mut channel = if let Some(config) = &self.tls {
+        Ok(if let Some(config) = &self.tls {
             let name = ServerName::try_from(self.origin.host.clone()).map_err(|_| bad())?;
             let tls = ClientConnection::new(config.clone(), name).map_err(|_| bad())?;
             Channel::Tls(Box::new(StreamOwned::new(tls, socket)))
         } else {
             Channel::Home(socket)
-        };
-        channel.request(head.as_bytes(), &body)?;
-        response(BufReader::with_capacity(32 * 1024, channel), at)
+        })
+    }
+
+    pub(crate) fn close_idle(&self) {
+        self.pool.close();
     }
 
     fn bytes(&self, path: &str, ask: Ask, most: u64, until: Instant) -> Result<Vec<u8>> {
+        if matches!(ask, Ask::Get) {
+            return self.pool.get(self, path, most, until);
+        }
+        self.once(path, ask, most, until)
+    }
+
+    /// Subsonic scrobbles change listening history despite using GET.
+    pub(crate) fn report<T: DeserializeOwned>(&self, path: &str, until: Instant) -> Result<T> {
+        let data = self.once(path, Ask::Get, MAX_LIST, until)?;
+        serde_json::from_slice(&data).map_err(|_| bad())
+    }
+
+    fn once(&self, path: &str, ask: Ask, most: u64, until: Instant) -> Result<Vec<u8>> {
         let response = self.request(path, ask, None, until)?;
         let mut data = Vec::new();
         response.take(most + 1).read_to_end(&mut data)?;

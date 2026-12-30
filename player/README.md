@@ -292,13 +292,24 @@ a user of its own without administrator rights is the better choice.
 Artists, albums, recently added and recently played albums, favorites,
 playlists, a random mix and songs are lists of their own. Above 2,048
 artists or albums, choose a letter. An exceptionally long letter has
-numbered groups. Albums follow the server's sort order. Each letter
+numbered groups. On the TV the first albums open directly. **More albums**
+shows the remaining groups while Back returns to the same selection.
+Player looks up the letters in the background and keeps the selected
+letter’s albums until you change letters or close Player. The assistant
+still sees the complete catalog in its original groups.
+Albums follow the server's sort order. Each letter
 ends where the next one starts, even when the server sorts a name
 differently from its spelling. **Random Songs** offers 56 choices in a
 library with over 2,048 songs. Search or open an artist or album for a
 particular song.
 
-[The large-library check](../lab/large_music.py) indexed 60,000 generated
+For lists, details and covers, one signed-in server can keep up to
+three HTTP connections. Player closes them after 30 seconds of
+inactivity, on sign-out and at the end of a visit. If a server closes
+a kept connection before answering a read, Player tries once on a
+new connection. Reports, streams and byte ranges use separate connections.
+
+[The original large-library check](../lab/large_music.py) indexed 60,000 generated
 songs on an isolated Navidrome 0.66.0. Player returned all 12,000 albums
 and 6,000 artists exactly once. On the development computer, Albums took
 one request and 14 ms. R took 14 requests and 261 ms for 366 albums.

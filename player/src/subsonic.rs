@@ -12,6 +12,7 @@
 //!
 //! What the server says is described at <https://opensubsonic.netlify.app>. Its answers here are those
 //! of Navidrome 0.66.
+mod albums;
 mod answers;
 mod catalog;
 mod letters;
@@ -71,6 +72,7 @@ struct Active {
     /// Whether the server can begin in the middle of a song. `None` before somebody wanted that.
     jumps: Option<bool>,
     index: letters::Index,
+    display: Option<albums::Browser>,
     /// What was opened last, until it begins. Then it plays, and the next one can be opened.
     opened: Option<Playing>,
     playing: Option<Playing>,
@@ -110,6 +112,7 @@ impl Saved {
             key,
             jumps: None,
             index: letters::Index::default(),
+            display: None,
             opened: None,
             playing: None,
         })
@@ -133,7 +136,12 @@ impl Active {
     }
 
     fn reply(&self, call: &str, fields: &str, until: Instant) -> io::Result<Reply> {
-        let answer: Answer = self.client.read(&self.path(call, fields), until)?;
+        let path = self.path(call, fields);
+        let answer: Answer = if call == "scrobble" {
+            self.client.report(&path, until)?
+        } else {
+            self.client.read(&path, until)?
+        };
         Ok(answer.reply)
     }
 
@@ -332,6 +340,7 @@ impl Subsonic {
 
     /// The server has nothing that could end there. The password stays valid.
     pub fn sign_out(&mut self) -> Result<()> {
+        self.leave_browse();
         self.session = None;
         let place = self.place.as_ref();
         place.map_or(Ok(()), |place| place.clear().map_err(|_| FORGET))

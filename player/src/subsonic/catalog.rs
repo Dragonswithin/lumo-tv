@@ -173,7 +173,7 @@ impl Active {
         Ok(albums)
     }
 
-    fn list(&mut self, name: &str, until: Instant) -> Result<Vec<Item>> {
+    pub(super) fn list(&mut self, name: &str, until: Instant) -> Result<Vec<Item>> {
         Ok(match Name::read(name).ok_or(GONE)? {
             Name::Root => self.tops(until),
             Name::Group(Top::Artists, letter, part) => self.artists(Some(letter), part, until)?,

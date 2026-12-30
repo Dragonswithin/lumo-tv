@@ -10,9 +10,8 @@ use lumo_player::{
 };
 use std::{collections::HashSet, sync::Arc, time::Instant};
 
-// Player requests Connection: close every time. No other client runs during
-// the walk, so the namespace's active TCP opens count the requests without
-// a proxy, a log of URLs or any instrumentation inside Player.
+// No other client runs during the walk. Count TCP connections here,
+// including replacements for closed sockets, without logging URLs.
 fn calls() -> usize {
     let counts = std::fs::read_to_string("/proc/net/snmp").expect("private network counters");
     let mut tcp = counts.lines().filter(|line| line.starts_with("Tcp:"));
@@ -37,7 +36,7 @@ fn measure(name: &str, get: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
     let list = get();
     let ms = start.elapsed().as_secs_f64() * 1000.0;
     println!(
-        "{name}: {} rows, {} calls, {ms:.2} ms",
+        "{name}: {} rows, {} connections, {ms:.2} ms",
         list.len(),
         calls() - before
     );

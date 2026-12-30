@@ -110,6 +110,7 @@ fn run(
         if let Job::Enter(ticket, today, local) = job {
             // The previous selection cannot survive a new visit.
             library.release_usb();
+            library.leave_browse();
             library.set_day(today);
             session = Some(Session {
                 owner,

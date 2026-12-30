@@ -360,7 +360,16 @@ impl Library for Jellyfin {
         Ok(())
     }
 
+    fn leave_browse(&mut self) {
+        match &self.session {
+            Session::Active(active) => active.client.close_idle(),
+            Session::Pending(pending) => pending.client.close_idle(),
+            Session::None => (),
+        }
+    }
+
     fn sign_out(&mut self) -> Result<()> {
+        self.leave_browse();
         let session = std::mem::take(&mut self.session);
         let clear = self
             .storage

@@ -7,8 +7,7 @@
 //!
 //! The pages, the film, the music and the assistants know only the `Library`. It has one owner at a
 //! time and takes one call after the other. Each can last as long as the network does, but not
-//! longer than `PATIENCE`, so the owner is a thread that nobody else has to wait for. Only its
-//! `Pictures` work beside it.
+//! longer than `PATIENCE`. Pictures and the album page's read-only requests may work beside it.
 //!
 //! A library tells facts, such as a language and a number of channels. The words for the screen
 //! come from the pages. Only a failure is a sentence, and always one of our own: what a server
@@ -434,6 +433,12 @@ pub trait Library: Send {
     /// What is in a folder, a show, a season, an album, a book or what an artist has made, in the order of
     /// the server.
     fn list(&mut self, id: &str) -> Result<Vec<Item>>;
+    /// A TV page may expose a short first group while the rest arrives.
+    /// Explicit library reads still see the complete, stable list.
+    fn browse(&mut self, id: &str) -> Result<Vec<Item>> {
+        self.list(id)
+    }
+    fn leave_browse(&mut self) {}
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
     /// Only for a film, an episode and a video. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;

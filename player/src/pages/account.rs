@@ -426,6 +426,7 @@ impl Visit {
     /// Dropping a visit must not consume a newly confirmed code.
     pub fn leave(self, library: &mut dyn Library) {
         library.release_usb();
+        library.leave_browse();
         if !self.local && matches!(library.identity(), Account::Code { .. }) {
             let _ = library.sign_out();
         }

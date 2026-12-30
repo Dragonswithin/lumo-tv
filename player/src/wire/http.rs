@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A single HTTP/1 response. Each request owns its connection to EOF.
+//! One HTTP/1 response. Only a fully framed reply can release its socket for reuse.
 use super::bad;
 use std::io::{BufRead, ErrorKind, Read, Result};
 
@@ -44,6 +44,7 @@ pub(super) struct Body<R> {
     size: Size,
     pub total: Option<u64>,
     pub tag: Option<Vec<u8>>,
+    pub persistent: bool,
 }
 
 fn line(r: &mut impl BufRead, bytes: &mut Vec<u8>, max: usize) -> Result<()> {
@@ -168,8 +169,18 @@ pub(super) fn response<R: BufRead>(mut reader: R, at: Option<u64>) -> Result<Bod
         },
         _ => Size::Close,
     };
+    // Only a framed HTTP/1.1 reply may share its socket with another GET.
+    let persistent = parsed.version == Some(1)
+        && status == 200
+        && !matches!(size, Size::Close)
+        && parsed
+            .headers
+            .iter()
+            .filter(|h| h.name.eq_ignore_ascii_case("Connection"))
+            .all(|h| h.value.eq_ignore_ascii_case(b"keep-alive"));
     Ok(Body {
         reader,
+        persistent,
         size,
         total,
         tag,
