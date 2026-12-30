@@ -1,6 +1,7 @@
 # Debian sid armhf 2026-12-26 14:44 UTC. SHA-256 and archive path.
 # Verified against signed Debian Packages and Sources indices.
 b86ec13576ccf766f7066e783cf06ebd7af955d22276ccceac41b7ffefdcf8eb  pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-9_all.deb
+156a3e2e83f094f8aa1248433e92833ddcfdf12f0392497fbe127170a2dd19cf  pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-9_all.deb
 da4992ba4b95ab5f67917e9f631ddd4f5d11eef32e7a9c8b66178699a907898b  pool/main/a/abseil/libabsl20260817_20260817.0-1_armhf.deb
 4c6d611ab2c402f9e1951a1c9763288374d20db003144422301aaea273192452  pool/main/a/aom/libaom3_3.14.1-1_armhf.deb
 8de260acc583b557989371b1a5f6c333959be70c30b6d73a1bf5f82a75b5ecca  pool/main/a/aspell/libaspell15_0.60.8.3-1_armhf.deb

@@ -16,7 +16,7 @@ from unittest.mock import patch
 import baseline
 from test_support import kit
 from pack import digest, package, publish
-from install import FILMS, LIB, RETIRED, changed_files, send
+from install import FILMS, FONT_CACHE, FONTS, LIB, MONO, RETIRED, changed_files, send
 from trials import (TRIALS, adapt_library, build, defer_preloads, keep_audio_pause, limit_conversion,
                     main as trials_main, observe_login, preset, refresh_paused_text, server_url, web_files)
 
@@ -648,6 +648,30 @@ class FilmsUpgrade(EngineUpgrade):
             changed["files"][at][field] = value
             manifest.write_text(json.dumps(changed))
             with self.assertRaisesRegex(ValueError, "upgrade layout"):
+                self.transfer()
+            self.assertEqual(self.commands, [])
+
+
+class FontUpgrade(EngineUpgrade):
+    """The extra face and ARM cache have 84 and 3 blocks of retry headroom."""
+    viewers = 3, 3
+    growing = {"upgrade": 87, "undo": 0}
+
+    def parts(self):
+        same = [("launch", b"same", True), ("gpu/boot", b"boot", True), (FILMS, b"film", False),
+                (FONTS + "DejaVuSans.ttf", b"regular", False),
+                (FONTS + "DejaVuSans-Bold.ttf", b"bold", False)]
+        return same, same + [(MONO, b"m" * 343140, False), (FONT_CACHE, b"c" * 8208, False)]
+
+    def test_reject_other_cache_architectures_and_incomplete_pairs_before_transfer(self):
+        manifest = self.gpu / "engine.json"
+        original = manifest.read_bytes()
+        for at, field, value in ((-2, 0, LIB + "other"), (-2, 2, True), (-1, 2, True),
+                                 (-1, 0, FONT_CACHE.replace("le32", "le64"))):
+            changed = json.loads(original)
+            changed["files"][at][field] = value
+            manifest.write_text(json.dumps(changed))
+            with self.assertRaisesRegex(ValueError, "font"):
                 self.transfer()
             self.assertEqual(self.commands, [])
 

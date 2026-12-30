@@ -63,7 +63,8 @@ def collect(target):
         src = file.resolve()
         if src.is_relative_to(packages) and src.is_file():
             shutil.copyfile(src, target / (file.parent.name + ".txt"))
-    for name in ("libwpewebkit-2.0-1", "libc6", "fonts-dejavu-core", "glib-networking", "ca-certificates",
+    for name in ("libwpewebkit-2.0-1", "libc6", "fonts-dejavu-core", "fonts-dejavu-mono",
+                 "glib-networking", "ca-certificates",
                  "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad",
                  "gstreamer1.0-libav"):
         if not (target / (name + ".txt")).is_file():

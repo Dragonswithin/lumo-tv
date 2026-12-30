@@ -6,7 +6,7 @@
 use super::{Trial, app, graphics_trial};
 use crate::{
     Store,
-    package::{FILMS, RETIRED, Receipt, Upgrade, hash},
+    package::{FILMS, FONT_CACHE, FONTS, MONO, RETIRED, Receipt, Upgrade, hash},
 };
 use lumo_line::web::{self, APPS, ENGINE};
 use serde_json::json;
@@ -16,6 +16,102 @@ use std::{
 };
 
 const LIBRARIES: &str = "foreground/usr/lib/arm-linux-gnueabihf";
+
+/// Two engines with films, before and after the three-face ARM cache.
+fn font_trial(cached: bool) -> Trial {
+    let mut trial = films_trial(b"with films", b"pictures");
+    let mut m: serde_json::Value = serde_json::from_slice(&trial.manifest).unwrap();
+    let mut files = vec![
+        (format!("{FONTS}/DejaVuSans.ttf"), 1),
+        (format!("{FONTS}/DejaVuSans-Bold.ttf"), 2),
+    ];
+    if cached {
+        files.extend([(MONO.into(), 343_140), (FONT_CACHE.into(), 8_208)]);
+    }
+    for (name, length) in files {
+        let bytes = vec![42; length];
+        trial.body.extend_from_slice(&bytes);
+        m["files"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!([name, length, false, hash(&bytes)]));
+    }
+    m["sha256"] = json!(hash(&trial.body));
+    trial.manifest = serde_json::to_vec(&m).unwrap();
+    trial.release = Receipt::read(&trial.manifest).unwrap();
+    trial
+}
+
+#[test]
+fn font_cache_needs_the_exact_pair_and_no_other_additions() {
+    let old = font_trial(false);
+    let new = font_trial(true);
+    let m: serde_json::Value = serde_json::from_slice(&new.manifest).unwrap();
+    for i in old.release.files.len()..new.release.files.len() {
+        for (column, wrong) in [
+            (0, json!("foreground/other")),
+            (1, json!(1)),
+            (2, json!(true)),
+        ] {
+            let mut bad = m.clone();
+            bad["files"][i][column] = wrong;
+            assert!(Receipt::read(&serde_json::to_vec(&bad).unwrap()).is_err());
+        }
+        let mut bad = m.clone();
+        bad["files"].as_array_mut().unwrap().remove(i);
+        assert!(Receipt::read(&serde_json::to_vec(&bad).unwrap()).is_err());
+    }
+    let extra = with_libraries(new, Some(3), &[("another.so", b"unexpected")]);
+    assert!(Upgrade::new(&old.release, &extra.release).is_err());
+    assert!(Upgrade::new(&extra.release, &old.release).is_err());
+}
+
+#[test]
+fn font_cache_checks_nanoseconds_and_survives_rename_retry_undo_and_refresh() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let old = font_trial(false);
+    let new = font_trial(true);
+    let expected = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let fresh = new.store();
+    fresh.install(new.body.as_slice()).unwrap();
+    fresh.check().unwrap();
+    let fonts = fs::File::open(new.dir.join(ENGINE).join(FONTS)).unwrap();
+    assert_eq!(fonts.metadata().unwrap().modified().unwrap(), expected);
+    fonts
+        .set_modified(expected + Duration::from_nanos(1))
+        .unwrap();
+    assert!(new.store().check().is_err());
+
+    let first = old.store();
+    let second = Store::new(&old.dir, &new.release);
+    first.install(old.body.as_slice()).unwrap();
+    let root = old.dir.join(ENGINE);
+    let delta = &new.body[old.body.len()..];
+    let change = Upgrade::new(&old.release, &new.release).unwrap();
+    assert_eq!(change.writes.len(), 2);
+    // Interrupt after installing the extra face, before its cache or timestamp.
+    let draft = old.dir.join(".web-upgrade");
+    fs::create_dir(&draft).unwrap();
+    change.prepare(&draft, delta).unwrap();
+    fs::rename(draft.join("pending"), root.join("installed")).unwrap();
+    fs::rename(draft.join(MONO), root.join(MONO)).unwrap();
+    assert!(second.check().is_err());
+    second.upgrade(&old.release, delta).unwrap();
+    second.check().unwrap();
+    first.upgrade(&new.release, &[][..]).unwrap();
+    first.check().unwrap();
+    assert!(!root.join(MONO).exists());
+    assert!(!root.join(FONT_CACHE).parent().unwrap().exists());
+    assert_eq!(
+        root.join(FONTS).metadata().unwrap().modified().unwrap(),
+        expected
+    );
+    let indexes = format!("{},{}", change.writes[0], change.writes[1]);
+    second
+        .refresh(&old.release.sha256, &indexes, delta)
+        .unwrap();
+    second.check().unwrap();
+}
 
 /// The engine of `trial` with more libraries.
 fn with_libraries(mut trial: Trial, viewer: Option<u8>, more: &[(&str, &[u8])]) -> Trial {

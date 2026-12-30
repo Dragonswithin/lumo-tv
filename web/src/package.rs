@@ -10,6 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, Error, Read, Result, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::time::{Duration, UNIX_EPOCH};
 
 const RECORD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/receipt.json"));
 pub const RELEASE: &[u8] = RECORD.split_at(b"Lumo Web current 1\0".len() + 4).1;
@@ -31,6 +32,12 @@ const LIBRARIES: &str = "foreground/usr/lib/arm-linux-gnueabihf/";
 /// Hands the films of apps to the TV's own player. Only an engine that plays films has it.
 pub(crate) const FILMS: &str =
     "foreground/usr/lib/arm-linux-gnueabihf/gstreamer-1.0/libgstlumomovie.so";
+pub(crate) const FONTS: &str = "foreground/usr/share/fonts/truetype/dejavu";
+pub(crate) const MONO: &str = "foreground/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
+pub(crate) const FONT_CACHE: &str =
+    "foreground/usr/share/fontconfig-cache/d589a48862398ed80a3d6066f4f56f4c-le32d8.cache-9";
+// ARM Fontconfig checks both fields of the directory mtime saved when staging.
+const FONT_TIME: Duration = Duration::from_secs(1_700_000_000);
 // The headless NEON build no longer links these Debian ARM libraries.
 // Only the intersection with the embedded earlier receipt can be retired.
 pub(crate) const RETIRED: [&str; 18] = [
@@ -184,6 +191,7 @@ impl Receipt {
             "unsupported engine",
         )?;
         validate(&item.files, false)?;
+        item.check_fonts()?;
         let graphics = item
             .files
             .iter()
@@ -202,6 +210,56 @@ impl Receipt {
             "wrong graphics program set",
         )?;
         Ok(item)
+    }
+
+    fn has_cache(&self) -> bool {
+        self.files.iter().any(|(name, ..)| name == FONT_CACHE)
+    }
+
+    // The cache describes exactly three faces. Both additions travel together.
+    // As with the other members, the compiled receipt pins each digest.
+    fn check_fonts(&self) -> Result<()> {
+        let mut pair = 0;
+        let mut faces = 0;
+        for (name, length, runs, _) in &self.files {
+            match name.as_str() {
+                MONO if !runs && *length == 343_140 => pair += 1,
+                FONT_CACHE if !runs && *length == 8_208 => pair += 1,
+                "foreground/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+                | "foreground/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+                    if !runs && *length > 0 =>
+                {
+                    faces += 1
+                }
+                p if p.starts_with("foreground/usr/share/fontconfig-cache/")
+                    || p.starts_with("foreground/usr/share/fonts/") =>
+                {
+                    return Err(Error::other("unexpected font or cache"));
+                }
+                _ => {}
+            }
+        }
+        require(
+            pair == 0 || (pair == 2 && faces == 2 && self.viewer == 3),
+            "wrong font set",
+        )
+    }
+
+    // Called on a checked tree under the extras lock, after the last rename
+    // or unlink (including removal of Mono on undo), before the durable marker.
+    pub(crate) fn stamp_fonts(&self, dir: &Path, previous: Option<&Self>) -> Result<()> {
+        if !self.has_cache() && !previous.is_some_and(Self::has_cache) {
+            return Ok(());
+        }
+        let fonts = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(dir.join(FONTS))?;
+        fonts.set_modified(UNIX_EPOCH + FONT_TIME)?;
+        require(
+            fonts.metadata()?.modified()? == UNIX_EPOCH + FONT_TIME,
+            "could not set font directory time",
+        )
     }
 
     /// Check only the closed set of inputs to the isolated EGL process.
@@ -238,12 +296,18 @@ impl Receipt {
 
     pub fn install(&self, dir: &Path, input: impl Read) -> Result<()> {
         receive(&self.files, dir, input, &self.sha256)?;
-        self.verify_contents(dir)?;
+        verify(&self.files, dir, None, None)?;
+        self.stamp_fonts(dir, None)?;
         write_new(&dir.join("installed"), self.sha256.as_bytes(), false)
     }
 
     pub fn verify_contents(&self, dir: &Path) -> Result<()> {
-        verify(&self.files, dir, None, None)
+        verify(&self.files, dir, None, None)?;
+        require(
+            !self.has_cache()
+                || dir.join(FONTS).symlink_metadata()?.modified()? == UNIX_EPOCH + FONT_TIME,
+            "wrong font directory time",
+        )
     }
 
     // A refresh can replace or add files from the new immutable receipt.
@@ -321,15 +385,18 @@ fn adds_graphics(cpu: &Receipt, gpu: &Receipt) -> bool {
         && new.contains(format!("{LIBRARIES}libWPEWebKit-2.0.so.1").as_str())
 }
 
-/// Two engines with a graphics renderer, of which the second one plays films. It may have more
-/// libraries for that, and nothing else that the first one has not.
+/// An engine with films may add libraries or the two checked font members.
+/// The font change leaves all other paths in place in both directions.
 fn plays_films(before: &Receipt, films: &Receipt) -> bool {
     let (old, new) = (names(before), names(films));
     new.contains(FILMS)
         && old.is_subset(&new)
-        && films.files.iter().all(|(name, _, runs, _)| {
+        && (films.files.iter().all(|(name, _, runs, _)| {
             old.contains(name.as_str()) || (name.starts_with(LIBRARIES) && !runs)
-        })
+        }) || (new.len() == old.len() + 2
+            && [MONO, FONT_CACHE]
+                .iter()
+                .all(|p| new.contains(p) && !old.contains(p))))
 }
 
 impl<'a> Upgrade<'a> {

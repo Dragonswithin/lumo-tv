@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Build the immutable payload from ELF dependencies, without executing target code."""
+"""Collect the browser's ELF dependencies and seed its ARM font cache."""
 import argparse
 import filecmp
 import hashlib
@@ -15,6 +15,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import fonts
 import wpe
 
 LIB = Path("usr/lib/arm-linux-gnueabihf")
@@ -101,10 +102,7 @@ def stage():
         raise ValueError("missing public trust roots")
     (UI / "ca-bundle.crt").write_bytes(b"".join(f.read_bytes().rstrip() + b"\n" for f in roots))
     (UI / "ca-bundle.crt").chmod(0o644)
-    for name in ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"):
-        path = Path("usr/share/fonts/truetype/dejavu") / name
-        put(BASE / path, UI / path)
-    put(HERE / "runtime/fonts.conf", UI / "fonts.conf")
+    fonts.stage(BASE, UI, window=os.environ.get("LUMO_WEB_GPU") == "window")
     mime = Path("usr/share/mime")
     subprocess.run(["update-mime-database", BASE / mime], check=True,
                    env={**os.environ, "XDG_DATA_HOME": str((BASE / "usr/share").resolve())})

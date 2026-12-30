@@ -376,6 +376,7 @@ impl<'a> Store<'a> {
                 fs::create_dir_all(dir.join(name).parent().unwrap())?;
                 fs::rename(draft.join(name), dir.join(name))?;
             }
+            self.release.stamp_fonts(&dir, None)?;
             sync_tree(&dir)?;
             fs::rename(draft.join("installed"), dir.join("installed"))?;
             sync(&dir)?;
@@ -470,6 +471,7 @@ impl<'a> Store<'a> {
                     fs::remove_dir(path)?;
                 }
             }
+            self.release.stamp_fonts(&dir, Some(from))?;
             sync_tree(&dir)?;
             self.release.verify_contents(&dir)?;
             fs::rename(draft.join("installed"), dir.join("installed"))?;

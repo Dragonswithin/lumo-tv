@@ -21,6 +21,9 @@ import release as support
 LIB = "foreground/usr/lib/arm-linux-gnueabihf/"
 # Hands the films of apps to the TV's own player. Only an engine that plays films has it.
 FILMS = LIB + "gstreamer-1.0/libgstlumomovie.so"
+FONTS = "foreground/usr/share/fonts/truetype/dejavu/"
+MONO = FONTS + "DejaVuSansMono.ttf"
+FONT_CACHE = "foreground/usr/share/fontconfig-cache/d589a48862398ed80a3d6066f4f56f4c-le32d8.cache-9"
 RETIRED = {
     LIB + name for name in (
         "libXRes.so.1", "libXext.so.6", "libXi.so.6", "libatk-1.0.so.0",
@@ -76,7 +79,10 @@ def write_changes(before, after, payload, output):
         check(len(data) == length and hashlib.sha256(data).hexdigest() == digest, "changed file")
         output.write(data)
         selected.append(str(i))
-    check(selected and payload.tell() == payload.seek(0, os.SEEK_END), "wrong payload length")
+    # A font-only undo can have no writes. The TV still removes both members
+    # and checks the remaining tree against its compiled previous receipt.
+    font_undo = old.keys() - {row[0] for row in after["files"]} == {MONO, FONT_CACHE}
+    check((selected or font_undo) and payload.tell() == payload.seek(0, os.SEEK_END), "wrong payload length")
     output.seek(0)
     return ",".join(selected)
 
@@ -98,6 +104,7 @@ def verified_engine(folder, *, reference=False):
           and type(receipt.get("viewer", 0)) is int and isinstance(receipt["files"], list)
           and 0 < len(receipt["files"]) <= 768, "invalid engine receipt")
     names = set()
+    fonts = {}
     whole = hashlib.sha256()
     with support.checked_file(body, 224 << 20, single=True, reference=reference) as source:
         for name, length, executable, digest in receipt["files"]:
@@ -106,6 +113,9 @@ def verified_engine(folder, *, reference=False):
                   and type(length) is int and 0 <= length <= 96 << 20 and type(executable) is bool,
                   "invalid engine member")
             names.add(name)
+            if name.startswith(("foreground/usr/share/fonts/", "foreground/usr/share/fontconfig-cache/")):
+                check(not executable and length > 0, "invalid font or cache")
+                fonts[name] = length
             member = hashlib.sha256()
             while length:
                 data = source.read(min(length, 65536))
@@ -115,6 +125,10 @@ def verified_engine(folder, *, reference=False):
                 whole.update(data)
             check(member.hexdigest() == digest, "engine member changed")
         check(not source.read(1) and whole.hexdigest() == receipt["sha256"], "wrong engine payload")
+    faces = {FONTS + "DejaVuSans.ttf", FONTS + "DejaVuSans-Bold.ttf"}
+    check(fonts.keys() <= faces or (receipt.get("viewer") == 3
+          and fonts.keys() == faces | {MONO, FONT_CACHE}
+          and fonts[MONO] == 343140 and fonts[FONT_CACHE] == 8208), "wrong font set")
     return receipt, raw
 
 
@@ -127,9 +141,10 @@ def upgrade_pair(previous, runtime, *, undo=False):
     added = {name: new[name] for name in new.keys() - old.keys()}
     viewers = before.get("viewer", 0), after.get("viewer")
     if viewers == (3, 3):
-        # Films may need more libraries. Every other file keeps its place.
+        # Permit either film libraries or exactly the checked font pair.
         known = (not retired and FILMS in new
-                 and all(p.startswith(LIB) and not run for p, run in added.items()))
+                 and (all(p.startswith(LIB) and not run for p, run in added.items())
+                      or added == {MONO: False, FONT_CACHE: False}))
     else:
         known = (viewers in ((0, 3), (2, 3))
                  and retired == RETIRED and all(not old[p] for p in retired)
