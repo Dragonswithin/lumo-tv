@@ -173,7 +173,11 @@ impl Shelf {
         if !self.items.iter().all(|item| item.kind == first.kind) {
             // A USB album can also have a subfolder for artwork or
             // another disc. The queue selects only this folder's songs.
-            return if self.name.starts_with("list.u-")
+            return if self.name.starts_with("list.sm-albums-in-")
+                && all(|k| matches!(k, Kind::Album | Kind::Folder))
+            {
+                Section::Albums
+            } else if self.name.starts_with("list.u-")
                 && all(|k| matches!(k, Kind::Song | Kind::Folder))
             {
                 Section::Tracks
@@ -394,7 +398,7 @@ impl Visit {
                         trail.find(|(list, _)| list == name).map(|(_, t)| t.clone())
                     })
                     .unwrap_or_else(|| "Library".into());
-                (label, library.list(id)?)
+                (label, library.browse(id)?)
             }
         };
         self.trail.retain(|(list, _)| list != name);

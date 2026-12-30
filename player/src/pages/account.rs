@@ -14,6 +14,54 @@ pub enum Access {
     Control,
 }
 
+impl Access {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Read => "Library",
+            Self::Control => "Playback",
+        }
+    }
+}
+
+impl Visit {
+    pub(crate) fn with_access(mut self, file: crate::logins::AssistantFile) -> Self {
+        if !self.local {
+            self.access = match file.read() {
+                Ok(None) => Access::Off,
+                Ok(Some(value)) if value == Access::Off.label() => Access::Off,
+                Ok(Some(value)) if value == Access::Read.label() => Access::Read,
+                Ok(Some(value)) if value == Access::Control.label() => Access::Control,
+                _ => {
+                    self.access_notice = Some("Could not read Assistant Access. Access is off.");
+                    Access::Off
+                }
+            };
+            self.access_file = Some(file);
+        }
+        self
+    }
+
+    pub(super) fn choose_access(&mut self, id: &str) -> Result<&'static str> {
+        let choice = match id {
+            "off" => Access::Off,
+            "read" => Access::Read,
+            "control" => Access::Control,
+            _ => return Err(STALE),
+        };
+        if let Some(file) = &self.access_file
+            && file.save(choice.label()).is_err()
+        {
+            self.access = Access::Off;
+            self.access_notice = Some("Access is off now. Could not save. Check next time.");
+            return Ok("access");
+        }
+        self.access_notice = None;
+        self.access = choice;
+        Ok("settings")
+    }
+}
+
 // Only this visit may reuse a checked address. There is no server
 // history on disk. The saved login has its own lifetime.
 #[derive(Default)]
@@ -246,7 +294,7 @@ impl Visit {
                 // A server can revoke a login from any page. Clear the
                 // old library and its permissions before showing setup.
                 self.clear_shelves();
-                self.access = Access::Off;
+                self.signed_in = false;
                 self.setup.picker(offers)
             }
             Account::Code { server, code } => waiting(server, code, None),
@@ -293,16 +341,12 @@ impl Visit {
             );
         }
         page.rows.extend(special::entries(library));
-        page.rows.push(link(
-            "access",
-            "Assistant Access",
-            "access",
-            match self.access {
-                Access::Off => "Off",
-                Access::Read => "Library",
-                Access::Control => "Playback",
-            },
-        ));
+        page.rows.push(
+            link("access", "Assistant Access", "access", self.access.label()).with_help(
+                self.access_notice
+                    .unwrap_or("Stays on until you turn it off"),
+            ),
+        );
         if is_there {
             page.rows.push(link("logout", "Sign Out", "logout", ""));
         }
@@ -312,7 +356,10 @@ impl Visit {
     pub(super) fn access_page(&self) -> Page {
         let mut page = Page {
             title: "Assistant Access".into(),
-            about: "Only during this visit".into(),
+            about: self
+                .access_notice
+                .unwrap_or("Stays on until you turn it off")
+                .into(),
             ..Page::default()
         };
         if self.clients != 0 {
@@ -372,13 +419,14 @@ impl Visit {
         self.clear_shelves();
         self.setup = Setup::default();
         self.logins = special::Forms::default();
-        self.access = Access::Off;
+        self.signed_in = false;
         self.visible = None;
     }
 
     /// Dropping a visit must not consume a newly confirmed code.
     pub fn leave(self, library: &mut dyn Library) {
         library.release_usb();
+        library.leave_browse();
         if !self.local && matches!(library.identity(), Account::Code { .. }) {
             let _ = library.sign_out();
         }

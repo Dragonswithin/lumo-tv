@@ -128,14 +128,14 @@ Turning Player off keeps the accounts on the TV. To end the
 sessions on the servers too, sign out of each one in Player
 before removing it.
 
-The newer installer checks that the starter can clear every account
-the app can save, including unfinished writes. For a removal, it
+The installer checks that the starter can clear every saved sign-in
+and the Assistant Access setting, including unfinished writes. For a removal, it
 checks the Player in the version being replaced. For an installation
 or update, it checks the new Player. The check needs only the programs.
-It never opens a saved sign-in. When adding support for more accounts,
+It never opens a saved sign-in. When adding private files to Player,
 use the [Player build with Base and the starter](../player/README.md#owner-updates)
 with `PLAYER_WITH_BASE=1`. For changes to the interface between
-Player and Base that need no account changes, `PLAYER_WITH_BASE=only`
+Player and Base that add no private files, `PLAYER_WITH_BASE=only`
 keeps the current starter and USB updater.
 
 For an update or rollback that drops Player, use **Keep and
@@ -147,8 +147,8 @@ The computer checks both versions before starting the trial.
 The ordinary Keep action cannot approve this removal. Leaving
 the trial unconfirmed keeps the old version and its sign-ins.
 
-Confirming removal clears all local Player sign-ins before the new version
-becomes permanent. If power fails then, you may need to sign in
+Confirming removal clears all local Player sign-ins and Assistant
+Access before the new version becomes permanent. If power fails then, you may need to sign in
 again on the old version. Reinstalling the app does not restore
 those sign-ins. The TV keeps the app lock and PIN. Older development
 versions may lack this cleanup. Sign out before returning to one

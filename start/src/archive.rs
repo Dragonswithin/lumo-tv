@@ -75,13 +75,15 @@ fn contains(program: &[u8], name: &[u8]) -> bool {
     program.windows(name.len()).any(|part| part == name)
 }
 
-fn extra_logins(player: &[u8]) -> bool {
-    contains(player, b"music.json\0") || contains(player, b"photos.json\0")
-}
-
-fn can_forget_logins(file: Option<&Member<'_>>) -> bool {
-    let names = crate::releases::PLAYER_LOGINS.as_bytes();
-    matches!(file, Some(Member::File(_, starter)) if contains(starter, names))
+fn can_forget_player(file: Option<&Member<'_>>, player: &[u8]) -> bool {
+    let names = if contains(player, b"access.json\0") {
+        crate::releases::PLAYER_DATA
+    } else if contains(player, b"music.json\0") || contains(player, b"photos.json\0") {
+        crate::releases::PLAYER_LOGINS
+    } else {
+        return true;
+    };
+    matches!(file, Some(Member::File(_, starter)) if contains(starter, names.as_bytes()))
 }
 
 /// Keep this grammar stable for the life of a restore reader. A future
@@ -328,7 +330,7 @@ impl<'a> Release<'a> {
                     == player_protocol(members.get(PLAYER))?,
             )?;
             if let Some(Member::File(_, player)) = members.get(PLAYER) {
-                require(!extra_logins(player) || can_forget_logins(members.get("bin/lumo-start")))?;
+                require(can_forget_player(members.get("bin/lumo-start"), player))?;
             }
         }
 
@@ -372,7 +374,8 @@ impl<'a> Release<'a> {
     pub(crate) fn check_removal_from(&self, kept: &Path) -> Result<()> {
         if self.members.contains_key(PLAYER)
             || !crate::releases::has_player(kept)?
-            || can_forget_logins(self.members.get("bin/lumo-start"))
+            || matches!(self.members.get("bin/lumo-start"), Some(Member::File(_, starter))
+                if contains(starter, crate::releases::PLAYER_DATA.as_bytes()))
         {
             return Ok(());
         }
@@ -381,7 +384,10 @@ impl<'a> Release<'a> {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(kept.join(PLAYER))?;
         require(player.metadata()?.is_file())?;
-        require(!extra_logins(&read(&mut player)?))
+        require(can_forget_player(
+            self.members.get("bin/lumo-start"),
+            &read(&mut player)?,
+        ))
     }
 
     /// A public installer has to be authenticated separately. It must

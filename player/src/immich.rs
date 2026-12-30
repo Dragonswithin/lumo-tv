@@ -195,8 +195,15 @@ impl Immich {
         Ok(())
     }
 
+    pub(crate) fn leave_browse(&self) {
+        if let Some(active) = &self.session {
+            active.client.close_idle();
+        }
+    }
+
     /// The key also ends on the server, if that answers.
     pub fn sign_out(&mut self) -> Result<()> {
+        self.leave_browse();
         let session = self.session.take();
         let place = self.place.as_ref();
         let clear = place.map_or(Ok(()), |place| place.clear().map_err(|_| FORGET));

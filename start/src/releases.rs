@@ -317,10 +317,12 @@ pub fn removes_player(system: &Path, release: &Path) -> Result<bool> {
     Ok(current != release && has_player(&current)? && !has_player(release)?)
 }
 
-/// All names, including unfinished replacements. The two archive readers
-/// check this same list in the incoming starter before a trial.
+/// Keep the six earlier names together for readers already installed.
+/// A Player that saves Assistant Access needs the full list.
 pub(crate) const PLAYER_LOGINS: &str =
     "session.json session.new music.json music.new photos.json photos.new";
+pub(crate) const PLAYER_DATA: &str =
+    "session.json session.new music.json music.new photos.json photos.new access.json access.new";
 
 /// The previous Player has stopped. Remove just its known files
 /// and the empty folder. Reject unexpected contents before deleting
@@ -345,7 +347,7 @@ fn forget_player(data: &Path, user: u32) -> Result<()> {
         let entry = entry?;
         let meta = entry.metadata()?;
         let name = entry.file_name();
-        if !PLAYER_LOGINS
+        if !PLAYER_DATA
             .split_ascii_whitespace()
             .any(|file| name == file)
             || !meta.is_file()
@@ -475,7 +477,14 @@ mod tests {
         assert!(forget_player(&data, user).is_err());
         fs::set_permissions(&app, Permissions::from_mode(0o700)).unwrap();
         assert!(forget_player(&data, user.wrapping_add(1)).is_err());
-        let extras = ["music.json", "music.new", "photos.json", "photos.new"];
+        let extras = [
+            "music.json",
+            "music.new",
+            "photos.json",
+            "photos.new",
+            "access.json",
+            "access.new",
+        ];
         for name in extras {
             fs::write(app.join(name), "saved").unwrap();
         }

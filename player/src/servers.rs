@@ -287,6 +287,20 @@ impl Library for Servers {
         ))
     }
 
+    fn browse(&mut self, id: &str) -> Result<Vec<Item>> {
+        if id == "sm-albums" || id.starts_with("sm-albums-in-") {
+            self.music.browse(id)
+        } else {
+            self.list(id)
+        }
+    }
+
+    fn leave_browse(&mut self) {
+        self.music.leave_browse();
+        self.main.leave_browse();
+        self.photos.leave_browse();
+    }
+
     fn list(&mut self, id: &str) -> Result<Vec<Item>> {
         match Side::of(id) {
             Side::Main => self.main.list(id),

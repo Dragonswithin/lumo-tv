@@ -32,11 +32,19 @@ and distributes no signing keys or installation packages.
 ## Lumo Player
 
 The optional [Player](player/) uses [Symphonia](https://github.com/pdeljanov/Symphonia)
-under the Mozilla Public License 2.0 for USB music. The
+under the Mozilla Public License 2.0 to read music. The
 [Player lockfile](player/Cargo.lock) identifies each upstream crate,
 version and source checksum. `make fetch-player-roots` retrieves the
-unaltered sources and their notices under `sources/vendor`. The CA
-bundle has a separate notice in each private Player build.
+unaltered Rust sources and their notices under `sources/vendor`.
+
+For Opus music, the ARM build links Xiph’s [libopus](https://opus-codec.org/)
+statically under the [three-clause BSD license](https://opus-codec.org/license/).
+The [build script](tools/player-opus.sh) uses the fixed-point decoder
+with NEON and the musl headers. `make fetch-player-roots` also retrieves
+the [pinned archives](tools/sources.lock) under `sources`. Each private
+build includes the upstream `COPYING` with the CA bundle notice.
+On the TV, both ship in `etc/licenses/Player-CA-COPYRIGHT`. Host tests
+use the system libopus development package.
 
 ## Stock userspace tools
 

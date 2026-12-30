@@ -545,6 +545,10 @@ for crate in $6; do
     if [[ $crate == base && ${LUMO_AVC_TIMESTAMPS:-0} == 1 ]]; then
         features+=(--features avc-timestamps)
     fi
+    if [[ $crate == player ]]; then
+        bash tools/player-opus.sh "$LUMO_SOURCES" /mnt/arm /mnt/opus < /dev/null
+        export LUMO_PLAYER_OPUS=/mnt/opus/libopus.a
+    fi
     if [[ $crate == cast && -f /mnt/media/libcast_lumo.so ]]; then
         # The player is part of this optional release only. Build the ARM
         # decoder independently on each pass, with the same view of paths.
@@ -557,6 +561,11 @@ for crate in $6; do
     fi
     # The library in cast is for another C library, and only that receiver needs it.
     cargo build "${@:7}" --bins "${features[@]}" --release --target "$5" --manifest-path "$crate/Cargo.toml" < /dev/null
+    if [[ $crate == player ]]; then
+        unset LUMO_PLAYER_OPUS
+        mv /mnt/opus/Opus-LICENSE "$CARGO_TARGET_DIR/"
+        rm -rf -- /mnt/opus
+    fi
     if [[ $crate == cast && ${#features[@]} != 0 ]]; then
         mv /mnt/codec/FFmpeg-LICENSE "$CARGO_TARGET_DIR/"
         rm -rf -- /mnt/codec
@@ -584,6 +593,13 @@ VIEW
             readelf -lWd "$binaries/$program" > "$work/elf"
             ! grep -Eq 'INTERP|NEEDED' "$work/elf" || stop "$program needs a library."
         done
+        if [[ $1 == build-player || $1 == check-player-arm || $1 == build-player-release ]]; then
+            # The installer accepts one notice for Player. Keep the CA text
+            # intact and append the unmodified notice for its static decoder.
+            cmp "$work/one/Opus-LICENSE" "$work/two/Opus-LICENSE"
+            printf '\nLumo Player - libopus\n\n' >> "$work/ca-certificates-COPYRIGHT"
+            cat "$work/one/Opus-LICENSE" >> "$work/ca-certificates-COPYRIGHT"
+        fi
         if [[ $1 == build-player || $1 == check-player-arm ]]; then
             if [[ $1 == check-player-arm ]]; then
                 runner=$(command -v qemu-arm-static || command -v qemu-arm)

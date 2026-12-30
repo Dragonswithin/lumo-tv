@@ -232,12 +232,15 @@ fn https_requires_the_named_server_and_a_public_root() {
                 assert!(stream.read(&mut [0; 1]).is_err());
                 continue;
             }
-            let request = head(&mut stream);
-            assert!(request.starts_with("GET /jellyfin/info HTTP/1.1"));
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue")
-                .unwrap();
-            stream.flush().unwrap();
+            stream.sock.set_nodelay(true).unwrap();
+            for path in ["info", "cover"] {
+                let request = head(&mut stream);
+                assert!(request.starts_with(&format!("GET /jellyfin/{path} HTTP/1.1")));
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue")
+                    .unwrap();
+                stream.flush().unwrap();
+            }
         }
     });
     let roots = Arc::new(roots);
@@ -253,12 +256,18 @@ fn https_requires_the_named_server_and_a_public_root() {
         roots,
     )
     .unwrap();
+    let start = Instant::now();
     assert_eq!(
-        right
-            .json("/info", None, Instant::now() + PATIENCE)
-            .unwrap(),
+        right.json("/info", None, start + PATIENCE).unwrap(),
         Value::Bool(true)
     );
+    let first = start.elapsed();
+    let start = Instant::now();
+    assert_eq!(
+        right.clone().data("/cover", start + PATIENCE).unwrap(),
+        b"true"
+    );
+    eprintln!("loopback TLS new {first:?}, kept {:?}", start.elapsed());
     child.join().unwrap();
 }
 
@@ -470,4 +479,81 @@ fn a_rejected_question_is_no_refusal_of_the_person() {
     let server = Err((ErrorKind::ConnectionAborted, Some(Denial::Server)));
     assert_eq!(read("500 Internal Server Error"), server);
     assert_eq!(read("503 Service Unavailable"), server);
+}
+
+#[test]
+fn only_a_stale_read_gets_one_fresh_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = Client::new(
+        &listener.local_addr().unwrap().to_string(),
+        "id",
+        Arc::new(RootCertStore::empty()),
+    )
+    .unwrap();
+    let child = thread::spawn(move || {
+        let ok = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n";
+        let (mut old, _) = listener.accept().unwrap();
+        assert!(head(&old).starts_with("GET /one "));
+        old.write_all(ok).unwrap();
+        // Closed after the reply, despite HTTP/1.1 and full framing.
+        drop(old);
+        let (mut new, _) = listener.accept().unwrap();
+        assert!(head(&new).starts_with("GET /two "));
+        new.write_all(ok).unwrap();
+        assert!(head(&new).starts_with("GET /refused "));
+        new.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
+        let (mut next, _) = listener.accept().unwrap();
+        assert!(head(&next).starts_with("GET /last "));
+        next.write_all(ok).unwrap();
+        let (reported, _) = listener.accept().unwrap();
+        assert!(head(&reported).starts_with("GET /report "));
+        drop(reported);
+        // A report gets its own connection. Closing the visit closes
+        // the retained read socket even with a client clone alive.
+        next.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        assert_eq!(next.read(&mut [0]).unwrap(), 0);
+    });
+    let until = Instant::now() + PATIENCE;
+    for path in ["/one", "/two"] {
+        assert_eq!(client.data(path, until).unwrap(), b"ok");
+    }
+    assert_eq!(
+        client.data("/refused", until).unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(client.data("/last", until).unwrap(), b"ok");
+    assert!(client.report::<Value>("/report", until).is_err());
+    client.clone().close_idle();
+    child.join().unwrap();
+}
+
+#[test]
+#[ignore = "wait for the actual 30-second idle timer"]
+fn even_a_quiet_visit_releases_the_idle_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let client = Client::new(
+        &listener.local_addr().unwrap().to_string(),
+        "id",
+        Arc::new(RootCertStore::empty()),
+    )
+    .unwrap();
+    let child = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = head(&stream);
+        stream
+            .set_read_timeout(Some(Duration::from_secs(35)))
+            .unwrap();
+        let start = Instant::now();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .unwrap();
+        assert_eq!(stream.read(&mut [0]).unwrap(), 0);
+        assert!(start.elapsed() >= Duration::from_secs(30));
+    });
+    assert_eq!(
+        client.data("/list", Instant::now() + PATIENCE).unwrap(),
+        b"ok"
+    );
+    child.join().unwrap();
 }

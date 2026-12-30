@@ -231,9 +231,14 @@ fn player_needs_a_hub_a_notice_and_matching_movie_protocols() {
             "music",
             "photos",
             "more",
+            "short",
+            "access",
         ] {
             let kit = Kit::new(&format!("player-{mode}"), owner);
-            let ok = matches!(mode, "current" | "prior" | "v2" | "future" | "more");
+            let ok = matches!(
+                mode,
+                "current" | "prior" | "v2" | "future" | "more" | "access"
+            );
             assert_eq!(Release::parse(&kit.data, layout).is_ok(), ok, "TV {mode}");
             let file = kit.folder.join("program.tar");
             fs::write(&file, &kit.data).unwrap();
@@ -276,36 +281,43 @@ fn removal_checks_the_old_player_before_preparing_a_trial() {
     let Some(tv) = support::inside("removal_checks_the_old_player_before_preparing_a_trial") else {
         return;
     };
-    let initial = Kit::new("player-more", true);
-    let current = releases::replace(&tv.system, &initial.data).unwrap();
-    let before = tv.folder();
-    let path = initial.folder.join("source.tar");
-    fs::write(&path, &initial.data).unwrap();
-    for (name, ok) in [("legacy-removal", false), ("removed", true)] {
-        let next = Kit::new(&format!("player-{name}"), true);
-        let target = next.folder.join("target.tar");
-        fs::write(&target, &next.data).unwrap();
-        let out = next.folder.join("package");
-        let plan = Command::new("python3")
-            .args(["-BI", concat!(env!("CARGO_MANIFEST_DIR"), "/release.py")])
-            .arg(&target)
-            .arg("--installed")
-            .arg(&path)
-            .arg("--stage-update")
-            .arg(&out)
-            .output()
-            .unwrap();
-        assert_eq!(plan.status.success(), ok, "{name}");
-        assert_eq!(out.exists(), ok);
-        let result = releases::offer(&tv.system, &next.data, &current);
-        assert_eq!(result.is_ok(), ok, "{name}, {result:?}");
-        if !ok {
-            assert_eq!(tv.folder(), before);
-            assert!(
-                String::from_utf8_lossy(&plan.stderr).contains("cannot remove all Player accounts")
-            );
-        } else {
-            assert!(releases::removes_player(&tv.system, &result.unwrap()).unwrap());
+    for (mode, short_ok) in [("player-more", true), ("player-access", false)] {
+        let initial = Kit::new(mode, true);
+        let current = releases::replace(&tv.system, &initial.data).unwrap();
+        let before = tv.folder();
+        let path = initial.folder.join("source.tar");
+        fs::write(&path, &initial.data).unwrap();
+        for (name, ok) in [
+            ("legacy-removal", false),
+            ("removed", short_ok),
+            ("all-removed", true),
+        ] {
+            let next = Kit::new(&format!("player-{name}"), true);
+            let target = next.folder.join("target.tar");
+            fs::write(&target, &next.data).unwrap();
+            let out = next.folder.join("package");
+            let plan = Command::new("python3")
+                .args(["-BI", concat!(env!("CARGO_MANIFEST_DIR"), "/release.py")])
+                .arg(&target)
+                .arg("--installed")
+                .arg(&path)
+                .arg("--stage-update")
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert_eq!(plan.status.success(), ok, "{name}");
+            assert_eq!(out.exists(), ok);
+            let result = releases::offer(&tv.system, &next.data, &current);
+            assert_eq!(result.is_ok(), ok, "{name}, {result:?}");
+            if !ok {
+                assert_eq!(tv.folder(), before);
+                assert!(
+                    String::from_utf8_lossy(&plan.stderr)
+                        .contains("cannot remove all Player accounts")
+                );
+            } else {
+                assert!(releases::removes_player(&tv.system, &result.unwrap()).unwrap());
+            }
         }
     }
 }

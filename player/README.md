@@ -292,13 +292,24 @@ a user of its own without administrator rights is the better choice.
 Artists, albums, recently added and recently played albums, favorites,
 playlists, a random mix and songs are lists of their own. Above 2,048
 artists or albums, choose a letter. An exceptionally long letter has
-numbered groups. Albums follow the server's sort order. Each letter
+numbered groups. On the TV the first albums open directly. **More albums**
+shows the remaining groups while Back returns to the same selection.
+Player looks up the letters in the background and keeps the selected
+letter’s albums until you change letters or close Player. The assistant
+still sees the complete catalog in its original groups.
+Albums follow the server's sort order. Each letter
 ends where the next one starts, even when the server sorts a name
 differently from its spelling. **Random Songs** offers 56 choices in a
 library with over 2,048 songs. Search or open an artist or album for a
 particular song.
 
-[The large-library check](../lab/large_music.py) indexed 60,000 generated
+For lists, details and covers, one signed-in server can keep up to
+three HTTP connections. Player closes them after 30 seconds of
+inactivity, on sign-out and at the end of a visit. If a server closes
+a kept connection before answering a read, Player tries once on a
+new connection. Reports, streams and byte ranges use separate connections.
+
+[The original large-library check](../lab/large_music.py) indexed 60,000 generated
 songs on an isolated Navidrome 0.66.0. Player returned all 12,000 albums
 and 6,000 artists exactly once. On the development computer, Albums took
 one request and 14 ms. R took 14 requests and 261 ms for 366 albums.
@@ -666,7 +677,9 @@ account status. Setup and Quick Connect are separate from browsing.
 Only reading the code page polls that code. Each source has its own
 home, search and retry. Returning to the picker drops the previous
 shelf, details and query. Losing authorization closes access.
-Each visit starts with assistant access off.
+A new installation starts with Assistant Access off. Each visit reads
+the saved choice before opening the library. USB and network-off visits
+keep access off.
 
 Base owns focus and history. Player names rows with stable item IDs
 and splits long lists into groups of 56. A title
@@ -878,17 +891,26 @@ to align the first sample, then finishes the last samples at EOF.
 The song clock counts pairs. A jump decodes a short lead-in and
 discards everything before the requested sample.
 
+After playback starts, Player can replace a rejected packet with silence
+for its exact sample count. A missing FLAC frame needs a following
+timestamp to establish the gap. A second of consecutive damage stops
+the song. An error while reading the file or locating the next packet
+still ends playback. The opening must produce decoded sound before
+Player accepts the original file.
+
 An M4A needs one clear AAC track. The existing movie reader checks
 the sample table, ranges and timing and adds transport headers.
 ADTS works as before. Both use the TV's AAC decoder. The same
 one-second limit on queued music applies to stereo and AAC.
 
-Run the generated comparison on a computer with FFmpeg and
-libmp3lame. It writes only temporary files, uses no sound output
-and compares decoded samples or AAC packets before and after a jump.
+Run the generated comparisons on a computer with FFmpeg, ffprobe and
+libmp3lame. They write only temporary files and use no sound output.
+They compare samples and AAC packets across jumps, and check that a
+damaged song recovers at the original sample position.
 
 ```sh
 cargo test --manifest-path player/Cargo.toml --lib generated_usb_songs_and_seeks -- --ignored --nocapture
+cargo test --manifest-path player/Cargo.toml --lib one_bad_packet -- --ignored --nocapture
 ```
 
 ## Building for the M60-D1
@@ -932,10 +954,10 @@ make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=only \
     HUB_BASE=ARCHIVE OUT=NEW_FOLDER
 ```
 
-Both readers still check the visit protocol and whether the starter
-can remove Player's account files. When changing from the earlier
-Base to the version for chapters and photos, include Base and the
-starter in that same update.
+Both readers check the visit protocol and whether the starter can
+remove Player’s sign-ins and settings. The first update that saves
+Assistant Access needs a starter that recognizes `access.json` and
+`access.new`. Include it with Base and Player in the same update.
 
 ```sh
 make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=1 \
@@ -991,13 +1013,23 @@ establish correct colors or frame order on the panel.
 
 ### Attaching to one local visit
 
-On the TV, open Player, sign in, then open Settings and Assistant
-Access. Off is the default. Library permits the five reads against
-the active viewer's library on every signed-in server, including
-viewing history.
-Playback also allows plans and confirmed changes to a film. The
-page shows the number of attached clients. Off, a permission change
-or closing the visit disconnects them. Access ends with the visit.
+On the TV, open Player, sign in, then open **Settings → Assistant
+Access**. **Off** is the default. **Library** permits the five reads
+against the active viewer's library on every signed-in server,
+including viewing history. **Playback** also allows plans and
+confirmed playback changes. The page shows the number of attached
+clients. Choosing **Off** disconnects everyone and blocks new
+connections. Changing access or closing the visit discards existing
+connections and plans.
+
+The choice stays in Player’s private `access.json` across visits,
+standby, sign-outs and updates. Player checks the owner, file type
+and permissions and replaces the file atomically in its locked
+settings directory. A missing file means Off. An unreadable file
+also means Off and shows a notice on the TV. A failed save turns
+access off immediately and warns the viewer. Removing Player clears
+the setting. Live access requires an open, signed-in visit with
+Network on and is unavailable while browsing USB.
 
 An authorized local client can then run
 `/system/bin/lumo-player mcp run=/tmp/lumo-player`. The command
@@ -1013,11 +1045,10 @@ can be used once. Changing the page, stream or remote state can
 invalidate it. Check the reported state before trying another
 change, particularly after an unconfirmed result.
 
-Run `make check-player-access` for the isolated live test. The
-December 28 process test verified access changes, reads, title
-selection, confirmation, readback from the clock peer, subtitle
-selection, a paused jump, remote priority, stop, disconnection
-and a new private visit. No real TV or audio was involved.
+Run `make check-player-access` for an isolated test of reads, plan
+confirmation, playback readback, remote priority, disconnection
+and saved choices across new visits and service restarts. It uses
+a disposable library and a clock peer without a TV or speakers.
 
 
 ## Phone films through Jellyfin

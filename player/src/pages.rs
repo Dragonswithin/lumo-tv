@@ -72,6 +72,9 @@ pub struct Visit {
     local: bool,
     pub(crate) clients: usize,
     access: Access,
+    access_file: Option<crate::logins::AssistantFile>,
+    access_notice: Option<&'static str>,
+    signed_in: bool,
     setup: account::Setup,
     logins: special::Forms,
     source: Option<Source>,
@@ -176,7 +179,7 @@ impl Visit {
     }
 
     pub fn access(&self) -> Access {
-        if self.local || self.source == Some(Source::Usb) {
+        if !self.signed_in || self.local || self.source == Some(Source::Usb) {
             return Access::Off;
         }
         self.access
@@ -210,6 +213,9 @@ impl Visit {
             return self.drive_gone(library, address, name);
         }
         let signed_in = matches!(library.identity(), Account::SignedIn { .. });
+        // Losing a login disconnects clients without erasing the TV's
+        // choice. Only a signed-in page may open access again.
+        self.signed_in = signed_in;
         let target = match order {
             Order::Page(_) => Ok((name.into(), Effect::None)),
             Order::Choose { row, choice, .. } => {
@@ -450,13 +456,7 @@ impl Visit {
                 library.sign_out_special(which)?;
             }
             ("access", id, _) => {
-                self.access = match id {
-                    "off" => Access::Off,
-                    "read" => Access::Read,
-                    "control" => Access::Control,
-                    _ => return Err(STALE),
-                };
-                next = "settings".into();
+                next = self.choose_access(id)?.into();
             }
             (_, "retry", Choice::Action) if name.starts_with("title.") => {
                 next = name.into();

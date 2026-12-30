@@ -64,14 +64,19 @@ fn settings() -> Page {
 }
 
 impl Service {
-    pub fn new(library: Box<dyn Library>, door: PathBuf, tv_user: u32) -> Result<Self> {
+    pub fn new(
+        library: Box<dyn Library>,
+        door: PathBuf,
+        tv_user: u32,
+        access: crate::logins::AssistantFile,
+    ) -> Result<Self> {
         // The base opens both doors in one folder.
         let door_of_pictures = Path::new(art::DOOR).file_name().unwrap_or_default();
         let source = Source::default();
         Ok(Self {
             tv_user,
             easel: Easel::start(source.clone(), door.with_file_name(door_of_pictures))?,
-            worker: Worker::start(library, source)?,
+            worker: Worker::start(library, source, access)?,
             door,
             transport: Transport::new()?,
             room: None,

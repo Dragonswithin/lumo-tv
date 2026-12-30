@@ -4,6 +4,7 @@
 use super::easel::Source;
 use crate::feed::{Feed, song::Song};
 use crate::library::{Account, Library, Moment, Result, Wish};
+use crate::logins::AssistantFile;
 use crate::pages::{Access, Reply, Visit};
 use crate::playback::Program;
 use crate::subtitles::Subtitles;
@@ -102,16 +103,20 @@ fn run(
     mut out: Slot<Delivery>,
     active: Arc<AtomicU64>,
     pictures: Source,
+    access: AssistantFile,
 ) {
     let mut session: Option<Session> = None;
     while let Some(Task(owner, job)) = jobs.recv() {
         if let Job::Enter(ticket, today, local) = job {
             // The previous selection cannot survive a new visit.
             library.release_usb();
+            library.leave_browse();
             library.set_day(today);
             session = Some(Session {
                 owner,
-                visit: Visit::new(ticket).local_only(local),
+                visit: Visit::new(ticket)
+                    .local_only(local)
+                    .with_access(access.clone()),
             });
             continue;
         }
@@ -240,14 +245,18 @@ impl AsFd for Worker {
 }
 
 impl Worker {
-    pub fn start(library: Box<dyn Library>, pictures: Source) -> io::Result<Self> {
+    pub fn start(
+        library: Box<dyn Library>,
+        pictures: Source,
+        access: AssistantFile,
+    ) -> io::Result<Self> {
         let active = Arc::new(AtomicU64::new(0));
         let current = active.clone();
         let (jobs, queue) = work::channel();
         let (out, output) = mailbox()?;
         std::thread::Builder::new()
             .name("library".into())
-            .spawn(move || run(library, queue, out, current, pictures))?;
+            .spawn(move || run(library, queue, out, current, pictures, access))?;
         Ok(Self {
             active,
             jobs,
