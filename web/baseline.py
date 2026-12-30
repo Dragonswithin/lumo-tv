@@ -246,6 +246,9 @@ LICENSED_WORKERS = {
     # 9ac5c264bc1b, updates that confirm themselves after a day of use.
     "4ccd7ef014b82c063e20746be2e7f7e2a1aaf000ac470024141dd68dd7ffa0ef":
         "671d06357c3a0b0d943c004b63e9b76225c20a3507d787ea2c64c0600669d2b5",
+    # 2bed783b341e, the pairing build. Its Base also helps a device that sends nothing.
+    "856e0b7030071bc1adb73adcee799719f660edcb9ca9eb3baaa005945fe99a12":
+        "0a91af776e06a729f59abbcf0036d1297a49bf4c40e89fbe8f5b55e4955645a5",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}

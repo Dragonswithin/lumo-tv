@@ -13,6 +13,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "start"))
@@ -36,6 +37,16 @@ class Unreleased(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, "bin/lumo-base has the first pairing"):
                         release.contents(raw, reversible=True)
+
+    def test_the_exception_is_for_exact_programs_and_never_public(self):
+        program = b"before " + release.UNRELEASED[1] + b" after"
+        allowed = frozenset({release.sha256(program).hexdigest()})
+        with mock.patch.object(release, "PAIRING_BUILD", allowed):
+            release.check_released("bin/lumo-base", program, private=True)
+            for other, private in ((program, False), (program + b".", True)):
+                with self.assertRaises(ValueError):
+                    release.check_released("bin/lumo-base", other, private=private)
+        self.assertIn(len(release.PAIRING_BUILD), (0, 2))
 
     def test_no_build_of_a_package_turns_it_on(self):
         for crate in ("base", "phone"):

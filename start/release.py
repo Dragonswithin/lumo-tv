@@ -46,6 +46,12 @@ PRIVATE = {"bin/wifi/bcm43569a2-firmware.bin", "bin/wifi/bcm43569a2.nvm", "owner
 # pairing of a phone over Bluetooth is not for a real TV yet. Take this out
 # only when the owner of the project allows it.
 UNRELEASED = (b"EXPERIMENTAL lumo setup", b"Bluetooth setup")
+# The owner has allowed it once, for his own TV and with him there (AGENTS.md). These are the
+# exact programs of that build, Base and Phone Control. A public release has no exception.
+PAIRING_BUILD = frozenset({
+    "856e0b7030071bc1adb73adcee799719f660edcb9ca9eb3baaa005945fe99a12",
+    "2a4aad5f7fec0a6025c5bbed08483bc0eb19dc07efb8fe685a56bfbe0cf41470",
+})
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record
 
@@ -162,8 +168,10 @@ def extend(source, tree):
             output.write(body)
 
 
-def check_released(name, program):
-    require(not any(mark in program for mark in UNRELEASED),
+def check_released(name, program, *, private=False):
+    """Refuse the first pairing over Bluetooth. `private` is an archive with the owner's login."""
+    allowed = private and sha256(program).hexdigest() in PAIRING_BUILD
+    require(allowed or not any(mark in program for mark in UNRELEASED),
             f"{name} has the first pairing over Bluetooth, which no release may have")
 
 
@@ -267,7 +275,7 @@ def contents(raw, *, reversible=False, reference=False):
     if not reference:
         require(not WITHDRAWN.intersection(digests.values()), "withdrawn release component")
         for name, body in files.items():
-            check_released(name, body)
+            check_released(name, body, private=not reversible)
     for name in sorted(files.keys() - {"etc/version"}):
         h.update(f"{digests[name]}  ./{name}\n".encode("ascii"))
     for name, target in sorted(links.items()):
