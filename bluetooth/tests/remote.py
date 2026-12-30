@@ -273,6 +273,43 @@ def limits(air, tv, address, call, wire):
     print("Awake beacon 250 ms")
 
 
+def switches(bus, air, trial, tv, address, call, wire):
+    """Phone control goes off between the commands that begin advertising, after a phone has gone."""
+    take = bus.take
+    armed = threading.Event()
+
+    def outgoing(epoch):
+        packet = take(epoch)
+        if packet[:3] == bytes([1, 6, 32]) and armed.is_set():
+            # The service hears Off before it gets the answer to this command.
+            armed.clear()
+            wire.mode(AWAKE)
+            time.sleep(.01)
+        return packet
+
+    bus.take = outgoing
+    for i in range(20):
+        phone = Mobile(air)
+        try:
+            call(phone.connect(address))
+            call(phone.open())
+            serial, _ = wire.frame(b"O")
+            armed.set()
+            wire.write(b"C", serial)
+            wire.frame(b"C", serial)
+            until(lambda: not armed.is_set())
+        finally:
+            call(phone.stack.aclose())
+        time.sleep(.03)
+        if trial.process.poll() is not None:
+            raise AssertionError(f"The service ended at switch {i + 1}")
+        assert not tv.le_legacy_advertiser.enabled
+        wire.mode(PHONE | AWAKE)
+        assert wire.frame(b"A", 0)[1] == address
+        assert tv.le_legacy_advertiser.enabled
+    print("Off between the advertising commands 20 times, the service goes on")
+
+
 def reopen(phone, address, call, wire):
     call(phone.connect(address))
     call(phone.open())
@@ -473,6 +510,10 @@ def scenario(radio, start, bus):
             if sys.argv[2:] == ["--limits"]:
                 timing(bus)
                 limits(air, tv, address, call, wire)
+                trial.close()
+                return
+            if sys.argv[2:] == ["--switches"]:
+                switches(bus, air, trial, tv, address, call, wire)
                 trial.close()
                 return
             if sys.argv[2:] == ["--reopen"]:

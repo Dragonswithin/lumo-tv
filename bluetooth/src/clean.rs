@@ -209,7 +209,9 @@ impl Links {
         Ok(())
     }
     // Record the intention before writing to USB. With the phone off the
-    // only allowed advertising command is cleanup of a marked interruption.
+    // only allowed advertising command is to stop. The host also sends it
+    // when Off comes between its setup commands, before anything has been
+    // advertised. Refusing it would end the whole service.
     pub fn advertise(&mut self, bytes: &[u8]) -> io::Result<()> {
         match bytes {
             [6 | 8 | 9, 0x20, ..] if self.permit => Ok(()),
@@ -219,7 +221,7 @@ impl Links {
                 self.disabling = false;
                 Ok(())
             }
-            [10, 0x20, 1, 0] if self.advertising || self.permit => {
+            [10, 0x20, 1, 0] => {
                 self.disabling = true;
                 Ok(())
             }
@@ -544,9 +546,16 @@ mod tests {
     #[test]
     fn one_peripheral_never_uses_the_input_devices_security_or_reports() {
         let mut links = Links::default();
-        for op in [6, 8, 9, 10] {
+        for op in [6, 8, 9] {
             assert!(links.advertise(&[op, 0x20, 1, 0]).is_err());
         }
+        assert!(links.advertise(&[10, 0x20, 1, 1]).is_err());
+        // Stopping is always allowed, also when nothing has been advertised.
+        assert!(links.advertise(&[10, 0x20, 1, 0]).is_ok());
+        assert!(!links.advertising);
+        let stopped = [14, 4, 1, 10, 32, 0x0c];
+        assert!(links.accept(PacketKind::Event, &stopped).unwrap());
+        assert!(!links.disabling && links.quiet());
         // Emulate a marked legacy advertisement and a parallel HID initiation.
         links.advertising = true;
         assert!(!links.can_repeat_beacon());
