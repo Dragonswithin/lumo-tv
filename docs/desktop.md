@@ -175,7 +175,8 @@ its files, which comes with the installer.
 
 - **A hostile web page** controls at most its tab. It gets no direct network, no
   graphics chip, no desktop files and no input. If it also breaks the tab's
-  network process, it reaches the sign-ins of all tabs, which share one folder.
+  network process, it reaches Downloads and the sign-ins of all tabs, which share
+  one folder.
 - **A broken desktop program** reaches everything in Home and Downloads. It can
   probably watch and type into other desktop windows. It can't reach settings,
   Wi-Fi keys, Player sign-ins or paired phones.
@@ -226,7 +227,7 @@ program in its place.
    because Base deletes the folder of a missing one.
 3. Memory questions, standby and waiting updates.
 4. The address field and the buttons of the browser's window.
-5. The browser on the open web, and downloads.
+5. The browser on the open web.
 6. Sound through Base, settings, and a small MCP server for assistants. Reading
    is separate from changing. It shows no typed text, window titles or file
    contents, and it can't install, remove or allow the Internet.
@@ -330,6 +331,7 @@ computer, with certificates of an authority that only this guest knew.
 | A certificate that is too old, for another name or from nobody known | Refused as a bad certificate |
 | A certificate that isn't valid yet, also with the TV's clock eight years behind | Refused with the clock as the reason. With the clock right the same site opened |
 | Home allowed, then taken away | A device at home opened, then no further packet to it |
+| Downloads of 5 kB and 20 MB | In Downloads, readable for the desktop. A second file with the same name got a number |
 | Two tabs, one closes | Two networks and two relays, then one of each. The other tab goes on. Nothing left at the end |
 
 **The question about the Internet** and its two switches have only their tests on
