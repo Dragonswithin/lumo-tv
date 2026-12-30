@@ -3,14 +3,24 @@
 //! hard limit, and what it counts. There are as many as `TAB_NAMES`. `budget` decides how
 //! large a slot may be, `engine` starts processes in it and watches them.
 //!
-//! A slot can only go when its last process has ended. `release` tries once and never waits.
+//! A slot can only go when its last process has ended. Both that and the kernel's own work
+//! take time, so `release` belongs on the thread that watches the tab.
 use super::{budget, check};
 use crate::session::{MIB, Session, TAB_NAMES, TAB_SIZE, memory, retire, set_limit};
 use std::fs;
-use std::io::{ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+/// Whether a file of a group could not be read because the group is gone. The kernel says
+/// `ENODEV` if that happens while the file is open.
+fn is_gone(error: &Error) -> bool {
+    error.kind() == ErrorKind::NotFound || error.raw_os_error() == Some(libc::ENODEV)
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Usage {
@@ -45,6 +55,7 @@ pub(super) fn anon(stat: &str) -> Result<u64> {
 pub(super) struct Slot {
     pub path: PathBuf,
     pub limit: Mutex<budget::Budget>,
+    is_released: AtomicBool,
     // A frozen child may outlive its `Engine` handle. Preserve the directory
     // until reaped so delayed cleanup can never act on a reused fd.
     _budget: fs::File,
@@ -59,20 +70,24 @@ impl Slot {
         let mut unspent = 0;
         for name in TAB_NAMES {
             let path = base.join(name);
-            if !path.try_exists()? {
-                continue;
-            }
             let read = |field| -> Result<u64> {
                 fs::read_to_string(path.join(field))?
                     .trim()
                     .parse()
                     .map_err(|_| ErrorKind::InvalidData.into())
             };
-            let cap = read("memory.limit_in_bytes")?;
+            let both = read("memory.limit_in_bytes")
+                .and_then(|cap| Ok((cap, read("memory.usage_in_bytes")?)));
+            let (cap, used) = match both {
+                Ok(both) => both,
+                // Not in use, or its watching thread is giving it back right now.
+                Err(e) if is_gone(&e) => continue,
+                Err(e) => return Err(e),
+            };
             if cap > TAB_SIZE {
                 return Err(ErrorKind::OutOfMemory.into());
             }
-            unspent += cap.saturating_sub(read("memory.usage_in_bytes")?);
+            unspent += cap.saturating_sub(used);
         }
         if !budget::admit(memory::available(), unspent) {
             return Err(ErrorKind::OutOfMemory.into());
@@ -96,6 +111,7 @@ impl Slot {
                     let slot = Self {
                         path,
                         limit: Mutex::new(budget::Budget::new(cap, adaptive)),
+                        is_released: AtomicBool::new(false),
                         _budget: budget,
                     };
                     set_limit(&slot.path, cap)?;
@@ -132,27 +148,42 @@ impl Slot {
         fs::write(self.path.join("cgroup.event_control"), pair)?;
         Ok(event)
     }
-    /// One attempt to give the slot back. False as long as a process of the tab is still
-    /// ending. On 3.10 the last one can linger after its launcher.
-    pub fn release(&mut self) -> Result<bool> {
-        if self.path.as_os_str().is_empty() {
-            return Ok(true);
+    /// Whether the kernel has ended something in the slot. `event` is from
+    /// `oom_notification`. Ask before `release`, because removing a group counts too.
+    pub fn was_full(&self, event: &OwnedFd) -> Result<bool> {
+        let mut p = libc::pollfd {
+            fd: event.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one initialized pollfd with a live event descriptor.
+        while unsafe { libc::poll(&mut p, 1, 0) } < 0 {
+            let e = Error::last_os_error();
+            if e.kind() != ErrorKind::Interrupted {
+                return Err(e);
+            }
         }
-        match fs::remove_dir(&self.path) {
-            Err(e) if e.raw_os_error() == Some(libc::EBUSY) => return Ok(false),
-            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
-            _ => self.path.clear(),
+        if p.revents & !libc::POLLIN != 0 {
+            return Err(ErrorKind::InvalidData.into());
         }
-        Ok(true)
+        Ok(p.revents & libc::POLLIN != 0 && self.path.try_exists()?)
+    }
+
+    /// Gives the slot back. It waits up to two seconds for the last process, which on 3.10
+    /// can linger after its launcher, and for the kernel to count the memory elsewhere.
+    /// After an error it can be called again.
+    pub fn release(&self) -> Result<()> {
+        if !self.is_released.load(Ordering::Acquire) {
+            retire(&self.path)?;
+            self.is_released.store(true, Ordering::Release);
+        }
+        Ok(())
     }
 }
 
-/// This one waits for the last process, up to two seconds.
 impl Drop for Slot {
     fn drop(&mut self) {
-        if !self.path.as_os_str().is_empty() {
-            let _ = retire(&self.path);
-        }
+        let _ = self.release();
     }
 }
 
@@ -173,5 +204,29 @@ mod tests {
         assert!(anon("cache 123\n").is_err());
         assert!(anon("rss -1\n").is_err());
         assert!(anon("rss 18446744073709551615\nshmem 1\n").is_err());
+    }
+
+    #[test]
+    fn a_slot_goes_back_once_and_only_when_it_is_empty() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("lumo-slot-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        let slot = Slot {
+            path: path.clone(),
+            limit: Mutex::new(budget::Budget::new(MIB, false)),
+            is_released: AtomicBool::new(false),
+            _budget: fs::File::open("/dev/null")?,
+        };
+        let process = path.join("process");
+        fs::write(&process, "")?;
+        assert!(slot.release().is_err());
+        fs::remove_file(process)?;
+        slot.release()?;
+        assert!(!path.try_exists()?);
+        // The next tab has the same name now.
+        fs::create_dir(&path)?;
+        slot.release()?;
+        drop(slot);
+        assert!(path.try_exists()?);
+        fs::remove_dir(path)
     }
 }

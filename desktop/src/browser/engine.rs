@@ -6,7 +6,8 @@
 //! The process on the other end is the engine's launcher, which replaces our own child and
 //! keeps its number. Its three programs end with it. A thread of this process looks at the
 //! tab's memory 20 times a second and ends the tab if it needs too much, also while nobody
-//! calls into this file. The kernel's hard limit stays above that.
+//! calls into this file. The kernel's hard limit stays above that. When the launcher has
+//! ended, the same thread gives the memory slot back, which can take the kernel a while.
 //!
 //! `start` belongs on the thread that lives as long as the session, because Linux ends the
 //! launcher together with the thread that started it. Ending has two steps, `begin_stop` and
@@ -80,8 +81,6 @@ pub(super) struct Engine<'a> {
     child: Arc<Mutex<Child>>,
     slot: Arc<Slot>,
     pressure: Arc<AtomicBool>,
-    oom: OwnedFd,
-    kernel_stop: bool,
     watcher: Option<JoinHandle<Result<()>>>,
     owner: &'a Session,
 }
@@ -140,7 +139,8 @@ impl<'a> Engine<'a> {
         let pressure = Arc::new(AtomicBool::new(false));
         let watcher = {
             let (child, slot, pressure) = (child.clone(), slot.clone(), pressure.clone());
-            thread::Builder::new().spawn(move || watch(&child, &slot, &pressure, &ended, &state))
+            thread::Builder::new()
+                .spawn(move || watch(&child, &slot, &pressure, [&ended, &oom], &state))
         };
         let watcher = match watcher {
             Ok(watcher) => watcher,
@@ -155,48 +155,49 @@ impl<'a> Engine<'a> {
             child,
             slot,
             pressure,
-            oom,
-            kernel_stop: false,
             watcher: Some(watcher),
             owner,
         };
         Ok((engine, window))
     }
+}
 
-    /// Whether the kernel ended something in the slot. The count is never read off, and it
-    /// has to be asked for before the slot goes, because removing a group counts too.
-    fn kernel_pressure(&self) -> Result<bool> {
-        if self.kernel_stop || self.watcher.is_none() {
-            return Ok(self.kernel_stop);
-        }
-        let mut p = libc::pollfd {
-            fd: self.oom.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one initialized pollfd with a live event descriptor.
-        while unsafe { libc::poll(&mut p, 1, 0) } < 0 {
-            let e = Error::last_os_error();
-            if e.kind() != ErrorKind::Interrupted {
-                return Err(e);
-            }
-        }
-        if p.revents & !libc::POLLIN != 0 {
-            return Err(ErrorKind::InvalidData.into());
-        }
-        Ok(p.revents & libc::POLLIN != 0 && self.slot.path.try_exists()?)
+/// The watching thread, from the start of the launcher until the slot is free again.
+fn watch(
+    child: &Mutex<Child>,
+    slot: &Slot,
+    pressure: &AtomicBool,
+    [session, oom]: [&OwnedFd; 2],
+    freezer: &fs::File,
+) -> Result<()> {
+    let guarded = guard(child, slot, pressure, session, freezer);
+    let was_full = slot.was_full(oom);
+    if matches!(was_full, Ok(true)) {
+        pressure.store(true, Ordering::Release);
     }
+    // In a paused desktop a process that was told to end is still there.
+    while let Err(e) = slot.release() {
+        if e.raw_os_error() != Some(libc::EBUSY) || !is_paused(freezer) {
+            return Err(e);
+        }
+    }
+    guarded.and(was_full.map(drop))
+}
+
+/// Whether the desktop stands still, or is about to.
+fn is_paused(freezer: &fs::File) -> bool {
+    let state = format!("/proc/self/fd/{}/freezer.state", freezer.as_raw_fd());
+    fs::read_to_string(state).is_ok_and(|state| state.trim() != "THAWED")
 }
 
 /// Ends the tab if it needs too much memory for too long, or if the session ends.
-fn watch(
+fn guard(
     child: &Mutex<Child>,
     slot: &Slot,
     pressure: &AtomicBool,
     session: &OwnedFd,
     freezer: &fs::File,
 ) -> Result<()> {
-    let paused = format!("/proc/self/fd/{}/freezer.state", freezer.as_raw_fd());
     let stat = slot.path.join("memory.stat");
     let mut p = libc::pollfd {
         fd: session.as_raw_fd(),
@@ -214,7 +215,7 @@ fn watch(
         if launcher.try_wait()?.is_some() {
             return Ok(());
         }
-        if !ended && fs::read_to_string(&paused).is_ok_and(|s| s.trim() != "THAWED") {
+        if !ended && is_paused(freezer) {
             continue;
         }
         let reason = match fs::read_to_string(&stat).and_then(|data| anon(&data)) {
@@ -289,11 +290,7 @@ impl Run for Engine<'_> {
     }
 
     fn ended(&mut self) -> Result<bool> {
-        let ended = self.child.lock().unwrap().try_wait()?.is_some();
-        if ended {
-            self.kernel_stop = self.kernel_pressure()?;
-        }
-        Ok(ended)
+        Ok(self.child.lock().unwrap().try_wait()?.is_some())
     }
 
     fn begin_stop(&mut self) {
@@ -304,22 +301,20 @@ impl Run for Engine<'_> {
     }
 
     fn finish(&mut self) -> Result<Option<Gone>> {
-        if !self.ended()? || self.watcher.as_ref().is_some_and(|w| !w.is_finished()) {
+        let Some(status) = self.child.lock().unwrap().try_wait()? else {
             return Ok(None);
-        }
-        if let Some(watcher) = self.watcher.take()
+        };
+        if let Some(watcher) = self.watcher.take_if(|watcher| watcher.is_finished())
             && !matches!(watcher.join(), Ok(Ok(())))
         {
-            eprintln!("tab: its memory could not be watched");
+            eprintln!("tab: its memory could not be watched or given back");
         }
-        let slot = Arc::get_mut(&mut self.slot).ok_or_else(|| Error::other("slot in use"))?;
-        if !slot.release()? {
+        if self.watcher.is_some() {
             return Ok(None);
         }
-        let status = self.child.lock().unwrap().try_wait()?;
         Ok(Some(Gone {
-            code: status.and_then(|status| status.code()),
-            pressure: self.kernel_stop || self.pressure.load(Ordering::Acquire),
+            code: status.code(),
+            pressure: self.pressure.load(Ordering::Acquire),
         }))
     }
 }
