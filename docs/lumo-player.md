@@ -20,6 +20,12 @@ contacting any server. Left and Right choose a card. Press OK to enter.
 USB Drive opens without signing in. Choose a server card to set it up. After that,
 go down to **Settings** to add another one or manage sign-ins.
 
+With Jellyfin and Immich set up, press **Right** twice from
+Jellyfin to reach **USB Drive**. The pictures here use Player's
+renderer with sample accounts and media.
+
+![Source picker with USB Drive selected after Jellyfin and Immich](player-sources.png)
+
 | Source | What opens |
 | --- | --- |
 | Jellyfin | Continue Watching, Continue Listening, Next Episodes and Recently Added when available, then your libraries. Movies and shows have poster rows. A show opens its seasons and episodes. Music albums have square covers, Play, Shuffle and individual tracks. |
@@ -66,9 +72,13 @@ searches the network during Jellyfin setup. Down opens manual entry.
    Each scan has its own IDs. Leaving Player forgets the folder and
    playback position. No USB catalog is sent to a server or assistant.
 
+![One exFAT volume with All Files, Videos, Photos, Music and Check Again](player-usb.png)
+
 For large movies use **exFAT** on a separate media drive. Player
 opened and jumped past the four GiB boundary in a test file on exFAT.
-There is no need to reformat a readable drive.
+There is no need to reformat a readable drive. Player cannot read
+APFS or HFS+ volumes. Keep the originals on that drive and use
+Jellyfin or Immich if the files are available there.
 
 The [drive reader](../base/src/player_link/volumes.rs) accepts FAT,
 exFAT, NTFS and compatible, clean Linux ext volumes. It tries up to
@@ -95,7 +105,7 @@ File playback from a physical drive is still unverified.
 | Choice | What Player can open |
 | --- | --- |
 | Videos | MP4, M4V, [compatible MOV](changes/player-install.md#quicktime-files-from-a-camera), MKV and WebM with supported video. The title page checks the contents before Play. There is no server to make an alternate copy. |
-| Photos | JPEG and PNG up to 10 MiB. For PNG use a non-interlaced file with 8 bits per channel, up to 4096 pixels on each side. OK opens a photo. Use the arrows or start a slideshow. |
+| Photos | JPEG and [PNG](changes/player-install.md#fitting-a-4k-png-from-usb) up to 10 MiB. For PNG use a non-interlaced file with 8 bits per channel, up to 4096 pixels on each side. OK opens a photo. Use the arrows or start a slideshow. |
 | Music | MP3, FLAC and PCM WAV in mono or stereo at 8–96 kHz. AAC in M4A or ADTS (`.aac` or `.adts`). |
 
 For MOV, use a self-contained file with H.264 or supported HEVC.
@@ -111,6 +121,8 @@ for a different order or select the song to start with. The queue
 includes songs from every page of this folder. Open a subfolder
 to play its songs separately. In All Files, the icons distinguish
 folders, music, pictures and videos even before a picture loads.
+
+![Play and Shuffle above two songs and a separate Extras folder](player-usb-album.png)
 
 M4A needs a single supported AAC track. Apple Lossless and protected purchases
 are unsupported. A file extension alone cannot identify a codec.

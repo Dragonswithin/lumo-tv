@@ -1686,3 +1686,12 @@ pixel in both the 782 × 440 tile and 1920 × 1080 viewer. Under
 a 64 MiB address limit, the optimized host test peaked at
 34,172 KiB virtual and 27,924 KiB resident. The screen still
 uses the viewer's resolution.
+
+The ARM guest for `bb682e393827` opened that chart from a
+read-only FAT32 image using the virtual phone. Player's peak
+virtual size was 26,588 KiB before the full view and 31,740 KiB
+afterwards. The four screen samples had red at 255, green at
+128, blue at 128 and red plus green at 128 for yellow. Unused
+channels were zero. Back released the drive. The drive image
+matched its original hash. The guest cannot establish the speed
+or picture of a physical drive on the TV.
