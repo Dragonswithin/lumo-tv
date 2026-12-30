@@ -30,6 +30,75 @@ fn open(path: &Path, from: Duration) -> Result<Reader> {
 }
 
 #[test]
+#[ignore = "generates mono and stereo Ogg Opus with FFmpeg"]
+fn opus_clock_gain_and_trim() {
+    let dir = Folder::new("opus");
+    for (name, channels, gain) in [
+        ("long.opus", "2", "-1536"),
+        ("mono.ogg", "1", "0"),
+        ("short.oga", "2", "0"),
+    ] {
+        let duration = if name == "short.oga" {
+            "0.315"
+        } else {
+            "6.315"
+        };
+        let path = dir.0.join(name);
+        run(ffmpeg()
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "aevalsrc=0.23*sin(2*PI*(233*t+164*t*t))|0.19*sin(2*PI*(1103*t-70*t*t)):s=48000",
+                "-t",
+                duration,
+                "-ac",
+                channels,
+                "-c:a",
+                "libopus",
+                "-b:a",
+                "128k",
+                "-bsf:a",
+                &format!("opus_metadata=gain={gain}"),
+                "-f",
+                "ogg",
+            ])
+            .arg(&path));
+        let mut reference = ffmpeg();
+        reference.args(["-c:a", "libopus", "-i"]).arg(&path);
+        if channels == "1" {
+            reference.args(["-af", "pan=stereo|c0=c0|c1=c0"]);
+        }
+        let expected = run(reference.args(["-ar", "48000", "-ac", "2", "-f", "s16le", "-"]));
+        assert_eq!(
+            expected.len(),
+            if name == "short.oga" { 315 } else { 6315 } * 48 * 4
+        );
+        for ms in [0, 175, 305, 1400, 5800, 6190, 6305] {
+            if ms * 48 * 4 >= expected.len() {
+                continue;
+            }
+            let file = File::open(&path).unwrap();
+            let len = file.metadata().unwrap().len();
+            let kind = Music::server(path.extension().unwrap().to_str().unwrap()).unwrap();
+            let mut song = kind
+                .open(file, len, Duration::from_millis(ms as u64))
+                .unwrap();
+            let mut got = Vec::new();
+            song.stream.read_to_end(&mut got).unwrap();
+            let want = &expected[ms * 48 * 4..];
+            assert_eq!(got.len(), want.len(), "{name} seek to {ms}");
+            let error = difference(&samples(want), &samples(&got), 0);
+            eprintln!(
+                "{name} seek {ms} ms, {} pairs, relative error {error:.5}",
+                got.len() / 4
+            );
+            assert!(error < 0.025, "{name} seek {ms} error {error}");
+        }
+    }
+}
+
+#[test]
 fn do_not_turn_file_names_or_tags_into_stereo() {
     let dir = Folder::new("invalid");
     for ext in ["mp3", "flac", "wav", "wave", "m4a", "adts", "aac"] {

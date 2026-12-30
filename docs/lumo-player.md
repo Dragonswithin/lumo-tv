@@ -106,7 +106,7 @@ File playback from a physical drive is still unverified.
 | --- | --- |
 | Videos | MP4, M4V, [compatible MOV](changes/player-install.md#quicktime-files-from-a-camera), MKV and WebM with supported video. The title page checks the contents before Play and offers [matching subtitles](#subtitles-on-usb). There is no server to make an alternate copy. |
 | Photos | JPEG and [PNG](changes/player-install.md#fitting-a-4k-png-from-usb) up to 10 MiB. For PNG use a non-interlaced file with 8 bits per channel, up to 4096 pixels on each side. OK opens a photo. Use the arrows or start a slideshow. |
-| Music | MP3, FLAC and PCM WAV in mono or stereo at 8–96 kHz. AAC in M4A or ADTS (`.aac` or `.adts`). |
+| Music | MP3, FLAC and PCM WAV in mono or stereo at 8–96 kHz. Ogg Opus in mono or stereo (`.opus`, `.ogg`, `.oga`). AAC in M4A or ADTS (`.aac` or `.adts`). |
 
 For MOV, use a self-contained file with H.264 or supported HEVC.
 A camera can store a rotation instruction instead of upright frames.

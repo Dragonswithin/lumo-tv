@@ -19,7 +19,7 @@ for both Jellyfin and Immich. See the [integration plan](../docs/lumo-player.md)
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
 | [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
 | [USB](src/usb.rs) | Removable volumes for this visit. [Base](../base/src/player_link/volumes.rs) mounts them read-only on request. [Player](src/usb/files.rs) keeps one folder and its ancestors. |
-| [Music files](src/audio.rs) | MP3, FLAC, WAV and [AAC in M4A](src/mp4/song.rs). Files open only when the queue needs them. |
+| [Music files](src/audio.rs) | MP3, FLAC, WAV, [Ogg Opus](src/audio/opus.rs) and [AAC in M4A](src/mp4/song.rs). Files open only when the queue needs them. |
 | [Home videos](src/video.rs) | The same checked local file readers for USB and Immich. |
 | [Servers](src/servers.rs) | Separate homes and search on the TV. Explicit whole-library reads for an authorized local assistant. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
@@ -322,10 +322,15 @@ have a song with the same name, artist and album, that search returns
 one result from the music server. Each server receives reports only
 for its own songs.
 
-Player requests the original FLAC, MP3 or AAC file by range. The
+Player requests the original Ogg Opus, FLAC, MP3 or AAC file by range. The
 [same reader](src/audio.rs) handles it on USB. An unsupported format,
 such as six-channel FLAC, still needs an AAC copy from the server.
 Player skips ID3 tags before FLAC and padding after an MP3 tag.
+For Ogg Opus, Symphonia locates the page by its sample position.
+Player decodes at 48 kHz with libopus, applies the header gain, skips the
+encoder delay and trims the last packet. A jump starts decoding early
+enough to rebuild the decoder history, then discards samples up to the
+requested time. Mono and stereo use channel mapping family 0.
 If the file header or first frame cannot be read, Player can ask
 for AAC within the original time limit. A refused range, changed
 file or network failure ends the request.
