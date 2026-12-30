@@ -37,7 +37,12 @@
 +        if self.role() == LeConnRole::Peripheral {
 --- a/host/src/channel_manager.rs
 +++ b/host/src/channel_manager.rs
-@@ -716 +716 @@
+@@ -705 +705,3 @@
+-                    if !params.is_valid() {
++                    // The host can narrow an interval before checking the
++                    // supervision timeout. Deliver the same request as LL.
++                    if !cfg!(feature = "connection-params-update") && !params.is_valid() {
+@@ -716 +718 @@
 -                            true,
 +                            Some(header.identifier),
 --- a/host/src/host.rs

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise both interval procedures on a synthetic mouse. No real transport."""
+import asyncio
 import logging
 import queue
 from struct import pack, unpack_from
 import sys
+import time
 
 from virtual import BAD, BUNDLE, MOUSE, OLD, local, service
 
@@ -17,9 +19,12 @@ def intervals(radio, start, bus):
     # completions and peer requests that the E5 peripherals do not generate.
     messages = queue.Queue()
     receive = bus.take
+    activity = 0
 
     def inspect(epoch):
+        nonlocal activity
         packet = receive(epoch)
+        activity += bool(packet)
         if packet[:3] == b"\x01\x0d\x20":
             messages.put(("initial", *unpack_from("<4H", packet, 17)))
         elif packet[:3] == b"\x01\x13\x20":
@@ -51,27 +56,45 @@ def intervals(radio, start, bus):
         tv = next(c for c in air.controllers if hasattr(c, "transfer"))
         handle = next(iter(tv.le_connections.values())).handle
 
-        for identifier, params, accept in (
-            (67, (12, 24, 44, 400), True),
-            (68, (6, 6, 0, 400), False),
-            (69, (9, 40, 44, 450), False),
-            (70, (9, 40, 44, 451), True),
-            (71, (9, 24, 45, 400), False),
-        ):
+        def exchange(identifier, params, selected):
             fields = pack("<4H", *params)
             bus.send(0, b"\x02" + pack("<4HBBH", handle | 0x2000, 16, 12, 5,
                                        0x12, identifier, 8) + fields)
-            if accept:
-                expect("update", *params)
-            expect("signal", identifier, 0 if accept else 1)
+            if selected:
+                expect("update", *selected)
+            expect("signal", identifier, 0 if selected else 1)
             bus.send(0, b"\x04\x3e\x0b\x06" + pack("<H", handle) + fields)
-            if accept:
-                expect("allow", *params)
+            if selected:
+                expect("allow", *selected)
             else:
                 expect("refuse", 0x3b)  # Unacceptable Connection Parameters
+
+        # Intervals in 1.25 ms units. Preserve the peer's timeout and latency.
+        exchange(67, (12, 24, 44, 400), (12, 24, 44, 400))
+        exchange(68, (6, 12, 0, 400), (9, 12, 0, 400))
+        exchange(69, (24, 80, 0, 400), (24, 40, 0, 400))
+        exchange(70, (24, 80, 44, 450), None)
+        exchange(71, (24, 80, 44, 451), (24, 40, 44, 451))
+        exchange(72, (9, 24, 45, 400), None)
+        exchange(73, (41, 80, 0, 400), None)
+        exchange(74, (5, 24, 0, 400), None)
+        for identifier in range(75, 85):
+            exchange(identifier, (6, 6, 0, 400), None)
+
+        # Repeated refusals must leave this same encrypted link usable,
+        # without any request from the worker to negotiate again.
+        job = radio.lab._notify(MOUSE, bytes([0, 1, 0, 0]))
+        asyncio.run_coroutine_threadsafe(job, radio.loop).result(timeout=2)
+        trial.event("motion")
+        time.sleep(.15)
+        before = activity
+        time.sleep(1)
+        assert activity == before
+        assert radio.status(MOUSE)["subscribed"] and radio.status(MOUSE)["encrypted"]
+        assert messages.empty()
         trial.close()
     assert messages.empty()
-    print("HID initial interval, preference, five L2CAP and five LL replies passed")
+    print("HID interval overlap, 18 L2CAP and 18 LL replies, delivery and idle passed")
 
 
 if __name__ == "__main__":

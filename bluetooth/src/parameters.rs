@@ -31,18 +31,27 @@ fn preference(kind: Kind) -> RequestedConnParams {
     params
 }
 
-fn allowed(params: &RequestedConnParams) -> bool {
-    // The pinned host checks the Core limits, including the strict
-    // timeout > 2 * maximum interval * (latency + 1) condition.
-    params.is_valid()
-        && params.min_connection_interval >= FAST
-        && params.max_connection_interval <= Duration::from_millis(50)
-        && params.max_latency <= 44
+fn overlap(params: &RequestedConnParams) -> Option<RequestedConnParams> {
+    // Reject malformed interval fields before narrowing. The remaining
+    // Core checks, especially timeout > 2 * (latency + 1) * maximum,
+    // must use the range the controller will actually receive.
+    if params.min_connection_interval < Duration::from_micros(7_500)
+        || params.max_connection_interval > Duration::from_secs(4)
+        || params.max_latency > 44
+    {
+        return None;
+    }
+    let mut selected = params.clone();
+    selected.min_connection_interval = selected.min_connection_interval.max(FAST);
+    selected.max_connection_interval = selected
+        .max_connection_interval
+        .min(Duration::from_millis(50));
+    selected.is_valid().then_some(selected)
 }
 
 pub async fn answer(stack: &Host<'_>, request: ConnectionParamsRequest) -> bool {
-    if allowed(request.params()) {
-        request.accept(None, stack).await.is_ok()
+    if let Some(selected) = overlap(request.params()) {
+        request.accept(Some(&selected), stack).await.is_ok()
     } else {
         let _ = request.reject(stack).await;
         false
@@ -89,7 +98,7 @@ mod tests {
             (preference(Kind::Mouse), 9, 12),
             (preference(Kind::Keyboard), 12, 24),
         ] {
-            assert!(allowed(&params));
+            assert_eq!(overlap(&params).as_ref(), Some(&params));
             assert_eq!(params.min_connection_interval.as_micros(), lo * 1_250);
             assert_eq!(params.max_connection_interval.as_micros(), hi * 1_250);
             assert_eq!(params.max_latency, 0);
@@ -106,18 +115,41 @@ mod tests {
             supervision_timeout: Duration::from_millis(4_510),
             ..Default::default()
         };
-        assert!(allowed(&params));
+        assert_eq!(overlap(&params).as_ref(), Some(&params));
         params.supervision_timeout = Duration::from_millis(4_500);
-        assert!(!allowed(&params));
+        assert!(overlap(&params).is_none());
         params.supervision_timeout = Duration::from_secs(5);
         params.max_latency = 45;
-        assert!(!allowed(&params));
-        params.max_latency = 0;
-        params.max_connection_interval = Duration::from_micros(51_250);
-        assert!(!allowed(&params));
-        params.max_connection_interval = START;
-        params.min_connection_interval = Duration::from_micros(7_500);
-        assert!(params.is_valid());
-        assert!(!allowed(&params));
+        assert!(overlap(&params).is_none());
+
+        // A wider range leaves the same strict limit after intersection.
+        params.max_latency = 44;
+        params.max_connection_interval = Duration::from_millis(100);
+        params.supervision_timeout = Duration::from_millis(4_500);
+        assert!(overlap(&params).is_none());
+        params.supervision_timeout = Duration::from_millis(4_510);
+        assert_eq!(
+            overlap(&params).unwrap().max_connection_interval,
+            Duration::from_millis(50)
+        );
+    }
+
+    #[test]
+    fn reject_bad_fields_and_disjoint_ranges_before_answering() {
+        for (low, high) in [(5, 24), (6, 6), (40, 9), (41, 80), (12, 3201)] {
+            let params = RequestedConnParams {
+                min_connection_interval: Duration::from_micros(low * 1_250),
+                max_connection_interval: Duration::from_micros(high * 1_250),
+                ..initial()
+            };
+            assert!(overlap(&params).is_none());
+        }
+        for millis in [90, 32_010] {
+            let params = RequestedConnParams {
+                supervision_timeout: Duration::from_millis(millis),
+                ..initial()
+            };
+            assert!(overlap(&params).is_none());
+        }
     }
 }
