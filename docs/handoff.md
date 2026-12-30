@@ -23,10 +23,11 @@ Everything else is byte for byte as installed. Built with
 - The next visit updates in standby, wakes once and only reads the trial.
   It confirms nothing. A full restart or power loss during the trial
   brings back `0eedca2cfeaf`. Read the version again after a day of use.
-- Web Engine — system `f77729bbe4d5` with engine `8d5d4064339f` is ready and not
+- Web Engine — system `13731e8ae058` with engine `564b79e5e363` is ready and not
   installed. It adds the [new library, the launcher and the fonts](changes/web.md#the-next-engine)
   to `9ac5c264bc1b` with `ccfba74798db`, and replaces the package with the fonts alone.
-  Two guests passed. It did not open apps or scroll faster there. No film was played.
+  Its guest passed. It did not open apps or scroll faster there. No film was played. Without
+  the base's film socket, a page that asks about films can get stuck, also on the TV's engine.
 - WebKit — the recipe gave the [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
   `339cff2b…` byte for byte from an empty folder. It now pins the next one, `39709566…`,
   which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5 and the

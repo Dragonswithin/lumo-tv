@@ -515,30 +515,30 @@ no film and no online app was opened.
 
 ## The next engine
 
-**December 30, 2026 · two ARM guests, not on the TV**
+**December 30, 2026 · three ARM guests, not on the TV**
 
-One engine carries everything that was waiting: the [library with the Dolby
-Vision limit](../../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv),
+One engine carries everything that was waiting: the [library](../../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
+with the Dolby Vision limit and the start change that the desktop browser needs,
 the [launcher](../../web/runtime/launch.c) that reports how the view ended when a
 helper ends first, and the [fonts](#fonts-without-a-scan). The other 165 files
 are the same bytes as in `ccfba74798db`. The old launcher source still gives the
 launcher on the TV byte for byte.
 
-| | Installed `ccfba74798db` | Next `8d5d4064339f` |
+| | Installed `ccfba74798db` | Next `564b79e5e363` |
 | --- | --- | --- |
-| First picture, first start | 4.0 s, recorded | 4.1 s |
-| First picture, second start | 1.7 s, recorded | 1.8 s |
-| Memory of the visit | 96.5 MiB, recorded | 96.5 MiB |
-| Twenty more starts | not run | all 20, 1.8 to 3.1 s |
+| Three starts in turns, first picture | 0.86 to 1.02 s | 0.88 to 1.00 s |
+| The same, processor time | 1.06 to 1.22 s | 1.01 to 1.23 s |
+| Scrolling in turns, processor time per picture | 50 and 68 ms | 57 and 67 ms |
+| Memory of the visit | 96.5 MiB, recorded | 96.4 MiB |
+| Twenty starts from the base | not run | all 20, 1.4 to 1.7 s |
 | `monospace` | the ordinary font | a fixed-width font |
 | Dolby Vision profile 5, if the TV offers it | every level, also 60 fps | levels 01 to 07, up to 30 fps |
 
-**Scrolling is the same.** The first guest ran each engine once, minutes apart on
-a busy computer, and showed 48 ms per frame before and 77 ms after the update. In
-a second guest the engines took turns, three times each. The median frame took 63
-to 67 ms with the installed engine, 56 to 69 ms with the fonts alone and 63 to 65
-ms with the next one. That guest did not measure processor time. While scrolling
-in the first one, the visit and the base used 151 and 160 percent of one core.
+**No difference in time.** The first three rows are from one guest in which the
+engines took turns, without the first start of each. Two rounds of the same engine
+differ more than the two engines do. An earlier guest on a busy computer had shown
+48 ms per frame before and 77 ms after the update, and 2.6 s as the median of twenty
+starts. Both came from the load.
 
 **Dolby Vision.** The probe told the engine that the TV can do it, as the base
 does after its player has found out. For profile 5, `isTypeSupported` and
@@ -547,13 +547,19 @@ does after its player has found out. For profile 5, `isTypeSupported` and
 accepted all of it. Profile 8 is not limited. No film was played.
 
 **The network process** never held up a start. A lookup of the system bus leaves a
-thread behind for some seconds. The network process had none at the first picture of
-the 20 starts, and none at the end of the nine visits in the second guest. The page's
-process had one in six of those nine, so the check can see it. This is why the
-[start change of the desktop browser](../../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
-stays out.
+thread behind for some seconds, and the network process had none at the first picture
+of the twenty starts. In an earlier guest the page's process had one in six of nine
+visits, so the check can see it. The start change is for the desktop's stored session.
+Here it shows no effect, as expected.
 
-The change sends 60 MB and took 22 s in the guest. It needs 95 MB free. The guest
+**Open: an app without the film socket.** If the base cannot open its socket for
+films, it starts the app without it, and the app should only play no films. In the guest
+the test page then scrolled as usual, but never finished its questions about playable
+films. Both engines did this. The launcher leaves out its settings for GStreamer in that
+case, and GStreamer warned that it could not start its plugin scanner. That is the likely
+cause and not proven. An app that asks such a question at its start could stay stuck.
+
+The change sends 60 MB and took 16 s in the guest. It needs 95 MB free. The guest
 has no picture chips of the TV, so these are not times of the TV.
 
 ## What the pixel counts mean
