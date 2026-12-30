@@ -28,7 +28,7 @@ for name, digest in files.items():
             or checksums["files"][name] != digest):
         raise ValueError("Unrecognized TrouBLE sources")
 for patch in ("controller-privacy.patch", "linux-start.patch", "host-matching.patch",
-              "legacy-notice.patch"):
+              "legacy-notice.patch", "remote-pairing.patch"):
     subprocess.run(["patch", "--batch", "--quiet", "--fuzz=0", "-p2", "-i",
                     Path(__file__).resolve().with_name(patch)], cwd=private, check=True)
 for name in files:

@@ -1,0 +1,326 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""E5 controller and virtual peers only. No hardware, identities or packet logs."""
+import asyncio
+import contextlib
+import logging
+from pathlib import Path
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from bumble import core, device, hci, l2cap, smp
+from hid_lab import virtual_device
+from virtual import BAD, BUNDLE, KEY, MOUSE, OLD, local, service
+
+INPUT, PHONE, AWAKE = 1, 2, 4
+BEACON = bytes([2, 1, 6, 17, 7]) + uuid.UUID("64b0f7d5-93a2-42e0-90e9-3b7d89898a3a").bytes[::-1]
+
+
+def until(check, seconds=6):
+    end = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() >= end:
+            raise TimeoutError
+        time.sleep(.02)
+
+
+class Stream:
+    def __init__(self, sock):
+        self.socket = sock
+        sock.settimeout(5)
+
+    def write(self, kind, channel=0, payload=b""):
+        self.socket.sendall(struct.pack(">cIH", kind, channel, len(payload)) + payload)
+
+    def mode(self, flags):
+        self.write(b"M", payload=bytes([flags]))
+
+    def exact(self, size):
+        data = b""
+        while len(data) < size:
+            more = self.socket.recv(size - len(data))
+            if not more:
+                raise EOFError
+            data += more
+        return data
+
+    def frame(self, expect, channel=None):
+        op, serial, n = struct.unpack(">cIH", self.exact(7))
+        assert op == expect and n <= 512 and (channel is None or serial == channel)
+        return serial, self.exact(n)
+
+
+class Mobile:
+    def __init__(self, air):
+        self.stack = contextlib.AsyncExitStack()
+        self.air = air
+        self.conn = None
+
+    async def connect(self, addr):
+        self.device = await virtual_device(self.air, 45, self.stack)
+        self.conn = await self.device.connect(hci.Address(addr[::-1]), timeout=5)
+        assert not self.conn.encryption
+
+    async def discovery(self):
+        peer = device.Peer(self.conn)
+        mtu = await peer.request_mtu(247)
+        assert 23 <= mtu <= 247
+        assert not await peer.discover_services()
+        try:
+            await self.conn.pair()
+        except core.ProtocolError as reason:
+            assert reason.error_namespace == "smp"
+            assert reason.error_code == smp.ErrorCode.PAIRING_NOT_SUPPORTED
+        else:
+            raise AssertionError
+        assert not self.conn.encryption and not await peer.discover_services()
+
+    async def open(self):
+        self.ch = await self.conn.create_l2cap_channel(
+            l2cap.LeCreditBasedChannelSpec(psm=129, mtu=512, mps=128))
+        assert 23 <= self.ch.peer_mtu <= 512
+        self.inbox = asyncio.Queue()
+        self.ch.sink = self.inbox.put_nowait
+        self.closed = asyncio.Event()
+        self.ch.on("close", self.closed.set)
+
+    async def send(self, data):
+        self.ch.write(data)
+        await self.ch.drain()
+
+    async def take(self, size):
+        data = b""
+        while len(data) < size:
+            data += await self.inbox.get()
+        return data
+
+
+def exchange(wire, client, call, serial):
+    # A new, short-lived localhost certificate trusted only in this lab.
+    with tempfile.TemporaryDirectory() as directory:
+        cert, key = (str(Path(directory) / name) for name in ("crt", "key"))
+        subprocess.run(["openssl", "req", "-new", "-x509", "-nodes", "-newkey",
+                        "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-days", "1",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                        "-keyout", key, "-out", cert], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        monitor = ssl.create_default_context(cafile=cert)
+    incoming, outgoing, reply, result = (ssl.MemoryBIO() for _ in range(4))
+    app = monitor.wrap_bio(reply, outgoing, server_hostname="localhost")
+    server = context.wrap_bio(incoming, result, server_side=True)
+
+    def move():
+        if outgoing.pending:
+            data = outgoing.read()
+            call(client.send(data))
+            n = 0
+            while n < len(data):
+                _, part = wire.frame(b"D", serial)
+                assert part and data[n:n+len(part)] == part
+                n += incoming.write(part)
+        if result.pending:
+            response = result.read()
+            for offset in range(0, len(response), 512):
+                wire.write(b"D", serial, response[offset:offset+512])
+            actual = call(client.take(len(response)))
+            assert actual == response
+            reply.write(actual)
+
+    ready = set()
+    for _ in range(8):
+        for endpoint in (app, server):
+            try:
+                endpoint.do_handshake()
+                ready.add(endpoint)
+            except ssl.SSLWantReadError:
+                pass
+            move()
+        if len(ready) == 2:
+            break
+    assert len(ready) == 2 and not client.conn.encryption
+    request = bytes(range(256)) * 16
+    app.write(request)
+    move()
+    assert server.read(8192) == request
+    server.write(request[::-1])
+    move()
+    assert app.read(8192) == request[::-1]
+
+
+def refuse_overlap(bus, tv):
+    # Mirrors controllers that accept both parameter settings but reject
+    # the second enable. Keep the actual controller active on every other
+    # command, including both cancellation acknowledgements.
+    take = bus.take
+    refused = []
+
+    def check(epoch):
+        packet = take(epoch)
+        if packet[:1] == b"\x01" and packet[2] == 0x20 and packet[4:5] == b"\x01":
+            op = packet[1]
+            if ((op == 10 and tv.le_scan_enable)
+                    or (op == 12 and tv.le_legacy_advertiser.enabled)):
+                refused.append(op)
+                bus.send(epoch, bytes([4, 14, 4, 1, op, 32, 12]))
+                return b""
+        return packet
+
+    bus.take = check
+    return refused
+
+
+def early_request(bus):
+    # Model separate USB bulk and interrupt readers. The 21-byte LE event
+    # needs two interrupt reads and can finish after the first request.
+    send = bus.send
+    pending = []
+    delivered = []
+
+    def swap(epoch, packet):
+        if packet[:5] == bytes([4, 62, 19, 1, 0]) and packet[7] == 1:
+            pending.append(packet)
+            return True
+        if pending and packet[0] == 2:
+            delivered.append(True)
+            assert send(epoch, packet)
+            return send(epoch, pending.pop())
+        return send(epoch, packet)
+
+    bus.send = swap
+    return delivered
+
+
+def scenario(radio, start, bus):
+    def call(task):
+        return asyncio.run_coroutine_threadsafe(task, radio.loop).result(timeout=9)
+
+    air = radio.lab.devices[KEY].host.controller.link
+    tv = next(c for c in air.controllers if hasattr(c, "transfer"))
+    advert = tv.le_legacy_advertiser
+    split = sys.argv[2:] in (["--scan-first"], ["--advertise-first"])
+    first = sys.argv[2:] == ["--scan-first"]
+    if split:
+        refused = refuse_overlap(bus, tv)
+    radio.withdraw(OLD)
+    radio.withdraw(BAD)
+    mobile = Mobile(air)
+    try:
+        with contextlib.ExitStack() as stack:
+            left, right = (stack.enter_context(s) for s in socket.socketpair())
+            wire = Stream(left)
+            trial = stack.enter_context(service(radio, lambda passive: start(passive, right)))
+            right.close()
+            trial.take(time.monotonic() + 5)
+            wire.mode(INPUT | AWAKE)
+            time.sleep(.15)
+            assert bus.advertising == 0 and not advert.enabled
+            if first:
+                trial.send("search")
+                trial.wait(lambda: trial.search and trial.visible(0) is not None)
+            wire.mode(INPUT | PHONE | AWAKE)
+            _, address = wire.frame(b"A", 0)
+            assert len(address) == 6 and address[0] >> 6 == 3
+            assert advert.enabled and advert.advertising_data == BEACON
+            assert not advert.scan_response_data and advert.advertising_interval_min == 160
+            print("Only the service is advertised, no advertising while off")
+            if split:
+                if not first:
+                    trial.send("search")
+                until(lambda: tv.le_scan_enable and not advert.enabled)
+                until(lambda: advert.enabled and not tv.le_scan_enable)
+                assert refused == [10 if first else 12]
+                trial.wait(lambda: trial.search and trial.visible(0) is not None)
+                trial.send("cancel")
+                trial.wait(lambda: not trial.search)
+                print("Discovery alternates on one controller refusal")
+            for i, name in enumerate(BUNDLE):
+                try:
+                    trial.choose(i)
+                except TimeoutError:
+                    print("Search timeout. Active links and roles", len(tv.le_connections),
+                          tv.le_scan_enable, advert.enabled, trial.search, trial.issue)
+                    raise
+                trial.open(i)
+                assert all(radio.status(name)[s] for s in ("subscribed", "bonded", "encrypted"))
+            assert trial.prompts == 1
+            until(lambda: advert.enabled)
+            if first:
+                early = early_request(bus)
+            call(mobile.connect(address))
+            call(mobile.open())
+            serial, _ = wire.frame(b"O")
+            assert serial > 0 and len(tv.le_connections) == 4
+            assert not first or early == [True]
+            assert not advert.enabled and not mobile.conn.encryption
+            print("Three encrypted HID links and one unpaired phone channel")
+            exchange(wire, mobile, call, serial)
+            radio.press(MOUSE)
+            trial.event("motion")
+            radio.release(MOUSE)
+            assert int(trial.event("count").split()[1]) > 0
+            if split:
+                assert len(refused) == 1
+                trial.close()
+                assert not advert.enabled and not tv.le_scan_enable
+                print("Four simultaneous links after fallback, TLS exchange and clean exit")
+                return
+            wire.write(b"C", serial)
+            wire.frame(b"C", serial)
+            call(mobile.closed.wait())
+            call(mobile.open())
+            newer, _ = wire.frame(b"O")
+            assert newer > serial
+            if split:
+                assert len(refused) == 1
+                trial.close()
+                assert not advert.enabled and not tv.le_scan_enable
+                print("Four simultaneous links after fallback, TLS exchange and clean exit")
+                return
+            wire.write(b"C", serial)
+            wire.write(b"D", serial, b"stale")
+            exchange(wire, mobile, call, newer)
+            print("Two TLS handshakes, bidirectional records, stale channel ignored")
+            call(mobile.discovery())
+            print("ATT exchange and empty discovery, SMP Pairing Not Supported")
+            time.sleep(61)
+            assert not mobile.closed.is_set() and len(tv.le_connections) == 4
+            exchange(wire, mobile, call, newer)
+            print("Same phone channel and three HID links survived over one minute")
+            wire.mode(PHONE | INPUT)
+            until(lambda: len(tv.le_connections) == 1 and not tv.le_scan_enable)
+            assert all(not radio.status(n)["connected"] for n in BUNDLE)
+            exchange(wire, mobile, call, newer)
+            wire.mode(AWAKE | PHONE)
+            time.sleep(.2)
+            assert not tv.le_scan_enable and not mobile.conn.encryption
+            wire.mode(AWAKE)
+            wire.frame(b"C", newer)
+            until(lambda: not tv.le_connections and not advert.enabled)
+            print("Asleep or input off, no scan, phone survives sleep and disconnects on off")
+            wire.mode(PHONE)
+            assert wire.frame(b"A", 0)[1] == address
+            until(lambda: advert.enabled and advert.advertising_interval_min == 1600, 33)
+            wire.mode(PHONE | AWAKE)
+            until(lambda: advert.enabled and advert.advertising_interval_min == 160)
+            trial.close()
+            assert not advert.enabled and not tv.le_scan_enable
+            print("Stable address, slow after 30 seconds, fast after panel change, clean exit")
+    finally:
+        call(mobile.stack.aclose())
+
+
+if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)
+    try:
+        local(sys.argv[1], scenario)
+    except Exception as failure:
+        import traceback
+        print("Lab stopped", type(failure).__name__,
+              [i.lineno for i in traceback.extract_tb(failure.__traceback__) if i.filename == __file__])
+        raise SystemExit(1) from None

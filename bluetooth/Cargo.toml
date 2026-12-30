@@ -9,7 +9,7 @@ description = "Optional Bluetooth LE input devices for Lumo TV"
 [dependencies]
 lumo-line = { path = "../line" }
 libc = "=0.2.191"
-trouble-host = { version = "=0.8.0", default-features = false, features = ["central", "scan", "security", "legacy-pairing", "gatt", "default-packet-pool", "gatt-client-notification-queue-size-8", "connection-event-queue-size-8"] }
+trouble-host = { version = "=0.8.0", default-features = false, features = ["central", "peripheral", "scan", "security", "legacy-pairing", "gatt", "default-packet-pool", "gatt-client-notification-queue-size-8", "connection-event-queue-size-8"] }
 bt-hci = "=0.10.1"
 embedded-io = "=0.7.1"
 embassy-time = { version = "=0.5.1", features = ["std", "generic-queue-64"] }

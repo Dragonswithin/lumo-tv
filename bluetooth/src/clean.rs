@@ -6,7 +6,7 @@ use super::{Controller, Host};
 use bt_hci::{
     cmd::{
         self, SyncCmd,
-        le::{LeCreateConnCancel, LeSetScanEnable},
+        le::{LeCreateConnCancel, LeSetAdvEnable, LeSetScanEnable},
         link_control::Disconnect,
     },
     controller::Controller as _,
@@ -36,6 +36,16 @@ pub struct Links {
     active: Vec<u16>,
     stale: Vec<u16>,
     expecting: bool,
+    // This role has no access to the central's SMP or ATT channels.
+    phone: Option<u16>,
+    remaining: usize,
+    permit: bool,
+    advertising: bool,
+    disabling: bool,
+    scan: bool,
+    starting_scan: bool,
+    conflict: Option<u8>,
+    serialized: bool,
     volatile: Option<&'static Path>,
 }
 impl Links {
@@ -47,6 +57,19 @@ impl Links {
             return Err(ErrorKind::PermissionDenied.into());
         }
         self.volatile = Some(folder);
+        match fs::symlink_metadata(folder.join("advertising")) {
+            Ok(info)
+                if info.is_file()
+                    && info.uid() == user
+                    && info.len() == 0
+                    && info.mode() & 0o777 == 0o600 =>
+            {
+                self.advertising = true
+            }
+            Ok(_) => return Err(ErrorKind::PermissionDenied.into()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
         let file = match OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -68,7 +91,10 @@ impl Links {
     /// parent cannot run its Drop handler, but the next Base can see this
     /// file without holding the interface or reading any device data.
     pub fn mark(&self) -> io::Result<()> {
-        let path = self.volatile.ok_or(ErrorKind::InvalidInput)?.join("active");
+        self.marker("active")
+    }
+    fn marker(&self, name: &str) -> io::Result<()> {
+        let path = self.volatile.ok_or(ErrorKind::InvalidInput)?.join(name);
         let marker = match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -84,8 +110,11 @@ impl Links {
         }
         Ok(())
     }
+    pub fn quiet(&self) -> bool {
+        self.idle() && !self.expecting && !self.advertising
+    }
     pub fn finish(&self) -> io::Result<()> {
-        if !self.idle() || self.expecting {
+        if !self.quiet() {
             return Err(ErrorKind::ConnectionAborted.into());
         }
         fs::remove_file(self.volatile.ok_or(ErrorKind::InvalidInput)?.join("active"))
@@ -132,6 +161,10 @@ impl Links {
     }
     fn forget(&mut self, id: u16) -> io::Result<()> {
         if self.active.contains(&id) || self.stale.contains(&id) {
+            if self.phone == Some(id) {
+                self.phone = None;
+                self.remaining = 0;
+            }
             self.active.retain(|v| *v != id);
             self.stale.retain(|v| *v != id);
             self.save()?;
@@ -151,6 +184,100 @@ impl Links {
         }
         Ok(())
     }
+    pub fn permit_remote(&mut self, on: bool) {
+        self.permit = on;
+    }
+    fn stopped(&mut self) -> io::Result<()> {
+        if self.advertising
+            && let Some(folder) = self.volatile
+        {
+            fs::remove_file(folder.join("advertising"))?;
+        }
+        self.advertising = false;
+        self.disabling = false;
+        Ok(())
+    }
+    // Record the intention before writing to USB. With the phone off the
+    // only allowed advertising command is cleanup of a marked interruption.
+    pub fn advertise(&mut self, bytes: &[u8]) -> io::Result<()> {
+        match bytes {
+            [6 | 8 | 9, 0x20, ..] if self.permit => Ok(()),
+            [10, 0x20, 1, 1] if self.permit => {
+                self.marker("advertising")?;
+                self.advertising = true;
+                self.disabling = false;
+                Ok(())
+            }
+            [10, 0x20, 1, 0] if self.advertising || self.permit => {
+                self.disabling = true;
+                Ok(())
+            }
+            _ => Err(ErrorKind::PermissionDenied.into()),
+        }
+    }
+    fn phone_data(&mut self, flags: u8, bytes: &[u8]) -> bool {
+        let Some([lo, hi, data @ ..]) = bytes.get(2..) else {
+            return false;
+        };
+        if u16::from_le_bytes([*lo, *hi]) as usize != data.len() {
+            self.remaining = 0;
+            return false;
+        }
+        if flags & 0x30 == 0x10 {
+            let left = std::mem::take(&mut self.remaining);
+            if data.is_empty() || data.len() > left {
+                return false;
+            }
+            self.remaining = left - data.len();
+            return true;
+        }
+        self.remaining = 0;
+        let [lo, hi, cid, 0, body @ ..] = data else {
+            return false;
+        };
+        // ATT has an empty table, SMP always gets Pairing Not Supported.
+        // The only other channels are LE signalling and dynamic data. All
+        // continuation fragments inherit that decision, including drops.
+        let len = u16::from_le_bytes([*lo, *hi]) as usize;
+        if !matches!(cid, 4..=6 | 0x40..=0x7f) || len > 247 || body.len() > len {
+            return false;
+        }
+        self.remaining = len - body.len();
+        true
+    }
+    pub fn requested_scan(&mut self, enabled: bool) {
+        self.starting_scan = enabled;
+    }
+    pub fn serialized(&self) -> bool {
+        self.serialized
+    }
+    pub fn active_beacon(&self) -> bool {
+        self.advertising
+    }
+    pub fn active_scan(&self) -> bool {
+        self.scan
+    }
+    pub fn awaiting_phone(&self, handle: u16) -> bool {
+        self.permit
+            && self.advertising
+            && self.phone.is_none()
+            && handle <= LAST
+            && !self.active.contains(&handle)
+            && !self.stale.contains(&handle)
+    }
+    pub fn belongs_to_input(&self, handle: u16) -> bool {
+        self.active.contains(&handle) && self.phone != Some(handle)
+    }
+    pub fn phone_link(&self) -> bool {
+        self.phone.is_some()
+    }
+    pub fn refused(&mut self, op: u8) -> bool {
+        if self.conflict != Some(op) {
+            return false;
+        }
+        self.conflict = None;
+        true
+    }
     pub fn command(&mut self, op: u16) {
         if op == 0x200d {
             self.expecting = true;
@@ -164,6 +291,34 @@ impl Links {
             // cancellation. A queued cancel alone does not mean it stopped.
             (PacketKind::Event, [0x0f, 4, 1..=255, _, 0x0d, 0x20])
             | (PacketKind::Event, [0x0e, 4, _, 0x0e, 0x20, 0 | 0x0c]) => self.expecting = false,
+            // Learn only from Command Disallowed on an enable while the
+            // other operation is active. All unrelated errors still fail.
+            (PacketKind::Event, [0x0e, 4, _, 0x0c, 0x20, 0]) => self.scan = self.starting_scan,
+            (PacketKind::Event, [0x0e, 4, _, op @ (0x0a | 0x0c), 0x20, 0x0c])
+                if !self.serialized
+                    && match op {
+                        0x0a => !self.disabling && self.scan,
+                        _ => self.starting_scan && self.advertising,
+                    } =>
+            {
+                self.serialized = true;
+                self.conflict = Some(*op);
+            }
+            (PacketKind::Event, [0x0e, 4, _, 10, 0x20, 0 | 0x0c]) if self.disabling => {
+                self.stopped()?;
+            }
+            // The unpaired peripheral never negotiates link encryption
+            // and never looks up a central bond on a key request.
+            (PacketKind::Event, [0x3e, _, 5, lo, hi, ..])
+                if self.phone == Some(u16::from_le_bytes([*lo, *hi])) =>
+            {
+                let id = u16::from_le_bytes([*lo, *hi]);
+                // Move the handle into the detach queue, never duplicate
+                // it in the restart journal if the worker dies here.
+                self.active.retain(|active| *active != id);
+                self.unknown(id)?;
+                return Ok(false);
+            }
             (PacketKind::Event, [0x3e, n, 1 | 10, 0, lo, hi, role, ..])
                 if *n as usize + 2 == bytes.len() =>
             {
@@ -171,15 +326,25 @@ impl Links {
                 if id > LAST || self.active.contains(&id) {
                     return Err(ErrorKind::InvalidData.into());
                 }
-                if *role != 0 || !std::mem::take(&mut self.expecting) || self.stale.contains(&id) {
+                let wanted = match role {
+                    0 => std::mem::take(&mut self.expecting),
+                    1 => self.permit && self.advertising && self.phone.is_none(),
+                    _ => false,
+                };
+                if !wanted || self.stale.contains(&id) {
                     self.unknown(id)?;
                     return Ok(false);
                 }
-                if self.active.len() >= 3 {
+                if *role == 0 && self.active.len() >= 3 + usize::from(self.phone.is_some()) {
                     return Err(ErrorKind::InvalidData.into());
                 }
                 self.active.push(id);
                 self.save()?;
+                if *role == 1 {
+                    // A successful peripheral connection stops legacy advertising.
+                    self.phone = Some(id);
+                    self.stopped()?;
+                }
             }
             (PacketKind::Event, [0x3e, _, 1 | 10, ..]) => self.expecting = false,
             (PacketKind::Event, [5, 4, 0, lo, hi, _]) => {
@@ -190,6 +355,9 @@ impl Links {
                 if !self.active.contains(&id) {
                     self.unknown(id)?;
                     return Ok(false);
+                }
+                if self.phone == Some(id) {
+                    return Ok(self.phone_data(*hi, bytes));
                 }
             }
             _ => {}
@@ -240,6 +408,9 @@ pub async fn before(controller: &Controller, links: &Shared) -> io::Result<()> {
     let clean = async {
         ready(LeSetScanEnable::new(false, false).exec(controller).await)?;
         ready(LeCreateConnCancel::new().exec(controller).await)?;
+        if links.borrow().advertising {
+            ready(LeSetAdvEnable::new(false).exec(controller).await)?;
+        }
         // Allow outstanding connection completions to arrive before
         // handing the controller over or releasing it altogether.
         while let Ok(id) = with_timeout(Duration::from_millis(100), next(links)).await {
@@ -293,6 +464,90 @@ pub async fn during(stack: &Host<'_>, links: &Shared) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_peripheral_never_uses_the_input_devices_security_or_reports() {
+        let mut links = Links::default();
+        for op in [6, 8, 9, 10] {
+            assert!(links.advertise(&[op, 0x20, 1, 0]).is_err());
+        }
+        // Emulate a marked legacy advertisement and a parallel HID initiation.
+        links.permit_remote(true);
+        links.advertising = true;
+        links.command(0x200d);
+        assert!(
+            links
+                .accept(PacketKind::Event, &[62, 5, 1, 0, 4, 0, 1])
+                .unwrap()
+        );
+        assert!(!links.advertising && links.expecting);
+        for id in 1..=3 {
+            links.command(0x200d);
+            assert!(
+                links
+                    .accept(PacketKind::Event, &[62, 5, 1, 0, id, 0, 0])
+                    .unwrap()
+            );
+        }
+        for cid in [1, 4, 6, 5, 7, 64] {
+            let allowed = matches!(cid, 4..=6 | 64);
+            assert!(
+                links
+                    .accept(PacketKind::AclData, &[4, 32, 4, 0, 1, 0, cid, 0])
+                    .unwrap()
+                    == allowed
+            );
+            assert!(
+                links
+                    .accept(PacketKind::AclData, &[4, 16, 1, 0, 0])
+                    .unwrap()
+                    == allowed
+            );
+            assert!(
+                !links
+                    .accept(PacketKind::AclData, &[4, 16, 1, 0, 0])
+                    .unwrap()
+            );
+            assert!(
+                links
+                    .accept(PacketKind::AclData, &[1, 32, 4, 0, 1, 0, cid, 0])
+                    .unwrap()
+            );
+        }
+        assert!(
+            !links
+                .accept(PacketKind::Event, &[62, 5, 1, 0, 5, 0, 1])
+                .unwrap()
+        );
+        assert!(!links.accept(PacketKind::Event, &[62, 3, 5, 4, 0]).unwrap());
+        assert!(links.stale == [5, 4]);
+        assert!(links.active == [1, 2, 3]);
+        assert!(
+            !links
+                .accept(PacketKind::AclData, &[4, 32, 4, 0, 1, 0, 64, 0])
+                .unwrap()
+        );
+    }
+    #[test]
+    fn alternate_only_after_a_conflicting_enable_was_refused() {
+        let mut links = Links::default();
+        links.requested_scan(true);
+        let scan = [0x0e, 4, 1, 0x0c, 0x20, 0x0c];
+        links.accept(PacketKind::Event, &scan).unwrap();
+        assert!(!links.serialized());
+        links.advertising = true;
+        links.accept(PacketKind::Event, &scan).unwrap();
+        assert!(links.serialized() && links.refused(0x0c) && !links.refused(0x0c));
+        let mut other = Links::default();
+        other.requested_scan(true);
+        other
+            .accept(PacketKind::Event, &[0x0e, 4, 1, 0x0c, 0x20, 0])
+            .unwrap();
+        assert!(other.active_scan());
+        other
+            .accept(PacketKind::Event, &[0x0e, 4, 1, 0x0a, 0x20, 0x0c])
+            .unwrap();
+        assert!(other.serialized() && other.refused(0x0a));
+    }
     #[test]
     fn restarting_only_restores_untrusted_numeric_handles() {
         let mut links = Links::default();

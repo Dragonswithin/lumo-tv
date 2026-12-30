@@ -3,10 +3,12 @@
 //! library's own packet validation and command completion handling.
 use bt_hci::ReadHciError;
 use bt_hci::transport::{PacketKind, PacketToController, PacketToHost, Transport};
+use embassy_time::Timer;
+use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::future::{Future, poll_fn};
 use std::io;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
@@ -18,6 +20,8 @@ type SendPacket = dyn Fn(PacketKind, &[u8]) -> io::Result<()>;
 pub struct Wire {
     pub(crate) links: crate::clean::Shared,
     next: mpsc::Receiver<Option<Packet>>,
+    accepted: Cell<bool>,
+    first: RefCell<Option<(u16, Packet, Timer)>>,
     send: Box<SendPacket>,
 }
 
@@ -41,6 +45,8 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
         Wire {
             links: Default::default(),
             next,
+            accepted: Cell::new(false),
+            first: RefCell::new(None),
             send: Box::new(send),
         },
         Inbox {
@@ -50,12 +56,51 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
     )
 }
 
+impl Wire {
+    // Independent USB readers can deliver the first control request before
+    // the second interrupt transfer of the 21-byte Connection Complete.
+    // Give one such packet one short wait, only during our advertisement.
+    // Timeout uses the normal unknown-handle rejection. Never hand this
+    // packet to an input if a central connection claims that handle.
+    fn next_packet(&self, cx: &mut Context<'_>) -> Result<Option<Packet>, mpsc::TryRecvError> {
+        let mut first = self.first.borrow_mut();
+        let links = self.links.borrow();
+        if let Some((id, _, due)) = first.as_mut() {
+            if links.belongs_to_input(*id) {
+                *first = None;
+            } else if !links.awaiting_phone(*id) || Pin::new(due).poll(cx).is_ready() {
+                return Ok(first.take().map(|(_, packet, _)| packet));
+            }
+        }
+        let packet = self.next.try_recv()?;
+        if first.is_none()
+            && let Some((PacketKind::AclData, bytes)) = &packet
+            && let [lo, hi, _, _, _, _, 4..=6, 0, ..] = bytes.as_slice()
+            && hi & 0x30 != 0x10
+        {
+            let id = u16::from_le_bytes([*lo, *hi]) & 0xfff;
+            if links.awaiting_phone(id) {
+                *first = packet.map(|p| (id, p, Timer::after_millis(60)));
+                cx.waker().wake_by_ref();
+                return Err(mpsc::TryRecvError::Empty);
+            }
+        }
+        Ok(packet)
+    }
+}
+
 impl embedded_io::ErrorType for Wire {
     type Error = Error;
 }
 impl Transport for Wire {
     async fn read<'a, P: PacketToHost<'a>>(&self, rx: &'a mut [u8]) -> Result<P, Error> {
-        let (kind, bytes) = poll_fn(|cx| match self.next.try_recv() {
+        // Some controllers already have the first L2CAP request queued
+        // when the connection completes. Give the peripheral task a turn
+        // to register its listener before the runner consumes that packet.
+        if self.accepted.replace(false) {
+            embassy_futures::yield_now().await;
+        }
+        let (kind, bytes) = poll_fn(|cx| match self.next_packet(cx) {
             Ok(Some((kind, bytes))) => {
                 if self
                     .links
@@ -73,6 +118,10 @@ impl Transport for Wire {
             _ => Poll::Ready(Err(Error::InvalidValue)),
         })
         .await?;
+        self.accepted.set(matches!(
+            (kind, bytes.as_slice()),
+            (PacketKind::Event, [0x3e, _, 1 | 10, 0, _, _, 1, ..])
+        ));
         P::read_hci(kind, &mut bytes.as_slice(), rx)
     }
 
@@ -84,6 +133,12 @@ impl Transport for Wire {
         // Only LE data and standard setup commands. In particular even
         // a changed library cannot send Reset or a vendor command.
         match P::KIND {
+            PacketKind::Cmd if matches!(bytes, [6 | 8..=10, 0x20, ..]) => {
+                self.links
+                    .borrow_mut()
+                    .advertise(bytes)
+                    .map_err(|_| Error::InvalidValue)?;
+            }
             PacketKind::Cmd
                 if bytes.len() >= 3
                     && matches!(u16::from_le_bytes([bytes[0],bytes[1]]),
@@ -93,9 +148,11 @@ impl Transport for Wire {
             _ => return Err(Error::InvalidValue),
         }
         if matches!(P::KIND, PacketKind::Cmd) {
-            self.links
-                .borrow_mut()
-                .command(u16::from_le_bytes([bytes[0], bytes[1]]));
+            let mut links = self.links.borrow_mut();
+            if let [0x0c, 0x20, 2, on, _] = bytes {
+                links.requested_scan(*on != 0);
+            }
+            links.command(u16::from_le_bytes([bytes[0], bytes[1]]));
         }
         (self.send)(P::KIND, bytes).map_err(|_| Error::InvalidValue)
     }

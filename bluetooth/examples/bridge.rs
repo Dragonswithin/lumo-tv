@@ -5,12 +5,27 @@ use bt_hci::transport::PacketKind;
 use lumo_bluetooth::{Mode, run, wire};
 use std::io;
 use std::os::{
-    fd::AsFd,
+    fd::{AsFd, FromRawFd},
     unix::net::{UnixDatagram, UnixStream},
 };
 use std::process::ExitCode;
 
 fn serve() -> io::Result<()> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let mode = match args.as_slice() {
+        [] => Mode::Input,
+        [op] if op == "listen" => Mode::Listen,
+        [op, fd] if op == "remote" => {
+            let fd: i32 = fd.parse().map_err(|_| io::ErrorKind::InvalidInput)?;
+            if fd < 3 || unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            // SAFETY: the offline lab passed this open stream as a
+            // distinct descriptor, exclusively for the virtual channel.
+            Mode::Remote(unsafe { UnixStream::from_raw_fd(fd) })
+        }
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
     let control = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     let bus = UnixDatagram::from(io::stdout().as_fd().try_clone_to_owned()?);
     let writer = bus.try_clone()?;
@@ -37,16 +52,7 @@ fn serve() -> io::Result<()> {
         }
         inbox.put(None);
     });
-    run(
-        control,
-        wire,
-        if std::env::args().nth(1).as_deref() == Some("listen") {
-            Mode::Listen
-        } else {
-            Mode::Input
-        },
-        std::path::Path::new("."),
-    )
+    run(control, wire, mode, std::path::Path::new("."))
 }
 fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));

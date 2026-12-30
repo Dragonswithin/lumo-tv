@@ -1,18 +1,19 @@
-# Bluetooth LE input
+# Bluetooth LE input and phone transport
 
 This optional child of Base connects to keyboards, mice, controllers
 and remotes. It uses the kernel's USB interface and a userspace LE
-central. It has no public port, command shell or independent UI.
+central. It can also carry one phone connection. It has no IP port,
+command shell or independent UI.
 The lab uses synthetic devices on an isolated controller.
 
 ## What crosses the boundary
 
 Base owns the on/off choice, the TV screen and USB device selection.
-With Bluetooth off there should be no child and no USB claim. At startup
+With both choices off there should be no child and no USB claim. At startup
 Base passes a private stream on descriptor 0, a preclaimed USB interface
 0 on descriptor 3 and a private working directory. Run under a dedicated
 non-root user with no network, a private writable directory and read access
-to the kernel's random source. Switching off closes the service. The USB
+to the kernel's random source. Switching both off closes the service. The USB
 interface belongs to that session only.
 
 Every start first stops scanning and cancels an outstanding connection.
@@ -26,7 +27,7 @@ next Base checks for it even when Bluetooth is off, without accessing
 the USB interface when the marker is absent. Only a clean worker exit
 removes this marker. The next normal start repeats the controller checks.
 
-The only wire format is [line's private socket](../line/src/radio.rs).
+The input wire format is [line's private socket](../line/src/radio.rs).
 The menu must show pairing digits on the local screen only, clear them
 as soon as requested or if the service ends, and never mirror this stream
 to logs, the phone, a web page or an assistant. Dropping a connection
@@ -49,6 +50,37 @@ Two consecutive explicit lost-bond or authentication errors stop
 automatic attempts. A timeout leaves the device asleep. Remove and pair
 again to replace a rejected bond. Changing the name only changes the
 local label. Clear it to use the device name again.
+
+The optional `remote` mode inherits a [second private
+stream](../line/src/transport.rs) on descriptor 4. Base supplies the
+two switches and the panel state. With input off or the panel asleep
+the worker disconnects input devices and stops scanning. The phone
+can still contact the TV. Turning off the phone transport stops that
+link and its advertisement. Starting with just input enabled leaves
+advertising alone, except when a volatile marker requires cleanup.
+
+The phone sees only LE flags and the Lumo service UUID. The private
+static address is stable. Legacy advertising runs every 100 ms for
+30 seconds after enabling it or changing panel state, then once a second.
+Discovery normally scans and advertises concurrently. A controller that
+refuses the second enable with Command Disallowed switches to alternating
+discovery for this worker run. Scanning then takes 400 ms turns, with
+400 ms of fast or 1,200 ms of slow advertising between them. Existing
+connections remain active throughout. No reset is needed.
+
+One additional LE link accepts one credit-based L2CAP channel at a time
+on PSM 129. A fresh channel number keeps late writes off the next channel.
+The 245-byte receive MTU fits the existing packet pool. Each private
+stream frame carries at most 512 bytes, split at the peer's limits.
+
+The phone service terminates TLS from the first byte. The worker has no
+access to its certificates or application messages. The LE transport
+itself is unencrypted, does not bond and has an empty ATT table so a phone
+can complete its automatic MTU and discovery requests. Never use this
+channel without TLS. The [pairing refusal](remote-pairing.patch) runs only
+in this worker's peripheral role. Incoming pairing requests get the
+standard Pairing Not Supported response without entering the HID pairing
+state machine or accessing an input device bond.
 
 The separate `listen` mode requests a single ten-second passive scan.
 It does not load the normal host stack, touch bond storage or open
@@ -99,6 +131,14 @@ The shared source directory stays unchanged.
   example uses a private datagram pair in place of USB. With `LEGACY=1`
   the script exercises the explicit warning and confirmation flow. The
   ARM lab calls `run(radio, start)` with its isolated guest launcher.
+
+- [remote.py](tests/remote.py) uses the same host invocation with a
+  virtual phone and a temporary local TLS certificate. It checks three
+  encrypted HID devices alongside one unpaired phone, ATT and pairing
+  replies, repeated TLS channels, stale writes, an idle minute, standby,
+  advertising interval changes and clean shutdown. Append `--scan-first`
+  or `--advertise-first` to exercise the two discovery refusals and the
+  four links after switching to alternating discovery. No real radio is used.
 
 ## Proposed upstream change
 

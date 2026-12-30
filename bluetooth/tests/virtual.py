@@ -245,6 +245,7 @@ class Bus:
     """The E5 controller on a private datagram pair, without ARM or USB."""
     def __init__(self):
         self.sock = None
+        self.advertising = 0
 
     def epoch(self):
         return 0
@@ -255,6 +256,8 @@ class Bus:
                 packet = self.sock.recv(1029)
                 if packet[:3] == b"\x01\x03\x0c":
                     raise RuntimeError("Unexpected controller reset")
+                if packet[:1] == b"\x01" and packet[2] == 0x20 and packet[1] in (6, 8, 9, 10):
+                    self.advertising += 1
                 return packet
             except BlockingIOError:
                 pass
@@ -272,7 +275,7 @@ class Bus:
         return True
 
 
-def local(binary):
+def local(binary, scenario=None):
     from sim.le_radio import Radio
     radio = Radio((*BUNDLE, OLD, BAD), secure="LEGACY" not in os.environ)
     bus = Bus()
@@ -290,20 +293,27 @@ def local(binary):
     radio.thread.start()
     radio.ready.result(timeout=15)
     with tempfile.TemporaryDirectory() as cwd, contextlib.ExitStack() as stack:
-        def start(passive=False):
+        def start(passive=False, pipe=None):
             control, parent = socket.socketpair()
             virtual, peer = socket.socketpair(type=socket.SOCK_DGRAM)
             virtual.setblocking(False)
             bus.sock = virtual
             stack.callback(virtual.close)
             with control, peer, parent:
-                proc = subprocess.Popen([binary, *(["listen"] if passive else [])], cwd=cwd,
+                flags = ["listen"] if passive else []
+                fds = ()
+                if pipe is not None:
+                    flags = ["remote", str(pipe.fileno())]
+                    fds = (pipe.fileno(),)
+                proc = subprocess.Popen([binary, *flags], cwd=cwd, pass_fds=fds,
                                         stdin=control, stdout=peer, stderr=subprocess.DEVNULL)
                 proc.stdin = parent.makefile("wb", buffering=0)
                 proc.stdout = parent.makefile("rb", buffering=0)
             return proc
         try:
-            if "LEGACY" in os.environ:
+            if scenario is not None:
+                scenario(radio, start, bus)
+            elif "LEGACY" in os.environ:
                 radio.withdraw(OLD)
                 with service(radio, start) as trial:
                     trial.choose(2)

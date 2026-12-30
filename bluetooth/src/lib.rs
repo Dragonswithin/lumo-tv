@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! One local Bluetooth LE central. Only Base has the other end of the
+//! One local Bluetooth LE host. Only Base has the other end of the
 //! inherited socket. No external listener, network stack or diagnostic log.
 mod bonds;
 mod clean;
 mod descriptor;
 mod device;
 mod passive;
+mod remote;
 mod survey;
 pub use lumo_line::transport;
 pub mod wire;
@@ -90,6 +91,7 @@ struct Service<'a, 's> {
     batteries: [Option<u8>; SAVED],
     stop: Option<Instant>,
     mouse_reports: u32,
+    inputs: bool,
 }
 
 impl Service<'_, '_> {
@@ -175,6 +177,20 @@ impl Service<'_, '_> {
         Ok(())
     }
 
+    fn allow_inputs(&mut self, enabled: bool) -> io::Result<()> {
+        if self.inputs && !enabled {
+            self.search = None;
+            self.warning = None;
+            self.nearby.clear();
+            self.issue = None;
+            for slot in 0..SAVED {
+                self.abort(slot)?;
+            }
+        }
+        self.inputs = enabled;
+        Ok(())
+    }
+
     fn command(&mut self, command: Command) -> io::Result<()> {
         self.issue = None;
         match command {
@@ -185,6 +201,7 @@ impl Service<'_, '_> {
                 }
                 self.search = None;
             }
+            _ if !self.inputs => {}
             Command::Cancel => {
                 self.warning = None;
                 if let Some(t) = &self.opening
@@ -273,7 +290,8 @@ impl Service<'_, '_> {
     }
 
     fn scan_needed(&self) -> bool {
-        self.stop.is_none()
+        self.inputs
+            && self.stop.is_none()
             && self.opening.is_none()
             && self.warning.is_none()
             && (self.search.is_some()
@@ -406,6 +424,8 @@ async fn work(
     commands: mpsc::Receiver<Command>,
     saved: [Option<Saved>; SAVED],
     links: &clean::Shared,
+    remote: Option<remote::Pipe>,
+    address: Address,
 ) -> io::Result<()> {
     let mail = Mail::default();
     let survey = Survey::default();
@@ -431,10 +451,15 @@ async fn work(
         batteries: [None; SAVED],
         stop: None,
         mouse_reports: 0,
+        inputs: remote.is_none(),
     };
     let mut runner = stack.runner();
     let mut drive = pin!(runner.run_with_handler(&survey));
     let mut detach = pin!(clean::during(stack, links));
+    let mut turns = remote::Turns::default();
+    let mut phone = remote
+        .as_ref()
+        .map(|pipe| Box::pin(pipe.run(stack, links, address)));
     let mut previous = None;
     let mut reported = 0;
     let mut count_timer = None;
@@ -445,6 +470,12 @@ async fn work(
         }
         if let Poll::Ready(result) = detach.as_mut().poll(cx) {
             return Poll::Ready(result);
+        }
+        if let Some(pipe) = &remote {
+            if !pipe.update(cx, service.stop.is_some())? && service.stop.is_none() {
+                service.command(Command::Stop)?;
+            }
+            service.allow_inputs(pipe.inputs())?;
         }
         for _ in 0..16 {
             if service.stop.is_some() {
@@ -457,13 +488,28 @@ async fn work(
             };
             service.command(command)?;
         }
+        if let Some(pipe) = &remote
+            && service.stop.is_some()
+        {
+            pipe.update(cx, true)?;
+        }
         if service.search.is_some_and(|due| due <= Instant::now()) {
             service.search = None;
         }
         for peer in survey.take() {
             service.heard(peer)?;
         }
-        scanning.set(service.scan_needed());
+        let need = service.scan_needed();
+        scanning.set(match &remote {
+            Some(pipe) => turns.schedule(cx, links, pipe, need, scan.is_some()),
+            None => need,
+        });
+        if let Some(job) = &mut phone
+            && let Poll::Ready(result) = job.as_mut().poll(cx)
+        {
+            return Poll::Ready(result);
+        }
+
         if scanning.get() && scan.is_none() {
             scan = Some(Box::pin(survey::listen(stack, &scanning)));
         }
@@ -471,12 +517,13 @@ async fn work(
             && let Poll::Ready(ok) = job.as_mut().poll(cx)
         {
             scan = None;
-            if !ok {
+            cx.waker().wake_by_ref();
+            if !ok && !links.borrow_mut().refused(0x0c) {
                 return Poll::Ready(Err(io::ErrorKind::NotConnected.into()));
             }
         }
         service.advance(cx, scan.is_some())?;
-        if scanning.get() != service.scan_needed() {
+        if need != service.scan_needed() {
             cx.waker().wake_by_ref();
         }
         // One scalar across all mice. No key counts or per-device data.
@@ -496,7 +543,7 @@ async fn work(
         }
         if let Some(since) = service.stop {
             if scan.is_none()
-                && links.borrow().idle()
+                && links.borrow().quiet()
                 && stack.connections().next().is_none()
                 && since.elapsed() >= Duration::from_millis(80)
             {
@@ -520,6 +567,7 @@ async fn work(
 
 pub enum Mode {
     Input,
+    Remote(UnixStream),
     Listen,
     Clean,
 }
@@ -545,14 +593,26 @@ pub fn run(
         return links.borrow().finish();
     }
     let saved = bonds::load()?;
-    let mut resources = HostResources::<DefaultPacketPool, SAVED, 6, 1, SAVED>::new();
+    let remote = match mode {
+        Mode::Remote(socket) => Some(remote::Pipe::new(socket)?),
+        _ => None,
+    };
+    let address = bonds::address()?;
+    let mut resources = HostResources::<DefaultPacketPool, { SAVED + 1 }, 6, 1, SAVED>::new();
     let stack = trouble_host::new(controller, &mut resources)
-        .set_random_address(bonds::address()?)
+        .set_random_address(address)
         .set_io_capabilities(IoCapabilities::DisplayOnly)
-        .set_secure_connections_only(true)
-        .build();
+        .set_secure_connections_only(true);
+    let stack = if remote.is_some() {
+        stack.register_l2cap_spsm(remote::PSM)
+    } else {
+        stack
+    }
+    .build();
     stack.resolve_peers_on_host();
-    let result = wire::wait(work(&stack, &control, commands, saved, &links));
+    let result = wire::wait(work(
+        &stack, &control, commands, saved, &links, remote, address,
+    ));
     if let Err(e) = &result {
         let _ = tell(&control, News::ClearPasskey);
         let _ = tell(

@@ -1,0 +1,14 @@
+--- a/host/src/security_manager/mod.rs
++++ b/host/src/security_manager/mod.rs
+@@ -895,0 +896,11 @@
++        // In the Lumo worker the only peripheral is the TLS transport.
++        // Refuse pairing here, before entering any pairing state machine.
++        // Do not answer a failure with another failure. The central role
++        // handles all input devices and keeps its normal security policy.
++        if role == LeConnRole::Peripheral {
++            if pdu.as_ref().first() == Some(&u8::from(Command::PairingFailed)) {
++                return Ok(());
++            }
++            let refusal = Err(Error::Security(Reason::PairingNotSupported));
++            return self.handle_security_error(connections, storage, &refusal);
++        }
