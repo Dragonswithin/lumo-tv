@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! An illustration that is drawn once and then only copied.
 //!
-//! To work out the landscape of Watch takes the TV 50 ms with all processors, and each of
-//! its cards 24 ms. That is more than the time between two pictures of the panel. A copy
-//! takes about one. Nothing here is transparent. Where a picture has a single color, like a
-//! button, the copy costs nearly nothing, see `Canvas::put`.
+//! Keep the large illustration beside a Hub list while a selection
+//! changes or the menu slides over it. The picture has an opaque
+//! background so `Canvas::put` can copy it a block at a time.
 use crate::area::Area;
 use crate::canvas::Canvas;
 use crate::view::part::blocks;
@@ -32,10 +31,6 @@ impl Picture {
             around,
             canvas,
         }
-    }
-
-    pub fn area(&self) -> Area {
-        self.area
     }
 
     pub fn draw(&self, canvas: &mut Canvas) {

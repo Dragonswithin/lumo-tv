@@ -238,15 +238,21 @@ impl Tv {
             Event::Motion { dx, dy } if pointer => self.pointer.motion(dx, dy)?,
             Event::Button(Button::Back | Button::Right, Down) if web => Event::Key(Key::Back, Down),
             Event::Motion { .. } | Event::Button(..) if !pointer => return None,
+            Event::Button(Button::Left, Down) if self.pointer.until.is_none() => return None,
+            Event::Button(Button::Left, Up) if self.pointer.down.is_none() => return None,
+            Event::Button(Button::Left, Down | Up)
+            | Event::Button(Button::Back | Button::Right, Down) => {}
+            Event::Button(..) => return None,
             Event::Wheel { .. } if !pointer && !web => return None,
+            Event::Next | Event::Previous if !self.film_has_keys() => return None,
+            Event::Boundary { end: true } if !self.is_typing() => return None,
             Event::Text(_) | Event::Delete | Event::Backspace if !self.is_typing() => return None,
             _ => event,
         };
         if let Some(visit) = &mut self.hub {
             visit.forget_shortcut();
         }
-        self.casting.used(now);
-        if self.timers.key(now) {
+        if self.app_activity(now) {
             self.pointer.hide();
             self.say("The TV stays on.", now);
             return None;
@@ -276,7 +282,7 @@ impl Tv {
                     self.point_at(target, false, now);
                 }
             }
-            Event::Button(Button::Left, Down) if self.pointer.until.is_some() => {
+            Event::Button(Button::Left, Down) => {
                 self.pointer.down = self.pointer.target();
             }
             Event::Button(Button::Left, Up) => {
@@ -298,7 +304,7 @@ impl Tv {
             Event::Tab { reverse } => {
                 return self.local_tap(if reverse { Key::Up } else { Key::Down }, now);
             }
-            Event::Next | Event::Previous if self.film_has_keys() => {
+            Event::Next | Event::Previous => {
                 self.pointer.hide();
                 self.change_track(event == Event::Next, now);
             }

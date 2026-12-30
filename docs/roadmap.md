@@ -83,22 +83,23 @@ it. If Hub cannot open, show the input chooser. Preserve the owner's Home
 destination in Lumo Remote. Phone Control and Home Assistant report
 **Lumo Hub** throughout a visit and can identify the foreground app separately.
 
-**Watch** opens on Apps next to Devices. Favorites follow, then App Store,
-Remote guide, TV tools and Favorites. Keep all controls available offline.
+The [first page](lumo-hub.png) puts Lumo Player first when enabled,
+then installed apps, App Store and Inputs. Left and Right scroll through
+the cards. Down reaches Settings and Up returns to the same card.
+**Settings → Favorites** changes the order on one page. Manage apps, TV
+settings, Remote guide and Home Assistant are also in Settings. Keep
+navigation available offline and preserve focus on Back. Media titles,
+history and Resume belong in [Player](#lumo-player).
 
-The [player](#lumo-player) will eventually be able to offer a title for
-Resume and a short row of other playable items. Show them only when the
-viewer has allowed history on this TV and the player can resume the title.
-Keep Favorites reachable from the bottom row. Leave the shortcuts
-in place when there is no eligible title. A server coming online while
-the viewer is moving through Watch must never change what the next OK
-will do.
+Hub pages follow Auto Power Off like an input without a signal. Actual
+playback and [apps made to stay on](../hub/README.md#automatic-power-off)
+suspend that countdown while active. The sleep timer still applies.
 
 | Work | Evidence and next step |
 | --- | --- |
 | TV controls and devices | [The updated guest](changes/hub.md#update-rehearsal-on-an-isolated-m60-d1) kept phone pairing and previously restored HDMI at 1080p60, 1080p120 and 4K60. Check that Hub now stays selected until an explicit input choice and that standby restores it. Expose a composite input or a Cast receiver only when the base can select and confirm one. |
 | Local App Store | Three original [small apps](../hub/catalog) install, open, turn off and remove in the lab. The [ARM capacity test](changes/hub.md#arm-guest-at-capacity) filled all 12 slots with synthetic packages. A [separate catalog build](../hub/catalog.md) checks the full set before export. [Publisher checks](../hub/catalog.md#prepare-a-catalog-for-the-lab) recognize the three bundled definitions and label other offers unverified. Independent publishers and approval of delivery from a phone or USB remain open. |
-| Media | First prove one [player](#lumo-player) on the installed base with sound, pause, seek, resume, offline handling and a reliable exit. Only then let Hub list its titles. Playback, account information and history stay with the player. |
+| Media | Use [Player](#lumo-player) for playback, accounts and history. Verify pause, seek, resume and offline behavior per source. |
 | Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
 | [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces opened on the TV before removal. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
 | Third-party apps in the store | The [reviewed trials](../web/README.md#find-an-app) currently install from the owner's computer. That is for trials only: the store has to install, update and remove an app on the TV itself. Show the publisher, tested version, download size, network access and verified capabilities before offering an install. Give the owner controls to disable, update or remove each app. Keep experimental apps clearly marked. |
@@ -117,11 +118,11 @@ menus, volume, input switching and Exit key. Opening the same app again
 must start a fresh visit. A missing engine or a failed sandbox must leave
 Hub usable. The existing local packages keep their own small format.
 
-In the [installed version](../web/README.md), select **Inputs → Lumo Hub →
-Apps**. Arrows and OK go to the selected page. The TV keyboard can take
+To open an [installed web app](../web/README.md), select its card in
+**Lumo Hub**. Arrows and OK go to the selected page. The TV keyboard can take
 text from the remote. Each package declares whether it needs network
-access. Both trial apps are online. A visit uses temporary browser
-storage. Each app can retain one login for its configured server.
+access. Both earlier trial apps needed a network. A visit uses temporary
+browser storage. Each app can retain one login for its configured server.
 Back at the top level, Exit or another input ends a visit. The
 [viewer 3 test](changes/web-graphics.md#silent-checks-on-the-reference-tv)
 verified GPU transitions, both configured apps and a fresh Litefin
@@ -147,7 +148,7 @@ this installed build separately.
    app kept a valid session through a temporary outage. Check larger
    libraries, server-side sign-out and Jellyfin connection loss.
    Keep each session specific to the app and server.
-   Confirm the Apps controls for forgetting it on the installed version.
+   Check the sign-out controls under Settings → Manage apps.
 3. Keep the 1920 × 1080 menu canvas independent of the video path. A 4K
    software frame costs four times as much memory. Verify a 4K display
    surface and responsive controls on this board before changing the UI.
@@ -168,7 +169,7 @@ this installed build separately.
    The chip's decoder [works on the TV](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard)
    and is to play app movies as well, once Cast plays through it. Qualify online playback,
    subtitles, seeking, sustained synchronization and a clean return to
-   the app card before advertising titles in Watch. Verify HDR
+   the app card in Hub. Verify HDR
    and 4K independently.
 
 ### Android compatibility
@@ -400,7 +401,7 @@ remains incomplete. Neither result verifies subscriber playback.
 
 **The other streaming apps are on hold.** Lumo does not write its own version of any
 of them. If one comes back as an extra, the person using the TV decides about it on
-Lumo's Apps page with Lumo Remote.
+the Manage apps page with Lumo Remote.
 
 | Action | Result |
 | --- | --- |
@@ -480,9 +481,9 @@ because leaving an app ends its whole browser.
 ### Locked apps
 
 **In development.** [The PIN](../base/README.md#locked-inputs) protects
-sockets, Chromecast and Hub. A separate switch for each local and Web
-app is on the Apps page once a PIN exists. Base checks the destination
-even on a favorite, protects Web sign-in management and requires the PIN
+sockets, Chromecast and Hub. Once a PIN exists, **Settings → Manage apps → App Locks** offers
+separate switches for Player, local apps and Web apps. Base checks the
+destination on the first page, protects Web sign-in management and requires the PIN
 before removing a Hub app. These additions have host coverage. TV checks
 and a clearer explanation in Lumo Remote are pending.
 
@@ -494,7 +495,7 @@ chooses a PIN.
 
 | Question | Plan |
 | --- | --- |
-| What can be locked? | Each app on Lumo's Apps page, casting, and inputs such as the one with a game console |
+| What can be locked? | Each app in Manage apps, casting, and inputs such as the one with a game console |
 | What happens then? | A page asks for the PIN instead of opening the app. Lumo Remote enters it. |
 | How long does it stay open? | Until the app is closed or the TV turns off |
 | What else needs the PIN? | Changing a lock or the PIN, removing apps and turning off this extra |
@@ -549,7 +550,7 @@ real TV before these work too:
 ### Lumo Player
 
 **In development.** [Lumo Player](lumo-player.md) opens from
-Home → Apps on the TV. The paired Android 17 remote also opened
+its card on the first Hub page. The paired Android 17 remote also opened
 it from [Shortcuts → Add shortcut → Installed apps](changes/player-install.md#opening-player-from-installed-apps).
 Start with [source selection](lumo-player.md#choosing-a-source).
 Search stays in the selected server. [USB Drive](lumo-player.md#usb-drive)

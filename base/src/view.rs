@@ -242,11 +242,6 @@ impl View {
         }
     }
 
-    /// The Hub can come soon. Get ready what takes long to draw.
-    pub fn expect_hub(&mut self) {
-        self.hub.prepare();
-    }
-
     pub(crate) fn has_video(&self) -> bool {
         matches!(self.hub.shown().and_then(|h| h.web.as_ref()),
             Some(WebView::Ready(f)) if f.video().is_some())

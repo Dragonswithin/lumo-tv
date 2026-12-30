@@ -16,6 +16,10 @@ pub struct Package {
     pub title: String,
     pub version: u32,
     pub summary: String,
+    /// Optional on older packages. Default serialization stays byte-for-byte
+    /// unchanged, including the installed size and catalog comparison.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_awake: bool,
     pub screens: Vec<Screen>,
 }
 

@@ -37,7 +37,7 @@ fn action(row: &Row) -> Option<&str> {
 }
 
 impl Visit {
-    // The destination identifies a local app even on Watch and in
+    // The destination identifies a local app on the first page and in
     // the store, where its row has a different name. Web and native
     // apps come from the local inventory only.
     fn app_key(&self, row: &Row) -> Option<String> {
@@ -45,10 +45,14 @@ impl Visit {
         if let Some(id) = app(target) {
             return Some(format!("app.{id}"));
         }
-        if self.name == "apps" && row.id == super::player::LINK && target == super::player::LINK {
+        if matches!(self.name.as_str(), "apps" | super::ROOT)
+            && row.id == super::player::LINK
+            && target == super::player::LINK
+        {
             return Some("player".into());
         }
-        if self.name != "apps" || !self.web_offers.contains(&row.id) {
+        if !matches!(self.name.as_str(), "apps" | super::ROOT) || !self.web_offers.contains(&row.id)
+        {
             return None;
         }
         match target {

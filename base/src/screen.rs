@@ -71,9 +71,6 @@ impl Screen {
             self.graphics.panel.cancel();
         }
         self.scene = next;
-        if tv.has_hub() {
-            self.view.expect_hub();
-        }
         self.keyboard = tv.keyboard().cloned();
         self.view.cursor(tv.pointer());
         self.scene_cost.add(start.elapsed());

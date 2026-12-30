@@ -8,14 +8,19 @@ pub const NAME: &str = "Lumo Hub";
 /// Sent once down the existing supervision pipe, only after the socket
 /// and library are both ready. No background polling is needed.
 pub const READY: &str = "Lumo Hub ready";
+/// Only on the run page of an enabled local app.
+pub const KEEP_AWAKE: &str = r#"{"keep_awake":true}"#;
 pub const ROOT: &str = "watch";
 pub const PREFIX: &str = "hub/";
-pub const PINS: usize = 4;
+/// Twelve locally installed apps, Web apps, Player, App Store and Inputs.
+pub const PINS: usize = 12 + crate::web::LIMIT + 3;
 
-/// Watch has two fixed controls above the owner's favorites and four
-/// destinations below. An empty shelf still has a way to add a favorite.
-pub const ACTIONS: usize = 2;
-pub const DESTINATIONS: usize = 4;
+/// Stable card IDs only. Settings always has its own button.
+pub fn card(id: &str) -> bool {
+    matches!(id, "tv.player" | "store" | "inputs")
+        || id.strip_prefix("app.").is_some_and(valid_package)
+        || id.strip_prefix("web.").is_some_and(crate::web::valid_id)
+}
 
 /// The sockets offered by this TV. Zero marks a list with no visible socket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -148,7 +148,9 @@ the active library are outside this list.
 reliably. Keep partial results separate from an authoritative empty
 list. Older builds return `URI_NOT_FOUND`. Every request checks the
 current local installation. A subsequent launch still requires a
-fresh, unlocked Apps row. There is no installation or write method.
+fresh, unlocked card on the first page. The list does not change when
+someone reorders the Hub cards in Settings. There is no installation
+or write method.
 
 ### Installed apps in Lumo CLI
 
@@ -173,7 +175,7 @@ A successful `GET /app/current` only proves that Base can report
 the current app. Some versions lack the command for opening one.
 Phone Control checks for that capability before sending an order.
 When it is missing, `PUT /app/launch` returns `URI_NOT_FOUND` and
-leaves the current selection alone. Use the ordinary Apps list.
+leaves the current selection alone. Use the ordinary Hub controls.
 
 On a compatible Base a paired controller can send `PUT /app/launch`
 with an installed program or Web identity as `VALUE`. For example, after
@@ -185,8 +187,8 @@ installing Scoreboard in the local store, send
 
 Use the input menu to select HDMI, Chromecast or Hub. A shortcut
 accepts no URL, deep link, installation or account action. It can
-start from an available input, Watch or Apps. Use the ordinary
-navigation and PIN prompt for a lock. It leaves a different active
+start from an available input, the first Hub page or Manage apps. Use
+the ordinary navigation and PIN prompt for a lock. It leaves a different active
 app, private sheet or blank screen alone.
 
 [Base](../base/src/tv/hub/shortcut.rs) prepares the exact enabled
@@ -203,7 +205,7 @@ before retrying.
 The isolated JVM test with Remote v1.7.0 refused a missing package,
 launched it from HDMI-5 after installation and kept its selected button
 on a second request. Back returned to the app card and Exit went to
-Watch. Hub stayed selected until the phone explicitly chose HDMI-5.
+the first page. Hub stayed selected until the phone explicitly chose HDMI-5.
 On the [M60-D1](changes/player-install.md#phone-control-on-the-tv)
 the paired client opened Player with an empty account in 397 ms.
 The keyboard hid the foreground ID. The second launch preserved
