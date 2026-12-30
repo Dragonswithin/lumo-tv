@@ -11,8 +11,10 @@ links or support. Never remove or break the owner's root access; see
 [keeping root access](docs/install.md#keeping-root-access). Lumo may
 add a key-only SSH fallback for root on a TV that already has root.
 It never obtains root and never changes the owner's existing access.
-Do not ship a desktop version, replacement kernel or boot image, boot
-media or stock firmware. Keep the emulator for development only.
+Do not ship a version of Lumo for PCs, a replacement kernel or boot
+image, boot media or stock firmware. Keep the emulator for development
+only. The [desktop on the TV](docs/desktop.md) is not a PC version. Ken
+asked for it as an optional extra, so a release may contain it.
 Lumo TV does not offer device recovery.
 
 ## One guest start and one fixed fallback
