@@ -1,9 +1,23 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-The TV kept `0eedca2cfeaf`. The Library Access question and page still need a look on the panel.
+The TV kept `0eedca2cfeaf`. A full restart during the trial of `9ac5c264bc1b` had brought it back.
+The Library Access question and page still need a look on the panel.
 
-**Ready, not installed** `9ac5c264bc1b` from `31aa927`, a Base update for
+**Ready, not installed** `2bed783b341e` for `0eedca2cfeaf`, with Web Engine `564b79e5e363`. Built from
+`729cd16` and the exception of `6b5c32c`. Only for the reference TV, because it has Set Up a Phone.
+It replaces `9ac5c264bc1b` and `13731e8ae058`. New since `9ac5c264bc1b`:
+
+- An update keeps itself after ten minutes with two of picture.
+- A device that sends no picture gets its cards again, and the input stays over a restart.
+- Set Up a Phone over Bluetooth, for the first pairing with the owner there.
+- The rules of `lumo-net` for the desktop's users, and the Network page without a drop counter.
+- The desktop's card and page, out of sight without a desktop.
+
+One guest start with the package's own programs showed Hub and a code, and paired a virtual phone.
+No faults in the kernel log. The Web Engine step ran only in the earlier guest of `13731e8ae058`.
+
+**Replaced** `9ac5c264bc1b` from `31aa927`, a Base update for
 `0eedca2cfeaf`. It adds the permission question as the headline, shorter
 hints (`59cea4f`) and [updates that confirm themselves](alone.md#an-update-from-the-menu)
 (`a8c635b`, `f7d44dc`). Base, the starter and the USB updater changed.
