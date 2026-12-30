@@ -7,10 +7,13 @@
 use super::answers::{Album, Artist, Found, Playlist, Song};
 use super::names::{Name, ROOT, Top, cover, entry, works};
 use super::*;
-use crate::library::{Home, Item, Kind, MOST_ITEMS};
+use crate::library::{
+    Home, Item, Kind, MOST_ITEMS,
+    music::{CHANCE, random_songs},
+};
 
 /// So many entries come at once. No server gives more albums.
-const STEP: usize = 500;
+pub(super) const STEP: usize = 500;
 /// Of what is new or was heard last.
 const SOME: usize = 100;
 /// Of everything that matches some words, for each kind.
@@ -33,14 +36,14 @@ fn year(year: Option<i64>) -> Option<u32> {
     (1..=9999).contains(&year).then_some(year)
 }
 
-fn artist(data: &Artist) -> Option<Item> {
+pub(super) fn artist(data: &Artist) -> Option<Item> {
     Some(Item {
         art: art(&data.cover_art),
         ..item(Kind::Artist, entry(Kind::Artist, &data.id), &data.name)?
     })
 }
 
-fn album(data: &Album) -> Option<Item> {
+pub(super) fn album(data: &Album) -> Option<Item> {
     Some(Item {
         artist: text(&data.display_artist).or_else(|| text(&data.artist)),
         year: year(data.year),
@@ -78,10 +81,22 @@ fn all(found: &Found) -> Vec<Item> {
 }
 
 /// What the page of the server has.
-fn tops() -> Vec<Item> {
-    let tops = Top::ALL.into_iter();
-    let tops = tops.filter_map(|(_, id, name)| item(Kind::Folder, Some(id.into()), name));
-    tops.collect()
+impl Active {
+    fn tops(&mut self, until: Instant) -> Vec<Item> {
+        let long = self
+            .many_songs(until.min(Instant::now() + Duration::from_secs(2)))
+            .unwrap_or(false);
+        Top::ALL
+            .into_iter()
+            .map(|(top, id, name)| {
+                let mut row = Item::new(id.into(), Kind::Folder, name.into());
+                if long && top == Top::Songs {
+                    random_songs(&mut row, None);
+                }
+                row
+            })
+            .collect()
+    }
 }
 
 /// A list in steps, up to the first one that is not full. `ask` gets where a step begins, and says how
@@ -104,18 +119,16 @@ fn steps(mut ask: impl FnMut(usize) -> Result<(usize, Vec<Item>)>) -> Result<Vec
 }
 
 impl Active {
-    fn top(&self, top: Top, until: Instant) -> Result<Vec<Item>> {
+    fn top(&mut self, top: Top, until: Instant) -> Result<Vec<Item>> {
+        if top == Top::Albums && self.many_albums(until)? {
+            return Ok(Self::album_letters());
+        }
         let albums = |order: &str, size: usize, from: usize| {
-            let fields = format!("type={order}&size={size}&offset={from}");
-            let list = self.ask("getAlbumList2", &fields, until)?.album_list.album;
+            let list = self.album_page(order, from, size, until)?;
             Ok((list.len(), list.iter().filter_map(album).collect()))
         };
         Ok(match top {
-            Top::Artists => {
-                let index = self.ask("getArtists", "", until)?.artists.index;
-                let artists = index.iter().flat_map(|letter| &letter.artist);
-                artists.filter_map(artist).take(MOST_ITEMS).collect()
-            }
+            Top::Artists => self.artists(None, None, until)?,
             Top::Albums => steps(|from| albums("alphabeticalByName", STEP, from))?,
             Top::New => albums("newest", SOME, 0)?.1,
             Top::Recent => albums("recent", SOME, 0)?.1,
@@ -123,6 +136,9 @@ impl Active {
             Top::Playlists => self.playlists(until)?,
             Top::Mix => all(&self
                 .ask("getRandomSongs", &format!("size={STEP}"), until)?
+                .random),
+            Top::Songs if self.many_songs(until)? => all(&self
+                .ask("getRandomSongs", &format!("size={CHANCE}"), until)?
                 .random),
             Top::Songs => {
                 let mut songs = steps(|from| {
@@ -157,9 +173,12 @@ impl Active {
         Ok(albums)
     }
 
-    fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
+    fn list(&mut self, name: &str, until: Instant) -> Result<Vec<Item>> {
         Ok(match Name::read(name).ok_or(GONE)? {
-            Name::Root => tops(),
+            Name::Root => self.tops(until),
+            Name::Group(Top::Artists, letter, part) => self.artists(Some(letter), part, until)?,
+            Name::Group(Top::Albums, letter, part) => self.albums(letter, part, until)?,
+            Name::Group(..) => return Err(GONE),
             Name::Top(top) => self.top(top, until)?,
             Name::Artist(id) => {
                 let albums = self.records(&id, until)?;
@@ -210,8 +229,9 @@ impl Subsonic {
         self.with(|active, until| {
             // The page should say whether the server is there.
             active.ask("ping", "", until)?;
+            active.index = Default::default();
             let folders = match is_alone {
-                true => tops(),
+                true => active.tops(until),
                 false => {
                     let name = active.server.as_str();
                     Vec::from_iter(item(Kind::Folder, Some(ROOT.into()), name))

@@ -14,6 +14,7 @@
 //! of Navidrome 0.66.
 mod answers;
 mod catalog;
+mod letters;
 mod md5;
 mod names;
 #[cfg(test)]
@@ -68,6 +69,7 @@ struct Active {
     key: String,
     /// Whether the server can begin in the middle of a song. `None` before somebody wanted that.
     jumps: Option<bool>,
+    index: letters::Index,
     /// What was opened last, until it begins. Then it plays, and the next one can be opened.
     opened: Option<Playing>,
     playing: Option<Playing>,
@@ -106,6 +108,7 @@ impl Saved {
             client,
             key,
             jumps: None,
+            index: letters::Index::default(),
             opened: None,
             playing: None,
         })

@@ -180,7 +180,7 @@ fn a_long_list_comes_in_steps_and_ends_with_a_server_that_repeats_itself() {
         json!({"albumList2":{"album":list}})
     });
     assert_eq!(host.signed_in().list("sm-albums").unwrap().len(), 1200);
-    assert_eq!(host.asked().len(), 3);
+    assert_eq!(host.asked().len(), 4); // One size probe, then three pages.
     let list: Vec<_> = (0..500).map(album).collect();
     let host = Host::new(move |_, _| json!({"albumList2":{"album":list}}));
     assert_eq!(host.signed_in().list("sm-albums").unwrap().len(), 500);
@@ -255,4 +255,122 @@ fn a_refusal_is_a_sentence_and_ends_no_login() {
         // The page has room for so much.
         assert!(why.chars().count() <= 80, "{why}");
     }
+}
+
+#[test]
+fn music_letters_cover_every_offset_once_even_when_names_disagree_with_the_server_order() {
+    use crate::library::Kind;
+    let host = Host::new(|call, query| {
+        if call == "ping" {
+            return json!({});
+        }
+        assert_eq!(call, "getAlbumList2");
+        let field = |name: &str| {
+            query
+                .split('&')
+                .find_map(|f| f.strip_prefix(name))
+                .unwrap()
+                .parse::<usize>()
+                .unwrap()
+        };
+        let from = field("offset=");
+        let albums: Vec<_> = (from..7189)
+            .take(field("size="))
+            .map(|i| {
+                let name = match i {
+                    0..99 => "#",
+                    99..5200 => "The Aardvark",
+                    5200..5900 => "Boat",
+                    5900..6700 => "Zoo",
+                    _ => "山",
+                };
+                let shown = if i == 5550 { "Álbum" } else { name };
+                json!({"id":i.to_string(), "name":shown})
+            })
+            .collect();
+        json!({"albumList2":{"album":albums}})
+    });
+    let mut music = host.signed_in();
+    let groups = music.list("sm-albums").unwrap();
+    assert_eq!(host.asked().len(), 1);
+    assert_eq!(groups.len(), 28);
+    let mut ids = Vec::new();
+    for group in groups {
+        assert_eq!(group.kind, Kind::Folder);
+        let page = music.list(&group.id).unwrap();
+        if group.name == "A" {
+            assert_eq!(page.len(), 3);
+        }
+        for row in page {
+            if row.kind == Kind::Folder {
+                assert!(is_own(&row.id));
+                ids.extend(music.list(&row.id).unwrap().into_iter().map(|i| i.id))
+            } else {
+                ids.push(row.id)
+            }
+        }
+    }
+    assert_eq!(
+        ids,
+        (0..7189).map(|n| format!("sb-{n}")).collect::<Vec<_>>()
+    );
+    host.asked();
+    music.list("sm-albums").unwrap();
+    assert!(host.asked().is_empty());
+    for name in [
+        "sm-albums-in-b-part-2",
+        "sm-albums-in-aa",
+        "sm-songs-in-a",
+        "sm-artists-in-b-part-00",
+    ] {
+        assert!(music.list(name).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn the_artist_index_supplies_the_letters_and_random_songs_replace_a_truncated_list() {
+    let host = Host::new(|call, query| match call {
+        "ping" => json!({}),
+        "search3" => {
+            assert!(query.ends_with("songCount=1&songOffset=2048"));
+            json!({"searchResult3":{"song":[{"id":"song","title":"One"}]}})
+        }
+        "getRandomSongs" => {
+            assert!(query.ends_with("size=56"));
+            json!({"randomSongs":{"song":[{"id":"song","title":"Two"}]}})
+        }
+        "getArtists" => {
+            let entries = |start: usize| {
+                (start..start + 1750)
+                    .map(|i| json!({"id":i.to_string(),"name":"Name"}))
+                    .collect::<Vec<_>>()
+            };
+            json!({"artists":{"index":[
+                {"name":"#","artist":entries(0)},
+                {"name":"A","artist":entries(1750)},
+                {"name":"X-Z","artist":entries(3500)}
+            ]}})
+        }
+        _ => failed(70),
+    });
+    let mut music = host.signed_in();
+    let home = music.home(true).unwrap();
+    assert_eq!(home.folders.last().unwrap().name, "Random Songs");
+    assert_eq!(music.list("sm-songs").unwrap()[0].name, "Two");
+    host.asked();
+    let index = music.list("sm-artists").unwrap();
+    assert_eq!(
+        index.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+        ["0 – 9 and Signs", "A", "X-Z"]
+    );
+    let artists = index
+        .into_iter()
+        .flat_map(|g| music.list(&g.id).unwrap())
+        .map(|i| i.id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        artists,
+        (0..5250).map(|n| format!("sa-{n}")).collect::<Vec<_>>()
+    );
+    assert_eq!(host.asked(), ["getArtists"]);
 }

@@ -290,7 +290,21 @@ else makes it invalid. Over plain HTTP the network can read it. For a TV,
 a user of its own without administrator rights is the better choice.
 
 Artists, albums, recently added and recently played albums, favorites,
-playlists, a random mix and all songs are lists of their own.
+playlists, a random mix and songs are lists of their own. Above 2,048
+artists or albums, choose a letter. An exceptionally long letter has
+numbered groups. Albums follow the server's sort order. Each letter
+ends where the next one starts, even when the server sorts a name
+differently from its spelling. **Random Songs** offers 56 choices in a
+library with over 2,048 songs. Search or open an artist or album for a
+particular song.
+
+[The large-library check](../lab/large_music.py) indexed 60,000 generated
+songs on an isolated Navidrome 0.66.0. Player returned all 12,000 albums
+and 6,000 artists exactly once. On the development computer, Albums took
+one request and 14 ms. R took 14 requests and 261 ms for 366 albums.
+Artists took one request and 112 ms. Its R group took under 1 ms.
+Back to either index needed no request. These are local server times.
+
 Select Navidrome to browse or search just this server. An assistant
 with access can still request a combined library search. If both servers
 have a song with the same name, artist and album, that search returns

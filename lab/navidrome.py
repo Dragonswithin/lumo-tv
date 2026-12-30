@@ -51,7 +51,9 @@ def running(name, command, environment=None):
         try:
             yield process
         except BaseException:
-            print(Path(f"{name}.log").read_text(errors="replace")[-2000:])
+            # Startup may include the generated password. Never copy it to the test output.
+            if name != "navidrome":
+                print(Path(f"{name}.log").read_text(errors="replace")[-2000:])
             raise
         finally:
             process.terminate()
@@ -127,20 +129,24 @@ def compare():
           "Beside a Jellyfin, a search found songs of both, and they played one after the other.")
 
 
-def main():
-    player_music.make()
-    player_pictures.paint("music/The Lanterns/The Tides/cover.jpg", (1000, 1000), "yellow", "black")
-    Path("films").mkdir()
-    settings = {
+def settings():
+    return {
         "ND_MUSICFOLDER": "/work/music", "ND_DATAFOLDER": "/work/data", "ND_ADDRESS": "127.0.0.1", "ND_PORT": "4533",
         "ND_DEVAUTOCREATEADMINPASSWORD": PASSWORD, "ND_ENABLEINSIGHTSCOLLECTOR": "false", "ND_ENABLEEXTERNALSERVICES": "false",
         # Nobody may notice the broken file before Player does.
         "ND_SCANNER_SCHEDULE": "0", "ND_SCANNER_WATCHERWAIT": "0",
     }
-    with running("navidrome", ["/navidrome"], settings), running("jellyfin", ["/stand-in", "films"]):
+
+
+def main():
+    player_music.make()
+    player_pictures.paint("music/The Lanterns/The Tides/cover.jpg", (1000, 1000), "yellow", "black")
+    Path("films").mkdir()
+    with running("navidrome", ["/navidrome"], settings()), running("jellyfin", ["/stand-in", "films"]):
         prepare()
         subprocess.run(["/player"], input=PASSWORD + "\n", text=True, check=True, timeout=60)
     compare()
 
 
-main()
+if __name__ == "__main__":
+    main()
