@@ -61,7 +61,9 @@ class Unreleased(unittest.TestCase):
         }
         for name, line in gated.items():
             self.assertIn(GATE + line, (ROOT / name).read_text())
-        both = ("phone/src/setup.rs", "phone/src/setup/proof.rs", "base/src/tv/setup.rs")
+        # `ask` and `proof` are modules of these two and come and go with them.
+        both = ("phone/src/setup.rs", "phone/src/setup/proof.rs",
+                "base/src/tv/setup.rs", "base/src/tv/setup/ask.rs")
         for mark in release.UNRELEASED:
             found = set()
             for crate in ("base", "phone", "line", "net", "start", "bluetooth"):

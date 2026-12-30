@@ -18,9 +18,9 @@
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
 #                       LUMO_AVC_TIMESTAMPS=1 includes private end-of-stream timing reports.
 #                       Not for a release: Settings then do not come up from below
-#   build-part-update   update base-hub, base-network, base-hub-network, base-phone-updater, bluetooth,
-#                       hub, network, phone or Web controller. The updater part includes
-#                       lumo-update with lumo-start, which has its page
+#   build-part-update   update base-hub, base-network, base-hub-network, base-phone-network,
+#                       base-phone-updater, bluetooth, hub, network, phone or Web controller. The
+#                       updater part includes lumo-update with lumo-start, which has its page
 #   check-base-remote   the tests of Lumo Remote, the Android app, against lumo-phone
 #   check-base-rights   whether lumo-phone gives up root and still keeps its files
 #   test-hub, check-hub-* and build-hub*   the optional input and its local catalog
@@ -441,6 +441,8 @@ VIEW
                     base-hub) crates=(base hub) programs=(lumo-base lumo-hub) ;;
                     base-network) crates=(base net) programs=(lumo-base lumo-net) ;;
                     base-hub-network) crates=(base hub net) programs=(lumo-base lumo-hub lumo-net) ;;
+                    # With BLUETOOTH_ACTION=update, all that phones reach. The starter stays as installed.
+                    base-phone-network) crates=(base phone net) programs=(lumo-base lumo-phone lumo-net) ;;
                     base-phone-updater)
                         # The standby restart check is a contract between
                         # Base, the startup program and the USB updater.
@@ -465,8 +467,8 @@ VIEW
                 case ${BLUETOOTH_ACTION:-keep} in
                     keep) [[ $variant != --bluetooth ]] || stop 'Choose BLUETOOTH_ACTION=add, update or remove.' ;;
                     add|update)
-                        [[ $variant == --bluetooth || $variant == --base-hub-network || $variant == --base-phone-updater ]] ||
-                            stop 'Choose PART=bluetooth, base-hub-network or base-phone-updater.'
+                        [[ $variant == --bluetooth || $variant == --base-hub-network || $variant == --base-phone-network || $variant == --base-phone-updater ]] ||
+                            stop 'Choose PART=bluetooth, base-hub-network, base-phone-network or base-phone-updater.'
                         export BLUETOOTH_ACTION
                         bt=$(realpath -e -- "${BLUETOOTH_SOURCES:-$LUMO_SOURCES}")
                         python3 -BI tools/sources.py "$bt" "$work" --bluetooth

@@ -352,6 +352,7 @@ make build-part-update PART=network HUB_BASE="$saved" OUT="$new"
 | `build-part-update PART=hub` | Only `lumo-hub`. Requires Hub already installed. The catalog, Base, Web Engine and optional apps stay in place. |
 | `build-part-update PART=network` | `lumo-net` |
 | `build-part-update PART=phone` | `lumo-phone` |
+| `build-part-update PART=base-phone-network` | `lumo-base`, `lumo-phone` and `lumo-net`. A TV with the Bluetooth program also needs `BLUETOOTH_ACTION=update`, which replaces that one as well. |
 | `build-part-update PART=web` | Only the Web controller, `lumo-web`. It requires a qualified Base and Cast combination. The active engine and [fixed return](#return-across-a-web-engine-change) stay the same. |
 | `build-part-update PART=updater` | `lumo-start` and `lumo-update`, for the [update from the menu](#an-update-from-the-menu). Its page also needs a `lumo-base` that knows it. |
 
