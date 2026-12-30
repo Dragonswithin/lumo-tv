@@ -18,54 +18,10 @@
 //! Folders of films have no letters. The server compares their names in another way than those of
 //! music, and signs between Z and a would be at no letter.
 use super::*;
-use crate::library::music::Part;
-
-/// More entries than this have letters. They come in eight answers, about two seconds on the TV.
-const LONG: usize = 2048;
-/// As many as one page shows without groups. That is music for some hours.
-const CHANCE: usize = 56;
-const IN: &str = "-in-";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Letter {
-    Signs,
-    One(char),
-    Other,
-}
+pub(super) use crate::library::music::Letter;
+use crate::library::music::{CHANCE, LONG, Part, random_songs};
 
 impl Letter {
-    fn all() -> impl Iterator<Item = Self> {
-        let letters = ('a'..='z').map(Self::One);
-        [Self::Signs]
-            .into_iter()
-            .chain(letters)
-            .chain([Self::Other])
-    }
-
-    /// The word in the name of its page, and its title.
-    fn names(self) -> (String, String) {
-        match self {
-            Self::Signs => ("signs".into(), "0 – 9 and Signs".into()),
-            Self::One(letter) => (letter.into(), letter.to_ascii_uppercase().into()),
-            Self::Other => ("other".into(), "Other".into()),
-        }
-    }
-
-    /// The list in the name of a page, and which letter of it is meant.
-    pub(super) fn read(name: &str) -> (&str, Option<Self>) {
-        let find = || {
-            let (list, word) = name.rsplit_once(IN)?;
-            let letter = Self::all().find(|letter| letter.names().0 == word)?;
-            Some((list, Some(letter)))
-        };
-        find().unwrap_or((name, None))
-    }
-
-    fn page(self, list: &str) -> Item {
-        let (word, title) = self.names();
-        Item::new(format!("{list}{IN}{word}"), Kind::Folder, title)
-    }
-
     /// The part of a question that limits its answer to this letter.
     fn filter(self) -> String {
         match self {
@@ -88,8 +44,7 @@ impl Active {
             Err(EXPIRED) => return Err(EXPIRED),
             Ok(all) if all > LONG => {
                 let row = &mut lists[Part::Songs as usize];
-                row.name = "Random Songs".into();
-                row.note = Some(format!("{CHANCE} of {all} songs"));
+                random_songs(row, Some(all));
             }
             _ => {}
         }

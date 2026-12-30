@@ -2,7 +2,6 @@
 //! Removable media. No account, whole-drive index, saved path or server
 //! fallback. A scan opens only the top directories that Base just mounted.
 //! Each directory supplies one bounded shelf plus its trail back to the top.
-mod audio;
 mod files;
 #[cfg(test)]
 mod tests;

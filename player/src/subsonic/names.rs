@@ -8,7 +8,7 @@
 //!
 //! All of them begin with an `s`. Jellyfin's names are hexadecimal numbers, so `is_own` is enough to
 //! know whose entry it is.
-use crate::library::Kind;
+use crate::library::{Kind, music::Letter};
 
 /// A page is `list.` with a name behind it and has no more than 80 letters.
 const LONGEST: usize = 75;
@@ -52,6 +52,7 @@ pub(super) const ROOT: &str = "sm";
 pub(super) enum Name {
     Root,
     Top(Top),
+    Group(Top, Letter, Option<usize>),
     Artist(String),
     /// Every song of an artist.
     Works(String),
@@ -131,6 +132,25 @@ impl Name {
         let top = Top::ALL.iter().find(|(_, id, _)| *id == name);
         if let Some((top, ..)) = top {
             return Some(Self::Top(*top));
+        }
+        if name.starts_with("sm-") {
+            let (name, group) = match name.rsplit_once("-part-") {
+                Some((id, part)) => {
+                    let number = part.parse::<usize>().ok()?;
+                    if number.to_string() != part {
+                        return None;
+                    }
+                    (id, Some(number))
+                }
+                None => (name, None),
+            };
+            let (list, letter) = Letter::read(name);
+            let top = match list {
+                "sm-artists" => Top::Artists,
+                "sm-albums" => Top::Albums,
+                _ => return None,
+            };
+            return Some(Self::Group(top, letter?, group));
         }
         let of = |start| read(start, name);
         Some(match name.get(..3) {

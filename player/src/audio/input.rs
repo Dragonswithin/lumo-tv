@@ -3,10 +3,9 @@
 //! lyrics and other tags by offset. Even a large cover costs only a
 //! block header. Only the short format header and actual sound remain.
 use super::{Music, bad};
-use std::fs::File;
+use crate::library::File;
 use std::io::{Read, Result, Seek, SeekFrom};
 use std::ops::Range;
-use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use symphonia::core::io::MediaSource;
@@ -16,7 +15,7 @@ use symphonia::core::io::MediaSource;
 const BLOCKS: usize = 128;
 
 pub(super) struct Input {
-    file: File,
+    file: Box<dyn File + Sync>,
     head: Vec<u8>,
     body: Range<u64>,
     at: u64,
@@ -25,13 +24,14 @@ pub(super) struct Input {
     pub(super) until: Arc<Mutex<Instant>>,
 }
 
-fn bytes<const N: usize>(file: &File, at: u64) -> Result<[u8; N]> {
+fn bytes<const N: usize>(file: &mut dyn File, at: u64) -> Result<[u8; N]> {
     let mut data = [0; N];
-    file.read_exact_at(&mut data, at)?;
+    file.seek(SeekFrom::Start(at))?;
+    file.read_exact(&mut data)?;
     Ok(data)
 }
 
-fn mp3(file: &File, mut end: u64) -> Result<(Vec<u8>, Range<u64>)> {
+fn mp3(file: &mut dyn File, mut end: u64) -> Result<(Vec<u8>, Range<u64>)> {
     let mut start = 0;
     // An ID3v1 trailer is outside the last MPEG frame.
     if end >= 128 && &bytes::<3>(file, end - 128)? == b"TAG" {
@@ -59,7 +59,7 @@ fn mp3(file: &File, mut end: u64) -> Result<(Vec<u8>, Range<u64>)> {
     Err(bad())
 }
 
-fn flac(file: &File, end: u64) -> Result<(Vec<u8>, Range<u64>)> {
+fn flac(file: &mut dyn File, end: u64) -> Result<(Vec<u8>, Range<u64>)> {
     let mut head = bytes::<42>(file, 0)?;
     // Keep only STREAMINFO. An advertised maximum coded frame larger
     // than a MiB is well beyond a full block of stereo 32-bit samples.
@@ -90,7 +90,7 @@ fn flac(file: &File, end: u64) -> Result<(Vec<u8>, Range<u64>)> {
     Err(bad())
 }
 
-fn wave(file: &File, length: u64) -> Result<(Vec<u8>, Range<u64>)> {
+fn wave(file: &mut dyn File, length: u64) -> Result<(Vec<u8>, Range<u64>)> {
     let mut head = bytes::<12>(file, 0)?.to_vec();
     if &head[..4] != b"RIFF" || &head[8..] != b"WAVE" {
         return Err(bad());
@@ -114,7 +114,8 @@ fn wave(file: &File, length: u64) -> Result<(Vec<u8>, Range<u64>)> {
                     return Err(bad());
                 }
                 let mut fmt = vec![0; size as usize];
-                file.read_exact_at(&mut fmt, pos)?;
+                file.seek(SeekFrom::Start(pos))?;
+                file.read_exact(&mut fmt)?;
                 let word = |i: usize| u16::from_le_bytes([fmt[i], fmt[i + 1]]);
                 let (code, channels, align, bits) = (word(0), word(2), word(12), word(14));
                 if !matches!(code, 1 | 3 | 0xfffe)
@@ -145,18 +146,23 @@ fn wave(file: &File, length: u64) -> Result<(Vec<u8>, Range<u64>)> {
 }
 
 impl Input {
-    pub(super) fn open(file: File, length: u64, kind: Music) -> Result<Self> {
+    pub(super) fn open(
+        mut file: impl File + Sync + 'static,
+        length: u64,
+        kind: Music,
+    ) -> Result<Self> {
         let (head, body) = match kind {
-            Music::Mp3 => mp3(&file, length)?,
-            Music::Flac => flac(&file, length)?,
-            Music::Wave => wave(&file, length)?,
+            Music::Mp3 => mp3(&mut file, length)?,
+            Music::Flac => flac(&mut file, length)?,
+            Music::Wave => wave(&mut file, length)?,
             _ => return Err(bad()),
         };
         if body.is_empty() || body.end > length {
             return Err(bad());
         }
+        file.seek(SeekFrom::Start(body.start))?;
         Ok(Self {
-            file,
+            file: Box::new(file),
             head,
             body,
             at: 0,
@@ -186,6 +192,8 @@ impl Seek for Input {
             SeekFrom::Current(n) => self.at.checked_add_signed(n),
         }
         .ok_or_else(bad)?;
+        let offset = at.min(self.len()).saturating_sub(self.head.len() as u64);
+        self.file.seek(SeekFrom::Start(self.body.start + offset))?;
         self.at = at;
         Ok(at)
     }
@@ -204,9 +212,7 @@ impl Read for Input {
             self.head[self.at as usize..].as_ref().read(dst)?
         } else {
             let count = (self.len() - self.at).min(dst.len() as u64) as usize;
-            let n = self
-                .file
-                .read_at(&mut dst[..count], self.body.start + (self.at - head))?;
+            let n = self.file.read(&mut dst[..count])?;
             if n == 0 {
                 return Err(bad());
             }

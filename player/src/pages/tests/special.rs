@@ -247,12 +247,39 @@ fn each_special_server_leaves_alone() {
 }
 
 #[test]
+fn missing_servers_still_offer_setup_beside_signed_in_cards() {
+    let mut jellyfin = Sample::default().with_photos();
+    let mut immich = Sample::without_account().with_photos();
+    sign_in_to_photos(&mut Visit::new(8), &mut immich);
+    for (sample, source, setup, title) in [
+        (&mut jellyfin, Source::Immich, "photos", "Photo Server"),
+        (&mut immich, Source::Jellyfin, "setup", "Set Up Jellyfin"),
+    ] {
+        let mut visit = Visit::new(8);
+        let home = read(&mut visit, sample, "home");
+        assert_eq!(target(row(&home, "settings")), "settings");
+        for (source, setup, title) in [
+            (source, setup, title),
+            (Source::Music, "music", "Music Server"),
+        ] {
+            let Value::Page { id, summary } = &row(&home, source.page()).value else {
+                panic!()
+            };
+            assert_eq!((id.as_str(), summary.as_str()), (setup, "Set up"));
+            let opened = read(&mut visit, sample, &open(&home, source.name()));
+            assert_eq!(opened.title, title);
+            assert_eq!(read(&mut visit, sample, "home"), home);
+        }
+    }
+}
+
+#[test]
 fn choose_between_signed_in_sources_without_showing_either_catalog() {
     let mut visit = Visit::new(8);
     let mut s = Sample::default().with_photos();
     let sources = sign_in_to_photos(&mut visit, &mut s);
     assert_eq!(sources.summary, "Sources");
-    assert_eq!(sources.rows.len(), 3);
+    assert_eq!(sources.rows.len(), 4);
     assert!(visit.home.is_none() && visit.shelf.is_none());
     assert!(sources.rows.iter().all(|row| row.art.is_empty()));
     let library = read(&mut visit, &mut s, &open(&sources, "Jellyfin"));

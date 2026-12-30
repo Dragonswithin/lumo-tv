@@ -80,22 +80,72 @@ def add(viewer):
                                  "MediaType": "Audio"})
 
 
+def parts(name, rates=None):
+    """Separate the TV's two sound routes and check every border against the same clock."""
+    aac = Path(name + ".aac").read_bytes()
+    pcm = Path(name + ".pcm").read_bytes()
+    sizes = [int(n) for n in Path(name + ".sizes").read_text().split()]
+    times = [int(at) / 1e6 for at in Path(name + ".times").read_text().split()]
+    found, raw, coded = [], 0, 0
+    require(len(times) in (len(sizes), len(sizes) + 1), "Missing timestamps")
+    for i, size in enumerate(sizes):
+        if size:
+            require(size % 4 == 0, "Incomplete stereo pair")
+            form = "s16le", RATE, 2
+            data = pcm[raw:raw+size]
+            raw += size
+            seconds = size / (4 * RATE)
+        else:
+            head = aac[coded:coded+7]
+            # Jellyfin's generated tracks and stereo copies are 48 kHz.
+            rate = RATE if rates is None else rates[head[2] >> 2 & 15]
+            length = (head[3] & 3) << 11 | head[4] << 3 | head[5] >> 5
+            form = "aac", rate, (head[2] & 1) << 2 | head[3] >> 6
+            data = aac[coded:coded+length]
+            coded += length
+            seconds = 1024 / rate
+        if i + 1 < len(times):
+            require(abs(times[i+1] - times[i] - seconds) < 3e-6, f"{name}: a gap at {times[i]} s")
+        if not found or found[-1][0] != form:
+            found.append((form, bytearray(), times[i]))
+        found[-1][1].extend(data)
+    require(raw == len(pcm) and coded == len(aac), f"{name}: the times and sound differ")
+    result = []
+    for (kind, rate, channels), sound, start in found:
+        source = ["-ar", str(rate), "-ac", str(channels)] if kind == "s16le" else []
+        pairs = array("h", subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-f", kind, *source, "-i", "pipe:0",
+            "-ac", "1", "-f", "s16le", "pipe:1"], input=sound, stdout=subprocess.PIPE, check=True).stdout)
+        step = rate // 10
+        tones = [sum((a < 0) != (b < 0) for a, b in zip(pairs[i:i+step], pairs[i+1:i+step])) * 5
+                 for i in range(0, len(pairs) - step, step)]
+        result.append((rate, channels, start, len(pairs) / rate, tones))
+    return times[0], times[-1], result
+
+
 def tones(name):
-    """The first and the last time, and for each tenth of a second how high the tone is."""
-    pcm = array("h", subprocess.check_output([
-        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", name + ".aac", "-ac", "1", "-ar", str(RATE),
-        "-f", "s16le", "pipe:1"]))
-    times = [int(time) / 1e6 for time in Path(name + ".times").read_text().split()]
-    require(all(.0213 < after - before < .0214 for before, after in zip(times, times[1:])),
-            f"{name}: a gap between two frames")
-    require(abs(len(pcm) / RATE - (times[-1] - times[0])) < .03, f"{name}: the times and the sound differ")
-    step = RATE // 10
-    parts = [pcm[start:start + step] for start in range(0, len(pcm) - step, step)]
-    return times[0], times[-1], [
-        sum((a < 0) != (b < 0) for a, b in zip(part, part[1:])) * 5 for part in parts]
+    start, end, groups = parts(name)
+    require(abs(sum(group[3] for group in groups) - (end - start)) < .04, f"{name}: the times and sound differ")
+    return start, end, [pitch for group in groups for pitch in group[4]]
+
+
+def originals():
+    for name, duration, freq in [("flac", 8, 440), ("mp3", 7, 660), ("m4a", 6, 550)]:
+        start, end, heard = tones(name)
+        require(1.46 < start <= 1.5 and abs(end - duration) < .05, f"{name}: played from {start} to {end}")
+        require(heard and all(abs(tone - freq) <= 15 for tone in heard[1:-1]), f"Wrong sound in {name}")
+        if name == "m4a":
+            original = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-i",
+                "music/Nora Vale/Paper Maps/01 Unfolded.m4a", "-c:a", "copy", "-f", "adts", "pipe:1"])
+            got = Path(name + ".aac").read_bytes()
+            require(got and original.endswith(got), "AAC was converted")
+        else:
+            require(Path(name + ".pcm").stat().st_size == (duration - 1.5) * RATE * 4, f"{name}: wrong sample count")
+    print("Original FLAC, MP3 and AAC played from 1.5 s, correct tones and lengths, AAC packets unchanged.")
 
 
 def compare():
+    originals()
     start, end, heard = tones("album")
     expected = [(tone, seconds) for name, (_, _, seconds, tone, _) in SONGS.items() if "Tides" in name and "Broken" not in name]
     require(start == 0 and abs(end - 24) < .2, f"The album lasts from {start} to {end} s")

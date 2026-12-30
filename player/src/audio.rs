@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! USB has no server to make AAC. Keep AAC on the TV's decoder,
-//! and convert only supported, identified audio files to stereo here.
+//! The same reader for a USB file and an original on a music server.
+//! Keep AAC on the TV's decoder. Only recognized audio files become stereo here.
 mod input;
 #[cfg(test)]
 mod tests;
 // Use the same low-pass filter as our Cast receiver. Only the receiver
 // needs to carry a filter across a change to another stream.
-#[path = "../../../cast/src/media/rate.rs"]
+#[path = "../../cast/src/media/rate.rs"]
 #[allow(dead_code)]
 mod rate;
+use crate::library::File;
 use crate::library::{PATIENCE, Song};
+use crate::wire::Client;
 use rate::Rate;
-use std::fs::File;
 use std::io::{Cursor, Error, ErrorKind, Read, Result};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -49,7 +50,44 @@ impl Music {
         }
     }
 
-    pub(super) fn open(self, file: File, length: u64, from: Duration) -> Result<Song> {
+    pub(crate) fn server(ext: &str) -> Option<Self> {
+        Self::kind(&ext.to_ascii_lowercase()).filter(|kind| !matches!(kind, Self::Wave))
+    }
+
+    /// Only an unsupported format may fall back to a converted copy. A
+    /// refusal, a changed range or bad data must end this request.
+    pub(crate) fn original(
+        self,
+        client: &Client,
+        path: &str,
+        until: Instant,
+        from: Duration,
+    ) -> Result<Option<Song>> {
+        let input = client.file(path, until)?;
+        match input.index(until, |file, length| self.open(file, length, from)) {
+            Ok(song) => {
+                // Only the fixed delivery and codec. A queue can open its
+                // next song while the listener is still hearing this one.
+                let codec = match self {
+                    Self::Flac => "FLAC",
+                    Self::Mp3 => "MP3",
+                    Self::Adts | Self::M4a => "AAC",
+                    Self::Wave => "WAV",
+                };
+                eprintln!("song opened: original {codec}");
+                Ok(Some(song))
+            }
+            Err(e) if e.kind() == ErrorKind::Unsupported => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub(super) fn open(
+        self,
+        file: impl File + Sync + 'static,
+        length: u64,
+        from: Duration,
+    ) -> Result<Song> {
         match self {
             // The ADTS reader counts from the beginning on a jump.
             Self::Adts => return Ok(Song::aac(Box::new(file), Duration::ZERO)),
@@ -72,6 +110,13 @@ impl Music {
             from,
             decoded: true,
         })
+    }
+}
+
+impl Song {
+    pub(crate) fn converted(stream: Box<dyn Read + Send>, from: Duration) -> Self {
+        eprintln!("song opened: converted AAC");
+        Self::aac(stream, from)
     }
 }
 
@@ -159,9 +204,10 @@ impl Stereo {
         let channels = params.channels.as_ref().ok_or_else(bad)?.count();
         // A time unit must be one sample. At most a full FLAC block
         // of two channels in memory, even while opening the next song.
-        if !(8_000..=96_000).contains(&rate)
-            || !(1..=2).contains(&channels)
-            || track.time_base != TimeBase::try_from_recip(rate)
+        if !(8_000..=96_000).contains(&rate) || !(1..=2).contains(&channels) {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        if track.time_base != TimeBase::try_from_recip(rate)
             || params.max_frames_per_packet.is_some_and(|n| n > 65_535)
         {
             return Err(bad());

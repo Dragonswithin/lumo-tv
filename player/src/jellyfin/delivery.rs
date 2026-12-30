@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Keep the selected item, source and play session together until stop.
-//! A film is the original file or a stream that the server makes. A song
-//! is always such a stream.
+//! A film or song can be the original file or a stream that the server makes.
 use super::*;
+use crate::audio::Music;
 
 const UNAVAILABLE: &str = "The server cannot send this film in a supported format.";
 const NO_SONG: &str = "The server cannot send this song in a supported format.";
@@ -64,10 +64,9 @@ const MUSIC: u32 = 320_000;
 /// this rate, which is plenty for a voice.
 const SPEECH: u32 = 128_000;
 
-/// Every song comes in the one form that the TV's decoder has played for sure: stereo in AAC.
-/// Frames of AAC say themselves where they begin, so there is no container to read.
-fn songs(rate: u32) -> Value {
-    json!({
+/// For unsupported formats and books, keep requesting a stereo AAC stream.
+fn songs(rate: u32, direct: bool) -> Value {
+    let mut profile = json!({
         "Name":"Lumo Player", "MaxStaticBitrate":LIMIT, "MaxStreamingBitrate":LIMIT,
         "MusicStreamingTranscodingBitrate":rate,
         "SubtitleProfiles":[], "DirectPlayProfiles":[],
@@ -79,7 +78,41 @@ fn songs(rate: u32) -> Value {
         "CodecProfiles":[{"Type":"Audio","Conditions":[{
             "Condition":"LessThanEqual","Property":"AudioSampleRate","Value":"48000","IsRequired":true
         }]}]
-    })
+    });
+    if direct {
+        profile["DirectPlayProfiles"] = json!([
+            {"Type":"Audio", "Container":"mp3", "AudioCodec":"mp3"},
+            {"Type":"Audio", "Container":"flac", "AudioCodec":"flac"},
+            {"Type":"Audio", "Container":"aac,adts,m4a,mp4", "AudioCodec":"aac"},
+        ]);
+        profile["CodecProfiles"][0]["Conditions"][0]["Value"] = "96000".into();
+    }
+    profile
+}
+
+fn music_file(source: &Value) -> Option<Music> {
+    let mut tracks = source["MediaStreams"]
+        .as_array()?
+        .iter()
+        .filter(|s| s["Type"] == "Audio" && s["IsExternal"] != true);
+    let track = tracks.next()?;
+    if tracks.next().is_some()
+        || track["Channels"].as_u64().is_some_and(|n| n > 2)
+        || track["SampleRate"].as_u64().is_some_and(|n| n > 96_000)
+    {
+        return None;
+    }
+    let codec = track["Codec"].as_str()?;
+    source["Container"]
+        .as_str()?
+        .split(',')
+        .find_map(|format| match (format, codec) {
+            ("mp3", "mp3") => Some(Music::Mp3),
+            ("flac", "flac") => Some(Music::Flac),
+            ("m4a" | "mp4", "aac") => Some(Music::M4a),
+            ("aac" | "adts", "aac") => Some(Music::Adts),
+            _ => None,
+        })
 }
 
 /// Jellyfin includes a token in some same-server URLs. Authentication
@@ -329,41 +362,76 @@ impl Active {
         let (file, chapter) = crate::library::books::read(name);
         let item = id(file)?;
         let rate = if chapter.is_some() { SPEECH } else { MUSIC };
-        let request = json!({
-            "UserId":self.user_id,"StartTimeTicks":ticks(from),"MaxStreamingBitrate":LIMIT,
-            "EnableDirectPlay":false,"EnableDirectStream":false,"EnableTranscoding":true,
-            "DeviceProfile":songs(rate),
-        });
-        let path = format!("/Items/{item}/PlaybackInfo?userId={}", self.user_id);
-        let answer = self
-            .client
-            .json(&path, Some(&request), until)
-            .map_err(error)?;
-        let source = &answer["MediaSources"][0];
-        if source["SupportsTranscoding"] != true
-            || source["TranscodingContainer"] != "aac"
-            || source["TranscodingSubProtocol"] != "http"
-        {
-            return Err(NO_SONG);
+        let mut direct = chapter.is_none();
+        let mut selected: Option<String> = None;
+        loop {
+            let mut request = json!({
+                "UserId":self.user_id,"StartTimeTicks":ticks(from),"MaxStreamingBitrate":LIMIT,
+                "EnableDirectPlay":direct,"EnableDirectStream":false,"EnableTranscoding":true,
+                "DeviceProfile":songs(rate, direct),
+            });
+            if let Some(source) = &selected {
+                request["MediaSourceId"] = Value::String(source.clone());
+            }
+            let path = format!("/Items/{item}/PlaybackInfo?userId={}", self.user_id);
+            let answer = self
+                .client
+                .json(&path, Some(&request), until)
+                .map_err(error)?;
+            let source = answer["MediaSources"]
+                .as_array()
+                .and_then(|sources| {
+                    sources
+                        .iter()
+                        .find(|s| selected.as_ref().is_none_or(|id| s["Id"] == *id))
+                })
+                .ok_or(NO_SONG)?;
+            let mut playing = Playing {
+                item: item.into(),
+                source: identifier(&source["Id"])?.into(),
+                session: identifier(&answer["PlaySessionId"])?.into(),
+                sound: None,
+                method: "Transcode",
+            };
+            if direct && source["SupportsDirectPlay"] == true {
+                if let Some(kind) = music_file(source) {
+                    let path = format!(
+                        "/Audio/{item}/stream?Static=true&MediaSourceId={}",
+                        playing.source
+                    );
+                    if let Some(song) = kind
+                        .original(&self.client, &path, until, from)
+                        .map_err(error)?
+                    {
+                        playing.method = "DirectPlay";
+                        self.opened = Some(Box::new(playing));
+                        return Ok(song);
+                    }
+                }
+                // Only an unsupported source needs a second profile. Keep
+                // the same file, requested time and opening deadline.
+                selected = Some(playing.source);
+                direct = false;
+                continue;
+            }
+            if source["SupportsTranscoding"] != true
+                || source["TranscodingContainer"] != "aac"
+                || source["TranscodingSubProtocol"] != "http"
+            {
+                return Err(NO_SONG);
+            }
+            let length = time(&source["RunTimeTicks"]);
+            let from = if length.is_zero() {
+                from
+            } else {
+                from.min(length.saturating_sub(TAIL))
+            };
+            let url = source["TranscodingUrl"].as_str().ok_or(NO_SONG)?;
+            let path = made(url, item, from, SONG)?;
+            let stream = self.client.stream(&path, until).map_err(error)?;
+            self.opened = Some(Box::new(playing));
+            return Ok(Song::converted(Box::new(stream), from));
         }
-        let playing = Playing {
-            item: item.into(),
-            source: identifier(&source["Id"])?.into(),
-            session: identifier(&answer["PlaySessionId"])?.into(),
-            sound: None,
-            method: "Transcode",
-        };
-        let length = time(&source["RunTimeTicks"]);
-        let from = if length.is_zero() {
-            from
-        } else {
-            from.min(length.saturating_sub(TAIL))
-        };
-        let url = source["TranscodingUrl"].as_str().ok_or(NO_SONG)?;
-        let path = made(url, item, from, SONG)?;
-        let stream = self.client.stream(&path, until).map_err(error)?;
-        self.opened = Some(Box::new(playing));
-        Ok(Song::aac(Box::new(stream), from))
     }
 
     pub(super) fn report(
@@ -444,6 +512,31 @@ mod tests {
             assert!(remux(&other, "abcd", Duration::ZERO).is_err());
         }
     }
+    #[test]
+    fn original_music_requires_a_matching_single_audio_track() {
+        let mut source = json!({"Container":"mp4,m4a","MediaStreams":[
+            {"Type":"Video"}, {"Type":"Audio","Codec":"aac","Channels":2,"SampleRate":48000}
+        ]});
+        assert!(matches!(music_file(&source), Some(Music::M4a)));
+        source["Container"] = "flac".into();
+        assert!(music_file(&source).is_none());
+        source["MediaStreams"][1]["Codec"] = "flac".into();
+        source["MediaStreams"][1]["SampleRate"] = 96_000.into();
+        assert!(matches!(music_file(&source), Some(Music::Flac)));
+        for (key, value) in [
+            ("Channels", json!(6)),
+            ("SampleRate", json!(192_000)),
+            ("IsExternal", json!(true)),
+        ] {
+            let mut altered = source.clone();
+            altered["MediaStreams"][1][key] = value;
+            assert!(music_file(&altered).is_none());
+        }
+        source["MediaStreams"][0]["Type"] = "Audio".into();
+        assert!(music_file(&source).is_none());
+        assert_eq!(songs(SPEECH, false)["DirectPlayProfiles"], json!([]));
+    }
+
     #[test]
     fn a_song_comes_from_its_own_address() {
         let url = "/audio/abcd/stream.aac?AudioCodec=aac&ApiKey=private&StartTimeTicks=1";

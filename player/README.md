@@ -19,7 +19,7 @@ for both Jellyfin and Immich. See the [integration plan](../docs/lumo-player.md)
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
 | [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
 | [USB](src/usb.rs) | Removable volumes for this visit. [Base](../base/src/player_link/volumes.rs) mounts them read-only on request. [Player](src/usb/files.rs) keeps one folder and its ancestors. |
-| [USB music](src/usb/audio.rs) | MP3, FLAC, WAV and [AAC in M4A](src/mp4/song.rs). Files open only when the queue needs them. |
+| [Music files](src/audio.rs) | MP3, FLAC, WAV and [AAC in M4A](src/mp4/song.rs). Files open only when the queue needs them. |
 | [Home videos](src/video.rs) | The same checked local file readers for USB and Immich. |
 | [Servers](src/servers.rs) | Separate homes and search on the TV. Explicit whole-library reads for an authorized local assistant. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
@@ -140,12 +140,12 @@ without an album and a playlist. Each song is one tone. After the server
 has read them, one file of the first album loses its content. The check
 goes through artists, albums, songs, the playlist and a search. Then
 it plays the album through the [transport](src/transport.rs) and a
-socket, with a clock that says that everything was heard. FFmpeg decodes
-what has arrived. On December 28, Jellyfin 12.4.0 gave one stream of 24 s
-with the three tones in their order, one frame every 21.3 ms, and
-without the lost song. A jump to 6.5 s in the last song of 9 s began
-within 50 ms before that, although this server begins 5 s before the
-end at the latest. No loudspeaker was used.
+socket, with a clock that says that everything was heard. On Jellyfin
+12.4.0, two original songs and one converted song made one stream of 24 s
+with the three tones in order, skipping the damaged song. A jump to
+6.5 s in the last song began at 6.50 s. After a jump to 1.5 s in each
+original FLAC, MP3 and M4A, the stereo sample counts matched and the
+AAC packets arrived unchanged. No loudspeaker was used.
 
 `make check-player-navidrome` does the same with a fresh Navidrome, see
 [a music server](#a-music-server), and `make check-player-immich` shows photos
@@ -290,29 +290,43 @@ else makes it invalid. Over plain HTTP the network can read it. For a TV,
 a user of its own without administrator rights is the better choice.
 
 Artists, albums, recently added and recently played albums, favorites,
-playlists, a random mix and all songs are lists of their own.
+playlists, a random mix and songs are lists of their own. Above 2,048
+artists or albums, choose a letter. An exceptionally long letter has
+numbered groups. Albums follow the server's sort order. Each letter
+ends where the next one starts, even when the server sorts a name
+differently from its spelling. **Random Songs** offers 56 choices in a
+library with over 2,048 songs. Search or open an artist or album for a
+particular song.
+
+[The large-library check](../lab/large_music.py) indexed 60,000 generated
+songs on an isolated Navidrome 0.66.0. Player returned all 12,000 albums
+and 6,000 artists exactly once. On the development computer, Albums took
+one request and 14 ms. R took 14 requests and 261 ms for 366 albums.
+Artists took one request and 112 ms. Its R group took under 1 ms.
+Back to either index needed no request. These are local server times.
+
 Select Navidrome to browse or search just this server. An assistant
 with access can still request a combined library search. If both servers
 have a song with the same name, artist and album, that search returns
 one result from the music server. Each server receives reports only
 for its own songs.
 
-The server sends every song as AAC with at most 320 kbit/s and keeps
-the rate and the channels of the file. So an album can change from 44.1
-to 96 kHz between two songs. A jump asks for the full second before the
-wanted place. The server hears that a song has begun, and that somebody has
+Player requests the original FLAC, MP3 or AAC file by range. The
+[same reader](src/audio.rs) handles it on USB. An unsupported format,
+such as six-channel FLAC, still needs an AAC copy from the server.
+A refused range, changed file or corrupt song ends that request.
+The server hears that a song has begun, and that somebody has
 heard it after half of it or four minutes.
 
 `make fetch-player-navidrome` gets the release that
-`make check-player-navidrome` runs in a namespace without a network,
-with the songs of `check-player-music` and a stand-in for Jellyfin. On
-December 29, Navidrome 0.66.0 refused a wrong password, showed every list and a cover,
-and sent an album in FLAC, MP3 and FLAC with six channels as one stream
-of 24 s. The three tones were in their order, no frame was late by more
-than 3 µs, and the file without content was skipped. A jump to 6.5 s
-began at 6.49 s. A list with songs of both servers played in its order.
-No loudspeaker was used, and the TV has not decoded AAC above 48 kHz or
-with six channels from Player yet.
+`make check-player-navidrome` runs in an isolated network namespace.
+On Navidrome 0.66.0 the original FLAC, MP3 and M4A played correctly
+after a jump to 1.5 s. The stereo sample counts matched, and the AAC
+packets were unchanged. The 24 s album skipped one damaged file and
+played two original songs and one converted song on one clock. Every
+frame was within 3 µs of its expected time. A jump to 6.5 s in the
+converted song began at 6.49 s. A mixed list also played songs from a
+Jellyfin stand-in. These tests read the output without a loudspeaker.
 
 ## A photo server
 
@@ -686,11 +700,13 @@ timing remains a separate check.
 
 [Music](src/music.rs) plays a list from the chosen song to its end, or
 all of it in another order. For the TV it is one stream with one
-clock. Only the first song sends a Start message. The server converts
-every song to AAC with two channels at 48 kHz, so nothing changes for the
-decoder at the border of two songs. [Song](src/feed/song.rs) gives each
-frame its time and leaves out what the server sends from before the
-wanted place.
+clock. Only the first song sends a Start message. Jellyfin and Navidrome
+can send original FLAC, MP3 and AAC files by range. Player uses the same
+[reader](src/audio.rs) as for USB music. Unsupported formats can use a
+stereo AAC copy from the server. [Song](src/feed/song.rs) gives each
+frame its time and leaves out sound from before the wanted place.
+Each successful server open logs only the codec and whether the server
+sent the original or a converted copy.
 
 20 seconds before the end of a song, Player opens the next one. It
 follows at the exact time where the last one ended. The clock of the TV
@@ -860,7 +876,6 @@ An M4A needs one clear AAC track. The existing movie reader checks
 the sample table, ranges and timing and adds transport headers.
 ADTS works as before. Both use the TV's AAC decoder. The same
 one-second limit on queued music applies to stereo and AAC.
-Jellyfin and Navidrome continue to send AAC.
 
 Run the generated comparison on a computer with FFmpeg and
 libmp3lame. It writes only temporary files, uses no sound output

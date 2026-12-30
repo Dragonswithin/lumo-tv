@@ -59,5 +59,11 @@ pub fn check(library: &mut Jellyfin) {
     let heard: Vec<_> = after.iter().map(|song| song.is_seen).collect();
     assert_eq!(heard, [true, false, true, true]);
     assert!(library.home().expect("home").begun.is_empty());
+    for (kind, title) in [("flac", "Low"), ("mp3", "Middle"), ("m4a", "Unfolded")] {
+        let song = songs.iter().find(|s| s.name == title).unwrap();
+        let one = Queue::new(std::slice::from_ref(song), None).expect("song");
+        let got = play(library, one, Duration::from_millis(1500), kind, |_| false);
+        assert_eq!(got, [title]);
+    }
     library.sign_out().expect("sign out");
 }

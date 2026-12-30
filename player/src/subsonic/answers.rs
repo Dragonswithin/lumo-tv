@@ -62,6 +62,7 @@ pub(super) struct Artists {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(super) struct Letter {
+    pub name: String,
     pub artist: Vec<Artist>,
 }
 
@@ -92,6 +93,7 @@ pub(super) struct Artist {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Album {
+    pub sort_name: Option<String>,
     pub id: String,
     pub name: String,
     pub artist: Option<String>,
@@ -115,6 +117,9 @@ pub(super) struct Playlist {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Song {
+    pub suffix: Option<String>,
+    pub channel_count: Option<u32>,
+    pub sampling_rate: Option<u32>,
     pub id: String,
     pub title: String,
     pub artist: Option<String>,
