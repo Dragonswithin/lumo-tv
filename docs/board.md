@@ -103,8 +103,10 @@ The [service inventory](apps/index.md) lists the programs. The
 While stock programs remain, keep what they share. Leave the common system
 libraries in place until nothing stock uses them. The owner's settings,
 remote, HDMI, sound, Cast and privacy choices must work as before.
-On December 29, 2026 Ken authorized only the [first wired check](roadmap.md#bluetooth)
-on the real Bluetooth radio, with all other work confined to the [software radio](bluetooth.md).
+On December 29, 2026 Ken authorized one [passive listen](roadmap.md#bluetooth)
+of ten seconds after guest tests and installation with Bluetooth off,
+reserving all later enabling, searches, selection and pairing on the TV to
+himself.
 
 ## Replace these last
 

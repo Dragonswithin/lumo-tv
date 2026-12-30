@@ -120,8 +120,10 @@ reviewer have to.
   startup depend on a new tool. Use the [starter with a way
   back](docs/board.md#replace-these-last), which leaves the stock startup
   line in place. An idle service may still be necessary.
-- On December 29, 2026 Ken authorized only the [first wired check](docs/roadmap.md#bluetooth)
-  on the real Bluetooth radio, with all other work confined to the virtual radio.
+- On December 29, 2026 Ken authorized one [passive
+  listen](docs/roadmap.md#bluetooth) of ten seconds after guest tests and
+  installation with Bluetooth off, reserving all later enabling, searches,
+  selection and pairing on the TV to himself.
   Keep Bluetooth phone pairing exclusive to Lumo TV's virtual setup.
   Do not resume stock proximity tests or change the stock radio. In
   that virtual setup the TV advertises the Lumo service and the virtual

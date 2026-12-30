@@ -829,20 +829,53 @@ keyboard, mouse and gamepad. All connections still use that lab.
 | Lumo Remote on a phone | Control without a network, and pairing the first phone |
 | A remote control | People who have no phone at hand |
 
-1. **First wired check.** Wi-Fi and Bluetooth share a chip. First obtain
-   all seven replies in the emulator. With the TV idle, verify access over
-   Ethernet and read Wi-Fi state. Inspect the USB list, check that interfaces
-   0 and 1 are free and check the Wi-Fi process, `/dev/uhid` and `/dev/uinput`.
-2. **Read the controller once.** Ken authorized a temporary program to claim
-   interface 0 through usbfs for HCI reads `1001`, `1002`, `1003`, `1005`,
-   `2002`, `2003` and `201c` only. Bound each wait, release on every path and
-   check Wi-Fi again. Stop on any loss of service. Never read the address,
-   reset, load a module, run a stock Bluetooth program, scan, advertise or
-   pair on the set. Any further radio work stays virtual.
-3. **Make it an extra.** In the emulator, keep Bluetooth off until enabled.
-   A person chooses each pairing and can name and remove devices with Lumo
-   Remote. Keyboards can navigate and type. Only a foreground app that
-   accepts a controller gets its events.
+The seven controller reads are complete. The radio supports LE. Keyboard,
+mouse and controller compatibility still needs a test. The USB
+receiver also exposes a keyboard and pointer through Linux input devices.
+Both routes should use the same keys, pointer and wheel in Lumo. Only a
+foreground app that accepts controller events gets them.
+
+1. **Guest first.** Check pairing, bonds across restart, sleep and loss of
+   contact, several links, malformed reports, processor time and coexistence
+   with Player and Cast. Ship the optional service switched off in a normal
+   update. When off it must exit and leave the interface free.
+2. **One passive listen.** With Ethernet access and a song or Cast playing,
+   count reports for about ten seconds. Check Wi-Fi before, during and after
+   and compare transfer speeds with and without listening. Never collect
+   names or addresses, send scan requests, advertise or connect. Switch
+   Bluetooth off again. Stop on any loss of Wi-Fi or radio service.
+3. **The owner pairs.** Only Ken may then enable Bluetooth, start a search
+   and choose a device on this TV. Keep all other testing on the virtual
+   radio. Never reset the USB device, load Bluetooth kernel modules, run
+   stock programs including `btdl_sigma` or write to radio memory.
+
+### Desktop mode
+
+An optional desktop could open from Lumo Hub like an app. It would start
+uninstalled and disabled. The TV itself would run a window manager, file
+manager, text editor, unprivileged terminal, picture viewer and light browser.
+It should suit light work. Heavy pages will be slow. Video stays in Lumo Player.
+
+The TV has four Cortex-A9 cores at 800 MHz, about 1.2 GB of memory and no swap.
+With Cast running, one measurement left 610 MB free. The data partition holds
+2 GB. Programs and files could live on a USB drive, with the desktop system
+in one compressed file on the TV. The Mali-400 supports OpenGL ES 2.0 but
+reading pictures back from it is slow. The kernel is Linux 3.10.
+
+First get keyboards and mice working over Bluetooth and a USB receiver.
+The kernel recognizes the Logi Bolt receiver as a keyboard and mouse.
+Lumo Remote could also act as a touchpad and keyboard over Wi-Fi.
+
+Then compare XFCE on X11 with a lighter desktop in the emulator. Time startup,
+measure memory with three browser tabs, check which packages run on 3.10
+and measure sound delay through Base. Count copies and time a frame delivered
+directly to the TV layer without reading it back through the GPU.
+
+Use a separate account without root and with its own network rules. Keep TV
+settings, keys, Player sign-ins and other programs private. Closing the app
+must stop its processes. Lumo Remote must always be able to leave it.
+Ken will decide after seeing the measurements and a picture. No desktop
+component will be added before that decision.
 
 ### Languages
 
