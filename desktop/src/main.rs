@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The program `lumo-desktop` on the TV. Base starts `open` with a Unix stream as standard
+//! input and speaks the messages of `lumo_desktop::visit`. It runs as root, has one thread
+//! and stays outside the desktop. The same file runs again as the session's monitor.
+//!
+//! `open` goes through these steps and undoes them in reverse order: folder and stamp
+//! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
+//! reported to Base as `News::Ended` with the number of its `Trouble`.
+use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
+use lumo_desktop::store::{FOLDER, INTERFACE, Store};
+use lumo_desktop::visit::{self, News};
+use lumo_desktop::{Trouble, browser, home, place::Place};
+use std::io::{self, Error, Result};
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::ExitCode;
+
+/// What the workspace of a session may use, without its tabs. A desktop that opens with
+/// less would have to close again at the first pause.
+const WORKSPACE_MIB: u32 = BROWSER_SESSION_MIB - 256;
+
+/// The first process of the desktop. It starts the programs, waits up to 40 seconds for
+/// them and then runs the helper on the channel. The helper ends with the window manager.
+/// If the others are still there three seconds later, the helper itself has failed.
+const START: &str = r#"
+set -u
+export WAYLAND_DISPLAY=wayland-0 XDG_SESSION_TYPE=wayland
+export XKB_DEFAULT_LAYOUT="$2" XKB_DEFAULT_VARIANT="$3"
+/bin/bash /usr/local/bin/lumo-session "$1" "$2" "$3" "$4" "$5" </dev/null >/dev/null 2>&1 &
+desktop=$!
+for ((i = 0; i < 400; i++)); do
+    [[ -e /run/user/lumo-ready && -S /run/user/wayland-0 ]] && break
+    kill -0 "$desktop" 2>/dev/null || exit 1
+    sleep .1
+done
+[[ -e /run/user/lumo-ready ]] || exit 1
+/usr/local/bin/bridge-guest --channel
+for ((i = 0; i < 30; i++)); do
+    if ! kill -0 "$desktop" 2>/dev/null; then
+        wait "$desktop"
+        exit
+    fi
+    sleep .1
+done
+exit 1
+"#;
+
+const USAGE: &str = "lumo-desktop version\n\
+    lumo-desktop open 1280|1920 LAYOUT VARIANT 12|24 ZONE   from the Hub only";
+
+fn main() -> ExitCode {
+    if let Err(error) = session::supervise().and_then(|()| browser::supervise()) {
+        eprintln!("Lumo Desktop: {error}");
+        return ExitCode::FAILURE;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words[..] {
+        ["version"] => {
+            println!(
+                "Lumo Desktop {}, image interface {INTERFACE}",
+                env!("CARGO_PKG_VERSION")
+            );
+            ExitCode::SUCCESS
+        }
+        ["open", ref wishes @ ..] if fit(wishes) => match base() {
+            Ok(owner) => open(&owner, wishes),
+            Err(error) => {
+                eprintln!("Lumo Desktop: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        _ => {
+            eprintln!("{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// The desktop's own script checks the time zone's grammar once more.
+fn fit(wishes: &[&str]) -> bool {
+    let name = |text: &str| {
+        text.len() <= 64
+            && text
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+    };
+    matches!(wishes, ["1280" | "1920", layout, variant, "12" | "24", zone]
+        if !layout.is_empty() && name(layout) && name(variant)
+            && (1..=96).contains(&zone.len()) && zone.bytes().all(|b| b.is_ascii_graphic()))
+}
+
+/// The other end belongs to Base. An unnamed socket of root can't come from anybody else.
+fn base() -> Result<UnixStream> {
+    let owner = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    // SAFETY: this only reads the calling identity.
+    if unsafe { libc::geteuid() } != 0 || !owner.peer_addr().is_ok_and(|a| a.is_unnamed()) {
+        return Err(Error::other("only the Hub on the TV can open it."));
+    }
+    Ok(owner)
+}
+
+fn open(owner: &UnixStream, wishes: &[&str]) -> ExitCode {
+    let ended = run(owner, wishes);
+    let code = ended.as_ref().err().map_or(0, Trouble::code);
+    if let Err(trouble) = &ended {
+        eprintln!("{trouble}");
+    }
+    // Base may be gone. Then nobody needs the number.
+    let _ = News::Ended(code).write(owner);
+    if code == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> {
+    if lumo_line::reset::pending(Path::new(lumo_line::reset::BASE))? {
+        return Err(Trouble::Other(Error::other("the TV is being reset")));
+    }
+    let store = Store::open(Path::new(FOLDER))?;
+    let image = store.image()?;
+    let needed = u64::from(PRESSURE_MIB + WORKSPACE_MIB) << 20;
+    if session::memory_sample().is_none_or(|sample| sample.available < needed) {
+        return Err(Trouble::NoMemory);
+    }
+    let place = Place::make(&store, &image, home::open(store.folder())?)?;
+    let (root, disk) = (place.image(), place.disk());
+    let mut argv = vec!["/bin/bash", "-c", START, "desktop"];
+    argv.extend(wishes);
+    let folders = Folders {
+        root: &root,
+        disk: &disk,
+    };
+    let visit = Session::spawn(folders, BROWSER_SESSION_MIB, &argv)
+        .map_err(Trouble::from)
+        .and_then(|session| visit::serve(owner, session));
+    // Also after a crash of the desktop. The first failure is the one to report.
+    let closed = place.close();
+    visit?;
+    Ok(closed?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_checked_wishes_reach_the_shell() {
+        assert!(fit(&["1280", "us", "", "24", "UTC0"]));
+        assert!(fit(&["1920", "de", "nodeadkeys", "12", "<+01>-1"]));
+        for bad in [
+            &["1280", "us", "", "24"][..],
+            &["720", "us", "", "24", "UTC0"],
+            &["1280", "", "", "24", "UTC0"],
+            &["1280", "us;id", "", "24", "UTC0"],
+            &["1280", "us", "a b", "24", "UTC0"],
+            &["1280", "us", "", "13", "UTC0"],
+            &["1280", "us", "", "24", ""],
+            &["1280", "us", "", "24", "UTC0\n"],
+        ] {
+            assert!(!fit(bad), "{bad:?}");
+        }
+    }
+}

@@ -12,6 +12,7 @@
 /net/target/
 /phone/target/
 /player/target/
+/desktop/target/
 __pycache__/
 *.py[cod]
 

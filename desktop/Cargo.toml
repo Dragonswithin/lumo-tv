@@ -1,0 +1,27 @@
+[package]
+name = "lumo-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "GPL-2.0-or-later"
+description = "A small desktop as an optional extra of Lumo TV: its session, pause, picture and disks"
+
+[features]
+default = ["inside"]
+# The helper that runs in the desktop itself and speaks Wayland. It needs libxkbcommon from
+# the image. The program for the TV is built without it and needs no shared library.
+inside = []
+# Private loopback fixtures of the relay's tests. No program for the TV has them.
+relay-fixture = []
+dns-fixture = ["relay-fixture"]
+
+[dependencies]
+libc = "0.2"
+lumo-line = { path = "../line" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"

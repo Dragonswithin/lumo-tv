@@ -1,0 +1,170 @@
+# Lumo Desktop
+
+A small computer desktop on the TV for a keyboard and a mouse: files, a text
+editor, a few tools and later a web browser. It is an optional extra. The base
+never needs it, and it runs on the TV alone. Nothing depends on a computer.
+
+**In development.** `lumo-desktop` opens the image, pauses, resumes and ends it
+[in a guest](#checked-so-far). The Hub has no card for it yet, nothing can
+install it, and no TV has it.
+
+## What a person gets
+
+- The desktop is drawn at 720p and enlarged. **Sharper text** draws it at 1080p.
+- **Home** and **Exit** on the remote only pause it and show the Hub. The card
+  then says "Paused", and opening it shows the same windows again.
+- The power button in the start menu is **Return to Hub**. It closes the windows
+  and ends the desktop.
+- Volume, Mute, Power, Input and Menu stay with the TV. While a menu is open,
+  the desktop gets no keys.
+- Documents live in Home, one file of 512 MB on the TV. Downloads is the only
+  folder that the desktop and its browser share.
+- The network has its own switch and is off at first. The home network needs a
+  separate permission. The question about the Internet says that websites are
+  riskier on this TV than on a current computer, because its Linux is from 2013.
+- Desktop has the same PIN lock as the other apps in the Hub.
+
+## Parts
+
+| Part | User | Job |
+| --- | --- | --- |
+| [`lumo-desktop`](../desktop/src/main.rs) | root | Checks and mounts the files, starts, pauses and ends the session |
+| Its monitor, the same program | root | Watches the session and cleans up if anything else dies |
+| Session | 7349 | labwc, LXQt, the programs and the picture helper |
+| Browser tab: page view, page, network | 26189, 26190, 26191 | One web engine for each live tab |
+| Relay for the Internet and for the home network | 26200, 26201 | The only way out |
+| Base | root | Card, picture, keys, sound and questions |
+
+The image is a read-only squashfs with its own copy of the web engine. Web
+Engine and Desktop come from the same library build, but neither needs the
+other. The recipe is still in the emulator repository.
+
+Base talks to `lumo-desktop` over one private socket, with the messages in
+[`visit.rs`](../desktop/src/visit.rs). It gets a read-only picture file, the
+rectangles that changed and a few fixed numbers. It never sees the desktop's
+own socket. Typed keys are never logged, counted by key or shown to an
+assistant.
+
+## On the TV's storage
+
+Everything is in `/data/lumo-extras/desktop`, which only root can enter.
+
+| File | What |
+| --- | --- |
+| `installed` | The stamp: interface number, size and SHA-256 of the image |
+| `<SHA-256>.squashfs` | The image, about 200 MB |
+| `home.ext4` | Home, 512 MB with a journal |
+| `mnt` | Empty. The mounts are visible only to the desktop's own processes |
+
+- **Opening** compares owner, size and stamp. It doesn't read the whole image.
+  That belongs to installing it and to **Verify**.
+- **Home** takes its full size when it is made, and only if 256 MB of `/data`
+  stay free after that. It is written to a draft and renamed last, so a power
+  cut leaves no Home or a whole one. It also holds the browser's profile,
+  sign-ins and Downloads. A part is reserved for the desktop's user, so a web
+  page can fill neither `/data` nor the space for documents.
+- **A damaged Home is refused, never replaced.** `e2fsck` from Alpine is to
+  repair it. A newer image has it, but nothing runs it yet.
+- **Loop devices 1 and 2** hold the image and Home. Device 0 belongs to the Cast
+  receiver. If a device is busy, the desktop doesn't open. That the TV has more
+  than one is known from saved lists only. Read it on the TV before installing.
+- All other disks are unmounted in the desktop's view. Otherwise a USB drive or
+  the Cast receiver's image would stay in use while the desktop is open.
+
+## One visit
+
+| Step | What happens | What the person sees |
+| --- | --- | --- |
+| Open | Stamp, Home, free memory, mounts, session | "Opening Desktop" |
+| No picture after 45 s | It ends | "Desktop didn't start" |
+| Pause | Base hides it at once. Keys are released and all its processes are frozen | Hub |
+| Resume | Everything goes on, Base draws the last picture | The same windows |
+| Memory is short while paused | Base asks to close the windows | **Open Desktop** or **Close Anyway** |
+| End | Windows close, the session ends, Home is written out | Save dialogs, then the Hub |
+| A tab crashes | Only that tab ends | **Reload** |
+| Window manager, helper, monitor or `lumo-desktop` crashes | The session ends, Home stays | "Desktop closed unexpectedly" |
+| Base crashes | The desktop ends with it | The Hub, with the same message |
+
+A window with unsaved work stays open and the desktop asks. A timer in Eco Mode
+never discards such work. The screen goes dark and the TV stays on until
+somebody answers. After pressing Power the desktop closes 30 seconds later.
+
+## Limits
+
+- **Memory.** The session gets 204 MB and two tabs get 128 MB each. The visible tab may
+  grow to 256 MB. The desktop opens only if 250 MB stay free for Lumo, and warns
+  Base below that.
+- **Processes and files.** 240 tasks for the desktop's user and 400 open files
+  for each program. Without them a runaway program could use up what Lumo's own
+  programs need. Crashed programs leave no memory dump.
+- **System calls.** A filter keeps the desktop's programs from making new
+  namespaces and other rare calls. They have no device of the TV and no network.
+
+## Security
+
+- **A hostile web page** controls at most its tab. It gets no direct network, no
+  graphics chip, no desktop files and no input. If it also breaks the tab's
+  network process, it reaches the sign-ins of all tabs, which share one folder.
+- **A broken desktop program** reaches everything in Home and Downloads. It can
+  probably watch and type into other desktop windows. It can't reach settings,
+  Wi-Fi keys, Player sign-ins or paired phones.
+- **The biggest risk is the old kernel.** A hole that a page can reach breaks
+  every wall and gives root. The walls make that harder, not impossible.
+
+The rules for the network belong in `lumo-net`, one set for each user. They stay
+active when Lumo's firewall switch is off.
+
+## What comes next
+
+1. The card in the Hub, the picture and the end of a visit.
+2. Keyboard and mouse from USB and Bluetooth, pause and the messages above.
+3. Installing, updating and removing. The first way is a USB file signed with
+   the owner's key. Download comes later. An update keeps the old image until the
+   new one has shown a picture. Removing keeps Home unless the person chooses
+   otherwise, and says that it uses 512 MB. A factory reset has to delete Home,
+   which it doesn't do yet. Desktop must stay out of Base's table of programs,
+   because Base deletes the folder of a missing one.
+4. Memory questions, standby and waiting updates.
+5. Network rules and the relay.
+6. The browser on the open web.
+7. Sound through Base, settings, and a small MCP server for assistants. Reading
+   is separate from changing. It shows no typed text, window titles or file
+   contents, and it can't install, remove or allow the Internet.
+8. The image recipe in this repository, one package and then the TV.
+
+## Checked so far
+
+Everything here ran on a computer or in an emulated guest with the TV's kernel
+version. Nothing has run on a TV.
+
+`desktop/build.sh test` covers the crate that came from the study in the
+emulator repository (`bridge/src` at `e0c4d06`) and the new parts. A power cut
+is simulated at each step of making Home, and a full disk, a wrong or cut
+image, a Home with errors, a second desktop and a busy loop device are refused
+without changing a file.
+
+`desktop/tests/guest.sh` opens an image in one private guest without network,
+sound or window. A small program stands in for Base.
+
+| In the guest, December 30, 2026 | Result |
+| --- | --- |
+| Open to the first picture | 24 to 25 s. That one shows only the background, the panel and icons follow. The limit is 45 s |
+| Pause, twice | 6 to 8 ms, then no change for 3 s although the mouse was moved |
+| Resume, twice | Answered within 1 ms. The next mouse movement changed the picture |
+| End | About 0.5 s |
+| Afterwards | No process, mount, loop device or control group left |
+| Window manager, helper, monitor, `lumo-desktop` or the stand-in for Base killed | Nothing left. Opening again right after `lumo-desktop` was killed works |
+| In use with no window open | 8 programs with 20 tasks, at most 39 open files in one. The limits of 240 and 400 were in force |
+
+The first guest found that a killed monitor left its empty control groups. They
+are now removed. A second guest repeated that crash, the crash of `lumo-desktop`
+and the whole visit, this time also reading the loop devices while the desktop
+was open. The other three crashes ran before that change and without that
+reading.
+
+The image was the one with SHA-256 `a83def07...`, without `e2fsck`.
+
+Not tested: the browser's tabs from the mounted image, the Hub, keyboard and
+mouse of the TV, sound, `Return to Hub` with unsaved work, a real power cut, and
+how fast any of this is on the TV. The guest's storage isn't the TV's, so
+its times say little about it.

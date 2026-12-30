@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Lumo Desktop, an optional extra. `docs/desktop.md` has the whole picture.
+//!
+//! The root program `lumo-desktop` (`main.rs`) uses `store`, `home`, `disk` and `place` to
+//! put the image and Home together, `session` to run and pause the desktop as its own user,
+//! and `visit` to serve Base. `browser` and `network` are for the tabs. Only the helper in
+//! the image uses `bridge`, `input`, `layer`, `windows` and `wire` (feature `inside`).
+//!
+//! Base never sees the Wayland socket. It gets a read-only picture file, rectangles and
+//! fixed-size numbers, see `channel` and `visit`.
+#[cfg(feature = "inside")]
+mod bridge;
+pub mod browser;
+pub mod channel;
+pub mod disk;
+mod exit;
+pub use exit::RemoteExit;
+mod frame;
+pub mod home;
+#[cfg(feature = "inside")]
+mod input;
+#[cfg(feature = "inside")]
+mod layer;
+pub mod network;
+mod offline;
+pub mod pcm;
+pub mod place;
+mod policy;
+pub mod session;
+pub mod store;
+mod trouble;
+pub use trouble::Trouble;
+pub mod visit;
+#[cfg(feature = "inside")]
+pub mod windows;
+#[cfg(feature = "inside")]
+mod wire;
+
+#[cfg(feature = "inside")]
+pub use bridge::Bridge;
+pub use frame::{FRAME_BYTES, Rect};
+#[cfg(feature = "inside")]
+pub use layer::Frame;
+pub use lumo_line::hid::Input;
+use std::io;
+
+pub const WIDTH: u32 = 1920;
+pub const HEIGHT: u32 = 1080;
+
+fn invalid(s: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, s)
+}

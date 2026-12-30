@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Stands in for Base in a private ARM guest. Never for a TV.
+//!
+//!     visit PROGRAM walk PICTURE.ppm    open, look, pause, resume, end
+//!     visit PROGRAM crash PART          open, then kill base, program, monitor, helper or manager
+//!
+//! Each run ends with a look for anything that is left: processes of the desktop's users,
+//! mounts, loop devices, control groups. It prints numbers and fixed words only.
+use lumo_desktop::disk::{self, Kernel, Loops};
+use lumo_desktop::session::{End, USER};
+use lumo_desktop::store::FOLDER;
+use lumo_desktop::visit::{Ask, News};
+use lumo_desktop::{FRAME_BYTES, HEIGHT, Input, WIDTH};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{BufWriter, Error, Result, Write};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
+use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+struct Visit {
+    program: Child,
+    line: UnixStream,
+    picture: Option<File>,
+}
+
+fn wrong(text: impl Into<String>) -> Error {
+    Error::other(text.into())
+}
+
+impl Visit {
+    fn open(program: &str) -> Result<Self> {
+        let (line, other) = UnixStream::pair()?;
+        let program = Command::new(program)
+            .args(["open", "1280", "us", "", "24", "UTC0"])
+            .stdin(Stdio::from(OwnedFd::from(other)))
+            .spawn()?;
+        Ok(Self {
+            program,
+            line,
+            picture: None,
+        })
+    }
+
+    fn next(&self, wait: Duration) -> Result<Option<News>> {
+        let mut fd = libc::pollfd {
+            fd: self.line.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one live pollfd.
+        match unsafe { libc::poll(&mut fd, 1, wait.as_millis() as i32) } {
+            0 => Ok(None),
+            1 => News::read(&self.line).map(Some),
+            _ => Err(Error::last_os_error()),
+        }
+    }
+
+    fn first(&mut self) -> Result<Duration> {
+        let begun = Instant::now();
+        let news = self.next(Duration::from_secs(90))?;
+        let Some(News::Picture(picture)) = news else {
+            return Err(wrong(format!("no picture but {news:?}")));
+        };
+        self.picture = Some(picture);
+        self.change(Duration::from_secs(1))?
+            .then(|| begun.elapsed())
+            .ok_or_else(|| wrong("no first change"))
+    }
+
+    /// Takes one change. False if there is none in time.
+    fn change(&self, wait: Duration) -> Result<bool> {
+        match self.next(wait)? {
+            None => Ok(false),
+            Some(News::Changed(_)) => Ask::Taken.write(&self.line).map(|()| true),
+            Some(other) => Err(wrong(format!("no change but {other:?}"))),
+        }
+    }
+
+    /// Changes until there is none for so many seconds.
+    fn settle(&self, quiet: u64) -> Result<u32> {
+        let end = Instant::now() + Duration::from_secs(60);
+        let mut changes = 0;
+        while Instant::now() < end && self.change(Duration::from_secs(quiet))? {
+            changes += 1;
+        }
+        Ok(changes)
+    }
+
+    /// Waits for one word and still takes the changes before it.
+    fn until(&self, wanted: fn(&News) -> bool) -> Result<Duration> {
+        let begun = Instant::now();
+        loop {
+            match self.next(Duration::from_secs(20))? {
+                Some(news) if wanted(&news) => return Ok(begun.elapsed()),
+                Some(News::Changed(_)) => Ask::Taken.write(&self.line)?,
+                other => return Err(wrong(format!("unexpected {other:?}"))),
+            }
+        }
+    }
+
+    fn save(&self, path: &str) -> Result<usize> {
+        let mut raw = vec![0; FRAME_BYTES];
+        self.picture.as_ref().unwrap().read_exact_at(&mut raw, 0)?;
+        let mut out = BufWriter::new(File::create(path)?);
+        writeln!(out, "P6\n{WIDTH} {HEIGHT}\n255")?;
+        let mut edges = 0;
+        for pair in raw.as_chunks::<8>().0 {
+            edges += usize::from(pair[..4] != pair[4..]);
+        }
+        for p in raw.as_chunks::<4>().0 {
+            let p = u32::from_ne_bytes(*p).to_be_bytes();
+            out.write_all(&p[1..])?;
+        }
+        out.flush()?;
+        Ok(edges)
+    }
+}
+
+struct Process {
+    id: i32,
+    parent: i32,
+    name: String,
+    user: u32,
+}
+
+fn processes() -> Vec<Process> {
+    let mut found = vec![];
+    for entry in fs::read_dir("/proc").unwrap().flatten() {
+        let Ok(id) = entry.file_name().to_string_lossy().parse() else {
+            continue;
+        };
+        let text = fs::read_to_string(entry.path().join("status")).unwrap_or_default();
+        let field = |name: &str| {
+            let line = text.lines().find_map(|l| l.strip_prefix(name))?;
+            line.split_whitespace().next().map(str::to_owned)
+        };
+        let number = |name| field(name).and_then(|n| n.parse::<u32>().ok());
+        if let (Some(parent), Some(user)) = (number("PPid:"), number("Uid:")) {
+            found.push(Process {
+                id,
+                parent: parent as i32,
+                name: field("Name:").unwrap_or_default(),
+                user,
+            });
+        }
+    }
+    found
+}
+
+fn count(folder: &str) -> usize {
+    fs::read_dir(folder).map_or(0, |list| list.count())
+}
+
+/// What a session changes outside itself. Compared before and after.
+fn traces() -> Result<BTreeMap<String, String>> {
+    let mut found = BTreeMap::new();
+    let users = [USER, 26189, 26190, 26191];
+    let programs = processes()
+        .into_iter()
+        .filter(|p| {
+            // The monitor and a tab's guard run as /proc/self/exe, so their name says less.
+            let line = fs::read(format!("/proc/{}/cmdline", p.id)).unwrap_or_default();
+            let line = String::from_utf8_lossy(&line);
+            users.contains(&p.user)
+                || line.contains("lumo-desktop\0open")
+                || line.contains("--lumo-desktop-supervisor")
+        })
+        .count();
+    found.insert("processes".into(), programs.to_string());
+    let mounts = fs::read_to_string("/proc/self/mountinfo")?;
+    let mounts = mounts.lines().filter(|l| l.contains(FOLDER)).count();
+    found.insert("mounts".into(), mounts.to_string());
+    let loops = Kernel {
+        nodes: "/dev/block".into(),
+    };
+    for number in [disk::IMAGE, disk::HOME] {
+        let used = loops.look(number)?.is_some();
+        found.insert(format!("loop{number} in use"), used.to_string());
+    }
+    for line in fs::read_to_string("/proc/cgroups")?.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if let ["memory" | "freezer", _, groups, _] = fields[..] {
+            found.insert(fields[0].into(), groups.into());
+        }
+    }
+    found.insert(
+        "mount point".into(),
+        count(&format!("{FOLDER}/mnt")).to_string(),
+    );
+    Ok(found)
+}
+
+fn clean(before: &BTreeMap<String, String>) -> Result<()> {
+    let begun = Instant::now();
+    loop {
+        let now = traces()?;
+        if now == *before {
+            println!("nothing left after {} ms", begun.elapsed().as_millis());
+            return Ok(());
+        }
+        if begun.elapsed() > Duration::from_secs(10) {
+            return Err(wrong(format!("left behind: {now:?}, before: {before:?}")));
+        }
+        sleep(Duration::from_millis(20));
+    }
+}
+
+fn walk(program: &str, path: &str) -> Result<()> {
+    let mut visit = Visit::open(program)?;
+    println!("first picture after {} ms", visit.first()?.as_millis());
+    // The first picture is only the background. The programs still come up.
+    let changes = visit.settle(15)?;
+    let edges = visit.save(path)?;
+    println!("settled after {changes} changes, {edges} edges in the picture");
+    if edges < 1000 {
+        return Err(wrong("the picture has no desktop in it"));
+    }
+    let open = traces()?;
+    if open["loop1 in use"] != "true" || open["loop2 in use"] != "true" || open["mounts"] != "0" {
+        return Err(wrong(format!("unexpected mounts while open: {open:?}")));
+    }
+    let (mut tasks, mut files, mut programs) = (0, 0, 0);
+    for Process { id, user, .. } in processes() {
+        if user == USER {
+            programs += 1;
+            tasks += count(&format!("/proc/{id}/task"));
+            files = files.max(count(&format!("/proc/{id}/fd")));
+            let limits = fs::read_to_string(format!("/proc/{id}/limits"))?;
+            for (name, most) in [
+                ("Max processes", "240"),
+                ("Max open files", "400"),
+                ("Max core file size", "0"),
+            ] {
+                let line = limits.lines().find_map(|l| l.strip_prefix(name));
+                let mut values = line.unwrap_or_default().split_whitespace();
+                if [values.next(), values.next()] != [Some(most); 2] {
+                    return Err(wrong(format!("another limit: {name}")));
+                }
+            }
+        }
+    }
+    let total = fs::read_to_string("/proc/sys/fs/file-max")?;
+    println!(
+        "programs={programs} tasks={tasks} most files in one={files} file-max={}",
+        total.trim()
+    );
+    let step = Ask::Input(Input::Motion { dx: 90, dy: 60 });
+    let moved = |visit: &Visit| -> Result<()> {
+        step.write(&visit.line)?;
+        visit
+            .change(Duration::from_secs(10))?
+            .then_some(())
+            .ok_or_else(|| wrong("the pointer didn't move"))
+    };
+    moved(&visit)?;
+    visit.settle(2)?;
+    for round in 1..=2 {
+        let begun = Instant::now();
+        Ask::Pause.write(&visit.line)?;
+        visit.until(|news| matches!(news, News::Paused))?;
+        let paused = begun.elapsed();
+        // A report that crosses with the pause must have no effect at all.
+        step.write(&visit.line)?;
+        if let Some(news) = visit.next(Duration::from_secs(3))? {
+            return Err(wrong(format!("not quiet while paused: {news:?}")));
+        }
+        let begun = Instant::now();
+        Ask::Resume.write(&visit.line)?;
+        visit.until(|news| matches!(news, News::Resumed))?;
+        println!(
+            "round {round}: paused in {} ms, resumed in {} ms",
+            paused.as_millis(),
+            begun.elapsed().as_millis()
+        );
+        moved(&visit)?;
+        visit.settle(2)?;
+    }
+    let begun = Instant::now();
+    Ask::Close(End::Update).write(&visit.line)?;
+    visit.until(|news| matches!(news, News::Ended(0)))?;
+    let status = visit.program.wait()?;
+    println!("ended in {} ms", begun.elapsed().as_millis());
+    status
+        .success()
+        .then_some(())
+        .ok_or_else(|| wrong("a bad end"))
+}
+
+fn crash(program: &str, part: &str) -> Result<()> {
+    let mut visit = Visit::open(program)?;
+    visit.first()?;
+    visit.settle(2)?;
+    let main = visit.program.id() as i32;
+    let list = processes();
+    let find = |test: &dyn Fn(&Process) -> bool| list.iter().find(|p| test(p)).map(|p| p.id);
+    let id = match part {
+        "base" => None,
+        "program" => Some(main),
+        "monitor" => find(&|p| p.parent == main),
+        "helper" => find(&|p| p.user == USER && p.name == "bridge-guest"),
+        "manager" => find(&|p| p.user == USER && p.name == "labwc"),
+        _ => return Err(wrong("no such part")),
+    };
+    if part != "base" {
+        let id = id.ok_or_else(|| wrong("that part isn't running"))?;
+        // SAFETY: a process of this guest that was just listed.
+        unsafe { libc::kill(id, libc::SIGKILL) };
+    }
+    if matches!(part, "base" | "program") {
+        // The next desktop may be asked for at once. It has to wait for the old one.
+        drop(visit.line);
+        if part == "program" {
+            visit.program.wait()?;
+            let mut again = Visit::open(program)?;
+            println!("opened again in {} ms", again.first()?.as_millis());
+            drop(again.line);
+            again.program.wait()?;
+            return Ok(());
+        }
+        let status = visit.program.wait()?;
+        return status
+            .success()
+            .then_some(())
+            .ok_or_else(|| wrong("a bad end"));
+    }
+    visit.until(|news| matches!(news, News::Ended(9)))?;
+    visit.program.wait().map(|_| ())
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let before = traces()?;
+    if before["processes"] != "0" || before["mounts"] != "0" {
+        return Err(wrong("a desktop is open already"));
+    }
+    match args[..] {
+        [program, "walk", path] => walk(program, path)?,
+        [program, "crash", part] => crash(program, part)?,
+        _ => return Err(wrong("visit PROGRAM walk PICTURE | crash PART")),
+    }
+    clean(&before)
+}
