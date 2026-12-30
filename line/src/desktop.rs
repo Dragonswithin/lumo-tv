@@ -31,8 +31,14 @@ pub const CARD: &str = "web.desktop";
 pub const PROGRAM: &str = "/system/bin/lumo-desktop";
 /// Everything of the desktop on the TV's storage.
 pub const FOLDER: &str = "/data/lumo-extras/desktop";
+/// The name of `FOLDER` among the extras.
+pub const PLACE: &str = "desktop";
 /// In `FOLDER`. The installer writes it last.
 pub const STAMP: &str = "installed";
+/// In `FOLDER` too: everything a person keeps, and its draft while it is made. A reset of the
+/// TV deletes both and leaves the desktop itself installed.
+pub const HOME: &str = "home.ext4";
+pub const HOME_DRAFT: &str = "home.new";
 
 pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 1080;

@@ -113,6 +113,8 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 - **Loop devices 1 and 2** hold the image and Home. Device 0 belongs to the Cast
   receiver. On December 30, 2026 devices 1 to 7 of the reference TV were free.
   Each opening looks again, and if a device is busy, the desktop doesn't open.
+- **A factory reset** deletes Home and the draft of one. Desktop itself stays
+  installed, and the next opening makes an empty Home.
 - All other disks are unmounted in the desktop's view. Otherwise a USB drive or
   the Cast receiver's image would stay in use while the desktop is open.
 
@@ -222,9 +224,8 @@ program in its place.
 2. Installing, updating and removing. The first way is a USB file signed with
    the owner's key. Download comes later. An update keeps the old image until the
    new one has shown a picture. Removing keeps Home unless the person chooses
-   otherwise, and says that it uses 512 MB. A factory reset has to delete Home,
-   which it doesn't do yet. Desktop must stay out of Base's table of programs,
-   because Base deletes the folder of a missing one.
+   otherwise, and says that it uses 512 MB. Desktop must stay out of Base's
+   table of programs, because Base deletes the folder of a missing one.
 3. Memory questions, standby and waiting updates.
 4. The address field and the buttons of the browser's window.
 5. The browser on the open web.

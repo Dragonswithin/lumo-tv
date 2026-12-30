@@ -9,6 +9,7 @@
 //! on it after a question on the TV.
 use crate::store::own;
 use crate::trouble::Trouble;
+use lumo_line::desktop::{HOME as NAME, HOME_DRAFT as DRAFT};
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Result};
@@ -22,8 +23,6 @@ use std::path::Path;
 pub const SIZE: u64 = 512 << 20;
 /// What stays free on `/data` for Lumo itself after Home is made.
 pub const RESERVE: u64 = 256 << 20;
-const NAME: &str = "home.ext4";
-const DRAFT: &str = "home.new";
 const EMPTY: &[u8] = include_bytes!("../home/empty.bin");
 
 /// The moments between which the power can go. Only tests look at them.
