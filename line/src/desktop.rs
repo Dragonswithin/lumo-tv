@@ -10,6 +10,9 @@
 //! while it hides the desktop. Until then the picture doesn't change, so a Base that keeps
 //! its copy needs nothing more after `Resumed`.
 //!
+//! Nothing reaches the network until Base has sent `Ask::Network`. It does so right after the
+//! start and after every change. An answer that nobody knows allows nothing.
+//!
 //! The visit ends with `News::Ended` and then the end of the program. If Base goes away, the
 //! desktop ends with it. No message has typed text, a window title or a file name, and keys
 //! never reach a log.
@@ -78,6 +81,26 @@ impl End {
 pub enum Decision {
     OpenDesktop,
     CloseAnyway,
+}
+
+/// What the person allows the pages in the desktop's browser. The TV itself is never part of
+/// it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Access {
+    #[default]
+    Nothing = 0,
+    Internet = 1,
+    /// Also the devices at home.
+    InternetAndHome = 2,
+}
+
+impl Access {
+    fn from_number(number: u32) -> Self {
+        [Self::Internet, Self::InternetAndHome]
+            .into_iter()
+            .find(|&access| access as u32 == number)
+            .unwrap_or_default()
+    }
 }
 
 /// Why the desktop didn't open, or ended without being asked to. Base has the words.
@@ -165,6 +188,8 @@ pub enum Ask {
     Close(End),
     /// The person's answer to `Unsaved`.
     Choose(Decision),
+    /// It counts from now on, also for connections that are open.
+    Network(Access),
 }
 
 impl Ask {
@@ -180,6 +205,7 @@ impl Ask {
             Self::Close(reason) => [8, reason as u32, 0, 0],
             Self::Choose(Decision::OpenDesktop) => [9, 0, 0, 0],
             Self::Choose(Decision::CloseAnyway) => [9, 1, 0, 0],
+            Self::Network(access) => [10, access as u32, 0, 0],
         }
     }
 
@@ -204,6 +230,7 @@ impl Ask {
             [8, reason, 0, 0] => Self::Close(End::from_number(reason)?),
             [9, 0, 0, 0] => Self::Choose(Decision::OpenDesktop),
             [9, 1, 0, 0] => Self::Choose(Decision::CloseAnyway),
+            [10, access, 0, 0] => Self::Network(Access::from_number(access)),
             _ => return None,
         })
     }
@@ -247,6 +274,9 @@ pub enum News {
     Memory,
     /// Somebody has chosen the browser in the start menu, and this desktop has none yet.
     NoBrowser,
+    /// A page has tried to reach the network while `Access::Nothing` counts. It comes at most
+    /// once in a visit, and it never says which page or where to.
+    WantsInternet,
     /// `None` for a normal end.
     Ended(Option<Why>),
 }
@@ -266,6 +296,7 @@ impl News {
             ),
             [6, 0, 0, 0] => Self::Memory,
             [8, 0, 0, 0] => Self::NoBrowser,
+            [9, 0, 0, 0] => Self::WantsInternet,
             [7, 0, 0, 0] => Self::Ended(None),
             [7, number, 0, 0] => Self::Ended(Some(
                 Why::ALL
@@ -294,6 +325,7 @@ impl News {
             Self::Unsaved(reason) => [5, *reason as u32, 0, 0],
             Self::Memory => [6, 0, 0, 0],
             Self::NoBrowser => [8, 0, 0, 0],
+            Self::WantsInternet => [9, 0, 0, 0],
             Self::Ended(why) => [7, why.map_or(0, |why| why as u32), 0, 0],
         };
         stream.write_all(&bytes(words))
@@ -445,6 +477,9 @@ mod tests {
             Ask::Resume,
             Ask::Choose(Decision::OpenDesktop),
             Ask::Choose(Decision::CloseAnyway),
+            Ask::Network(Access::Nothing),
+            Ask::Network(Access::Internet),
+            Ask::Network(Access::InternetAndHome),
         ];
         for ask in asks.into_iter().chain(End::ALL.map(Ask::Close)) {
             ask.send(&a)?;
@@ -456,9 +491,14 @@ mod tests {
             [1, 1, 3, 0],
             [6, 1, 0, 0],
             [8, 9, 0, 0],
-            [10; 4],
+            [10, 1, 1, 0],
+            [11; 4],
         ] {
             assert!(Ask::from_words(words).is_none());
+        }
+        for unknown in [3, u32::MAX] {
+            let ask = Ask::from_words([10, unknown, 0, 0]);
+            assert!(ask == Some(Ask::Network(Access::Nothing)));
         }
         Ok(())
     }
@@ -491,6 +531,8 @@ mod tests {
         assert!(matches!(News::read(&b)?, News::Unsaved(End::Timer)));
         News::NoBrowser.write(&a)?;
         assert!(matches!(News::read(&b)?, News::NoBrowser));
+        News::WantsInternet.write(&a)?;
+        assert!(matches!(News::read(&b)?, News::WantsInternet));
         for why in Why::ALL.map(Some).into_iter().chain([None]) {
             News::Ended(why).write(&a)?;
             assert!(matches!(News::read(&b)?, News::Ended(end) if end == why));
@@ -501,7 +543,8 @@ mod tests {
             [1, 1280, 720, 0],
             [7, 11, 0, 0],
             [8, 1, 0, 0],
-            [9, 0, 0, 0],
+            [9, 1, 0, 0],
+            [10, 0, 0, 0],
         ] {
             (&a).write_all(&bytes(words))?;
             assert!(News::read(&b).is_err());

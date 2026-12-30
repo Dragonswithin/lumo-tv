@@ -321,7 +321,14 @@ fn every_value_of_the_state_can_be_set_except_panel_only_switches() {
     let before = program.state();
     for entry in before["settings"].as_array().unwrap() {
         let path = entry["path"].as_str().unwrap();
-        if matches!(path, "lumo/bluetooth" | "lumo/control_without_wifi") {
+        let is_for_the_panel = matches!(
+            path,
+            "lumo/bluetooth"
+                | "lumo/control_without_wifi"
+                | "lumo/desktop_internet"
+                | "lumo/desktop_home_network"
+        );
+        if is_for_the_panel {
             assert_eq!(
                 program.ask(json!({"order":"set","path":path,"value":entry["value"]})),
                 Err(NO_SETTING.into())

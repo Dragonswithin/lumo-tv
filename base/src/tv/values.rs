@@ -16,7 +16,7 @@ use crate::settings::general::{
 use crate::settings::modes::{Refused, USUAL};
 use crate::settings::picture::SIGNAL_NOISE;
 use crate::settings::time::{DAYLIGHT_SAVINGS, TIME_ZONE};
-use crate::settings::{Setting, TV_NAME, picture, sound};
+use crate::settings::{Setting, TV_NAME, desktop, picture, sound};
 use crate::sound_bar::Wish;
 use crate::text::NAME;
 use std::time::{Duration, Instant};
@@ -133,6 +133,9 @@ impl Tv {
             self.close_player();
         }
         self.settings.set(setting, self.input, value);
+        if *setting == desktop::INTERNET && value == 0 {
+            self.settings.set(&desktop::HOME_NETWORK, self.input, 0);
+        }
         if *setting == HUB || *setting == crate::settings::general::HIDE_INPUT {
             self.check_hub(now);
         }
@@ -171,6 +174,9 @@ impl Tv {
             return Some(
                 "Only with Quick Start, see Power Mode. In Eco Mode no cast reaches a TV that is off.",
             );
+        }
+        if *setting == desktop::HOME_NETWORK && self.value(&desktop::INTERNET) == 0 {
+            return Some("Only together with Internet, which is off.");
         }
         if *setting == DAYLIGHT_SAVINGS && self.value(&TIME_ZONE) == 0 {
             return Some("The time zone has to be set first.");

@@ -114,7 +114,7 @@ use crate::keys::Key;
 use crate::settings::cast;
 use crate::settings::general::{CURRENT_INPUT, HUB, PLAYER, VOLUME};
 use crate::settings::modes::Refused;
-use crate::settings::{Kind, Setting, all};
+use crate::settings::{Kind, Setting, all, desktop};
 use crate::signal::Hdr;
 use lumo_line::hub;
 use lumo_line::json::{Value, read};
@@ -641,9 +641,11 @@ impl Tv {
             }
             return Ok(self.open_hub(now));
         }
-        // Enabling the radio and adding devices belong to the on-screen menu.
+        // Enabling the radio, adding devices and what the desktop's pages may reach belong to
+        // the on-screen menu.
         if path == crate::settings::general::BLUETOOTH.path
             || path == crate::settings::general::CONTROL_WITHOUT_WIFI.path
+            || desktop::ALL.iter().any(|own| own.path == path)
         {
             return Err(NO_SETTING);
         }

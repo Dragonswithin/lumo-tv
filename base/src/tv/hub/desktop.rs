@@ -10,11 +10,11 @@
 //!
 //! `controls` decides which reports of a keyboard and a mouse the desktop gets. `sheet` has the
 //! pages before it opens: `controls` that about a missing keyboard, `repair` those about a
-//! damaged file.
+//! damaged file. `internet` has the question for a page that needs the Internet.
 use super::{HUB, Input, Key, Row, Tv, Value};
 use crate::language;
 use crate::view::WebView;
-use lumo_line::desktop::{CARD, NAME, Why};
+use lumo_line::desktop::{Access, CARD, NAME, Why};
 use lumo_line::web::Frame;
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,8 @@ struct Run {
     received: u32,
     /// A window with unsaved work has kept it from closing.
     is_unsaved: bool,
+    /// A page needs the Internet, and nobody has seen the question yet.
+    wants_internet: bool,
 }
 
 /// What the desktop's program has to do now.
@@ -56,6 +58,8 @@ pub struct Wish {
     pub is_visible: bool,
     /// Whether it has the keyboard and the mouse. Otherwise no key may be down there.
     pub has_keys: bool,
+    /// What its pages may reach, always the present answer.
+    pub access: Access,
 }
 
 impl super::Visit {
@@ -98,9 +102,11 @@ fn words(why: Why) -> &'static str {
 impl Tv {
     /// Whether the desktop has the screen of the TV. A menu can be over it.
     pub(in crate::tv) fn desktop_shown(&self) -> bool {
-        self.input == Input::APP
-            && self.screen_on()
-            && self.hub.as_ref().is_some_and(|visit| visit.desktop)
+        self.hub_shown() && self.hub.as_ref().is_some_and(|visit| visit.desktop)
+    }
+
+    fn hub_shown(&self) -> bool {
+        self.input == Input::APP && self.screen_on()
     }
 
     /// The local inventory. It comes before that of the web apps, which fills the page.
@@ -108,7 +114,7 @@ impl Tv {
         self.desktop.is_installed = is_installed;
     }
 
-    pub(super) fn offers_desktop(&self) -> bool {
+    pub(crate) fn offers_desktop(&self) -> bool {
         self.desktop.is_installed
     }
 
@@ -124,7 +130,9 @@ impl Tv {
             picture: WebView::Opening,
             received: 0,
             is_unsaved: false,
+            wants_internet: false,
         });
+        self.ask_about_internet(now);
     }
 
     /// The keys of the remote control. Home and Exit work as they do in every app. Those of
@@ -149,7 +157,10 @@ impl Tv {
     /// can be lost yet. Without a Hub nobody could come back, so its switch ends the desktop
     /// too, but a new start of the Hub's process doesn't.
     pub fn desktop_wish(&mut self) -> Option<Wish> {
-        let is_visible = self.desktop_shown();
+        // It goes on below the question, like below a menu.
+        let is_asked = self.hub.as_ref().is_some_and(|v| v.asks_about_internet());
+        let is_visible = self.desktop_shown() || is_asked && self.hub_shown();
+        let access = self.desktop_access();
         let has_keys = self.desktop_has_keys();
         let has_way_back = self.parts.contains(&&HUB) && self.value(&HUB) != 0;
         let run = &mut self.desktop.run;
@@ -160,6 +171,7 @@ impl Tv {
             ticket: run.ticket,
             is_visible,
             has_keys,
+            access,
         })
     }
 
@@ -204,6 +216,10 @@ impl Tv {
         }
         let was_seen = self.desktop_shown();
         self.leave_desktop();
+        if let Some(visit) = self.hub.as_mut().filter(|v| v.asks_about_internet()) {
+            visit.leave_sheet();
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        }
         if why == Some(Why::HomeDamaged) && was_seen {
             return self.check_desktop();
         }
@@ -255,6 +271,7 @@ impl Tv {
 }
 
 mod controls;
+mod internet;
 mod repair;
 pub(super) mod sheet;
 #[cfg(test)]

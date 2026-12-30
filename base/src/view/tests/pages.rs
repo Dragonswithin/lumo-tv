@@ -694,12 +694,13 @@ fn words_without_room() -> Vec<String> {
         tv.tell_time(time, now);
         tv.found_original();
         tv.found(vec![&GOOGLE_TERMS]);
+        tv.desktop_installed(true);
         tv.press(Key::Menu, now);
         tv.release();
         let mut walk = Walk::default();
         walk.go(&mut tv, now);
         assert!(walk.seen.len() > 30, "{:?}", walk.seen);
-        for title in ["Original System", GOOGLE_TERMS.title] {
+        for title in ["Original System", GOOGLE_TERMS.title, "Desktop"] {
             assert!(walk.seen.contains(&tell(title)), "{title}: {:?}", walk.seen);
         }
         faults.append(&mut walk.faults);

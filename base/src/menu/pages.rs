@@ -22,6 +22,7 @@ use crate::language;
 use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
 use crate::settings::cast;
+use crate::settings::desktop;
 use crate::settings::general::{
     AUTO_POWER_OFF, BLUETOOTH, FULL_COLOR, HIDE_INPUT, LANGUAGE, PHONE_CONTROL, POWER_INDICATOR,
     POWER_MODE, ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE, VOLUME_CONTROL_DISPLAY,
@@ -89,6 +90,8 @@ pub(super) enum Place {
     Part(&'static Setting),
     Guest(usize),
     Radio(radio::Sheet),
+    /// What the optional desktop may do, see `settings::desktop`.
+    Desktop,
     /// Google's terms, which come before the first use of Chromecast.
     Terms,
     /// The PIN and the inputs that need it. The PIN comes before this page, too.
@@ -189,6 +192,7 @@ impl Place {
             Self::DateValues(_, unit) => unit.title(),
             Self::Part(setting) => setting.title,
             Self::Radio(sheet) => sheet.title(),
+            Self::Desktop => lumo_line::desktop::NAME,
             Self::Guest(number) => match tv.guests().page(number) {
                 Some(page) => return language::tell(&page.title),
                 None => tv.guests().part(number).title,
@@ -230,6 +234,7 @@ impl Place {
             | Self::Parts
             | Self::Zones(_)
             | Self::Terms
+            | Self::Desktop
             | Self::Locks
             | Self::Pin(_)
             | Self::Audible(_)
@@ -361,6 +366,7 @@ impl Place {
                 if tv.parts().contains(&&PHONE_CONTROL) {
                     entries.push(Open(Self::Setup));
                 }
+                entries.extend(tv.offers_desktop().then_some(Open(Self::Desktop)));
                 entries.extend([
                     Entry::TvName,
                     Setting(&LANGUAGE),
@@ -405,6 +411,7 @@ impl Place {
                 switch.into_iter().chain(own).chain(rows).collect()
             }
             Self::Guest(_) => self.guest_rows(tv).unwrap_or(vec![Entry::Silent]),
+            Self::Desktop => desktop::ALL.map(Setting).to_vec(),
             Self::Terms => vec![Entry::Refuse, Entry::Accept],
             Self::Locks if !tv.has_pin() => vec![Entry::NewPin],
             Self::Locks => {
@@ -625,6 +632,7 @@ impl Entry {
                 "Connect a phone or remove a lost one using the buttons on the TV."
             }
             Self::Open(Place::Part(setting)) => setting.help,
+            Self::Open(Place::Desktop) => "What the browser in Desktop may reach.",
             Self::Open(Place::Time) => "What time it is, and how the TV shows it.",
             Self::Open(Place::Parts) => TIME_ZONE.help,
             Self::Open(Place::Zones(part)) => PARTS[part].about,

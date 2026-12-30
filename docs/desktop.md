@@ -30,9 +30,13 @@ and no TV has it.
   tabs work from the installed image.
 - Documents live in Home, one file of 512 MB on the TV. Downloads is the only
   folder that the desktop and its browser share.
-- The network has its own switch and is off at first. The home network needs a
-  separate permission. The question about the Internet says that websites are
-  riskier on this TV than on a current computer, because its Linux is from 2013.
+- The Internet is off at first. When a page needs it, a question comes over the
+  desktop, at most once in a visit, with **Not Now** selected. It says that
+  websites are riskier on this TV than on a current computer, because its Linux
+  is from 2013.
+- In the TV's menu, **System → Desktop** has a switch for **Internet** and one
+  for **Home Network**. Only that page can open the home network. Turning the
+  Internet off turns both off.
 - Desktop has the same PIN lock as the other apps in the Hub.
 
 ## Parts
@@ -122,6 +126,7 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 | Pause | Base hides it at once. Keys are released and all its processes are frozen | Hub |
 | Resume | Everything goes on, Base draws the last picture | The same windows |
 | Memory is short while paused | Base asks to close the windows | **Open Desktop** or **Close Anyway** |
+| A page needs the Internet and nobody has allowed it | The question covers the desktop, which goes on below it without the keyboard and the mouse. For the first second no key answers it, because somebody may be typing | **Not Now** or **Allow Internet**, then the desktop again |
 | End | Windows close, the session ends, Home is written out | Save dialogs, then the Hub |
 | A tab crashes | Only that tab ends | **Reload** |
 | Window manager, helper, monitor or `lumo-desktop` crashes | The session ends, Home stays | "Desktop closed unexpectedly" |
@@ -188,6 +193,16 @@ of the permission ends all relays with their connections. New ones start with th
 new state. No answer within five seconds is a no. After a no the next question
 comes after 15 s.
 
+**The permission** is two of Base's [settings](../base/src/settings/desktop.rs).
+Only the menu and [the question](../base/src/tv/hub/desktop/internet.rs) on the
+TV change them. Phones and assistants can read them, and Base refuses to set
+them for anybody. A key of the remote still counts as a person at the TV, also
+from a phone. Base tells `lumo-desktop` the choice right after its start and
+after each change, also while the desktop is paused. Until then, and for a
+choice that it doesn't know, nothing is allowed. If `lumo-desktop` can't take a
+permission back, the desktop ends. In the other direction it says only that some
+page wanted the Internet, never which one or where to.
+
 A tab has a network of its own in which only the loopback is up. Before any
 program of a page runs, its first process listens on one port there and gives
 that socket to `lumo-desktop`, which hands it to the relay. Nothing else is in
@@ -210,8 +225,7 @@ program in its place.
    which it doesn't do yet. Desktop must stay out of Base's table of programs,
    because Base deletes the folder of a missing one.
 3. Memory questions, standby and waiting updates.
-4. The address field and the buttons of the browser's window, and the question
-   about the Internet.
+4. The address field and the buttons of the browser's window.
 5. The browser on the open web, and downloads.
 6. Sound through Base, settings, and a small MCP server for assistants. Reading
    is separate from changing. It shows no typed text, window titles or file
@@ -317,6 +331,9 @@ computer, with certificates of an authority that only this guest knew.
 | A certificate that isn't valid yet, also with the TV's clock eight years behind | Refused with the clock as the reason. With the clock right the same site opened |
 | Home allowed, then taken away | A device at home opened, then no further packet to it |
 | Two tabs, one closes | Two networks and two relays, then one of each. The other tab goes on. Nothing left at the end |
+
+**The question about the Internet** and its two switches have only their tests on
+a computer so far. The guest needs an image whose browser can type an address.
 
 **Keyboard and mouse** in the same kind of guest, with a virtual USB receiver at
 the TV's own USB driver. For Bluetooth, a small program took the place of

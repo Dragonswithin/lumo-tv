@@ -154,6 +154,7 @@ mod tests {
     use super::*;
     use lumo_line::server::Server;
     use lumo_line::wait;
+    use std::os::fd::AsRawFd;
     use std::os::unix::net::UnixListener;
 
     const PACE: Pace = Pace {
@@ -181,8 +182,15 @@ mod tests {
         assert!(!hearing.hangs(after(start, 3)));
         assert!(hearing.file().is_none());
         assert_eq!(hearing.next(), after(start, 6));
-        // A stale socket left by an earlier version.
-        drop(UnixListener::bind(socket(&folder)).unwrap());
+        // A stale socket left by an earlier version. A program that a test beside this one is
+        // starting has a copy of it until its exec, so closing alone doesn't end it at once.
+        let stale = UnixListener::bind(socket(&folder)).unwrap();
+        // SAFETY: this only changes the state of our own open socket.
+        assert_eq!(
+            unsafe { libc::shutdown(stale.as_raw_fd(), libc::SHUT_RDWR) },
+            0
+        );
+        drop(stale);
         assert!(!hearing.hangs(after(start, 6)));
         assert!(hearing.file().is_none());
         assert!(hearing.hangs(after(start, 8)));

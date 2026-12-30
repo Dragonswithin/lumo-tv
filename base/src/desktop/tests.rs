@@ -69,6 +69,7 @@ fn linked(ticket: u64) -> (Owner, UnixStream) {
         stream,
         is_visible: true,
         has_keys: false,
+        access: None,
         makes_room: false,
     });
     (owner, other)
@@ -79,6 +80,7 @@ fn wish(ticket: u64, is_visible: bool) -> Option<DesktopWish> {
         ticket,
         is_visible,
         has_keys: false,
+        access: Access::Nothing,
     })
 }
 
@@ -217,6 +219,23 @@ fn it_lets_go_of_the_keys_when_the_tv_takes_them_back() {
     owner.obey(with_keys(7), clock).unwrap();
     owner.obey(wish(7, false), clock).unwrap();
     assert!(asked(&program) == Some(Ask::Pause));
+    assert!(asked(&program).is_none());
+}
+
+#[test]
+fn it_hears_what_its_pages_may_reach_first_and_after_each_change() {
+    let (mut owner, program) = linked(7);
+    let with = |access| wish(7, false).map(|wish| DesktopWish { access, ..wish });
+    // Also while it is paused.
+    for access in [Access::Nothing, Access::InternetAndHome, Access::Nothing] {
+        for _ in 0..2 {
+            owner.allow(with(access)).unwrap();
+        }
+        assert!(asked(&program) == Some(Ask::Network(access)));
+        assert!(asked(&program).is_none());
+    }
+    owner.allow(None).unwrap();
+    owner.allow(wish(8, true)).unwrap();
     assert!(asked(&program).is_none());
 }
 

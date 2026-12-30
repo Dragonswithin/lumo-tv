@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A page of the TV itself that stands between the desktop's card and the desktop. `repair`
-//! has those about a damaged file and `controls` the one about a missing keyboard.
+//! has those about a damaged file and `controls` the one about a missing keyboard. The one
+//! in `internet` comes over an open desktop and leads back to it.
 //!
 //! The Hub's own process can't bring such a page up or answer it. It covers the page with
 //! the card and gives it back, and its first row always changes nothing and is selected.
 //! The keys of the remote are enough for all of them.
 use super::super::Visit;
-use super::{Key, LINK, Row, Tv, Value, controls, repair};
+use super::{Key, LINK, Row, Tv, Value, controls, internet, repair};
 use lumo_line::page::Page;
 use std::time::Instant;
 
@@ -25,7 +26,11 @@ pub(in crate::tv::hub) struct Sheet {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Step {
     Repair(repair::Step),
-    NoControls { has_radio: bool },
+    NoControls {
+        has_radio: bool,
+    },
+    /// Since when.
+    Internet(Instant),
 }
 
 impl Step {
@@ -33,6 +38,7 @@ impl Step {
         match self {
             Self::Repair(step) => step.page(),
             Self::NoControls { has_radio } => controls::page(has_radio),
+            Self::Internet(_) => internet::page(),
         }
     }
 }
@@ -54,6 +60,12 @@ pub(super) fn page(title: &str, rows: &[(&str, &str, &str)]) -> Page {
 }
 
 impl Visit {
+    /// Whether the question about the Internet stands over the open desktop.
+    pub(super) fn asks_about_internet(&self) -> bool {
+        let step = self.sheet.as_deref().map(|sheet| sheet.step);
+        matches!(step, Some(Step::Internet(_)))
+    }
+
     pub(super) fn show_step(&mut self, step: Step) {
         let page = step.page();
         match &mut self.sheet {
@@ -88,6 +100,10 @@ impl Tv {
     pub(in crate::tv::hub) fn sheet_key(&mut self, key: Key, linear: bool, now: Instant) {
         let Some(visit) = &mut self.hub else { return };
         let Some(sheet) = &visit.sheet else { return };
+        let asks_about_internet = match sheet.step {
+            Step::Internet(since) if key != Key::Back && now < since + internet::READING => return,
+            step => matches!(step, Step::Internet(_)),
+        };
         match key {
             Key::Left | Key::Right | Key::Up | Key::Down => visit.move_focus(key, linear),
             Key::Ok if !visit.presented => return,
@@ -95,8 +111,10 @@ impl Tv {
                 return match sheet.step {
                     Step::Repair(_) => self.repair_desktop(),
                     Step::NoControls { .. } => self.open_awaited_desktop(now),
+                    Step::Internet(_) => self.allow_internet(now),
                 };
             }
+            Key::Ok | Key::Back if asks_about_internet => return self.back_to_desktop(now),
             Key::Ok | Key::Back => visit.leave_sheet(),
             _ => return,
         }

@@ -2,14 +2,16 @@
 //! One visit to the desktop, for Base. `serve` answers the messages of
 //! `lumo_line::desktop`, which Base sends over the program's standard input, and passes on
 //! what the desktop's helper reports over `channel`. If Base goes away, the desktop ends.
-//! `browser::broker` serves the browser's window and tabs, on the same thread.
+//! `browser::broker` serves the browser's window and tabs, on the same thread. What they may
+//! reach is Base's word alone, which goes straight on to `network::Keeper`.
 use crate::browser::{Broker, Parts};
 use crate::channel::{Control, Receiver, Sender};
+use crate::network::Access;
 use crate::session::{Decision, Session};
 use crate::stages;
 use crate::trouble::Trouble;
+use lumo_line::desktop::{self, HEIGHT, Rect, WIDTH};
 pub use lumo_line::desktop::{Ask, News};
-use lumo_line::desktop::{HEIGHT, Rect, WIDTH};
 use std::io::{ErrorKind, Result};
 use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -38,6 +40,20 @@ struct Browser<'a> {
     session: &'a Session,
     parts: Option<Parts<'a>>,
     broker: Option<Broker<'a>>,
+    /// Base has heard that a page wants the Internet. Once in a visit is enough, or a page
+    /// could ask for ever.
+    has_asked: bool,
+}
+
+/// An error means that nobody knows whether a permission still counts that has just been taken
+/// away. The desktop has to end then.
+fn allow(parts: Option<Parts<'_>>, access: desktop::Access) -> Result<()> {
+    let Some(parts) = parts else { return Ok(()) };
+    parts.network.allow(match access {
+        desktop::Access::Nothing => Access::Nothing,
+        desktop::Access::Internet => Access::Internet,
+        desktop::Access::InternetAndHome => Access::InternetAndHome,
+    })
 }
 
 impl Browser<'_> {
@@ -73,6 +89,11 @@ impl Browser<'_> {
         if !stays {
             self.broker = None;
         }
+    }
+
+    fn wants_internet(&mut self) -> bool {
+        let wants = self.broker.as_ref().is_some_and(Broker::wants_internet);
+        wants && !std::mem::replace(&mut self.has_asked, true)
     }
 }
 
@@ -121,8 +142,16 @@ fn run(
             }
             let monitor = session.notification().as_fd().as_raw_fd();
             let [asked, picture, over] = ready([owner.as_raw_fd(), channel, monitor], Some(left))?;
-            if asked && !matches!(Ask::read(owner), Ok(ask) if !early(ask)) {
-                return Ok(Some(Finish::Asked));
+            if asked {
+                match Ask::read(owner) {
+                    Ok(Ask::Network(access)) => {
+                        if allow(parts, access).is_err() {
+                            return Ok(Some(Finish::Gone));
+                        }
+                    }
+                    Ok(ask) if !early(ask) => {}
+                    _ => return Ok(Some(Finish::Asked)),
+                }
             }
             if over {
                 return Ok(Some(Finish::Gone));
@@ -174,6 +203,7 @@ fn run(
         session,
         parts,
         broker: None,
+        has_asked: false,
     };
     live(owner, session, browser, &mut keys, &mut frames)
 }
@@ -223,6 +253,9 @@ fn live(
             ready_with([owner.as_raw_fd(), channel, monitor], &mut tabs, wait)?;
         if tabs.iter().any(|fd| fd.revents != 0) || due_at.is_some_and(|at| at <= Instant::now()) {
             browser.serve();
+            if browser.wants_internet() {
+                News::WantsInternet.write(owner)?;
+            }
         }
         if notified {
             match session.pressure_pending(Duration::ZERO) {
@@ -251,6 +284,11 @@ fn live(
                 Ok(()) => {}
             },
             Ask::Taken => due |= std::mem::take(&mut held),
+            Ask::Network(access) => {
+                if allow(browser.parts, access).is_err() {
+                    return Ok(Finish::Gone);
+                }
+            }
             Ask::Pause => {
                 // The helper may be too slow to let go of the keys. The pause still counts.
                 let parked = session.park(keys);

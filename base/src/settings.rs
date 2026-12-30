@@ -35,6 +35,7 @@ use std::time::Duration;
 
 pub mod calibration;
 pub mod cast;
+pub mod desktop;
 pub mod general;
 mod locks;
 pub mod modes;
@@ -154,6 +155,7 @@ pub fn all() -> impl Iterator<Item = &'static Setting> {
         .chain(sound::ALL)
         .chain(time::ALL)
         .chain(cast::ALL)
+        .chain(desktop::ALL)
 }
 
 /// The values of all settings.

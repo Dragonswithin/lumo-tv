@@ -19,6 +19,7 @@ use crate::view::{Row, Value};
 mod advice;
 mod calibration;
 mod date;
+mod desktop;
 mod guests;
 mod lock;
 mod mode;
@@ -1032,6 +1033,7 @@ fn every_setting_is_on_a_page() {
         &crate::settings::general::BLUETOOTH,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
+    person.tv.desktop_installed(true);
     collect(person.press(&[Key::Menu]), &mut titles);
     // These have keys of their own.
     let elsewhere = [&CURRENT_INPUT, &VOLUME, &MUTE];

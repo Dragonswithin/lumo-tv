@@ -2,7 +2,8 @@
 //! Starts the optional desktop, pauses it and ends it. `Tv::desktop_wish` says what should
 //! run, and `Owner::follow` compares that with what it has asked for so far. It also passes
 //! on the reports of the keyboard and the mouse that `Tv` has left for the desktop, and lets
-//! go of all keys there when the TV takes them back. The messages are in
+//! go of all keys there when the TV takes them back. The program hears what its pages may
+//! reach before anything else, and again after each change. The messages are in
 //! `lumo_line::desktop`.
 //!
 //! The TV's main loop only sends sixteen bytes at a time and never waits. A thread of each
@@ -12,7 +13,7 @@
 //! `care` runs the same program for a damaged Home.
 use lumo_base::note;
 use lumo_base::tv::{DesktopWish, Tv};
-use lumo_line::desktop::{self, Ask, End, HEIGHT, Health, News, Rect, WIDTH, Why};
+use lumo_line::desktop::{self, Access, Ask, End, HEIGHT, Health, News, Rect, WIDTH, Why};
 use lumo_line::hid::Input;
 use lumo_line::web::{Frame, MAGIC, Message};
 use std::fs::File;
@@ -52,6 +53,8 @@ struct Line {
     stream: UnixStream,
     is_visible: bool,
     has_keys: bool,
+    /// What it has heard about that. None before its first word.
+    access: Option<Access>,
     /// It has been asked to make room, and nobody has seen it since.
     makes_room: bool,
 }
@@ -68,6 +71,8 @@ pub struct Owner {
     folder: PathBuf,
     events: Sender<super::Event>,
     line: Option<Line>,
+    /// Whether anybody has looked yet if a desktop is installed.
+    has_looked: bool,
     /// Alive until the program of the last visit has been reaped. Only then may another one
     /// start, because both would need the same files.
     running: Weak<()>,
@@ -80,6 +85,7 @@ impl Owner {
             folder: desktop::FOLDER.into(),
             events,
             line: None,
+            has_looked: false,
             running: Weak::new(),
         }
     }
@@ -101,6 +107,9 @@ impl Owner {
             }
             Event::News(ticket, News::Unsaved(_)) => return tv.desktop_unsaved(ticket),
             Event::News(ticket, News::NoBrowser) => return tv.desktop_no_browser(ticket, now),
+            Event::News(ticket, News::WantsInternet) => {
+                return tv.desktop_wants_internet(ticket, now);
+            }
             Event::News(..) => return,
             Event::Cared(ticket, health) => return tv.desktop_cared(ticket, health, now),
             Event::Ended(ticket, why) => {
@@ -118,12 +127,14 @@ impl Owner {
 
     /// Call it after everything that can have changed the state, like the other programs.
     pub fn follow(&mut self, tv: &mut Tv, now: Instant) {
-        if tv.needs_web_offers() {
+        // The first time for the menu, which can open before the Hub.
+        if !std::mem::replace(&mut self.has_looked, true) || tv.needs_web_offers() {
             tv.desktop_installed(desktop::is_installed(&self.program, &self.folder));
         }
         let wish = tv.desktop_wish();
         let reports = tv.desktop_reports();
         let done = self.obey(wish, || tv.clock_for_programs());
+        let done = done.and_then(|()| self.allow(wish));
         let done = done.and_then(|()| self.pass_on(reports));
         if let (Some(wish), Err(why)) = (wish, done) {
             tv.desktop_ended(wish.ticket, Some(why), now);
@@ -147,6 +158,7 @@ impl Owner {
             ticket,
             is_visible,
             has_keys,
+            ..
         }) = wish
         else {
             return Ok(());
@@ -173,6 +185,17 @@ impl Owner {
             note!("Desktop can't start: {error}");
             Why::Other
         })
+    }
+
+    fn allow(&mut self, wish: Option<DesktopWish>) -> std::result::Result<(), Why> {
+        let Some(DesktopWish { ticket, access, .. }) = wish else {
+            return Ok(());
+        };
+        let line = self.line.as_mut().filter(|line| line.ticket == ticket);
+        match line.map(|line| line.access.replace(access)) {
+            Some(before) if before != Some(access) => self.tell(ticket, Ask::Network(access)),
+            _ => Ok(()),
+        }
     }
 
     /// What came before the TV took the keys back is dropped, not kept for later.
@@ -236,6 +259,7 @@ impl Owner {
             stream,
             is_visible: true,
             has_keys: false,
+            access: None,
             makes_room: false,
         });
         Ok(())

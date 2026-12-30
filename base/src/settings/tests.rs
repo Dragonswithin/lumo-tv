@@ -653,7 +653,9 @@ fn every_setting_is_one_of_the_interface_with_its_words_and_limits() {
             "cast/show_casts",
             "cast/wake_for_casts",
             "cast/google_reports",
-            "cast/remember_app_data"
+            "cast/remember_app_data",
+            "lumo/desktop_internet",
+            "lumo/desktop_home_network"
         ]
     );
     assert!(!interface.keys().any(|path| path.starts_with("lumo")));
