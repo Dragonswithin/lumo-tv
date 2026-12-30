@@ -63,6 +63,7 @@ const FILES: &[&str] = &[
     "connection.rs",
     "channel_manager.rs",
     "mod.rs",
+    "queue.rs",
 ];
 
 pub fn source(file: &str) -> u8 {

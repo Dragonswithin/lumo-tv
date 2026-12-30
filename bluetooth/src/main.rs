@@ -4,7 +4,7 @@ mod sandbox;
 mod usb;
 use lumo_bluetooth::diagnostics;
 use std::io;
-use std::os::fd::{AsFd, FromRawFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 
@@ -13,7 +13,6 @@ fn start() -> io::Result<()> {
     if unsafe { libc::getuid() == 0 || libc::geteuid() == 0 } {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    sandbox::begin()?;
     use lumo_bluetooth::Mode;
     let mode = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [] => Mode::Input,
@@ -30,9 +29,16 @@ fn start() -> io::Result<()> {
         [arg] if arg == "clean" => Mode::Clean,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    let wire = usb::open()?;
     let control = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
-    lumo_bluetooth::run(control, wire, mode, std::path::Path::new("/run"))
+    // A missing descriptor from the launcher must not turn this copy
+    // of the control socket into the reader's USB file.
+    if control.as_raw_fd() == 3 {
+        return Err(io::ErrorKind::NotConnected.into());
+    }
+    let (wire, reader) = usb::open(sandbox::begin)?;
+    // run drops the wire (and its bounded receive queue) on every return.
+    let run = lumo_bluetooth::run(control, wire, mode, std::path::Path::new("/run"));
+    run.and(reader.finish())
 }
 fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|info| diagnostics::finish(false, Some(info))));

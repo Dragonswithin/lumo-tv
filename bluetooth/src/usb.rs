@@ -3,8 +3,11 @@
 //! interface 0. No USB configuration, firmware commands or device reset.
 use bt_hci::transport::PacketKind;
 use lumo_bluetooth::diagnostics;
-use lumo_bluetooth::wire::{self, Inbox, Wire};
-use lumo_line::radio::end::Reason;
+use lumo_bluetooth::wire::{self, Wire};
+#[path = "usb/queue.rs"]
+mod queue;
+#[cfg(any(target_arch = "arm", test))]
+pub(crate) use queue::{DISCARD, REAP, SUBMIT};
 use std::fs::File;
 use std::io::{self, Error, ErrorKind};
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -140,7 +143,7 @@ impl Reader {
     }
 
     fn discard(&mut self) -> io::Result<()> {
-        diagnostics::partial();
+        diagnostics::partial(self.events);
         self.bytes.clear();
         self.gap = false;
         self.discarded += 1;
@@ -154,7 +157,7 @@ impl Reader {
 
     fn receive(&mut self, input: io::Result<&[u8]>, now: Instant) -> io::Result<Option<Vec<u8>>> {
         if matches!(input, Ok([])) {
-            diagnostics::empty();
+            diagnostics::empty(self.events);
             let first = *self.empty_since.get_or_insert(now);
             if now.duration_since(first) >= Duration::from_secs(1) {
                 return Err(ErrorKind::TimedOut.into());
@@ -210,80 +213,21 @@ impl Reader {
     }
 }
 
-/// The interrupt endpoint returns up to 16 bytes, ACL up to 512.
-/// Keep a partial transfer until the HCI length says it is complete.
-fn read(file: &File, out: &Inbox, events: bool) -> io::Result<()> {
-    let (ep, max, kind) = if events {
-        (0x81, 16, PacketKind::Event)
-    } else {
-        (0x82, 512, PacketKind::AclData)
-    };
-    let mut buffer = [0u8; 512];
-    let mut reader = Reader {
-        events,
-        ..Reader::default()
-    };
-    loop {
-        let mut input = Transfer {
-            endpoint: ep,
-            length: max,
-            // usb_bulk_msg on the 3.10 guest can outlive a thread's
-            // exit request. Bound even an idle read so closing the last
-            // descriptor releases the interface on every exit path.
-            millis: 500,
-            data: buffer.as_mut_ptr(),
-        };
-        // SAFETY: this synchronous IN call writes at most max bytes into
-        // buffer. The kernel holds the pointer only until it returns.
-        let result = checked(unsafe {
-            libc::ioctl(
-                file.as_raw_fd(),
-                libc::_IOWR::<Transfer>(USB, 2),
-                &raw mut input,
-            )
-        });
-        let data = result.and_then(|n| {
-            buffer[..max as usize]
-                .get(..n)
-                .ok_or_else(|| ErrorKind::InvalidData.into())
-        });
-        let next = reader.receive(data, Instant::now()).inspect_err(|_| {
-            if !reader.bytes.is_empty() {
-                diagnostics::partial();
-            }
-        })?;
-        if let Some(record) = next
-            && !out.put(Some((kind, record)))
-        {
-            return Ok(());
-        }
-    }
-}
-
-pub fn open() -> io::Result<Wire> {
-    // SAFETY: F_GETFD takes no output pointer. The child has not opened
-    // any other file or started threads before accepting the inherited fd.
+/// Set up the stop signal before installing the filter. No radio traffic
+/// or worker threads until the sandbox succeeds. The two queues have to
+/// be full before the controller can answer the first command.
+pub fn open(sandbox: impl FnOnce() -> io::Result<()>) -> io::Result<(Wire, queue::ReaderThread)> {
+    // SAFETY: the launcher supplies a live descriptor at 3. Test it before
+    // allocating another descriptor so a missing one cannot be replaced.
     checked(unsafe { libc::fcntl(3, libc::F_GETFD) })?;
-    // SAFETY: the launcher transfers sole ownership of descriptor 3.
+    // SAFETY: the launcher transfers sole ownership of the descriptor.
     let usb = Arc::new(unsafe { File::from_raw_fd(3) });
+    let stop = queue::signal()?;
+    sandbox()?;
     let writer = usb.clone();
     let (wire, inbox) = wire::channel(move |kind, bytes| send(&writer, kind, bytes));
-    for events in [true, false] {
-        let (device, out) = (usb.clone(), inbox.clone());
-        std::thread::Builder::new()
-            .stack_size(96 * 1024)
-            .spawn(move || {
-                if read(&device, &out, events).is_err() {
-                    diagnostics::failed(if events {
-                        Reason::EventRead
-                    } else {
-                        Reason::AclRead
-                    });
-                    out.put(None);
-                }
-            })?;
-    }
-    Ok(wire)
+    let reader = queue::start(usb, stop, inbox)?;
+    Ok((wire, reader))
 }
 
 #[cfg(test)]

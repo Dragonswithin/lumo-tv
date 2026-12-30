@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Install before spawning a thread or reading the first radio packet.
-//! Only USB control and bulk transfers on descriptor 3 reach usbfs.
+//! Only control, bulk and the three queue operations on fd 3 reach usbfs.
 //! Seccomp cannot inspect the contents of a control transfer behind
-//! a pointer. The transport still checks HCI commands and endpoints.
+//! a pointer or an indirect URB. The transport fixes the endpoints and
+//! transfer sizes, and checks HCI commands.
 //! The launcher isolates writable storage, removes privileges, closes
 //! unrelated descriptors and gives the worker its private channel.
 use std::io::{self, Error};
@@ -99,12 +100,15 @@ fn filter(allowed: &[u32]) -> Vec<libc::sock_filter> {
         same(ARM, 1, 0),
         deny,
         load(0),
-        same(SYS_ioctl as u32, 0, 7),
+        same(SYS_ioctl as u32, 0, 10),
         load(16),
-        same(3, 0, 3),
+        same(3, 0, 6),
         load(24),
-        same(crate::usb::CONTROL, 2, 0),
-        same(crate::usb::BULK, 1, 0),
+        same(crate::usb::CONTROL, 5, 0),
+        same(crate::usb::BULK, 4, 0),
+        same(crate::usb::SUBMIT, 3, 0),
+        same(crate::usb::DISCARD, 2, 0),
+        same(crate::usb::REAP, 1, 0),
         deny,
         allow,
         // musl needs clone to create threads. Only threads of this process.
@@ -179,17 +183,18 @@ mod tests {
     }
 
     #[test]
-    fn only_two_transfers_on_the_inherited_descriptor() {
+    fn only_the_five_transfers_on_the_inherited_descriptor() {
         use libc::*;
         let arm = 0x4000_0028;
         let ok = SECCOMP_RET_ALLOW;
-        for request in [crate::usb::CONTROL, crate::usb::BULK] {
+        use crate::usb::{BULK, CONTROL, DISCARD, REAP, SUBMIT};
+        for request in [CONTROL, BULK, SUBMIT, DISCARD, REAP] {
             assert_eq!(run(arm, SYS_ioctl, 3, request), ok);
             assert_ne!(run(arm, SYS_ioctl, 0, request), ok);
             assert_ne!(run(arm, SYS_ioctl, 4, request), ok);
             assert_ne!(run(0, SYS_ioctl, 3, request), ok);
         }
-        for request in [0x5514, 0x8004_550f, 0x8004_5505] {
+        for request in [0x5514, 0x8004_550f, 0x8004_5505, 0x4004_550c] {
             assert_eq!(
                 run(arm, SYS_ioctl, 3, request),
                 SECCOMP_RET_ERRNO | EPERM as u32

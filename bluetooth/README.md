@@ -27,6 +27,13 @@ next Base checks for it even when Bluetooth is off, without accessing
 the USB interface when the marker is absent. Only a clean worker exit
 removes this marker. The next normal start repeats the controller checks.
 
+The reader keeps sixteen 16-byte event reads and four 512-byte ACL
+reads queued on the claimed USB interface. It submits a replacement
+before handling each completion and delivers each endpoint in order.
+Idle reads have no timeout. A private eventfd created before the sandbox
+wakes the reader at shutdown to cancel and reap outstanding requests.
+Only descriptor 3 can submit, cancel or reap USB requests.
+
 The worker accepts empty USB transfers between or within packets on
 both endpoints. It backs off on an empty read, and fails after a full
 second of consecutive empty reads. Following an interrupted partial
@@ -41,8 +48,10 @@ Disallowed on disable or cancellation means the operation has ended.
 The worker never repeats a connection request this way.
 
 At exit a private pipe carries a fixed record to Base. The log names
-the failure site, last command and controller status, with counts of
-empty transfers, resynchronizations, ignored events and retries.
+the failure site, last command, controller status and retry count. Events
+and ACL each have counts of complete records, empty transfers, discarded
+fragments and skipped records. Up to eight links retain the last interval,
+latency, supervision timeout, elapsed seconds and disconnect reason.
 Panic reports use a fixed source file list and a line number. No
 packet, device identifier, key or worker text enters the log.
 
