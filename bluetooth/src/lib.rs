@@ -7,6 +7,7 @@ mod descriptor;
 mod device;
 mod passive;
 mod survey;
+pub use lumo_line::transport;
 pub mod wire;
 
 use bonds::Saved;

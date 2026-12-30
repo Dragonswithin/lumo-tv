@@ -37,6 +37,7 @@ pub mod radio;
 pub mod reset;
 pub mod server;
 pub mod sum;
+pub mod transport;
 mod wait;
 pub mod web;
 
