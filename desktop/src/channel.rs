@@ -8,6 +8,8 @@
 //! poll sends + to release the held frame. Only one may be outstanding.
 //! The count ASKED is no frame: a program in the desktop asks for the browser. It can come
 //! between any two frames, has nothing after it and needs no +.
+//! Reports of the keyboard and the mouse never wait for a helper that is too busy to read
+//! them. What it has no room for is lost, and it then lets go of all keys first.
 //! The owner answers over the seat socket: OPEN and then marker W with the new window's
 //! socket, or SHOW for the window that is there.
 //! Any I/O or validation error terminates the session.
@@ -29,6 +31,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 const ASKED: u32 = u32::MAX;
+const CANCEL: u32 = 4;
 const OPEN: u32 = 9;
 const SHOW: u32 = 10;
 
@@ -121,7 +124,7 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
                     x: a as i32,
                     y: b as i32,
                 })?,
-                4 => bridge.input(Input::Cancel)?,
+                CANCEL => bridge.input(Input::Cancel)?,
                 6 => {
                     bridge.input(Input::Cancel)?;
                     bridge.wire.sync()?;
@@ -164,6 +167,8 @@ pub struct Control<'s> {
 }
 pub struct Sender {
     failed: bool,
+    /// The helper has missed a report and still has to let go of all keys.
+    lost: bool,
     hidden: Arc<AtomicBool>,
     stream: UnixStream,
 }
@@ -195,6 +200,7 @@ impl<'s> Control<'s> {
         Ok(Self {
             keys: Sender {
                 failed: false,
+                lost: false,
                 stream: keys,
                 hidden: hidden.clone(),
             },
@@ -230,16 +236,19 @@ impl<'s> Control<'s> {
         Err(invalid("missing desktop stop marker"))
     }
 }
+fn words(op: u32, a: i32, b: i32) -> [u8; 12] {
+    let mut bytes = [0; 12];
+    bytes[..4].copy_from_slice(&op.to_ne_bytes());
+    bytes[4..8].copy_from_slice(&a.to_ne_bytes());
+    bytes[8..].copy_from_slice(&b.to_ne_bytes());
+    bytes
+}
 impl Sender {
     fn request(&mut self, op: u32, a: i32, b: i32) -> Result<()> {
         if self.failed {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let mut bytes = [0; 12];
-        bytes[..4].copy_from_slice(&op.to_ne_bytes());
-        bytes[4..8].copy_from_slice(&a.to_ne_bytes());
-        bytes[8..].copy_from_slice(&b.to_ne_bytes());
-        let result = self.stream.write_all(&bytes);
+        let result = self.stream.write_all(&words(op, a, b));
         self.failed = result.is_err();
         result
     }
@@ -247,15 +256,58 @@ impl Sender {
         if self.hidden.load(Ordering::Acquire) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        match event {
+        let (op, a, b) = match event {
             Input::Key { code, value } if code < 768 && (0..=2).contains(&value) => {
-                self.request(1, i32::from(code), value)
+                (1, i32::from(code), value)
             }
-            Input::Motion { dx, dy } => self.request(2, dx, dy),
-            Input::Wheel { x, y } => self.request(3, x, y),
-            Input::Cancel => self.request(4, 0, 0),
-            _ => Ok(()),
+            Input::Motion { dx, dy } => (2, dx, dy),
+            Input::Wheel { x, y } => (3, x, y),
+            Input::Cancel => (CANCEL, 0, 0),
+            _ => return Ok(()),
+        };
+        self.catch_up()?;
+        self.lost = self.lost || !self.offer(op, a, b)?;
+        Ok(())
+    }
+    /// Whether a report was lost. `catch_up` has to run again soon then, also without
+    /// another report: the lost one can be the release of a key.
+    pub fn has_lost(&self) -> bool {
+        self.lost
+    }
+    /// Lets go of all keys if a report was lost and there is room again.
+    pub fn catch_up(&mut self) -> Result<()> {
+        if self.lost && !self.hidden.load(Ordering::Acquire) {
+            self.lost = !self.offer(CANCEL, 0, 0)?;
         }
+        Ok(())
+    }
+    /// False if there is no room now. A stream socket takes twelve bytes whole or not at all.
+    fn offer(&mut self, op: u32, a: i32, b: i32) -> Result<bool> {
+        if self.failed {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        let bytes = words(op, a, b);
+        // SAFETY: the kernel reads only this array during the call.
+        let sent = unsafe {
+            libc::send(
+                self.stream.as_raw_fd(),
+                bytes.as_ptr().cast(),
+                bytes.len(),
+                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+            )
+        };
+        if sent == bytes.len() as isize {
+            return Ok(true);
+        }
+        let error = match sent {
+            0.. => io::ErrorKind::WriteZero.into(),
+            _ => io::Error::last_os_error(),
+        };
+        if error.kind() == io::ErrorKind::WouldBlock {
+            return Ok(false);
+        }
+        self.failed = true;
+        Err(error)
     }
     /// Starts the browser's window in the desktop, with `line` for its requests and replies.
     pub fn open_window(&mut self, line: &UnixStream) -> Result<()> {
@@ -472,6 +524,39 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_helper_loses_reports_and_then_lets_go_of_the_keys() -> Result<()> {
+        let (stream, mut helper) = UnixStream::pair()?;
+        let mut keys = Sender {
+            failed: false,
+            lost: false,
+            hidden: Arc::default(),
+            stream,
+        };
+        let press = Input::Key { code: 30, value: 1 };
+        let mut sent = 0;
+        while !keys.has_lost() {
+            keys.input(press)?;
+            sent += 1;
+        }
+        // Still no room, and no error that would end the desktop.
+        keys.input(Input::Key { code: 30, value: 0 })?;
+        keys.catch_up()?;
+        assert!(keys.has_lost());
+        let mut read = |count: usize| -> Result<Vec<u8>> {
+            let mut bytes = vec![0; 12 * count];
+            helper.read_exact(&mut bytes)?;
+            Ok(bytes)
+        };
+        assert_eq!(read(sent - 1)?, words(1, 30, 1).repeat(sent - 1));
+        keys.input(press)?;
+        assert!(!keys.has_lost());
+        assert_eq!(read(2)?, [words(CANCEL, 0, 0), words(1, 30, 1)].concat());
+        drop(helper);
+        assert!(keys.input(press).is_err(), "nobody is there any more");
+        Ok(())
+    }
+
+    #[test]
     fn delayed_release_is_never_a_close_vote() -> Result<()> {
         let (stream, mut peer) = UnixStream::pair()?;
         stream.set_nonblocking(true)?;
@@ -479,6 +564,7 @@ mod tests {
             stream,
             hidden: Arc::default(),
             failed: false,
+            lost: false,
         };
         assert_eq!(
             keys.release().unwrap_err().kind(),

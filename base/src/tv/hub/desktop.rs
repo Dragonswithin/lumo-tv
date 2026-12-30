@@ -8,7 +8,9 @@
 //! says that nobody sees the desktop. So no way out needs a word about it. Its last picture
 //! stays here for the return.
 //!
-//! `repair` has the question after a damaged file kept it from opening.
+//! `controls` decides which reports of a keyboard and a mouse the desktop gets. `sheet` has the
+//! pages before it opens: `controls` that about a missing keyboard, `repair` those about a
+//! damaged file.
 use super::{HUB, Input, Key, Row, Tv, Value};
 use crate::language;
 use crate::view::WebView;
@@ -28,6 +30,9 @@ const LIMIT: Duration = Duration::from_secs(50);
 pub(in crate::tv) struct Desktop {
     is_installed: bool,
     run: Option<Run>,
+    /// A keyboard or a mouse is connected over USB.
+    is_wired: bool,
+    reports: controls::Reports,
 }
 
 /// One desktop from its opening to its end, over any number of pauses.
@@ -49,6 +54,8 @@ pub struct Wish {
     pub ticket: u64,
     /// Whether somebody sees it. Otherwise it has to pause.
     pub is_visible: bool,
+    /// Whether it has the keyboard and the mouse. Otherwise no key may be down there.
+    pub has_keys: bool,
 }
 
 impl super::Visit {
@@ -120,11 +127,12 @@ impl Tv {
         });
     }
 
-    /// The keys of the remote control. Home and Exit work as they do in every app. The keys
-    /// of a keyboard don't come this way.
+    /// The keys of the remote control. Home and Exit work as they do in every app. Those of
+    /// a keyboard come this way only until the first picture, see `controls`.
     pub(super) fn desktop_key(&mut self, key: Key) {
-        if key == Key::Back {
-            self.leave_desktop();
+        match key {
+            Key::Back => self.leave_desktop(),
+            _ => self.tap_in_desktop(key),
         }
     }
 
@@ -142,6 +150,7 @@ impl Tv {
     /// too, but a new start of the Hub's process doesn't.
     pub fn desktop_wish(&mut self) -> Option<Wish> {
         let is_visible = self.desktop_shown();
+        let has_keys = self.desktop_has_keys();
         let has_way_back = self.parts.contains(&&HUB) && self.value(&HUB) != 0;
         let run = &mut self.desktop.run;
         run.take_if(|run| !has_way_back || !is_visible && run.until.is_some());
@@ -150,6 +159,7 @@ impl Tv {
         Some(Wish {
             ticket: run.ticket,
             is_visible,
+            has_keys,
         })
     }
 
@@ -244,6 +254,8 @@ impl Tv {
     }
 }
 
-pub(super) mod repair;
+mod controls;
+mod repair;
+pub(super) mod sheet;
 #[cfg(test)]
 mod tests;

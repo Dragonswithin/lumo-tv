@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The LE child has separate input and phone streams. The UI never
-//! waits for the child, even during removal or a radio failure. Each
+//! waits for the child, even during removal or a radio failure. All keys
+//! are let go when the child is gone, before the clean-up after it. Each
 //! device keeps its own modifiers. Mouse reports use the same bounded
 //! queue and display cadence as USB. Only a wakeup crosses the TV bus.
-use super::{Event, Queue, keys::Keys};
+use super::{Queue, keys::Keys};
 use crate::parts::bluetooth;
 use crate::tv::{Order, Tv};
+use lumo_line::hid::Input;
 use lumo_line::radio::{Command, MAX_LINE, News, SAVED};
 use lumo_line::transport::{AWAKE, INPUTS, PHONE};
 use lumo_line::wait;
@@ -39,8 +41,7 @@ pub(crate) struct Totals {
 }
 
 impl Totals {
-    fn accept(&self, report: lumo_line::hid::Input) {
-        use lumo_line::hid::Input;
+    fn accept(&self, report: Input) {
         let (counter, amount) = match report {
             Input::Motion { dx, dy } => (
                 &self.travel,
@@ -85,6 +86,8 @@ struct Exchange {
     news: Vec<News>,
     input: Queue,
     totals: Arc<Totals>,
+    /// No report comes any more, but the clean-up of the radio still runs.
+    cut: bool,
     ended: bool,
 }
 
@@ -102,8 +105,8 @@ impl Exchange {
             News::Input(slot, report) => {
                 let device = keys.get_mut(slot as usize).ok_or(ErrorKind::InvalidData)?;
                 self.totals.accept(report);
-                if let Some(event) = device.accept(report) {
-                    self.input.push(event);
+                if let Some(local) = device.accept(report) {
+                    self.input.push(local);
                 }
                 if std::mem::take(&mut self.input.overrun) {
                     *keys = Default::default();
@@ -252,6 +255,9 @@ impl Visit {
         let worker = thread::Builder::new().name("radio".into()).spawn(move || {
             let result = bluetooth::with_remote().and_then(|(mut child, stream)| {
                 let result = serve(other, &child.socket, Bridge::new(stream)?, &exchange, &wake);
+                // The clean-up can take seconds, and a held key must not type that long.
+                exchange.lock().unwrap().cut = true;
+                wake();
                 result.and(child.stop())
             });
             if let Err(error) = result {
@@ -296,7 +302,7 @@ impl Visit {
             pending.input = Queue::default();
             pending.commands.clear();
             if mode & INPUTS == 0 {
-                let _ = tv.hid(Event::Cancel, Instant::now());
+                let _ = tv.hid_report(Input::Cancel.into(), Instant::now());
             }
         }
         if mode & PHONE == 0 {
@@ -406,7 +412,7 @@ impl Radio {
                 self.retries.fault(Instant::now());
             }
             tv.radio_ended(self.retries.locked);
-            let _ = tv.hid(Event::Cancel, Instant::now());
+            let _ = tv.hid_report(Input::Cancel.into(), Instant::now());
         }
         if mode == 0 {
             if let Some(v) = &mut self.visit {
@@ -449,11 +455,14 @@ impl Radio {
 
     pub fn take(&mut self, tv: &mut Tv, now: Instant) -> Option<Order> {
         let visit = self.visit.as_mut()?;
-        if visit.stopping {
-            return None;
-        }
         let mut pending = visit.shared.lock().unwrap();
-        if pending.ended {
+        if pending.cut && !pending.ended {
+            // Nobody reads `control` now. A signal would fail and look like a wanted stop,
+            // and then `follow` would not count the fault.
+            drop(pending);
+            return tv.hid_report(Input::Cancel.into(), now);
+        }
+        if visit.stopping || pending.ended {
             return None;
         }
         let news = std::mem::take(&mut pending.news);
@@ -477,7 +486,28 @@ impl Radio {
         if !inputs {
             return None;
         }
-        input.and_then(|event| tv.hid(event, now))
+        tv.hid_report(input?, now)
+    }
+
+    /// A radio whose program is gone and whose clean-up still runs.
+    #[cfg(test)]
+    pub(crate) fn cut_off() -> Self {
+        let mut radio = Self::new(|| true);
+        let shared = Shared::default();
+        shared.lock().unwrap().cut = true;
+        radio.visit = Some(Visit {
+            control: UnixStream::pair().unwrap().0,
+            worker: thread::spawn(|| ()),
+            shared,
+            stopping: false,
+            mode: INPUTS | AWAKE,
+        });
+        radio
+    }
+
+    #[cfg(test)]
+    pub(crate) fn counts_a_fault(&self) -> bool {
+        self.visit.as_ref().is_some_and(|visit| !visit.stopping)
     }
 
     /// Only at final shutdown. Standby and the switch close asynchronously.
@@ -497,6 +527,7 @@ impl Drop for Radio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hid::Event;
     use lumo_line::hid::Input;
     #[test]
     fn counts_do_not_cancel_even_when_5500_reports_fit_in_one_frame() {
@@ -517,7 +548,7 @@ mod tests {
         exchange
             .hear(&mut keys, News::Input(1, Input::Key { code: 42, value: 1 }))
             .unwrap();
-        assert!(exchange.input.pop(Instant::now()) == Some(Event::Motion { dx: 0, dy: 0 }));
+        assert!(exchange.input.pop(Instant::now()) == Some(Input::Motion { dx: 0, dy: 0 }.into()));
         assert_eq!(
             exchange.totals.read().to_string(),
             r#"{"reports":5500,"travel":5500,"wheel120":120,"controller":0,"listen":250,"gap_us":9000}"#
@@ -568,9 +599,9 @@ mod tests {
             }
         }
         let now = Instant::now();
-        assert!(p.input.pop(now) == Some(Event::Text('a')));
-        assert!(p.input.pop(now) == Some(Event::Text('A')));
-        assert!(p.input.pop(now) == Some(Event::Cancel));
+        let queued = std::iter::from_fn(|| p.input.pop(now));
+        let events: Vec<Event> = queued.filter_map(|local| local.event).collect();
+        assert!(events == [Event::Text('a'), Event::Text('A'), Event::Cancel]);
         assert!(p.news.is_empty());
         assert!(r.feed(&vec![b'x'; MAX_LINE + 1], &mut p).is_err());
     }

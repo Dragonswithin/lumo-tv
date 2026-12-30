@@ -180,8 +180,9 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
         .map_err(Trouble::from)
         .and_then(|session| {
             stages::over("the session has begun");
-            // None until the tabs run from the image, see `browser::Parts`.
-            visit::serve(owner, session, None)
+            // An image without a browser has none of its parts, and Base says so.
+            let parts = browser::parts(&root, &disk);
+            visit::serve(owner, session, parts.as_ref().map(browser::Paths::borrow))
         });
     // Also after a crash of the desktop. The first failure is the one to report.
     let closed = place.close();

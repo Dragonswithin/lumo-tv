@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Local input for the TV and the accepting foreground page. Never put
-//! these events in a log, a report or a remote readback.
+//! Local input for the TV, the accepting foreground page and the optional
+//! desktop. Never put these events in a log, a report or a remote readback.
+//!
+//! `evdev` reads what is connected over USB, `radio` what Bluetooth brings, and
+//! `keys` finds what a report means to the TV. Both go through a `Queue` to the
+//! main loop, and `Tv::hid_report` decides there who gets each report.
 use crate::controller::Press;
 use crate::keys::Key;
 use crate::refresh::PICTURE;
+use crate::tv::{Order, Tv};
+use lumo_line::hid::Input;
 use std::collections::VecDeque;
 use std::io::{Result, Write};
 use std::os::unix::net::UnixStream;
@@ -51,6 +57,27 @@ pub enum Event {
     Cancel,
 }
 
+/// One report of a local device and what it means to the TV, if anything. The
+/// desktop takes the report itself, because it has its own keyboard layout.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Local {
+    pub report: Input,
+    pub event: Option<Event>,
+}
+
+/// For a report that means the same for every device. A key needs `keys`.
+impl From<Input> for Local {
+    fn from(report: Input) -> Self {
+        let event = match report {
+            Input::Motion { dx, dy } => Some(Event::Motion { dx, dy }),
+            Input::Wheel { x, y } => Some(Event::Wheel { x, y }),
+            Input::Cancel => Some(Event::Cancel),
+            Input::Key { .. } | Input::Controller { .. } => None,
+        };
+        Self { report, event }
+    }
+}
+
 /// The worker and TV exchange one wake and acknowledgment at a time.
 /// Even a busy mouse cannot fill the main channel or delay other sources.
 pub struct Receiver {
@@ -59,11 +86,15 @@ pub struct Receiver {
 }
 
 impl Receiver {
-    /// One event per turn so each gets its own order, just like the remote.
-    pub fn take(&mut self) -> Option<Event> {
-        let event = self.pending.lock().ok()?.pop(Instant::now());
+    /// One report per turn so each gets its own order, just like the remote.
+    pub fn take(&mut self, tv: &mut Tv, now: Instant) -> Option<Order> {
+        let (local, attached) = {
+            let mut queue = self.pending.lock().ok()?;
+            (queue.pop(now), queue.attached)
+        };
         let _ = self.back.write_all(&[1]);
-        event
+        tv.wired_controls(attached);
+        tv.hid_report(local?, now)
     }
 }
 
@@ -87,6 +118,7 @@ pub fn listen(wake: impl Fn() -> bool + Send + 'static) -> Result<Receiver> {
             {
                 // A failed listener must never leave a drag in progress.
                 queue.cancel();
+                queue.attach(false);
                 drop(queue);
                 wake();
             }
@@ -101,66 +133,82 @@ const LIMIT: usize = 256;
 
 #[derive(Default)]
 struct Queue {
-    events: VecDeque<Event>,
+    events: VecDeque<Local>,
     motion: Option<Instant>,
     wheel: Option<Instant>,
     overrun: bool,
+    /// Whether a keyboard or a mouse is connected, and whether that is news.
+    attached: bool,
+    changed: bool,
 }
 
 impl Queue {
     fn cancel(&mut self) {
         self.events.clear();
-        self.events.push_back(Event::Cancel);
+        self.events.push_back(Input::Cancel.into());
     }
 
-    fn push(&mut self, event: Event) {
+    fn attach(&mut self, attached: bool) {
+        self.changed |= self.attached != attached;
+        self.attached = attached;
+    }
+
+    fn push(&mut self, local: Local) {
         if self.overrun {
             return;
         }
         // Accumulate relative reports only up to a press or release.
         // Moving before a click and dragging after it are distinct.
-        if matches!(event, Event::Motion { .. } | Event::Wheel { .. }) {
+        if matches!(local.report, Input::Motion { .. } | Input::Wheel { .. }) {
             for item in self.events.iter_mut().rev() {
-                match (item, event) {
-                    (Event::Motion { dx: x, dy: y }, Event::Motion { dx, dy })
-                    | (Event::Wheel { x, y }, Event::Wheel { x: dx, y: dy }) => {
-                        *x = x.saturating_add(dx);
-                        *y = y.saturating_add(dy);
-                        return;
-                    }
-                    (Event::Motion { .. } | Event::Wheel { .. }, _) => {}
+                let sum = match (item.report, local.report) {
+                    (Input::Motion { dx: x, dy: y }, Input::Motion { dx, dy }) => Input::Motion {
+                        dx: x.saturating_add(dx),
+                        dy: y.saturating_add(dy),
+                    },
+                    (Input::Wheel { x, y }, Input::Wheel { x: dx, y: dy }) => Input::Wheel {
+                        x: x.saturating_add(dx),
+                        y: y.saturating_add(dy),
+                    },
+                    (Input::Motion { .. } | Input::Wheel { .. }, _) => continue,
                     _ => break,
-                }
+                };
+                *item = sum.into();
+                return;
             }
         }
         if self.events.len() == LIMIT {
             self.cancel();
             self.overrun = true;
         } else {
-            self.events.push_back(event);
+            self.events.push_back(local);
         }
     }
 
     /// None means ready. Otherwise sleep until the next movement is due,
     /// or indefinitely (-1) when no event is pending.
     fn wait(&self, now: Instant) -> Option<i32> {
-        let due = match self.events.front() {
-            Some(Event::Motion { .. }) => self.motion?,
-            Some(Event::Wheel { .. }) => self.wheel?,
+        if self.changed {
+            return None;
+        }
+        let due = match self.events.front().map(|local| local.report) {
+            Some(Input::Motion { .. }) => self.motion?,
+            Some(Input::Wheel { .. }) => self.wheel?,
             Some(_) => return None,
             None => return Some(-1),
         };
         (due > now).then(|| (due - now).as_micros().div_ceil(1000).max(1) as i32)
     }
 
-    fn pop(&mut self, now: Instant) -> Option<Event> {
-        let event = self.events.pop_front()?;
-        match event {
-            Event::Motion { .. } => self.motion = Some(now + PICTURE),
-            Event::Wheel { .. } => self.wheel = Some(now + PICTURE),
+    fn pop(&mut self, now: Instant) -> Option<Local> {
+        self.changed = false;
+        let local = self.events.pop_front()?;
+        match local.report {
+            Input::Motion { .. } => self.motion = Some(now + PICTURE),
+            Input::Wheel { .. } => self.wheel = Some(now + PICTURE),
             _ => {}
         }
-        Some(event)
+        Some(local)
     }
 }
 
@@ -168,34 +216,49 @@ impl Queue {
 mod tests {
     use super::*;
 
+    fn key(code: u16, value: i32) -> Local {
+        Local {
+            report: Input::Key { code, value },
+            event: None,
+        }
+    }
+
     #[test]
     fn one_motion_per_picture_even_after_a_late_read_and_a_click_in_between() {
         let mut queue = Queue::default();
         let begin = Instant::now();
         assert!(queue.wait(begin) == Some(-1));
         for _ in 0..1000 {
-            queue.push(Event::Motion { dx: 3, dy: -4 });
-            queue.push(Event::Wheel { x: 0, y: 1 });
+            queue.push(Input::Motion { dx: 3, dy: -4 }.into());
+            queue.push(Input::Wheel { x: 0, y: 1 }.into());
         }
-        queue.push(Event::Button(Button::Left, Press::Down));
-        let second = Event::Motion { dx: 6, dy: 9 };
+        queue.push(key(272, 1));
+        let second = Local::from(Input::Motion { dx: 6, dy: 9 });
         queue.push(second);
-        queue.push(Event::Button(Button::Left, Press::Up));
+        queue.push(key(272, 0));
         assert!(queue.wait(begin).is_none());
         let late = begin + PICTURE * 3;
+        let sum = queue.pop(late).unwrap();
         assert!(
-            queue.pop(late)
+            sum.report
+                == Input::Motion {
+                    dx: 3000,
+                    dy: -4000
+                }
+        );
+        assert!(
+            sum.event
                 == Some(Event::Motion {
                     dx: 3000,
                     dy: -4000
                 })
         );
-        assert!(queue.pop(late) == Some(Event::Wheel { x: 0, y: 1000 }));
-        assert!(queue.pop(late) == Some(Event::Button(Button::Left, Press::Down)));
+        assert!(queue.pop(late) == Some(Input::Wheel { x: 0, y: 1000 }.into()));
+        assert!(queue.pop(late) == Some(key(272, 1)));
         assert!(queue.wait(late).is_some_and(|ms| ms > 0));
         assert!(queue.wait(late + PICTURE).is_none());
         assert!(queue.pop(late + PICTURE) == Some(second));
-        assert!(queue.pop(late + PICTURE) == Some(Event::Button(Button::Left, Press::Up)));
+        assert!(queue.pop(late + PICTURE) == Some(key(272, 0)));
         assert!(queue.wait(late + PICTURE) == Some(-1));
     }
 
@@ -203,12 +266,25 @@ mod tests {
     fn overload_releases_pending_actions_before_the_next_batch() {
         let mut queue = Queue::default();
         for _ in 0..2 * LIMIT {
-            queue.push(Event::Backspace);
+            queue.push(key(14, 1));
         }
         assert!(std::mem::take(&mut queue.overrun));
-        queue.push(Event::Delete);
-        assert!(queue.pop(Instant::now()) == Some(Event::Cancel));
-        assert!(queue.pop(Instant::now()) == Some(Event::Delete));
+        queue.push(key(111, 1));
+        assert!(queue.pop(Instant::now()) == Some(Input::Cancel.into()));
+        assert!(queue.pop(Instant::now()) == Some(key(111, 1)));
         assert!(queue.events.is_empty());
+    }
+
+    #[test]
+    fn a_keyboard_that_comes_or_goes_wakes_the_tv_once() {
+        let mut queue = Queue::default();
+        let now = Instant::now();
+        for attached in [true, false] {
+            queue.attach(attached);
+            assert!(queue.wait(now).is_none());
+            assert!(queue.pop(now).is_none());
+            queue.attach(attached);
+            assert!(queue.wait(now) == Some(-1));
+        }
     }
 }

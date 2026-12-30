@@ -5,9 +5,9 @@ editor, a few tools and later a web browser. It is an optional extra. The base
 never needs it, and it runs on the TV alone. Nothing depends on a computer.
 
 **In development.** The Hub has the card, and Base opens, pauses, resumes and
-ends the desktop [in a guest](#checked-so-far). It only shows a picture: it gets
-no keys and no mouse yet. The card stays hidden while no desktop is installed,
-nothing can install one, and no TV has it.
+ends the desktop and gives it keyboard and mouse [in a guest](#checked-so-far).
+The card stays hidden while no desktop is installed, nothing can install one,
+and no TV has it.
 
 ## What a person gets
 
@@ -18,6 +18,13 @@ nothing can install one, and no TV has it.
   and ends the desktop.
 - Volume, Mute, Power, Input and Menu stay with the TV. While a menu is open,
   the desktop gets no keys.
+- A keyboard and a mouse work over USB or Bluetooth. Without either, a page says
+  so before the desktop opens, with **Not Now** selected and **Open Anyway**
+  below. As soon as one is connected, the desktop opens by itself.
+- **Ctrl+Alt+Home** on the keyboard goes to the Hub, like **Home** on the remote.
+  Not every keyboard has a key for that. Escape belongs to the desktop.
+- With the remote alone, every way out works. Its arrows and OK are arrow keys
+  and Enter in the desktop, to answer a question in a window.
 - **Files** has no trash. Deleting asks first, with No selected, and is for good.
 - **Browser** in the start menu says that it comes in a later version, until the
   tabs work from the installed image.
@@ -49,6 +56,14 @@ picture file, the rectangles that changed and a few fixed numbers. It copies
 those rows before it draws them and never maps the file, so a broken helper that
 shortens the file can't crash Base. It never sees the desktop's own socket.
 Typed keys are never logged, counted by key or shown to an assistant.
+
+A report of a keyboard or a mouse carries both what the device sent and what it
+means to the TV. While somebody sees the desktop and nothing covers it,
+[`controls.rs`](../base/src/tv/hub/desktop/controls.rs) gives it what the device
+sent, because the desktop has its own keyboard layout. When a menu opens or a
+device goes away, all keys in the desktop are released. If the helper in the
+image is too busy to read, reports are lost and the keys are released too. That
+never ends the desktop, so no unsaved work is lost.
 
 In Base, [`tv/hub/desktop.rs`](../base/src/tv/hub/desktop.rs) only says what
 should be: a desktop that somebody sees, a paused one or none. The worker in
@@ -177,8 +192,8 @@ The relays work, but no tab is connected to them yet.
 
 ## What comes next
 
-1. Keyboard and mouse from USB and Bluetooth, the hint without them, and the
-   messages above that need an answer.
+1. The messages above that need an answer. The TV also still turns off after ten
+   minutes without a key, like with any other page of the Hub.
 2. Installing, updating and removing. The first way is a USB file signed with
    the owner's key. Download comes later. An update keeps the old image until the
    new one has shown a picture. Removing keeps Home unless the person chooses
@@ -274,7 +289,30 @@ name server, the websites and the device at home were programs on the computer.
 A finished connection over IPv6 can't be tested there, because the guest's
 virtual network chip leaves out a checksum.
 
-Not tested: the browser's tabs from the mounted image, keyboard and mouse of the
-TV, sound, `Return to Hub`, unsaved work, a real power cut, the PIN lock and
+**Keyboard and mouse** in the same kind of guest, with a virtual USB receiver at
+the TV's own USB driver. For Bluetooth, a small program took the place of
+`lumo-bluetooth` and sent its reports to Base. No radio was used.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| Open the card without a keyboard | The page about it, with **Not Now** selected. Back leads to the card |
+| Plug in the receiver while the page is open | The desktop opens, with its first picture after 4 to 8 s |
+| Start menu, terminal and typing, over USB and over Bluetooth | Commands arrived as they were typed, over USB also with capital letters. OK on the remote is Enter |
+| Menu over the desktop, volume key on the keyboard | What was typed into the menu didn't reach the desktop. The volume key changed the TV's volume |
+| Receiver pulled out, or the Bluetooth program killed, with a key held down | Nothing goes on typing, and both work again afterwards |
+| Ctrl+Alt+Home, then Enter on the card | The Hub, with the desktop frozen, and then the same picture within 0.3 s |
+| **Browser** in the start menu, in an image without tabs | "The browser comes in a later version of Desktop." |
+| **Return to Hub** | The Hub, with nothing left after 1.7 s |
+| Afterwards | The typed test word is neither in the kernel's log nor in the report of the screen |
+
+One of these guests found a fault. After the Bluetooth program was lost,
+Base let go of a held key only when its clean-up was over, which can take
+seconds. Now it does so at once.
+
+A paused program that waits for something is frozen only when it wakes up. None
+of its own code runs then, but it can use up to 10 ms once.
+
+Not tested: a real keyboard, mouse or Bluetooth radio, the browser's tabs from
+the mounted image, sound, unsaved work, a real power cut, the PIN lock and
 standby outside the unit tests, and how fast any of this is on the TV. The
 guest's storage isn't the TV's, so its times say little about it.

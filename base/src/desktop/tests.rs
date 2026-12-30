@@ -68,13 +68,25 @@ fn linked(ticket: u64) -> (Owner, UnixStream) {
         ticket,
         stream,
         is_visible: true,
+        has_keys: false,
         makes_room: false,
     });
     (owner, other)
 }
 
 fn wish(ticket: u64, is_visible: bool) -> Option<DesktopWish> {
-    Some(DesktopWish { ticket, is_visible })
+    Some(DesktopWish {
+        ticket,
+        is_visible,
+        has_keys: false,
+    })
+}
+
+fn with_keys(ticket: u64) -> Option<DesktopWish> {
+    wish(ticket, true).map(|wish| DesktopWish {
+        has_keys: true,
+        ..wish
+    })
 }
 
 fn clock() -> (&'static str, String) {
@@ -184,6 +196,28 @@ fn it_only_hears_what_is_new() {
     owner.obey(None, clock).unwrap();
     let error = Ask::read(&program).err().unwrap();
     assert_eq!(error.kind(), ErrorKind::UnexpectedEof);
+}
+
+#[test]
+fn it_lets_go_of_the_keys_when_the_tv_takes_them_back() {
+    let (mut owner, program) = linked(7);
+    let press = Input::Key { code: 30, value: 1 };
+    owner.pass_on(vec![press]).unwrap();
+    assert!(asked(&program).is_none(), "it doesn't have the keys yet");
+    owner.obey(with_keys(7), clock).unwrap();
+    owner.pass_on(vec![press]).unwrap();
+    assert!(asked(&program) == Some(Ask::Input(press)));
+    for _ in 0..2 {
+        owner.obey(wish(7, true), clock).unwrap();
+        owner.pass_on(vec![press]).unwrap();
+    }
+    assert!(asked(&program) == Some(Ask::Input(Input::Cancel)));
+    assert!(asked(&program).is_none());
+    // A pause does that itself.
+    owner.obey(with_keys(7), clock).unwrap();
+    owner.obey(wish(7, false), clock).unwrap();
+    assert!(asked(&program) == Some(Ask::Pause));
+    assert!(asked(&program).is_none());
 }
 
 #[test]

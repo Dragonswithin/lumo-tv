@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Only the kernel's input devices. No raw HID, receiver commands or
 //! Bluetooth access. Closing a file gives up its EVIOCGRAB automatically.
-use super::{Event, Queue, keys::Keys};
+use super::{Local, Queue, keys::Keys};
 use lumo_line::hid::Input;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result};
@@ -41,7 +41,7 @@ impl Report {
         *sum = sum.saturating_add(value);
     }
 
-    fn end(self, keys: &mut Keys, out: &mut Vec<Event>) {
+    fn end(self, keys: &mut Keys, out: &mut Vec<Local>) {
         let Self {
             dx,
             dy,
@@ -67,7 +67,7 @@ struct State {
 }
 
 impl State {
-    fn feed(&mut self, kind: u16, code: u16, value: i32, out: &mut Vec<Event>) {
+    fn feed(&mut self, kind: u16, code: u16, value: i32, out: &mut Vec<Local>) {
         match (kind, code) {
             (0, 0) => {
                 self.lost = false;
@@ -79,7 +79,7 @@ impl State {
             (0, 3) => {
                 *self = Self::default();
                 self.lost = true;
-                out.push(Event::Cancel);
+                out.push(Input::Cancel.into());
             }
             (1, _) => out.extend(self.keys.accept(Input::Key { code, value })),
             (2, _) => self.report.relative(code, value),
@@ -184,14 +184,14 @@ impl Node {
         unsafe { libc::ioctl(self.file.as_raw_fd(), libc::_IOW::<i32>(E, 0x90), 1) == 0 }
     }
 
-    fn disconnected(&self, out: &mut Vec<Event>) {
+    fn disconnected(&self, out: &mut Vec<Local>) {
         if self.state.keys.active() {
-            out.push(Event::Cancel);
+            out.push(Input::Cancel.into());
         }
     }
 
     /// Bound the work of a single busy device per turn.
-    fn read(&mut self, out: &mut Vec<Event>) -> bool {
+    fn read(&mut self, out: &mut Vec<Local>) -> bool {
         let mut bytes = [0u8; RECORD * 32];
         let count = match self.file.read(&mut bytes) {
             Ok(0) => return false,
@@ -225,7 +225,7 @@ fn sibling(nodes: &[Node], media: &Node) -> bool {
             .any(|n| n.role == Role::Controls && n.port == media.port)
 }
 
-fn discover(nodes: &mut Vec<Node>, out: &mut Vec<Event>) {
+fn discover(nodes: &mut Vec<Node>, out: &mut Vec<Local>) {
     // A detached receiver can lose its siblings in any order.
     for i in (0..nodes.len()).rev() {
         if nodes[i].role == Role::Media && !sibling(nodes, &nodes[i]) {
@@ -316,6 +316,8 @@ pub(super) fn listen(
     let mut fds = Vec::with_capacity(DEVICES + 2);
     let mut batch = Vec::new();
     discover(&mut nodes, &mut batch);
+    // Every other node is a sibling of one with controls.
+    shared.lock().unwrap().attach(!nodes.is_empty());
     loop {
         let timeout = if waiting {
             -1
@@ -361,6 +363,7 @@ pub(super) fn listen(
         if changed {
             changes = watch()?;
             discover(&mut nodes, &mut batch);
+            shared.lock().unwrap().attach(!nodes.is_empty());
         }
         if !batch.is_empty() {
             let mut queue = shared.lock().unwrap();
@@ -380,9 +383,13 @@ pub(super) fn listen(
 mod tests {
     use super::*;
     use crate::controller::Press;
-    use crate::hid::{Button, Key};
+    use crate::hid::{Button, Event, Key};
     use std::io::Write;
     use std::os::fd::OwnedFd;
+
+    fn events(out: &[Local]) -> Vec<Event> {
+        out.iter().filter_map(|local| local.event).collect()
+    }
 
     #[test]
     fn only_external_complete_controls_and_a_matching_sibling() {
@@ -440,7 +447,7 @@ mod tests {
         drop(writer);
         while node.read(&mut out) {}
         node.disconnected(&mut out);
-        assert!(out == [Event::Key(Key::Louder, Press::Down), Event::Cancel]);
+        assert!(events(&out) == [Event::Key(Key::Louder, Press::Down), Event::Cancel]);
         let (_, mut fresh) = fake_node(Role::Media);
         assert!(fresh.state.keys.key(115, 2).is_none());
         assert!(fresh.state.keys.key(115, 0).is_none());
@@ -467,12 +474,13 @@ mod tests {
             state.feed(kind, code, value, &mut out);
         }
         assert!(
-            out == [
-                Event::Button(Button::Back, Press::Down),
-                Event::Cancel,
-                Event::Button(Button::Forward, Press::Down),
-                Event::Button(Button::Forward, Press::Up),
-            ]
+            events(&out)
+                == [
+                    Event::Button(Button::Back, Press::Down),
+                    Event::Cancel,
+                    Event::Button(Button::Forward, Press::Down),
+                    Event::Button(Button::Forward, Press::Up),
+                ]
         );
     }
 
@@ -496,11 +504,12 @@ mod tests {
         state.feed(2, 8, -2, &mut out);
         state.feed(0, 0, 0, &mut out);
         assert!(
-            out == [
-                Event::Motion { dx: 6, dy: -7 },
-                Event::Wheel { x: 120, y: -22 },
-                Event::Wheel { x: 0, y: -240 }
-            ]
+            events(&out)
+                == [
+                    Event::Motion { dx: 6, dy: -7 },
+                    Event::Wheel { x: 120, y: -22 },
+                    Event::Wheel { x: 0, y: -240 }
+                ]
         );
     }
 }

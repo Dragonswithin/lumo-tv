@@ -3376,6 +3376,26 @@ The browser comes in a later version of Desktop.
 El navegador llegará en una versión posterior del escritorio.
 Le navigateur arrivera dans une prochaine version du bureau.
 
+Desktop needs a keyboard and a mouse
+El escritorio necesita un teclado y un ratón
+Le bureau a besoin d’un clavier et d’une souris
+
+Connect them over USB, or pair them in the menu under Bluetooth. Desktop then opens by itself.
+Conéctelos por USB o vincúlelos en el menú, en Bluetooth. El escritorio se abre después solo.
+Connectez-les en USB ou jumelez-les dans le menu, sous Bluetooth. Le bureau s’ouvre ensuite seul.
+
+Connect them over USB. Desktop then opens by itself.
+Conéctelos por USB. El escritorio se abre después solo.
+Connectez-les en USB. Le bureau s’ouvre ensuite seul.
+
+Open Anyway
+Abrir de todos modos
+Ouvrir quand même
+
+You can look at Desktop and leave it with Back or Home.
+Puede ver el escritorio y salir con Atrás o Inicio.
+Vous pouvez voir le bureau et le quitter avec Retour ou Accueil.
+
 Repair
 Reparar
 Réparer

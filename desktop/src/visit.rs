@@ -21,6 +21,8 @@ const FIRST: Duration = Duration::from_secs(45);
 /// The window manager draws a black picture before the wallpaper is there. Base gets the
 /// first one with something on it, and after this time whatever there is.
 const BARE: Duration = Duration::from_secs(10);
+/// How soon to look for room again when the helper has missed a report.
+const AGAIN: Duration = Duration::from_millis(50);
 /// Longer than the in-desktop script waits for its programs after the helper has ended.
 const LAST: Duration = Duration::from_secs(6);
 enum Finish {
@@ -196,6 +198,10 @@ fn live(
                 None => return Ok(Finish::Gone),
             }
         }
+        // It may have been too busy for the last reports of the keyboard and the mouse.
+        if keys.catch_up().is_err() {
+            return Ok(Finish::Gone);
+        }
         if frames.browser_asked() && browser.open(owner, keys).is_err() {
             return Ok(Finish::Gone);
         }
@@ -210,7 +216,9 @@ fn live(
             browser.watch(&mut tabs);
             due_at = browser.due();
         }
+        let again = (visible && keys.has_lost()).then_some(AGAIN);
         let wait = due_at.map(|at| at.saturating_duration_since(Instant::now()));
+        let wait = wait.into_iter().chain(again).min();
         let [asked, picture, notified] =
             ready_with([owner.as_raw_fd(), channel, monitor], &mut tabs, wait)?;
         if tabs.iter().any(|fd| fd.revents != 0) || due_at.is_some_and(|at| at <= Instant::now()) {

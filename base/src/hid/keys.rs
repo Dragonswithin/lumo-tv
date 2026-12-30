@@ -2,7 +2,8 @@
 //! Linux input event codes. Every device starts with all controls up.
 //! A repeat without the original press is ignored, including after a
 //! disconnect or a lost report.
-use super::{Button, Event, Key, Press};
+use super::{Button, Event, Key, Local, Press};
+use lumo_line::hid::Input;
 
 #[derive(Default)]
 pub(super) struct Keys {
@@ -13,17 +14,21 @@ pub(super) struct Keys {
 impl Keys {
     /// Map reports from a single device. Controllers have to be taken
     /// explicitly by a foreground app and cannot steer TV settings.
-    pub(super) fn accept(&mut self, input: lumo_line::hid::Input) -> Option<Event> {
-        use lumo_line::hid::Input;
-        match input {
-            Input::Key { code, value } => self.key(code.into(), value),
-            Input::Motion { dx, dy } => Some(Event::Motion { dx, dy }),
-            Input::Wheel { x, y } => Some(Event::Wheel { x, y }),
+    /// A press or a release that means nothing to the TV can still be one
+    /// for the desktop, which has shortcuts and layouts of its own.
+    pub(super) fn accept(&mut self, report: Input) -> Option<Local> {
+        match report {
+            Input::Key { code, value } => {
+                let press = self.change(code.into(), value)?;
+                let event = self.meaning(code.into(), press);
+                (event.is_some() || press != Press::Held).then_some(Local { report, event })
+            }
             Input::Controller { .. } => None,
             Input::Cancel => {
                 *self = Self::default();
-                Some(Event::Cancel)
+                Some(report.into())
             }
+            Input::Motion { .. } | Input::Wheel { .. } => Some(report.into()),
         }
     }
 
@@ -35,23 +40,41 @@ impl Keys {
         self.down != [0; 5]
     }
 
-    pub(super) fn key(&mut self, code: usize, value: i32) -> Option<Event> {
+    /// What a key means to the TV alone.
+    #[cfg(test)]
+    pub(super) fn key(&mut self, code: u16, value: i32) -> Option<Event> {
+        self.accept(Input::Key { code, value })?.event
+    }
+
+    /// No accessory switches the TV off, so its keys for that never count.
+    fn change(&mut self, code: usize, value: i32) -> Option<Press> {
+        if matches!(code, 116 | 142 | 143 | 205) {
+            return None;
+        }
         let word = self.down.get_mut(code / 64)?;
         let bit = 1 << (code % 64);
         let was = *word & bit != 0;
-        let press = match (value, was) {
+        match (value, was) {
             (1, false) => {
                 *word |= bit;
-                Press::Down
+                Some(Press::Down)
             }
             (0, true) => {
                 *word &= !bit;
-                Press::Up
+                Some(Press::Up)
             }
-            (2, true) => Press::Held,
-            _ => return None,
-        };
+            (2, true) => Some(Press::Held),
+            _ => None,
+        }
+    }
 
+    fn meaning(&mut self, code: usize, press: Press) -> Option<Event> {
+        let either = |codes: [usize; 2]| codes.iter().any(|&code| self.held(code));
+        // Ctrl+Alt+Home is the way to the Hub on a keyboard without a key for it,
+        // also from a desktop that takes every other key or doesn't answer.
+        if code == 102 && either([29, 97]) && either([56, 100]) {
+            return (press != Press::Held).then_some(Event::Key(Key::Home, press));
+        }
         // Only arrows and text editing repeat. In particular the receiver
         // must never turn a held volume button into a stream of changes.
         if let Some(key) = match code {
@@ -147,6 +170,42 @@ mod tests {
         assert!(keys.key(102, 1) == Some(Event::Boundary { end: false }));
         assert!(keys.key(107, 1) == Some(Event::Boundary { end: true }));
         assert!(keys.key(172, 1) == Some(Event::Key(Key::Home, Press::Down)));
+    }
+
+    #[test]
+    fn control_and_alt_make_home_the_hub_key() {
+        let mut keys = Keys::default();
+        for code in [97, 56] {
+            assert!(keys.key(102, 1) != Some(Event::Key(Key::Home, Press::Down)));
+            assert!(keys.key(102, 0).is_none());
+            assert!(keys.key(code, 1).is_none());
+        }
+        assert!(keys.key(102, 1) == Some(Event::Key(Key::Home, Press::Down)));
+        assert!(keys.key(102, 2).is_none());
+        assert!(keys.key(102, 0) == Some(Event::Key(Key::Home, Press::Up)));
+    }
+
+    #[test]
+    fn a_key_without_a_meaning_for_the_tv_is_still_reported_once() {
+        let mut keys = Keys::default();
+        let mut reported = |code, value| keys.accept(Input::Key { code, value });
+        for (code, value, counts) in [
+            (29, 1, true),
+            (29, 2, false),
+            (46, 1, true),
+            (46, 1, false),
+            (46, 0, true),
+            (29, 0, true),
+            (29, 0, false),
+            (116, 1, false),
+            (400, 1, false),
+        ] {
+            let local = reported(code, value);
+            assert_eq!(local.is_some(), counts);
+            assert!(local.is_none_or(|local| {
+                local.event.is_none() && local.report == Input::Key { code, value }
+            }));
+        }
     }
 
     #[test]

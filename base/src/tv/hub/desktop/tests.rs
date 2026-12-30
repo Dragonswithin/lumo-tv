@@ -56,11 +56,12 @@ pub(super) fn draw(tv: &mut Tv) {
 pub(super) fn tv(now: Instant) -> Tv {
     let mut tv = Tv::new(Settings::default(), now);
     tv.found(vec![&HUB, &PLAYER]);
+    tv.wired_controls(true);
     show_hub(&mut tv, ROOT, now);
     tv
 }
 
-fn opened(now: Instant) -> (Tv, u64) {
+pub(super) fn opened(now: Instant) -> (Tv, u64) {
     let mut tv = tv(now);
     tv.act_in_hub(Key::Ok, false, now);
     let ticket = tv.desktop_wish().unwrap().ticket;
@@ -79,8 +80,13 @@ fn note(tv: &Tv) -> String {
     }
 }
 
-fn wish(ticket: u64, is_visible: bool) -> Option<Wish> {
-    Some(Wish { ticket, is_visible })
+/// Without a word about the keys, which `controls` has tests for.
+fn wished(tv: &mut Tv) -> Option<(u64, bool)> {
+    tv.desktop_wish().map(|wish| (wish.ticket, wish.is_visible))
+}
+
+fn wish(ticket: u64, is_visible: bool) -> Option<(u64, bool)> {
+    Some((ticket, is_visible))
 }
 
 #[test]
@@ -117,7 +123,7 @@ fn the_picture_fills_the_screen_after_it_has_come() {
     assert_eq!(tv.desktop_wish(), None);
     tv.act_in_hub(Key::Ok, false, now);
     let ticket = tv.desktop_wish().unwrap().ticket;
-    assert_eq!(tv.desktop_wish(), wish(ticket, true));
+    assert_eq!(wished(&mut tv), wish(ticket, true));
     assert_eq!(tv.hub_frame().unwrap().web, Some(WebView::Opening));
     tv.desktop_picture(ticket + 1, frame());
     assert_eq!(tv.hub_frame().unwrap().web, Some(WebView::Opening));
@@ -132,7 +138,7 @@ fn the_picture_fills_the_screen_after_it_has_come() {
     assert_eq!(tv.foreground().as_deref(), Some(CARD));
     // After that there is no limit any more.
     tv.check_hub_time(now + 2 * LIMIT);
-    assert_eq!(tv.desktop_wish(), wish(ticket, true));
+    assert_eq!(wished(&mut tv), wish(ticket, true));
 }
 
 #[test]
@@ -162,9 +168,9 @@ fn every_way_out_pauses_it_and_the_card_brings_it_back() {
     ];
     for (i, leave) in ways.into_iter().enumerate() {
         let (mut tv, ticket) = opened(now);
-        assert_eq!(tv.desktop_wish(), wish(ticket, true), "{i}");
+        assert_eq!(wished(&mut tv), wish(ticket, true), "{i}");
         leave(&mut tv, now);
-        assert_eq!(tv.desktop_wish(), wish(ticket, false), "{i}");
+        assert_eq!(wished(&mut tv), wish(ticket, false), "{i}");
         assert_ne!(tv.foreground().as_deref(), Some(CARD), "{i}");
         // It crossed with the pause and is the newest one.
         let last = frame();
@@ -175,7 +181,7 @@ fn every_way_out_pauses_it_and_the_card_brings_it_back() {
         show_hub(&mut tv, ROOT, now);
         assert_eq!(note(&tv), "Paused", "{i}");
         tv.act_in_hub(Key::Ok, false, now);
-        assert_eq!(tv.desktop_wish(), wish(ticket, true), "{i}");
+        assert_eq!(wished(&mut tv), wish(ticket, true), "{i}");
         assert_eq!(tv.hub_frame().unwrap().web, Some(WebView::Ready(last)));
     }
 }
@@ -187,7 +193,7 @@ fn a_menu_covers_it_without_a_pause() {
     tv.press(Key::Menu, now);
     assert!(tv.menu().is_some());
     assert!(tv.hub_frame().unwrap().covered);
-    assert_eq!(tv.desktop_wish(), wish(ticket, true));
+    assert_eq!(wished(&mut tv), wish(ticket, true));
     assert_eq!(tv.foreground(), None);
 }
 
@@ -196,7 +202,7 @@ fn it_ends_with_the_hubs_switch_and_not_with_its_process() {
     let now = Instant::now();
     let (mut tv, ticket) = opened(now);
     tv.hub_running(false, now);
-    assert_eq!(tv.desktop_wish(), wish(ticket, false));
+    assert_eq!(wished(&mut tv), wish(ticket, false));
     tv.hub_running(true, now);
     tv.settings.set(&HUB, Input::APP, 0);
     assert_eq!(tv.desktop_wish(), None);
@@ -249,7 +255,7 @@ fn unsaved_work_is_on_the_card_until_somebody_looks() {
     tv.desktop_unsaved(ticket);
     assert_eq!(note(&tv), "Unsaved changes");
     tv.act_in_hub(Key::Ok, false, now);
-    assert_eq!(tv.desktop_wish(), wish(ticket, true));
+    assert_eq!(wished(&mut tv), wish(ticket, true));
     tv.act_in_hub(Key::Back, false, now);
     assert_eq!(note(&tv), "Paused");
 }

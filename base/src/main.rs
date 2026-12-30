@@ -494,8 +494,7 @@ fn stay(
             Ok(Event::Hid) => programs
                 .hid
                 .as_mut()
-                .and_then(hid::Receiver::take)
-                .and_then(|event| tv.hid(event, Instant::now())),
+                .and_then(|hid| hid.take(&mut tv, Instant::now())),
             Ok(Event::Key(key, Press::Down)) => tv.physical_press(key, Instant::now()),
             Ok(Event::Call(place)) if tv.is_asleep() => wake_for(place, &mut tv),
             Ok(Event::Call(_)) => tv.press(Key::Power, Instant::now()),

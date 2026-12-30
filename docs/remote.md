@@ -52,7 +52,9 @@ list, including the consumer controls of a matching Logi Bolt receiver.
 It leaves the receiver’s management interfaces alone. Unplugging cancels
 held actions. Home, the arrows, Enter and Escape work like Home, the
 arrows, OK and Back. Use the US layout in an open Lumo text box. Local
-typing stays out of logs and assistant reports.
+typing stays out of logs and assistant reports. Ctrl+Alt+Home works like Home
+on a keyboard without that key. [Lumo Desktop](desktop.md) gets every other key
+itself while it is on the screen, except volume, Mute, Menu and Home.
 
 Move the mouse to show the pointer in Hub, Player, the TV menu or the
 input cards. Click to choose an item. The wheel moves through a list.

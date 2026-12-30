@@ -3,7 +3,7 @@
 //! point at a row. A redraw, timeout or a key on another remote never can.
 use super::{Key, Order, Tv};
 use crate::controller::Press;
-use crate::hid::{Button, Event};
+use crate::hid::{Button, Event, Local};
 use crate::view::{Scene, Target, Targets, View};
 use crate::{HEIGHT, WIDTH};
 use std::time::{Duration, Instant};
@@ -240,6 +240,15 @@ impl Tv {
             Key::Up
         };
         self.act(key, None, now)
+    }
+
+    /// One report of a keyboard, a mouse or another local device. While the
+    /// optional desktop has them, it gets nearly all of their reports itself.
+    pub fn hid_report(&mut self, local: Local, now: Instant) -> Option<Order> {
+        if self.desktop_takes(local, now) {
+            return None;
+        }
+        self.hid(local.event?, now)
     }
 
     /// One event from a local device. There is no text buffer outside

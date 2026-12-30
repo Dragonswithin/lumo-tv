@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Starts the optional desktop, pauses it and ends it. `Tv::desktop_wish` says what should
-//! run, and `Owner::follow` compares that with what it has asked for so far. The messages
-//! are in `lumo_line::desktop`.
+//! run, and `Owner::follow` compares that with what it has asked for so far. It also passes
+//! on the reports of the keyboard and the mouse that `Tv` has left for the desktop, and lets
+//! go of all keys there when the TV takes them back. The messages are in
+//! `lumo_line::desktop`.
 //!
 //! The TV's main loop only sends sixteen bytes at a time and never waits. A thread of each
 //! visit starts `lumo-desktop open`, reads its news, copies the changed rows out of the
@@ -11,6 +13,7 @@
 use lumo_base::note;
 use lumo_base::tv::{DesktopWish, Tv};
 use lumo_line::desktop::{self, Ask, End, HEIGHT, Health, News, Rect, WIDTH, Why};
+use lumo_line::hid::Input;
 use lumo_line::web::{Frame, MAGIC, Message};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Result};
@@ -48,6 +51,7 @@ struct Line {
     ticket: u64,
     stream: UnixStream,
     is_visible: bool,
+    has_keys: bool,
     /// It has been asked to make room, and nobody has seen it since.
     makes_room: bool,
 }
@@ -118,7 +122,9 @@ impl Owner {
             tv.desktop_installed(desktop::is_installed(&self.program, &self.folder));
         }
         let wish = tv.desktop_wish();
+        let reports = tv.desktop_reports();
         let done = self.obey(wish, || tv.clock_for_programs());
+        let done = done.and_then(|()| self.pass_on(reports));
         if let (Some(wish), Err(why)) = (wish, done) {
             tv.desktop_ended(wish.ticket, Some(why), now);
         }
@@ -137,12 +143,23 @@ impl Owner {
     ) -> std::result::Result<(), Why> {
         self.line
             .take_if(|line| wish.is_none_or(|wish| wish.ticket != line.ticket));
-        let Some(DesktopWish { ticket, is_visible }) = wish else {
+        let Some(DesktopWish {
+            ticket,
+            is_visible,
+            has_keys,
+        }) = wish
+        else {
             return Ok(());
         };
         if let Some(line) = &mut self.line {
+            let had_keys = std::mem::replace(&mut line.has_keys, has_keys);
             if line.is_visible == is_visible {
-                return Ok(());
+                // A menu is over it now. A pause lets go of the keys itself.
+                let is_taken = is_visible && had_keys && !has_keys;
+                return match is_taken {
+                    true => self.tell(ticket, Ask::Input(Input::Cancel)),
+                    false => Ok(()),
+                };
             }
             line.is_visible = is_visible;
             line.makes_room = false;
@@ -156,6 +173,16 @@ impl Owner {
             note!("Desktop can't start: {error}");
             Why::Other
         })
+    }
+
+    /// What came before the TV took the keys back is dropped, not kept for later.
+    fn pass_on(&mut self, reports: Vec<Input>) -> std::result::Result<(), Why> {
+        for report in reports {
+            if let Some(line) = self.line.as_ref().filter(|line| line.has_keys) {
+                self.tell(line.ticket, Ask::Input(report))?;
+            }
+        }
+        Ok(())
     }
 
     /// A desktop that doesn't listen any more has to go.
@@ -208,6 +235,7 @@ impl Owner {
             ticket,
             stream,
             is_visible: true,
+            has_keys: false,
             makes_room: false,
         });
         Ok(())

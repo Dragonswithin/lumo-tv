@@ -63,7 +63,7 @@ pub(super) struct Visit {
     account: Option<web::Account>,
     locks: Option<locks::Sheet>,
     review: Option<locks::Review>,
-    repair: Option<Box<desktop::repair::Sheet>>,
+    sheet: Option<Box<desktop::sheet::Sheet>>,
     read_web: bool,
     history: Vec<Place>,
     name: String,
@@ -103,7 +103,7 @@ impl Visit {
         self.account = None;
         self.locks = None;
         self.review = None;
-        self.repair = None;
+        self.sheet = None;
         self.web_offers.clear();
         let current = self.place();
         let keep = match step {
@@ -267,7 +267,7 @@ impl Tv {
             || visit.locks.is_some()
             || visit.review.is_some()
             || visit.account.is_some()
-            || visit.repair.is_some()
+            || visit.sheet.is_some()
         {
             return None;
         }
@@ -462,7 +462,7 @@ impl Tv {
             && !visit.has_app()
             && visit.account.is_none()
             && visit.locks.is_none()
-            && visit.repair.is_none()
+            && visit.sheet.is_none()
         {
             let name = visit.name.clone();
             self.request_hub(&name, Move::Refresh, None, now);
@@ -500,6 +500,7 @@ impl Tv {
     }
 
     pub(super) fn check_hub_time(&mut self, now: Instant) {
+        self.await_controls(now);
         if self
             .hub
             .as_ref()
@@ -698,8 +699,8 @@ impl Tv {
             self.account_key(key, linear);
             return None;
         }
-        if visit.repair.is_some() && key != Key::Exit {
-            self.repair_key(key, linear);
+        if visit.sheet.is_some() && key != Key::Exit {
+            self.sheet_key(key, linear, now);
             return None;
         }
         match key {
@@ -753,7 +754,7 @@ impl Tv {
                 self.open_player(now)
             }
             desktop::LINK if matches!(name.as_str(), ROOT | "apps") && id == CARD => {
-                self.open_desktop(now)
+                self.choose_desktop(now)
             }
             locks::LINK if name == "apps" && id == locks::LINK => {
                 visit.show_locks();
@@ -931,7 +932,7 @@ impl Tv {
                 + usize::from(photo.is_some())
                 + usize::from(visit.locks.is_some())
                 + usize::from(visit.account.is_some())
-                + usize::from(visit.repair.is_some())
+                + usize::from(visit.sheet.is_some())
                 + usize::from(visit.has_app()),
             page,
             focus: visit.focus,

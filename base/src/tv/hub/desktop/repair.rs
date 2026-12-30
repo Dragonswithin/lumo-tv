@@ -3,32 +3,20 @@
 //! failed because of it. A check comes first and changes nothing. Then a page asks whether
 //! to repair, says what can be lost, and has **Not Now** selected.
 //!
-//! The page is local. The Hub's own process can't bring it up or answer it. It covers the
-//! page with the card and gives it back. Whoever leaves early changes nothing about the work:
-//! a check is harmless, and a repair goes on to its end. The next desktop waits for both.
+//! `sheet` shows the pages. Whoever leaves early changes nothing about the work: a check is
+//! harmless, and a repair goes on to its end. The next desktop waits for both.
 //! `desktop/care.rs` beside `main.rs` starts the program.
-use super::super::Visit;
-use super::{Key, Row, Tv, Value};
+use super::Tv;
+use super::sheet::{self, Sheet};
 use lumo_line::desktop::{Care, Health};
 use lumo_line::page::Page;
 use std::time::Instant;
 
-/// No page of the Hub's process has this name, and it must not look like one of its cards.
-const PAGE: &str = "repair";
 const REPAIRED: &str = "The files of Desktop are repaired.";
 const FAILED: &str = "The files of Desktop can’t be checked now. Restart the TV and try again.";
 
-#[derive(Clone, Debug)]
-pub(in crate::tv::hub) struct Sheet {
-    step: Step,
-    /// What lies below: its name, its rows and the one that was chosen.
-    name: String,
-    page: Page,
-    focus: Option<usize>,
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Step {
+pub(super) enum Step {
     /// The number tells this work from an earlier one that nobody waits for any more.
     Working {
         care: Care,
@@ -40,7 +28,7 @@ enum Step {
 }
 
 impl Step {
-    fn page(self) -> Page {
+    pub(super) fn page(self) -> Page {
         let (title, rows): (_, &[(&str, &str, &str)]) = match self {
             Self::Working {
                 care: Care::Check, ..
@@ -89,49 +77,7 @@ impl Step {
                 )],
             ),
         };
-        let row = |&(id, title, help): &(&str, &str, &str)| {
-            let value = Value::Page {
-                id: super::LINK.into(),
-                summary: String::new(),
-            };
-            Row::new(id, title, value).with_help(help)
-        };
-        Page {
-            title: title.into(),
-            rows: rows.iter().map(row).collect(),
-            ..Page::default()
-        }
-    }
-}
-
-impl Visit {
-    fn show_step(&mut self, step: Step) {
-        let page = step.page();
-        match &mut self.repair {
-            Some(sheet) => {
-                sheet.step = step;
-                self.page = page;
-            }
-            None => {
-                self.repair = Some(Box::new(Sheet {
-                    step,
-                    name: std::mem::replace(&mut self.name, PAGE.into()),
-                    page: std::mem::replace(&mut self.page, page),
-                    focus: self.focus,
-                }));
-            }
-        }
-        self.focus = Some(0);
-        self.presented = false;
-    }
-
-    fn leave_repair(&mut self) {
-        if let Some(sheet) = self.repair.take() {
-            (self.name, self.page, self.focus) = (sheet.name, sheet.page, sheet.focus);
-            self.presented = false;
-            // The inventory may have changed meanwhile.
-            self.read_web = true;
-        }
+        sheet::page(title, rows)
     }
 }
 
@@ -144,36 +90,26 @@ impl Tv {
     fn work_on_desktop(&mut self, care: Care) {
         let Some(visit) = &mut self.hub else { return };
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
-        visit.show_step(Step::Working {
+        visit.show_step(sheet::Step::Repair(Step::Working {
             care,
             ticket: self.hub_ticket,
             has_begun: false,
-        });
+        }));
     }
 
-    pub(in crate::tv::hub) fn repair_key(&mut self, key: Key, linear: bool) {
-        let Some(visit) = &mut self.hub else { return };
-        let Some(sheet) = &visit.repair else { return };
-        match key {
-            Key::Left | Key::Right | Key::Up | Key::Down => visit.move_focus(key, linear),
-            Key::Ok if !visit.presented => return,
-            Key::Ok if sheet.step == Step::Asking && visit.focus == Some(1) => {
-                return self.work_on_desktop(Care::Repair);
-            }
-            Key::Ok | Key::Back => visit.leave_repair(),
-            _ => return,
-        }
-        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+    /// Somebody has chosen Repair. Only the question has it.
+    pub(super) fn repair_desktop(&mut self) {
+        self.work_on_desktop(Care::Repair);
     }
 
     /// Work that nobody has begun yet. Ask only while no program of the desktop runs.
     pub fn desktop_care(&mut self) -> Option<(u64, Care)> {
-        let sheet = self.hub.as_mut()?.repair.as_mut()?;
-        let Step::Working {
+        let sheet = self.hub.as_mut()?.sheet.as_mut()?;
+        let sheet::Step::Repair(Step::Working {
             care,
             ticket,
             has_begun,
-        } = &mut sheet.step
+        }) = &mut sheet.step
         else {
             return None;
         };
@@ -183,22 +119,26 @@ impl Tv {
     /// The work is over. Without an answer the program couldn't do it.
     pub fn desktop_cared(&mut self, done: u64, health: Option<Health>, now: Instant) {
         let Some(visit) = &mut self.hub else { return };
-        let care = match visit.repair.as_ref().map(|sheet| sheet.step) {
-            Some(Step::Working { care, ticket, .. }) if ticket == done => care,
+        let is_work = |sheet: &Sheet| match sheet.step {
+            sheet::Step::Repair(Step::Working { care, ticket, .. }) => Some((care, ticket)),
+            _ => None,
+        };
+        let care = match visit.sheet.as_deref().and_then(is_work) {
+            Some((care, ticket)) if ticket == done => care,
             // Somebody has left. The next opening says how it went.
             _ => return,
         };
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         match health {
-            Some(Health::Repairable) => visit.show_step(Step::Asking),
-            Some(Health::Hopeless) => visit.show_step(Step::Hopeless(care)),
+            Some(Health::Repairable) => visit.show_step(sheet::Step::Repair(Step::Asking)),
+            Some(Health::Hopeless) => visit.show_step(sheet::Step::Repair(Step::Hopeless(care))),
             Some(Health::Sound) => {
-                visit.leave_repair();
+                visit.leave_sheet();
                 self.open_desktop(now);
                 self.say(REPAIRED, now);
             }
             None => {
-                visit.leave_repair();
+                visit.leave_sheet();
                 self.say(FAILED, now);
             }
         }
@@ -207,6 +147,7 @@ impl Tv {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Key;
     use super::super::tests::{draw, tv};
     use super::*;
     use crate::language::{Language, check, speak, tell};
