@@ -247,6 +247,21 @@ fn unsaved_work_is_on_the_card_until_somebody_looks() {
 }
 
 #[test]
+fn the_browser_entry_has_an_answer_for_whoever_chose_it() {
+    let now = Instant::now();
+    let (mut tv, ticket) = opened(now);
+    tv.desktop_no_browser(ticket + 1, now);
+    assert!(tv.notice.is_none());
+    tv.desktop_no_browser(ticket, now);
+    assert_eq!(tv.notice.take().unwrap().0, NO_BROWSER);
+    assert!(tv.desktop_shown());
+    // It can cross with the way out.
+    tv.act_in_hub(Key::Back, false, now);
+    tv.desktop_no_browser(ticket, now);
+    assert!(tv.notice.is_none());
+}
+
+#[test]
 fn a_locked_desktop_asks_for_the_pin_every_time() {
     let now = Instant::now();
     let mut tv = tv(now);
@@ -274,12 +289,14 @@ fn a_locked_desktop_asks_for_the_pin_every_time() {
 #[test]
 fn every_reason_has_words_in_every_language() {
     use crate::language::{Language, check, speak, tell};
-    for text in
-        Why::ALL
-            .map(words)
-            .into_iter()
-            .chain([NAME, HELP, "Unsaved changes", "Ready", "Paused"])
-    {
+    for text in Why::ALL.map(words).into_iter().chain([
+        NAME,
+        HELP,
+        NO_BROWSER,
+        "Unsaved changes",
+        "Ready",
+        "Paused",
+    ]) {
         speak(Language::Spanish, || tell(text));
         speak(Language::French, || tell(text));
     }

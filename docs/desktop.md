@@ -18,6 +18,9 @@ nothing can install one, and no TV has it.
   and ends the desktop.
 - Volume, Mute, Power, Input and Menu stay with the TV. While a menu is open,
   the desktop gets no keys.
+- **Files** has no trash. Deleting asks first, with No selected, and is for good.
+- **Browser** in the start menu says that it comes in a later version, until the
+  tabs work from the installed image.
 - Documents live in Home, one file of 512 MB on the TV. Downloads is the only
   folder that the desktop and its browser share.
 - The network has its own switch and is off at first. The home network needs a
@@ -31,7 +34,7 @@ nothing can install one, and no TV has it.
 | --- | --- | --- |
 | [`lumo-desktop`](../desktop/src/main.rs) | root | Checks and mounts the files, starts, pauses and ends the session |
 | Its monitor, the same program | root | Watches the session and cleans up if anything else dies |
-| Session | 7349 | labwc, LXQt, the programs and the picture helper |
+| Session | 7349 | labwc, LXQt, the programs and [the helper](../desktop/src/bin/bridge-guest.rs) |
 | Browser tab: page view, page, network | 26189, 26190, 26191 | One web engine for each live tab |
 | Relay for the Internet and for the home network | 26200, 26201 | The only way out |
 | Base | root | Card, picture, keys, sound and questions |
@@ -51,6 +54,12 @@ In Base, [`tv/hub/desktop.rs`](../base/src/tv/hub/desktop.rs) only says what
 should be: a desktop that somebody sees, a paused one or none. The worker in
 [`desktop.rs`](../base/src/desktop.rs) compares this with what it last told the
 program, so another input, Cast or standby pauses the desktop like Home does.
+
+A program of the desktop can ask `lumo-desktop` for one thing only, the browser.
+It sends one byte to the helper's socket, and no answer comes back. What it asks
+for is decided outside. Nothing starts the browser's window yet. When the tabs
+exist, `lumo-desktop` starts it at the first request and not with the desktop,
+because it needs memory and time.
 
 The card's name inside Lumo is `web.desktop`. An older Hub refuses its whole
 list of cards if one has an unknown kind of name, and that Hub may be the
@@ -155,30 +164,28 @@ is simulated at each step of making Home, and a full disk, a wrong or cut
 image, a Home with errors, a second desktop and a busy loop device are refused
 without changing a file.
 
-`desktop/tests/guest.sh` opens an image in one private guest without network,
-sound or window. A small program stands in for Base. These runs were before the
-change that waits for the wallpaper.
+**Without Base** in one private guest without network, sound or window, a small
+program (`desktop/examples/visit.rs`) stands in for it. This is the image packed
+with gzip, with the helper of this repository.
 
 | In the guest, December 30, 2026 | Result |
 | --- | --- |
-| Open to the first picture | 24 to 25 s. That one shows only the background, the panel and icons follow. The limit is 45 s |
-| Pause, twice | 6 to 8 ms, then no change for 3 s although the mouse was moved |
-| Resume, twice | Answered within 1 ms. The next mouse movement changed the picture |
+| Open to the first picture with the wallpaper, from an empty file cache | 5.9 and 6.1 s. The goal is 8 s, the limit 45 s |
+| Pause and resume, four times | At most 7 ms and 1 ms, then no change for 3 s although the mouse was moved |
+| **Browser** chosen in the start menu with mouse and keys | The request arrives within 15 ms |
 | End | About 0.5 s |
 | Afterwards | No process, mount, loop device or control group left |
 | Window manager, helper, monitor, `lumo-desktop` or the stand-in for Base killed | Nothing left. Opening again right after `lumo-desktop` was killed works |
 | In use with no window open | 8 programs with 20 tasks, at most 39 open files in one. The limits of 240 and 400 were in force |
 
-The first guest found that a killed monitor left its empty control groups. They
-are now removed. A second guest repeated that crash, the crash of `lumo-desktop`
-and the whole visit, this time also reading the loop devices while the desktop
-was open. The other three crashes ran before that change and without that
-reading.
+Where the 6 s go: 0.1 s for stamp, Home, mounts and the session, 2.5 to 3 s for
+the scripts before the window manager starts, 1 to 1.5 s until it is ready, and
+1.2 s until the wallpaper is there.
 
-The image was the one with SHA-256 `a83def07...`, without `e2fsck`.
+An earlier image, packed with xz, needed 24 to 25 s.
 
 **From the card in the Hub**, with the real Base, a virtual phone as the remote
-and the newer image (`b408a91f...`, with `e2fsck`):
+and an image still packed with xz (`b408a91f...`, with `e2fsck`):
 
 | In the closed guest, December 30, 2026 | Result |
 | --- | --- |

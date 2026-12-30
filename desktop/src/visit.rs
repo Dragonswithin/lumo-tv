@@ -4,6 +4,7 @@
 //! what the desktop's helper reports over `channel`. If Base goes away, the desktop ends.
 use crate::channel::{Control, Receiver, Sender};
 use crate::session::{Decision, Session};
+use crate::stages;
 use crate::trouble::Trouble;
 pub use lumo_line::desktop::{Ask, News};
 use lumo_line::desktop::{HEIGHT, Rect, WIDTH};
@@ -78,6 +79,7 @@ fn run(owner: &UnixStream, session: &Session, shown: &mut bool) -> Result<Finish
     if let Some(finish) = first(channel, end)? {
         return Ok(finish);
     }
+    stages::over("the helper is connected to the window manager");
     let Ok(control) = Control::for_session(session) else {
         return Ok(Finish::Gone);
     };
@@ -85,6 +87,7 @@ fn run(owner: &UnixStream, session: &Session, shown: &mut bool) -> Result<Finish
     if let Some(finish) = first(channel, end)? {
         return Ok(finish);
     }
+    stages::over("the window manager has drawn");
     let patience = end.min(Instant::now() + BARE);
     loop {
         match frames.poll(Duration::ZERO) {
@@ -100,6 +103,7 @@ fn run(owner: &UnixStream, session: &Session, shown: &mut bool) -> Result<Finish
             Err(_) => return Ok(Finish::Gone),
         }
     }
+    stages::over("there is a wallpaper, Base gets the picture");
     News::Picture(frames.picture()?).write(owner)?;
     News::Changed(vec![Rect {
         x: 0,
@@ -192,7 +196,12 @@ fn live(
 /// Lets the helper go on and passes a change to Base if there is one. None if it is gone.
 fn change(owner: &UnixStream, frames: &mut Receiver<'_>) -> Result<Option<bool>> {
     match frames.poll(Duration::ZERO) {
-        Ok(None) => Ok(Some(false)),
+        Ok(None) => {
+            if frames.browser_asked() {
+                News::NoBrowser.write(owner)?;
+            }
+            Ok(Some(false))
+        }
         Ok(Some(update)) => {
             News::Changed(update.damage).write(owner)?;
             Ok(Some(true))

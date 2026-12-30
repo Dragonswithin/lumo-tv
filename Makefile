@@ -13,6 +13,7 @@ home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
 base_tasks := fetch-base fetch-bluetooth fetch-cast-media build-cast-media build-cast-release test-cast-player check-line-users test-base test-web test-player check-player-server check-player-mp4 check-player-versions check-player-vp9 check-player-uhd check-player-conversion check-player-portrait check-player-discovery check-player-service check-player-change check-player-interruption check-player-seek check-player-access check-player-hub check-player-captions check-player-library check-player-music check-player-books check-player-pictures fetch-player-navidrome check-player-navidrome check-player-immich check-player-files fetch-player-roots check-player-arm build-player check-player-release build-player-release build-base build-player-inspector build-web-inspector check-base-remote check-first-phone check-base-rights \
               test-hub check-hub-assistant check-hub-core check-hub-arm check-hub-rights \
               build-hub build-hub-catalog build-hub-inspector build-hub-release check-hub-release build-base-update build-part-update
+.PHONY: test-desktop build-desktop build-desktop-helper
 .PHONY: $(home_tasks) $(base_tasks) build-web-release check-release-assets
 help:
 	@echo 'Lumo TV development checks for the existing M60-D1 firmware'
@@ -31,6 +32,9 @@ help:
 	@echo 'make check-base-rights   Check that the phone control gives up root and keeps its files'
 	@echo 'make test-hub         Test the optional Lumo Hub input, its store and local apps'
 	@echo 'make test-web         Check the Web Engine controller, packaging and stdio MCP'
+	@echo 'make test-desktop     Check the program of the optional Lumo Desktop'
+	@echo 'make build-desktop OUT=FOLDER   Build that program and its stand-in for Base for the TV'
+	@echo 'make build-desktop-helper IMAGE=FILE OUT=FOLDER   Build the program inside the desktop image'
 	@echo 'make test-player      Test Lumo Player and its stand-in server on loopback'
 	@echo 'make check-player-vp9         Check original VP9 packets, seeks and ten-bit conversion'
 	@echo 'make check-player-portrait    Compare rotated and upright phone pictures from Jellyfin'
@@ -109,6 +113,15 @@ $(home_tasks):
 check-release-assets:
 	@python3 -BI tools/test_release_assets.py
 	@python3 -BI tools/test_unreleased.py
+
+test-desktop:
+	@bash desktop/build.sh test
+
+build-desktop:
+	@bash desktop/build.sh arm "$(OUT)"
+
+build-desktop-helper:
+	@bash desktop/build.sh helper "$(OUT)" "$(IMAGE)"
 
 build-web-release:
 	@bash web/build.sh

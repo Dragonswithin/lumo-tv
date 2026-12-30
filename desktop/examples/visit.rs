@@ -2,8 +2,10 @@
 //! Stands in for Base in a private ARM guest. Never for a TV.
 //!
 //!     visit PROGRAM walk PICTURE.ppm    open, look, pause, resume, end
+//!     visit PROGRAM browser PICTURE.ppm choose Browser in the start menu
 //!     visit PROGRAM crash PART          open, then kill base, program, monitor, helper or manager
 //!
+//! `walk` also says when each program started, beside the steps that `lumo-desktop` prints.
 //! Each run ends with a look for anything that is left: processes of the desktop's users,
 //! mounts, loop devices, control groups. It prints numbers and fixed words only.
 use lumo_desktop::disk::{self, Kernel, Loops};
@@ -210,11 +212,30 @@ fn clean(before: &BTreeMap<String, String>) -> Result<()> {
     }
 }
 
+/// When the kernel started each program of the desktop, in milliseconds after `lumo-desktop`.
+fn starts(main: i32) -> Result<()> {
+    let start = |id: i32| {
+        let text = fs::read_to_string(format!("/proc/{id}/stat")).ok()?;
+        let after = text.rsplit(") ").next()?.split(' ').nth(19)?;
+        after.parse::<u64>().ok()
+    };
+    let begin = start(main).ok_or_else(|| wrong("lumo-desktop is gone"))?;
+    let list = processes().into_iter().filter(|p| p.user == USER);
+    let mut list: Vec<_> = list.filter_map(|p| Some((start(p.id)?, p.name))).collect();
+    list.sort();
+    for (at, name) in list {
+        // The kernel of the TV counts 100 of these ticks a second.
+        println!("{:>6} ms  {name} started", at.saturating_sub(begin) * 10);
+    }
+    Ok(())
+}
+
 fn walk(program: &str, path: &str) -> Result<()> {
     let mut visit = Visit::open(program)?;
     println!("first picture after {} ms", visit.first()?.as_millis());
-    // The first picture is only the background. The programs still come up.
-    let changes = visit.settle(15)?;
+    starts(visit.program.id() as i32)?;
+    // The panel and the icons still come.
+    let changes = visit.settle(5)?;
     let edges = visit.save(path)?;
     println!("settled after {changes} changes, {edges} edges in the picture");
     if edges < 1000 {
@@ -291,6 +312,38 @@ fn walk(program: &str, path: &str) -> Result<()> {
         .ok_or_else(|| wrong("a bad end"))
 }
 
+/// With the pointer and the keyboard, as a person does it. The start menu is in the lower
+/// left corner of the picture and opens with its first entry selected.
+fn browser(program: &str, path: &str) -> Result<()> {
+    const BUTTON: u16 = 0x110;
+    let mut visit = Visit::open(program)?;
+    visit.first()?;
+    visit.settle(3)?;
+    let motion = |dx, dy| Ask::Input(Input::Motion { dx, dy }).send(&visit.line);
+    let press = |code| -> Result<()> {
+        for value in [1, 0] {
+            Ask::Input(Input::Key { code, value }).send(&visit.line)?;
+        }
+        Ok(())
+    };
+    motion(-4000, -4000)?;
+    motion(50, 1044)?;
+    press(BUTTON)?;
+    visit.settle(3)?;
+    // Editor, Pictures, Terminal, Browser.
+    for _ in 0..4 {
+        press(108)?;
+    }
+    visit.settle(1)?;
+    visit.save(path)?;
+    press(28)?;
+    let took = visit.until(|news| matches!(news, News::NoBrowser))?;
+    println!("Browser answered in {} ms", took.as_millis());
+    Ask::Close(End::Update).send(&visit.line)?;
+    visit.until(|news| matches!(news, News::Ended(None)))?;
+    visit.program.wait().map(|_| ())
+}
+
 fn crash(program: &str, part: &str) -> Result<()> {
     let mut visit = Visit::open(program)?;
     visit.first()?;
@@ -341,8 +394,13 @@ fn main() -> Result<()> {
     }
     match args[..] {
         [program, "walk", path] => walk(program, path)?,
+        [program, "browser", path] => browser(program, path)?,
         [program, "crash", part] => crash(program, part)?,
-        _ => return Err(wrong("visit PROGRAM walk PICTURE | crash PART")),
+        _ => {
+            return Err(wrong(
+                "visit PROGRAM walk PICTURE | browser PICTURE | crash PART",
+            ));
+        }
     }
     clean(&before)
 }

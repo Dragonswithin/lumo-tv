@@ -6,9 +6,11 @@
 //! The owner sends a separate socket for seat requests (three u32s) with marker I.
 //! Each unsolicited frame has a count and x,y,width,height tuples. The next
 //! poll sends + to release the held frame. Only one may be outstanding.
+//! The count ASKED is no frame: a program in the desktop asks for the browser. It can come
+//! between any two frames, has nothing after it and needs no +.
 //! Any I/O or validation error terminates the session.
 #[cfg(feature = "inside")]
-use crate::Bridge;
+use crate::{Bridge, request::Requests};
 use crate::{HEIGHT, Input, Rect, WIDTH, invalid};
 use lumo_line::desktop::{receive_file, send_file};
 use std::fs::File;
@@ -21,6 +23,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
+#[cfg(feature = "inside")]
+use std::time::Instant;
+
+const ASKED: u32 = u32::MAX;
 
 fn number(stream: &mut &UnixStream) -> Result<u32> {
     let mut raw = [0; 4];
@@ -61,6 +67,7 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
     send_file(stream, b"L", Some(bridge.layer.reader.as_fd()))?;
     let input = receive_file(stream, b'I', false)?;
     let mut input = &UnixStream::from(std::os::fd::OwnedFd::from(input));
+    let mut requests = Requests::open()?;
     let mut wakes = 0u32;
     let mut ready = true;
     loop {
@@ -82,6 +89,7 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
             watch(input.as_raw_fd()),
             watch(stream.as_raw_fd()),
             watch(if ready { bridge.wire.fd() } else { -1 }),
+            watch(requests.socket.as_raw_fd()),
         ];
         wait(&mut fds, -1)?;
         wakes = wakes.wrapping_add(1);
@@ -122,6 +130,9 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
                 _ => return Err(invalid("bad desktop input")),
             }
         }
+        if fds[3].revents != 0 && requests.browser(Instant::now())? {
+            stream.write_all(&ASKED.to_ne_bytes())?;
+        }
         if fds[1].revents != 0 {
             let mut ack = [0];
             stream.read_exact(&mut ack)?;
@@ -148,6 +159,7 @@ pub struct Receiver<'s> {
     stream: &'s UnixStream,
     pixels: File,
     held: bool,
+    asked: bool,
 }
 
 impl<'s> Control<'s> {
@@ -178,6 +190,7 @@ impl<'s> Control<'s> {
                 stream,
                 pixels,
                 held: false,
+                asked: false,
             },
         })
     }
@@ -193,13 +206,12 @@ impl<'s> Control<'s> {
     pub fn stop(self) -> Result<()> {
         let (keys, mut frames) = self.split();
         keys.stop()?;
-        // Drain one outstanding frame and the stop marker, so a fixture
+        // Drain one outstanding frame, a request and the stop marker, so a fixture
         // can safely reuse its original stream for a second connection.
-        for _ in 0..2 {
-            match frames.read_frame() {
-                Ok(None) => return Ok(()),
-                Ok(Some(_)) => (),
-                Err(e) => return Err(e),
+        for _ in 0..3 {
+            let n = number(&mut frames.stream)?;
+            if n != ASKED && frames.read_frame(n)?.is_none() {
+                return Ok(());
             }
         }
         Err(invalid("missing desktop stop marker"))
@@ -260,6 +272,10 @@ impl Receiver<'_> {
     pub fn picture(&self) -> Result<File> {
         self.pixels.try_clone()
     }
+    /// Whether somebody has asked for the browser since the last call. `poll` finds out.
+    pub fn browser_asked(&mut self) -> bool {
+        std::mem::take(&mut self.asked)
+    }
     /// Acknowledge only after all reads of the previous Update have ended.
     pub fn poll(&mut self, timeout: Duration) -> Result<Option<Update<'_>>> {
         if self.hidden.load(Ordering::Acquire) {
@@ -278,7 +294,12 @@ impl Receiver<'_> {
         if self.hidden.load(Ordering::Acquire) {
             return Err(io::ErrorKind::WouldBlock.into());
         }
-        self.read_frame()?
+        let n = number(&mut self.stream)?;
+        if n == ASKED {
+            self.asked = true;
+            return Ok(None);
+        }
+        self.read_frame(n)?
             .map(Some)
             .ok_or(io::ErrorKind::UnexpectedEof.into())
     }
@@ -298,8 +319,7 @@ impl Receiver<'_> {
             }],
         })
     }
-    fn read_frame(&mut self) -> Result<Option<Update<'_>>> {
-        let n = number(&mut self.stream)?;
+    fn read_frame(&mut self, n: u32) -> Result<Option<Update<'_>>> {
         if n == 0 {
             return Ok(None);
         }
@@ -392,6 +412,10 @@ mod tests {
         for field in [1, 1, 0, 1, 1] {
             word(&mut reply, field);
         }
+        // A request comes between two frames and changes nothing about them.
+        (&a).write_all(&ASKED.to_ne_bytes())?;
+        assert!(owner.poll(Duration::ZERO)?.is_none());
+        assert!(owner.frames.browser_asked() && !owner.frames.browser_asked());
         (&a).write_all(&reply)?;
         let frame = owner.poll(Duration::ZERO)?.unwrap();
         assert_eq!(frame.damage[0].x, 1);

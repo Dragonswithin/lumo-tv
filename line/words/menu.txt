@@ -3372,6 +3372,10 @@ Desktop can’t open now. Restart the TV and try again.
 El escritorio no se puede abrir ahora. Reinicie la TV e inténtelo de nuevo.
 Le bureau ne peut pas s’ouvrir maintenant. Redémarrez la TV et réessayez.
 
+The browser comes in a later version of Desktop.
+El navegador llegará en una versión posterior del escritorio.
+Le navigateur arrivera dans une prochaine version du bureau.
+
 # Lumo Player
 
 Lumo Player

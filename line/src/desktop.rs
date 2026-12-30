@@ -205,6 +205,8 @@ pub enum News {
     Unsaved(End),
     /// Memory is short while the desktop is paused. Base decides what to ask.
     Memory,
+    /// Somebody has chosen the browser in the start menu, and this desktop has none yet.
+    NoBrowser,
     /// `None` for a normal end.
     Ended(Option<Why>),
 }
@@ -223,6 +225,7 @@ impl News {
                 End::from_number(reason).ok_or_else(|| invalid("unknown reason to close"))?,
             ),
             [6, 0, 0, 0] => Self::Memory,
+            [8, 0, 0, 0] => Self::NoBrowser,
             [7, 0, 0, 0] => Self::Ended(None),
             [7, number, 0, 0] => Self::Ended(Some(
                 Why::ALL
@@ -250,6 +253,7 @@ impl News {
             Self::Resumed => [4, 0, 0, 0],
             Self::Unsaved(reason) => [5, *reason as u32, 0, 0],
             Self::Memory => [6, 0, 0, 0],
+            Self::NoBrowser => [8, 0, 0, 0],
             Self::Ended(why) => [7, why.map_or(0, |why| why as u32), 0, 0],
         };
         stream.write_all(&bytes(words))
@@ -445,6 +449,8 @@ mod tests {
         assert!(matches!(News::read(&b)?, News::Changed(r) if r == [rect; 3]));
         News::Unsaved(End::Timer).write(&a)?;
         assert!(matches!(News::read(&b)?, News::Unsaved(End::Timer)));
+        News::NoBrowser.write(&a)?;
+        assert!(matches!(News::read(&b)?, News::NoBrowser));
         for why in Why::ALL.map(Some).into_iter().chain([None]) {
             News::Ended(why).write(&a)?;
             assert!(matches!(News::read(&b)?, News::Ended(end) if end == why));
@@ -454,7 +460,8 @@ mod tests {
             [2, 4097, 0, 0],
             [1, 1280, 720, 0],
             [7, 11, 0, 0],
-            [8, 0, 0, 0],
+            [8, 1, 0, 0],
+            [9, 0, 0, 0],
         ] {
             (&a).write_all(&bytes(words))?;
             assert!(News::read(&b).is_err());

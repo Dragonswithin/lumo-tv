@@ -91,6 +91,7 @@ impl Owner {
                 (ticket, if asks { self.tell(ticket, ask) } else { Ok(()) })
             }
             Event::News(ticket, News::Unsaved(_)) => return tv.desktop_unsaved(ticket),
+            Event::News(ticket, News::NoBrowser) => return tv.desktop_no_browser(ticket, now),
             Event::News(..) => return,
             Event::Ended(ticket, why) => {
                 if let Some(why) = why {

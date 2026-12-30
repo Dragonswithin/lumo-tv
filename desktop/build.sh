@@ -6,6 +6,9 @@
 #                               e2fsck and about 600 MB below /var/tmp
 #   desktop/build.sh arm OUT    lumo-desktop and the guest's stand-in for Base, `visit`, for
 #                               the TV into the folder OUT
+#   desktop/build.sh helper OUT IMAGE   bridge-guest, the program inside the image, into the
+#                               folder OUT. It uses the shared libraries that IMAGE, a
+#                               desktop.squashfs, already has
 #
 # Like tools/base.sh it uses the locked crates and the locked toolchain that `make fetch` put
 # into sources/. LUMO_SOURCES can name another folder. The image has its own recipe in the
@@ -24,6 +27,22 @@ printf '%s\n' '[source.crates-io]' 'replace-with = "vendor"' '[source.vendor]' \
     "directory = \"$sources/vendor\"" > "$CARGO_HOME/config.toml"
 flags=(--quiet --locked --offline --manifest-path desktop/Cargo.toml)
 
+# The locked Rust library for the TV's processor, and what both ARM builds have in common.
+cpu=armv7-unknown-linux-musleabihf
+arm() {
+    local sum url kit rust
+    read -r sum _ url < <(grep "rust-std-.*-$cpu" tools/sources.lock)
+    kit=$sources/${url##*/}
+    rust=$(cut -d- -f3 <<< "${url##*/}")
+    [[ $(rustc --version) == "rustc $rust "* ]] || { echo "Rust $rust is needed." >&2; exit 2; }
+    echo "$sum  $kit" | sha256sum --quiet --strict --check
+    mkdir "$work/arm"
+    bsdtar -xf "$kit" --strip-components=2 -C "$work/arm" --include "*/rust-std-$cpu/lib/*"
+    export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/arm \
+        -C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096 \
+        --remap-path-prefix=$root=/lumo --remap-path-prefix=$work=/build $1"
+}
+
 case "${1:-} $#" in
     'test 1')
         cargo fmt --manifest-path desktop/Cargo.toml --check
@@ -34,17 +53,7 @@ case "${1:-} $#" in
         python3 -BI desktop/home/make.py "$root/desktop/home/empty.bin" --check ;;
     'arm 2')
         out=$(realpath -m -- "$2")
-        cpu=armv7-unknown-linux-musleabihf
-        read -r sum _ url < <(grep "rust-std-.*-$cpu" tools/sources.lock)
-        kit=$sources/${url##*/}
-        rust=$(cut -d- -f3 <<< "${url##*/}")
-        [[ $(rustc --version) == "rustc $rust "* ]] || { echo "Rust $rust is needed." >&2; exit 2; }
-        echo "$sum  $kit" | sha256sum --quiet --strict --check
-        mkdir "$work/arm"
-        bsdtar -xf "$kit" --strip-components=2 -C "$work/arm" --include "*/rust-std-$cpu/lib/*"
-        export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/arm \
-            -C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096 \
-            -C target-feature=+crt-static --remap-path-prefix=$root=/lumo --remap-path-prefix=$work=/build"
+        arm '-C target-feature=+crt-static'
         cargo build "${flags[@]}" --no-default-features --release --target "$cpu" --bins --example visit
         made=$CARGO_TARGET_DIR/$cpu/release
         ! readelf -lWd "$made/lumo-desktop" | grep -Eq 'INTERP|NEEDED' ||
@@ -52,5 +61,20 @@ case "${1:-} $#" in
         mkdir -p -- "$out"
         install -m 755 "$made/lumo-desktop" "$made/examples/visit" "$out/"
         stat -c '%9s  %n' "$out/lumo-desktop" ;;
-    *) sed -n '5,8p' "$0" >&2; exit 2 ;;
+    'helper 3')
+        out=$(realpath -m -- "$2")
+        unsquashfs -q -n -no-xattrs -d "$work/image" "$(realpath -e -- "$3")" \
+            lib/ld-musl-armhf.so.1 usr/lib/libgcc_s.so.1 usr/lib/libxkbcommon.so.0 \
+            'usr/lib/libxkbcommon.so.0.*' > /dev/null
+        mkdir "$work/link"
+        ln -s "$work/image/lib/ld-musl-armhf.so.1" "$work/link/libc.so"
+        ln -s "$work/image/usr/lib/libgcc_s.so.1" "$work/link/libgcc_s.so"
+        ln -s "$(realpath -e -- "$work/image/usr/lib/libxkbcommon.so.0")" "$work/link/libxkbcommon.so"
+        arm "-C target-feature=-crt-static -C link-self-contained=yes -L native=$work/link \
+            -C link-arg=--dynamic-linker=/lib/ld-musl-armhf.so.1"
+        cargo build "${flags[@]}" --release --target "$cpu" --bin bridge-guest
+        mkdir -p -- "$out"
+        install -m 755 "$CARGO_TARGET_DIR/$cpu/release/bridge-guest" "$out/"
+        readelf -lWd "$out/bridge-guest" | grep -E 'interpreter|NEEDED' ;;
+    *) sed -n '5,11p' "$0" >&2; exit 2 ;;
 esac

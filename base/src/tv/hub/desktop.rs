@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 /// Where the card leads. The Hub's own process can't send a row with it, see `valid_page`.
 pub(super) const LINK: &str = "tv.desktop";
 const HELP: &str = "Files and a text editor";
+const NO_BROWSER: &str = "The browser comes in a later version of Desktop.";
 /// The desktop's own program gives up after 45 seconds and knows the reason. This is for a
 /// program that hangs.
 const LIMIT: Duration = Duration::from_secs(50);
@@ -168,6 +169,18 @@ impl Tv {
     pub fn desktop_unsaved(&mut self, ticket: u64) {
         if let Some(run) = self.desktop.run.as_mut().filter(|run| run.ticket == ticket) {
             run.is_unsaved = true;
+        }
+    }
+
+    /// Somebody who sees the desktop has chosen the browser, and there is none yet.
+    pub fn desktop_no_browser(&mut self, ticket: u64, now: Instant) {
+        let is_open = self
+            .desktop
+            .run
+            .as_ref()
+            .is_some_and(|run| run.ticket == ticket);
+        if is_open && self.desktop_shown() {
+            self.say(NO_BROWSER, now);
         }
     }
 

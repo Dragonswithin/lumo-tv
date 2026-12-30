@@ -7,6 +7,7 @@
 //! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
 //! reported to Base as `News::Ended` with the reason in its `Trouble`.
 use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
+use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
 use lumo_desktop::{Trouble, browser, home, place::Place};
@@ -21,7 +22,9 @@ use std::process::ExitCode;
 const WORKSPACE_MIB: u32 = BROWSER_SESSION_MIB - 256;
 
 /// The first process of the desktop. It starts the programs, waits up to 40 seconds for
-/// them and then runs the helper on the channel. The helper ends with the window manager.
+/// the window manager and then runs the helper on the channel. For **Sharper text** it
+/// waits until the window manager has the other size. The helper ends with the window
+/// manager.
 /// If the others are still there three seconds later, the helper itself has failed.
 const START: &str = r#"
 set -u
@@ -30,11 +33,11 @@ export XKB_DEFAULT_LAYOUT="$2" XKB_DEFAULT_VARIANT="$3"
 /bin/bash /usr/local/bin/lumo-session "$1" "$2" "$3" "$4" "$5" </dev/null >/dev/null 2>&1 &
 desktop=$!
 for ((i = 0; i < 400; i++)); do
-    [[ -e /run/user/lumo-ready && -S /run/user/wayland-0 ]] && break
+    [[ -S /run/user/wayland-0 && ( $1 == 1280 || -e /run/user/lumo-ready ) ]] && break
     kill -0 "$desktop" 2>/dev/null || exit 1
     sleep .1
 done
-[[ -e /run/user/lumo-ready ]] || exit 1
+[[ -S /run/user/wayland-0 ]] || exit 1
 /usr/local/bin/bridge-guest --channel
 for ((i = 0; i < 30; i++)); do
     if ! kill -0 "$desktop" 2>/dev/null; then
@@ -120,13 +123,17 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
     if lumo_line::reset::pending(Path::new(lumo_line::reset::BASE))? {
         return Err(Trouble::Other(Error::other("the TV is being reset")));
     }
+    stages::begin();
     let store = Store::open(Path::new(FOLDER))?;
     let image = store.image()?;
     let needed = u64::from(PRESSURE_MIB + WORKSPACE_MIB) << 20;
     if session::memory_sample().is_none_or(|sample| sample.available < needed) {
         return Err(Trouble::NoMemory);
     }
-    let place = Place::make(&store, &image, home::open(store.folder())?)?;
+    let home = home::open(store.folder())?;
+    stages::over("the stamp and Home are right");
+    let place = Place::make(&store, &image, home)?;
+    stages::over("the image and Home are mounted");
     let (root, disk) = (place.image(), place.disk());
     let mut argv = vec!["/bin/bash", "-c", START, "desktop"];
     argv.extend(wishes);
@@ -136,7 +143,10 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
     };
     let visit = Session::spawn(folders, BROWSER_SESSION_MIB, &argv)
         .map_err(Trouble::from)
-        .and_then(|session| visit::serve(owner, session));
+        .and_then(|session| {
+            stages::over("the session has begun");
+            visit::serve(owner, session)
+        });
     // Also after a crash of the desktop. The first failure is the one to report.
     let closed = place.close();
     visit?;
