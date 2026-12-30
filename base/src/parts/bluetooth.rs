@@ -335,6 +335,43 @@ fn spawn(mode: Option<&str>) -> Result<(UnixStream, Child)> {
     Ok((socket, child))
 }
 
+/// Run once at Base startup, even if the settings now say Off. A normal
+/// exit, or a boot where Bluetooth has never run, needs no worker at all.
+pub fn recover() -> Result<()> {
+    for (path, owner, directory) in [
+        (TEMP, 0, true),
+        (RUN, USER, true),
+        ("/tmp/lumo-bluetooth/run/active", USER, false),
+    ] {
+        let info = match fs::symlink_metadata(path) {
+            Ok(info) => info,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        if info.uid() != owner
+            || (if directory {
+                !info.is_dir() || info.mode() & 0o7777 != 0o700
+            } else {
+                !info.is_file() || info.mode() & 0o7777 != 0o600 || info.len() != 0
+            })
+        {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+    }
+    // A worker killed by parent-death signal can still have a bounded
+    // USB transfer in flight. Allow for its final read before claiming.
+    let deadline = Instant::now() + Duration::from_millis(900);
+    loop {
+        match spawn(Some("clean")) {
+            Ok((_channel, child)) => return reap(child),
+            Err(e) if e.kind() == ErrorKind::ResourceBusy && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(40))
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn reap(mut child: Child) -> Result<()> {
     let deadline = Instant::now() + Duration::from_millis(3800);
     loop {

@@ -64,6 +64,32 @@ impl Links {
         file.take((MAX * 2 + 1) as u64).read_to_end(&mut data)?;
         self.restore(&data)
     }
+    /// Marker lifetime includes even the very first command. A stopped
+    /// parent cannot run its Drop handler, but the next Base can see this
+    /// file without holding the interface or reading any device data.
+    pub fn mark(&self) -> io::Result<()> {
+        let path = self.volatile.ok_or(ErrorKind::InvalidInput)?.join("active");
+        let marker = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => fs::symlink_metadata(path)?,
+            Err(e) => return Err(e),
+        };
+        if !marker.is_file() || marker.len() != 0 || marker.mode() & 0o777 != 0o600 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        Ok(())
+    }
+    pub fn finish(&self) -> io::Result<()> {
+        if !self.idle() || self.expecting {
+            return Err(ErrorKind::ConnectionAborted.into());
+        }
+        fs::remove_file(self.volatile.ok_or(ErrorKind::InvalidInput)?.join("active"))
+    }
     fn restore(&mut self, bytes: &[u8]) -> io::Result<()> {
         if bytes.len() > MAX * 2 || !bytes.len().is_multiple_of(2) {
             return Err(ErrorKind::InvalidData.into());
@@ -126,16 +152,18 @@ impl Links {
         Ok(())
     }
     pub fn command(&mut self, op: u16) {
-        match op {
-            0x200d => self.expecting = true,
-            0x200e => self.expecting = false,
-            _ => {}
+        if op == 0x200d {
+            self.expecting = true;
         }
     }
     /// Inspect only type, length, status, role and handle. Discard unknown
     /// data without handing a payload to the host parser.
     pub fn accept(&mut self, kind: PacketKind, bytes: &[u8]) -> io::Result<bool> {
         match (kind, bytes) {
+            // Connection creation failed, or the controller acknowledged
+            // cancellation. A queued cancel alone does not mean it stopped.
+            (PacketKind::Event, [0x0f, 4, 1..=255, _, 0x0d, 0x20])
+            | (PacketKind::Event, [0x0e, 4, _, 0x0e, 0x20, 0 | 0x0c]) => self.expecting = false,
             (PacketKind::Event, [0x3e, n, 1 | 10, 0, lo, hi, role, ..])
                 if *n as usize + 2 == bytes.len() =>
             {
@@ -295,6 +323,22 @@ mod tests {
                 .unwrap()
         );
         assert!(links.idle());
+    }
+    #[test]
+    fn cancel_requires_the_controller_to_acknowledge_it() {
+        let mut links = Links::default();
+        links.command(0x200d);
+        links.command(0x200e);
+        assert!(links.expecting);
+        links
+            .accept(PacketKind::Event, &[0x0e, 4, 1, 0x0e, 0x20, 0])
+            .unwrap();
+        assert!(!links.expecting);
+        links.command(0x200d);
+        links
+            .accept(PacketKind::Event, &[0x0f, 4, 0x0c, 1, 0x0d, 0x20])
+            .unwrap();
+        assert!(!links.expecting);
     }
     #[test]
     fn disallowed_is_a_valid_reply_only_for_an_idle_setup_command() {

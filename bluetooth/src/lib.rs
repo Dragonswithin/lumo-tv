@@ -516,15 +516,17 @@ pub fn run(
 ) -> io::Result<()> {
     let links = wire.links.clone();
     links.borrow_mut().open(volatile)?;
+    links.borrow().mark()?;
     let controller = Controller::new(wire);
     wire::wait(clean::before(&controller, &links))?;
     if matches!(mode, Mode::Clean) {
-        return Ok(());
+        return links.borrow().finish();
     }
     control.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
     let commands = commands(control.try_clone()?)?;
     if matches!(mode, Mode::Listen) {
-        return wire::wait(passive::count(controller, &control, commands, &links));
+        wire::wait(passive::count(controller, &control, commands, &links))?;
+        return links.borrow().finish();
     }
     let saved = bonds::load()?;
     let mut resources = HostResources::<DefaultPacketPool, SAVED, 6, 1, SAVED>::new();
@@ -554,5 +556,6 @@ pub fn run(
             }),
         );
     }
-    result
+    result?;
+    links.borrow().finish()
 }

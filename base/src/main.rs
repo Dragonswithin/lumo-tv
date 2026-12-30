@@ -416,6 +416,9 @@ fn stay(
     let mut alive = Instant::now();
     let mut sign = alive;
     let mut light = None;
+    // A killed Base cannot reap its radio worker. A volatile marker is
+    // the only reason to touch the radio before following the switch.
+    attempt("Bluetooth cleanup", parts::bluetooth::recover());
     programs.radio.follow(&mut tv);
     screen.look_at(&tv);
     loop {

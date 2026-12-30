@@ -21,7 +21,10 @@ separate from bond storage. It disconnects those handles after a restart,
 drops data on unknown connections and removes handles on disconnect. If
 the child dies abnormally, Base launches one sandboxed cleanup process,
 even if the owner has just switched the service off. It never restarts a
-failed cleanup. The next normal start repeats the same controller checks.
+failed cleanup. An empty marker survives the loss of Base itself. The
+next Base checks for it even when Bluetooth is off, without accessing
+the USB interface when the marker is absent. Only a clean worker exit
+removes this marker. The next normal start repeats the controller checks.
 
 The only wire format is [line's private socket](../line/src/radio.rs).
 The menu must show pairing digits on the local screen only, clear them
