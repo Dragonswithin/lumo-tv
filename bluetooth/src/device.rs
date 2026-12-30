@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Connect only to a chosen advertiser or a saved identity. Every new
+//! connection negotiates encryption and discovers its own report handles.
+use super::{Controller, Host, descriptor::Descriptor};
+use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
+use lumo_line::{hid::Input, radio::Kind};
+use std::cell::RefCell;
+use trouble_host::prelude::*;
+
+type Client<'a> = GattClient<'a, Controller, DefaultPacketPool, 12>;
+type ConnectionRef<'a> = Connection<'a, DefaultPacketPool>;
+type Result<T> = std::result::Result<T, End>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Gone,
+    Rejected,
+    Legacy,
+    Unsupported,
+}
+pub enum Update {
+    Display(u32),
+    Ready(Option<BondInformation>, Kind, Option<u8>),
+    Battery(u8),
+    Event(Input),
+}
+pub type Mail = RefCell<Vec<(usize, Update)>>;
+
+async fn secure(
+    link: &ConnectionRef<'_>,
+    fresh: bool,
+    tell: &impl Fn(Update),
+) -> Result<Option<BondInformation>> {
+    if link.is_bonded_peer() == fresh {
+        return Err(End::Rejected);
+    }
+    link.set_bondable(fresh).map_err(|_| End::Gone)?;
+    link.request_security().map_err(|_| End::Gone)?;
+    loop {
+        match link.next().await {
+            ConnectionEvent::PassKeyDisplay(n) if fresh => tell(Update::Display(n.value())),
+            ConnectionEvent::PairingComplete {
+                security_level,
+                bond: Some(bond),
+            } if fresh
+                && security_level.encrypted()
+                && bond.is_bonded
+                && bond.encryption_key_len == 16 =>
+            {
+                return Ok(Some(bond));
+            }
+            ConnectionEvent::PairingComplete {
+                security_level,
+                bond: None,
+            }
+            | ConnectionEvent::Encrypted { security_level, .. }
+                if !fresh && security_level.encrypted() =>
+            {
+                return Ok(None);
+            }
+            ConnectionEvent::BondLost => return Err(End::Rejected),
+            ConnectionEvent::Disconnected { reason } if matches!(reason.into_inner(), 5 | 6) => {
+                return Err(End::Rejected);
+            }
+            // The dependency reports missing Secure Connections support
+            // separately from an ordinary refusal or a short key.
+            ConnectionEvent::PairingFailed(Error::NotSupported) if fresh => {
+                return Err(End::Legacy);
+            }
+            ConnectionEvent::PairingFailed(_) | ConnectionEvent::PairingComplete { .. } => {
+                return Err(End::Rejected);
+            }
+            ConnectionEvent::Disconnected { .. } => return Err(End::Gone),
+            ConnectionEvent::PassKeyConfirm(_)
+            | ConnectionEvent::PassKeyInput
+            | ConnectionEvent::OobRequest => return Err(End::Unsupported),
+            _ => {}
+        }
+    }
+}
+
+struct Layout {
+    map: Descriptor,
+    reports: Vec<(u16, u8)>,
+    battery: Option<u16>,
+    initial: Option<u8>,
+}
+
+async fn discover(client: &Client<'_>, link: &ConnectionRef<'_>) -> Result<Layout> {
+    let services = client.services().await.map_err(|_| End::Unsupported)?;
+    let hid = services
+        .iter()
+        .find(|s| s.uuid() == Uuid::new_short(0x1812))
+        .ok_or(End::Unsupported)?;
+    let fields = client
+        .characteristics::<48>(hid)
+        .await
+        .map_err(|_| End::Unsupported)?;
+    let handle = fields
+        .iter()
+        .find(|c| c.uuid == Uuid::new_short(0x2a4b))
+        .ok_or(End::Unsupported)?
+        .handle;
+    let mut bytes = [0u8; 4097];
+    let size = client
+        .read_handle(handle, &mut bytes)
+        .await
+        .map_err(|_| End::Unsupported)?;
+    let map = Descriptor::parse(&bytes[..size]).ok_or(End::Unsupported)?;
+    if map.kind() == Kind::Keyboard && !link.security_level().is_ok_and(|s| s.authenticated()) {
+        return Err(End::Unsupported);
+    }
+    let mut layout = Layout {
+        map,
+        reports: Vec::new(),
+        battery: None,
+        initial: None,
+    };
+    let mut subscribe = Vec::new();
+    for field in fields.iter().filter(|c| c.uuid == Uuid::new_short(0x2a4d)) {
+        let Some(cccd) = field.cccd_handle else {
+            continue;
+        };
+        let reference = client
+            .descriptor_by_uuid::<[u8], [u8]>(field, &Uuid::new_short(0x2908))
+            .await
+            .map_err(|_| End::Unsupported)?;
+        let mut value = [0u8; 3];
+        let length = client
+            .read_handle(reference.handle(), &mut value)
+            .await
+            .map_err(|_| End::Unsupported)?;
+        if length != 2 {
+            return Err(End::Unsupported);
+        }
+        let [id, kind, _] = value;
+        if kind != 1 || !layout.map.accepts(id) {
+            continue;
+        }
+        if layout.reports.iter().any(|&(_, other)| other == id) {
+            return Err(End::Unsupported);
+        }
+        layout.reports.push((field.handle, id));
+        subscribe.push(cccd);
+    }
+    if subscribe.is_empty() {
+        return Err(End::Unsupported);
+    }
+    if let Some(service) = services
+        .iter()
+        .find(|s| s.uuid() == Uuid::new_short(0x180f))
+        && let Ok(field) = client
+            .characteristic_by_uuid::<[u8]>(service, &Uuid::new_short(0x2a19))
+            .await
+    {
+        let mut value = [0u8; 2];
+        if let Ok(1) = client.read_handle(field.handle, &mut value).await
+            && value[0] <= 100
+        {
+            layout.initial = Some(value[0]);
+        }
+        if let Some(cccd) = field.cccd_handle
+            && client.write_handle(cccd, &[1, 0]).await.is_ok()
+        {
+            layout.battery = Some(field.handle);
+        }
+    }
+    for cccd in subscribe {
+        client
+            .write_handle(cccd, &[1, 0])
+            .await
+            .map_err(|_| End::Unsupported)?;
+    }
+    Ok(layout)
+}
+
+async fn reports(
+    client: &Client<'_>,
+    link: &ConnectionRef<'_>,
+    bond: Option<BondInformation>,
+    tell: &impl Fn(Update),
+) -> Result<()> {
+    // Subscribe locally before the first remote write, so the very first
+    // press after wake isn't lost between setup and the receive loop.
+    let mut notify = client.listen_all().map_err(|_| End::Gone)?;
+    let mut layout = with_timeout(Duration::from_secs(12), discover(client, link))
+        .await
+        .map_err(|_| End::Gone)??;
+    tell(Update::Ready(bond, layout.map.kind(), layout.initial));
+    let mut out = Vec::new();
+    let mut repeat = None;
+    loop {
+        let wait = async {
+            if let Some((_, due)) = repeat {
+                Timer::at(due).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        match select3(link.next(), notify.next(), wait).await {
+            Either3::First(ConnectionEvent::BondLost) => return Err(End::Rejected),
+            Either3::First(
+                ConnectionEvent::Disconnected { .. } | ConnectionEvent::PairingFailed(_),
+            ) => return Err(End::Gone),
+            Either3::First(_) => continue,
+            Either3::Third(()) => {
+                if let Some((code, due)) = &mut repeat {
+                    tell(Update::Event(Input::Key {
+                        code: *code,
+                        value: 2,
+                    }));
+                    *due = Instant::now() + Duration::from_millis(90);
+                }
+            }
+            Either3::Second(packet) => {
+                if !link.security_level().is_ok_and(|s| s.encrypted()) {
+                    return Err(End::Gone);
+                }
+                if Some(packet.handle()) == layout.battery {
+                    if let &[v @ 0..=100] = packet.as_ref() {
+                        tell(Update::Battery(v));
+                    }
+                    continue;
+                }
+                let Some(&(_, id)) = layout.reports.iter().find(|&&(h, _)| h == packet.handle())
+                else {
+                    continue;
+                };
+                if !layout.map.report(id, packet.as_ref(), &mut out) {
+                    return Err(End::Unsupported);
+                }
+                for event in out.drain(..) {
+                    if let Input::Key { code, value } = event {
+                        if value == 1
+                            && matches!(code,2..=14|16..=27|30..=41|43..=53|57|71..=83|103|105|106|108|111)
+                        {
+                            repeat = Some((code, Instant::now() + Duration::from_millis(480)));
+                        } else if value == 0 && repeat.is_some_and(|(old, _)| old == code) {
+                            repeat = None;
+                        }
+                    }
+                    tell(Update::Event(event));
+                }
+            }
+        }
+    }
+}
+
+pub async fn visit(
+    stack: &Host<'_>,
+    slot: usize,
+    address: Address,
+    fresh: bool,
+    legacy: bool,
+    mail: &Mail,
+) -> Result<()> {
+    let tell = |update| mail.borrow_mut().push((slot, update));
+    let mut central = stack.central();
+    let config = ConnectConfig {
+        scan_config: ScanConfig {
+            active: false,
+            filter_accept_list: &[address],
+            interval: Duration::from_millis(60),
+            window: Duration::from_millis(40),
+            ..Default::default()
+        },
+        connect_params: Default::default(),
+    };
+    let link = with_timeout(Duration::from_secs(5), central.connect(&config))
+        .await
+        .map_err(|_| End::Gone)?
+        .map_err(|_| End::Gone)?;
+    stack.set_secure_connections_only(!legacy);
+    let result = with_timeout(
+        Duration::from_secs(if fresh { 45 } else { 8 }),
+        secure(&link, fresh, &tell),
+    )
+    .await;
+    stack.set_secure_connections_only(true);
+    let bond = result.map_err(|_| End::Gone)??;
+    if !link.security_level().is_ok_and(|s| s.encrypted()) || link.encryption_key_len() != Ok(16) {
+        return Err(End::Rejected);
+    }
+    let client = with_timeout(Duration::from_secs(5), Client::new(stack, &link))
+        .await
+        .map_err(|_| End::Gone)?
+        .map_err(|_| End::Gone)?;
+    match select(client.task(), reports(&client, &link, bond, &tell)).await {
+        Either::First(_) => Err(End::Gone),
+        Either::Second(end) => end,
+    }
+}

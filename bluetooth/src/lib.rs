@@ -1,0 +1,521 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! One local Bluetooth LE central. Only Base has the other end of the
+//! inherited socket. No external listener, network stack or diagnostic log.
+mod bonds;
+mod descriptor;
+mod device;
+mod passive;
+mod survey;
+pub mod wire;
+
+use bonds::Saved;
+use device::{End, Mail, Update};
+use embassy_time::{Duration, Instant, Timer};
+use lumo_line::{
+    hid::Input,
+    radio::{Command, Device, Issue, Link, MAX_LINE, News, SAVED, State},
+};
+use std::cell::Cell;
+use std::future::poll_fn;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::pin::{Pin, pin};
+use std::sync::mpsc;
+use std::task::{Context, Poll};
+use std::thread;
+use survey::{Peer, Survey};
+use trouble_host::prelude::*;
+
+type Controller = ExternalController<wire::Wire, 1>;
+type Host<'a> = Stack<'a, Controller, DefaultPacketPool>;
+type Task<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
+
+fn commands(socket: UnixStream) -> io::Result<mpsc::Receiver<Command>> {
+    let (tx, rx) = mpsc::sync_channel(16);
+    let owner = thread::current();
+    thread::Builder::new()
+        .stack_size(96 * 1024)
+        .spawn(move || {
+            let mut input = BufReader::new(socket);
+            loop {
+                let mut line = String::new();
+                if (&mut input)
+                    .take(MAX_LINE as u64 + 1)
+                    .read_line(&mut line)
+                    .is_err()
+                    || !line.ends_with('\n')
+                {
+                    break;
+                }
+                let Some(cmd) = Command::read(line.trim_end()) else {
+                    break;
+                };
+                if tx.send(cmd).is_err() {
+                    break;
+                }
+                owner.unpark();
+            }
+            drop(tx);
+            owner.unpark();
+        })?;
+    Ok(rx)
+}
+
+fn tell(mut socket: &UnixStream, news: News) -> io::Result<()> {
+    let mut line = news.line();
+    line.push('\n');
+    socket.write_all(line.as_bytes())
+}
+
+struct Target {
+    slot: usize,
+    peer: Peer,
+    fresh: bool,
+    legacy: bool,
+}
+
+struct Service<'a, 's> {
+    stack: &'a Host<'s>,
+    saved: [Option<Saved>; SAVED],
+    socket: &'a UnixStream,
+    mail: &'a Mail,
+    search: Option<Instant>,
+    nearby: Vec<Peer>,
+    issue: Option<Issue>,
+    opening: Option<Target>,
+    warning: Option<Target>,
+    tasks: [Option<Task<'a, Result<(), End>>>; SAVED],
+    batteries: [Option<u8>; SAVED],
+    stop: Option<Instant>,
+}
+
+impl Service<'_, '_> {
+    fn state(&self) -> State {
+        let mut state = State {
+            searching: self.search.is_some(),
+            issue: self.issue,
+            ..State::default()
+        };
+        for (i, bond) in self.saved.iter().enumerate() {
+            if let Some(saved) = bond {
+                let link = if saved.rejected {
+                    Link::Rejected
+                } else if self.opening.as_ref().is_some_and(|c| c.slot == i) {
+                    Link::Connecting
+                } else if self.tasks[i].is_some() {
+                    Link::Connected
+                } else {
+                    Link::Asleep
+                };
+                state.devices.push(Device {
+                    slot: i as u8,
+                    kind: saved.kind,
+                    name: saved.name.clone(),
+                    link,
+                    battery: self.batteries[i],
+                });
+            }
+        }
+        for peer in &self.nearby {
+            let mut display = peer.device.clone();
+            if self
+                .opening
+                .as_ref()
+                .is_some_and(|t| t.fresh && t.peer.address == peer.address)
+            {
+                display.link = Link::Connecting;
+            }
+            state.devices.push(display);
+        }
+        state
+    }
+
+    fn discard_temporary(&self) {
+        // A fresh pairing can fail during service discovery. It must not
+        // leave an unexpected temporary entry in the host's live list.
+        let pending = self.stack.with_bond_information(|list| {
+            list.iter()
+                .filter(|item| {
+                    !self
+                        .saved
+                        .iter()
+                        .flatten()
+                        .any(|s| s.info.identity.match_identity(&item.identity))
+                })
+                .map(|item| item.identity)
+                .collect::<Vec<_>>()
+        });
+        for identity in pending {
+            let _ = self.stack.remove_bond_information(identity);
+        }
+    }
+
+    fn abort(&mut self, i: usize) -> io::Result<()> {
+        let fresh = self
+            .opening
+            .as_ref()
+            .is_some_and(|t| t.slot == i && t.fresh);
+        if self.opening.as_ref().is_some_and(|t| t.slot == i) {
+            self.opening = None;
+            self.stack.set_secure_connections_only(true);
+            if self.stop.is_none() {
+                tell(self.socket, News::ClearPasskey)?;
+            }
+        }
+        self.batteries[i] = None;
+        if self.tasks[i].take().is_some() && self.stop.is_none() {
+            tell(self.socket, News::Input(i as u8, Input::Cancel))?;
+        }
+        if fresh {
+            self.discard_temporary();
+        }
+        Ok(())
+    }
+
+    fn command(&mut self, command: Command) -> io::Result<()> {
+        self.issue = None;
+        match command {
+            Command::Stop => {
+                self.stop = Some(Instant::now());
+                for i in 0..SAVED {
+                    self.abort(i)?;
+                }
+                self.search = None;
+            }
+            Command::Cancel => {
+                self.warning = None;
+                if let Some(t) = &self.opening
+                    && t.fresh
+                {
+                    self.abort(t.slot)?;
+                }
+                self.search = None;
+                self.nearby.clear();
+            }
+            Command::Confirm(answer) => {
+                if let Some(mut t) = self.warning.take()
+                    && answer
+                {
+                    t.legacy = true;
+                    self.opening = Some(t);
+                }
+            }
+            _ if self.warning.is_some() || self.opening.as_ref().is_some_and(|t| t.fresh) => {
+                self.issue = Some(Issue::Busy)
+            }
+            Command::Remove(i) => {
+                let slot = i as usize;
+                if let Some(bond) = self.saved[slot].as_ref() {
+                    let identity = bond.info.identity;
+                    self.abort(slot)?;
+                    bonds::save(slot, None)?;
+                    self.stack
+                        .remove_bond_information(identity)
+                        .map_err(|_| io::ErrorKind::InvalidData)?;
+                    self.saved[slot] = None;
+                }
+            }
+            Command::Search => {
+                self.nearby.clear();
+                self.search = Some(Instant::now() + Duration::from_secs(30));
+            }
+            Command::Pair(id) => {
+                let Some(slot) = self.saved.iter().position(Option::is_none) else {
+                    self.issue = Some(Issue::Full);
+                    return Ok(());
+                };
+                let Some(peer) = self
+                    .nearby
+                    .iter()
+                    .find(|peer| peer.device.slot == id)
+                    .cloned()
+                else {
+                    self.issue = Some(Issue::Failed);
+                    return Ok(());
+                };
+                if let Some(busy) = &self.opening {
+                    self.abort(busy.slot)?;
+                }
+                self.nearby.retain(|p| p.device.slot == id);
+                self.search = None;
+                self.opening = Some(Target {
+                    slot,
+                    peer,
+                    fresh: true,
+                    legacy: false,
+                });
+            }
+            Command::Reconnect(i) => {
+                // A sleeping device may have changed its address. Scan for
+                // that identity, never retry a stale address or rejected bond.
+                let slot = i as usize;
+                if self.saved[slot].as_ref().is_none_or(|b| b.rejected)
+                    || self.tasks[slot].is_some()
+                {
+                    self.issue = Some(Issue::Busy);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn scan_needed(&self) -> bool {
+        self.stop.is_none()
+            && self.opening.is_none()
+            && self.warning.is_none()
+            && (self.search.is_some()
+                || self.saved.iter().enumerate().any(|(i, b)| {
+                    self.tasks[i].is_none() && b.as_ref().is_some_and(|b| !b.rejected)
+                }))
+    }
+
+    fn heard(&mut self, peer: Peer) -> io::Result<()> {
+        if !self.scan_needed() {
+            return Ok(());
+        }
+        if let Some(slot) = self.saved.iter().position(|b| {
+            b.as_ref()
+                .is_some_and(|b| b.info.identity.match_address(&peer.address))
+        }) {
+            let now = bonds::uptime()?;
+            if self.tasks[slot].is_none()
+                && let Some(saved) = self.saved[slot].as_mut()
+                && saved.available(now)
+            {
+                saved.attempted(now);
+                bonds::save(slot, Some(saved))?;
+                self.opening = Some(Target {
+                    slot,
+                    peer,
+                    fresh: false,
+                    legacy: false,
+                });
+            }
+        } else if self.search.is_some() && peer.offered {
+            survey::add(&mut self.nearby, peer);
+        }
+        Ok(())
+    }
+
+    fn update(&mut self, slot: usize, update: Update) -> io::Result<()> {
+        match update {
+            Update::Display(n) => tell(self.socket, News::Passkey(n))?,
+            Update::Ready(bond, kind, battery) => {
+                let Some(start) = self.opening.take().filter(|s| s.slot == slot) else {
+                    return Err(io::ErrorKind::InvalidData.into());
+                };
+                tell(self.socket, News::ClearPasskey)?;
+                if let Some(info) = bond {
+                    let saved = Saved::new(info, kind, start.peer.device.name);
+                    bonds::save(slot, Some(&saved))?;
+                    self.saved[slot] = Some(saved);
+                    self.nearby.retain(|p| p.address != start.peer.address);
+                }
+                self.issue = None;
+                self.batteries[slot] = battery;
+            }
+            Update::Battery(value) => self.batteries[slot] = Some(value),
+            Update::Event(event) => tell(self.socket, News::Input(slot as u8, event))?,
+        }
+        Ok(())
+    }
+
+    fn ended(&mut self, slot: usize, reason: End) -> io::Result<()> {
+        if self
+            .opening
+            .as_ref()
+            .is_some_and(|t| t.slot == slot && t.fresh)
+            && reason == End::Legacy
+            && self.opening.as_ref().is_some_and(|t| !t.legacy)
+        {
+            self.warning = self.opening.take();
+            tell(self.socket, News::ClearPasskey)?;
+            if let Some(warning) = &self.warning {
+                tell(self.socket, News::Legacy(warning.peer.device.slot))?;
+            }
+        } else if let Some(saved) = &mut self.saved[slot] {
+            if reason == End::Rejected {
+                saved.rejected = true;
+                bonds::save(slot, Some(saved))?;
+            } else if reason == End::Unsupported {
+                self.issue = Some(Issue::Unsupported);
+            }
+        } else {
+            self.issue = Some(if reason == End::Unsupported {
+                Issue::Unsupported
+            } else {
+                Issue::Failed
+            });
+        }
+        self.abort(slot)?;
+        Ok(())
+    }
+
+    fn advance(&mut self, cx: &mut Context<'_>, scanning: bool) -> io::Result<()> {
+        if !scanning
+            && let Some(t) = &self.opening
+            && self.tasks[t.slot].is_none()
+        {
+            self.tasks[t.slot] = Some(Box::pin(device::visit(
+                self.stack,
+                t.slot,
+                t.peer.address,
+                t.fresh,
+                t.legacy,
+                self.mail,
+            )));
+        }
+        for slot in 0..SAVED {
+            let Some(task) = &mut self.tasks[slot] else {
+                continue;
+            };
+            let done = task.as_mut().poll(cx);
+            for (slot, update) in self.mail.take() {
+                self.update(slot, update)?;
+            }
+            if let Poll::Ready(result) = done {
+                self.ended(slot, result.err().unwrap_or(End::Gone))?;
+                cx.waker().wake_by_ref();
+            }
+        }
+        Ok(())
+    }
+}
+
+async fn work(
+    stack: &Host<'_>,
+    socket: &UnixStream,
+    commands: mpsc::Receiver<Command>,
+    saved: [Option<Saved>; SAVED],
+) -> io::Result<()> {
+    let mail = Mail::default();
+    let survey = Survey::default();
+    let scanning = Cell::new(false);
+    let mut scan = None::<Task<'_, bool>>;
+
+    for bond in saved.iter().flatten() {
+        stack
+            .add_bond_information(bond.info.clone())
+            .map_err(|_| io::ErrorKind::InvalidData)?;
+    }
+    let mut service = Service {
+        stack,
+        saved,
+        socket,
+        mail: &mail,
+        search: None,
+        nearby: Vec::new(),
+        issue: None,
+        opening: None,
+        warning: None,
+        tasks: [const { None }; SAVED],
+        batteries: [None; SAVED],
+        stop: None,
+    };
+    let mut runner = stack.runner();
+    let mut drive = pin!(runner.run_with_handler(&survey));
+    let mut previous = None;
+    let mut deadline = None::<Timer>;
+    poll_fn(|cx| {
+        if drive.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        for _ in 0..16 {
+            if service.stop.is_some() {
+                break;
+            }
+            let command = match commands.try_recv() {
+                Ok(command) => command,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => Command::Stop,
+            };
+            service.command(command)?;
+        }
+        if service.search.is_some_and(|due| due <= Instant::now()) {
+            service.search = None;
+        }
+        for peer in survey.take() {
+            service.heard(peer)?;
+        }
+        scanning.set(service.scan_needed());
+        if scanning.get() && scan.is_none() {
+            scan = Some(Box::pin(survey::listen(stack, &scanning)));
+        }
+        if let Some(job) = &mut scan
+            && let Poll::Ready(ok) = job.as_mut().poll(cx)
+        {
+            scan = None;
+            if !ok {
+                return Poll::Ready(Err(io::ErrorKind::NotConnected.into()));
+            }
+        }
+        service.advance(cx, scan.is_some())?;
+        if scanning.get() != service.scan_needed() {
+            cx.waker().wake_by_ref();
+        }
+        let state = service.state();
+        if previous.as_ref() != Some(&state) && service.stop.is_none() {
+            tell(socket, News::State(state.clone()))?;
+            previous = Some(state);
+        }
+        if let Some(since) = service.stop {
+            if scan.is_none()
+                && stack.connections().next().is_none()
+                && since.elapsed() >= Duration::from_millis(80)
+            {
+                return Poll::Ready(Ok(()));
+            }
+            if since.elapsed() >= Duration::from_secs(3) {
+                return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+            }
+        }
+        if service.search.is_some() || service.stop.is_some() {
+            let timer = deadline.get_or_insert_with(|| Timer::after_millis(90));
+            if Pin::new(timer).poll(cx).is_ready() {
+                deadline = None;
+                cx.waker().wake_by_ref();
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+pub fn run(control: UnixStream, wire: wire::Wire, listen: bool) -> io::Result<()> {
+    control.set_nonblocking(false)?;
+    control.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
+    let commands = commands(control.try_clone()?)?;
+    let controller = Controller::new(wire);
+    if listen {
+        return wire::wait(passive::count(controller, &control, commands));
+    }
+    let saved = bonds::load()?;
+    let mut resources = HostResources::<DefaultPacketPool, SAVED, 6, 1, SAVED>::new();
+    let stack = trouble_host::new(controller, &mut resources)
+        .set_random_address(bonds::address()?)
+        .set_io_capabilities(IoCapabilities::DisplayOnly)
+        .set_secure_connections_only(true)
+        .build();
+    stack.resolve_peers_on_host();
+    let result = wire::wait(work(&stack, &control, commands, saved));
+    if let Err(e) = &result {
+        let _ = tell(&control, News::ClearPasskey);
+        let _ = tell(
+            &control,
+            News::State(State {
+                issue: Some(
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidData
+                    ) {
+                        Issue::Storage
+                    } else {
+                        Issue::Failed
+                    },
+                ),
+                ..State::default()
+            }),
+        );
+    }
+    result
+}

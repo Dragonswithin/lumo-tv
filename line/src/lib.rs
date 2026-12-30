@@ -33,6 +33,7 @@ pub mod mailbox;
 pub mod page;
 pub mod player;
 pub mod process;
+pub mod radio;
 pub mod reset;
 pub mod server;
 pub mod sum;

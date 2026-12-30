@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! No network, privileges, console or independent launch path.
+mod usb;
+use std::io;
+use std::os::fd::AsFd;
+use std::os::unix::net::UnixStream;
+use std::process::ExitCode;
+
+fn start() -> io::Result<()> {
+    // SAFETY: process identity queries take no arguments.
+    if unsafe { libc::getuid() == 0 || libc::geteuid() == 0 } {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let passive = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => false,
+        [arg] if arg == "listen" => true,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let wire = usb::open()?;
+    let control = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    lumo_bluetooth::run(control, wire, passive)
+}
+fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|_| {}));
+    if start().is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

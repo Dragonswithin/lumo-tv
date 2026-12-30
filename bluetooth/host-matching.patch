@@ -1,0 +1,20 @@
+--- a/host/src/host.rs
++++ b/host/src/host.rs
+@@ -98,0 +99,9 @@
++impl<C: Controller, P: PacketPool> crate::Stack<'_, C, P> {
++    /// Match saved peer identities in the host on a controller without
++    /// a resolving list. Call before adding any bonds to the stack.
++    pub fn resolve_peers_on_host(&self) {
++        self.host().resolving_list_state().borrow_mut().host_only = true;
++    }
++}
++
++#[cfg(feature = "security")]
+@@ -99,0 +109 @@
++    host_only: bool,
+@@ -107,0 +118 @@
++            host_only: false,
+@@ -114,0 +126,3 @@
++        if self.host_only {
++            return;
++        }

@@ -1,0 +1,6 @@
+--- a/host/src/security_manager/mod.rs
++++ b/host/src/security_manager/mod.rs
+@@ -385,0 +386,3 @@
++                // The early refusal precedes the normal event dispatcher.
++                // Report missing SC support to the application as well.
++                let _ = storage.events.try_send(ConnectionEvent::PairingFailed(Error::NotSupported));

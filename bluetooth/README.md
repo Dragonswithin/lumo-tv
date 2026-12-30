@@ -1,0 +1,96 @@
+# Bluetooth LE input
+
+This optional child of Base connects to keyboards, mice, controllers
+and remotes. It uses the kernel's USB interface and a userspace LE
+central. It has no public port, command shell or independent UI.
+The lab uses synthetic devices on an isolated controller.
+
+## What crosses the boundary
+
+Base owns the on/off choice, the TV screen and USB device selection.
+With Bluetooth off there should be no child and no USB claim. At startup
+Base passes a private stream on descriptor 0, a preclaimed USB interface
+0 on descriptor 3 and a private working directory. Run under a dedicated
+non-root user with no network, a private writable directory and read access
+to the kernel's random source. Switching off closes the service. The USB
+interface belongs to that session only.
+
+The only wire format is [line's private socket](../line/src/radio.rs).
+The menu must show pairing digits on the local screen only, clear them
+as soon as requested or if the service ends, and never mirror this stream
+to logs, the phone, a web page or an assistant. Dropping a connection
+cancels the device's live input. Each app decides whether it accepts
+controller reports.
+
+A 30-second search lists at most eight HID devices. A person selects a
+device before the first connection. The service checks the encrypted
+link and the HID report map before saving a new device. It reads each
+report ID from the corresponding Report Reference and uses the map for
+its fields. Battery information is optional.
+
+Three devices may be remembered and connected together. The service
+retains a private, static random LE address in `identity` and the library's
+bond information in `bond-0` through `bond-2`. Each file is private to
+the service user. Use the Remove action to delete a bond. Absence never
+removes one. Each device gets at most three automatic reconnect attempts
+in a sliding minute, including across a service restart during that boot.
+If the peer rejects the bond, automatic attempts stop. Remove and pair
+again to replace that bond.
+
+The separate `listen` mode requests a single ten-second passive scan.
+It does not load the normal host stack, touch bond storage or open
+connections. Its only result is an aggregate advertisement count.
+
+## Dependencies and isolated checks
+
+[Cargo.lock](Cargo.lock) pins [TrouBLE 0.8.0](https://github.com/embassy-rs/trouble)
+and [bt-hci 0.10.1](https://github.com/embassy-rs/bt-hci).
+Both offer MIT or Apache-2.0. See the [Embassy notice](LICENSE-Embassy).
+
+For each build, run `python3 -BI bluetooth/prepare.py VERIFIED_VENDOR PRIVATE_VENDOR`
+with Cargo's verified, versioned package directories. Point this package's
+offline Cargo source replacement at the private directory. Preparation
+verifies the upstream version and file digest and patches a disposable copy.
+The shared source directory stays unchanged.
+
+- [controller-privacy.patch](controller-privacy.patch) makes controller
+  privacy commands conditional on support and actual need.
+- [linux-start.patch](linux-start.patch) supplies entropy from the Linux
+  kernel, omits controller reset and requires an explicit local address.
+  The transport also refuses a hardware address read, firmware commands
+  and reset.
+- [host-matching.patch](host-matching.patch) keeps peer matching on
+  the host for this 4.1 radio. The E5 controller also omits one
+  resolving-list command. In that model a list removal (0x2028)
+  received no completion and the next connection timed out. The service
+  never sends controller list commands.
+- [legacy-notice.patch](legacy-notice.patch) reports the library's early
+  rejection of a legacy-only peripheral through its existing pairing
+  failure event. A person must explicitly confirm before a new attempt.
+  The refusal and the normal authentication procedure remain unchanged.
+- [privacy.rs](tests/privacy.rs) models a 4.1 controller at startup with
+  a saved bond and checks both refusal paths. Unit tests also exercise
+  bounded parsing and restart limits.
+- [virtual.py](tests/virtual.py) drives synthetic peripherals on the
+  offline E5 controller. For the host-only test, put E5, the project's
+  `home` directory and the locked `sources/phone` on `PYTHONPATH`, build
+  the `bridge` example and pass its absolute path to the script. The
+  example uses a private datagram pair in place of USB. With `LEGACY=1`
+  the script exercises the explicit warning and confirmation flow. The
+  ARM lab calls `run(radio, start)` with its isolated guest launcher.
+
+## Proposed upstream change
+
+**Avoid requiring LE controller privacy for a host that did not request it**
+
+With the security feature enabled, a controller predating LE controller
+privacy returns Unknown HCI Command for Set Resolvable Private Address
+Timeout (0x202e). Restoring saved bonds can also trigger Set Address
+Resolution Enable (0x202d) during resolving-list synchronisation.
+
+Set the timeout only when the host enables local privacy. If local privacy
+is off and disabling address resolution returns Unknown HCI Command, skip
+the controller list update. The existing host-side peer matching remains
+available. Continue to report all other controller errors and propagate
+failures when the caller enabled privacy. The regression test exercises
+unsupported commands, explicit privacy and hardware failure separately.

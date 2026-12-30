@@ -1,0 +1,28 @@
+--- a/host/src/host.rs
++++ b/host/src/host.rs
+@@ -499,2 +499,10 @@
+-        // Disable address resolution while modifying the list
+-        LeSetAddrResolutionEnable::new(false).exec(self.controller).await?;
++        // Restoring bonds can request a sync even without local privacy.
++        // Older controllers have no resolving list. The host can still
++        // match peer identities without offloading address resolution.
++        match LeSetAddrResolutionEnable::new(false).exec(self.controller).await {
++            Err(cmd::Error::Hci(bt_hci::param::Error::UNKNOWN_CMD)) if local_irk.is_none() => {
++                warn!("[host] controller does not support address resolution");
++                return Ok(());
++            }
++            result => result?,
++        }
+@@ -1921 +1929 @@
+-        // Set default RPA timeout in controller
++        // LE privacy commands are optional on controllers that support pairing.
+@@ -1923 +1931 @@
+-        {
++        if host.is_privacy_enabled() {
+@@ -1929,5 +1937 @@
+-        }
+-
+-        // Initialize privacy: sync resolving list
+-        #[cfg(feature = "security")]
+-        if host.is_privacy_enabled() {
++

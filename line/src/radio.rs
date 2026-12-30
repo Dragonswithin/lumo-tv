@@ -1,0 +1,349 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Private socket between Base and its optional Bluetooth child. Only
+//! session-local numbers cross this socket, never addresses or bond data.
+//! Do not log this stream or expose it through any other interface.
+use crate::hid::Input;
+use std::fmt::Write;
+
+pub const MAX_LINE: usize = 4096;
+pub const SAVED: usize = 3;
+pub const NEARBY: usize = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Search,
+    Pair(u8),
+    Confirm(bool),
+    Remove(u8),
+    Reconnect(u8),
+    Cancel,
+    Stop,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum News {
+    Input(u8, Input),
+    State(State),
+    Passkey(u32),
+    ClearPasskey,
+    Legacy(u8),
+    Count(u32),
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct State {
+    pub searching: bool,
+    pub devices: Vec<Device>,
+    pub issue: Option<Issue>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Device {
+    pub slot: u8,
+    pub kind: Kind,
+    pub name: String,
+    pub battery: Option<u8>,
+    pub link: Link,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Keyboard,
+    Mouse,
+    Controller,
+    Remote,
+    Unknown,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    Nearby,
+    Connecting,
+    Connected,
+    Asleep,
+    Rejected,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Issue {
+    Busy,
+    Full,
+    Failed,
+    Unsupported,
+    Storage,
+}
+
+impl Command {
+    pub fn line(&self) -> String {
+        match self {
+            Self::Search => "search".into(),
+            Self::Pair(i) => format!("pair {i}"),
+            Self::Confirm(true) => "confirm".into(),
+            Self::Confirm(false) => "refuse".into(),
+            Self::Remove(i) => format!("remove {i}"),
+            Self::Reconnect(i) => format!("reconnect {i}"),
+            Self::Cancel => "cancel".into(),
+            Self::Stop => "stop".into(),
+        }
+    }
+    pub fn read(line: &str) -> Option<Self> {
+        Some(match line {
+            "search" => Self::Search,
+            "confirm" => Self::Confirm(true),
+            "refuse" => Self::Confirm(false),
+            "cancel" => Self::Cancel,
+            "stop" => Self::Stop,
+            _ => {
+                let (word, index) = line.split_once(' ')?;
+                let i = index.parse::<u8>().ok()?;
+                match (word, i as usize) {
+                    ("pair", n) if (SAVED..SAVED + NEARBY).contains(&n) => Self::Pair(i),
+                    ("remove", n) if n < SAVED => Self::Remove(i),
+                    ("reconnect", n) if n < SAVED => Self::Reconnect(i),
+                    _ => return None,
+                }
+            }
+        })
+    }
+}
+
+const KINDS: [Kind; 5] = [
+    Kind::Keyboard,
+    Kind::Mouse,
+    Kind::Controller,
+    Kind::Remote,
+    Kind::Unknown,
+];
+const LINKS: [Link; 5] = [
+    Link::Nearby,
+    Link::Connecting,
+    Link::Connected,
+    Link::Asleep,
+    Link::Rejected,
+];
+const ISSUES: [Issue; 5] = [
+    Issue::Busy,
+    Issue::Full,
+    Issue::Failed,
+    Issue::Unsupported,
+    Issue::Storage,
+];
+
+impl News {
+    pub fn line(&self) -> String {
+        match self {
+            Self::Count(n) => format!("count {n}"),
+            Self::Legacy(i) => format!("legacy {i}"),
+            Self::Passkey(n) => format!("display {n}"),
+            Self::ClearPasskey => "clear".into(),
+            Self::Input(i, event) => match event {
+                Input::Cancel => format!("release {i}"),
+                Input::Key { code, value } => format!("key {i} {code} {value}"),
+                Input::Motion { dx, dy } => format!("motion {i} {dx} {dy}"),
+                Input::Wheel { x, y } => format!("wheel {i} {x} {y}"),
+                Input::Controller {
+                    sticks: [a, b, c, d],
+                    triggers: [l, r],
+                    buttons,
+                    hat,
+                    share,
+                } => format!("pad {i} {a} {b} {c} {d} {l} {r} {buttons} {hat} {share}"),
+            },
+            Self::State(state) => {
+                let mut s = format!(
+                    "state {} {}",
+                    state.searching,
+                    state.issue.map_or(0, |e| e as u8 + 1)
+                );
+                for d in &state.devices {
+                    let _ = write!(
+                        s,
+                        "\t{} {} {} {} {}",
+                        d.slot,
+                        d.kind as u8,
+                        d.link as u8,
+                        d.battery.unwrap_or(255),
+                        crate::page::clean(&d.name, 48)
+                    );
+                }
+                s
+            }
+        }
+    }
+
+    pub fn read(line: &str) -> Option<Self> {
+        if line.len() > MAX_LINE {
+            return None;
+        }
+        if let Some(list) = line.strip_prefix("state ") {
+            let mut list = list.split('\t');
+            let (searching, issue) = list.next()?.split_once(' ')?;
+            let mut state = State {
+                searching: searching.parse().ok()?,
+                ..State::default()
+            };
+            if issue != "0" {
+                state.issue = Some(*ISSUES.get(issue.parse::<usize>().ok()?.checked_sub(1)?)?);
+            }
+            for item in list {
+                let mut parts = item.splitn(5, ' ');
+                let slot = parts.next()?.parse::<u8>().ok()?;
+                if slot as usize >= SAVED + NEARBY || state.devices.iter().any(|d| d.slot == slot) {
+                    return None;
+                }
+                let kind = *KINDS.get(parts.next()?.parse::<usize>().ok()?)?;
+                let link = *LINKS.get(parts.next()?.parse::<usize>().ok()?)?;
+                let battery = match parts.next()?.parse::<u8>().ok()? {
+                    255 => None,
+                    n @ 0..=100 => Some(n),
+                    _ => return None,
+                };
+                let name = parts.next()?;
+                if name.chars().any(char::is_control) || name.chars().count() > 48 {
+                    return None;
+                }
+                state.devices.push(Device {
+                    slot,
+                    kind,
+                    link,
+                    battery,
+                    name: name.into(),
+                });
+            }
+            return Some(Self::State(state));
+        }
+        if line == "clear" {
+            return Some(Self::ClearPasskey);
+        }
+        let (what, args) = line.split_once(' ')?;
+        if what == "count" {
+            return Some(Self::Count(args.parse().ok()?));
+        }
+        if what == "display" {
+            return Some(Self::Passkey(args.parse().ok().filter(|&n| n < 1_000_000)?));
+        }
+        let mut parts = args.split(' ');
+        let i = parts.next()?.parse::<u8>().ok()?;
+        if what == "legacy" {
+            return ((i as usize) < SAVED + NEARBY && parts.next().is_none())
+                .then_some(Self::Legacy(i));
+        }
+        if i as usize >= SAVED {
+            return None;
+        }
+        let mut number = || parts.next()?.parse::<u16>().ok();
+        let event = match what {
+            "release" => Input::Cancel,
+            "key" => Input::Key {
+                code: number()?,
+                value: parts.next()?.parse().ok().filter(|v| (0..=2).contains(v))?,
+            },
+            "motion" => Input::Motion {
+                dx: parts.next()?.parse().ok()?,
+                dy: parts.next()?.parse().ok()?,
+            },
+            "wheel" => Input::Wheel {
+                x: parts.next()?.parse().ok()?,
+                y: parts.next()?.parse().ok()?,
+            },
+            "pad" => Input::Controller {
+                sticks: [number()?, number()?, number()?, number()?],
+                triggers: [
+                    number().filter(|&n| n <= 1023)?,
+                    number().filter(|&n| n <= 1023)?,
+                ],
+                buttons: number().filter(|&n| n <= 0x7fff)?,
+                hat: parts.next()?.parse().ok().filter(|&n| n <= 8)?,
+                share: parts.next()?.parse().ok()?,
+            },
+            _ => return None,
+        };
+        parts.next().is_none().then_some(Self::Input(i, event))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_messages_round_trip_without_debug_output() {
+        for command in [
+            Command::Pair(3),
+            Command::Cancel,
+            Command::Reconnect(2),
+            Command::Confirm(false),
+            Command::Search,
+            Command::Stop,
+            Command::Remove(1),
+        ] {
+            assert!(Command::read(&command.line()) == Some(command));
+        }
+        for msg in [
+            News::State(State {
+                searching: true,
+                devices: vec![
+                    Device {
+                        slot: 0,
+                        kind: Kind::Controller,
+                        name: "Game controller".into(),
+                        battery: Some(0),
+                        link: Link::Rejected,
+                    },
+                    Device {
+                        slot: 3,
+                        kind: Kind::Unknown,
+                        name: String::new(),
+                        battery: None,
+                        link: Link::Nearby,
+                    },
+                ],
+                issue: Some(Issue::Busy),
+            }),
+            News::Input(1, Input::Motion { dx: -320, dy: 501 }),
+            News::Input(
+                0,
+                Input::Controller {
+                    sticks: [0, 0, 0, 65535],
+                    triggers: [0, 1023],
+                    buttons: 0x7fff,
+                    hat: 8,
+                    share: true,
+                },
+            ),
+            News::Input(2, Input::Cancel),
+            News::Input(2, Input::Wheel { x: 1, y: -21 }),
+            News::ClearPasskey,
+            News::Legacy(4),
+            News::Count(0),
+        ] {
+            assert!(News::read(&msg.line()) == Some(msg));
+        }
+    }
+
+    #[test]
+    fn reject_unknown_slots_invalid_ranges_and_extra_data() {
+        for invalid in [
+            "remove 3",
+            "pair 1",
+            "pair 11",
+            "reconnect 0 1",
+            "confirm 1",
+            "search ",
+        ] {
+            assert!(Command::read(invalid).is_none());
+        }
+        for invalid in [
+            "legacy 11",
+            "motion 3 0 1",
+            "motion 0 1 2 3",
+            "release 3",
+            "display 1000000",
+            "pad 0 1 1 1 1 1024 0 0 1 true",
+            "state false 6",
+            "state false 0\t0 1 2 101 Lab",
+            "state true 0\t3 1 0 255 Lab\t3 1 0 255 Lab",
+            "state true 0\t3 1 0 255 Lab\nstop",
+        ] {
+            assert!(News::read(invalid).is_none());
+        }
+    }
+}
