@@ -35,6 +35,14 @@ class Runtime(unittest.TestCase):
                                     probe, "-o", binary], check=True)
                     subprocess.run([binary], check=True, stdin=subprocess.DEVNULL, cwd=folder)
 
+    def test_a_failed_view_is_not_hidden_by_a_helper_that_ended_first(self):
+        probe = Path(__file__).with_name("runtime") / "test_return.c"
+        with TemporaryDirectory() as folder:
+            binary = Path(folder) / "status"
+            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+                            probe, "-o", binary], check=True)
+            subprocess.run([binary], check=True, stdin=subprocess.DEVNULL, cwd=folder)
+
 
 class PublishedTrials(unittest.TestCase):
     def setUp(self):

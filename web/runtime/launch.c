@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Prepare three disjoint Bubblewrap roots. Privileged code never handles page data.
 #include "ipc.h"
+#include <time.h>
 #include "films.h"
 #ifdef LUMO_MEDIA_TEST
 #include "../gpu/tests/gst/fixture.h"
@@ -419,6 +420,30 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     return 87;
 }
 static pid_t pids[ROLES];
+static long long now_ms(void) {
+    struct timespec t;
+    return clock_gettime(CLOCK_MONOTONIC, &t) ? -1 : (long long)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+// When the view fails, a helper often sees its closed socket and exits with 0 before the view
+// has ended. Give the view half a second, because only its own status names the reason. The base
+// does not read this status. It is for tests and for a visit started by hand.
+static int view_status(pid_t view, int first) {
+    long long start = now_ms();
+    while (view > 0 && start >= 0 && !stopping) {
+        int st;
+        pid_t done = waitpid(view, &st, WNOHANG);
+        if (done > 0) {
+            pids[UI] = 0;
+            return WIFEXITED(st) ? WEXITSTATUS(st) : 86;
+        }
+        if ((done < 0 && errno != EINTR) || now_ms() - start >= 500)
+            break;
+        poll(NULL, 0, 5);
+    }
+    return first;
+}
+
 static int run(void) {
     pid_t parent = getpid();
     CHECK(mkdir("/run", 0755));
@@ -470,7 +495,9 @@ static int run(void) {
     for (int role = 0; role < ROLES; role++)
         if (done == pids[role])
             pids[role] = 0;
-    return done > 0 && WIFEXITED(st) ? WEXITSTATUS(st) : 86;
+    if (done <= 0)
+        return 86;
+    return view_status(pids[UI], WIFEXITED(st) ? WEXITSTATUS(st) : 86);
 }
 int main(int argc, char **argv) {
     if (argc == 1) {
