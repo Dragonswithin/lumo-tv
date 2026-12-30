@@ -6,11 +6,13 @@ use super::super::{
     BODY, Canvas, INK, Kind, MINT, NAME, SAFE, SMALL, SOFT, TITLE, WHITE, note, right, welcome,
 };
 use super::{
-    Area, Browse, Hub, Item, Layout, Page, Section, Source, illustration, picture,
+    Area, Browse, Hub, Item, Layout, Page, Picture, Section, Source, illustration, picture,
     thumbnail::{self, Fit},
 };
+use crate::language::say;
 use crate::text::{Font, LABEL};
 use crate::view::style::RIM;
+use std::borrow::Cow;
 
 const PANEL: u32 = 0xff152936;
 const ACTIVE: u32 = 0xff1d3b46;
@@ -97,6 +99,9 @@ impl Layout {
     pub(super) fn damage(self, at: usize, first: usize) -> Area {
         if at >= self.cells {
             pad(self.tool(at), 4)
+        } else if self.hub && self.page == Page::Title {
+            // The highlight fills the row. Only cards have an outer rim.
+            self.cell(at, first)
         } else {
             pad(self.cell(at, first), 12)
         }
@@ -104,10 +109,62 @@ impl Layout {
 }
 
 impl Browse {
+    /// A local app can change every button's next action without changing
+    /// a single visible row. In Scoreboard, a point changes only the score.
+    pub(super) fn hub_changes(
+        &mut self,
+        before: &Hub,
+        hub: &Hub,
+        scrolled: bool,
+        areas: &mut Vec<Area>,
+    ) {
+        let layout = self.layout;
+        let cards = layout.page == Page::Sources;
+        if before.clock != hub.clock
+            || before.page.title != hub.page.title
+            || tag(before) != tag(hub)
+        {
+            areas.push(HEAD);
+        }
+        if before.item().map(|row| hub_help(before, row))
+            != hub.item().map(|row| hub_help(hub, row))
+            || layout.cells > layout.across * layout.down && before.focus != hub.focus
+        {
+            areas.push(FOOT);
+        }
+        if self.panel.is_some() {
+            let old = details(before);
+            let new = details(hub);
+            if illustration::selected(before) != illustration::selected(hub) || old.card != new.card
+            {
+                self.panel = Some(panel(hub));
+                areas.push(FEATURE);
+            } else if old.title != new.title || old.lines != new.lines {
+                let y = new.card.bottom();
+                areas.push(Area::new(FEATURE.x, y, FEATURE.width, FEATURE.bottom() - y));
+            }
+        }
+        let visible = self.visible(hub.focus.unwrap_or(0));
+        let first = visible.start;
+        for at in visible.chain(layout.cells..layout.cells + layout.tools) {
+            let a = &before.page.rows[at];
+            let b = &hub.page.rows[at];
+            if (scrolled && at < layout.cells)
+                || (before.focus == Some(at)) != (hub.focus == Some(at))
+                || a.id != b.id
+                || a.title != b.title
+                || note(a) != note(b)
+                || cards && a.help != b.help
+            {
+                areas.push(layout.damage(at, first));
+            }
+        }
+    }
+
     pub(in crate::view::hub) fn draw(&self, hub: &Hub, c: &mut Canvas) {
         let layout = self.layout;
         let current = hub.focus.unwrap_or(0);
-        let visible = layout.window(current);
+        let visible = self.visible(current);
         if !c.visible(HEAD).is_empty() {
             self.heading(hub, c);
         }
@@ -131,14 +188,17 @@ impl Browse {
                 continue;
             }
             let row = &hub.page.rows[at];
-            let active = at == current;
+            let active = at == current && (!layout.hub || hub.focus.is_some());
             match layout.page {
                 Page::Insert => button(c, cell, row, active),
-                Page::Sources => source_card(c, cell, row, active),
+                Page::Sources => source_card(c, cell, row, active, layout.hub),
                 Page::Home(_) if at < layout.featured => highlight(c, cell, hub, at, active),
                 Page::Home(source) => home(c, cell, hub, source, at, active),
                 Page::Shelf(section) => cover(c, cell, hub, section, at, active),
-                Page::Record(_) | Page::Title => choice(c, cell, row, active),
+                Page::Record(_) | Page::Title => {
+                    let current_input = hub.name == "devices" && row.id == "lumohub";
+                    choice(c, cell, row, active, current_input)
+                }
             }
         }
         for at in layout.cells..layout.cells + layout.tools {
@@ -148,7 +208,7 @@ impl Browse {
             }
         }
         if matches!(layout.page, Page::Record(_) | Page::Title) && !c.visible(FEATURE).is_empty() {
-            feature(c, hub, layout.page);
+            feature(c, hub, layout.page, self.panel.as_deref());
         }
         if !c.visible(FOOT).is_empty() {
             self.foot(hub, c, current);
@@ -157,43 +217,82 @@ impl Browse {
 
     fn heading(&self, hub: &Hub, c: &mut Canvas) {
         welcome::mark(c, SAFE.x, 116, 46, MINT);
-        c.text(&LABEL, 160, 112, WHITE, lumo_line::player::NAME);
+        let name = if self.layout.hub {
+            lumo_line::hub::NAME
+        } else {
+            lumo_line::player::NAME
+        };
+        c.text(&LABEL, 160, 112, WHITE, name);
         if !hub.clock.is_empty() {
             right(c, &SMALL, SAFE.right(), 111, SOFT, &hub.clock);
         }
         let title = &hub.page.title;
         match self.layout.page {
-            Page::Sources => c.text(&TITLE, SAFE.x, 239, WHITE, title),
+            Page::Sources => text(c, &TITLE, SAFE, 239, WHITE, title),
             Page::Home(_) => text(c, &NAME, Area::new(SAFE.x, 0, 1200, 0), 210, WHITE, title),
             p => {
                 let tag = match p {
                     Page::Shelf(s) | Page::Record(s) if s.label() != title => s.label(),
+                    Page::Title if self.layout.hub => tag(hub),
                     _ => "",
                 };
-                let width = SAFE.width - SMALL.width(tag) - if tag.is_empty() { 0 } else { 52 };
+                let tag = SMALL.fit(tag, SAFE.width / 2);
+                let width = SAFE.width - SMALL.width(&tag) - if tag.is_empty() { 0 } else { 52 };
                 text(c, &NAME, Area::new(SAFE.x, 0, width, 0), 212, WHITE, title);
-                right(c, &SMALL, SAFE.right(), 208, MINT, tag);
+                right(c, &SMALL, SAFE.right(), 208, MINT, &tag);
             }
         }
     }
 
     fn foot(&self, hub: &Hub, c: &mut Canvas, at: usize) {
-        let Some(row) = hub.item() else { return };
         let area = Area::new(SAFE.x, 0, 1394, 0);
         if self.late {
-            text(c, &BODY, area, 973, SOFT, "Opening…   Back to Lumo Hub.");
+            let opening = if self.layout.hub {
+                say("Opening…")
+            } else {
+                "Opening…   Back to Lumo Hub."
+            };
+            text(c, &BODY, area, 973, SOFT, opening);
             return;
         }
-        match self.layout.page {
-            Page::Sources => {
-                let message = match (hub.page.about.as_str(), row.id.as_str()) {
+        let Some(row) = hub.item() else { return };
+        let cards = self.layout.page == Page::Sources;
+        if cards || self.layout.hub {
+            let spaced;
+            let message = if self.layout.hub {
+                let help = hub_help(hub, row);
+                if help == hub.page.about {
+                    help
+                } else {
+                    // Translators use one space after each key and a
+                    // middle dot between controls. Apply the same gaps
+                    // as the Player footer after translating the labels.
+                    spaced = help
+                        .split(" · ")
+                        .map(|pair| pair.replacen(' ', "   ", 1))
+                        .collect::<Vec<_>>()
+                        .join("          ");
+                    &spaced
+                }
+            } else {
+                match (hub.page.about.as_str(), row.id.as_str()) {
                     ("", "settings") => &row.help,
                     ("", _) => "OK   Open source          Back   Lumo Hub",
                     (message, _) => message,
-                };
-                text(c, &SMALL, area, 975, SOFT, message);
-                return;
+                }
+            };
+            let count = self.layout.cells;
+            let mut width = area.width;
+            if at < count && count > self.layout.across * self.layout.down {
+                let pos = format!("{}  /  {}", at + 1, count);
+                let end = if cards { area.right() } else { SAFE.right() };
+                width = width.min(end - SAFE.x - SMALL.width(&pos) - 36);
+                right(c, &SMALL, end, 975, SOFT, &pos);
             }
+            text(c, &SMALL, Area { width, ..area }, 975, SOFT, message);
+            return;
+        }
+        match self.layout.page {
             Page::Insert => {
                 text(
                     c,
@@ -253,10 +352,31 @@ impl Browse {
     }
 }
 
-fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool) {
-    let Some(source) = Source::read(&row.id) else {
-        return;
-    };
+fn tag(hub: &Hub) -> &str {
+    match hub.name.as_str() {
+        lumo_line::hub::ROOT | "devices" | "edit" => "",
+        page if page.starts_with("run.") => "",
+        _ => &hub.page.about,
+    }
+}
+
+fn hub_help<'a>(hub: &'a Hub, row: &Item) -> &'a str {
+    match hub.name.as_str() {
+        lumo_line::hub::ROOT if row.id == "settings" => say("OK Open · Up Apps and inputs"),
+        lumo_line::hub::ROOT if !hub.page.about.is_empty() => &hub.page.about,
+        lumo_line::hub::ROOT => say("OK Open · Down Settings"),
+        "devices" if row.id == "lumohub" => say("Back Lumo Hub"),
+        "devices" => say("OK Switch input · Back Lumo Hub"),
+        "edit" if !hub.page.about.is_empty() => &hub.page.about,
+        "edit" if row.id != "defaults" => say("OK Move · Back Settings"),
+        "tools" => say("OK Open · Back Lumo Hub"),
+        "guide" | "assistant" => say("Up/Down Steps · Back Previous page"),
+        page if page.starts_with("run.") => say("OK Choose · Back Lumo Hub"),
+        _ => say("OK Select · Back Previous page"),
+    }
+}
+
+fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool, hub: bool) {
     c.rounded(a, 30, if active { ACTIVE } else { PANEL });
     if active {
         focus(c, a, 30)
@@ -270,17 +390,29 @@ fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool) {
         a.width - 28,
         if narrow { 224 } else { 284 },
     );
-    illustration::source(c, picture, source, if active { ACTIVE } else { PANEL });
+    let ground = if active { ACTIVE } else { PANEL };
+    if hub {
+        illustration::card(c, picture, illustration::app(&row.id), ground);
+    } else if let Some(source) = Source::read(&row.id) {
+        illustration::source(c, picture, source, ground);
+    }
     let left = a.x + 34;
     let band = Area::new(left, 0, a.width - 68, 0);
-    let label = note(row);
-    let status_width = SMALL.width(label);
+    let label = SMALL.fit(
+        note(row),
+        if narrow {
+            band.width - 81
+        } else {
+            band.width / 2
+        },
+    );
+    let status_width = SMALL.width(&label);
     let title = if narrow {
         band
     } else {
         Area::new(left, 0, band.width - status_width - 45, 0)
     };
-    let font = if NAME.width(&row.title) > title.width {
+    let font = if (hub && narrow) || NAME.width(&row.title) > title.width {
         &LABEL
     } else {
         &NAME
@@ -301,10 +433,24 @@ fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool) {
     };
     let baseline = a.y + if narrow { 476 } else { 365 };
     let dot = Area::new(status_end - status_width - 25, baseline - 18, 13, 13);
-    c.rounded(dot, 7, if label == "Signed in" { MINT } else { SOFT });
-    right(c, &SMALL, status_end, baseline, SOFT, label);
+    if !label.is_empty() {
+        c.rounded(
+            dot,
+            7,
+            if hub || label == "Signed in" {
+                MINT
+            } else {
+                SOFT
+            },
+        );
+        right(c, &SMALL, status_end, baseline, SOFT, &label);
+    }
     for (i, words) in SMALL
-        .lines(&row.help, band.width - if narrow { 0 } else { 36 }, 2)
+        .lines(
+            &row.help,
+            band.width - if narrow { 0 } else { 36 },
+            if hub { 1 } else { 2 },
+        )
         .iter()
         .enumerate()
     {
@@ -520,7 +666,7 @@ fn cover(c: &mut Canvas, a: Area, hub: &Hub, section: Section, at: usize, active
     );
 }
 
-fn choice(c: &mut Canvas, area: Area, row: &Item, active: bool) {
+fn choice(c: &mut Canvas, area: Area, row: &Item, active: bool, current: bool) {
     let (ink, hint) = if active {
         c.rounded(area, 20, MINT);
         (INK, INK)
@@ -533,7 +679,7 @@ fn choice(c: &mut Canvas, area: Area, row: &Item, active: bool) {
         Kind::Pick { note, .. } => note,
         _ => note(row),
     };
-    let chosen = matches!(row.value, Kind::Pick { chosen: true, .. });
+    let chosen = current || matches!(row.value, Kind::Pick { chosen: true, .. });
     let extra = if chosen { 36 } else { 0 };
     if chosen {
         c.rounded(
@@ -560,12 +706,68 @@ fn choice(c: &mut Canvas, area: Area, row: &Item, active: bool) {
     );
 }
 
-fn feature(c: &mut Canvas, hub: &Hub, page: Page) {
+const CARD: Area = Area::new(96, 265, 626, 500);
+
+struct Details<'a> {
+    title: Vec<Cow<'a, str>>,
+    lines: Vec<Cow<'a, str>>,
+    card: Area,
+}
+
+fn details(hub: &Hub) -> Details<'_> {
+    let row = hub.item();
+    let input = hub.name == "devices";
+    let title = if input || hub.name.starts_with("run.") {
+        &hub.page.about
+    } else {
+        row.map_or("", |r| r.title.as_str())
+    };
+    let help = match row {
+        Some(row) if !row.obstacle.is_empty() => &row.obstacle,
+        _ if input => &hub.page.summary,
+        Some(row) => &row.help,
+        None => "",
+    };
+    // Standard rows use the same two baselines as a Player title.
+    // Borrow room from the picture for a long device name, app text
+    // or a warning before a choice such as removing an installed app.
+    let title = BODY.lines(title, CARD.width, 2);
+    let lines = SMALL.lines(help, CARD.width, 6);
+    let extra = title.len().saturating_sub(1) * 46 + lines.len().saturating_sub(1) * 42;
+    let card = Area {
+        height: CARD.height - extra as i32,
+        ..CARD
+    };
+    Details { title, lines, card }
+}
+
+pub(super) fn panel(hub: &Hub) -> Box<Picture> {
+    let image = pad(details(hub).card, -12);
+    let subject = illustration::selected(hub);
+    Box::new(Picture::new(image, |c| {
+        illustration::card(c, image, subject, PANEL)
+    }))
+}
+
+fn feature(c: &mut Canvas, hub: &Hub, page: Page, panel: Option<&Picture>) {
     let title = page == Page::Title;
-    let card = Area::new(96, 265, 626, 500);
-    let image = Area::new(card.x + 12, card.y + 12, card.width - 24, card.height - 24);
+    let description = panel.map(|_| details(hub));
+    let card = description.as_ref().map_or(CARD, |d| d.card);
+    let image = pad(card, -12);
     c.rounded(card, 26, PANEL);
-    if let Some(art) = hub.art.as_ref().filter(|a| !a.is_none()) {
+    if let Some((panel, description)) = panel.zip(description) {
+        panel.draw(c);
+        let mut y = card.bottom() + 60;
+        for line in description.title {
+            c.text(&BODY, card.x, y, WHITE, &line);
+            y += 46;
+        }
+        for line in description.lines {
+            c.text(&SMALL, card.x, y + 5, SOFT, &line);
+            y += 42;
+        }
+        return;
+    } else if let Some(art) = hub.art.as_ref().filter(|a| !a.is_none()) {
         thumbnail::draw(c, image, art, Fit::Whole, 14, PANEL);
     } else {
         let glyph = if title {

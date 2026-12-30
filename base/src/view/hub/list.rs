@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The pages of the Hub that have a list, and what moves on them.
+//! Player setup and other Player pages that still use a Settings sheet.
 //!
 //! The list is a page of the menu on its panel, see `Sheet`, and moves like one. Beside it
 //! is more room than in the menu for what the row with the focus is about: a drawing, its
@@ -10,7 +10,7 @@
 //! bar, because those have one of their own.
 use super::poster::{self, Poster};
 use super::soft::{FADE, Soft};
-use super::{HEADER, Hub, grid, name, note};
+use super::{HEADER, Hub, grid};
 use crate::area::Area;
 use crate::canvas::Canvas;
 use crate::motion::Glide;
@@ -252,12 +252,8 @@ impl List {
         }
         let x = DETAIL.x;
         if !canvas.visible(LINE).is_empty() {
-            if hub.name.starts_with("player.") {
-                super::welcome::mark(canvas, x, 135, 52, MINT);
-                canvas.text(&NAME, x + 82, 134, WHITE, lumo_line::player::NAME);
-            } else {
-                name(canvas, x, MINT, WHITE);
-            }
+            super::welcome::mark(canvas, x, 135, 52, MINT);
+            canvas.text(&NAME, x + 82, 134, WHITE, lumo_line::player::NAME);
             hub.draw_corner(canvas);
         }
         let [mark, title, words] = &self.parts;
@@ -304,11 +300,7 @@ impl List {
                 count as usize,
             );
         }
-        if let Some(text) = remark(&hub.name) {
-            canvas.text(&SMALL, x, 963, MINT, text);
-        } else {
-            canvas.text(&SMALL, x, 963, DIM, "Exit   Lumo Hub");
-        }
+        canvas.text(&SMALL, x, 963, DIM, "Exit   Lumo Hub");
     }
 }
 
@@ -317,29 +309,14 @@ const OPENING: &str = "Opening…";
 /// The list as a page of the menu.
 fn page(hub: &Hub, is_late: bool) -> Page {
     let rows = hub.page.rows.iter().map(|row| {
-        let entry = note(row);
-        let value = if hub.name.starts_with("player.") {
-            match &row.value {
-                Kind::Fact(text) => Value::Fact(text.clone()),
-                Kind::Pick { chosen, note } => Value::Pick {
-                    chosen: *chosen,
-                    note: note.clone(),
-                },
-                Kind::Page { summary, .. } => Value::Page(summary.clone()),
-                _ => Value::Action,
-            }
-        } else if hub.name == "edit" && row.id != "defaults" {
-            Value::Switch(entry.starts_with("Pin "))
-        } else if let Kind::Page { id, .. } = &row.value
-            && (id.starts_with("do.") || id.starts_with("tv.") || id.starts_with("run."))
-        {
-            if entry.is_empty() {
-                Value::Action
-            } else {
-                Value::Fact(entry.into())
-            }
-        } else {
-            Value::Page(entry.into())
+        let value = match &row.value {
+            Kind::Fact(text) => Value::Fact(text.clone()),
+            Kind::Pick { chosen, note } => Value::Pick {
+                chosen: *chosen,
+                note: note.clone(),
+            },
+            Kind::Page { summary, .. } => Value::Page(summary.clone()),
+            _ => Value::Action,
         };
         Row {
             title: row.title.clone(),
@@ -351,16 +328,8 @@ fn page(hub: &Hub, is_late: bool) -> Page {
         setup.help(hub, is_late)
     } else if is_late {
         OPENING
-    } else if hub.name.starts_with("player.") {
-        "Left and Right move seven rows. Back goes up one page."
-    } else if hub.name.starts_with("run.") {
-        "OK chooses. Back leaves the app."
-    } else if hub.name == "edit" {
-        "OK adds or removes a favorite. Back returns to Lumo Hub."
-    } else if hub.name == "assistant" || hub.name == "guide" {
-        "Up and Down show each step. Back returns to the previous page."
     } else {
-        "OK selects. Back returns to the previous page."
+        "Left and Right move seven rows. Back goes up one page."
     };
     Page {
         depth: 1,
@@ -379,12 +348,6 @@ fn about(hub: &Hub) -> [String; 3] {
     let item = hub.item();
     let mark = if Setup::read(hub).is_some() || poster::has_room(hub) {
         ""
-    } else if hub.name == "store" || hub.name.starts_with("detail.") {
-        "store"
-    } else if hub.name.starts_with("run.") {
-        "apps"
-    } else if matches!(hub.name.as_str(), "signal" | "guide" | "assistant") {
-        &hub.name
     } else {
         item.map_or("tools", |row| row.id.as_str())
     };
@@ -393,8 +356,6 @@ fn about(hub: &Hub) -> [String; 3] {
         && digits(code)
     {
         code.as_str()
-    } else if hub.name.starts_with("run.") {
-        hub.page.about.as_str()
     } else {
         item.map_or("Go back", |row| row.title.as_str())
     };
@@ -406,17 +367,6 @@ fn about(hub: &Hub) -> [String; 3] {
         }
     });
     [mark, title, words].map(str::to_owned)
-}
-
-/// What a page says at its lower edge, instead of where Exit leads to.
-fn remark(name: &str) -> Option<&'static str> {
-    if name.starts_with("detail.") || name == "store" {
-        Some("Works offline   ·   No permissions")
-    } else if name.starts_with("run.") {
-        Some("Back leaves the app")
-    } else {
-        None
-    }
 }
 
 fn wrap(canvas: &mut Canvas, area: Area, font: &Font, color: u32, words: &str, lines: usize) {

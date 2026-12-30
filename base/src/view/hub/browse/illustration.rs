@@ -2,7 +2,7 @@
 //! Original illustrations for sources, including when no server has
 //! answered yet. All positions are relative to the center of the card.
 use super::super::{Area, Canvas, MINT, WHITE};
-use super::{Source, thumbnail};
+use super::{Hub, Source, thumbnail};
 use crate::color::{mix, with_alpha};
 use crate::shape::{convex, line};
 
@@ -328,4 +328,277 @@ pub(super) fn symbol(c: &mut Canvas, x: i32, y: i32, id: &str) {
             stroke(c, (-36, -39), (-8, -39), 6, MINT);
         }
     });
+}
+
+/// The card and the large picture beside an action use the same drawing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Subject {
+    Player,
+    Weather,
+    Store,
+    Inputs,
+    Console,
+    Hub,
+    Guide,
+    Settings,
+    Browser,
+    Lantern,
+    Count,
+    Score,
+    Apps,
+}
+
+fn package(id: &str) -> Subject {
+    match id {
+        "lanternbay" => Subject::Lantern,
+        "quickcount" => Subject::Count,
+        "scoreboard" => Subject::Score,
+        _ => Subject::Apps,
+    }
+}
+
+pub(super) fn app(id: &str) -> Subject {
+    match id {
+        "tv.player" | "player" => Subject::Player,
+        "app.weather" | "web.weather" => Subject::Weather,
+        _ if id.starts_with("app.") => package(&id[4..]),
+        "store" => Subject::Store,
+        "inputs" | "signal" | "chromecast" => Subject::Inputs,
+        "lumohub" => Subject::Hub,
+        "edit" | "tvtools" | "tv.locks" => Subject::Settings,
+        "guide" | "assistant" => Subject::Guide,
+        _ if id.starts_with("web.") || id.starts_with("account.") => Subject::Browser,
+        _ => Subject::Apps,
+    }
+}
+
+pub(super) fn selected(hub: &Hub) -> Subject {
+    match hub.name.as_str() {
+        "store" => Subject::Store,
+        "assistant" | "guide" => Subject::Guide,
+        "signal" => Subject::Inputs,
+        "devices" => {
+            if hub.item().is_some_and(|row| row.id == "lumohub") {
+                Subject::Hub
+            } else if hub.page.about.to_ascii_lowercase().contains("console") {
+                Subject::Console
+            } else {
+                Subject::Inputs
+            }
+        }
+        name if name.starts_with("detail.") || name.starts_with("remove.") => Subject::Store,
+        name if name.starts_with("run.") => package(name.split('.').nth(1).unwrap_or_default()),
+        _ => hub.item().map_or(Subject::Hub, |row| app(&row.id)),
+    }
+}
+
+pub(super) fn card(c: &mut Canvas, area: Area, subject: Subject, ground: u32) {
+    if c.visible(area).is_empty() {
+        return;
+    }
+    let (top, bottom) = match subject {
+        Subject::Player => return source(c, area, Source::Jellyfin, ground),
+        Subject::Weather => (0x215577, 0x5baaba),
+        Subject::Store => (0x642f52, 0xd46753),
+        Subject::Inputs | Subject::Hub => (0x12505b, 0x408b79),
+        Subject::Console => (0x173145, 0x2b5d6e),
+        Subject::Guide | Subject::Settings => (0x233969, 0x4976a3),
+        Subject::Browser => (0x352b65, 0x866196),
+        Subject::Lantern => (0x112846, 0x5367a0),
+        Subject::Score => (0x37566c, 0x248083),
+        Subject::Count | Subject::Apps => (0x283566, 0x575497),
+    };
+    sky(c, area, top, bottom, ground);
+    c.within(area, |c| {
+        c.moved(area.x + area.width / 2, area.y + area.height / 2, |c| {
+            for side in [-1, 1] {
+                for (x, y, n) in [(126, -62, 25), (127, 52, 40), (151, -8, 17)] {
+                    stroke(c, (side * x, y), (side * (x + n), y), 3, 0x44ffffff);
+                }
+                for (x, y) in [(113, -26), (94, 75), (83, -78)] {
+                    disk(c, side * x, y, 3, 0x88ffffff);
+                }
+            }
+            match subject {
+                Subject::Player => unreachable!(),
+                Subject::Weather => weather(c),
+                Subject::Store => store(c),
+                Subject::Inputs => inputs(c),
+                Subject::Console => console(c),
+                Subject::Hub => super::super::welcome::mark(c, -79, 68, 140, MINT),
+                Subject::Settings => {
+                    for (x, y) in [(-39, -54), (48, 0), (-7, 54)] {
+                        stroke(c, (-91, y), (91, y), 11, 0xffc4def9);
+                        disk(c, x, y, 24, 0xff214764);
+                        disk(c, x, y, 17, MINT);
+                    }
+                }
+                Subject::Guide => {
+                    c.rounded(Area::new(-43, -91, 86, 187), 32, 0xff244266);
+                    c.rounded(Area::new(-47, -96, 86, 187), 32, 0xffcbf2f5);
+                    disk(c, -4, -41, 31, 0xff255371);
+                    disk(c, -4, -41, 16, MINT);
+                    for y in [16, 46] {
+                        for x in [-20, 12] {
+                            disk(c, x, y, 10, 0xff346584);
+                        }
+                    }
+                }
+                Subject::Browser => {
+                    c.rounded(Area::new(-105, -63, 224, 154), 22, 0xff362951);
+                    c.rounded(Area::new(-112, -74, 224, 154), 22, 0xffeae1fa);
+                    c.rounded(Area::new(-102, -29, 204, 99), 13, 0xff6254a3);
+                    for x in [-87, -62, -37] {
+                        disk(c, x, -51, 6, 0xff82559b);
+                    }
+                    triangle(c, 0, 20, 29, MINT);
+                }
+                Subject::Lantern => lantern(c),
+                Subject::Score => cup(c),
+                Subject::Count | Subject::Apps => {
+                    for (x, y, ink) in [
+                        (-84, -84, MINT),
+                        (7, -84, 0xffffdc8b),
+                        (-84, 7, 0xffc8c5ff),
+                        (7, 7, 0xffff9f78),
+                    ] {
+                        c.rounded(Area::new(x + 4, y + 8, 77, 77), 20, 0xff323264);
+                        c.rounded(Area::new(x, y, 77, 77), 20, ink);
+                    }
+                    if subject == Subject::Count {
+                        let ink = 0xff323264;
+                        for (x, y) in [(-46, -46), (46, -46), (46, 46)] {
+                            stroke(c, (x - 18, y), (x + 18, y), 8, ink);
+                        }
+                        stroke(c, (-46, -64), (-46, -28), 8, ink);
+                        for sign in [-1, 1] {
+                            stroke(c, (-60, 46 - sign * 14), (-32, 46 + sign * 14), 8, ink);
+                            disk(c, 46, 46 + sign * 15, 5, ink);
+                        }
+                    }
+                }
+            }
+        })
+    });
+}
+
+fn weather(c: &mut Canvas) {
+    for (x, y) in [(0, 1), (1, 0), (0, -1), (-1, 0)] {
+        stroke(
+            c,
+            (-36 + x * 63, -23 + y * 63),
+            (-36 + x * 75, -23 + y * 75),
+            6,
+            0xffffd88e,
+        );
+        stroke(
+            c,
+            (-36 + (x + y) * 44, -23 + (x - y) * 44),
+            (-36 + (x + y) * 52, -23 + (x - y) * 52),
+            6,
+            0xffffd88e,
+        );
+    }
+    disk(c, -36, -23, 49, 0xffffbf56);
+    disk(c, -36, -23, 43, 0xffffdc7e);
+    c.rounded(Area::new(-79, 17, 187, 59), 30, 0x881c5874);
+    for (x, y, r) in [(-45, 29, 36), (9, 10, 55), (65, 21, 40)] {
+        disk(c, x, y, r, 0xffd2edf5);
+    }
+    c.rounded(Area::new(-80, 23, 185, 42), 21, 0xffd2edf5);
+    disk(c, 22, 14, 42, 0xfffff8ea);
+    disk(c, 73, 28, 31, 0xfffff8ea);
+    c.rounded(Area::new(-22, 18, 118, 41), 19, 0xfffff8ea);
+}
+
+fn store(c: &mut Canvas) {
+    c.rim(Area::new(-38, -81, 76, 78), 36, 10, 0xffffd187);
+    c.rounded(Area::new(-76, -30, 160, 121), 23, 0x88371839);
+    c.rounded(Area::new(-82, -41, 164, 122), 22, 0xfff89c58);
+    c.rounded(Area::new(-82, -41, 158, 116), 21, 0xffffd096);
+    for (x, y) in [(-29, -11), (5, -11), (-29, 23)] {
+        c.rounded(Area::new(x, y, 25, 25), 6, 0xff87374b);
+    }
+    stroke(c, (8, 35), (28, 35), 6, 0xff87374b);
+    stroke(c, (18, 25), (18, 45), 6, 0xff87374b);
+}
+
+fn inputs(c: &mut Canvas) {
+    c.rounded(Area::new(-93, -63, 196, 134), 18, 0x660a2737);
+    c.rounded(Area::new(-93, -72, 196, 128), 17, 0xff153849);
+    c.rim(Area::new(-93, -72, 196, 128), 17, 7, 0xffabfae2);
+    stroke(c, (6, 60), (6, 76), 9, 0xffabfae2);
+    stroke(c, (-41, 77), (52, 77), 7, 0xffabfae2);
+    c.rounded(Area::new(-99, -35, 21, 55), 8, 0xff286d67);
+    stroke(c, (-131, -8), (30, -8), 11, 0xffffdd96);
+    stroke(c, (0, -38), (30, -8), 11, 0xffffdd96);
+    stroke(c, (0, 22), (30, -8), 11, 0xffffdd96);
+}
+
+fn console(c: &mut Canvas) {
+    for x in [-137, 137] {
+        disk(c, x, 47, 55, 0x55122a39);
+    }
+    c.rounded(Area::new(-175, -74, 350, 155), 77, 0xffa5f4dd);
+    for x in [-110, 110] {
+        c.rounded(Area::new(x - 56, -22, 112, 138), 56, 0xffa5f4dd);
+    }
+    c.rounded(Area::new(-166, -73, 332, 143), 72, 0xffdbf6ef);
+    for x in [-55, 55] {
+        disk(c, x, 53, 33, 0xff99d6c9);
+        disk(c, x, 53, 24, 0xff204253);
+    }
+    stroke(c, (-133, -10), (-74, -10), 16, 0xff245066);
+    stroke(c, (-104, -39), (-104, 19), 16, 0xff245066);
+    for (x, y, color) in [
+        (105, -36, 0xffebaa4c),
+        (105, 16, 0xff45b994),
+        (79, -10, 0xff6485cf),
+        (131, -10, 0xffe57776),
+    ] {
+        disk(c, x, y, 10, color);
+    }
+    disk(c, 0, -12, 15, 0xff19495b);
+    triangle(c, -1, -12, 7, 0xffa5f4dd);
+}
+
+fn lantern(c: &mut Canvas) {
+    // A lighthouse with two beams, visible even on the narrowest card.
+    for side in [-1, 1] {
+        let end = (side * 143) as f32;
+        c.draw(
+            Area::new(-145, -93, 290, 86),
+            0x89ffdf94,
+            convex([
+                (0., -52.),
+                (end, -52. - 39. * side as f32),
+                (end, -52. + 39. * side as f32),
+            ]),
+        );
+        stroke(c, (side * 60, 74), (side * 104, 74), 6, 0xff97cded);
+    }
+    disk(c, 0, -49, 43, 0xff313557);
+    c.rounded(Area::new(-29, -64, 58, 36), 6, 0xffffe5a3);
+    c.draw(
+        Area::new(-52, -26, 104, 95),
+        WHITE,
+        convex([(-31., -24.), (31., -24.), (49., 67.), (-49., 67.)]),
+    );
+    c.rounded(Area::new(-38, 5, 76, 22), 2, 0xffec755e);
+    for (y, w) in [(-26, 45), (68, 58)] {
+        c.rounded(Area::new(-w, y - 6, w * 2, 12), 6, 0xff313557);
+    }
+    stroke(c, (-76, 86), (76, 86), 6, 0xff97cded);
+}
+
+fn cup(c: &mut Canvas) {
+    let gold = 0xfff6b756;
+    c.rim(Area::new(-100, -61, 200, 84), 35, 11, gold);
+    c.rounded(Area::new(-15, 20, 30, 56), 8, gold);
+    c.rounded(Area::new(-61, -78, 122, 122), 61, gold);
+    c.rounded(Area::new(-61, -78, 122, 106), 42, 0xffffdd86);
+    c.rounded(Area::new(-68, -81, 136, 15), 7, 0xfffff1c2);
+    c.rounded(Area::new(-57, 62, 114, 25), 10, 0xff213c50);
+    disk(c, 0, -21, 26, 0xffcb7843);
+    triangle(c, 0, -21, 14, 0xffffedbb);
 }
