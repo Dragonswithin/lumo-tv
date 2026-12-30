@@ -1,0 +1,63 @@
+Limit Dolby Vision profile 5 to what the TV can process.
+
+Applies to WPE WebKit 2.54.6 after webkit.patch. No build applies it yet, and no library contains it.
+The Web Engine on the TV says yes to every level of profile 5.
+
+* dvh1 and dvhe still require dolby-vision in LUMO_MOVIE_ALSO. Profile 5 is limited to levels
+  01 through 07. An explicit rate above 30 is refused in both type and MediaCapabilities questions.
+  Profile 8 keeps its answer, because its HEVC picture plays without that processing.
+
+The base also checks timestamps, because a stream can change speed during playback. To use this
+patch, apply it in `web/gpu/tests/wpe-build/prepare.py`, build and check the library, and replace the
+pins of the patches and of the library together.
+
+--- a/Source/WebCore/platform/graphics/gstreamer/GStreamerRegistryScanner.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/GStreamerRegistryScanner.cpp
+@@ -599,7 +599,7 @@
+         // Dolby Vision in one layer is HEVC, too. The launcher says whether the TV can show it.
+         const char* also = g_getenv("LUMO_MOVIE_ALSO");
+         if (also && strstr(also, "dolby-vision")) {
+-            for (auto codec : { "dvh1.05*"_s, "dvhe.05*"_s, "dvh1.08*"_s, "dvhe.08*"_s })
++            for (auto codec : { "dvh1.05.0[1-7]"_s, "dvhe.05.0[1-7]"_s, "dvh1.08*"_s, "dvhe.08*"_s })
+                 m_decoderCodecMap.add(codec, h265DecoderAvailable);
+         }
+     }
+@@ -880,6 +880,20 @@
+     return false;
+ }
+ 
++// A single-layer profile 5 stream needs a brightness description on every
++// frame. The television can process at most 30 per second. Profile 8 can
++// play its underlying HEVC image without that processing.
++static bool exceedsLumoVisionRate(const Vector<String>& codecs, double rate)
++{
++    if (rate <= 30)
++        return false;
++    for (auto& codec : codecs) {
++        if (codec.startsWithIgnoringASCIICase("dvh1.05."_s) || codec.startsWithIgnoringASCIICase("dvhe.05."_s))
++            return true;
++    }
++    return false;
++}
++
+ MediaPlayerEnums::SupportsType GStreamerRegistryScanner::isContentTypeSupported(Configuration configuration, const ContentType& contentType, const Vector<ContentType>& contentTypesRequiringHardwareSupport, CaseSensitiveCodecName caseSensitive) const
+ {
+     VideoDecodingLimits* videoDecodingLimits = nullptr;
+@@ -915,6 +929,8 @@
+         return SupportsType::IsNotSupported;
+ 
+     const auto& codecs = contentType.codecs();
++    if (configuration == Configuration::Decoding && exceedsLumoVisionRate(codecs, frameRate))
++        return SupportsType::IsNotSupported;
+ 
+ #if ENABLE(ENCRYPTED_MEDIA)
+     String cryptoblockformat = contentType.parameter("cryptoblockformat"_s);
+@@ -1163,6 +1179,8 @@
+             return { false, false, nullptr };
+ 
+         auto codecs = contentType.codecs();
++        if (configuration == Configuration::Decoding && exceedsLumoVisionRate(codecs, videoConfiguration.framerate))
++            return { false, false, nullptr };
+         allCodecs.appendVector(codecs);
+         videoCodecs.appendVector(WTF::move(codecs));
+     }

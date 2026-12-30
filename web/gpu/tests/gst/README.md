@@ -61,7 +61,7 @@ keys, guest clock and the same argument to the audio test below.
 | --- | --- | --- |
 | `external-` | [Local build](../wpe-build/README.md) in `$TMPDIR/wpe-external` | The [sample hook](external.py) reports the first sample, dimensions and timing. Only this build uses `LUMO_WPE_EXTERNAL=1`. |
 | `autoplug-` | Four unchanged files compared to the ordinary SDK | WebKit's built-in hole-punch route lets playbin select the ranked [private sink](sinks/README.md). |
-| `platform-` | Local `--platform` build in `$TMPDIR/wpe-platform`, with upstream media sources | Same automatic sink selection, with no Lumo media hook in WebKit. |
+| `platform-` | Local `--platform` build in `$TMPDIR/wpe-platform`. The recorded runs used upstream media sources. The build now adds the [film patch](../../../movie/webkit.patch). | Same automatic sink selection, without the sample hook in WebKit. |
 
 [engine.py](engine.py) verifies the complete four-file local build,
 hashes, variant markers and imports. The automatic selection experiment

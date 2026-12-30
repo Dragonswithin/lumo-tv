@@ -1,9 +1,31 @@
 # Private ARM WebKit builds
 
-Cross-build WPE WebKit 2.54.6 for the local [media test](../gst/README.md)
-or for an explicit [viewer 3 comparison](#ordinary-viewer-3). The ordinary
-Web Engine uses Debian's package by default. These cross-build scripts
-have no installer, device or guest entry point.
+Cross-build WPE WebKit 2.54.6 for the [Web Engine on the TV](#the-library-on-the-tv)
+or for the local [media test](../gst/README.md). A Web Engine build
+without `LUMO_WPE_PLATFORM` uses Debian's package instead. These
+cross-build scripts have no installer, device or guest entry point.
+
+## The library on the TV
+
+[platform.sha256](platform.sha256) names the four files that the Web
+Engine on the TV has had since December 28, 2026.
+
+| | |
+| --- | --- |
+| Library | `339cff2b…`, WPE WebKit 2.54.6 |
+| Patches in it | Debian's `find-gstreamer.patch` and the [film patch](../../../movie/webkit.patch) `4e1aa6cf…` |
+| Not in it | The [Dolby Vision limit](../../../movie/webkit-vision.patch) for profile 5, which no build applies yet |
+| Before it | `bf83fb99…` in the Hub releases of December 27. Films came later. |
+
+**Checked on December 30, 2026.** The source folder of that build was
+still there. All of its files equal the archives in
+[sources.lock](sources.lock) plus the two patches, and its CMake call
+equals the one in [configure.sh](configure.sh). Stripped as in
+[stage.sh](stage.sh), its output has the four pinned digests.
+
+**Not checked.** That folder was built step by step while the patch
+grew. Nobody has built the library from an empty folder and compared
+it. A different result can also come from another compiler.
 
 The default build includes the source hook in [external.py](../gst/external.py).
 Each process must opt in. With `LUMO_WPE_EXTERNAL=1` and the private
@@ -29,12 +51,13 @@ lumo_web_check bash -eu -c '
 '
 ```
 
-To compare upstream GStreamer handling with the same compiler settings,
-run `bash web/gpu/tests/wpe-build/build.sh --platform --fetch` inside the
-step and use `$TMPDIR/wpe-platform`. This build skips `external.py` entirely.
-Staging requires WebKit's `WEBKIT_GST_HOLE_PUNCH_QUIRK` environment marker
-and rejects the local hook, plugin and signal strings. The build leaves
-sink selection to the test launcher. The two directories are independent.
+For the Web Engine library, run
+`bash web/gpu/tests/wpe-build/build.sh --platform --fetch` inside the
+step and use `$TMPDIR/wpe-platform`. This build skips `external.py` and
+applies the film patch, whose digest is pinned in [prepare.py](prepare.py).
+Staging requires WebKit's `WEBKIT_GST_HOLE_PUNCH_QUIRK` marker and the
+film patch's `LUMO_MOVIE_ALSO`, and rejects the strings of the media test.
+The two directories are independent.
 
 `--fetch` permits downloads from the Debian HTTPS mirror. For offline
 builds omit it and set `LUMO_WPE_ARCHIVES` to a directory containing the
@@ -47,6 +70,10 @@ a package manager or installs anything into the host.
 * [arm.lock](arm.lock) adds build inputs to the checked ARM packages
   and Linux headers in [the Web SDK](../../../dependencies.lock). This
   source build omits the prebuilt WebKit and its development package.
+  `prepare.py` pins the whole SDK list. The list gained the package
+  `fonts-dejavu-mono` on December 30. Its digest is the one in Debian's
+  package index. This build takes no font package, so its inputs stayed
+  the same.
 * [native.lock](native.lock) supplies private Ruby, gperf and unifdef
   tools. The host supplies Clang and lld, LLVM tools, CMake, Ninja,
   pkg-config, glib-compile-resources, GNU Make, Bison, Flex, Perl,
@@ -129,9 +156,9 @@ relays and retained libraries match. It never reads the owner's driver.
 
 The selected library and child programs determine the linked libraries
 in the payload. The foreground helper names still point to Lumo relays.
-The browser keeps the ordinary sandbox, fonts, sign-in interface and
-disabled media settings. The package includes no media plugins. An
-ordinary refresh cannot discard obsolete files. The optional
+The browser keeps the ordinary sandbox, fonts and sign-in interface.
+The package has only the media plugins for [films](../../../movie/README.md).
+An ordinary refresh cannot discard obsolete files. The optional
 [restricted engine upgrade](../../BUILD.md#restricted-engine-upgrade)
 can retire the 18 libraries absent from this build and restore them
 from the previous package. The support controller embeds both file

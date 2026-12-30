@@ -14,6 +14,12 @@ WEB = HERE.parents[2]
 sys.path.insert(0, str(WEB))
 import fetch
 
+# The packages of the Web SDK. A new line there needs a look at what this build takes from it.
+SDK = "f4a424abc3daee5d5acd901151f2f2227aaaa1769320e80e0485d416ff19a89e"
+# The library in platform.sha256 was built with exactly this patch. Change both pins together.
+FILMS = WEB / "movie/webkit.patch"
+FILMS_SHA256 = "4e1aa6cf4f056b7b903b677f28a77b33662042fc1992f8b520fcc6fb5604bd3b"
+
 
 def rows(path):
     return [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
@@ -27,8 +33,10 @@ def prepare(archives, download, platform=False):
             or not work.name.startswith("wpe-build.") or any(work.iterdir())):
         raise SystemExit("Use a fresh wpe-build directory in foreground scratch.")
     base = WEB / "dependencies.lock"
-    if fetch.digest(base) != "d38a2a5f9f80a60da8d038ae1c3441e8fae3c11426506e24db695f13fed78f61":
-        raise ValueError("Web SDK pins changed. Recheck the experimental cross-build inputs.")
+    if fetch.digest(base) != SDK:
+        raise ValueError("Web SDK pins changed. Recheck the cross-build inputs.")
+    if platform and fetch.digest(FILMS) != FILMS_SHA256:
+        raise ValueError("The film patch changed. Check a new library before pinning both.")
     # Debian's Linux headers are architecture-independent. Leave the old
     # browser, its headers, data packages and regular graphics build out.
     arm = [r for r in rows(base) if (r.endswith("_armhf.deb") and "/wpewebkit/" not in r)
@@ -67,7 +75,11 @@ def prepare(archives, download, platform=False):
     # The other distro patches concern unrelated CPU architectures.
     with Path("debian/patches/find-gstreamer.patch").open("rb") as patch:
         subprocess.run(["patch", "--batch", "-p1", "--fuzz=0"], cwd="webkit", stdin=patch, check=True)
-    if not platform:
+    if platform:
+        with FILMS.open("rb") as patch:
+            subprocess.run(["patch", "--batch", "-p1", "--fuzz=0", "--no-backup-if-mismatch"],
+                           cwd="webkit", stdin=patch, check=True)
+    else:
         subprocess.run([sys.executable, "-BI", HERE.parent / "gst/external.py", "webkit"], check=True)
     Path("host").mkdir()
     os.chdir("host")
@@ -83,7 +95,7 @@ def prepare(archives, download, platform=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--fetch", action="store_true", help="allow pinned Debian HTTPS downloads")
-    parser.add_argument("--platform", action="store_true", help="keep upstream media handling")
+    parser.add_argument("--platform", action="store_true", help="build the Web Engine library with the film patch")
     options = parser.parse_args()
     archives = os.environ.get("LUMO_WPE_ARCHIVES")
     prepare(Path(archives).resolve(strict=True) if archives else None, options.fetch, options.platform)

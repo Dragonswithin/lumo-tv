@@ -51,8 +51,9 @@ from zero. A new film begins with no measurement. A count cannot
 establish visibility, frame order or color. See the
 [Web checks](../../docs/changes/web.md#picture-counts-from-base).
 
-WebKit needs a few small changes, all in [webkit.patch](webkit.patch) with their reasons. They are
-part of the [platform build](../gpu/tests/wpe-build/README.md). [build.sh](build.sh) builds our
+WebKit needs a few small changes, all in [webkit.patch](webkit.patch) with their reasons. The
+[platform build](../gpu/tests/wpe-build/README.md#the-library-on-the-tv) applies exactly that file.
+[webkit-vision.patch](webkit-vision.patch) waits for the next library. [build.sh](build.sh) builds our
 sinks and FFmpeg's decoders for sound from [pinned inputs](inputs.lock).
 
 ## What plays
@@ -64,7 +65,7 @@ sinks and FFmpeg's decoders for sound from [pinned inputs](inputs.lock).
 | VP9 | Profile 0, 8 bits. Direct 2160p30 and 1440p60 passed a [Cast panel check](../../docs/changes/movie-completion.md#panel-check-on-912e792d46c0). Web still needs its own panel check. |
 | VP8 | 1920x1080 with 60 pictures per second, if the base can do it. |
 | HDR | HDR10 and HLG in HEVC, with the colors of the film. The page above keeps ordinary ones. |
-| Dolby Vision | The updated browser patch restricts profile 5 to levels 01–07 and up to 30 fps. Base checks the actual timestamps, including changes after opening. Profile 8 can play the underlying HEVC image. |
+| Dolby Vision | The browser on the TV says yes to every level of profile 5. A [patch for later](webkit-vision.patch) restricts it to levels 01–07 and up to 30 fps. Base checks the actual timestamps, including changes after opening. Profile 8 can play the underlying HEVC image. |
 | Sound | AAC, MP3, FLAC, Opus and Vorbis, mixed down to stereo. |
 | Containers | MP4 and Matroska or WebM as a file, fragmented MP4 through Media Source. |
 

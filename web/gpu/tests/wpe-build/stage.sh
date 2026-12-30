@@ -41,6 +41,8 @@ for name in "${files[@]}"; do
         grep -Fq "Library soname: [$name]" <<<"$info"
         if [[ $profile == platform ]]; then
             grep -aqF 'WEBKIT_GST_HOLE_PUNCH_QUIRK' "$tmp/$name"
+            # web/movie/webkit.patch asks the launcher for this name.
+            grep -aqF 'LUMO_MOVIE_ALSO' "$tmp/$name"
         else
             grep -aqF 'LUMO_WPE_EXTERNAL' "$tmp/$name"
         fi
@@ -66,7 +68,7 @@ done
         status=0
         grep -aqF -e LUMO_WPE_EXTERNAL -e lumoframes -e lumo-sample "${files[@]}" || status=$?
         if [[ $status != 1 ]]; then
-            echo 'Could not exclude a local media hook from the upstream comparison.' >&2
+            echo 'Could not exclude the experimental media hook from the Web Engine library.' >&2
             exit 6
         fi
     fi
