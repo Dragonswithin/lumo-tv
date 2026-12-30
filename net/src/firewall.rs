@@ -17,7 +17,7 @@
 //! The same table holds the rules for what the users of Lumo Desktop may send (`going`). Those are
 //! in it in any case. The kernel exchanges a whole table in one step, so there is no moment
 //! without them from the first `follow` until the TV turns off. `Firewall::holds` answers whether
-//! that is so, before somebody starts the desktop.
+//! that is so, before somebody starts a relay of the desktop.
 use crate::file::replace;
 use crate::filter::{self, ALL, Family, Rule, Table, Then, What};
 use crate::going::{going, users};

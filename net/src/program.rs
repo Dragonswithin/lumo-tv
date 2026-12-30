@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The program: one thread that waits for whatever happens next and reacts to it.
 //!
-//! First it switches on the interface inside the TV, because nothing else does. The kernel
-//! tells when a cable is plugged in or pulled, and the radio's own thread (`wireless`) when the
+//! First it gives the kernel the rules of `firewall`, while no interface has an address. Then it
+//! switches on the one inside the TV, because nothing else does. The kernel tells when a cable is plugged in or pulled, and the radio's own thread (`wireless`) when the
 //! TV has joined a network. Then `ports` takes care of the addresses, and the program of the
 //! name servers and of the time. `firewall` hears of every new address and name server. A fault in one
 //! part is written to standard error, and everything else goes on.
@@ -109,6 +109,9 @@ impl Program {
     pub fn new(options: Options) -> Result<Self> {
         let end = end_signal()?;
         std::fs::create_dir_all(&options.run)?;
+        // Before anything has an address, also the TV for itself.
+        let mut firewall = Firewall::new(options.alone, &options.radio.settings);
+        firewall.follow();
         let mut events = Netlink::open(libc::NETLINK_ROUTE)?;
         // Nothing of Lumo needs it, but the page of Google's Cast receiver asks its own program that way.
         link::switch(&mut events, link::INSIDE, true).unwrap_or_else(complain);
@@ -117,9 +120,6 @@ impl Program {
             // Without them the firewall only follows more slowly.
             events.join(group).unwrap_or_else(complain);
         }
-        // Before the TV has an address.
-        let mut firewall = Firewall::new(options.alone, &options.radio.settings);
-        firewall.follow();
         let names = [options.cable, options.radio.interface.clone()];
         let ports = Ports::new(names, options.host, &options.radio.settings)?;
         Ok(Self {
@@ -255,18 +255,23 @@ impl Program {
 
     fn hear_clients(&mut self) {
         let news = self.server.news();
-        for client in news.clients {
+        for &client in &news.clients {
             self.server.say(client, &self.said);
             if let Some(found) = &self.found {
                 self.server.say(client, found);
             }
         }
-        for (client, line) in news.lines {
-            if let Some(order) = page::Order::read(&line) {
+        for (client, line) in &news.lines {
+            let client = *client;
+            if let Some(order) = page::Order::read(line) {
                 self.hear_menu(client, &order);
                 continue;
             }
-            match Order::read(&line) {
+            match Order::read(line) {
+                Some(order) if !order.is_for(news.user(client)) => {
+                    let failure = Err(Failure::Other("only for root".into()));
+                    self.answer(client, order.word(), &failure);
+                }
                 Some(order) => {
                     if let Order::Join { name, .. } = &order {
                         self.joining = Some((client, name.clone()));

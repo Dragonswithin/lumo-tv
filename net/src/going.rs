@@ -20,10 +20,14 @@
 //! too. The relays check each address themselves before that. These rules are for the day when one
 //! of them is wrong or in the hands of somebody else.
 //!
-//! The kernel goes by who has opened a socket. A program has to change its user before that. One kind
-//! of packet has no socket, so no rule here can see it: when a program listens to a group, the kernel
-//! says so to the home. So the desktop and its tabs need a network of their own as well, without a
-//! way out.
+//! The kernel goes by who has opened a socket. A program has to change its user before that. Two kinds
+//! of packets have no socket any more, or never had one, so no rule here can see them:
+//!
+//! - When a program listens to a group, the kernel says so to the home. So the desktop and its tabs
+//!   need a network of their own as well, without a way out.
+//! - After a program has closed a connection, the kernel still sends what was written before. Such a
+//!   connection was allowed when it began, but its other end can have become a part of the home since.
+//!   So a relay has to close hard, with `SO_LINGER` and no time, when the network changes.
 use crate::filter::{ALL, Family, Rule, Then, What};
 use crate::names::MOST;
 use crate::nearby::Network;

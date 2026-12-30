@@ -19,7 +19,8 @@
 //!   finds out whether it can have the address, which takes two seconds.
 //! - `{"order":"automatic","medium":"cable"}` leaves the address to that network again.
 //! - `{"order":"users"}` asks whether the rules for the users of Lumo Desktop are in force, see
-//!   `going`. The desktop may start only after a yes. No answer is a no.
+//!   `going`. Its relays and its search for names may start only after a yes. No answer is a no.
+//!   Only root may ask, because the kernel gets all rules once more for it.
 //!
 //! A new address can cut off whoever has ordered it. So the answers to the last two come a
 //! second before the TV begins to change it.
@@ -108,6 +109,13 @@ impl Order {
             "users" => Self::Users,
             _ => return None,
         })
+    }
+
+    /// Whether a program of this user may give the order. The socket lets in only root and the
+    /// programs of Lumo.
+    pub fn is_for(&self, user: Option<u32>) -> bool {
+        const ROOT: u32 = 0;
+        *self != Self::Users || user == Some(ROOT)
     }
 
     pub fn word(&self) -> &'static str {
@@ -286,6 +294,15 @@ mod tests {
         let line = r#"{"order":"join","name":"Home","passphrase":"a phrase","hidden":true}"#;
         assert!(read(line) == join(Some("a phrase"), true));
         assert!(read(r#"{"order":"join","name":"Home"}"#) == join(None, false));
+    }
+
+    #[test]
+    fn only_root_asks_about_the_users() {
+        for user in [Some(7345), Some(7349), Some(26200), Some(u32::MAX), None] {
+            assert!(!Order::Users.is_for(user), "{user:?}");
+            assert!(Order::State.is_for(user) && Order::Switch(true).is_for(user));
+        }
+        assert!(Order::Users.is_for(Some(0)));
     }
 
     #[test]

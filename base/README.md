@@ -419,21 +419,28 @@ on the TV may send anything.
 | 26201 (relay with the home) | The same, and TCP to other devices at home |
 | 26202 (search for names) | Port 53 of the name servers that the TV uses |
 
-These rules are on every TV, with or without the desktop, and also while **Firewall** is off. The kernel
-exchanges the whole table in one step, and it keeps the table while `lumo-net` starts again. So they hold
-from the first start of `lumo-net` until the TV turns off. Before anybody starts the desktop, the order
-`{"order":"users"}` to `lumo-net` has to end with `{"done":"users"}`. Any other answer, or none within
-five seconds, means that the desktop must not start.
+These rules are on every TV, with or without the desktop, and also while **Firewall** is off. `lumo-net`
+loads them before any interface has an address. The kernel exchanges the whole table in one step, and it
+keeps the table when `lumo-net` ends, for example because **Network** is off. So they hold from the first
+start of `lumo-net` until the TV turns off.
 
-The kernel goes by the user who has opened a socket, so a program has to change its user first. No rule
-sees the kernel's own message that somebody listens to a group. The desktop and its tabs need a network of
-their own for that.
+Before Base starts a relay or the search for names, the order `{"order":"users"}` to `lumo-net` has to end
+with `{"done":"users"}`. Any other answer, or none within five seconds, is a no. Then these three stay off,
+and the desktop itself runs without a network. Only root can ask, because each question loads all rules once
+more.
+
+The kernel goes by the user who has opened a socket, so a program has to change its user first. Two things
+are beyond these rules. The kernel itself tells the home that somebody listens to a group, so the desktop
+and its tabs need a network of their own. And it still sends what a program wrote before it closed a
+connection, even if the other end has become a part of the home since. So a relay has to throw such data
+away (`SO_LINGER` without a time) when the network changes.
 
 On December 30, 2026 this was tried in the emulator with the TV's own kernel, not on the TV. Each user sent
-to 40 addresses over TCP and UDP, and the other end counted. What may not leave left no packet, with
-**Firewall** on and off. Five of the users kept sending while `lumo-net` was ended and started again, and
-nothing got out then either. Root reached all of the addresses, except for TCP to groups and to everybody at
-once, which the kernel refuses to any user.
+to 42 addresses over TCP and UDP, eleven of them the TV itself, and the other end counted. What may not
+leave left no packet, with **Firewall** on and off. All seven users also kept sending while **Firewall**
+changed twelve times, `lumo-net` was killed, and **Network** went on as after power-on. Nothing got out then
+either. Root reached all of the addresses, except for TCP to groups and to everybody at once, which the
+kernel refuses to any user.
 
 `lumo-net` reads what strangers send, so it [gives up the rights of root](../net/src/rights.rs) before
 it hears anybody. It keeps those for networks alone. A second process of it starts the radio's driver,
