@@ -585,11 +585,13 @@ mod tests {
         a.read_exact(&mut reply)?;
         assert_eq!(&reply, b"ping");
         drop(grant);
+        // The worker ends first. Reading would make room for "pending" in its last round.
+        assert_eq!(a.read(&mut [0])?, 0);
+        let error = worker.join().unwrap().unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         let mut prefix = Vec::new();
         b.take((LIMIT + 1) as u64).read_to_end(&mut prefix)?;
         assert!(!prefix.is_empty() && prefix.iter().all(|&byte| byte == 0));
-        let error = worker.join().unwrap().unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         Ok(())
     }
 }
