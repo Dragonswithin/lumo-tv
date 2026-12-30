@@ -45,7 +45,10 @@ One LE credit-based L2CAP channel carries the existing TLS connection.
 Begin with TLS, use the usual pinned TV certificate, Host header and token,
 and send requests in order. Respect the negotiated SDU size up to 512 bytes.
 Split or join data as needed. A packet boundary has no HTTP meaning.
-Send the first authenticated request within five seconds. This channel
+Open the channel within eight seconds of connecting. Send the first
+authenticated request within five seconds of opening the channel.
+After a recognized session ends, the phone has eight seconds to open
+another channel on that link. An unrecognized session ends the link. This channel
 accepts a single paired controller and provides no pairing operations.
 Turning off the switch or removing that phone ends the stream. After a
 disconnect, never replay a key whose delivery is uncertain. Casting and

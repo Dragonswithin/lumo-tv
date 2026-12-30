@@ -7,10 +7,11 @@ use crate::connection::Connection;
 use crate::phones::{Phone, Rights};
 use crate::reply::{Delivery, Fields, Refusal, Reply};
 use crate::{mcp, pairing};
+use lumo_line::transport::Replies;
 use rustls::ServerConfig;
 use serde_json::{Value, json};
 use std::fs;
-use std::io::{ErrorKind, Result};
+use std::io::{ErrorKind, Read, Result, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::{
     fs::{FileTypeExt, PermissionsExt},
@@ -18,6 +19,7 @@ use std::os::unix::{
 };
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const FIRST: Duration = Duration::from_secs(5);
@@ -95,8 +97,42 @@ pub(super) struct Remote {
     current: Option<Visit>,
 }
 
+// Base strips the private framing before forwarding any TLS bytes.
+struct Pipe {
+    socket: UnixStream,
+    replies: Replies,
+    recognized: Arc<AtomicBool>,
+}
+
+impl AsFd for Pipe {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.socket.as_fd()
+    }
+}
+
+impl Read for Pipe {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
+        self.socket.read(buf)
+    }
+}
+
+impl Write for Pipe {
+    fn write(&mut self, data: &[u8]) -> Result<usize> {
+        self.replies.send(
+            &mut self.socket,
+            data,
+            self.recognized.load(Ordering::Relaxed),
+        )
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        self.socket.flush()
+    }
+}
+
 struct Visit {
-    connection: Connection<UnixStream>,
+    connection: Connection<Pipe>,
+    recognized: Arc<AtomicBool>,
     // Saved identity contains the same digest as the pairing list. Never
     // retain the HTTP authorization field between requests.
     owner: Option<Phone>,
@@ -142,6 +178,7 @@ impl Visit {
                 return Delivery::Now(Reply::bare(403, Refusal::REQUIRES_PAIRING));
             };
             owner.get_or_insert_with(|| phone.clone());
+            self.recognized.store(true, Ordering::Relaxed);
             api.deliver(request, now, pending)
         });
         result.is_ok() && self.live(api)
@@ -166,13 +203,21 @@ impl Remote {
             && self.current.is_none()
             && lumo_line::server::user_of(&pipe).ok() == Some(self.door.owner)
             && pipe.set_nonblocking(true).is_ok()
-            && let Ok(connection) = Connection::with_stream(pipe, self.config.clone(), now)
         {
-            self.current = Some(Visit {
-                connection,
-                first: now + FIRST,
-                owner: None,
-            });
+            let recognized = Arc::new(AtomicBool::new(false));
+            let pipe = Pipe {
+                socket: pipe,
+                replies: Replies::default(),
+                recognized: recognized.clone(),
+            };
+            if let Ok(connection) = Connection::with_stream(pipe, self.config.clone(), now) {
+                self.current = Some(Visit {
+                    connection,
+                    recognized,
+                    first: now + FIRST,
+                    owner: None,
+                });
+            }
         }
     }
 }
@@ -185,6 +230,35 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::Ipv4Addr;
     use std::os::unix::fs::DirBuilderExt;
+
+    #[derive(Default)]
+    struct FromBase {
+        reader: Replies,
+        bytes: std::collections::VecDeque<u8>,
+        recognized: bool,
+    }
+
+    struct Client(UnixStream, FromBase);
+    impl Write for Client {
+        fn write(&mut self, b: &[u8]) -> Result<usize> {
+            self.0.write(b)
+        }
+        fn flush(&mut self) -> Result<()> {
+            self.0.flush()
+        }
+    }
+    impl Read for Client {
+        fn read(&mut self, b: &mut [u8]) -> Result<usize> {
+            while self.1.bytes.is_empty() {
+                let mut bytes = [0; lumo_line::transport::LIMIT];
+                if let Some((n, known)) = self.1.reader.take(&mut self.0, &mut bytes)? {
+                    self.1.recognized = known;
+                    self.1.bytes.extend(&bytes[..n]);
+                }
+            }
+            self.1.bytes.read(b)
+        }
+    }
 
     #[test]
     fn only_an_existing_controller_can_read_the_endpoint() {
@@ -252,7 +326,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let client = std::thread::spawn(move || {
             let tls = ClientConnection::new(phone, ServerName::from(Ipv4Addr::LOCALHOST)).unwrap();
-            let mut s = BufReader::new(StreamOwned::new(tls, pipe));
+            let mut s = BufReader::new(StreamOwned::new(tls, Client(pipe, FromBase::default())));
             for (path, key, status) in [
                 ("/state/device/power_mode", "", 403),
                 (pairing::START, token.as_str(), 403),
@@ -284,6 +358,7 @@ mod tests {
                 }
                 let mut body = vec![0; length.unwrap()];
                 s.read_exact(&mut body).unwrap();
+                assert_eq!(s.get_ref().sock.1.recognized, status == 200);
                 if status == 200 {
                     assert_eq!(
                         serde_json::from_slice::<Value>(&body).unwrap()["STATUS"]["RESULT"],

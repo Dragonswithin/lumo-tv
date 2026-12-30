@@ -35,6 +35,9 @@ pub type Shared = Rc<RefCell<Links>>;
 pub struct Links {
     active: Vec<u16>,
     stale: Vec<u16>,
+    // Interrupts can overtake the last bulk transfer. Remember only
+    // completed disconnects of this run, never across a reconnection.
+    ended: Vec<u16>,
     expecting: bool,
     // This role has no access to the central's SMP or ATT channels.
     phone: Option<u16>,
@@ -326,6 +329,7 @@ impl Links {
                 if id > LAST || self.active.contains(&id) {
                     return Err(ErrorKind::InvalidData.into());
                 }
+                self.ended.retain(|old| *old != id);
                 let wanted = match role {
                     0 => std::mem::take(&mut self.expecting),
                     1 => self.permit && self.advertising && self.phone.is_none(),
@@ -348,12 +352,23 @@ impl Links {
             }
             (PacketKind::Event, [0x3e, _, 1 | 10, ..]) => self.expecting = false,
             (PacketKind::Event, [5, 4, 0, lo, hi, _]) => {
-                self.forget(u16::from_le_bytes([*lo, *hi]))?
+                let id = u16::from_le_bytes([*lo, *hi]);
+                if self.active.contains(&id) || self.stale.contains(&id) {
+                    if self.ended.len() == MAX {
+                        self.ended.remove(0);
+                    }
+                    self.ended.push(id);
+                }
+                self.forget(id)?
             }
             (PacketKind::AclData, [lo, hi, ..]) => {
                 let id = u16::from_le_bytes([*lo, *hi]) & 0xfff;
                 if !self.active.contains(&id) {
-                    self.unknown(id)?;
+                    // Detaching an already released handle can hit the
+                    // next connection to which the controller assigns it.
+                    if !self.ended.contains(&id) {
+                        self.unknown(id)?;
+                    }
                     return Ok(false);
                 }
                 if self.phone == Some(id) {
@@ -464,6 +479,25 @@ pub async fn during(stack: &Host<'_>, links: &Shared) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn late_channel_close_after_disconnect_cannot_detach_the_next_phone() {
+        let mut links = Links::default();
+        links.permit_remote(true);
+        let connected = &[62, 5, 1, 0, 4, 0, 1];
+        let late = &[4, 32, 8, 0, 4, 0, 5, 0, 7, 1, 0, 0];
+        links.advertising = true;
+        assert!(links.accept(PacketKind::Event, connected).unwrap());
+        links
+            .accept(PacketKind::Event, &[5, 4, 0, 4, 0, 19])
+            .unwrap();
+        assert!(!links.accept(PacketKind::AclData, late).unwrap());
+        assert!(links.quiet());
+        links.advertising = true;
+        assert!(links.accept(PacketKind::Event, connected).unwrap());
+        assert!(links.phone_link() && links.ended.is_empty());
+        assert!(!links.accept(PacketKind::AclData, &[6, 32, 0, 0]).unwrap());
+        assert_eq!(links.stale, [6]);
+    }
     #[test]
     fn one_peripheral_never_uses_the_input_devices_security_or_reports() {
         let mut links = Links::default();

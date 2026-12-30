@@ -196,6 +196,105 @@ def early_request(bus):
     return delivered
 
 
+def timing(bus):
+    """Timestamp transitions at the virtual USB boundary. No payloads."""
+    start = time.monotonic()
+    send, take = bus.send, bus.take
+
+    def mark(step):
+        print("Link", round(time.monotonic() - start, 3), step)
+
+    def signal(packet, code):
+        return (len(packet) >= 13 and packet[0] == 2 and packet[2] & 48 != 16
+                and packet[7:9] == bytes((5, 0)) and packet[9] == code)
+
+    def incoming(epoch, packet):
+        if packet[:2] == bytes((4, 62)) and packet[3] == 1:
+            mark("connected")
+        elif packet[:2] == bytes((4, 5)):
+            mark("disconnect complete")
+        elif signal(packet, 20):
+            mark("channel request")
+        elif signal(packet, 7):
+            mark("channel close reply")
+        return send(epoch, packet)
+
+    def outgoing(epoch):
+        packet = take(epoch)
+        if signal(packet, 21):
+            mark("channel answer")
+        return packet
+
+    bus.send, bus.take = incoming, outgoing
+
+
+def limits(air, tv, address, call, wire):
+    # Simulate only the service's one bit on the private wire. The
+    # integrated guest runs the real five-second TLS and token checks.
+    for stage in ("silent", "channel", "tls"):
+        began = time.monotonic()
+        stranger = Mobile(air)
+        try:
+            call(stranger.connect(address))
+            if stage != "silent":
+                call(stranger.open())
+                serial, _ = wire.frame(b"O")
+                if stage == "tls":
+                    exchange(wire, stranger, call, serial)
+                else:
+                    time.sleep(5)
+                wire.write(b"C", serial)
+                wire.frame(b"C", serial)
+            until(lambda: not tv.le_connections and tv.le_legacy_advertiser.enabled, 9)
+        finally:
+            call(stranger.stack.aclose())
+        phone = Mobile(air)
+        try:
+            call(phone.connect(address))
+            call(phone.open())
+            serial, _ = wire.frame(b"O")
+            exchange(wire, phone, call, serial)
+            wire.write(b"R", serial)
+            elapsed = time.monotonic() - began
+            assert elapsed < 10
+            print(stage, "to recognized phone", round(elapsed, 3), "seconds")
+            wire.write(b"C", serial)
+            wire.frame(b"C", serial)
+            call(phone.closed.wait())
+            if stage == "tls":
+                until(lambda: not tv.le_connections, 9)
+            else:
+                call(phone.conn.disconnect())
+            until(lambda: not tv.le_connections and tv.le_legacy_advertiser.enabled)
+        finally:
+            call(phone.stack.aclose())
+    until(lambda: tv.le_legacy_advertiser.advertising_interval_min == 400, 32)
+    print("Awake beacon 250 ms")
+
+
+def reopen(phone, address, call, wire):
+    call(phone.connect(address))
+    call(phone.open())
+    serial, _ = wire.frame(b"O")
+    for i in range(200):
+        wire.write(b"R", serial)
+        # Read a complete answer so recognition cannot be overtaken by
+        # the phone closing its end. Never retry a refused open.
+        wire.write(b"D", serial, b"x")
+        assert call(phone.take(1)) == b"x"
+        if i % 2:
+            call(phone.ch.disconnect())
+        else:
+            wire.write(b"C", serial)
+            call(phone.closed.wait())
+        call(phone.open())
+        wire.frame(b"C", serial)
+        newer, _ = wire.frame(b"O")
+        assert newer == serial + 1
+        serial = newer
+    print("200 immediate reopens on one link, zero retries or refusals")
+
+
 def scenario(radio, start, bus):
     def call(task):
         return asyncio.run_coroutine_threadsafe(task, radio.loop).result(timeout=9)
@@ -229,6 +328,15 @@ def scenario(radio, start, bus):
             assert advert.enabled and advert.advertising_data == BEACON
             assert not advert.scan_response_data and advert.advertising_interval_min == 160
             print("Only the service is advertised, no advertising while off")
+            if sys.argv[2:] == ["--limits"]:
+                timing(bus)
+                limits(air, tv, address, call, wire)
+                trial.close()
+                return
+            if sys.argv[2:] == ["--reopen"]:
+                reopen(mobile, address, call, wire)
+                trial.close()
+                return
             if split:
                 if not first:
                     trial.send("search")
@@ -270,6 +378,7 @@ def scenario(radio, start, bus):
                 assert not advert.enabled and not tv.le_scan_enable
                 print("Four simultaneous links after fallback, TLS exchange and clean exit")
                 return
+            wire.write(b"R", serial)
             wire.write(b"C", serial)
             wire.frame(b"C", serial)
             call(mobile.closed.wait())
@@ -283,8 +392,10 @@ def scenario(radio, start, bus):
                 print("Four simultaneous links after fallback, TLS exchange and clean exit")
                 return
             wire.write(b"C", serial)
+            wire.write(b"R", serial)
             wire.write(b"D", serial, b"stale")
             exchange(wire, mobile, call, newer)
+            wire.write(b"R", newer)
             print("Two TLS handshakes, bidirectional records, stale channel ignored")
             call(mobile.discovery())
             print("ATT exchange and empty discovery, SMP Pairing Not Supported")

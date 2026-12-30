@@ -15,6 +15,8 @@ pub(super) struct Bridge {
     pub address: Option<[u8; 6]>,
     pub flags: u8,
     last: u32,
+    reply: transport::Replies,
+    recognized: bool,
     // A partial frame must not hold up a key, shutdown or a mode change.
     partial: Vec<u8>,
 }
@@ -28,6 +30,8 @@ impl Bridge {
             address: None,
             flags: 0,
             last: 0,
+            reply: Default::default(),
+            recognized: false,
             partial: Vec::new(),
         })
     }
@@ -55,9 +59,16 @@ impl Bridge {
             return Ok(());
         };
         let mut bytes = [0; LIMIT];
-        match pipe.read(&mut bytes) {
-            Ok(0) | Err(_) => self.close(self.last),
-            Ok(n) => transport::write(&mut self.wire, &Frame::Data(self.last, bytes[..n].to_vec())),
+        match self.reply.take(pipe, &mut bytes) {
+            Err(_) => self.close(self.last),
+            Ok(None) => Ok(()),
+            Ok(Some((n, known))) => {
+                if known && !self.recognized {
+                    self.recognized = true;
+                    transport::write(&mut self.wire, &Frame::Recognized(self.last))?;
+                }
+                transport::write(&mut self.wire, &Frame::Data(self.last, bytes[..n].to_vec()))
+            }
         }
     }
 
@@ -107,6 +118,8 @@ impl Bridge {
                     return Err(ErrorKind::InvalidData.into());
                 }
                 self.last = id;
+                self.reply = Default::default();
+                self.recognized = false;
                 if self.address.is_none() {
                     return self.close(id);
                 }
@@ -125,7 +138,7 @@ impl Bridge {
                     return self.close(id);
                 }
             }
-            Frame::Mode(_) => return Err(ErrorKind::InvalidData.into()),
+            Frame::Mode(_) | Frame::Recognized(_) => return Err(ErrorKind::InvalidData.into()),
             _ => {}
         }
         Ok(())
@@ -152,9 +165,23 @@ mod tests {
         assert_eq!(b.address, Some([0xc1; 6]));
         let (stream, mut client) = UnixStream::pair().unwrap();
         b.accept(Frame::Open(1), || Ok(stream)).unwrap();
-        client.write_all(&[5; LIMIT]).unwrap();
+        let mut sender = transport::Replies::default();
+        sender.send(&mut client, &[5; LIMIT], false).unwrap();
+        b.read_phone().unwrap();
         b.read_phone().unwrap();
         assert!(transport::read(&mut child).unwrap() == Frame::Data(1, vec![5; LIMIT]));
+        for n in [7, 8] {
+            sender.send(&mut client, &[n], true).unwrap();
+            b.read_phone().unwrap();
+            b.read_phone().unwrap();
+            if n == 7 {
+                assert!(transport::read(&mut child).unwrap() == Frame::Recognized(1));
+            }
+            assert!(transport::read(&mut child).unwrap() == Frame::Data(1, vec![n]));
+        }
+        assert!(b.accept(Frame::Recognized(1), || panic!()).is_err());
+        client.write_all(&[0x80]).unwrap();
+        b.read_phone().unwrap();
         b.mode(PHONE).unwrap();
         assert!(transport::read(&mut child).unwrap() == Frame::Mode(PHONE));
         b.accept(Frame::Data(1, vec![6]), || panic!()).unwrap();
@@ -172,6 +199,10 @@ mod tests {
         b.accept(Frame::Address([0xc2; 6]), || panic!()).unwrap();
         let (stream, mut next) = UnixStream::pair().unwrap();
         b.accept(Frame::Open(3), || Ok(stream)).unwrap();
+        sender.send(&mut next, &[10], false).unwrap();
+        b.read_phone().unwrap();
+        b.read_phone().unwrap();
+        assert!(transport::read(&mut child).unwrap() == Frame::Data(3, vec![10]));
         b.accept(Frame::Close(1), || panic!()).unwrap();
         b.accept(Frame::Data(1, vec![9]), || panic!()).unwrap();
         b.accept(Frame::Data(3, vec![8]), || panic!()).unwrap();

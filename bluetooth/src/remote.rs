@@ -31,6 +31,30 @@ const BEACON: [u8; 21] = [
 const SDU: usize = 245;
 const DEPTH: usize = 16;
 const FAST: Duration = Duration::from_secs(30);
+const CHANNEL_WAIT: Duration = Duration::from_secs(8);
+
+fn beacon_interval(fast: bool, flags: u8) -> Duration {
+    Duration::from_millis(if fast {
+        100
+    } else if flags & AWAKE != 0 {
+        250
+    } else {
+        1000
+    })
+}
+
+fn cooldown(failures: &mut u8, known: bool) -> bool {
+    if known {
+        *failures = 0;
+        return false;
+    }
+    *failures += 1;
+    if *failures < 3 {
+        return false;
+    }
+    *failures = 0;
+    true
+}
 
 // All tasks below share the radio thread's waker. Changes from either of
 // the two bounded queues unpark that same thread; no polling when idle.
@@ -83,7 +107,10 @@ impl Turns {
             if self.deadline.is_none() {
                 // At least three scan intervals or two fast beacons.
                 // For slow advertising allow one full interval plus setup.
-                let millis = if self.scan || Instant::now() < pipe.fast.get() {
+                let millis = if self.scan
+                    || Instant::now() < pipe.fast.get()
+                    || pipe.flags.get() & AWAKE != 0
+                {
                     400
                 } else {
                     1200
@@ -108,6 +135,7 @@ pub struct Pipe {
     generation: Cell<u64>,
     serial: Cell<u32>,
     open: Cell<Option<u32>>,
+    recognized: Cell<bool>,
     data: RefCell<VecDeque<Option<Vec<u8>>>>,
 }
 
@@ -153,6 +181,7 @@ impl Pipe {
             generation: Cell::new(0),
             serial: Cell::new(0),
             open: Cell::new(None),
+            recognized: Cell::new(false),
             data: RefCell::new(VecDeque::new()),
         })
     }
@@ -188,7 +217,10 @@ impl Pipe {
                 Ok(Frame::Close(id)) if self.open.get() == Some(id) => {
                     self.data.borrow_mut().push_back(None);
                 }
-                Ok(Frame::Close(_) | Frame::Data(..)) => {} // Previous channel.
+                Ok(Frame::Recognized(id)) if self.open.get() == Some(id) => {
+                    self.recognized.set(true);
+                }
+                Ok(Frame::Close(_) | Frame::Data(..) | Frame::Recognized(_)) => {} // Previous channel.
                 Ok(_) => return Err(ErrorKind::InvalidData.into()),
                 Err(TryRecvError::Empty) => return Ok(true),
                 Err(TryRecvError::Disconnected) => {
@@ -290,14 +322,22 @@ impl Pipe {
             mps: Some(128),
             ..Default::default()
         };
+        // Register once for this link. A request racing with the old
+        // channel's close waits in the stack while Base releases it.
+        // Only one channel at a time can pass bytes to Phone Control.
+        let listener = L2capChannel::listen(stack, link);
         loop {
-            let listener = L2capChannel::listen(stack, link);
-            let Ok(channel) = listener.accept(&config).await else {
+            // The first channel follows GATT setup. Only a recognized
+            // channel earns another window on the same connection.
+            let Ok(Ok(channel)) = with_timeout(CHANNEL_WAIT, listener.accept(&config)).await else {
                 return Ok(());
             };
-            drop(listener);
+            self.recognized.set(false);
             self.transfer(stack, channel).await?;
             self.close().await?;
+            if !self.recognized.get() {
+                return Ok(());
+            }
         }
     }
 
@@ -328,11 +368,12 @@ impl Pipe {
             .await
             .map_err(|_| ErrorKind::ConnectionAborted)?;
         let mut announce = true;
+        let mut failures = 0;
         loop {
             until(|| self.allowed.get()).await;
             self.starting.set(true);
             let fast = Instant::now() < self.fast.get();
-            let interval = Duration::from_millis(if fast { 100 } else { 1000 });
+            let interval = beacon_interval(fast, self.flags.get());
             let params = AdvertisementParameters {
                 interval_min: interval,
                 interval_max: interval,
@@ -369,6 +410,7 @@ impl Pipe {
                 continue;
             };
             let Ok(link) = connection else { continue };
+            self.recognized.set(false);
             if link.set_bondable(false).is_err() {
                 continue;
             }
@@ -382,8 +424,24 @@ impl Pipe {
                 continue;
             };
             let attend = async {
+                let mut asked = false;
                 loop {
+                    // The phone is central. A slower link can cost several
+                    // intervals per key. Ask once and respect its decision.
+                    if !asked && peer.raw().params().conn_interval > Duration::from_millis(50) {
+                        asked = true;
+                        let faster = RequestedConnParams {
+                            min_connection_interval: Duration::from_millis(15),
+                            max_connection_interval: Duration::from_millis(30),
+                            supervision_timeout: Duration::from_secs(4),
+                            ..Default::default()
+                        };
+                        let _ = peer.raw().update_connection_params(stack, &faster).await;
+                    }
                     match peer.next().await {
+                        GattConnectionEvent::RequestConnectionParams(request) => {
+                            let _ = crate::parameters::answer(stack, request).await;
+                        }
                         GattConnectionEvent::Gatt { event } => {
                             if let Ok(reply) = event.accept() {
                                 reply.send().await;
@@ -399,7 +457,19 @@ impl Pipe {
             if let Either::Second(r) = select(attend, self.channels(stack, peer.raw())).await {
                 r?;
             }
+            drop(peer);
             self.close().await?;
+            // Dropping the host connection orders a disconnect. Do not
+            // offer the slot again before the controller confirms it.
+            with_timeout(
+                Duration::from_secs(2),
+                until(|| !links.borrow().phone_link()),
+            )
+            .await
+            .map_err(|_| ErrorKind::TimedOut)?;
+            if cooldown(&mut failures, self.recognized.get()) {
+                Timer::after_secs(2).await;
+            }
         }
     }
 
@@ -419,6 +489,33 @@ impl Pipe {
                 return r;
             }
             self.close().await?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn beacon_and_cooldown_have_bounded_delays() {
+        assert_eq!(beacon_interval(true, PHONE), Duration::from_millis(100));
+        assert_eq!(
+            beacon_interval(false, PHONE | AWAKE),
+            Duration::from_millis(250)
+        );
+        assert_eq!(beacon_interval(false, PHONE), Duration::from_secs(1));
+        let mut missed = 0;
+        for (known, wait) in [
+            (false, false),
+            (false, false),
+            (true, false),
+            (false, false),
+            (false, false),
+            (false, true),
+            (false, false),
+        ] {
+            assert_eq!(cooldown(&mut missed, known), wait);
         }
     }
 }

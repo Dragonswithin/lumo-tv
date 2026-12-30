@@ -74,17 +74,24 @@ advertising alone, except when a volatile marker requires cleanup.
 
 The phone sees only LE flags and the Lumo service UUID. The private
 static address is stable. Legacy advertising runs every 100 ms for
-30 seconds after enabling it or changing panel state, then once a second.
+30 seconds after enabling it or changing panel state. It then runs every
+250 ms while awake and once a second in Quick Start standby.
 Discovery normally scans and advertises concurrently. A controller that
 refuses the second enable with Command Disallowed switches to alternating
 discovery for this worker run. Scanning then takes 400 ms turns, with
-400 ms of fast or 1,200 ms of slow advertising between them. Existing
+400 ms of fast or awake advertising, or 1,200 ms of slow advertising, between them. Existing
 connections remain active throughout. No reset is needed.
 
 One additional LE link accepts one credit-based L2CAP channel at a time
 on PSM 129. A fresh channel number keeps late writes off the next channel.
 The 245-byte receive MTU fits the existing packet pool. Each private
 stream frame carries at most 512 bytes, split at the peer's limits.
+The listener stays registered between channels. Allow eight seconds for
+the first channel and for a replacement after an authenticated visit.
+Phone Control sends a recognition bit with its private replies to Base.
+An unrecognized channel ends its link. Three such visits in a row cause
+a two-second pause. The controller must confirm disconnection before
+the slot becomes available again.
 
 The phone service terminates TLS from the first byte. The worker has no
 access to its certificates or application messages. The LE transport
@@ -164,6 +171,8 @@ The shared source directory stays unchanged.
   advertising interval changes and clean shutdown. Append `--scan-first`
   or `--advertise-first` to exercise the two discovery refusals and the
   four links after switching to alternating discovery. No real radio is used.
+  Use `--limits` for idle links, unrecognized channels and beacon timing,
+  and `--reopen` for 200 immediate channel changes on the same link.
 
 ## Proposed upstream change
 
