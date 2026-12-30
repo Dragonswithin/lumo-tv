@@ -1170,3 +1170,30 @@ Removed Litefin and Immich Lite separately through the Web manager.
 The paired inventory reported four, three and finally two apps. Player
 stayed enabled with both sign-ins. The remaining Web app and Web Engine
 `ccfba74798db` were unchanged. HDMI-5 returned at 1080p120 SDR.
+
+## Source selection with two real servers
+
+The TV kept `6ee0ad6602b4` from `695fe97` after one headless ARM
+trial checked the matching Base and Player. Eight selected tests
+passed on ARM and all 12 programs and libraries matched. Both
+sign-ins stayed in place. The Web worker still matches the
+installed engine. The fixed fallback remains `2f4561eaaa97`.
+
+The paired remote opened Player at Choose a source. Both servers
+opened on the first attempt. On Jellyfin, Continue Watching took
+1,367 ms. Up reached Search. Down returned to the first item.
+The first library opened in 725 ms. Back from the collection
+and Back again restored Jellyfin on the picker.
+
+On Immich, Recent Photos was selected after 368 ms. Albums opened
+in 413 ms. Back restored Albums. Recent Photos opened in 413 ms
+and a full-size photo was ready after another 670 ms. Player peak
+memory rose from 4,800 to 13,648 KiB. Back restored that photo.
+All times include remote control and status reads. These readings
+do not establish how the picture looked.
+
+Short Videos opened an index in 710 ms. Five clips in the first
+group gave a notice before the Play button appeared. No decoder
+started. The location check does not reveal the words on the
+screen. Back restored Short Videos and then Immich on the picker.
+Exit returned to HDMI-5 at 1080p120 SDR with low latency on.

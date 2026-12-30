@@ -295,7 +295,9 @@ know the file of this sign-in and refuses to remove Player.
 
 [Immich](../player/README.md#a-photo-server) opened a [real photo on
 the TV](changes/player-install.md#two-signed-in-libraries) with both
-accounts saved. A photo there is a
+accounts saved. [On the source picker](changes/player-install.md#source-selection-with-two-real-servers),
+both servers opened on the first try. Five short video titles
+showed a message before Play. A photo there is a
 picture in the graphics layer of Base, in 1080p like every page. Nothing
 of the video path is involved. A video takes the same way as an MP4 file
 from Jellyfin. On the TV, look at these things first:

@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `2f897d4258f1` from `28f9818`. The
+**Installed release** `6ee0ad6602b4` from `695fe97`. Player opens
+at [Choose a source](changes/player-install.md#source-selection-with-two-real-servers).
+Jellyfin and Immich opened on the first try. Album browsing and
+a real full-screen photo worked. Five short videos stopped before
+Play. Check what prevented the title from opening. Both sign-ins
+and Web Engine `ccfba74798db` retained, no pending trial. HDMI-5
+1080p120 SDR with low latency on.
+
+**Previous release** `2f897d4258f1` from `28f9818`. The
 [reference TV](changes/player-install.md#two-signed-in-libraries)
 uses Lumo Player for Jellyfin and Immich. Both are signed in.
 Keep both accounts intact. Use disposable accounts only in the lab.
