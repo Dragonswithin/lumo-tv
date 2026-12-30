@@ -7,12 +7,13 @@ use crate::library::{Home, Item, Kind, MOST_ITEMS, Result};
 use crate::words;
 use lumo_line::player::usb::{EXFAT, EXT, FAT, NTFS};
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, Metadata};
+use std::ffi::{CStr, CString, OsStr, OsString};
+use std::fs::{File, Metadata};
 use std::hash::{BuildHasher, RandomState};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 // Leave room in the TV's 24-place Back stack for the picker, drive,
@@ -55,23 +56,85 @@ pub(super) struct Entry {
     depth: usize,
 }
 
-fn directory(fd: &File) -> PathBuf {
-    PathBuf::from(format!("/proc/self/fd/{}", fd.as_raw_fd()))
+fn problem(e: std::io::Error) -> &'static str {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        DENIED
+    } else {
+        CHANGED
+    }
 }
 
-fn open(path: &Path, folder: bool) -> Result<File> {
-    let extra = if folder { libc::O_DIRECTORY } else { 0 };
+fn open(path: &Path) -> Result<File> {
     File::options()
         .read(true)
-        .custom_flags(extra | libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
-                DENIED
-            } else {
-                CHANGED
+        .map_err(problem)
+}
+
+/// Only one name returned by the directory stream, or "." to get
+/// a fresh offset on the same open root. Never a path from a row.
+fn inside(folder: RawFd, name: &CStr, flags: libc::c_int) -> Result<File> {
+    let flags = flags | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK;
+    // SAFETY: the directory stays open, the name is terminated, there
+    // is no creation flag and a successful call gives us a new file.
+    let fd = unsafe { libc::openat(folder, name.as_ptr(), flags) };
+    if fd < 0 {
+        return Err(problem(std::io::Error::last_os_error()));
+    }
+    // SAFETY: openat just gave this caller the descriptor.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// Do not resolve directory handles through /proc. On the TV a
+/// program running under its own user can have restricted proc access.
+struct Listing(*mut libc::DIR);
+
+impl Listing {
+    fn new(folder: File) -> Result<Self> {
+        // SAFETY: the descriptor is open and belongs to us. On success
+        // closedir takes responsibility for closing it.
+        let dir = unsafe { libc::fdopendir(folder.as_raw_fd()) };
+        if dir.is_null() {
+            return Err(problem(std::io::Error::last_os_error()));
+        }
+        let _ = folder.into_raw_fd();
+        Ok(Self(dir))
+    }
+
+    fn next(&mut self) -> Result<Option<OsString>> {
+        // SAFETY: this is a private stream. Copy the name before the next
+        // call can reuse its storage. A null pointer with no error is EOF.
+        unsafe {
+            *libc::__errno_location() = 0;
+            let next = libc::readdir(self.0);
+            if next.is_null() {
+                return if *libc::__errno_location() == 0 {
+                    Ok(None)
+                } else {
+                    Err(CHANGED)
+                };
             }
-        })
+            let name = CStr::from_ptr((*next).d_name.as_ptr());
+            Ok(Some(OsStr::from_bytes(name.to_bytes()).to_owned()))
+        }
+    }
+
+    fn info(&self, name: &OsStr) -> Result<Metadata> {
+        let name = CString::new(name.as_bytes()).map_err(|_| CHANGED)?;
+        // SAFETY: self owns the open stream throughout this call.
+        let fd = unsafe { libc::dirfd(self.0) };
+        // O_PATH does not open a FIFO or device. With O_NOFOLLOW we
+        // see a symlink itself and leave it out of the catalog.
+        inside(fd, &name, libc::O_PATH)?.metadata().map_err(problem)
+    }
+}
+
+impl Drop for Listing {
+    fn drop(&mut self) {
+        // SAFETY: one closedir for the successful fdopendir above.
+        unsafe { libc::closedir(self.0) };
+    }
 }
 
 fn visible(name: &OsStr) -> bool {
@@ -132,13 +195,16 @@ impl Entry {
 
     fn file(&self) -> Result<File> {
         let file = match &self.parent {
-            Parent::Root(root) => root.try_clone().map_err(|_| CHANGED)?,
+            Parent::Root(root) => inside(root.as_raw_fd(), c".", libc::O_DIRECTORY)?,
             Parent::Folder(parent) => {
                 let folder = parent.file()?;
-                open(
-                    &directory(&folder).join(&self.name),
-                    self.kind == Kind::Folder,
-                )?
+                let name = CString::new(self.name.as_bytes()).map_err(|_| CHANGED)?;
+                let flags = if self.kind == Kind::Folder {
+                    libc::O_DIRECTORY
+                } else {
+                    libc::O_RDONLY
+                };
+                inside(folder.as_raw_fd(), &name, flags)?
             }
         };
         let info = file.metadata().map_err(|_| CHANGED)?;
@@ -175,7 +241,7 @@ impl Catalog {
                 _ => return Err(UNREAD),
             };
             let path = folder.join(which.to_string());
-            let Ok(file) = open(&path, true) else {
+            let Ok(file) = open(&path) else {
                 continue;
             };
             let stamp = Stamp::of(&file.metadata().map_err(|_| CHANGED)?);
@@ -237,20 +303,20 @@ impl Catalog {
             ancestor = previous;
         }
         let mut items = Vec::new();
-        let files = fs::read_dir(directory(&folder)).map_err(|_| CHANGED)?;
-        for (at, child) in files.enumerate() {
-            if at >= MOST_ITEMS * 4 {
-                return Err(TOO_MANY);
-            }
-            let child = child.map_err(|_| CHANGED)?;
-            let name = child.file_name();
+        let mut files = Listing::new(folder)?;
+        let mut seen = 0;
+        while let Some(name) = files.next()? {
             if !visible(&name) {
                 continue;
             }
-            let ty = child.file_type().map_err(|_| CHANGED)?;
-            let kind = if ty.is_dir() {
+            seen += 1;
+            if seen > MOST_ITEMS * 4 {
+                return Err(TOO_MANY);
+            }
+            let info = files.info(&name)?;
+            let kind = if info.is_dir() {
                 Kind::Folder
-            } else if ty.is_file()
+            } else if info.is_file()
                 && let Some(kind) = kind(&name)
                 && parent.filter.is_none_or(|want| want == kind)
             {
@@ -261,7 +327,6 @@ impl Catalog {
             if items.len() == MOST_ITEMS {
                 return Err(TOO_MANY);
             }
-            let info = child.metadata().map_err(|_| CHANGED)?;
             let stamp = Stamp::of(&info);
             if stamp.volume != parent.stamp.volume {
                 continue;

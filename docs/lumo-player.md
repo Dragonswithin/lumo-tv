@@ -1,8 +1,8 @@
 # Lumo Player
 
-Lumo Player is an optional application for films, music, audiobooks and photos on home servers.
+Lumo Player is an optional application for films, music, audiobooks and photos on home servers and USB drives.
 The TV base draws its pages, handles the remote and owns the hardware
-decoder. The app handles the server. It uses the shared [media
+decoder. The app handles the library. It uses the shared [media
 path](../line/src/cast/media.rs) and keeps library information out of
 Hub. See the [client and tests](../player/README.md).
 
@@ -17,7 +17,7 @@ the grid also lists unpinned apps under **On this TV**.
 
 The first screen uses the accounts saved on the TV. It opens without
 contacting any server. Left and Right choose a card. Press OK to enter.
-If no one has signed in, choose a source to set it up. After that,
+USB Drive opens without signing in. Choose a server card to set it up. After that,
 go down to **Settings** to add another one or manage sign-ins.
 
 | Source | What opens |
@@ -25,9 +25,10 @@ go down to **Settings** to add another one or manage sign-ins.
 | Jellyfin | Continue Watching, Continue Listening, Next Episodes and Recently Added when available, then your libraries. Movies and shows have poster rows. A show opens its seasons and episodes. Music albums have square covers, Play, Shuffle and individual tracks. |
 | Immich | Recent Photos, Albums, Videos, Short Videos, Favorites, People and All Photos by Month. On This Day needs the local date. Short Videos includes clips with a known length of one minute or less. |
 | Navidrome | Artists, albums, playlists and other music lists on a Subsonic server. |
+| [USB Drive](#usb-drive) | Browse All Files, Videos, Photos or Music. Each choice keeps your folders. |
 
 Use the arrows to move within a gallery. Up from the first row of a
-source reaches **Search** and **Settings**. Search stays in that source.
+server reaches **Search** and **Settings**. Search stays in that source.
 A long collection has an index with one cover and the range of names
 for each group. OK on a photo opens it at full size. Back returns to
 the same tile. A home video also offers **Play Without Sound** for
@@ -41,6 +42,43 @@ switching inputs, choose the same source to return to its details.
 If a server is asleep, choose Try Again, or press Back to use another one.
 [Find Servers](changes/player-install.md#signing-in-from-the-sofa)
 searches the network during Jellyfin setup. Down opens manual entry.
+
+## USB Drive
+
+1. Let the TV finish starting, then plug in a media drive. Remove it
+   before restarting the TV. The [loader](board.md#if-ssh-is-lost)
+   can act on files before Player runs. Keep update and restore
+   packages on separate media.
+2. Open **Lumo Player → USB Drive**. If you are on the empty screen,
+   select **Check Again**. With Network off, USB is the only source.
+   No account or internet connection is required.
+3. Open **All Files** for all supported media or choose a media type.
+   A filter stays in effect as you move down the folders. The TV reads
+   one folder at a time. Up from the first row goes to **Check Again**.
+4. Back retraces the folders. Return to the source picker to release the
+   drive before removing it. For a different drive, choose USB again.
+   Each scan has its own IDs. Leaving Player forgets the folder and
+   playback position. No USB catalog is sent to a server or assistant.
+
+The [drive reader](../base/src/player_link/volumes.rs) accepts FAT,
+exFAT, NTFS and compatible, clean Linux ext volumes. It tries up to
+12 partitions and offers up to four readable volumes. The TV needs
+permission to read the files. Newer filesystem features may require
+a newer reader. Lumo mounts the drive read-only, refuses devices and
+links inside it, and runs nothing from it. Linux volumes needing
+recovery are skipped. Even a read-only mount can otherwise
+[replay a journal](https://www.kernel.org/doc/Documentation/filesystems/ext4.txt),
+so the reader also disables replay.
+
+| Choice | What Player can open |
+| --- | --- |
+| Videos | MP4, M4V, MKV and WebM with supported video. The title page checks the contents before Play. There is no server to make an alternate copy. |
+| Photos | JPEG up to 10 MiB and PNG up to 5 MiB and 2,073,600 pixels. OK opens a photo. Use the arrows or start a slideshow. |
+| Music | AAC in ADTS files with the extension `.aac` or `.adts`. |
+
+A folder can have up to 5,000 matching items among 20,000 entries.
+Keep folders within 18 levels of the drive root. Hidden files,
+system folders and unsupported files stay out of the list.
 
 ## Native Jellyfin on the M60-D1
 

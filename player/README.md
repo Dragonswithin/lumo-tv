@@ -1,11 +1,11 @@
 # Lumo Player
 
-Films, music, audiobooks and photos from a home server, drawn by Lumo TV. Jellyfin has the first three.
+Films, music, audiobooks and photos from a home server or [USB drive](../docs/lumo-player.md#usb-drive), drawn by Lumo TV. Jellyfin has the first three.
 [Navidrome](#a-music-server) can add its music and [Immich](#a-photo-server) its photos, and each of
 them can also be the only server. The client, pages and playback
 process work in the isolated server lab. The reference TV now has
 the [optional app](../docs/changes/player-install.md#installing-base-and-player-separately)
-alongside Litefin. See the [integration plan](../docs/lumo-player.md).
+for both Jellyfin and Immich. See the [integration plan](../docs/lumo-player.md).
 
 ## What is there
 
@@ -18,6 +18,8 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
 | [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
+| [USB](src/usb.rs) | Removable volumes for this visit. [Base](../base/src/player_link/volumes.rs) mounts them read-only on request. [Player](src/usb/files.rs) keeps one folder and its ancestors. |
+| [Home videos](src/video.rs) | The same checked local file readers for USB and Immich. |
 | [Servers](src/servers.rs) | Separate homes and search on the TV. Explicit whole-library reads for an authorized local assistant. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
