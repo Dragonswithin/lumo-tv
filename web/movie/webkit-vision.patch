@@ -1,15 +1,15 @@
 Limit Dolby Vision profile 5 to what the TV can process.
 
-Applies to WPE WebKit 2.54.6 after webkit.patch. No build applies it yet, and no library contains it.
-The Web Engine on the TV says yes to every level of profile 5.
+Applies to WPE WebKit 2.54.6 after webkit.patch, as listed in web/gpu/tests/wpe-build/prepare.py.
+Without it the browser says yes to every level of profile 5, and a page can choose a film that the
+TV cannot show. It changes only the answer to a page that asks what plays. It has no part in
+protected films.
 
 * dvh1 and dvhe still require dolby-vision in LUMO_MOVIE_ALSO. Profile 5 is limited to levels
   01 through 07. An explicit rate above 30 is refused in both type and MediaCapabilities questions.
   Profile 8 keeps its answer, because its HEVC picture plays without that processing.
 
-The base also checks timestamps, because a stream can change speed during playback. To use this
-patch, apply it in `web/gpu/tests/wpe-build/prepare.py`, build and check the library, and replace the
-pins of the patches and of the library together.
+The base also checks timestamps, because a stream can change speed during playback.
 
 --- a/Source/WebCore/platform/graphics/gstreamer/GStreamerRegistryScanner.cpp
 +++ b/Source/WebCore/platform/graphics/gstreamer/GStreamerRegistryScanner.cpp

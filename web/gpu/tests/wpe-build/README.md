@@ -7,25 +7,33 @@ cross-build scripts have no installer, device or guest entry point.
 
 ## The library on the TV
 
-[platform.sha256](platform.sha256) names the four files that the Web
-Engine on the TV has had since December 28, 2026.
+[platform.sha256](platform.sha256) names the four files of the next Web
+Engine. The TV still has the ones before.
 
-| | |
-| --- | --- |
-| Library | `339cff2b…`, WPE WebKit 2.54.6 |
-| Patches in it | Debian's `find-gstreamer.patch` and the [film patch](../../../movie/webkit.patch) `4e1aa6cf…` |
-| Not in it | The [Dolby Vision limit](../../../movie/webkit-vision.patch) for profile 5, which no build applies yet |
-| Before it | `bf83fb99…` in the Hub releases of December 27. Films came later. |
+| | On the TV since December 28, 2026 | Next |
+| --- | --- | --- |
+| Library, WPE WebKit 2.54.6 | `339cff2b…` | `c5eb08f7…` |
+| Debian's `find-gstreamer.patch` | yes | yes |
+| [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
+| [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | no | yes |
+| Drawing with the NEON instructions of the processor | yes | yes |
 
-**Checked on December 30, 2026.** The source folder of that build was
-still there. All of its files equal the archives in
-[sources.lock](sources.lock) plus the two patches, and its CMake call
-equals the one in [configure.sh](configure.sh). Stripped as in
-[stage.sh](stage.sh), its output has the four pinned digests.
+[prepare.py](prepare.py) lists our patches in their order and pins each
+one. A patch says at its top what it does and why.
 
-**Not checked.** That folder was built step by step while the patch
-grew. Nobody has built the library from an empty folder and compared
-it. A different result can also come from another compiler.
+**Built from an empty folder.** On December 30, 2026 the recipe with
+[webkit.patch](../../../movie/webkit.patch) alone gave the four files on
+the TV byte for byte, with Clang and LLD 23.1.7. The next library came
+from the same recipe with both patches. Its two programs and the injected
+bundle are the same bytes as on the TV. Each build took about ten minutes
+with eight jobs.
+
+**Left out.** The desktop browser starts GLib's address and session types
+early, because its network process once locked up at a start. That needs
+the system bus to be opened while the first network session is set up. In
+the source only the disk cache does this, and WebKit makes no disk cache
+for the private sessions that [the viewer](../../../runtime/view.c) uses.
+A viewer that keeps a session on the TV needs that change first.
 
 The default build includes the source hook in [external.py](../gst/external.py).
 Each process must opt in. With `LUMO_WPE_EXTERNAL=1` and the private
@@ -54,9 +62,9 @@ lumo_web_check bash -eu -c '
 For the Web Engine library, run
 `bash web/gpu/tests/wpe-build/build.sh --platform --fetch` inside the
 step and use `$TMPDIR/wpe-platform`. This build skips `external.py` and
-applies the film patch, whose digest is pinned in [prepare.py](prepare.py).
-Staging requires WebKit's `WEBKIT_GST_HOLE_PUNCH_QUIRK` marker and the
-film patch's `LUMO_MOVIE_ALSO`, and rejects the strings of the media test.
+applies the patches that are pinned in [prepare.py](prepare.py). Staging
+requires WebKit's `WEBKIT_GST_HOLE_PUNCH_QUIRK` marker and a mark of each
+of our patches, and rejects the strings of the media test.
 The two directories are independent.
 
 `--fetch` permits downloads from the Debian HTTPS mirror. For offline

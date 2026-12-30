@@ -41,8 +41,10 @@ for name in "${files[@]}"; do
         grep -Fq "Library soname: [$name]" <<<"$info"
         if [[ $profile == platform ]]; then
             grep -aqF 'WEBKIT_GST_HOLE_PUNCH_QUIRK' "$tmp/$name"
-            # web/movie/webkit.patch asks the launcher for this name.
+            # One mark for each patch in prepare.py. webkit.patch asks the launcher for this
+            # name, and webkit-vision.patch limits the levels of Dolby Vision profile 5.
             grep -aqF 'LUMO_MOVIE_ALSO' "$tmp/$name"
+            grep -aqF 'dvh1.05.0[1-7]' "$tmp/$name"
         else
             grep -aqF 'LUMO_WPE_EXTERNAL' "$tmp/$name"
         fi

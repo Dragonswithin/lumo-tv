@@ -27,12 +27,9 @@ Everything else is byte for byte as installed. Built with
   installed. Only the [font part](changes/web.md#fonts-without-a-scan) differs from
   `9ac5c264bc1b` with `ccfba74798db`. One guest update passed and no start scanned the
   fonts. It did not open apps faster there. Film check was not run.
-- WebKit — the recipe and its pin now describe the
-  [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv),
-  `339cff2b…`. No build from an empty folder has confirmed it. Integrate the
-  network and launcher changes separately from the font comparison.
-- Dolby Vision — the later profile 5 level and 30 fps limits are in their own
-  [patch](../web/movie/webkit-vision.patch), which no build applies. Check them separately.
+- WebKit — the recipe gave the [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
+  `339cff2b…` byte for byte from an empty folder. It now pins the next one, `c5eb08f7…`,
+  which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5.
 - Bluetooth QR pairing — agree the phone contract before implementing the TV half.
 
 **Reference TV.** Check the current owner instructions and the

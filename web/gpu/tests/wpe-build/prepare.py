@@ -16,9 +16,12 @@ import fetch
 
 # The packages of the Web SDK. A new line there needs a look at what this build takes from it.
 SDK = "f4a424abc3daee5d5acd901151f2f2227aaaa1769320e80e0485d416ff19a89e"
-# The library in platform.sha256 was built with exactly this patch. Change both pins together.
-FILMS = WEB / "movie/webkit.patch"
-FILMS_SHA256 = "4e1aa6cf4f056b7b903b677f28a77b33662042fc1992f8b520fcc6fb5604bd3b"
+# Our changes to WebKit, in the order in which they are applied. Each file says what it does and why.
+# The library in platform.sha256 was built with exactly these. Change all pins together.
+PATCHES = {
+    WEB / "movie/webkit.patch": "4e1aa6cf4f056b7b903b677f28a77b33662042fc1992f8b520fcc6fb5604bd3b",
+    WEB / "movie/webkit-vision.patch": "748e89786068eb79f41e61cacf6f320e810c3b9195e9f27ea7d2b506b4ff2497",
+}
 
 
 def rows(path):
@@ -35,8 +38,9 @@ def prepare(archives, download, platform=False):
     base = WEB / "dependencies.lock"
     if fetch.digest(base) != SDK:
         raise ValueError("Web SDK pins changed. Recheck the cross-build inputs.")
-    if platform and fetch.digest(FILMS) != FILMS_SHA256:
-        raise ValueError("The film patch changed. Check a new library before pinning both.")
+    for file, sha in PATCHES.items() if platform else ():
+        if fetch.digest(file) != sha:
+            raise ValueError(f"{file.name} changed. Check a new library before pinning both.")
     # Debian's Linux headers are architecture-independent. Leave the old
     # browser, its headers, data packages and regular graphics build out.
     arm = [r for r in rows(base) if (r.endswith("_armhf.deb") and "/wpewebkit/" not in r)
@@ -76,9 +80,10 @@ def prepare(archives, download, platform=False):
     with Path("debian/patches/find-gstreamer.patch").open("rb") as patch:
         subprocess.run(["patch", "--batch", "-p1", "--fuzz=0"], cwd="webkit", stdin=patch, check=True)
     if platform:
-        with FILMS.open("rb") as patch:
-            subprocess.run(["patch", "--batch", "-p1", "--fuzz=0", "--no-backup-if-mismatch"],
-                           cwd="webkit", stdin=patch, check=True)
+        for file in PATCHES:
+            with file.open("rb") as patch:
+                subprocess.run(["patch", "--batch", "-p1", "--fuzz=0", "--no-backup-if-mismatch"],
+                               cwd="webkit", stdin=patch, check=True)
     else:
         subprocess.run([sys.executable, "-BI", HERE.parent / "gst/external.py", "webkit"], check=True)
     Path("host").mkdir()
@@ -95,7 +100,7 @@ def prepare(archives, download, platform=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--fetch", action="store_true", help="allow pinned Debian HTTPS downloads")
-    parser.add_argument("--platform", action="store_true", help="build the Web Engine library with the film patch")
+    parser.add_argument("--platform", action="store_true", help="build the Web Engine library with our patches")
     options = parser.parse_args()
     archives = os.environ.get("LUMO_WPE_ARCHIVES")
     prepare(Path(archives).resolve(strict=True) if archives else None, options.fetch, options.platform)
