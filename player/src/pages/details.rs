@@ -17,6 +17,7 @@ pub struct Selection {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Start {
+    pub video_only: bool,
     pub title: Title,
     pub from: Duration,
     pub selected: Selection,
@@ -25,6 +26,7 @@ pub struct Start {
 impl Start {
     pub fn wish(&self) -> Wish {
         Wish {
+            video_only: self.video_only,
             id: self.title.item.id.clone(),
             sound: self.selected.sound,
             from: self.from,
@@ -133,7 +135,12 @@ impl Details {
     }
 
     pub fn start(&self, from: Duration) -> Effect {
+        self.play(from, false)
+    }
+
+    pub fn play(&self, from: Duration, video_only: bool) -> Effect {
         Effect::Play(Box::new(Start {
+            video_only,
             title: self.title.clone(),
             from,
             selected: self.selected,
@@ -235,6 +242,13 @@ impl Details {
             };
             page.rows
                 .push(Row::new("play", beginning, Value::Action).with_help(&about));
+            if item.kind == Kind::Video {
+                page.rows.push(
+                    Row::new("silent", "Play Without Sound", Value::Action).with_help(
+                        "Play just the picture this time. Leave the TV volume unchanged.",
+                    ),
+                );
+            }
             let done = self.part().map_or(0, |(part, _)| part);
             for (file, number) in self.files.iter().zip(1..).skip(done) {
                 let status = words::status(file).unwrap_or_else(|| words::long(file.length));

@@ -53,6 +53,7 @@
 //! The connection is the visit. When it ends on either side, the film ends, too, and the player
 //! tells the server where that was.
 pub mod art;
+pub mod browse;
 pub mod day;
 pub mod skip;
 use crate::cast::media::{Kind, Message};

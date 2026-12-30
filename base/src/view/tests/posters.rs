@@ -46,6 +46,7 @@ pub(super) fn films(focus: usize, art: Option<Arc<Art>>) -> Hub {
     Hub {
         player: None,
         photo: None,
+        covers: Vec::new(),
         web: None,
         ticket: 1,
         covered: false,

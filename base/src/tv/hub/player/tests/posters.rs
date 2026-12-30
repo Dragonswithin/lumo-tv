@@ -83,3 +83,28 @@ fn a_film_is_alone_and_a_song_has_its_cover() {
     tv.player_failed(ticket, now);
     assert_eq!(tv.player_look(now), None);
 }
+
+#[test]
+fn only_the_visible_album_covers_are_requested_with_the_focus_first() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    let ticket = tv.player_visit().unwrap();
+    let mut rows = links();
+    for (at, row) in rows.iter_mut().enumerate() {
+        row.art = format!("art{at}");
+    }
+    let ask = tv.ask_hub().unwrap();
+    send_page(&mut tv, ask, "list.albums", rows, "Albums", now);
+    press(&mut tv, Key::Down, now);
+    press(&mut tv, Key::Right, now);
+    for at in [7, 0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11] {
+        let name = tv.player_look(now).unwrap();
+        assert_eq!(name, format!("art{at}"));
+        tv.player_art(ticket, art(&name));
+    }
+    assert!(tv.player_look(now).is_none());
+    assert_eq!(tv.hub_frame().unwrap().covers.len(), 12);
+    press(&mut tv, Key::Down, now);
+    assert_eq!(tv.player_look(now).as_deref(), Some("art13"));
+    assert_eq!(tv.hub_frame().unwrap().covers.len(), 6);
+}

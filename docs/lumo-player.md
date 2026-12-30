@@ -12,9 +12,32 @@ Open Home → Apps → Lumo Player. In Lumo Remote, open
 Tap **Lumo Player** to open it or **Pin** to keep it on the remote.
 In the [newer Android source](phone-api.md#apps-on-the-shortcuts-page)
 the grid also lists unpinned apps under **On this TV**.
+
+## Choosing a source
+
+The first screen uses the accounts saved on the TV. It opens without
+contacting any server. Left and Right choose a card. Press OK to enter.
+If no one has signed in, choose a source to set it up. After that,
+go down to **Settings** to add another one or manage sign-ins.
+
+| Source | What opens |
+| --- | --- |
+| Jellyfin | Continue Watching, Continue Listening, Next Episodes and Recently Added when available, then your libraries. Movies and shows have poster rows. A show opens its seasons and episodes. Music albums have square covers, Play, Shuffle and individual tracks. |
+| Immich | Recent Photos, Albums, Videos, Short Videos, Favorites, People and All Photos by Month. On This Day needs the local date. Short Videos includes clips with a known length of one minute or less. |
+| Navidrome | Artists, albums, playlists and other music lists on a Subsonic server. |
+
+Use the arrows to move within a gallery. Up from the first row of a
+source reaches **Search** and **Settings**. Search stays in that source.
+A long collection has an index with one cover and the range of names
+for each group. OK on a photo opens it at full size. Back returns to
+the same tile. A home video also offers **Play Without Sound** for
+this viewing only. The volume setting stays where it was.
+
+Back from a source returns to the picker. If you leave a film by
+switching inputs, choose the same source to return to its details.
+If a server is asleep, choose Try Again, or press Back to use another one.
 [Find Servers](changes/player-install.md#signing-in-from-the-sofa)
-searches the home network. Move down once to enter a server
-address instead.
+searches the network during Jellyfin setup. Down opens manual entry.
 
 ## Native Jellyfin on the M60-D1
 
@@ -270,15 +293,15 @@ know the file of this sign-in and refuses to remove Player.
 
 ## A photo server in development
 
-[Immich](../player/README.md#a-photo-server) works in the lab, alone and
-beside the other servers, and has not been on the TV. A photo there is a
+[Immich](../player/README.md#a-photo-server) opened a [real photo on
+the TV](changes/player-install.md#two-signed-in-libraries) with both
+accounts saved. A photo there is a
 picture in the graphics layer of Base, in 1080p like every page. Nothing
 of the video path is involved. A video takes the same way as an MP4 file
 from Jellyfin. On the TV, look at these things first:
 
 * how long a photo takes after OK and after an arrow. The processor of
-  the TV has to unpack a JPEG of about three million points, and nobody has
-  measured that there. The ARM build took 0.11 s for a noisy one of 650 KB, but
+  the TV has to unpack a JPEG of about three million points. The ARM build took 0.11 s for a noisy one of 650 KB, but
   under QEMU on a PC and on three cores,
 * the memory of Base with three photos of the whole screen, about 20 MB, and
   that of Player while it unpacks one,
@@ -293,15 +316,11 @@ not know the file of this sign-in and refuses to remove Player.
 
 ## Posters in development
 
-[Posters and covers](../player/README.md#posters-and-covers) work in the lab
-and have not been on the TV. A page with pictures shows the one of the row
-with the focus beside the list, above its title. A song and a book show
-their cover instead of the drawing. On the TV, look at these things: how
-long a poster takes after a step, whether a held key stays smooth, and
-whether the fade of a wide picture keeps one refresh per step.
-
-Base and Player work in any combination of old and new, without pictures
-if one of them is older.
+[Posters and covers](../player/README.md#posters-and-covers) use the same
+pictures on gallery and title pages. Base asks for the selected item
+first, followed by other visible thumbnails. The largest grid shows 12
+album covers. A title or track list has one larger picture beside it.
+Check how long the focused picture takes and the cost of a held key.
 
 ## Direct MP4 in development
 
@@ -359,19 +378,18 @@ receiver still need independent measurements.
 * On a compatible build turn on Networking, Lumo Hub and Lumo
   Player in System. Open Home → Apps → Lumo Player. A Hub or
   app lock applies before the server page opens.
-* [Find Servers](../player/README.md#finding-a-server) has first focus.
+* Choose Jellyfin to set it up. [Find Servers](../player/README.md#finding-a-server) has first focus there.
   OK starts the local search. Down opens the manual route. A failed
   connection leaves the address available to edit during this visit.
   [Last Search](changes/player-install.md#returning-to-the-last-server-search)
   reopens any results from this visit without searching again.
   Choose a server, then confirm the six-digit Quick Connect code in
   a signed-in Jellyfin client. Only Player keeps the server credential.
-  Music Server on the same page signs in to Navidrome with a name and
-  a password, and Photo Server to Immich with an e-mail address and a
+  Music Server in Settings signs in to Navidrome with a name and
+  password. Photo Server signs in to Immich with an email address and
   password. Both work beside Jellyfin or without it.
-* Begin with Continue Watching, next episodes, what is new and libraries. A list
-  has seven visible rows, a details panel and left and right page
-  jumps. A title shows the year or episode, length and planned
+* [Choose a source](#choosing-a-source) before browsing. A title
+  shows the year or episode, length and planned
   conversion. An episode leads to the next one, and a film in several
   files to its other parts. Offer resume, start from the beginning, sound and
   subtitles. Keep the focused row when returning.
@@ -421,9 +439,8 @@ receiver still need independent measurements.
   on the first page.
 * Selecting another input or losing the visit ends playback.
   Reopen Player through Apps after the normal lock checks. For four
-  hours it goes on to the page of a film that was cut off, with
-  Resume selected, and Back leads to the first page. Music and books
-  open on the first page. Switching the TV off forgets the film.
+  hours choosing the same source can reopen a film's page with
+  Resume selected. Back leads to that source. Switching the TV off forgets the film.
   Its place stays on the server. Keeping the picture itself paused
   across input changes is still planned.
 
@@ -465,13 +482,10 @@ preroll after a jump. They cannot establish what the panel showed.
 
 ## Later work
 
-After the posters beside the list have been on the TV, add shelves.
-Plan four wide resume cards with a progress line and twelve posters per
-library.
+Measure navigation on a large library and show progress on resume cards.
 Keep focus and movement at one refresh per step. Add the other
 [planned servers](roadmap.md#lumo-player) individually. Show the
 subtitles of a disc over the original picture, without a conversion.
 
-Litefin is a Web Engine app with its own session, interface and player.
-Test its login, progress, tracks and return to the same row separately.
-Neither app's results establish playback in the other.
+The reference TV uses native Player for Jellyfin and Immich. Earlier
+Web Engine trials have separate playback results.

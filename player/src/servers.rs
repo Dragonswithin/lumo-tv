@@ -2,7 +2,8 @@
 //! The library of the program: Jellyfin, a music server and a photo server, as many as there are.
 //!
 //! Each has its own sign-in and none knows of the others. The name of an entry says whose it is, see
-//! `subsonic::is_own` and `immich::is_own`. What concerns all, the first page and a search, is asked at
+//! `subsonic::is_own` and `immich::is_own`. The TV only asks the chosen server. Explicit whole-library
+//! calls for the local assistant still ask all signed-in servers at
 //! the same time, so that servers that do not answer cost no more than one `library::PATIENCE`. Their
 //! part is missing then, and the first page says so.
 //!
@@ -233,6 +234,22 @@ impl Library for Servers {
         match which {
             Special::Music => self.music.sign_out(),
             Special::Photos => self.photos.sign_out(),
+        }
+    }
+
+    fn source_home(&mut self, source: Source) -> Result<Home> {
+        match source {
+            Source::Jellyfin => self.main.home(),
+            Source::Immich => self.photos.home(true),
+            Source::Music => self.music.home(true),
+        }
+    }
+
+    fn source_search(&mut self, source: Source, query: &str) -> Result<Vec<Item>> {
+        match source {
+            Source::Jellyfin => self.main.search(query),
+            Source::Immich => self.photos.search(query),
+            Source::Music => self.music.search(query),
         }
     }
 

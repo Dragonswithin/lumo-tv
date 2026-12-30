@@ -23,11 +23,15 @@ pub(super) const TURNED: &str = "This TV cannot turn videos. Set Immich to trans
 pub(crate) const UNFIT: &str = "This TV cannot play the form in which the server has this video.";
 
 impl Active {
-    fn movie(&self, id: &str, until: Instant) -> Result<Movie> {
+    fn movie(&self, id: &str, until: Instant, video_only: bool) -> Result<Movie> {
         let path = format!("/api/assets/{id}/video/playback");
         let file = self.client.file(&path, until).map_err(error)?;
         let movie = file.index(until, |file, length| {
-            Movie::first_sound(Box::new(file), length)
+            if video_only {
+                Movie::direct(Box::new(file), length, None)
+            } else {
+                Movie::first_sound(Box::new(file), length)
+            }
         });
         match movie {
             Ok(Some(movie)) => Ok(movie),
@@ -50,7 +54,8 @@ impl Active {
         };
         let item = taken(&self.ask(&format!("/assets/{id}"), until)?);
         let item = item.filter(|item| item.kind == Kind::Video).ok_or(GONE)?;
-        let Format::Video(_, [width, height]) = self.movie(id, until)?.tracks.video.format else {
+        let Format::Video(_, [width, height]) = self.movie(id, until, false)?.tracks.video.format
+        else {
             return Err(UNFIT);
         };
         Ok(Title {
@@ -79,7 +84,11 @@ impl Immich {
 
     pub fn open(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|active, until| match Name::read(&wish.id) {
-            Some(Name::Video(id)) => Ok(Data::Mp4(Box::new(active.movie(id, until)?))),
+            Some(Name::Video(id)) => Ok(Data::Mp4(Box::new(active.movie(
+                id,
+                until,
+                wish.video_only,
+            )?))),
             _ => Err(GONE),
         })
     }

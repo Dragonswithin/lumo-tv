@@ -18,7 +18,7 @@ alongside Litefin. See the [integration plan](../docs/lumo-player.md).
 | [Jellyfin](src/jellyfin.rs) | Quick Connect, libraries, series, artists and albums, search, subtitles, choice of file or running stream, and progress. |
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
 | [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
-| [Servers](src/servers.rs) | Jellyfin, the music server and the photo server as one library, with one first page and one search. |
+| [Servers](src/servers.rs) | Separate homes and search on the TV. Explicit whole-library reads for an authorized local assistant. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
 | [Playback](src/playback.rs) | What a film and music have in common for the transport. [Controller](src/controller.rs) is the film, and [Music](src/music.rs) the songs and chapters. |
 | [Books](src/library/books.rs) | The chapters of an audiobook and the one place in it, made from what a server knows about its files. |
@@ -100,7 +100,7 @@ The server lists a film in several files once and plays its first file.
 The title page has a row for each part after the one that it shows. Each
 part keeps its own place. Player does not go on to the next one by itself.
 
-**Recently Added** on the first page has the 24 newest films, shows and videos of Jellyfin.
+**Recently Added** in Jellyfin has the 24 newest films, shows and videos of Jellyfin.
 The server chooses them: several new episodes are there once, as their show, and what
 somebody has watched is not in it, unless they have changed that on the
 server. If it takes longer than 2 s, only this row is
@@ -199,7 +199,7 @@ decoded picture. It cannot measure panel motion.
 
 ## Finding a server
 
-Open **Home → Apps → Lumo Player** and press **OK** on **Find Servers**.
+Open **Home → Apps → Lumo Player**, choose **Jellyfin** and press **OK** on **Find Servers**.
 Choose a server you recognize. In a Jellyfin app already signed in
 to that server, open your profile and choose [Quick Connect](https://jellyfin.org/docs/general/server/quick-connect/).
 Enter the TV's six digits there. The library opens automatically.
@@ -267,7 +267,7 @@ Reopen the prior list and sign in with its original server.
 
 ## A music server
 
-**Music Server** is on the page that sets up Jellyfin and in Settings.
+Choose **Navidrome** during setup or **Music Server** in Settings.
 It is for Navidrome and other servers with the
 [Subsonic protocol](https://www.navidrome.org/docs/developers/subsonic-api/).
 Only Navidrome has been tried. Type the address, the user name and the
@@ -286,13 +286,12 @@ else makes it invalid. Over plain HTTP the network can read it. For a TV,
 a user of its own without administrator rights is the better choice.
 
 Artists, albums, recently added and recently played albums, favorites,
-playlists, a random mix and all songs are lists of their own. With
-Jellyfin beside it they are in one folder of the first page. A search
-asks both servers at once. A result with the same name, artist and album
-on both appears once, as the one of the music server. If one server does
-not answer, the first page shows the other one and a row that tries
-again. The queue may mix songs of both, and each server hears only
-about its own.
+playlists, a random mix and all songs are lists of their own.
+Select Navidrome to browse or search just this server. An assistant
+with access can still request a combined library search. If both servers
+have a song with the same name, artist and album, that search returns
+one result from the music server. Each server receives reports only
+for its own songs.
 
 The server sends every song as AAC with at most 320 kbit/s and keeps
 the rate and the channels of the file. So an album can change from 44.1
@@ -313,7 +312,7 @@ with six channels from Player yet.
 
 ## A photo server
 
-**Photo Server** is on the page that sets up Jellyfin and in Settings. It is
+Choose **Immich** during setup or **Photo Server** in Settings. It is
 for Immich 3.2 or newer. An older one is refused, because it does not know the
 search that Player uses. Type the address, the e-mail address and the password
 with Lumo Remote. A bare host uses port 2283. The server makes a key for
@@ -333,7 +332,11 @@ Player at the start of each visit which day it is. The list is missing as long
 as the TV has no time or no time zone. A search finds albums and people by
 their name, and photos by what they show if the machine learning of the
 server is on.
-Videos are among the photos, at their place in time.
+Videos remain among the photos. **Videos** asks the timeline for video
+assets. **Short Videos** also checks the duration and keeps only known
+lengths through 60 seconds. **Play Without Sound** skips the audio
+sample index and checks the result before starting the decoder.
+A retry cannot fall back to an audible stream.
 
 OK shows a photo on the whole screen. Left and Right, or Up and Down, go to the
 one before and after it, over the parts of a long list. OK starts a slide
@@ -630,16 +633,16 @@ are still due.
 
 ## Pages in a visit
 
-[Visit](src/pages.rs) accepts orders for its own ticket. The home
-page offers a typed address or explicit discovery, followed by Quick
-Connect. Only reading the code page polls that code. A signed-in
-home has Continue Watching, Continue Listening, Next Episodes, Recently Added, folders,
-search and settings. If the account loses its connection, the home page keeps a
-retry and the route to sign-out. Losing authorization closes access.
+[Visit](src/pages.rs) accepts orders for its own ticket. The TV
+[chooses a source](../docs/lumo-player.md#choosing-a-source) from local
+account status. Setup and Quick Connect are separate from browsing.
+Only reading the code page polls that code. Each source has its own
+home, search and retry. Returning to the picker drops the previous
+shelf, details and query. Losing authorization closes access.
 Each visit starts with assistant access off.
 
 Base owns focus and history. Player names rows with stable item IDs
-and splits long lists into groups of 56 (eight screenfuls). A title
+and splits long lists into groups of 56. A title
 keeps the selected tracks while a film plays and uses the last
 reported display position on return. The next title prefers the last
 chosen languages during this visit. A server can change what is
@@ -715,7 +718,7 @@ books mostly have their own. An episode without one shows the poster of
 its show, and a song the cover of its album.
 
 Base asks for a picture with `{"look":"NAME"}` on the connection of the
-visit, first for the row with the focus and then for its neighbors. It
+visit, first for the focused item and then for the visible tiles. It
 asks for one at a time and never during a film. The [answer](../line/src/player/art.rs)
 has a socket of its own, `posters.sock`, because the connection of the
 visit waits for Base after each line. An older Player names no pictures,
@@ -725,8 +728,8 @@ Jellyfin makes a PNG that fits into 784 × 440. Player, which has no rights
 on the TV, unpacks it with [its own reader](src/png.rs). Base only gets
 plain colors of a size that it checks. A missing or damaged picture, or
 one that takes more than five seconds, counts as none, and the row shows the
-usual sign. Base keeps the last [eight pictures](../base/src/tv/hub/player/posters.rs)
-until the visit ends.
+usual sign. Base keeps up to [14 pictures](../base/src/tv/hub/player/posters.rs)
+within the same 20 MiB limit. The largest gallery needs 12.
 
 A noisy picture takes 5 ms to unpack as a poster and 12 ms as a wide one
 on the development computer. The TV has not been measured.

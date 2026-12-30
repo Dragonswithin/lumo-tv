@@ -782,6 +782,7 @@ impl Tv {
             source,
             signal,
             art: visit.poster(),
+            covers: visit.covers(),
             photo,
         })
     }

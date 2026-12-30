@@ -543,7 +543,9 @@ real TV before these work too:
 **In development.** [Lumo Player](lumo-player.md) opens from
 Home → Apps on the TV. The paired Android 17 remote also opened
 it from [Shortcuts → Add shortcut → Installed apps](changes/player-install.md#opening-player-from-installed-apps).
-If Find Servers receives no local answer, the TV can offer
+Start with [source selection](lumo-player.md#choosing-a-source). Each
+source has its own home page and search. If Find Servers receives no
+local answer and Litefin is installed, the TV can offer
 [Use Litefin Address](changes/player-install.md#the-configured-choice-on-the-tv)
 for review. Player signs in separately. The virtual remote and
 an isolated Jellyfin server exercised sign-in, search, captions, pause, return to the same
@@ -556,9 +558,9 @@ return to the same result. [Music and audiobooks](lumo-player.md#music-in-develo
 and [posters and covers](lumo-player.md#posters-in-development)
 are in the prepared build. The [film and song check](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
 passed on both virtual outputs. Check listening and album transitions
-on the TV. [Navidrome](lumo-player.md#a-music-server-in-development), the second
-service, and [Immich](lumo-player.md#a-photo-server-in-development), the third one,
-work in the lab and are not in that build. Use one TV playback path for films, music
+on the TV. [Navidrome](lumo-player.md#a-music-server-in-development) has
+lab evidence. [Immich](lumo-player.md#a-photo-server-in-development)
+opened photos on the reference TV with both accounts saved. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing

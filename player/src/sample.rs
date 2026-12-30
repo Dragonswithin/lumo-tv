@@ -11,7 +11,8 @@
 //! as the stand-in server does (`tests/support/server.rs`). A song is as long as it says, and silent.
 use crate::library::{
     Account, Data, Home, Item, Kind, Library, Login, Mark, Medium, Moment, Picture, Pictures,
-    Range, Result, Server, Song, Special, Title, Track, Wish, books, music::Part, search::ranked,
+    Range, Result, Server, Song, Source, Special, Title, Track, Wish, books, music::Part,
+    search::ranked,
 };
 use lumo_line::player::skip::{self, Skip};
 use std::io::Cursor;
@@ -485,7 +486,51 @@ impl Library for Sample {
         matches!(self.identity(), Account::SignedIn { .. }).then(|| self.drawn())
     }
 
+    fn source_home(&mut self, source: Source) -> Result<Home> {
+        match source {
+            Source::Jellyfin => {
+                let mut home = self.home()?;
+                home.folders.retain(|item| item.name != PHOTOS);
+                Ok(home)
+            }
+            Source::Immich => {
+                let root = self
+                    .entries
+                    .iter()
+                    .find(|entry| entry.item.name == PHOTOS)
+                    .ok_or("Sign in to see your photos.")?;
+                let id = root.item.id.clone();
+                Ok(Home {
+                    folders: self.list(&id)?,
+                    ..Home::default()
+                })
+            }
+            Source::Music => Ok(Home::default()),
+        }
+    }
+
+    fn source_search(&mut self, source: Source, query: &str) -> Result<Vec<Item>> {
+        let mut found = self.search(query)?;
+        found.retain(|item| match source {
+            Source::Immich => item.kind == Kind::Photo,
+            Source::Jellyfin => item.kind != Kind::Photo,
+            Source::Music => false,
+        });
+        Ok(found)
+    }
+
     fn home(&mut self) -> Result<Home> {
+        let mut folders = self.list(&id(0))?;
+        for item in &mut folders {
+            item.note = match item.name.as_str() {
+                "Films" => Some("Movies"),
+                "Shows" => Some("Shows"),
+                "Books" => Some("Audiobooks"),
+                "Music" => Some("Music"),
+                _ => None,
+            }
+            .map(str::to_owned);
+        }
         Ok(Home {
             begun: books::merge(self.items(&self.begun)),
             next: self.items(&self.next),
@@ -495,7 +540,7 @@ impl Library for Sample {
                 .into_iter()
                 .filter(|item| !item.is_seen)
                 .collect(),
-            folders: self.list(&id(0))?,
+            folders,
             silent: None,
         })
     }
@@ -677,6 +722,7 @@ mod tests {
         let mut sample = Sample::default();
         let night = sample.search("Night").unwrap().remove(0);
         let wish = Wish {
+            video_only: false,
             id: night.id.clone(),
             from: Duration::ZERO,
             sound: None,

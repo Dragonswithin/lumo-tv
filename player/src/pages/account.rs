@@ -3,8 +3,7 @@
 //! Opening a page never broadcasts on the network.
 //!
 //! These are the pages for Jellyfin and the settings. A server for music or photos has its own sign-in
-//! in `special`. Without Jellyfin, `ROOT` is either its setup or, with such a server, the first page of
-//! that. Then the setup is the page `SETUP`.
+//! in `special`. The first page of the app chooses a source, except when a code needs approval.
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,7 +194,7 @@ fn waiting(server: String, code: String, problem: Option<&str>) -> Page {
     page
 }
 
-fn try_again(why: &str) -> Page {
+pub(super) fn try_again(why: &str) -> Page {
     Page {
         title: player::NAME.into(),
         about: "Could not connect".into(),
@@ -210,6 +209,9 @@ fn try_again(why: &str) -> Page {
 impl Visit {
     pub(super) fn root(&mut self, library: &mut dyn Library, poll: bool) -> Page {
         let status = library.identity();
+        if !matches!(status, Account::Code { .. }) && sources::multiple(library) {
+            return self.sources(library);
+        }
         let offers = match status {
             Account::SignedIn { .. } => Vec::new(),
             _ => special::offers(library),

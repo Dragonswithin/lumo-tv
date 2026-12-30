@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+use super::super::{Art, Canvas, INK, Kind};
+use super::*;
+use std::sync::Arc;
+
+fn link(id: &str, name: &str, summary: &str) -> Item {
+    Item::new(
+        id,
+        name,
+        Kind::Page {
+            id: id.into(),
+            summary: summary.into(),
+        },
+    )
+}
+
+fn sample(name: &str, title: &str, summary: &str, rows: Vec<Item>) -> Hub {
+    Hub {
+        name: format!("player.{name}"),
+        clock: "8:15 PM".into(),
+        page: Content {
+            title: title.into(),
+            summary: summary.into(),
+            rows,
+            ..Content::default()
+        },
+        source: "HDMI-1".into(),
+        depth: 3,
+        focus: Some(0),
+        player: None,
+        photo: None,
+        web: None,
+        ticket: 1,
+        covered: false,
+        film: false,
+        pending: false,
+        signal: None,
+        art: None,
+        covers: Vec::new(),
+    }
+}
+
+fn picker(setup: bool) -> Hub {
+    let mut rows = Vec::new();
+    for (s, help) in [
+        (Source::Jellyfin, "Movies, shows, music and books"),
+        (Source::Immich, "Photos, albums and videos"),
+        (Source::Music, "Music from a Subsonic server"),
+    ] {
+        if setup || s != Source::Music {
+            rows.push(
+                link(
+                    s.page(),
+                    s.name(),
+                    if setup { "Set up" } else { "Signed in" },
+                )
+                .with_help(help),
+            );
+        }
+    }
+    if !setup {
+        rows.push(
+            link("settings", "Settings", "").with_help("Add a source or manage your accounts."),
+        );
+    }
+    sample(ROOT, "Choose a source", "Sources", rows)
+}
+
+fn home(source: Source) -> Hub {
+    let entries = match source {
+        Source::Immich => [
+            ("pm-recent", "Recent Photos", ""),
+            ("pm-albums", "Albums", ""),
+            ("pm-videos", "Videos", ""),
+            ("pm-short", "Short Videos", ""),
+            ("pm-day", "On This Day", ""),
+            ("pm-favorites", "Favorites", ""),
+            ("pm-people", "People", ""),
+            ("pm-months", "All Photos by Month", ""),
+        ],
+        _ => [
+            ("begun", "Continue Watching", "First Light"),
+            ("next", "Next Episodes", "Night Flight"),
+            ("added", "Recently Added", "The Island"),
+            ("a", "Movies", ""),
+            ("b", "Shows", ""),
+            ("c", "Music", ""),
+            ("d", "Audiobooks", ""),
+            ("e", "Concerts", ""),
+        ],
+    };
+    let mut rows: Vec<_> = entries
+        .iter()
+        .map(|(id, name, description)| {
+            let mut row = link(id, name, description);
+            if source == Source::Jellyfin {
+                row.help = if description.is_empty() {
+                    (*name).into()
+                } else {
+                    "2026 · 1 h 37 min".into()
+                };
+            }
+            row
+        })
+        .collect();
+    rows.push(link("search", "Search", ""));
+    rows.push(link("settings", "Settings", ""));
+    let mut hub = sample(source.page(), source.name(), "", rows);
+    if source == Source::Jellyfin {
+        for i in 0..3 {
+            let cover = image(i, [293, 440]);
+            hub.page.rows[i].art = cover.name.clone();
+            hub.covers.push(cover);
+        }
+    }
+    hub
+}
+
+fn image(i: usize, size: [u16; 2]) -> Arc<Art> {
+    let [w, h] = size.map(usize::from);
+    let mut colors = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let horizon = (x.abs_diff(w / 3) * 2 / 3 + h / 3).min(h * 2 / 3);
+            let rgb = if y > horizon {
+                [16, ((h - y) * 135 / h) as u8, 100 + (i * 9 % 90) as u8]
+            } else if x.abs_diff(w * 2 / 3).pow(2) + y.abs_diff(h / 3).pow(2) < (w / 8).pow(2) {
+                [250, 230, 171]
+            } else {
+                [
+                    64 + (i * 40 % 160) as u8,
+                    60 + (y * 178 / h) as u8,
+                    130 + (x * 100 / w) as u8,
+                ]
+            };
+            colors.extend_from_slice(&rgb);
+        }
+    }
+    Arc::new(Art {
+        name: format!("art{i}"),
+        size,
+        colors,
+    })
+}
+
+fn collection(which: Section) -> Hub {
+    let (title, size) = match which {
+        Section::Movies => ("Movies", [293, 440]),
+        Section::Tracks => ("Harbor lights", [440, 440]),
+        Section::Albums => ("Albums", [440, 440]),
+        _ => ("Recent Photos", [600, 400]),
+    };
+    let mut rows = Vec::new();
+    let mut covers = Vec::new();
+    for i in 0..16 {
+        let name = match which {
+            Section::Photos => format!("June {}, 2026, 10:05", i + 1),
+            _ => [
+                "Blue Hour",
+                "Soundings",
+                "Dark River",
+                "First Light",
+                "Night Flight",
+                "Coast",
+            ][i % 6]
+                .into(),
+        };
+        let number = format!("item{i}");
+        let mut row = if which == Section::Tracks {
+            Item::new(
+                &number,
+                &name,
+                Kind::Pick {
+                    chosen: false,
+                    note: "2:41".into(),
+                },
+            )
+            .with_help("The Salt Flats")
+        } else {
+            link(&number, &name, "").with_help("At the pier")
+        };
+        row.art = format!("art{i}");
+        rows.push(row);
+        if i < MOST {
+            covers.push(image(i, size));
+        }
+    }
+    let mut hub = sample("list.a", title, which.label(), rows);
+    hub.art = covers.first().cloned();
+    hub.covers = covers;
+    hub
+}
+
+fn title() -> Hub {
+    let rows = [
+        "Resume at 15:02",
+        "Play from Beginning",
+        "Chapters",
+        "Sound",
+        "Subtitles",
+        "Mark as Watched",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(at, name)| {
+        link(&format!("item{at}"), name, "").with_help(
+            "The last ferry has left. The island has one evening to find out who is still on it.",
+        )
+    })
+    .collect();
+    let mut hub = sample("title.3", "The Island", "1080p · Plays as it is", rows);
+    hub.page.about = "2026 · 1 h 37 min".into();
+    hub.art = Some(image(2, [293, 440]));
+    hub
+}
+
+fn draw(hub: &Hub, canvas: &mut Canvas) {
+    canvas.rounded(Area::SCREEN, 0, INK);
+    Browse::new(Layout::of(hub).unwrap(), false).draw(hub, canvas);
+}
+
+fn pages() -> impl Iterator<Item = (&'static str, Hub)> {
+    [
+        ("sources", picker(false)),
+        ("setup", picker(true)),
+        ("jellyfin", home(Source::Jellyfin)),
+        ("immich", home(Source::Immich)),
+        ("movies", collection(Section::Movies)),
+        ("albums", collection(Section::Albums)),
+        ("photos", collection(Section::Photos)),
+        ("tracks", collection(Section::Tracks)),
+        ("title", title()),
+    ]
+    .into_iter()
+}
+
+#[test]
+fn every_item_and_both_top_actions_are_reachable() {
+    for (_, hub) in pages() {
+        let mut layout = Layout::of(&hub).unwrap();
+        let last = if layout.page == Page::Sources {
+            layout.cells
+        } else {
+            100 - layout.tools
+        };
+        for count in layout.featured.max(1)..=last {
+            layout.cells = count;
+            let mut reachable = vec![false; count + layout.tools];
+            let mut pending = vec![0];
+            while let Some(at) = pending.pop() {
+                if std::mem::replace(&mut reachable[at], true) {
+                    continue;
+                }
+                let range = layout.window(at);
+                assert!(range.len() <= MOST && range.end <= count);
+                assert!(at >= count || range.contains(&at));
+                for key in [Key::Left, Key::Right, Key::Up, Key::Down] {
+                    pending.push(layout.moved(at, key));
+                }
+            }
+            assert!(reachable.iter().all(|seen| *seen), "{layout:?}");
+        }
+    }
+}
+
+#[test]
+fn changing_focus_or_one_cover_repaints_every_changed_pixel() {
+    for (name, mut hub) in pages() {
+        let layout = Layout::of(&hub).unwrap();
+        let mut screen = Canvas::new();
+        draw(&hub, &mut screen);
+        let mut test = |hub: &mut Hub, old: &Hub| {
+            let mut areas = Vec::new();
+            Browse::new(layout, false).turn_to(old, hub, &mut areas);
+            assert!(!areas.contains(&Area::SCREEN));
+            for area in &areas {
+                screen.within(*area, |canvas| draw(hub, canvas));
+            }
+            let mut all = Canvas::new();
+            draw(hub, &mut all);
+            let a = all.pixels();
+            let b = screen.pixels();
+            let first = a.iter().zip(b).position(|(x, y)| *x != y);
+            assert_eq!(
+                first.map(|i| (i % 1920, i / 1920)),
+                None,
+                "{name} {areas:?}"
+            );
+        };
+        let old = hub.clone();
+        hub.focus = Some(1);
+        hub.art = hub.covers.get(1).cloned();
+        test(&mut hub, &old);
+        if layout.gallery(1).is_some() && !hub.covers.is_empty() {
+            let old = hub.clone();
+            hub.covers.remove(0);
+            test(&mut hub, &old);
+        }
+    }
+}
+
+/// Optional local previews. Only the made-up entries above go here.
+#[test]
+#[ignore = "writes synthetic page previews to the developer's private scratch"]
+fn preview_player_pages() {
+    let folder = std::path::PathBuf::from(std::env::var_os("LUMO_PLAYER_PAGES").unwrap());
+    for (name, hub) in pages() {
+        let mut canvas = Canvas::new();
+        draw(&hub, &mut canvas);
+        let mut bytes = b"P6\n1920 1080\n255\n".to_vec();
+        for pixel in canvas.pixels() {
+            bytes.extend_from_slice(&pixel.to_be_bytes()[1..]);
+        }
+        std::fs::write(folder.join(format!("{name}.ppm")), bytes).unwrap();
+    }
+}

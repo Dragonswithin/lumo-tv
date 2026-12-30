@@ -38,6 +38,7 @@ fn controls_overlay_the_movie_without_sending_a_fresh_page_or_spinning() {
         hub: Some(Box::new(Hub {
             player: None,
             photo: None,
+            covers: Vec::new(),
             web: Some(WebView::Ready(film.clone())),
             ticket: 4,
             covered: false,

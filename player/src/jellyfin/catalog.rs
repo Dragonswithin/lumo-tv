@@ -381,7 +381,22 @@ fn place(data: &Value, kind: Kind, name: &str) -> Result<String> {
 impl Active {
     pub(super) fn home(&self, until: Instant) -> Result<Home> {
         let is_of_books = |view: &Value| view["CollectionType"] == "books";
-        let folder = |view: &Value| Some((item(view)?, is_of_books(view)));
+        let folder = |view: &Value| {
+            let mut entry = item(view)?;
+            // Keep the owner's library name. The category also gives
+            // a usable icon when Jellyfin has no primary picture.
+            entry.note = match view["CollectionType"].as_str() {
+                Some("movies") => Some("Movies"),
+                Some("tvshows") => Some("Shows"),
+                Some("music") => Some("Music"),
+                Some("books") => Some("Audiobooks"),
+                Some("homevideos") => Some("Home videos"),
+                Some("musicvideos") => Some("Music videos"),
+                _ => None,
+            }
+            .map(str::to_owned);
+            Some((entry, is_of_books(view)))
+        };
         let folders = self.read("/UserViews?", 60, until, folder)?;
         // Most libraries with books only have some to read.
         let is_empty = |(item, is_of_books): &(Item, bool)| {

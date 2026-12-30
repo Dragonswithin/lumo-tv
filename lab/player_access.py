@@ -9,7 +9,7 @@ import socket
 import subprocess
 
 from check_helpers import require
-from player_service import DOOR, detail, feedback, media, notice, page, player, send, visit
+from player_service import DOOR, detail, feedback, jellyfin, media, notice, page, player, send, visit
 
 MCP = ["/player", "mcp", "run=/work/run"]
 
@@ -95,7 +95,7 @@ def inspect():
 def run_film(client, door, control, notices, item, track):
     require(client.call("player_plan", action="start", id=item)["error"] == "not_available",
             "An unopened title was playable")
-    page()
+    jellyfin()
     name = detail()
     page(name)
     preview = client.call("player_plan", action="start", id=item)
@@ -105,6 +105,7 @@ def run_film(client, door, control, notices, item, track):
     page("home")
     require(client.call("player_apply", plan=stale, confirm=True)["error"] == "stale_plan",
             "An earlier page remained active")
+    jellyfin()
     page(name)
     key = client.change("start", item)
     with door.accept()[0] as peer, peer.makefile("rb") as source:
@@ -164,11 +165,11 @@ def run(viewer):
         door.listen(1)
         door.settimeout(5)
         with visit() as (control, notices):
-            require("address" in page(), "Missing picker")
-            code = page("home", "address", "127.0.0.1:8096")["code"]["fact"]
+            require("address" in jellyfin(), "Missing picker")
+            code = page("setup", "address", "127.0.0.1:8096")["code"]["fact"]
             require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
             require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
-            require("refresh" in page() and "search" in page(), "Missing library")
+            require("refresh" in page() and "search" in jellyfin(), "Missing library")
             item, track = inspect()
             with attached(True) as client:
                 run_film(client, door, control, notices, item, track)
@@ -181,7 +182,7 @@ def run(viewer):
                 notices.close()
                 control.close()
                 with visit(9):
-                    require("search" in page(ticket=9), "Unable to open a new visit")
+                    require("search" in jellyfin(ticket=9), "Unable to open a new visit")
                     require(client.call("player_status")["error"] == "disconnected", "Visit crossed sessions")
                     require(subprocess.run(MCP, input=b"", capture_output=True, timeout=3).returncode != 0,
                             "New visit inherited permission")

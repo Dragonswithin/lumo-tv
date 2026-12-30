@@ -91,6 +91,7 @@ fn main() {
         .expect("read caption");
     assert!(text.contains("Follow the coast."));
     let wish = Wish {
+        video_only: false,
         id: first.id.clone(),
         from: Duration::ZERO,
         sound: None,
@@ -130,6 +131,7 @@ fn main() {
     );
     let second = library.search("Rain").unwrap().remove(0);
     let wish = Wish {
+        video_only: false,
         id: second.id,
         from: position,
         sound: None,
@@ -160,6 +162,7 @@ fn uhd(library: &mut Jellyfin) {
     use lumo_player::feed::Feed;
     use std::time::Instant;
     let wish = Wish {
+        video_only: false,
         id: library.search("Coast").unwrap().remove(0).id,
         from: Duration::ZERO,
         sound: None,
@@ -233,6 +236,7 @@ fn mp4(library: &mut Jellyfin) {
     let from = Duration::from_millis(4500);
     let id = library.search("Rain").unwrap().remove(0).id;
     let wish = Wish {
+        video_only: false,
         id: id.clone(),
         from,
         sound: None,
@@ -260,6 +264,7 @@ fn mp4(library: &mut Jellyfin) {
 
     let id = library.search("Clouds").unwrap().remove(0).id;
     let wish = Wish {
+        video_only: false,
         id,
         from,
         sound: None,
@@ -291,6 +296,7 @@ fn vp9(library: &mut Jellyfin) {
         let id = library.search(name).unwrap().remove(0).id;
         assert_eq!(library.title(&id).unwrap().picture.is_original, !convert);
         let wish = Wish {
+            video_only: false,
             id,
             from: Duration::ZERO,
             sound: None,
@@ -371,6 +377,7 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
     for (name, out, number, must_convert) in cases {
         let id = library.search(name).unwrap().remove(0).id;
         let wish = Wish {
+            video_only: false,
             id: id.clone(),
             from: Duration::ZERO,
             sound: None,
@@ -431,6 +438,7 @@ fn versions(library: &mut Jellyfin) {
     let at = Duration::from_millis(4500);
     assert_eq!((title.item.position, title.picture.width), (at, 320));
     let wish = Wish {
+        video_only: false,
         id: result.id.clone(),
         from: title.item.position,
         sound: None,
@@ -570,6 +578,7 @@ fn households(library: &mut Jellyfin) {
         names(&trees)
     );
     let wish = |item: &Item| Wish {
+        video_only: false,
         id: item.id.clone(),
         from: Duration::ZERO,
         sound: None,
@@ -653,6 +662,7 @@ fn households(library: &mut Jellyfin) {
         let is_it = |t: &&Track| t.is_drawn && t.language.as_deref() == Some(language);
         let track = tracks.iter().find(is_it).expect(language);
         let wish = Wish {
+            video_only: false,
             from: Duration::from_secs(from),
             drawn: Some(track.number),
             ..wish(&films[2])

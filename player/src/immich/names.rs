@@ -21,6 +21,8 @@ const MONTH: &str = "pt-";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Top {
     Recent,
+    Videos,
+    Short,
     /// What was taken on this day in earlier years.
     Day,
     Favorites,
@@ -31,10 +33,12 @@ pub(super) enum Top {
 
 impl Top {
     /// In the order of the page.
-    pub const ALL: [(Self, &str, &str); 6] = [
+    pub const ALL: [(Self, &str, &str); 8] = [
         (Self::Recent, "pm-recent", "Recent Photos"),
-        (Self::Day, "pm-day", "On This Day"),
         (Self::Albums, "pm-albums", "Albums"),
+        (Self::Videos, "pm-videos", "Videos"),
+        (Self::Short, "pm-short", "Short Videos"),
+        (Self::Day, "pm-day", "On This Day"),
         (Self::Favorites, "pm-favorites", "Favorites"),
         (Self::People, "pm-people", "People"),
         (Self::Months, "pm-months", "All Photos by Month"),

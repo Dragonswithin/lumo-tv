@@ -4,6 +4,7 @@
 //! 5,000-item library.
 use super::*;
 use crate::library::{Home, Item, Kind, books};
+use player::browse::Section;
 use std::time::Duration;
 
 const ROWS: usize = 56; // eight groups of seven visible rows
@@ -138,10 +139,46 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
 }
 
 impl Shelf {
+    /// Use the actual media kinds. Folder names can be in any language
+    /// and a series, its seasons and its episodes need different art.
+    fn section(&self) -> Section {
+        let all = |is: fn(Kind) -> bool| self.items.iter().all(|item| is(item.kind));
+        let Some(first) = self.items.first() else {
+            return Section::Library;
+        };
+        if !self.items.iter().all(|item| item.kind == first.kind) {
+            return if all(|k| matches!(k, Kind::Video | Kind::Photo)) {
+                Section::Photos
+            } else if all(|k| matches!(k, Kind::Film | Kind::Show | Kind::Episode | Kind::Season)) {
+                Section::Movies
+            } else if all(Kind::is_music) {
+                Section::Music
+            } else {
+                Section::Library
+            };
+        }
+        match first.kind {
+            Kind::Show => Section::Shows,
+            Kind::Season => Section::Seasons,
+            Kind::Episode => Section::Episodes,
+            Kind::Film => Section::Movies,
+            Kind::Artist => Section::Artists,
+            Kind::Album => Section::Albums,
+            Kind::Book => Section::Books,
+            Kind::Chapter => Section::Chapters,
+            Kind::Song => Section::Tracks,
+            Kind::Photo => Section::Photos,
+            Kind::Video => Section::Videos,
+            Kind::Folder if self.name == "list.pm-people" => Section::People,
+            Kind::Folder => Section::Collections,
+        }
+    }
+
     pub fn page(&self, group: Option<usize>) -> Result<Page> {
         let items = &self.items;
         let mut page = Page {
             title: words::cut(&self.title, 64),
+            summary: self.section().label().into(),
             ..Page::default()
         };
         // A search finds songs beside films, and nobody means all of them.
@@ -190,6 +227,11 @@ impl Shelf {
                     .extend(before.and_then(|group| part(group, player::BEFORE, "Photos Before")));
             }
         } else if items.len() > ROWS {
+            // The index shows one cover for each range. A very long
+            // recording still keeps Play and Shuffle over its groups.
+            if above.is_empty() {
+                page.summary = Section::Collections.label().into();
+            }
             page.rows.extend(above);
             for (i, chunk) in items.chunks(ROWS).enumerate() {
                 let from = i * ROWS + 1;
@@ -200,8 +242,10 @@ impl Shelf {
                     words::cut(&chunk[chunk.len() - 1].name, 27)
                 );
                 let name = format!("{}.{}", self.name, i);
-                page.rows
-                    .push(link(&name, &title, &name, &format!("{from}–{to}")));
+                page.rows.push(
+                    link(&name, &title, &name, &format!("{from}–{to}"))
+                        .with_art(chunk.iter().find_map(|item| item.art.as_deref())),
+                );
             }
         } else {
             // A book without chapters is only what is above it.
@@ -222,6 +266,7 @@ impl Shelf {
 
 impl Visit {
     pub(super) fn clear_shelves(&mut self) {
+        self.source = None;
         self.home = None;
         self.shelf = None;
         self.trail.clear();
@@ -279,7 +324,10 @@ impl Visit {
         let (title, items) = match name {
             _ if is_of_home(name) => {
                 if self.home.is_none() {
-                    self.home = Some(library.home()?);
+                    self.home = Some(match self.source {
+                        Some(source) => library.source_home(source)?,
+                        None => library.home()?,
+                    });
                 }
                 let here = self.home.as_ref().ok_or(STALE)?;
                 match name {
@@ -290,7 +338,11 @@ impl Visit {
                 }
             }
             "found" if !self.search.is_empty() => {
-                (self.search.clone(), library.search(&self.search)?)
+                let matches = match self.source {
+                    Some(source) => library.source_search(source, &self.search)?,
+                    None => library.search(&self.search)?,
+                };
+                (self.search.clone(), matches)
             }
             _ => {
                 let id = name.strip_prefix("list.").ok_or(STALE)?;

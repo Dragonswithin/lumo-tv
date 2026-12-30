@@ -457,6 +457,7 @@ fn report(library: &mut Sample, event: &[&str], body: &Value) -> lumo_player::li
         let id = body["ItemId"].as_str().unwrap_or_default();
         if library.song(id, Duration::ZERO).is_err() {
             library.open(&Wish {
+                video_only: false,
                 id: id.into(),
                 from: Duration::ZERO,
                 sound: None,

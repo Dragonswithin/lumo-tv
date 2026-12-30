@@ -496,6 +496,7 @@ fn setup_is_readable_and_the_code_is_only_a_player_fact() {
     use lumo_line::page::{Page as Content, Row as Item};
     let mut hub = Hub {
         photo: None,
+        covers: Vec::new(),
         web: None,
         player: None,
         ticket: 1,

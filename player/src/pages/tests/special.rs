@@ -26,8 +26,8 @@ fn three_texts_open_the_music_without_jellyfin() {
     let mut visit = Visit::new(8);
     let mut s = Sample::without_account().with_music();
     let setup = read(&mut visit, &mut s, "home");
-    assert_eq!(setup.rows[0].id, "discover");
-    let page = read(&mut visit, &mut s, &open(&setup, "Music Server"));
+    assert_eq!(open(&setup, "Jellyfin"), "setup");
+    let page = read(&mut visit, &mut s, &open(&setup, "Navidrome"));
     assert!(!row(&page, "password").obstacle.is_empty());
     let early = choose("music", "password", Choice::Text("x".into()));
     assert!(visit.request(&mut s, &early, false).is_err());
@@ -75,7 +75,7 @@ fn a_wrong_address_keeps_the_password_for_another_try_and_shows_it_nowhere() {
     assert_eq!(action(&mut visit, &mut s, "retry").rows[0].id, "retry");
     let home = type_in(&mut visit, &mut s, "address", ADDRESS);
     assert!(is_signed_in(&s));
-    assert_eq!(home.rows[0].id, "begun");
+    assert_eq!(open(&home, "Navidrome"), Source::Music.page());
     // Another visit knows nothing of it.
     s.sign_out_special(Special::Music).unwrap();
     let page = read(&mut Visit::new(8), &mut s, "music");
@@ -174,10 +174,11 @@ fn an_album_has_rows_that_only_the_base_opens() {
     let mut s = Sample::without_account().with_photos();
     let setup = read(&mut visit, &mut s, "home");
     let ids: Vec<_> = setup.rows.iter().map(|row| row.id.as_str()).collect();
-    assert_eq!(ids, ["discover", "address", "music", "photos"]);
+    assert_eq!(ids, ["source-jellyfin", "source-immich", "source-music"]);
+    assert_eq!(open(&setup, "Immich"), "photos");
     let home = sign_in_to_photos(&mut visit, &mut s);
-    assert_eq!(home.about, PHOTOS);
-    let folder = read(&mut visit, &mut s, &open(&home, PHOTOS));
+    let folder = read(&mut visit, &mut s, &open(&home, "Immich"));
+    assert_eq!(folder.about, PHOTOS);
     assert_eq!(folder.rows[0].help, "2024");
     let album = open(&folder, "Harbor");
     let groups = read(&mut visit, &mut s, &album);
@@ -228,7 +229,7 @@ fn each_special_server_leaves_alone() {
     let mut visit = Visit::new(8);
     let mut s = Sample::default().with_photos();
     let home = sign_in_to_photos(&mut visit, &mut s);
-    assert_eq!(home.rows[0].id, "begun");
+    assert_eq!(home.rows[0].id, "source-jellyfin");
     let settings = read(&mut visit, &mut s, "settings");
     assert_eq!(target(row(&settings, "music")), "music");
     let Value::Page { summary, .. } = &row(&settings, "photos").value else {
@@ -243,4 +244,70 @@ fn each_special_server_leaves_alone() {
     assert_eq!(s.special_account(Special::Photos), Some(Account::Nobody));
     assert!(matches!(s.main_account(), Account::SignedIn { .. }));
     assert!(s.search("June 2").unwrap().is_empty());
+}
+
+#[test]
+fn choose_between_signed_in_sources_without_showing_either_catalog() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::default().with_photos();
+    let sources = sign_in_to_photos(&mut visit, &mut s);
+    assert_eq!(sources.summary, "Sources");
+    assert_eq!(sources.rows.len(), 3);
+    assert!(visit.home.is_none() && visit.shelf.is_none());
+    assert!(sources.rows.iter().all(|row| row.art.is_empty()));
+    let library = read(&mut visit, &mut s, &open(&sources, "Jellyfin"));
+    assert_eq!(library.rows[0].id, "begun");
+    assert!(library.rows.iter().all(|row| row.title != PHOTOS));
+    let found = type_in(&mut visit, &mut s, "search", "June 2");
+    assert_eq!(found.rows[0].id, "back");
+    assert_eq!(read(&mut visit, &mut s, "home"), sources);
+    assert!(visit.source.is_none() && visit.home.is_none() && visit.search.is_empty());
+    let library = read(&mut visit, &mut s, &open(&sources, "Immich"));
+    assert_eq!(library.rows[0].title, "Harbor");
+    let found = type_in(&mut visit, &mut s, "search", "June 2");
+    assert_eq!(found.rows.len(), COUNT.div_ceil(56));
+    assert_eq!(read(&mut visit, &mut s, "home"), sources);
+    let hidden = Order::Page(address(Source::Music.page()));
+    assert!(visit.request(&mut s, &hidden, false).is_err());
+}
+
+#[test]
+fn initial_setup_can_fail_cancel_and_start_again_from_sources() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::without_account().with_photos();
+    let sources = read(&mut visit, &mut s, "home");
+    let setup = read(&mut visit, &mut s, &open(&sources, "Jellyfin"));
+    assert_eq!(setup.rows[0].id, "discover");
+    let failed = type_in(&mut visit, &mut s, "address", "elsewhere");
+    assert_eq!(failed.title, "Could Not Connect");
+    let waiting = type_in(&mut visit, &mut s, "address", ADDRESS);
+    assert_eq!(waiting.rows[0].id, "code");
+    assert_eq!(action(&mut visit, &mut s, "cancel"), sources);
+    assert_eq!(s.identity(), Account::Nobody);
+}
+
+#[test]
+fn only_a_home_video_offers_the_picture_alone() {
+    let mut s = Sample::default();
+    let id = s.home().unwrap().begun.remove(0).id;
+    let mut title = s.title(&id).unwrap();
+    let mut visit = Visit::new(8);
+    let page = format!("title.{id}");
+    let film = read(&mut visit, &mut s, &page);
+    assert!(!film.rows.iter().any(|row| row.id == "silent"));
+    let quiet = choose(&page, "silent", Choice::Action);
+    assert!(visit.request(&mut s, &quiet, false).is_err());
+    title.item.kind = Kind::Video;
+    title.item.position = Duration::ZERO;
+    title.tracks.clear();
+    visit.details = Some(details::Details::after(title, &visit.languages, None));
+    let video = read(&mut visit, &mut s, &page);
+    assert_eq!(row(&video, "silent").title, "Play Without Sound");
+    for (action, video_only) in [("silent", true), ("play", false)] {
+        let order = choose(&page, action, Choice::Action);
+        let (_, Effect::Play(start)) = ask_page(&mut visit, &mut s, &order, false) else {
+            panic!()
+        };
+        assert_eq!(start.wish().video_only, video_only);
+    }
 }

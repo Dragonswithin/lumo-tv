@@ -525,6 +525,7 @@ fn a_failed_conversion_is_a_server_reply_and_keeps_the_sign_in() {
     let mut library = connected(&room);
     let id = library.search("Blue").unwrap().remove(0).id;
     let wish = Wish {
+        video_only: false,
         id: id.clone(),
         from: Duration::ZERO,
         sound: None,
@@ -557,6 +558,7 @@ fn client_selects_ranges_remux_and_resume() {
     let source = b"just test bytes";
     std::fs::write(room.films.join(format!("{id}.mkv")), source).unwrap();
     let wish = Wish {
+        video_only: false,
         id: id.clone(),
         from: Duration::ZERO,
         sound: None,
@@ -859,8 +861,17 @@ mod saved {
         let reply = visit
             .request(&mut app, &Order::Page(root.clone()), false)
             .unwrap();
+        let picker = Page::read(&reply.lines, &root).unwrap();
+        assert_eq!(picker.summary, "Sources");
+        assert_eq!(picker.rows[0].id, "source-jellyfin");
+        assert!(!reply.lines.join("").contains(KEY));
+        assert!(!server.is_finished());
+        let home = address(6, "source-jellyfin");
+        let reply = visit
+            .request(&mut app, &Order::Page(home.clone()), false)
+            .unwrap();
         server.join().unwrap();
-        let page = Page::read(&reply.lines, &root).unwrap();
+        let page = Page::read(&reply.lines, &home).unwrap();
         assert_eq!(
             page.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
             ["retry", "settings"]
@@ -878,7 +889,8 @@ mod saved {
         let reply = visit.request(&mut app, &logout, false).unwrap();
         assert_eq!(Answer::read(&reply.lines).go.as_deref(), Some("home"));
         let start = Page::read(&reply.lines, &confirm).unwrap();
-        assert!(start.rows[0].help.starts_with("Signed out here."));
+        assert_eq!(start.summary, "Sources");
+        assert!(start.about.starts_with("Signed out here."));
         assert_eq!(app.identity(), Account::Nobody);
         assert!(!test.file.exists());
     }
@@ -894,6 +906,7 @@ fn client_lets_the_server_draw_the_subtitles_of_a_disc() {
     std::fs::write(room.films.join(format!("{id}.mkv")), "the file").unwrap();
     std::fs::write(room.films.join(format!("{id}-0.mkv")), "converted").unwrap();
     let mut wish = Wish {
+        video_only: false,
         id,
         from: Duration::ZERO,
         sound: None,

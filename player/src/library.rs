@@ -54,6 +54,8 @@ pub enum Account {
     },
 }
 
+pub use lumo_line::player::browse::Source;
+
 /// A server with one kind of thing. Jellyfin has all the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Special {
@@ -263,6 +265,9 @@ impl Title {
 /// What somebody wants to see.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wish {
+    /// For a home video opened with Play Without Sound. No fallback
+    /// to a stream that might carry audio, even after a seek or retry.
+    pub video_only: bool,
     pub id: String,
     pub from: Duration,
     /// The number of a track. `None` leaves it to the library.
@@ -373,6 +378,20 @@ pub trait Library: Send {
         Ok(())
     }
 
+    /// Only the selected server. Single-server libraries keep their normal
+    /// home. The aggregate still serves explicit whole-library reads.
+    fn source_home(&mut self, source: Source) -> Result<Home> {
+        match source {
+            Source::Jellyfin => self.home(),
+            _ => Err("Choose an available server."),
+        }
+    }
+    fn source_search(&mut self, source: Source, query: &str) -> Result<Vec<Item>> {
+        match source {
+            Source::Jellyfin => self.search(query),
+            _ => Err("Choose an available server."),
+        }
+    }
     fn home(&mut self) -> Result<Home>;
     /// What is in a folder, a show, a season, an album, a book or what an artist has made, in the order of
     /// the server.

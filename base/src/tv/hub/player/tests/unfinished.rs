@@ -108,10 +108,35 @@ fn opening_and_power_off_do_not_leave_a_return_page() {
         unreachable!()
     };
     let mut saved = None;
-    Unfinished::observe(&mut saved, &opening, Some("title.7"), now);
+    Unfinished::observe(&mut saved, &opening, Some("title.7"), None, now);
     assert!(saved.is_none());
     let (mut tv, _) = playing(now);
     assert!(tv.unfinished.is_some());
     press(&mut tv, Key::Off, now);
     assert!(tv.unfinished.is_none());
+}
+
+#[test]
+fn a_cut_off_film_waits_for_its_source_and_never_opens_in_another() {
+    use lumo_line::player::browse::Source;
+    for source in [Source::Immich, Source::Jellyfin] {
+        let now = Instant::now();
+        let (mut previous, _) = playing(now);
+        let mut saved = previous.unfinished.take().unwrap();
+        saved.source = Some(Source::Jellyfin);
+        let mut tv = apps(now, false);
+        tv.unfinished = Some(saved);
+        press(&mut tv, Key::Ok, now);
+        let ticket = tv.player_visit().unwrap();
+        tv.player_ready(ticket, now);
+        sources(&mut tv, now);
+        assert_eq!(asked(&mut tv), None);
+        if source == Source::Immich {
+            press(&mut tv, Key::Right, now);
+        }
+        press(&mut tv, Key::Ok, now);
+        answer(&mut tv, source.page(), first(true), now);
+        let expected = (source == Source::Jellyfin).then_some("title.0");
+        assert_eq!(asked(&mut tv).as_deref(), expected);
+    }
 }

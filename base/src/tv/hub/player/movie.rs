@@ -361,7 +361,11 @@ impl Tv {
                 if current.stopping {
                     return;
                 }
-                Unfinished::observe(&mut self.unfinished, &film, s.title.as_deref(), now);
+                let source = p
+                    .history
+                    .iter()
+                    .find_map(|place| lumo_line::player::browse::Source::read(&place.name));
+                Unfinished::observe(&mut self.unfinished, &film, s.title.as_deref(), source, now);
                 current.when = now;
                 if film.state != State::Opening {
                     current.paused = film.state == State::Paused;

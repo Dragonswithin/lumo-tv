@@ -13,6 +13,7 @@ fn film(now: Instant, direct: bool) -> Controller {
     title.item.position = sec(6);
     let mut c = Controller::new(
         Start {
+            video_only: false,
             title,
             from: Duration::ZERO,
             selected: Selection::default(),
@@ -903,6 +904,7 @@ fn the_base_hears_which_parts_somebody_may_jump_over() {
     let skips = title.skips.clone();
     assert_eq!(skips.len(), 1);
     let start = Start {
+        video_only: false,
         title,
         from: Duration::ZERO,
         selected: Selection::default(),

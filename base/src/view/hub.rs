@@ -13,6 +13,8 @@
 //!
 //! An answer of the Hub mostly comes before the next picture of the panel. So the words that
 //! something is opening only come when it takes longer, and until then the old page stays.
+mod browse;
+pub(crate) use browse::{Layout as PlayerLayout, MOST as GALLERY_SIZE};
 mod list;
 mod photo;
 mod picture;
@@ -65,6 +67,8 @@ pub struct Hub {
     /// The picture for the row with the focus, if the row names one and it is here. An empty one
     /// means that there is none.
     pub art: Option<Arc<Art>>,
+    /// Only the visible thumbnails. Share the poster cache's pixels.
+    pub(crate) covers: Vec<Arc<Art>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +121,7 @@ impl Hub {
             && self.player.is_some() == other.player.is_some()
             && self.photo.is_some() == other.photo.is_some()
             && self.depth == other.depth
+            && PlayerLayout::of(self) == PlayerLayout::of(other)
             && (self.name == other.name || app(self).is_some_and(|id| app(other) == Some(id)))
     }
 
@@ -201,6 +206,7 @@ enum Body {
     Still,
     Watch(Box<Watch>),
     List(Box<List>),
+    Browse(browse::Browse),
 }
 
 /// The Hub on the screen, on its way to the one of the scene.
@@ -260,6 +266,10 @@ impl Stage {
         }
         let next = self.hub.as_ref().and_then(|hub| match &mut self.body {
             Body::Still => None,
+            Body::Browse(shelf) => {
+                shelf.follow(self.is_late, &mut change.areas);
+                None
+            }
             Body::Watch(watch) => watch.follow(hub, self.is_late, now, &mut change.areas),
             Body::List(list) => list.follow(hub, self.is_late, now, &mut change.areas),
         });
@@ -273,6 +283,7 @@ impl Stage {
         {
             match &mut self.body {
                 Body::Still => change.areas.extend(hub.app_changes(before)),
+                Body::Browse(shelf) => shelf.turn_to(before, hub, &mut change.areas),
                 Body::Watch(watch) => {
                     self.cards.prepare(hub);
                     watch.turn_to(before, hub, &mut change.areas);
@@ -295,6 +306,9 @@ impl Stage {
             Some(hub) if hub.web.is_none() && hub.name == ROOT => {
                 self.cards.prepare(hub);
                 Body::Watch(Box::new(Watch::new(hub)))
+            }
+            Some(hub) if let Some(layout) = PlayerLayout::of(hub) => {
+                Body::Browse(browse::Browse::new(layout, self.is_late))
             }
             Some(hub) if hub.web.is_none() && !hub.name.is_empty() => {
                 Body::List(Box::new(List::new(hub, self.is_late)))
@@ -336,6 +350,7 @@ impl Stage {
         match &self.body {
             Body::Watch(watch) => watch.draw(hub, &self.cards, canvas),
             Body::List(list) => list.draw(hub, canvas),
+            Body::Browse(shelf) => shelf.draw(hub, canvas),
             Body::Still if hub.covered => watch::landscape(canvas),
             Body::Still => hub.draw_opening(canvas),
         }

@@ -434,6 +434,7 @@ mod transport {
         let mut title = s.title(&id).unwrap();
         title.item.length = length;
         let start = Start {
+            video_only: false,
             title,
             from: Duration::ZERO,
             selected: Selection::default(),

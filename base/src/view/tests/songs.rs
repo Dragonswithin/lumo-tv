@@ -21,6 +21,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
     Scene {
         hub: Some(Box::new(Hub {
             photo: None,
+            covers: Vec::new(),
             player: Some(PlayerPicture {
                 visible: false,
                 first: false,

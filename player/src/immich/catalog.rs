@@ -192,6 +192,8 @@ impl Active {
         let mut is_rising = false;
         let mut most = MOST_ITEMS;
         let mut only = None;
+        let mut videos = false;
+        let mut short = false;
         let filter = match Name::read(name).ok_or(GONE)? {
             Name::Root => return Ok(tops(today)),
             Name::Top(Top::Day) => return self.on_this_day(today.ok_or(GONE)?, until),
@@ -201,6 +203,11 @@ impl Active {
             Name::Top(Top::Recent) => {
                 most = RECENT;
                 filter(json!({}))
+            }
+            Name::Top(top @ (Top::Videos | Top::Short)) => {
+                videos = true;
+                short = top == Top::Short;
+                filter(json!({"type":{"in":["VIDEO"]}}))
             }
             Name::Top(Top::Favorites) => filter(json!({"isFavorite":{"eq":true}})),
             Name::Album(id) => {
@@ -220,6 +227,8 @@ impl Active {
         let photos = self.photos(filter, is_rising, most, until)?;
         let photos = photos.iter();
         let photos = photos.filter(|photo| only.is_none() || month(&photo.local_date_time) == only);
+        let photos = photos.filter(|asset| !videos || asset.kind == "VIDEO");
+        let photos = photos.filter(|asset| !short || matches!(asset.duration, Some(1..=60_000)));
         Ok(photos.filter_map(taken).collect())
     }
 

@@ -61,6 +61,7 @@ fn plays(library: &mut Servers, item: &Item, size: [u32; 2], has_sound: bool, la
     assert_eq!([title.picture.width, title.picture.height], size);
     assert_eq!(title.item, *item);
     let wish = Wish {
+        video_only: false,
         id: item.id.clone(),
         from: Duration::ZERO,
         sound: None,
@@ -76,6 +77,17 @@ fn plays(library: &mut Servers, item: &Item, size: [u32; 2], has_sound: bool, la
     let [_, pictures] = heard_and_seen(&mut feed);
     assert_eq!(pictures, last);
     library.report(Moment::Ends, Duration::ZERO).unwrap();
+    if has_sound {
+        let quiet = Wish {
+            video_only: true,
+            ..wish
+        };
+        let mut silent = Feed::open(library, &quiet, 5).expect("picture alone");
+        assert_eq!(heard_and_seen(&mut silent), [0, 75]);
+        silent.seek(6, Duration::from_secs(2)).expect("silent seek");
+        assert_eq!(heard_and_seen(&mut silent), [0, last]);
+        assert!(Feed::convert(library, &quiet, 7).is_err());
+    }
 }
 
 pub fn check() {
@@ -112,7 +124,10 @@ pub fn check() {
     };
     assert_eq!(library.identity(), ada);
 
-    let tops = library.home().expect("home").folders;
+    let tops = library
+        .source_home(lumo_player::library::Source::Immich)
+        .expect("Immich")
+        .folders;
     let mut top = |name: &str| {
         let item = tops.iter().find(|item| item.name == name).expect(name);
         library.list(&item.id).expect(name)
@@ -128,6 +143,12 @@ pub fn check() {
         "February 1, 2021, 10:00",
     ];
     assert_eq!(names(&top("Recent Photos")), all);
+    let clips = top("Short Videos");
+    assert!(clips.iter().all(|item| item.kind == Kind::Video
+        && !item.length.is_zero()
+        && item.length <= Duration::from_secs(60)));
+    assert!(clips.iter().any(|item| item.name == all[0]));
+    assert!(top("Videos").len() >= clips.len());
     // The TV has not said which day it is.
     assert!(tops.iter().all(|top| top.name != "On This Day"));
     assert_eq!(names(&top("Favorites")), all[1..2]);

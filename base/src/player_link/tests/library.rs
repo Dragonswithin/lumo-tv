@@ -124,6 +124,14 @@ impl Set {
             .iter()
             .position(|r| r.id == id)
             .expect("missing row");
+        // Search is above the first group of Jellyfin cards.
+        if id == "search" && page.name == "player.source-jellyfin" {
+            assert_eq!(current, 0);
+            self.press(Key::Up);
+            assert_eq!(self.focus(), id);
+            self.press(Key::Ok);
+            return;
+        }
         let key = if index < current { Key::Up } else { Key::Down };
         for _ in 0..index.abs_diff(current) {
             self.press(key);
@@ -140,10 +148,6 @@ impl Set {
     }
 
     fn open(&mut self) {
-        self.open_at("player.home");
-    }
-
-    fn open_at(&mut self, destination: &str) {
         self.press(Key::Home);
         self.page("watch");
         self.press(Key::Down);
@@ -152,7 +156,9 @@ impl Set {
         self.press(Key::Ok);
         self.page("apps");
         self.choose("tv.player");
-        self.page(destination);
+        self.page("player.home");
+        assert_eq!(self.focus(), "source-jellyfin");
+        self.choose("source-jellyfin");
     }
 
     fn title(&mut self) {
@@ -243,6 +249,7 @@ fn signed_in_at_title() -> Set {
     assert_eq!(std::env::current_dir().unwrap(), Path::new("/work"));
     let mut set = Set::new();
     set.open();
+    set.page("player.setup");
     if std::env::var("LUMO_PLAYER_LITEFIN").as_deref() == Ok("1") {
         set.choose("discover");
         set.page("player.servers");
@@ -284,9 +291,11 @@ fn signed_in_at_title() -> Set {
         .unwrap()
         .write_all(code.as_bytes())
         .unwrap();
-    set.until("Jellyfin home", |s| {
-        s.tv.hub_ready() && s.frame().page.rows.iter().any(|r| r.id == "search")
+    set.until("source picker", |s| {
+        s.tv.hub_ready() && s.frame().page.summary == "Sources"
     });
+    set.choose("source-jellyfin");
+    set.page("player.source-jellyfin");
     set.title();
     set
 }
@@ -407,7 +416,8 @@ fn return_from_hdmi_to_resume() {
     set.film = None;
     set.tv.film(false);
 
-    set.open_at(&title);
+    set.open();
+    set.page(&title);
     assert_eq!(set.focus(), "resume");
     assert!(set.tv.player_picture().is_none() && set.film.is_none());
     let second = set.first("resume", position.as_micros() as i64);
@@ -460,6 +470,7 @@ fn from_home_to_the_same_title() {
     assert_eq!(set.frame().focus, Some(0));
     set.exit();
     set.open();
+    set.page("player.source-jellyfin");
     set.title();
     assert_eq!(set.frame().name, title);
     let second = set.first("resume", stopped.as_micros() as i64);

@@ -54,6 +54,13 @@ def page(name="home", row=None, value=None, *, ticket=7, fails=False):
         return response(stream, fails=fails)
 
 
+def jellyfin(ticket=7):
+    """Take the same source link as OK, including on a new TV."""
+    sources = page(ticket=ticket)
+    require("source-jellyfin" in sources and "search" not in sources, "Missing source selection")
+    return page(sources["source-jellyfin"]["opens"], ticket=ticket)
+
+
 @contextmanager
 def player():
     with subprocess.Popen(["/player", "settings=/work/settings", "run=/work/run", f"door={DOOR}"],
@@ -155,7 +162,7 @@ def blocked():
         slow.bind(("127.0.0.1", 0))
         slow.listen(1)
         address = f"127.0.0.1:{slow.getsockname()[1]}"
-        send(request, order="choose", page="player/7/home", row="address", value=address)
+        send(request, order="choose", page="player/7/setup", row="address", value=address)
         with slow.accept()[0] as held, connect() as live:
             require(held.recv(1024).startswith(b"GET /System/Info/Public "), "Missing public query")
             live.settimeout(.5)
@@ -175,7 +182,7 @@ def notice(notices, key, value, **expected):
 
 
 def detail(ticket=7):
-    found = page("home", "search", "Fog", ticket=ticket)
+    found = page("source-jellyfin", "search", "Fog", ticket=ticket)
     require(len(found) == 1, "Missing generated title")
     return next(iter(found.values()))["opens"]
 
@@ -332,7 +339,7 @@ def discovery(viewer):
         door.bind(DOOR)
         door.listen(1)
         with player(), visit():
-            picker = page()
+            picker = jellyfin()
             require(list(picker)[:2] == ["discover", "address"], "Missing setup choices")
             alias = os.getenv("LUMO_DISCOVERY_ALIAS") == "1"
             web = os.getenv("LUMO_DISCOVERY_WEB") == "1"
@@ -342,16 +349,17 @@ def discovery(viewer):
                 with socket.socket() as closed:
                     closed.bind(("127.0.0.1", 0))
                     typo = f"Http://127.0.0.1:{closed.getsockname()[1]}"
-                    error = page("home", "address", typo + "/web/index.html#!/home")
+                    error = page("setup", "address", typo + "/web/index.html#!/home")
                     require(error["address"]["text"] == typo and "reconnect" in error,
                             "Missing editable address")
-                    require("reconnect" in page("home", "reconnect") and not LOGIN.exists(),
+                    require("reconnect" in page("setup", "reconnect") and not LOGIN.exists(),
                             "Retry did not preserve the setup page")
-                again = page("home", "address", "Http://127.0.0.1:8096/web/#/home")
-                require("code" in again and "discover" in page("home", "cancel") and not LOGIN.exists(),
+                again = page("setup", "address", "Http://127.0.0.1:8096/web/#/home")
+                require("code" in again and "source-jellyfin" in page("home", "cancel") and not LOGIN.exists(),
                         "Could not change servers before approval")
+                jellyfin()
             start = time.monotonic()
-            replies = page("home", "discover")
+            replies = page("setup", "discover")
             elapsed = time.monotonic() - start
             found = [key for key in replies if key.startswith("server.")]
             require(len(found) == 1 and not LOGIN.exists(), "Expected one unsigned server")
@@ -389,15 +397,15 @@ def discovery(viewer):
                         and disabled["address"]["text"] and not LOGIN.exists(),
                         "Missing Quick Connect advice or retry address")
                 viewer.request("/System/Configuration", config)
-                code = page("home", "reconnect")["code"]["fact"]
+                code = page("setup", "reconnect")["code"]["fact"]
                 print("Quick Connect off. Retry got a code for the same server after enabling it.")
             else:
                 code = page("servers", found[0], value)["code"]["fact"]
             require(len(code) == 6 and code.isascii() and code.isdigit() and not LOGIN.exists(),
                     "Expected Quick Connect before any saved account")
             require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
-            require("refresh" in page() and "search" in page() and LOGIN.is_file(), "Missing library")
-            require("confirm" in page("logout") and "address" in page("logout", "confirm")
+            require("refresh" in page() and "search" in jellyfin() and LOGIN.is_file(), "Missing library")
+            require("confirm" in page("logout") and "source-jellyfin" in page("logout", "confirm")
                     and not LOGIN.exists(), "Login remained on sign-out")
     kind = "via the sender address editor" if alias else "without a default route"
     if web:
@@ -583,14 +591,14 @@ def run(viewer, mode):
             page(fails=True)
             with visit() as (control, notices):
                 page(ticket=8, fails=True)
-                require("address" in page(), "Expected a signed-out visit")
+                require("address" in jellyfin(), "Expected a signed-out visit")
                 if mode == "service":
                     blocked()
                 port = 8097 if interrupted else 8096
-                code = page("home", "address", f"127.0.0.1:{port}")["code"]["fact"]
+                code = page("setup", "address", f"127.0.0.1:{port}")["code"]["fact"]
                 require(len(code) == 6 and code.isascii() and code.isdigit(), "No test code")
                 require(viewer.request(f"/QuickConnect/Authorize?code={code}", {}) is True, "Cannot authorize")
-                require("refresh" in page() and "search" in page(), "Missing library")
+                require("refresh" in page() and "search" in jellyfin(), "Missing library")
                 require(LOGIN.stat().st_mode & 0o777 == 0o600, "Login is not private")
                 check, expected = {
                     "change": (play_change, 70_000_000),
@@ -615,11 +623,11 @@ def run(viewer, mode):
             print("No index, paused jumps to 5 and 20 seconds, title return and saved position passed.")
             return
         with player(), visit(11):
-            require("begun" in page(ticket=11), "Reopening lost the login or Continue Watching")
+            require("begun" in jellyfin(ticket=11), "Reopening lost the login or Continue Watching")
             info = page(title, ticket=11)
             require(info["resume"]["title"] == "Resume at 0:04", "Reopening lost the stop")
             page("logout", ticket=11)
-            require("address" in page("logout", "confirm", ticket=11), "Cannot sign out")
+            require("source-jellyfin" in page("logout", "confirm", ticket=11), "Cannot sign out")
             require(not LOGIN.exists(), "Login remained after sign-out")
     print("Player process with Jellyfin, separate health probe, subtitle, chapter, paused jump and socket close passed.")
     print("Reopened with the same viewer at 4.5 s, then removed the login.")

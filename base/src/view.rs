@@ -47,6 +47,7 @@ use crate::slide::Side;
 pub use hub::Hub;
 use hub::Stage;
 pub(crate) use hub::WebView;
+pub(crate) use hub::{GALLERY_SIZE, PlayerLayout};
 pub use page::{Page, Row, Value};
 use part::{Change, Element, Part};
 use std::cmp::{Ordering, Reverse};

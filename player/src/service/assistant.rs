@@ -486,6 +486,7 @@ mod tests {
         let from = title.item.position;
         let selected = Selection::default();
         let start = Start {
+            video_only: false,
             title,
             selected,
             from,

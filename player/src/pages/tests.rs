@@ -289,6 +289,7 @@ fn a_finished_film_leaves_continue_watching_with_the_next_home() {
     let name = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
     read(&mut v, &mut s, &name);
     let wish = Wish {
+        video_only: false,
         id: name.strip_prefix("title.").unwrap().into(),
         from: Duration::ZERO,
         sound: None,

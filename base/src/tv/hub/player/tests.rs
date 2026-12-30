@@ -51,6 +51,10 @@ pub(super) fn open(now: Instant) -> Tv {
 }
 
 fn send(tv: &mut Tv, ask: Ask, page: &str, rows: Vec<Row>, now: Instant) {
+    send_page(tv, ask, page, rows, "", now)
+}
+
+fn send_page(tv: &mut Tv, ask: Ask, page: &str, rows: Vec<Row>, summary: &str, now: Instant) {
     assert!(ask.part == &PLAYER);
     let address = match &ask.order {
         Request::Page(id) | Request::Choose { page: id, .. } => id,
@@ -58,6 +62,7 @@ fn send(tv: &mut Tv, ask: Ask, page: &str, rows: Vec<Row>, now: Instant) {
     let (_, name) = player::read_address(address).unwrap();
     let mut lines = Page {
         title: page.into(),
+        summary: summary.into(),
         rows,
         ..Page::default()
     }
@@ -1233,4 +1238,58 @@ fn the_local_owner_can_link_only_the_presented_jellyfin_page() {
     ] {
         assert!(ask(&mut show(page, value)).is_null());
     }
+}
+
+fn sources(tv: &mut Tv, now: Instant) {
+    use lumo_line::player::browse::Source;
+    let rows = [Source::Jellyfin, Source::Immich].map(|s| {
+        Row::new(
+            s.page(),
+            s.name(),
+            Value::Page {
+                id: s.page().into(),
+                summary: "Signed in".into(),
+            },
+        )
+    });
+    let ask = tv.ask_hub().expect("the first page");
+    send_page(tv, ask, ROOT, Vec::from(rows), "Sources", now);
+}
+
+#[test]
+fn gallery_keys_restore_the_library_and_the_selected_source() {
+    let now = Instant::now();
+    let mut tv = open(now);
+    sources(&mut tv, now);
+    let at = |tv: &Tv| tv.hub.as_ref().unwrap().focus.unwrap();
+    press(&mut tv, Key::Right, now);
+    assert_eq!(at(&tv), 1);
+    press(&mut tv, Key::Ok, now);
+    let mut rows = links();
+    rows.truncate(8);
+    rows.extend(["search", "settings"].map(|key| Row::new(key, key, Value::Action)));
+    answer(&mut tv, "source-immich", rows.clone(), now);
+    for (key, index) in [
+        (Key::Up, 8),
+        (Key::Right, 9),
+        (Key::Down, 1),
+        (Key::Down, 5),
+        (Key::Right, 6),
+    ] {
+        press(&mut tv, key, now);
+        assert_eq!(at(&tv), index);
+    }
+    press(&mut tv, Key::Ok, now);
+    let ask = tv.ask_hub().unwrap();
+    send_page(&mut tv, ask, "list.photos", links(), "Photos", now);
+    press(&mut tv, Key::Down, now);
+    assert_eq!(at(&tv), 4);
+    press(&mut tv, Key::Back, now);
+    answer(&mut tv, "source-immich", rows, now);
+    assert_eq!(at(&tv), 6);
+    press(&mut tv, Key::Back, now);
+    sources(&mut tv, now);
+    assert_eq!(at(&tv), 1);
+    press(&mut tv, Key::Back, now);
+    assert_eq!(tv.player_visit(), None);
 }

@@ -35,6 +35,7 @@ fn hub(page: &Frame, film: bool, covered: bool) -> Scene {
         hub: Some(Box::new(Hub {
             player: None,
             photo: None,
+            covers: Vec::new(),
             web: Some(WebView::Ready(page.clone())),
             ticket: 1,
             covered,

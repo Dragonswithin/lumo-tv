@@ -38,8 +38,8 @@ pub(super) struct Visit {
     movie: movie::Session,
     posters: posters::Posters,
     photo: Option<photo::Show>,
-    /// The page of a film that was cut off. It comes after the first page.
-    unfinished: Option<String>,
+    /// A cut-off title cannot bypass the picker or open in a different source.
+    unfinished: Option<Unfinished>,
     /// The page that comes next is another part of this list and takes its place.
     beside: bool,
     pub(super) ticket: u64,
@@ -67,6 +67,10 @@ impl Visit {
 }
 
 impl super::Visit {
+    fn layout(&self) -> Option<crate::view::PlayerLayout> {
+        crate::view::PlayerLayout::read(&self.player.as_ref()?.name, &self.page)
+    }
+
     /// The local panel check can distinguish a review from a discovered server.
     pub(super) fn offers_address(&self) -> bool {
         self.player
@@ -233,7 +237,7 @@ impl Tv {
             movie: movie::Session::default(),
             posters: posters::Posters::default(),
             photo: None,
-            unfinished: self.unfinished.take().and_then(|film| film.page(now)),
+            unfinished: self.unfinished.take(),
             beside: false,
             ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
@@ -422,9 +426,31 @@ impl Tv {
             self.player_failed(ticket, now);
             return true;
         };
-        let is_signed_in = name == ROOT && page.rows.iter().any(|row| row.id == "search");
+        let source = player::browse::Source::read(name);
+        let is_signed_in =
+            (name == ROOT || source.is_some()) && page.rows.iter().any(|row| row.id == "search");
+        let picker = name == ROOT && page.summary == player::browse::Section::Sources.label();
+        let unfinished = visit.player.as_mut().and_then(|p| {
+            // Never go through setup or a sign-out to an old account's
+            // title. Keep it only while the matching source is offered.
+            if picker
+                && p.unfinished
+                    .as_ref()
+                    .and_then(|film| film.source)
+                    .is_some_and(|s| {
+                        page.rows
+                            .iter()
+                            .any(|r| matches!(&r.value, Value::Page {id,..} if id==s.page()))
+                    })
+            {
+                return None;
+            }
+            p.unfinished
+                .take()
+                .filter(|film| film.source == source)
+                .and_then(|film| film.page(now))
+        });
         visit.accept_player_page(name, page, now);
-        let unfinished = visit.player.as_mut().and_then(|p| p.unfinished.take());
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         if let Some(page) = unfinished.filter(|_| is_signed_in) {
             self.ask_player(&page, None, now);
@@ -478,7 +504,12 @@ impl Tv {
         if matches!(key, Key::Up | Key::Down | Key::Right | Key::Left) {
             let before = visit.focus;
             let jump = !linear && matches!(key, Key::Left | Key::Right);
-            if jump && let Some(i) = visit.focus {
+            if !linear
+                && let Some(layout) = visit.layout()
+                && let Some(i) = visit.focus
+            {
+                visit.focus = Some(layout.moved(i, key));
+            } else if jump && let Some(i) = visit.focus {
                 let last = visit.page.rows.len().saturating_sub(1);
                 visit.focus = Some(if key == Key::Left {
                     i.saturating_sub(7)

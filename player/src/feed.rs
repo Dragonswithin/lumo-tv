@@ -112,6 +112,14 @@ impl Feed {
     /// after opening the container. Ask once for converted pictures.
     pub fn open(library: &mut dyn Library, wish: &Wish, number: u32) -> library::Result<Self> {
         let data = library.open(wish)?;
+        if wish.video_only {
+            // Verify the actual demuxer before the first message. Another
+            // container, stream or edition has no such guarantee.
+            if !matches!(&data, Data::Mp4(movie) if movie.tracks.sound.is_none()) {
+                return Err(REFUSED);
+            }
+            return Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED));
+        }
         let converted = data.video_converted();
         match Self::new(data, wish.from, number) {
             Ok(feed) => Ok(feed),
@@ -133,6 +141,9 @@ impl Feed {
 
     /// The same single fallback is available on a decoder refusal.
     pub fn convert(library: &mut dyn Library, wish: &Wish, number: u32) -> library::Result<Self> {
+        if wish.video_only {
+            return Err(REFUSED);
+        }
         let data = library.convert(wish)?;
         let mut feed = Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED))?;
         feed.converted = true;

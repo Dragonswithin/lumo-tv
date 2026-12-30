@@ -313,7 +313,9 @@ pub(super) fn player_row(index: usize, id: &str) -> String {
         "address" | "discover" | "code" | "cancel" | "retry" | "refresh" | "search"
         | "settings" | "account" | "access" | "logout" | "off" | "read" | "control"
         | "connections" | "confirm" | "back" | "play" | "resume" | "subtitles" | "sound"
-        | "begun" | "next" => id.into(),
+        | "begun" | "next" | "silent" | "source-jellyfin" | "source-immich" | "source-music"
+        | "pm-recent" | "pm-albums" | "pm-videos" | "pm-short" | "pm-day" | "pm-months"
+        | "pm-people" | "pm-favorites" => id.into(),
         _ => format!("row.{index}"),
     }
 }

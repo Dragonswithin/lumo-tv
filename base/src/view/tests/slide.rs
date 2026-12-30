@@ -115,6 +115,7 @@ fn the_panel_can_never_replace_another_part_or_hub() {
     covered.hub = Some(Box::new(Hub {
         player: None,
         photo: None,
+        covers: Vec::new(),
         web: None,
         ticket: 1,
         covered: true,

@@ -5,10 +5,11 @@ mod account;
 mod details;
 mod shelves;
 mod songs;
+mod sources;
 mod special;
 #[cfg(test)]
 mod tests;
-use crate::library::{Account, Home, Library, Medium, Result, Server, Title};
+use crate::library::{Account, Home, Library, Medium, Result, Server, Source, Title};
 use crate::playback::Program;
 use crate::words;
 pub use account::Access;
@@ -72,6 +73,7 @@ pub struct Visit {
     access: Access,
     setup: account::Setup,
     logins: special::Forms,
+    source: Option<Source>,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
     /// The names of the lists on the way here, for a return to one of them.
@@ -185,12 +187,22 @@ impl Visit {
         });
         let (next, effect, page) = match result {
             Ok(reply) => reply,
+            Err(why) if self.source.is_some_and(|s| !sources::signed_in(library, s)) => {
+                self.forget();
+                let mut page = self.root(library, false);
+                page.about = words::cut(why, 64);
+                (player::ROOT.into(), Effect::None, page)
+            }
             Err(why) if signed_in && matches!(library.identity(), Account::Nobody) => {
                 let mut page = self.root(library, false);
-                page.rows.insert(
-                    0,
-                    Row::new("retry", "Try Again", Value::Action).with_help(why),
-                );
+                if sources::multiple(library) {
+                    page.about = words::cut(why, 64);
+                } else {
+                    page.rows.insert(
+                        0,
+                        Row::new("retry", "Try Again", Value::Action).with_help(why),
+                    );
+                }
                 (player::ROOT.into(), Effect::None, page)
             }
             Err(why) => return Err(why),
@@ -228,6 +240,9 @@ impl Visit {
         }
         if !matches!(library.identity(), Account::SignedIn { .. }) {
             return Err(STALE);
+        }
+        if let Some(source) = Source::read(name) {
+            return self.source(library, source);
         }
         if let Some(which) = special::logout_page(name) {
             return special::logout(library, which);
@@ -276,7 +291,7 @@ impl Visit {
     /// The first page has the code. It also says why there is none, but not if it has another library.
     fn after_connecting(&self, library: &dyn Library) -> String {
         let is_hidden = matches!(library.identity(), Account::SignedIn { .. });
-        let stays = is_hidden && self.setup.has_failed();
+        let stays = (is_hidden || sources::multiple(library)) && self.setup.has_failed();
         if stays { account::SETUP } else { player::ROOT }.into()
     }
 
@@ -291,6 +306,11 @@ impl Visit {
         let mut effect = Effect::None;
         let mut next = String::from(player::ROOT);
         match (name, row, choice) {
+            (_, "retry", _) if Source::read(name).is_some() => {
+                self.home = None;
+                self.shelf = None;
+                next = name.into();
+            }
             (player::ROOT, "retry" | "refresh", _) => {
                 self.home = None;
                 self.shelf = None;
@@ -333,7 +353,9 @@ impl Visit {
                 self.forget();
             }
             _ if !matches!(library.identity(), Account::SignedIn { .. }) => return Err(STALE),
-            (player::ROOT, "search", Choice::Text(words)) => {
+            (_, "search", Choice::Text(words))
+                if name == player::ROOT || Source::read(name).is_some() =>
+            {
                 self.shelf = None;
                 self.search = words.trim().into();
                 next = "found".into();
@@ -355,12 +377,12 @@ impl Visit {
                 };
                 next = "settings".into();
             }
-            (_, "resume" | "play", _) if name.starts_with("title.") => {
+            (_, "resume" | "play" | "silent", _) if name.starts_with("title.") => {
                 let details = self.details.as_ref().ok_or(STALE)?;
                 effect = if row == "resume" {
                     details.resume()
                 } else {
-                    details.start(Duration::ZERO)
+                    details.play(Duration::ZERO, row == "silent")
                 };
                 next = name.into();
             }

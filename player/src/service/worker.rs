@@ -382,6 +382,7 @@ mod tests {
         let mut s = Sample::default();
         let id = s.search("First Light").unwrap().remove(0).id;
         Start {
+            video_only: false,
             title: s.title(&id).unwrap(),
             selected: Selection::default(),
             from: Duration::ZERO,

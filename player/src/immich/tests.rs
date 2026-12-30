@@ -308,6 +308,7 @@ fn only_a_video_has_a_page_and_plays() {
     });
     let mut photos = host.signed_in();
     let wish = |id: String| Wish {
+        video_only: false,
         id,
         from: Duration::ZERO,
         sound: None,
@@ -452,4 +453,34 @@ fn a_key_that_has_ended_is_said_and_forgotten() {
     assert!(matches!(photos.account(), Account::SignedIn { .. }));
     assert_eq!(photos.sign_out(), Ok(()));
     assert_eq!(photos.account(), Account::Nobody);
+}
+
+#[test]
+fn short_videos_exclude_stills_unknown_lengths_and_long_films() {
+    let host = Host::new(|path, wish| match path {
+        "/search/metadata" => {
+            assert_eq!(wish["filter"]["type"]["in"], json!(["VIDEO"]));
+            assert_eq!(wish["filter"]["visibility"]["eq"], "timeline");
+            assert_eq!(wish["filter"]["trashedAt"], json!({"eq":null}));
+            let clip = |id, kind, ms: u32| {
+                let mut asset = taken(id, "2024-01-01T01:23:45.000Z", kind);
+                asset["duration"] = ms.into();
+                asset
+            };
+            let items = [
+                clip(A, "IMAGE", 50),
+                clip(B, "VIDEO", 60_000),
+                clip(A, "VIDEO", 60_001),
+                clip(A, "VIDEO", 0),
+                taken(A, "2024-01-02T01:23:45.000Z", "VIDEO"),
+            ];
+            (200, json!({"assets":{"items":items}}))
+        }
+        _ => usual(path),
+    });
+    let mut photos = host.signed_in();
+    let clips = photos.list("pm-short").unwrap();
+    assert_eq!(clips.len(), 1);
+    assert_eq!(clips[0].id, format!("pv-{B}"));
+    assert_eq!(photos.list("pm-videos").unwrap().len(), 4);
 }

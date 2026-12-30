@@ -28,6 +28,7 @@ fn hub(name: &str, depth: usize, focus: Option<usize>, title: &str, rows: Vec<It
     Hub {
         player: None,
         photo: None,
+        covers: Vec::new(),
         web: None,
         ticket: 1,
         covered: false,

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// More than `Visit::pictures_in_sight` can name.
-const KEPT: usize = 8;
+const KEPT: usize = crate::view::GALLERY_SIZE + 2;
 /// In bytes. It has room for a photo of the whole screen and the ones at both sides.
 const ROOM: usize = 20 << 20;
 /// Rows after and before the one with the focus, in the order in which somebody may want them.
@@ -89,6 +89,15 @@ impl Visit {
         if let Some(film) = film {
             add(&film.art);
         } else if let Some(focus) = self.focus {
+            if let Some(range) = self.layout().and_then(|layout| layout.gallery(focus)) {
+                if let Some(current) = self.row() {
+                    add(&current.art);
+                }
+                for row in &self.page.rows[range] {
+                    add(&row.art);
+                }
+                return names;
+            }
             for by in AROUND {
                 let row = focus
                     .checked_add_signed(by)
@@ -97,6 +106,22 @@ impl Visit {
             }
         }
         names
+    }
+
+    pub(in crate::tv::hub) fn covers(&self) -> Vec<Arc<Art>> {
+        let Some(range) = self.layout().and_then(|layout| layout.gallery(self.focus?)) else {
+            return Vec::new();
+        };
+        let Some(p) = &self.player else {
+            return Vec::new();
+        };
+        if p.photo.is_some() || p.movie.film().is_some() {
+            return Vec::new();
+        }
+        self.page.rows[range]
+            .iter()
+            .filter_map(|row| p.posters.get(&row.art).cloned())
+            .collect()
     }
 
     /// The picture for the row with the focus.
@@ -178,7 +203,7 @@ mod tests {
     fn what_is_in_sight_stays() {
         let mut posters = Posters::default();
         let now = Instant::now();
-        for name in names("abcdefghijkl") {
+        for name in names("abcdefghijklmnopqr") {
             // The first one stays in sight.
             let wanted = ["a".into(), name.clone()];
             if let Some(name) = posters.next(&wanted, now) {
@@ -186,6 +211,6 @@ mod tests {
             }
         }
         let kept: String = posters.kept.iter().map(|art| &*art.name).collect();
-        assert_eq!(kept, "afghijkl");
+        assert_eq!(kept, "afghijklmnopqr");
     }
 }

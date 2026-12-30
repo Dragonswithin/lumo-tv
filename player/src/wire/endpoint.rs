@@ -216,20 +216,34 @@ impl Origin {
 
 // A blocked system resolver cannot hold up the visit or accumulate
 // unbounded threads when somebody tries again.
-struct Lookup(String, u16, SyncSender<Result<Vec<SocketAddr>>>);
+struct Lookup(String, u16, Instant, SyncSender<Result<Vec<SocketAddr>>>);
+
+// Whole-library assistant reads can still start one query per source
+// alongside a cover request before the resolver has even been scheduled.
+fn lookups() -> (SyncSender<Lookup>, std::sync::mpsc::Receiver<Lookup>) {
+    sync_channel(crate::library::Source::ALL.len() + 1)
+}
+
+fn answer(lookup: Lookup, addresses: impl FnOnce(&str, u16) -> Result<Vec<SocketAddr>>) {
+    let Lookup(name, port, until, reply) = lookup;
+    if Instant::now() < until {
+        let _ = reply.send(addresses(&name, port));
+    }
+}
 fn resolve(name: String, port: u16, until: Instant) -> Result<Vec<SocketAddr>> {
     static NAMES: OnceLock<Option<SyncSender<Lookup>>> = OnceLock::new();
     let names = NAMES
         .get_or_init(|| {
-            let (tx, rx) = sync_channel(1);
+            let (tx, rx) = lookups();
             std::thread::Builder::new()
                 .name("player-dns".into())
                 .spawn(move || {
-                    while let Ok(Lookup(host, port, reply)) = rx.recv() {
-                        let result = (host.as_str(), port)
-                            .to_socket_addrs()
-                            .map(|addrs| addrs.take(8).collect());
-                        let _ = reply.send(result);
+                    while let Ok(lookup) = rx.recv() {
+                        answer(lookup, |host, port| {
+                            (host, port)
+                                .to_socket_addrs()
+                                .map(|addrs| addrs.take(8).collect())
+                        });
                     }
                 })
                 .ok()
@@ -239,9 +253,27 @@ fn resolve(name: String, port: u16, until: Instant) -> Result<Vec<SocketAddr>> {
         .ok_or(ErrorKind::NotConnected)?;
     let (reply, result) = sync_channel(1);
     names
-        .try_send(Lookup(name, port, reply))
+        .try_send(Lookup(name, port, until, reply))
         .map_err(|_| ErrorKind::WouldBlock)?;
     result
         .recv_timeout(remaining(until)?)
         .map_err(|_| ErrorKind::TimedOut)?
+}
+
+#[test]
+fn room_for_each_source_and_art_before_the_worker_runs() {
+    let (tx, rx) = lookups();
+    let (send, answers) = sync_channel(1);
+    let try_one = |until| tx.try_send(Lookup("example.invalid".into(), 443, until, send.clone()));
+    for _ in crate::library::Source::ALL {
+        assert!(try_one(Instant::now()).is_ok());
+    }
+    let later = Instant::now() + std::time::Duration::from_secs(60);
+    assert!(try_one(later).is_ok());
+    assert!(try_one(later).is_err());
+    for _ in crate::library::Source::ALL {
+        answer(rx.recv().unwrap(), |_, _| panic!("expired"));
+    }
+    answer(rx.recv().unwrap(), |_, _| Ok(Vec::new()));
+    assert!(answers.try_recv().unwrap().unwrap().is_empty());
 }
