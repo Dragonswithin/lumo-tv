@@ -4,8 +4,8 @@
 //! First it switches on the interface inside the TV, because nothing else does. The kernel
 //! tells when a cable is plugged in or pulled, and the radio's own thread (`wireless`) when the
 //! TV has joined a network. Then `ports` takes care of the addresses, and the program of the
-//! name servers and of the time. `firewall` hears of every new address. A fault in one part is
-//! written to standard error, and everything else goes on.
+//! name servers and of the time. `firewall` hears of every new address and name server. A fault in one
+//! part is written to standard error, and everything else goes on.
 //!
 //! The clients on the socket hear the state as `{"state":{...}}` with these parts:
 //!
@@ -297,6 +297,11 @@ impl Program {
                 }
             }
             Order::Fix(medium, fixed) => self.ports.fix(client, medium, fixed),
+            Order::Users => {
+                let holds = self.firewall.holds();
+                let holds = holds.map_err(|error| Failure::Other(error.to_string()));
+                self.answer(client, order.word(), &holds);
+            }
             Order::Automatic(medium) => {
                 let outcome = self.ports.automatic(medium, Instant::now());
                 self.publish();
@@ -397,6 +402,8 @@ impl Program {
         let unsure = self.ports.is_unsure();
         if self.used.as_ref() != Some(&used) && !(used.is_none() && unsure) {
             names::publish(&self.run, used.as_ref()).unwrap_or_else(complain);
+            let names = used.as_ref().map(|lease| &lease.names[..]);
+            self.firewall.use_names(names.unwrap_or_default());
             let clocks = used.as_ref().map(|lease| lease.clocks.clone());
             self.clock.network(clocks);
             self.used = Some(used);

@@ -18,6 +18,8 @@
 //!   cable, or in that of the `radio`. `names` can be left out, see `fixed`. The TV first
 //!   finds out whether it can have the address, which takes two seconds.
 //! - `{"order":"automatic","medium":"cable"}` leaves the address to that network again.
+//! - `{"order":"users"}` asks whether the rules for the users of Lumo Desktop are in force, see
+//!   `going`. The desktop may start only after a yes. No answer is a no.
 //!
 //! A new address can cut off whoever has ordered it. So the answers to the last two come a
 //! second before the TV begins to change it.
@@ -59,6 +61,7 @@ pub enum Order {
     Test,
     Fix(Medium, Fixed),
     Automatic(Medium),
+    Users,
 }
 
 impl Order {
@@ -102,6 +105,7 @@ impl Order {
             "on" => Self::Switch(true),
             "off" => Self::Switch(false),
             "test" => Self::Test,
+            "users" => Self::Users,
             _ => return None,
         })
     }
@@ -117,6 +121,7 @@ impl Order {
             Self::Test => "test",
             Self::Fix(..) => "fix",
             Self::Automatic(_) => "automatic",
+            Self::Users => "users",
         }
     }
 }
@@ -264,6 +269,7 @@ mod tests {
         assert!(read(r#"{"order":"state"}"#) == Some(Order::State));
         assert!(read(r#"{"order":"off"}"#) == Some(Order::Switch(false)));
         assert!(read(r#"{"order":"test"}"#) == Some(Order::Test));
+        assert!(read(r#"{"order":"users"}"#) == Some(Order::Users));
         assert!(read(r#"{"name":"hex:ff","order":"forget"}"#) == Some(Order::Forget(vec![255])));
         let automatic = read(r#"{"order":"automatic","medium":"radio"}"#);
         assert!(automatic == Some(Order::Automatic(Medium::Radio)));

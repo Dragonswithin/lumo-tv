@@ -409,6 +409,32 @@ is hidden if either count is unavailable.
 `touch /data/lumo-net/firewall-off`. That and deleting it take up to a minute. **Reset to Factory
 Settings** turns it on again.
 
+The same table limits [what the users of Lumo Desktop may send](../net/src/going.rs). Everybody else
+on the TV may send anything.
+
+| User | What it may send |
+| --- | --- |
+| 7349 (desktop) and 26189 to 26191 (browser tab) | Nothing, not even to the TV |
+| 26200 (relay for the internet) | TCP to public addresses outside the home |
+| 26201 (relay with the home) | The same, and TCP to other devices at home |
+| 26202 (search for names) | Port 53 of the name servers that the TV uses |
+
+These rules are on every TV, with or without the desktop, and also while **Firewall** is off. The kernel
+exchanges the whole table in one step, and it keeps the table while `lumo-net` starts again. So they hold
+from the first start of `lumo-net` until the TV turns off. Before anybody starts the desktop, the order
+`{"order":"users"}` to `lumo-net` has to end with `{"done":"users"}`. Any other answer, or none within
+five seconds, means that the desktop must not start.
+
+The kernel goes by the user who has opened a socket, so a program has to change its user first. No rule
+sees the kernel's own message that somebody listens to a group. The desktop and its tabs need a network of
+their own for that.
+
+On December 30, 2026 this was tried in the emulator with the TV's own kernel, not on the TV. Each user sent
+to 40 addresses over TCP and UDP, and the other end counted. What may not leave left no packet, with
+**Firewall** on and off. Five of the users kept sending while `lumo-net` was ended and started again, and
+nothing got out then either. Root reached all of the addresses, except for TCP to groups and to everybody at
+once, which the kernel refuses to any user.
+
 `lumo-net` reads what strangers send, so it [gives up the rights of root](../net/src/rights.rs) before
 it hears anybody. It keeps those for networks alone. A second process of it starts the radio's driver,
 which needs all rights. That one opens no socket and [takes nothing but a sign](../net/src/helper.rs)

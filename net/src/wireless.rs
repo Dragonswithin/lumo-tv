@@ -229,7 +229,7 @@ impl Worker {
                 Ok(())
             }
             // The program does this without the radio.
-            Order::Test | Order::Fix(..) | Order::Automatic(_) => Ok(()),
+            Order::Test | Order::Fix(..) | Order::Automatic(_) | Order::Users => Ok(()),
             Order::Scan => return station.search(client, now),
             Order::Join {
                 name,
@@ -272,7 +272,11 @@ impl Worker {
                 let word = order.word();
                 let done = |done: Result<()>| done.map_err(|e| Failure::Other(e.to_string()));
                 let outcome = match order {
-                    Order::State | Order::Test | Order::Fix(..) | Order::Automatic(_) => Ok(()),
+                    Order::State
+                    | Order::Test
+                    | Order::Fix(..)
+                    | Order::Automatic(_)
+                    | Order::Users => Ok(()),
                     Order::Scan | Order::Join { .. } => Err(Failure::NoRadio),
                     Order::Forget(name) => done(store.remove(&name).map(drop)),
                     Order::Switch(on) => done(store.set_radio(on)),

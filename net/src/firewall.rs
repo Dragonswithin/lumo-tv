@@ -4,8 +4,8 @@
 //! The TV answers its own home and nobody else. What it has asked for itself may come from
 //! anywhere. Everything else is dropped before a program or most of the kernel sees it.
 //!
-//! `Firewall::follow` reads the addresses of the TV and gives the kernel new rules (`filter`) if
-//! they have to be others than before. `program` calls it whenever an address changes. After an
+//! `Firewall::follow` reads the networks of the TV and gives the kernel new rules (`filter`) if
+//! they have to be others than before. `program` calls it whenever a network changes. After an
 //! error the rules before stay, the TV goes on without new ones, and the next call tries again.
 //! The rules also stay if this program ends, so a fault in it opens nothing.
 //!
@@ -13,17 +13,28 @@
 //! have any port, and no rule may shut that. A person can also turn it off in the menu, and the owner
 //! with a file of the name `firewall-off` in the folder of the settings, which is the same. Its
 //! content does not count, because the program cannot read a file that only root can.
+//!
+//! The same table holds the rules for what the users of Lumo Desktop may send (`going`). Those are
+//! in it in any case. The kernel exchanges a whole table in one step, so there is no moment
+//! without them from the first `follow` until the TV turns off. `Firewall::holds` answers whether
+//! that is so, before somebody starts the desktop.
 use crate::file::replace;
-use crate::filter::{self, ALL, Family, Rule, Then, What};
-use crate::netlink::{DUMP, Netlink, Request, find};
+use crate::filter::{self, ALL, Family, Rule, Table, Then, What};
+use crate::going::{going, users};
+use crate::nearby::{Network, networks, reached};
+use crate::netlink::Netlink;
 use std::fs;
-use std::io::{ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-/// Events about addresses come from these groups.
-pub const EVENTS: [u32; 2] = [libc::RTNLGRP_IPV4_IFADDR, libc::RTNLGRP_IPV6_IFADDR];
+/// Events about addresses come from these groups, and those about networks that a router announces.
+pub const EVENTS: [u32; 3] = [
+    libc::RTNLGRP_IPV4_IFADDR,
+    libc::RTNLGRP_IPV6_IFADDR,
+    libc::RTNLGRP_IPV6_PREFIX,
+];
 
 /// While this file is among the settings, there is no firewall.
 const OFF: &str = "firewall-off";
@@ -74,8 +85,9 @@ const NEEDED_V6: [u8; 4] = [130, 134, 135, 136];
 /// stop passing on the search for devices.
 const GROUPS: u8 = 2;
 
-/// The network of one of the TV's addresses, with the length of its prefix.
-type Network = (IpAddr, u8);
+/// If this file says yes, the kernel lets no rule for a user fit. Only root can change it, and a TV
+/// starts with a no. The kernel of another computer does not have it.
+const IGNORES_USERS: &str = "/sys/module/xt_qtaguid/parameters/passive";
 
 /// What a person has to know about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,8 +103,10 @@ pub struct Firewall {
     alone: PathBuf,
     /// The file with which the owner turns it off.
     switch: PathBuf,
+    /// The name servers that the TV uses.
+    names: Vec<Ipv4Addr>,
     /// What the kernel has now for each family. `None` before the first time.
-    set: [Option<Vec<Network>>; 2],
+    set: [Option<Table>; 2],
     /// The fault that the log has already.
     said: String,
 }
@@ -102,6 +116,7 @@ impl Firewall {
         Self {
             alone,
             switch: settings.join(OFF),
+            names: Vec::new(),
             set: [None, None],
             said: String::new(),
         }
@@ -145,69 +160,77 @@ impl Firewall {
         }
     }
 
-    fn try_follow(&mut self) -> Result<()> {
-        if !self.alone.exists() || self.switch.exists() {
-            // The kernel can still have rules from before this program started, or before the file.
-            return self.open();
+    /// The TV uses these name servers from now on.
+    pub fn use_names(&mut self, names: &[Ipv4Addr]) {
+        self.names = names.to_vec();
+        self.follow();
+    }
+
+    /// Whether the rules for the users of the desktop are in force. The kernel gets all rules once
+    /// more for that, because somebody else can have changed them in the meantime.
+    pub fn holds(&mut self) -> Result<()> {
+        self.set = [None, None];
+        self.follow();
+        if !self.said.is_empty() {
+            return Err(Error::other(self.said.clone()));
         }
-        let networks = networks(&mut Netlink::open(libc::NETLINK_ROUTE)?)?;
+        match fs::read(IGNORES_USERS) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Ok(says) if says.first() == Some(&b'N') => Ok(()),
+            Ok(_) => Err(Error::other("the kernel does not look at users")),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn try_follow(&mut self) -> Result<()> {
+        // The kernel can still have rules from before this program started, or before the file.
+        let is_open = !self.alone.exists() || self.switch.exists();
+        let mut kernel = Netlink::open(libc::NETLINK_ROUTE)?;
+        let own = networks(&mut kernel)?;
+        let near = [own.clone(), reached(&mut kernel)?].concat();
         let mut done = Ok(());
         for (family, set) in [Family::V4, Family::V6].into_iter().zip(&mut self.set) {
-            let homes = homes(family, &networks);
-            if set.as_ref() == Some(&homes) {
+            let (coming, home) = match is_open {
+                true => (vec![everything()], Vec::new()),
+                false => (coming(family, &homes(family, &own)), home(family)),
+            };
+            let table = Table {
+                coming,
+                home,
+                going: going(),
+                users: users(family, &near, &self.names),
+            };
+            if set.as_ref() == Some(&table) {
                 continue;
             }
-            let (coming, home) = (coming(family, &homes), home(family));
             // One family can be missing in a kernel. The other one still counts.
-            match filter::replace(family, &coming, &home) {
-                Ok(()) => *set = Some(homes),
+            match filter::replace(family, &table) {
+                Ok(()) => *set = Some(table),
                 Err(error) => done = Err(error),
             }
         }
         done
     }
+}
 
-    /// Let everything in, as without a firewall.
-    fn open(&mut self) -> Result<()> {
-        let nobody = Some(Vec::new());
-        for (family, set) in [Family::V4, Family::V6].into_iter().zip(&mut self.set) {
-            if *set != nobody {
-                filter::replace(family, &[everything()], &[])?;
-                *set = nobody.clone();
-            }
+/// Whether a network can be one of a home.
+fn is_plausible((address, prefix): &Network) -> bool {
+    *prefix
+        >= match address {
+            IpAddr::V4(_) => SHORTEST_V4,
+            IpAddr::V6(_) => SHORTEST_V6,
         }
-        Ok(())
-    }
-}
-
-/// The networks of all addresses that the TV has.
-fn networks(kernel: &mut Netlink) -> Result<Vec<Network>> {
-    // Both families, and then 7 bytes that ask for nothing special.
-    let request = Request::new(libc::RTM_GETADDR, DUMP, &[0; 8]);
-    let answers = kernel.ask(request)?;
-    Ok(answers.iter().filter_map(|m| network(&m.content)).collect())
-}
-
-fn network(content: &[u8]) -> Option<Network> {
-    let (family, prefix) = (i32::from(*content.first()?), *content.get(1)?);
-    let address = find(content.get(8..)?, libc::IFA_ADDRESS)?;
-    let address: IpAddr = match family {
-        libc::AF_INET => <[u8; 4]>::try_from(address).ok()?.into(),
-        libc::AF_INET6 => <[u8; 16]>::try_from(address).ok()?.into(),
-        _ => return None,
-    };
-    let shortest = match address {
-        IpAddr::V4(_) => SHORTEST_V4,
-        IpAddr::V6(_) => SHORTEST_V6,
-    };
-    (!address.is_loopback() && prefix >= shortest).then_some((address, prefix))
 }
 
 /// Where the TV is at home: in the private networks, and in its own ones if they are others.
 fn homes(family: Family, networks: &[Network]) -> Vec<Network> {
     let fits = |(address, _): &&Network| address.is_ipv6() == (family == Family::V6);
     let mut homes: Vec<Network> = PRIVATE.iter().filter(fits).copied().collect();
-    for network in networks.iter().filter(fits) {
+    for network in networks
+        .iter()
+        .filter(fits)
+        .filter(|network| is_plausible(network))
+    {
         if !homes.iter().any(|home| holds(home, network)) {
             homes.push(*network);
         }
@@ -229,17 +252,8 @@ fn holds((outer, long): &Network, (inner, longer): &Network) -> bool {
     long <= longer && (*long <= 32 || outer == inner) && begin(outer) == begin(inner)
 }
 
-fn rule(what: What, then: Then) -> Rule {
-    Rule {
-        through: None,
-        from: None,
-        what,
-        then,
-    }
-}
-
 fn everything() -> Rule {
-    rule(What::Anything, Then::Accept)
+    Rule::new(What::Anything, Then::Accept)
 }
 
 /// The rules for every packet. What they do not take is dropped.
@@ -250,22 +264,22 @@ fn coming(family: Family, homes: &[Network]) -> Vec<Rule> {
             through: Some("lo"),
             ..everything()
         },
-        rule(What::Known, Then::Accept),
+        Rule::new(What::Known, Then::Accept),
     ];
     match family {
         Family::V4 => {
-            rules.push(rule(What::Protocol(GROUPS), Then::Accept));
+            rules.push(Rule::new(What::Protocol(GROUPS), Then::Accept));
             // The router gives the TV an address. It can have one from anywhere itself.
-            rules.push(rule(What::Udp(67..=67, 68..=68), Then::Accept));
+            rules.push(Rule::new(What::Udp(67..=67, 68..=68), Then::Accept));
         }
         Family::V6 => {
-            let needed = NEEDED_V6.map(|kind| rule(What::Control(kind), Then::Accept));
+            let needed = NEEDED_V6.map(|kind| Rule::new(What::Control(kind), Then::Accept));
             rules.extend(needed);
         }
     }
     rules.extend(homes.iter().map(|home| Rule {
         from: Some(*home),
-        ..rule(What::Anything, Then::Home)
+        ..Rule::new(What::Anything, Then::Home)
     }));
     rules
 }
@@ -276,18 +290,17 @@ fn home(family: Family) -> Vec<Rule> {
         Family::V4 => ECHO,
         Family::V6 => ECHO_V6,
     };
-    let mut rules = vec![rule(What::Control(echo), Then::Accept)];
-    rules.extend(TCP.map(|ports| rule(What::Tcp(ports), Then::Accept)));
-    rules.push(rule(What::Udp(ALL, HOME_UDP), Then::Accept));
+    let mut rules = vec![Rule::new(What::Control(echo), Then::Accept)];
+    rules.extend(TCP.map(|ports| Rule::new(What::Tcp(ports), Then::Accept)));
+    rules.push(Rule::new(What::Udp(ALL, HOME_UDP), Then::Accept));
     // A phone that tries one port after the other gets its answer at once, as without a firewall.
-    rules.push(rule(What::Tcp(ALL), Then::Refuse));
+    rules.push(Rule::new(What::Tcp(ALL), Then::Refuse));
     rules
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::netlink::attribute;
 
     fn own(address: &str, prefix: u8) -> Network {
         (address.parse().unwrap(), prefix)
@@ -324,22 +337,14 @@ mod tests {
 
     #[test]
     fn half_the_internet_is_no_home() {
-        let message = |family: i32, prefix: u8, address: &[u8]| {
-            let mut content = vec![family as u8, prefix, 0, 0, 2, 0, 0, 0];
-            attribute(&mut content, libc::IFA_ADDRESS, address);
-            network(&content)
-        };
-        let public = [203, 0, 113, 9];
-        assert_eq!(
-            message(libc::AF_INET, 24, &public),
-            Some((public.into(), 24))
-        );
-        assert_eq!(message(libc::AF_INET, 1, &public), None);
-        assert_eq!(message(libc::AF_INET, 8, &[127, 0, 0, 1]), None);
-        assert_eq!(message(libc::AF_INET6, 0, &[0x20; 16]), None);
-        assert!(message(libc::AF_INET6, 64, &[0x20; 16]).is_some());
-        assert_eq!(message(libc::AF_INET, 24, &[1, 2]), None);
-        assert_eq!(network(&[]), None);
+        for (family, address, home) in [
+            (Family::V4, "203.0.113.9", 24),
+            (Family::V6, "2a00:1::9", 64),
+        ] {
+            let is_home = |network| homes(family, &[network]).contains(&network);
+            assert!(is_home(own(address, home)));
+            assert!(!is_home(own(address, 1)) && !is_home(own(address, 0)));
+        }
     }
 
     #[test]

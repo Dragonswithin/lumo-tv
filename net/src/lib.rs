@@ -25,7 +25,8 @@
 //!
 //! `menu` has the pages of all this in the menu of the TV.
 //!
-//! `firewall` keeps everybody out who is not at home, with the kernel's `filter`.
+//! `firewall` keeps everybody out who is not at home, with the kernel's `filter`. In the same step it
+//! keeps the users of Lumo Desktop in, by the rules of `going`.
 //!
 //! The program gives up all rights that it does not need (`rights`). A second process, the
 //! `helper`, keeps the one for starting the radio.
@@ -46,6 +47,7 @@ pub mod filter;
 pub mod firewall;
 pub mod fixed;
 pub mod former;
+pub mod going;
 pub mod handshake;
 pub mod hardware;
 pub mod helper;
@@ -55,6 +57,7 @@ pub mod lease;
 pub mod link;
 pub mod menu;
 pub mod names;
+pub mod nearby;
 pub mod neighbor;
 pub mod netlink;
 pub mod network;
