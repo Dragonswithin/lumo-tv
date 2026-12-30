@@ -839,11 +839,6 @@ impl Picture {
         if self.is_inside() {
             self.fit_line();
         }
-        // Bracket the signal call and its answer decoding only while
-        // searching on HDMI 1–4. Steady playback takes no extra timestamp.
-        let asked = (self.arrival.awaiting_picture()
-            && matches!(self.input.map(Input::path), Some(Path::Chip(_))))
-        .then(Instant::now);
         let seen = match self.measure() {
             Ok(seen) => seen,
             Err(error) => {
@@ -853,7 +848,7 @@ impl Picture {
                 return self.heard();
             }
         };
-        self.arrival.measured(seen, asked, Instant::now());
+        self.arrival.look(seen, Instant::now());
         let now = seen.picture();
         if now != self.signal && !self.goes_over(now) {
             self.cover();
@@ -883,20 +878,7 @@ impl Picture {
         if self.stage == Stage::Waiting && self.link.settled(&self.chips, input.path()) {
             self.uncover();
             self.stage = Stage::Shown;
-            let shown = Instant::now();
-            self.calm = shown + BUSY;
-            // Measure only from the observations already made. Even the
-            // single log write waits until the chips have uncovered.
-            if let Path::Chip(_) = input.path()
-                && let Some((first, current)) = self.arrival.picture_wait(shown)
-            {
-                note!(
-                    "{input}: first picture recognized {} ms before uncover, current format {} ms{}",
-                    first.as_millis(),
-                    current.as_millis(),
-                    self.arrival.query_times(shown)
-                );
-            }
+            self.calm = Instant::now() + BUSY;
             // Nothing moves and nobody hears anything before a movie begins, so a question that
             // waits for the converter's work does no harm. The movie begins after its answer.
             if is_new_line && self.movie().is_some() {
