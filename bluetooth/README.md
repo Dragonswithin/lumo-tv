@@ -67,6 +67,11 @@ connection cancellation once after two seconds, using the same pending
 command. A refusal of an enable never counts as success. Command
 Disallowed on disable or cancellation means the operation has ended.
 The worker never repeats a connection request this way.
+A newly selected device gets up to three attempts within 15 seconds.
+Each attempt waits at most five seconds for a link. The 250 ms pause
+between attempts is part of the same 15 seconds. A failed connection
+completion allows another attempt. On timeout the worker first cancels
+the pending request. A different device cannot take its place.
 
 At exit a private pipe carries a fixed record to Base. The log names
 the failure site, last command, controller status and retry count. Events

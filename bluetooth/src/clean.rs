@@ -39,6 +39,8 @@ pub struct Links {
     // completed disconnects of this run, never across a reconnection.
     ended: Vec<u16>,
     expecting: bool,
+    cancelling: bool,
+    unclaimed: Option<u16>,
     // This role has no access to the central's SMP or ATT channels.
     phone: Option<u16>,
     remaining: usize,
@@ -114,7 +116,7 @@ impl Links {
         Ok(())
     }
     pub fn quiet(&self) -> bool {
-        self.idle() && !self.expecting && !self.advertising
+        self.idle() && !self.expecting && !self.cancelling && !self.advertising
     }
     pub fn finish(&self) -> io::Result<()> {
         if !self.quiet() {
@@ -164,6 +166,9 @@ impl Links {
     }
     fn forget(&mut self, id: u16) -> io::Result<()> {
         if self.active.contains(&id) || self.stale.contains(&id) {
+            if self.unclaimed == Some(id) {
+                self.unclaimed = None;
+            }
             if self.phone == Some(id) {
                 self.phone = None;
                 self.remaining = 0;
@@ -285,9 +290,29 @@ impl Links {
         true
     }
     pub fn command(&mut self, op: u16) {
-        if op == 0x200d {
-            self.expecting = true;
+        match op {
+            0x200d => self.expecting = true,
+            0x200e => self.cancelling = true,
+            _ => {}
         }
+    }
+    pub fn can_connect(&self) -> bool {
+        !self.expecting && !self.cancelling && self.unclaimed.is_none() && self.stale.is_empty()
+    }
+    pub fn claim(&mut self, handle: ConnHandle) -> bool {
+        self.unclaimed.take_if(|id| *id == handle.raw()).is_some()
+    }
+    pub fn abandon(&mut self) {
+        // The runner processes radio events before the menu can abort
+        // the task. A completed but unclaimed handle is still journaled.
+        if let Some(id) = self.unclaimed.take() {
+            self.active.retain(|v| *v != id);
+            self.stale.push(id);
+        }
+        // A completed connect can fail our handle check after TrouBLE
+        // has already disarmed Cancel. Detach it without waiting for
+        // a command that may never be sent.
+        self.cancelling |= self.expecting;
     }
     /// Inspect only type, length, status, role and handle. Discard unknown
     /// data without handing a payload to the host parser.
@@ -295,8 +320,11 @@ impl Links {
         match (kind, bytes) {
             // Connection creation failed, or the controller acknowledged
             // cancellation. A queued cancel alone does not mean it stopped.
-            (PacketKind::Event, [0x0f, 4, 1..=255, _, 0x0d, 0x20])
-            | (PacketKind::Event, [0x0e, 4, _, 0x0e, 0x20, 0 | 0x0c]) => self.expecting = false,
+            (PacketKind::Event, [0x0f, 4, 1..=255, _, 0x0d, 0x20]) => self.expecting = false,
+            (PacketKind::Event, [0x0e, 4, _, 0x0e, 0x20, 0 | 0x0c]) => {
+                self.expecting = false;
+                self.cancelling = false;
+            }
             // Learn only from Command Disallowed on an enable while the
             // other operation is active. All unrelated errors still fail.
             (PacketKind::Event, [0x0e, 4, _, 0x0c, 0x20, 0]) => self.scan = self.starting_scan,
@@ -334,7 +362,7 @@ impl Links {
                 }
                 self.ended.retain(|old| *old != id);
                 let wanted = match role {
-                    0 => std::mem::take(&mut self.expecting),
+                    0 => std::mem::take(&mut self.expecting) && !self.cancelling,
                     1 => self.permit && self.advertising && self.phone.is_none(),
                     _ => false,
                 };
@@ -351,7 +379,17 @@ impl Links {
                     // A successful peripheral connection stops legacy advertising.
                     self.phone = Some(id);
                     self.stopped()?;
+                } else {
+                    self.unclaimed = Some(id);
                 }
+            }
+            // A successful Cancel can also deliver a later LE Connection
+            // Complete (Unknown Connection Identifier). TrouBLE finishes
+            // Cancel on Command Complete. Don't cancel the next attempt.
+            (PacketKind::Event, [0x3e, _, 1 | 10, status, ..])
+                if *status == 2 || self.cancelling =>
+            {
+                return Ok(false);
             }
             (PacketKind::Event, [0x3e, _, 1 | 10, ..]) => self.expecting = false,
             (PacketKind::Event, [5, 4, 0, lo, hi, _]) => {
@@ -620,6 +658,53 @@ mod tests {
                 .unwrap()
         );
         assert!(links.idle());
+    }
+    #[test]
+    fn a_connection_claim_mismatch_does_not_require_an_unsent_cancel_to_stop() {
+        let mut links = Links::default();
+        links.command(0x200d);
+        assert!(
+            links
+                .accept(PacketKind::Event, &[62, 5, 1, 0, 7, 0, 0])
+                .unwrap()
+        );
+        assert!(!links.claim(ConnHandle::new(8)));
+        links.abandon();
+        assert_eq!(links.stale, [7]);
+        assert!(!links.quiet() && !links.can_connect());
+        links
+            .accept(PacketKind::Event, &[5, 4, 0, 7, 0, 19])
+            .unwrap();
+        assert!(links.quiet() && links.can_connect());
+    }
+    #[test]
+    fn stopping_a_connection_detaches_racing_successes_in_either_order() {
+        let event = PacketKind::Event;
+        let connected = &[62, 5, 1, 0, 7, 0, 0];
+        for before in [false, true] {
+            let mut links = Links::default();
+            links.command(0x200d);
+            if before {
+                assert!(links.accept(event, connected).unwrap());
+            }
+            links.abandon();
+            if !before {
+                assert!(!links.accept(event, connected).unwrap());
+            }
+            assert_eq!(links.stale, [7]);
+            assert!(!links.belongs_to_input(7));
+            links.command(0x200e);
+            links.accept(event, &[5, 4, 0, 7, 0, 19]).unwrap();
+            assert!(!links.can_connect());
+            links.accept(event, &[14, 4, 1, 14, 32, 0]).unwrap();
+            assert!(links.can_connect());
+            links.command(0x200d);
+            assert!(!links.accept(event, &[62, 5, 1, 2, 0, 0, 0]).unwrap());
+            assert!(links.accept(event, connected).unwrap());
+            assert!(links.claim(ConnHandle::new(7)));
+            links.abandon();
+            assert!(links.stale.is_empty() && links.belongs_to_input(7));
+        }
     }
     #[test]
     fn cancel_requires_the_controller_to_acknowledge_it() {

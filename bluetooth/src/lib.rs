@@ -84,6 +84,7 @@ struct Target {
 
 struct Service<'a, 's> {
     stack: &'a Host<'s>,
+    links: &'a clean::Shared,
     saved: [Option<Saved>; SAVED],
     socket: &'a UnixStream,
     mail: &'a Mail,
@@ -417,6 +418,7 @@ impl Service<'_, '_> {
         {
             self.tasks[t.slot] = Some(Box::pin(device::visit(
                 self.stack,
+                self.links,
                 t.slot,
                 t.peer.address,
                 t.fresh,
@@ -462,6 +464,7 @@ async fn work(
     }
     let mut service = Service {
         stack,
+        links,
         saved,
         socket,
         mail: &mail,

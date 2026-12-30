@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Connect only to a chosen advertiser or a saved identity. Every new
 //! connection negotiates encryption and discovers its own report handles.
-use super::{Controller, Host, descriptor::Descriptor, parameters};
+use super::{Controller, Host, clean::Shared, descriptor::Descriptor, parameters};
 use embassy_futures::select::{Either, select};
-use embassy_time::{Duration, Instant, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
 use lumo_line::{hid::Input, radio::Kind};
 use std::cell::RefCell;
+use std::future::poll_fn;
+use std::task::Poll;
 use trouble_host::__export::embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use trouble_host::prelude::*;
 
@@ -307,15 +309,23 @@ async fn reports(
     }
 }
 
-pub async fn visit(
-    stack: &Host<'_>,
-    slot: usize,
+// Covers both the timer and a manual Back, which drops the whole visit.
+// Dropping TrouBLE's pending connect asks its runner to send 0x200e.
+struct Attempt<'a>(&'a Shared);
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        self.0.borrow_mut().abandon();
+    }
+}
+
+async fn connect<'a>(
+    stack: &'a Host<'_>,
+    links: &Shared,
     address: Address,
     fresh: bool,
-    legacy: bool,
-    mail: &Mail,
-) -> Result<()> {
-    let tell = |update| mail.borrow_mut().push((slot, update));
+    limit: Duration,
+) -> Result<ConnectionRef<'a>> {
     let mut central = stack.central();
     let config = ConnectConfig {
         scan_config: ScanConfig {
@@ -327,10 +337,60 @@ pub async fn visit(
         },
         connect_params: parameters::initial(),
     };
-    let link = with_timeout(Duration::from_secs(5), central.connect(&config))
-        .await
-        .map_err(|_| End::Gone)?
-        .map_err(|_| End::Gone)?;
+    // Saved peers can rotate their address. Another attempt requires a
+    // new advertisement and the saved three-per-minute budget in heard().
+    let attempts = if fresh { 3 } else { 1 };
+    // Cancel replies and any racing detach share the same 15 seconds.
+    let deadline = Instant::now() + limit * attempts;
+    for attempt in 0..attempts {
+        if attempt != 0 {
+            // An immediate refusal can precede the next advertisements.
+            // Give the peer 250 ms, still within the overall deadline.
+            let retry = Instant::now() + Duration::from_millis(250);
+            if retry >= deadline {
+                break;
+            }
+            Timer::at(retry).await;
+        }
+        // The runner reads replies before polling us. Bound the wait
+        // even when the controller has stopped granting command credits.
+        let ready = poll_fn(|_| {
+            if links.borrow().can_connect() {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        });
+        with_deadline(deadline.min(Instant::now() + limit), ready)
+            .await
+            .map_err(|_| End::Gone)?;
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let _attempt = Attempt(links);
+        match with_deadline(deadline.min(now + limit), central.connect(&config)).await {
+            Ok(Ok(link)) if links.borrow_mut().claim(link.handle()) => return Ok(link),
+            // TrouBLE 0.8 reports an unsuccessful LE Connection Complete
+            // as Timeout. Retry that and our own elapsed timer only.
+            Ok(Err(BleHostError::BleHost(Error::Timeout))) | Err(_) => continue,
+            Ok(_) => return Err(End::Gone),
+        }
+    }
+    Err(End::Gone)
+}
+
+pub async fn visit(
+    stack: &Host<'_>,
+    links: &Shared,
+    slot: usize,
+    address: Address,
+    fresh: bool,
+    legacy: bool,
+    mail: &Mail,
+) -> Result<()> {
+    let tell = |update| mail.borrow_mut().push((slot, update));
+    let link = connect(stack, links, address, fresh, Duration::from_secs(5)).await?;
     // GAP Device Name is a constant, with no writable attributes,
     // custom services or access to the TV's own settings.
     let mut table = AttributeTable::<NoopRawMutex, 3>::new();
@@ -371,6 +431,9 @@ pub async fn visit(
         Either::First(end) | Either::Second(end) => end,
     }
 }
+
+#[cfg(test)]
+mod connection_tests;
 
 #[cfg(test)]
 mod tests {
