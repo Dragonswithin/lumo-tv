@@ -68,7 +68,7 @@ fn with_sound(codec: Option<&[u8; 4]>) -> Vec<u8> {
     timed(codec, &[0, 1, 4, 40])
 }
 
-fn timed(codec: Option<&[u8; 4]>, steps: &[u32]) -> Vec<u8> {
+pub(crate) fn timed(codec: Option<&[u8; 4]>, steps: &[u32]) -> Vec<u8> {
     configured(codec, steps, b"avc1", b"avcC", &[1, 100, 0, 31])
 }
 
@@ -620,7 +620,7 @@ fn long_film_seeks_across_32_bit_offsets_and_sparse_cursors() -> Result<()> {
 
 #[test]
 fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
-    fn preview(data: Vec<u8>) -> Result<Option<(Format, bool)>> {
+    fn preview(data: Vec<u8>) -> Result<Option<(Format, bool, Duration)>> {
         let len = data.len() as u64;
         Movie::preview(
             Box::new(Cursor::new(data)),
@@ -631,8 +631,12 @@ fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
     }
     let good = preview(example()).unwrap().unwrap();
     assert!(!good.1);
+    assert_eq!(good.2, Duration::from_millis(160));
     let audio = with_sound(Some(b"Opus"));
-    assert_eq!(preview(audio.clone()).unwrap(), Some((good.0, true)));
+    assert_eq!(
+        preview(audio.clone()).unwrap(),
+        Some((good.0, true, good.2))
+    );
     let len = audio.len() as u64;
     assert_eq!(
         Movie::home(Box::new(Cursor::new(audio.clone())), len, Brand::Iso, false)

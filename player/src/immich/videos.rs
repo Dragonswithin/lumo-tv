@@ -111,7 +111,7 @@ impl Active {
                 eprintln!("video check: Details Unavailable");
                 GONE
             })?;
-        let (format, only_picture) = self.movie(id, until, Container::preview)?;
+        let (format, only_picture, _) = self.movie(id, until, Container::preview)?;
         video::title(item, format, only_picture, UNFIT)
     }
 }

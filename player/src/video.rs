@@ -5,6 +5,7 @@ use crate::library::{Data, File, Item, Picture, Range, Result, Title};
 use crate::matroska::{self, Format, HomeSound};
 use crate::mp4::{Brand, Movie, Step};
 use std::io::{self, BufReader, ErrorKind, Read};
+use std::time::Duration;
 
 /// Look at the returned bytes. The name and MIME type in the catalog
 /// describe the original, which can be a completely different container.
@@ -33,12 +34,17 @@ impl Container {
         file: Box<dyn File>,
         length: u64,
         step: &mut Step,
-    ) -> io::Result<Option<(Format, bool)>> {
+    ) -> io::Result<Option<(Format, bool, Duration)>> {
         match self {
             Self::Mp4(brand) => Movie::preview(file, length, brand, step),
             Self::Matroska => {
                 let (movie, only_picture) = matroska::Movie::home(file, HomeSound::Preview)?;
-                Ok(Some((movie.tracks.video.format, only_picture)))
+                // The Matroska reader does not know the end or validate cues at preview.
+                Ok(Some((
+                    movie.tracks.video.format,
+                    only_picture,
+                    Duration::ZERO,
+                )))
             }
             _ => Err(ErrorKind::Unsupported.into()),
         }

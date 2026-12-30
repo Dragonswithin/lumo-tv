@@ -99,7 +99,7 @@ impl Drive {
         let (entry, file) = self.checked(id, Kind::Video)?;
         let (reader, file) = video::identify(file).map_err(|_| UNFIT)?;
         let mut step = Step::Container;
-        let (format, only_picture) = reader
+        let (format, only_picture, duration) = reader
             .preview(file, entry.length(), &mut step)
             .map_err(|_| match step {
                 Step::AvcHeight => {
@@ -113,6 +113,7 @@ impl Drive {
             })?
             .ok_or(ROTATED)?;
         let mut title = video::title(entry.item(), format, only_picture, UNFIT)?;
+        title.item.length = duration;
         title.tracks = self.files.captions.tracks(&entry);
         Ok(title)
     }

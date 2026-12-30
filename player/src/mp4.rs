@@ -7,7 +7,7 @@ mod description;
 pub(crate) mod song;
 mod table;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 use crate::library::File;
 use crate::matroska::{Format, Packet, Tracks};
 use boxes::{Boxes, Input};
@@ -151,14 +151,14 @@ impl Movie {
         Self::upright(file, length, brand, sound)
     }
 
-    /// Read the same tables as Play. The caller receives only the
-    /// picture format and whether normal playback has to be withheld.
+    /// Read the same tables as Play. Report the end of the indexed
+    /// pictures, not the duration of one frame or an unverified header.
     pub(crate) fn preview(
         file: Box<dyn File>,
         length: u64,
         brand: Brand,
         step: &mut Step,
-    ) -> Result<Option<(Format, bool)>> {
+    ) -> Result<Option<(Format, bool, Duration)>> {
         let mut check = Check {
             brand,
             ..Check::default()
@@ -166,7 +166,12 @@ impl Movie {
         let movie = Self::index(file, length, Sound::Preview, &mut check);
         *step = check.step;
         let movie = movie?;
-        Ok((!check.turned).then_some((movie.tracks.video.format, check.only_picture)))
+        let end = movie.video_end()?.max(0) as u64;
+        Ok((!check.turned).then_some((
+            movie.tracks.video.format,
+            check.only_picture,
+            Duration::from_micros(end),
+        )))
     }
 
     fn upright(

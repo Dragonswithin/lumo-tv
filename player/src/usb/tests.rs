@@ -442,6 +442,35 @@ fn a_4k_png_keeps_one_pixel_lines_and_transparency() {
 }
 
 #[test]
+fn usb_video_titles_tell_the_controller_the_indexed_duration() {
+    let room = Volume::new("video-length");
+    // Four samples with unequal durations on a 1000 Hz clock. The test
+    // header says only 160 ms, so a fixed frame rate or header is wrong.
+    for (name, brand) in [
+        ("clip.mp4", b"isom"),
+        ("clip.mov", b"qt  "),
+        ("clip.m4v", b"M4V "),
+    ] {
+        let mut file = crate::mp4::tests::timed(None, &[0, 2, 2, 29_000, 2, 31_000]);
+        file[8..12].copy_from_slice(brand);
+        fs::write(room.0.join("0").join(name), file).unwrap();
+    }
+    let (socket, mut base) = UnixStream::pair().unwrap();
+    base.write_all(&[1; 3]).unwrap();
+    let mut drive = Drive {
+        control: Some(socket),
+        ..Drive::default()
+    };
+    let home = drive.files.roots(&room.0, &[FAT]).unwrap();
+    let list = drive.list(&home.folders[1].id).unwrap();
+    assert_eq!(list.len(), 3);
+    for item in list {
+        let title = drive.title(&item.id).unwrap();
+        assert_eq!(title.item.length, Duration::from_secs(120));
+    }
+}
+
+#[test]
 #[ignore = "generated silent MP4 and local SubRip files"]
 fn usb_captions_belong_to_their_own_title() {
     use crate::library::Medium;
