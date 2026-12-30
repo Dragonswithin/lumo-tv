@@ -2,7 +2,7 @@
 //! The visit from Base's side, with a thread or a small script as the desktop's program.
 use super::*;
 use lumo_base::settings::Settings;
-use lumo_line::desktop::{Care, FRAME_BYTES};
+use lumo_line::desktop::{FRAME_BYTES, Job};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -321,24 +321,39 @@ fn the_next_one_waits_until_the_last_one_has_gone() {
 }
 
 #[test]
-fn a_check_answers_with_its_status_and_the_desktop_waits_for_it() {
-    let folder = Folder::new("care");
-    let program =
-        folder.script("[ \"$1$#\" = check1 ] || exit 1\nread line < \"${0%/*}/go\"\nexit 21");
+fn a_job_answers_with_its_status_and_the_desktop_waits_for_it() {
+    let folder = Folder::new("work");
+    let program = folder.script(
+        "[ \"$1$#\" = install1 ] || exit 1\necho 7\necho nonsense\necho 300\n\
+         read line < \"${0%/*}/go\"\necho 100\nexit 30",
+    );
     let go = folder.0.join("go");
     let made = Command::new("mkfifo").arg(&go).status();
     assert!(made.unwrap().success());
     let (mut owner, news) = owner(&program);
-    owner.care(7, Care::Check);
+    owner.work(7, Job::Install);
     assert!(owner.obey(wish(8, true), clock).is_ok());
     assert!(owner.line.is_none(), "it would open the same files");
+    let progress = |percent| {
+        let Event::Progress(7, found) = next(&news) else {
+            panic!("something else came first");
+        };
+        assert_eq!(found, percent);
+    };
+    progress(7);
+    // A power cut would do no harm now, so nobody waits.
+    let begun = Instant::now();
+    owner.wait();
+    assert!(begun.elapsed() < LAST / 2);
     fs::write(&go, "\n").unwrap();
-    let Event::Cared(7, health) = next(&news) else {
+    progress(100);
+    let Event::Done(7, outcome) = next(&news) else {
         panic!("something else came first");
     };
-    assert_eq!(health, Some(Health::Repairable));
+    assert_eq!(outcome, Some(Outcome::Installed));
     assert_eq!(owner.running.strong_count(), 0);
 
-    owner.care(9, Care::Repair);
-    assert!(matches!(next(&news), Event::Cared(9, None)));
+    owner.work(9, Job::Repair);
+    assert!(matches!(next(&news), Event::Done(9, None)));
+    assert!(!owner.may_cut);
 }

@@ -40,7 +40,7 @@ fn show_hub(tv: &mut Tv, name: &str, now: Instant) {
         visible: true,
         ..Visit::default()
     }));
-    tv.desktop_installed(true);
+    tv.desktop_found(Found::ALL);
     tv.web_offers(None);
     let rows = &tv.hub.as_ref().unwrap().page.rows;
     let place = rows.iter().position(|row| row.id == CARD).unwrap();
@@ -96,7 +96,7 @@ fn only_an_installed_desktop_has_a_card() {
         let mut tv = tv(now);
         show_hub(&mut tv, name, now);
         assert_eq!(note(&tv), "Ready");
-        tv.desktop_installed(false);
+        tv.desktop_found(Found::default());
         tv.hub.as_mut().unwrap().read_web = true;
         tv.web_offers(Some(&[]));
         let rows = &tv.hub.as_ref().unwrap().page.rows;

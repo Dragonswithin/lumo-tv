@@ -1033,7 +1033,7 @@ fn every_setting_is_on_a_page() {
         &crate::settings::general::BLUETOOTH,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
-    person.tv.desktop_installed(true);
+    person.tv.desktop_found(lumo_line::desktop::Found::ALL);
     collect(person.press(&[Key::Menu]), &mut titles);
     // These have keys of their own.
     let elsewhere = [&CURRENT_INPUT, &VOLUME, &MUTE];

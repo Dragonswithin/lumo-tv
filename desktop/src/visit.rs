@@ -98,17 +98,18 @@ impl Browser<'_> {
 }
 
 /// Runs until the desktop has ended. No process of it is left then. Without `parts` there is
-/// no browser, and Base says so when somebody chooses it.
+/// no browser, and Base says so when somebody chooses it. `shown` becomes true with the first
+/// picture, whatever comes after it.
 pub fn serve(
     owner: &UnixStream,
     mut session: Session,
     parts: Option<Parts<'_>>,
+    shown: &mut bool,
 ) -> std::result::Result<(), Trouble> {
     // A message is complete once it starts. A Base that hangs must not keep the desktop.
     owner.set_read_timeout(Some(Duration::from_secs(2)))?;
     owner.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let mut shown = false;
-    let finish = run(owner, &session, parts, &mut shown);
+    let finish = run(owner, &session, parts, shown);
     let end = Instant::now() + LAST;
     let mut code = None;
     while matches!(finish, Ok(Finish::Gone)) && code.is_none() && Instant::now() < end {
@@ -119,8 +120,8 @@ pub fn serve(
     session.stop()?;
     match finish? {
         Finish::Asked => Ok(()),
-        Finish::Gone if clean && shown => Ok(()),
-        Finish::Gone if shown => Err(Trouble::Crashed),
+        Finish::Gone if clean && *shown => Ok(()),
+        Finish::Gone if *shown => Err(Trouble::Crashed),
         Finish::Gone | Finish::NoPicture => Err(Trouble::DidNotStart),
     }
 }

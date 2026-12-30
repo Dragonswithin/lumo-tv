@@ -22,6 +22,10 @@ pub enum Trouble {
     DidNotStart,
     /// It ran and then ended without being asked to.
     Crashed,
+    /// The image and this program are of different versions.
+    OtherVersion,
+    /// It didn't start after an update, and the image from before is back.
+    UpdateFailed,
     Other(io::Error),
 }
 
@@ -38,6 +42,8 @@ impl Trouble {
             Self::NoMemory => Why::NoMemory,
             Self::DidNotStart => Why::DidNotStart,
             Self::Crashed => Why::Crashed,
+            Self::OtherVersion => Why::OtherVersion,
+            Self::UpdateFailed => Why::UpdateFailed,
             Self::Other(_) => Why::Other,
         }
     }
@@ -64,6 +70,8 @@ impl fmt::Display for Trouble {
             Self::NoMemory => "There isn't enough free memory for Desktop.",
             Self::DidNotStart => "Desktop didn't start.",
             Self::Crashed => "Desktop closed unexpectedly.",
+            Self::OtherVersion => "The installed Desktop is for another version of Lumo TV.",
+            Self::UpdateFailed => "The new Desktop didn't start. The one before is back.",
             Self::Other(error) => return write!(f, "Desktop failed: {error}"),
         })
     }

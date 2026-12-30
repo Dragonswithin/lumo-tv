@@ -13,6 +13,7 @@ use crate::settings::time::{AUTOMATIC_TIME, TIME_ZONE};
 use crate::settings::{Settings, calibration};
 use crate::text::{LABEL, SMALL};
 use crate::tv::Tv as RealTv;
+use lumo_line::desktop::{Found, Job};
 
 /// The panel and the strip of a row that is alone.
 const PANEL: Area = Area::new(96, 64, 672, 956);
@@ -689,12 +690,22 @@ fn words_without_room() -> Vec<String> {
     let mut all = vec![(tuned, None), (Settings::default(), None)];
     all.extend((0..zones::PARTS.len()).map(zone));
     let mut faults = Vec::new();
-    for (settings, time) in all {
+    for (number, (settings, time)) in all.into_iter().enumerate() {
         let mut tv = RealTv::new(settings, now);
         tv.tell_time(time, now);
         tv.found_original();
         tv.found(vec![&GOOGLE_TERMS]);
-        tv.desktop_installed(true);
+        // As it is before, during and after its installation, and in use.
+        tv.desktop_found(Found {
+            has_program: true,
+            is_installed: number > 1,
+            has_files: number > 2,
+        });
+        if number == 1 {
+            tv.begin_desktop_work(Job::Install);
+            let (ticket, _) = tv.desktop_job().unwrap();
+            tv.desktop_progress(ticket, 100);
+        }
         tv.press(Key::Menu, now);
         tv.release();
         let mut walk = Walk::default();

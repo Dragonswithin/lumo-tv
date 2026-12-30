@@ -10,10 +10,10 @@
 //! visit starts `lumo-desktop open`, reads its news, copies the changed rows out of the
 //! picture file and in the end reaps the program. The program gets no signal when Base
 //! dies: it notices that its socket has closed, ends the desktop and writes Home out.
-//! `care` runs the same program for a damaged Home.
+//! `work` runs the same program to install, repair or delete the desktop.
 use lumo_base::note;
 use lumo_base::tv::{DesktopWish, Tv};
-use lumo_line::desktop::{self, Access, Ask, End, HEIGHT, Health, News, Rect, WIDTH, Why};
+use lumo_line::desktop::{self, Access, Ask, End, Found, HEIGHT, News, Outcome, Rect, WIDTH, Why};
 use lumo_line::hid::Input;
 use lumo_line::web::{Frame, MAGIC, Message};
 use std::fs::File;
@@ -29,7 +29,7 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-mod care;
+mod work;
 
 /// How long the program may take after its last word or ours. It gives the desktop three
 /// seconds and then writes Home out.
@@ -43,8 +43,10 @@ pub enum Event {
     Picture(u64, Frame),
     /// The program is gone.
     Ended(u64, Option<Why>),
-    /// A check or a repair is over. Without an answer it couldn't be done.
-    Cared(u64, Option<Health>),
+    /// How far a job is, in percent.
+    Progress(u64, u8),
+    /// A job is over. Without an answer it couldn't be done.
+    Done(u64, Option<Outcome>),
 }
 
 /// Our end of the socket to one desktop. Without it, that desktop ends.
@@ -76,6 +78,8 @@ pub struct Owner {
     /// Alive until the program of the last visit has been reaped. Only then may another one
     /// start, because both would need the same files.
     running: Weak<()>,
+    /// The TV can lose its power while this one works, and nothing is lost.
+    may_cut: bool,
 }
 
 impl Owner {
@@ -87,6 +91,7 @@ impl Owner {
             line: None,
             has_looked: false,
             running: Weak::new(),
+            may_cut: false,
         }
     }
 
@@ -111,7 +116,11 @@ impl Owner {
                 return tv.desktop_wants_internet(ticket, now);
             }
             Event::News(..) => return,
-            Event::Cared(ticket, health) => return tv.desktop_cared(ticket, health, now),
+            Event::Progress(ticket, percent) => return tv.desktop_progress(ticket, percent),
+            Event::Done(ticket, outcome) => {
+                tv.desktop_found(self.look());
+                return tv.desktop_done(ticket, outcome, now);
+            }
             Event::Ended(ticket, why) => {
                 if let Some(why) = why {
                     note!("Desktop has ended: {why:?}");
@@ -129,7 +138,7 @@ impl Owner {
     pub fn follow(&mut self, tv: &mut Tv, now: Instant) {
         // The first time for the menu, which can open before the Hub.
         if !std::mem::replace(&mut self.has_looked, true) || tv.needs_web_offers() {
-            tv.desktop_installed(desktop::is_installed(&self.program, &self.folder));
+            tv.desktop_found(self.look());
         }
         let wish = tv.desktop_wish();
         let reports = tv.desktop_reports();
@@ -140,10 +149,14 @@ impl Owner {
             tv.desktop_ended(wish.ticket, Some(why), now);
         }
         if self.running.strong_count() == 0
-            && let Some((ticket, care)) = tv.desktop_care()
+            && let Some((ticket, job)) = tv.desktop_job()
         {
-            self.care(ticket, care);
+            self.work(ticket, job);
         }
+    }
+
+    fn look(&self) -> Found {
+        Found::look(&self.program, &self.folder)
     }
 
     /// Start, pause, go on or end, whatever is missing for this wish.
@@ -236,6 +249,7 @@ impl Owner {
         let (events, news) = (self.events.clone(), stream.try_clone()?);
         let running = Arc::new(());
         self.running = Arc::downgrade(&running);
+        self.may_cut = false;
         thread::Builder::new()
             .name("desktop".into())
             .spawn(move || {
@@ -270,10 +284,10 @@ impl Owner {
         self.line = None;
     }
 
-    /// Until Home has been written out, but not for ever.
+    /// Until Home has been written out, but not for ever. An installation doesn't count.
     pub fn wait(&self) {
         let late = Instant::now() + LAST;
-        while self.running.strong_count() != 0 && Instant::now() < late {
+        while !self.may_cut && self.running.strong_count() != 0 && Instant::now() < late {
             thread::sleep(Duration::from_millis(20));
         }
     }

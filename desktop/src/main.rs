@@ -7,16 +7,17 @@
 //! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
 //! reported to Base as `News::Ended` with the reason in its `Trouble`.
 //!
-//! `check` and `repair` are for a damaged Home, see `repair`. They answer with their exit
-//! status only and go on if Base ends.
-use lumo_desktop::repair;
+//! The other words are a `Job` each: `check` and `repair` for a damaged Home (`repair`),
+//! `install` from a USB drive (`install`) and three ways to delete (`store`). They answer with
+//! their exit status, and go on if Base ends. An image that is new from an update has to show
+//! a picture in its first visit. Otherwise `open` brings the one before back.
 use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
 use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
-use lumo_desktop::{Trouble, browser, home, place::Place};
-use lumo_line::desktop::Care;
-use std::io::{self, Error, Result};
+use lumo_desktop::{Trouble, browser, home, install, place::Place, repair};
+use lumo_line::desktop::{Job, Outcome};
+use std::io::{self, Error, Result, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -60,8 +61,12 @@ exit 1
 
 const USAGE: &str = "lumo-desktop version\n\
     lumo-desktop open 1280|1920 LAYOUT VARIANT 12|24 ZONE   from the Hub only\n\
-    lumo-desktop check    look for damage in the files of Desktop, change nothing\n\
-    lumo-desktop repair   repair them, some can be lost";
+    lumo-desktop check          look for damage in the files of Desktop, change nothing\n\
+    lumo-desktop repair         repair them, some can be lost\n\
+    lumo-desktop install        install or update Desktop from a USB drive\n\
+    lumo-desktop remove         remove Desktop and keep its files\n\
+    lumo-desktop delete-files   delete the files of Desktop and keep Desktop\n\
+    lumo-desktop remove-all     delete both";
 
 fn main() -> ExitCode {
     if let Err(error) = session::supervise().and_then(|()| browser::supervise()) {
@@ -85,8 +90,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        [word] if word == Care::Check.word() => care(Care::Check),
-        [word] if word == Care::Repair.word() => care(Care::Repair),
+        [word] if let Some(job) = Job::from_word(word) => answer(job),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -140,14 +144,11 @@ fn stays() -> std::result::Result<(), Trouble> {
     Ok(())
 }
 
-fn care(care: Care) -> ExitCode {
-    let done = stays()
-        .and_then(|()| Store::open(Path::new(FOLDER)))
-        .and_then(|store| repair::run(&store, care));
-    match done {
-        Ok(health) => {
-            eprintln!("{health:?}");
-            ExitCode::from(health as u8)
+fn answer(job: Job) -> ExitCode {
+    match work(job) {
+        Ok(outcome) => {
+            eprintln!("{outcome:?}");
+            ExitCode::from(outcome as u8)
         }
         Err(trouble) => {
             eprintln!("{trouble}");
@@ -156,10 +157,60 @@ fn care(care: Care) -> ExitCode {
     }
 }
 
+fn work(job: Job) -> std::result::Result<Outcome, Trouble> {
+    stays()?;
+    let folder = Path::new(FOLDER);
+    match job {
+        Job::Check | Job::Repair => repair::run(&Store::open(folder)?, job),
+        // Nobody may be there any more to read it, and the work goes on.
+        Job::Install => match install::run(&Store::make(folder)?, &mut |percent| {
+            let _ = writeln!(io::stdout(), "{percent}");
+        }) {
+            Err(Trouble::NoSpace) => Ok(Outcome::NoSpace),
+            done => done,
+        },
+        Job::Remove | Job::DeleteFiles | Job::RemoveAll => {
+            let store = Store::open(folder)?;
+            if job != Job::DeleteFiles {
+                store.remove()?;
+            }
+            if job != Job::Remove {
+                store.delete_files()?;
+            }
+            Ok(Outcome::Gone)
+        }
+    }
+}
+
 fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> {
     stays()?;
     stages::begin();
     let store = Store::open(Path::new(FOLDER))?;
+    let mut shown = false;
+    let done = show(owner, &store, wishes, &mut shown);
+    match done {
+        _ if shown => {
+            // The next visit does it otherwise.
+            if let Err(error) = store.approve() {
+                eprintln!("the former image: {error}");
+            }
+        }
+        // These can be the fault of the image. All others have a reason of their own.
+        Err(Trouble::DidNotStart | Trouble::WrongStamp | Trouble::Other(_)) if store.back()? => {
+            return Err(Trouble::UpdateFailed);
+        }
+        _ => {}
+    }
+    done
+}
+
+/// From the installed files to the desktop on the screen, and back.
+fn show(
+    owner: &UnixStream,
+    store: &Store,
+    wishes: &[&str],
+    shown: &mut bool,
+) -> std::result::Result<(), Trouble> {
     let image = store.image()?;
     let needed = u64::from(PRESSURE_MIB + WORKSPACE_MIB) << 20;
     if session::memory_sample().is_none_or(|sample| sample.available < needed) {
@@ -167,7 +218,7 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
     }
     let home = home::open(store.folder())?;
     stages::over("the stamp and Home are right");
-    let place = Place::make(&store, &image, home)?;
+    let place = Place::make(store, &image, home)?;
     stages::over("the image and Home are mounted");
     let (root, disk) = (place.image(), place.disk());
     let mut argv = vec!["/bin/bash", "-c", START, "desktop"];
@@ -182,7 +233,8 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
             stages::over("the session has begun");
             // An image without a browser has none of its parts, and Base says so.
             let parts = browser::parts(&root, &disk);
-            visit::serve(owner, session, parts.as_ref().map(browser::Paths::borrow))
+            let parts = parts.as_ref().map(browser::Paths::borrow);
+            visit::serve(owner, session, parts, shown)
         });
     // Also after a crash of the desktop. The first failure is the one to report.
     let closed = place.close();

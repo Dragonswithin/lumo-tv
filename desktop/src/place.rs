@@ -109,15 +109,7 @@ impl Place {
 /// isn't on its device yet. `repair` begins like this as well.
 pub(crate) fn alone(store: &Store, image: &File) -> std::result::Result<Kernel, Trouble> {
     let base = store.mount_point()?;
-    // SAFETY: a system call without pointers. No other thread shares the mounts.
-    check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
-    mount(
-        None,
-        Path::new("/"),
-        None,
-        libc::MS_PRIVATE | libc::MS_REC,
-        c"",
-    )?;
+    separate()?;
     for path in unwanted(&fs::read("/proc/self/mountinfo")?, store.folder()) {
         // One that lay below another has gone with it.
         match unmount(&path, libc::MNT_DETACH) {
@@ -147,6 +139,14 @@ pub(crate) fn alone(store: &Store, image: &File) -> std::result::Result<Kernel, 
     Ok(loops)
 }
 
+/// From now on no mount of this process reaches the rest of the TV.
+pub(crate) fn separate() -> Result<()> {
+    // SAFETY: a system call without pointers. No other thread shares the mounts.
+    check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
+    let private = libc::MS_PRIVATE | libc::MS_REC;
+    mount(None, Path::new("/"), None, private, c"")
+}
+
 /// A tmpfs for a few names. Device nodes work in it.
 pub(crate) fn small(at: &Path) -> Result<()> {
     mount(
@@ -160,10 +160,14 @@ pub(crate) fn small(at: &Path) -> Result<()> {
 
 /// A loop device under a new name in one of these.
 pub(crate) fn node(at: &Path, number: u32) -> Result<()> {
+    device(at, libc::makedev(disk::MAJOR, number))
+}
+
+/// A disk with this device number.
+pub(crate) fn device(at: &Path, number: libc::dev_t) -> Result<()> {
     let at = text(at)?;
-    let kind = libc::makedev(disk::MAJOR, number);
     // SAFETY: a C string that lives through the call.
-    check(unsafe { libc::mknod(at.as_ptr(), libc::S_IFBLK | 0o600, kind) })
+    check(unsafe { libc::mknod(at.as_ptr(), libc::S_IFBLK | 0o600, number) })
 }
 
 /// Where a mount must not stay: everywhere except above the store and in the kernel's own
@@ -296,11 +300,11 @@ fn check(n: i32) -> Result<()> {
     }
 }
 
-fn text(path: &Path) -> Result<CString> {
+pub(crate) fn text(path: &Path) -> Result<CString> {
     Ok(CString::new(path.as_os_str().as_bytes())?)
 }
 
-fn mount(
+pub(crate) fn mount(
     source: Option<&CStr>,
     at: &Path,
     kind: Option<&CStr>,
@@ -321,7 +325,7 @@ fn mount(
     })
 }
 
-fn unmount(at: &Path, flags: i32) -> Result<()> {
+pub(crate) fn unmount(at: &Path, flags: i32) -> Result<()> {
     let at = text(at)?;
     // SAFETY: a C string that lives through the call.
     check(unsafe { libc::umount2(at.as_ptr(), flags) })

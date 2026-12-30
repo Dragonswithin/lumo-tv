@@ -57,7 +57,7 @@ pub fn finish(own: &Path, others: &[&Path], extras: &Path) -> Result<bool> {
         all.push(extras.join(web::APPS));
         let folder = extras.join(desktop::PLACE);
         match directory(&folder) {
-            Ok(true) => all.extend([desktop::HOME, desktop::HOME_DRAFT].map(|f| folder.join(f))),
+            Ok(true) => all.extend(desktop::HOME_FILES.map(|name| folder.join(name))),
             // Nothing is there, or something else that goes itself.
             _ => all.push(folder),
         }
@@ -115,7 +115,7 @@ mod tests {
 
     /// What the programs of Lumo have written. The names of the inputs are in the first file, and
     /// the passwords of radio networks in `network.json`.
-    const MEMORIES: [&str; 31] = [
+    const MEMORIES: [&str; 32] = [
         "lumo/base.conf",
         "lumo/base.new",
         "lumo-bluetooth/bonds/identity",
@@ -147,6 +147,7 @@ mod tests {
         "lumo-extras/web-apps/.old-photos/unknown",
         "lumo-extras/desktop/home.ext4",
         "lumo-extras/desktop/home.new",
+        "lumo-extras/desktop/home.failed",
     ];
     /// One of each folder.
     const SOME: [&str; 9] = [

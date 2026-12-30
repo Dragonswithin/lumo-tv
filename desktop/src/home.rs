@@ -150,7 +150,7 @@ fn whole(path: &Path) -> std::result::Result<File, Trouble> {
     Ok(file)
 }
 
-fn free(folder: &Path) -> Result<u64> {
+pub(crate) fn free(folder: &Path) -> Result<u64> {
     let path = CString::new(folder.as_os_str().as_bytes())?;
     // SAFETY: statvfs fills the zeroed structure for a live C string.
     unsafe {

@@ -3,7 +3,7 @@
 # Checks Lumo Desktop's program and builds it for the TV.
 #
 #   desktop/build.sh test       format, lints and tests on this computer. Needs libxkbcommon,
-#                               e2fsck and about 600 MB below /var/tmp
+#                               e2fsck, openssl and about 600 MB below /var/tmp
 #   desktop/build.sh arm OUT    lumo-desktop and the guest's stand-in for Base, `visit`, for
 #                               the TV into the folder OUT
 #   desktop/build.sh helper OUT IMAGE   bridge-guest, the program inside the image, into the
@@ -46,6 +46,9 @@ arm() {
     sed -i 's|^directory = .*|directory = "/mnt/vendor"|' "$CARGO_HOME/config.toml"
     export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot /mnt/arm \
         -C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096 $extra"
+    # The crate ring brings some C for its arithmetic. It needs no C library.
+    export CC_armv7_unknown_linux_musleabihf=clang AR_armv7_unknown_linux_musleabihf=llvm-ar
+    export CFLAGS_armv7_unknown_linux_musleabihf="-ffreestanding -nostdlibinc"
     unshare --user --map-root-user --mount bash -euo pipefail -s \
         "$root" "$sources/vendor" "$work" "${flags[@]}" --release --target "$cpu" "$@" <<'VIEW'
 mount --bind "$1" "$3/source"
@@ -62,13 +65,13 @@ case "${1:-} $#" in
         cargo fmt --manifest-path desktop/Cargo.toml --check
         cargo clippy "${flags[@]}" --all-targets --features dns-fixture -- -D warnings
         # The TV's program, without the helper.
-        cargo clippy "${flags[@]}" --no-default-features --lib --bins --example relays \
-            --example sites -- -D warnings
+        cargo clippy "${flags[@]}" --no-default-features --features install --lib --bins \
+            --example relays --example sites -- -D warnings
         cargo test "${flags[@]}"
         python3 -BI desktop/home/make.py "$root/desktop/home/empty.bin" --check ;;
     'arm 2')
         out=$(realpath -m -- "$2")
-        arm '-C target-feature=+crt-static' --no-default-features --bins --example visit
+        arm '-C target-feature=+crt-static' --no-default-features --features install --bins --example visit
         made=$CARGO_TARGET_DIR/$cpu/release
         ! readelf -lWd "$made/lumo-desktop" | grep -Eq 'INTERP|NEEDED' ||
             { echo 'lumo-desktop needs a shared library.' >&2; exit 1; }
@@ -88,7 +91,8 @@ case "${1:-} $#" in
         cp -- "$image/usr/lib/libgcc_s.so.1" "$work/link/libgcc_s.so"
         cp -- "$image/usr/lib/libxkbcommon.so.0" "$work/link/libxkbcommon.so"
         arm "-C target-feature=-crt-static -C link-self-contained=yes -L native=/mnt/link \
-            -C link-arg=--dynamic-linker=/lib/ld-musl-armhf.so.1" --bin bridge-guest
+            -C link-arg=--dynamic-linker=/lib/ld-musl-armhf.so.1" \
+            --no-default-features --features inside --bin bridge-guest
         mkdir -p -- "$out"
         install -m 755 "$CARGO_TARGET_DIR/$cpu/release/bridge-guest" "$out/"
         readelf -lWd "$out/bridge-guest" | grep -E 'interpreter|NEEDED' ;;

@@ -6,8 +6,8 @@ never needs it, and it runs on the TV alone. Nothing depends on a computer.
 
 **In development.** The Hub has the card, and Base opens, pauses, resumes and
 ends the desktop and gives it keyboard and mouse [in a guest](#checked-so-far).
-The card stays hidden while no desktop is installed, nothing can install one,
-and no TV has it.
+The card stays hidden while no desktop is installed. No release has the program
+`lumo-desktop` yet, so no TV can install one.
 
 ## What a person gets
 
@@ -31,12 +31,14 @@ and no TV has it.
 - Documents live in Home, one file of 512 MB on the TV. Downloads is the only
   folder that the desktop and its browser share.
 - The Internet is off at first. When a page needs it, a question comes over the
-  desktop, at most once in a visit, with **Not Now** selected. It says that
-  websites are riskier on this TV than on a current computer, because its Linux
-  is from 2013.
+  desktop, at most once in a visit, with **Not Now** selected. The page waits
+  and opens by itself after a yes. The question says that websites are riskier
+  on this TV than on a current computer, because its Linux is from 2013.
 - In the TV's menu, **System → Desktop** has a switch for **Internet** and one
   for **Home Network**. Only that page can open the home network. Turning the
   Internet off turns both off.
+- The same page [installs, updates and removes](#installing-updating-and-removing)
+  Desktop. It is there as soon as Lumo brings `lumo-desktop` along.
 - Desktop has the same PIN lock as the other apps in the Hub.
 
 ## Parts
@@ -99,11 +101,13 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 | --- | --- |
 | `installed` | The stamp: interface number, size and SHA-256 of the image |
 | `<SHA-256>.squashfs` | The image, about 200 MB |
+| `before` | After an update, the stamp of the image from before, which is still there |
 | `home.ext4` | Home, 512 MB with a journal |
+| `home.failed` | A note that `e2fsck` itself has failed, and in which start of the TV |
 | `mnt` | Empty. The mounts are visible only to the desktop's own processes |
 
 - **Opening** compares owner, size and stamp. It doesn't read the whole image.
-  That belongs to installing it and to **Verify**.
+  Installing it does.
 - **Home** takes its full size when it is made, and only if 256 MB of `/data`
   stay free after that. It is written to a draft and renamed last, so a power
   cut leaves no Home or a whole one. It also holds the browser's profile,
@@ -113,10 +117,54 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 - **Loop devices 1 and 2** hold the image and Home. Device 0 belongs to the Cast
   receiver. On December 30, 2026 devices 1 to 7 of the reference TV were free.
   Each opening looks again, and if a device is busy, the desktop doesn't open.
-- **A factory reset** deletes Home and the draft of one. Desktop itself stays
-  installed, and the next opening makes an empty Home.
+- **A factory reset** deletes Home, the draft of one and the note. Desktop itself
+  stays installed, and the next opening makes an empty Home.
 - All other disks are unmounted in the desktop's view. Otherwise a USB drive or
   the Cast receiver's image would stay in use while the desktop is open.
+
+## Installing, updating and removing
+
+All of this is in the TV's menu under **System → Desktop**. It works only while
+no desktop is open. The work belongs to the TV and not to the page, so everybody
+can leave the menu. A message says how it ended.
+
+**The file.** The owner makes `lumo-desktop.bin` on their computer and copies it
+to the top folder of a USB drive with FAT32 or exFAT:
+
+    desktop/package.sh desktop.squashfs /path/of/the/drive
+
+The first 256 bytes have a name of 16 bytes, an Ed25519 signature and the stamp.
+The image follows. The signature covers the name and the stamp, and the stamp has
+the size and the SHA-256 of the image. The key is the one that signs releases
+for this TV, and its public half is at the end of `lumo-first`. A release is
+never taken as a desktop or the other way round.
+
+**Install and update** are the same row, **Install From USB** or **Update From
+USB**. [`install`](../desktop/src/install.rs) does this:
+
+1. It mounts the drive read-only, only for itself, and checks the signature and
+   the interface number before it writes anything.
+2. It needs room for the image and 256 MB more, and for Home if there is none.
+3. It copies the image into a draft and hashes it on the way. The menu shows the
+   percent.
+4. If the hash is right, the image gets its name and then its stamp, each with
+   one rename. Until then the present desktop stays as it is, also after a power
+   cut or without the drive. A power cut leaves at most a draft, which the next
+   installation deletes.
+
+The image from before stays until the new one has shown a picture. If the new
+one doesn't start, `lumo-desktop` brings the old one back, and the TV says so.
+Without a visit in between, the way back is always the last image that worked.
+For a short time an update so needs about 200 MB more. The person's files are
+the same for both images. Installing the same image again compares every byte
+and replaces it only if one is wrong.
+
+**Remove Desktop** asks first, with **Cancel** selected. **Remove and Keep
+Files** leaves Home with its 512 MB for a later installation. **Remove and
+Delete Files** and **Delete Files of Desktop** are for good. If the TV has a
+PIN, both ask for it, like a factory reset.
+
+Phones and assistants have no order for any of this.
 
 ## One visit
 
@@ -131,6 +179,7 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 | A page needs the Internet and nobody has allowed it | The question covers the desktop, which goes on below it without the keyboard and the mouse. For the first second no key answers it, because somebody may be typing | **Not Now** or **Allow Internet**, then the desktop again |
 | End | Windows close, the session ends, Home is written out | Save dialogs, then the Hub |
 | A tab crashes | Only that tab ends | **Reload** |
+| The first visit after an update shows no picture | The image from before comes back | "The new Desktop didn't start" |
 | Window manager, helper, monitor or `lumo-desktop` crashes | The session ends, Home stays | "Desktop closed unexpectedly" |
 | Base crashes | The desktop ends with it | The Hub, with the same message |
 
@@ -159,8 +208,14 @@ Neither step runs while Home is mounted. The folder's lock keeps a second
 `e2fsck` is root without any capability or network and sees only the image. Its
 messages can have names of files, so nothing reads or keeps them.
 
-If a repair can't help, the page says so. The way out is to remove Desktop with
-its files, which comes with the installer.
+If a repair can't help, the page says so and has **Delete Files** as its second
+row. That leads to a question of its own with **No** selected. Afterwards the
+desktop opens with an empty Home.
+
+`e2fsck` can also fail itself, for example without enough memory. That says
+nothing about the files. So the page only asks to restart the TV, and deleting
+is offered only if `e2fsck` fails again after another start. If it didn't run at
+all, that never counts.
 
 ## Limits
 
@@ -204,7 +259,10 @@ from a phone. Base tells `lumo-desktop` the choice right after its start and
 after each change, also while the desktop is paused. Until then, and for a
 choice that it doesn't know, nothing is allowed. If `lumo-desktop` can't take a
 permission back, the desktop ends. In the other direction it says only that some
-page wanted the Internet, never which one or where to.
+page wanted the Internet, never which one or where to. That page's connection
+waits in the tab until the answer, for five minutes at most, and the new relay
+takes it. Base doesn't report a no, so `lumo-desktop` takes the return of the
+keyboard and the mouse for it.
 
 A tab has a network of its own in which only the loopback is up. Before any
 program of a page runs, its first process listens on one port there and gives
@@ -221,11 +279,9 @@ program in its place.
 
 1. The messages above that need an answer. The TV also still turns off after ten
    minutes without a key, like with any other page of the Hub.
-2. Installing, updating and removing. The first way is a USB file signed with
-   the owner's key. Download comes later. An update keeps the old image until the
-   new one has shown a picture. Removing keeps Home unless the person chooses
-   otherwise, and says that it uses 512 MB. Desktop must stay out of Base's
-   table of programs, because Base deletes the folder of a missing one.
+2. `lumo-desktop` in a release, and installing from a download. Desktop must stay
+   out of Base's table of programs, because Base deletes the folder of a missing
+   one.
 3. Memory questions, standby and waiting updates.
 4. The address field and the buttons of the browser's window.
 5. The browser on the open web.

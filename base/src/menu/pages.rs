@@ -11,6 +11,7 @@
 #[cfg(feature = "bluetooth-setup")]
 use super::code::CodeRow;
 use super::date::{self, Draft, Unit};
+use super::desktop;
 use super::radio;
 use super::setup::SetupRow;
 use super::time;
@@ -22,7 +23,6 @@ use crate::language;
 use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
 use crate::settings::cast;
-use crate::settings::desktop;
 use crate::settings::general::{
     AUTO_POWER_OFF, BLUETOOTH, FULL_COLOR, HIDE_INPUT, LANGUAGE, PHONE_CONTROL, POWER_INDICATOR,
     POWER_MODE, ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE, VOLUME_CONTROL_DISPLAY,
@@ -90,8 +90,7 @@ pub(super) enum Place {
     Part(&'static Setting),
     Guest(usize),
     Radio(radio::Sheet),
-    /// What the optional desktop may do, see `settings::desktop`.
-    Desktop,
+    Desktop(desktop::Sheet),
     /// Google's terms, which come before the first use of Chromecast.
     Terms,
     /// The PIN and the inputs that need it. The PIN comes before this page, too.
@@ -115,6 +114,7 @@ pub(super) enum Entry {
     #[cfg(feature = "bluetooth-setup")]
     Code(CodeRow),
     Radio(radio::Action),
+    Desktop(desktop::Action),
     /// A setting, and the input that it is for.
     Setting(&'static Setting, Input),
     /// One value of a choice, on the page with all of them.
@@ -192,7 +192,7 @@ impl Place {
             Self::DateValues(_, unit) => unit.title(),
             Self::Part(setting) => setting.title,
             Self::Radio(sheet) => sheet.title(),
-            Self::Desktop => lumo_line::desktop::NAME,
+            Self::Desktop(sheet) => sheet.title(),
             Self::Guest(number) => match tv.guests().page(number) {
                 Some(page) => return language::tell(&page.title),
                 None => tv.guests().part(number).title,
@@ -234,7 +234,7 @@ impl Place {
             | Self::Parts
             | Self::Zones(_)
             | Self::Terms
-            | Self::Desktop
+            | Self::Desktop(_)
             | Self::Locks
             | Self::Pin(_)
             | Self::Audible(_)
@@ -366,7 +366,8 @@ impl Place {
                 if tv.parts().contains(&&PHONE_CONTROL) {
                     entries.push(Open(Self::Setup));
                 }
-                entries.extend(tv.offers_desktop().then_some(Open(Self::Desktop)));
+                let desktop = Open(Self::Desktop(desktop::Sheet::Main));
+                entries.extend(tv.desktop().has_program.then_some(desktop));
                 entries.extend([
                     Entry::TvName,
                     Setting(&LANGUAGE),
@@ -411,7 +412,7 @@ impl Place {
                 switch.into_iter().chain(own).chain(rows).collect()
             }
             Self::Guest(_) => self.guest_rows(tv).unwrap_or(vec![Entry::Silent]),
-            Self::Desktop => desktop::ALL.map(Setting).to_vec(),
+            Self::Desktop(sheet) => sheet.entries(tv),
             Self::Terms => vec![Entry::Refuse, Entry::Accept],
             Self::Locks if !tv.has_pin() => vec![Entry::NewPin],
             Self::Locks => {
@@ -468,6 +469,7 @@ impl Entry {
             #[cfg(feature = "bluetooth-setup")]
             Self::Code(row) => row.row(),
             Self::Radio(action) => action.row(tv),
+            Self::Desktop(action) => action.row(tv),
             Self::Open(Place::Reset) => {
                 let title = language::say("Reset to Factory Settings").into();
                 (title, Value::Page(String::new()))
@@ -568,6 +570,7 @@ impl Entry {
             #[cfg(feature = "bluetooth-setup")]
             Self::Code(row) => row.obstacle(tv),
             Self::Radio(action) => action.obstacle(tv),
+            Self::Desktop(action) => action.obstacle(tv),
             Self::Open(Place::Part(setting)) => tv.obstacle(setting),
             Self::Setting(setting, _) => tv.obstacle(setting),
             Self::Open(Place::Date(_)) | Self::SetClock(_) => date::obstacle(tv),
@@ -628,11 +631,14 @@ impl Entry {
             #[cfg(feature = "bluetooth-setup")]
             Self::Code(row) => return row.help(tv).into(),
             Self::Radio(action) => action.help(tv),
+            Self::Desktop(action) => action.help(tv),
             Self::Open(Place::Setup) => {
                 "Connect a phone or remove a lost one using the buttons on the TV."
             }
             Self::Open(Place::Part(setting)) => setting.help,
-            Self::Open(Place::Desktop) => "What the browser in Desktop may reach.",
+            Self::Open(Place::Desktop(_)) => {
+                "Install or remove Desktop, and choose what its browser may reach."
+            }
             Self::Open(Place::Time) => "What time it is, and how the TV shows it.",
             Self::Open(Place::Parts) => TIME_ZONE.help,
             Self::Open(Place::Zones(part)) => PARTS[part].about,

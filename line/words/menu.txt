@@ -3376,9 +3376,9 @@ The browser comes in a later version of Desktop.
 El navegador llegará en una versión posterior del escritorio.
 Le navigateur arrivera dans une prochaine version du bureau.
 
-What the browser in Desktop may reach.
-A qué puede acceder el navegador del escritorio.
-Ce que le navigateur du bureau peut atteindre.
+Install or remove Desktop, and choose what its browser may reach.
+Instale o quite el escritorio, y elija a qué accede su navegador.
+Installer ou retirer le bureau, et choisir ce que son navigateur atteint.
 
 For the browser in Desktop. Websites are riskier on this TV than on a current computer, because its Linux is from 2013.
 Para el navegador del escritorio. Las webs son más peligrosas en esta TV que en una computadora actual, porque su Linux es de 2013.
@@ -3484,9 +3484,153 @@ The files of Desktop are repaired.
 Los archivos del escritorio están reparados.
 Les fichiers du bureau sont réparés.
 
-The files of Desktop can’t be checked now. Restart the TV and try again.
-No se pueden comprobar los archivos del escritorio ahora. Reinicie la TV e inténtelo de nuevo.
-Les fichiers du bureau ne peuvent pas être vérifiés maintenant. Redémarrez la TV et réessayez.
+Installing Desktop
+Instalando el escritorio
+Installation du bureau
+
+Working on Desktop
+Trabajando en el escritorio
+Bureau en cours
+
+Update From USB
+Actualizar desde USB
+Mettre à jour depuis USB
+
+Remove Desktop
+Quitar el escritorio
+Retirer le bureau
+
+Remove Desktop?
+¿Quitar el escritorio?
+Retirer le bureau ?
+
+Remove and Keep Files
+Quitar y conservar archivos
+Retirer, garder les fichiers
+
+Remove and Delete Files
+Quitar y borrar archivos
+Retirer, effacer les fichiers
+
+Delete Files
+Borrar archivos
+Supprimer les fichiers
+
+Delete Files of Desktop
+Borrar archivos del escritorio
+Effacer les fichiers du bureau
+
+Delete Files?
+¿Borrar los archivos?
+Supprimer les fichiers ?
+
+Deletes all documents, downloads and browser data of Desktop. This cannot be undone.
+Borra todos los documentos, descargas y datos web del escritorio. No se puede deshacer.
+Efface tous les documents, téléchargements et données web du bureau. C’est irréversible.
+
+Needs a USB drive with lumo-desktop.bin, signed for this TV. Files that you have in Desktop stay.
+Necesita una memoria USB con lumo-desktop.bin, firmado para esta TV. Sus archivos del escritorio se conservan.
+Il faut une clé USB avec lumo-desktop.bin, signé pour cette TV. Vos fichiers du bureau restent.
+
+Its files can stay on the TV, where they use 512 MB. They are back when you install it again.
+Sus archivos pueden quedarse en la TV, donde ocupan 512 MB. Vuelven cuando lo instale de nuevo.
+Ses fichiers peuvent rester sur la TV, où ils occupent 512 Mo. Ils reviennent si vous le réinstallez.
+
+You can install it again from a USB drive.
+Puede instalarlo de nuevo desde una memoria USB.
+Vous pourrez le réinstaller depuis une clé USB.
+
+Leave the USB drive in the TV. You can leave this page.
+Deje la memoria USB en la TV. Puede salir de esta página.
+Laissez la clé USB dans la TV. Vous pouvez quitter cette page.
+
+Leave the TV plugged in. You can leave this page.
+No desenchufe la TV. Puede salir de esta página.
+Laissez la TV branchée. Vous pouvez quitter cette page.
+
+Lumo is still working on Desktop.
+Lumo aún trabaja en el escritorio.
+Lumo travaille encore sur le bureau.
+
+Desktop is open. Choose Return to Hub in its start menu first.
+El escritorio está abierto. Elija antes Return to Hub en su menú de inicio.
+Le bureau est ouvert. Choisissez d’abord Return to Hub dans son menu de démarrage.
+
+Desktop is installed. Open it in Lumo Hub.
+El escritorio está instalado. Ábralo en Lumo Hub.
+Le bureau est installé. Ouvrez-le dans Lumo Hub.
+
+This version of Desktop is already installed.
+Esta versión del escritorio ya está instalada.
+Cette version du bureau est déjà installée.
+
+Put a USB drive with lumo-desktop.bin into the TV.
+Conecte a la TV una memoria USB con lumo-desktop.bin.
+Branchez à la TV une clé USB avec lumo-desktop.bin.
+
+The USB drive has no file lumo-desktop.bin.
+La memoria USB no tiene el archivo lumo-desktop.bin.
+La clé USB ne contient pas lumo-desktop.bin.
+
+lumo-desktop.bin is damaged or not signed for this TV. Nothing was changed.
+lumo-desktop.bin está dañado o no está firmado para esta TV. No se ha cambiado nada.
+lumo-desktop.bin est endommagé ou n’est pas signé pour cette TV. Rien n’a été modifié.
+
+lumo-desktop.bin is for another version of Lumo TV. Nothing was changed.
+lumo-desktop.bin es para otra versión de Lumo TV. No se ha cambiado nada.
+lumo-desktop.bin est pour une autre version de Lumo TV. Rien n’a été modifié.
+
+The USB drive can’t be read. Nothing was changed.
+No se puede leer la memoria USB. No se ha cambiado nada.
+La clé USB est illisible. Rien n’a été modifié.
+
+Desktop is removed. Its files stay on the TV.
+El escritorio se ha quitado. Sus archivos siguen en la TV.
+Le bureau est retiré. Ses fichiers restent sur la TV.
+
+Desktop and its files are deleted.
+El escritorio y sus archivos se han borrado.
+Le bureau et ses fichiers sont supprimés.
+
+The files of Desktop are deleted.
+Los archivos del escritorio se han borrado.
+Les fichiers du bureau sont supprimés.
+
+Desktop can’t be installed now. Restart the TV and try again.
+El escritorio no se puede instalar ahora. Reinicie la TV e inténtelo de nuevo.
+Le bureau ne peut pas être installé maintenant. Redémarrez la TV et réessayez.
+
+Desktop can’t be deleted now. Restart the TV and try again.
+El escritorio no se puede borrar ahora. Reinicie la TV e inténtelo de nuevo.
+Le bureau ne peut pas être supprimé maintenant. Redémarrez la TV et réessayez.
+
+Desktop is for another version of Lumo TV. Update it in the menu under System.
+El escritorio es para otra versión de Lumo TV. Actualícelo en el menú, en Sistema.
+Le bureau est pour une autre version de Lumo TV. Mettez-le à jour dans le menu, sous Système.
+
+The new Desktop didn’t start. The one before is back.
+El escritorio nuevo no se inició. Ha vuelto el anterior.
+Le nouveau bureau n’a pas démarré. L’ancien est de retour.
+
+Deleting the files of Desktop…
+Borrando los archivos del escritorio…
+Suppression des fichiers du bureau…
+
+Desktop then opens with empty folders.
+El escritorio se abre después con las carpetas vacías.
+Le bureau s’ouvre ensuite avec des dossiers vides.
+
+Another page asks first. Desktop can then open again.
+Antes pregunta otra página. Después el escritorio vuelve a abrirse.
+Une autre page demande d’abord. Le bureau peut ensuite s’ouvrir.
+
+The files of Desktop can’t be checked now
+No se pueden comprobar los archivos del escritorio
+Les fichiers du bureau ne peuvent pas être vérifiés
+
+Restart the TV and try again.
+Reinicie la TV e inténtelo de nuevo.
+Redémarrez la TV et réessayez.
 
 # Lumo Player
 

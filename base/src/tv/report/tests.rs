@@ -95,7 +95,7 @@ fn everything_in_the_menu_is_described() {
         &crate::settings::general::BLUETOOTH,
         &crate::settings::cast::GOOGLE_TERMS,
     ]);
-    assistant.tv.desktop_installed(true);
+    assistant.tv.desktop_found(lumo_line::desktop::Found::ALL);
     let settings = assistant.settings();
     let paths: Vec<_> = settings
         .iter()

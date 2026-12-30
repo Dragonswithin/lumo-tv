@@ -35,10 +35,13 @@ pub const FOLDER: &str = "/data/lumo-extras/desktop";
 pub const PLACE: &str = "desktop";
 /// In `FOLDER`. The installer writes it last.
 pub const STAMP: &str = "installed";
-/// In `FOLDER` too: everything a person keeps, and its draft while it is made. A reset of the
-/// TV deletes both and leaves the desktop itself installed.
+/// In `FOLDER` too: everything a person keeps, its draft while it is made, and a note about a
+/// repair that has failed. A reset of the TV deletes all three and leaves the desktop itself
+/// installed.
 pub const HOME: &str = "home.ext4";
 pub const HOME_DRAFT: &str = "home.new";
+pub const HOME_NOTE: &str = "home.failed";
+pub const HOME_FILES: [&str; 3] = [HOME, HOME_DRAFT, HOME_NOTE];
 
 pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 1080;
@@ -126,10 +129,14 @@ pub enum Why {
     DidNotStart = 8,
     Crashed = 9,
     Other = 10,
+    /// The installed desktop is for another version of Lumo TV.
+    OtherVersion = 11,
+    /// The new image of an update didn't start. The one before is back.
+    UpdateFailed = 12,
 }
 
 impl Why {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::NotInstalled,
         Self::WrongStamp,
         Self::InUse,
@@ -140,46 +147,106 @@ impl Why {
         Self::DidNotStart,
         Self::Crashed,
         Self::Other,
+        Self::OtherVersion,
+        Self::UpdateFailed,
     ];
 }
 
-/// Work on a damaged file with everything a person keeps, while no desktop runs. Base starts
-/// the desktop program with this one word.
+/// Work on the installed desktop while none runs. Base starts the desktop program with this one
+/// word. The answer is the program's exit status, see `Outcome`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Care {
-    /// Changes nothing.
+pub enum Job {
+    /// Look for damage in the file with everything a person keeps. Changes nothing.
     Check,
     /// Only after a question on the TV, because something can be lost.
     Repair,
+    /// Take the desktop from a USB drive, also as an update. The program writes how far it is
+    /// to its standard output: a line with each new percent.
+    Install,
+    /// Keeps what a person keeps.
+    Remove,
+    /// Delete only that, or all of it with the desktop. Both need a question on the TV.
+    DeleteFiles,
+    RemoveAll,
 }
 
-impl Care {
+impl Job {
+    pub const ALL: [Self; 6] = [
+        Self::Check,
+        Self::Repair,
+        Self::Install,
+        Self::Remove,
+        Self::DeleteFiles,
+        Self::RemoveAll,
+    ];
+
     pub fn word(self) -> &'static str {
         match self {
             Self::Check => "check",
             Self::Repair => "repair",
+            Self::Install => "install",
+            Self::Remove => "remove",
+            Self::DeleteFiles => "delete-files",
+            Self::RemoveAll => "remove-all",
         }
+    }
+
+    pub fn from_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|job| job.word() == word)
     }
 }
 
-/// What `lumo-desktop check` or `lumo-desktop repair` says about the file with everything a
-/// person keeps. It is the program's exit status. Any other status is a failure that says
-/// nothing about the file.
+/// How a `Job` ended, as the exit status. Any other status is a failure that says nothing
+/// about the desktop or its files.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Health {
+pub enum Outcome {
     /// Only after a repair: a second check found nothing.
     Sound = 20,
     /// Only after a check, which changed nothing.
     Repairable = 21,
-    /// The program for repairs can't help, or couldn't repair all of it.
+    /// The program for repairs couldn't repair all of it, or failed again after a new start.
     Hopeless = 22,
+    /// That program ran and failed itself. A new start of the TV may help.
+    Failing = 23,
+    /// Removed or deleted.
+    Gone = 24,
+    /// From here on only after `Install`.
+    Installed = 30,
+    /// The same one is there already, whole.
+    SameVersion = 31,
+    NoDrive = 32,
+    /// The drive has no file with this name.
+    NoFile = 33,
+    /// It is damaged, or the owner of this TV has not signed it.
+    NotOwners = 34,
+    /// It is for another version of Lumo TV.
+    OtherVersion = 35,
+    NoSpace = 36,
+    /// The drive can't be read, or somebody has pulled it out.
+    DriveFailed = 37,
 }
 
-impl Health {
+impl Outcome {
+    pub const ALL: [Self; 13] = [
+        Self::Sound,
+        Self::Repairable,
+        Self::Hopeless,
+        Self::Failing,
+        Self::Gone,
+        Self::Installed,
+        Self::SameVersion,
+        Self::NoDrive,
+        Self::NoFile,
+        Self::NotOwners,
+        Self::OtherVersion,
+        Self::NoSpace,
+        Self::DriveFailed,
+    ];
+
     pub fn from_status(code: i32) -> Option<Self> {
-        [Self::Sound, Self::Repairable, Self::Hopeless]
+        Self::ALL
             .into_iter()
-            .find(|&health| health as i32 == code)
+            .find(|&outcome| outcome as i32 == code)
     }
 }
 
@@ -371,11 +438,33 @@ fn bytes(words: Words) -> [u8; 16] {
     raw
 }
 
-/// Whether Base should offer it at all. The desktop program itself checks much more.
-pub fn is_installed(program: &Path, folder: &Path) -> bool {
-    [program, &folder.join(STAMP)]
-        .iter()
-        .all(|path| path.symlink_metadata().is_ok_and(|m| m.is_file()))
+/// What is there, for what Base offers. The desktop program itself checks much more.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Found {
+    /// Without `PROGRAM` there is no word about a desktop.
+    pub has_program: bool,
+    pub is_installed: bool,
+    /// What a person has kept. It can also be left from a desktop that was removed.
+    pub has_files: bool,
+}
+
+impl Found {
+    /// A desktop that somebody has used.
+    pub const ALL: Self = Self {
+        has_program: true,
+        is_installed: true,
+        has_files: true,
+    };
+
+    pub fn look(program: &Path, folder: &Path) -> Self {
+        let is_file = |path: &Path| path.symlink_metadata().is_ok_and(|m| m.is_file());
+        let has_program = is_file(program);
+        Self {
+            has_program,
+            is_installed: has_program && is_file(&folder.join(STAMP)),
+            has_files: is_file(&folder.join(HOME)),
+        }
+    }
 }
 
 /// One byte with one open file. With `image`, it has to be a whole picture that the
@@ -547,7 +636,7 @@ mod tests {
             [2, 0, 0, 0],
             [2, 4097, 0, 0],
             [1, 1280, 720, 0],
-            [7, 11, 0, 0],
+            [7, 13, 0, 0],
             [8, 1, 0, 0],
             [9, 1, 0, 0],
             [10, 0, 0, 0],
@@ -596,11 +685,22 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("lumo-desktop-card-{}", std::process::id()));
         std::fs::create_dir_all(&folder)?;
         let program = folder.join("program");
-        assert!(!is_installed(&program, &folder));
-        std::fs::write(&program, "")?;
-        assert!(!is_installed(&program, &folder));
+        let found = |has_program, is_installed, has_files| {
+            let expected = Found {
+                has_program,
+                is_installed,
+                has_files,
+            };
+            assert_eq!(Found::look(&program, &folder), expected);
+        };
+        found(false, false, false);
         std::fs::write(folder.join(STAMP), "")?;
-        assert!(is_installed(&program, &folder));
+        found(false, false, false);
+        std::fs::write(&program, "")?;
+        found(true, true, false);
+        std::fs::write(folder.join(HOME), "")?;
+        std::fs::remove_file(folder.join(STAMP))?;
+        found(true, false, true);
         std::fs::remove_dir_all(folder)
     }
 }

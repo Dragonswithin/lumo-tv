@@ -7,10 +7,12 @@ license = "GPL-2.0-or-later"
 description = "A small desktop as an optional extra of Lumo TV: its session, pause, picture and disks"
 
 [features]
-default = ["inside"]
+default = ["inside", "install"]
 # The helper that runs in the desktop itself and speaks Wayland. It needs libxkbcommon from
 # the image. The program for the TV is built without it and needs no shared library.
 inside = []
+# The program for the TV. The helper in the image needs neither the signature nor the drive.
+install = ["dep:lumo-first", "dep:lumo-start", "dep:ring"]
 # Private loopback fixtures of the relay's tests. No program for the TV has them.
 relay-fixture = []
 dns-fixture = ["relay-fixture"]
@@ -18,6 +20,7 @@ dns-fixture = ["relay-fixture"]
 [[bin]]
 name = "lumo-desktop"
 path = "src/main.rs"
+required-features = ["install"]
 
 [[bin]]
 name = "bridge-guest"
@@ -25,8 +28,11 @@ required-features = ["inside"]
 
 [dependencies]
 libc = "0.2"
+lumo-first = { path = "../first", optional = true }
 lumo-line = { path = "../line" }
+lumo-start = { path = "../start", optional = true }
 lumo-net = { path = "../net" }
+ring = { version = "0.17", default-features = false, optional = true }
 
 [profile.release]
 lto = true

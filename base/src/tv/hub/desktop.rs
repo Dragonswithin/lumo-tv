@@ -10,11 +10,12 @@
 //!
 //! `controls` decides which reports of a keyboard and a mouse the desktop gets. `sheet` has the
 //! pages before it opens: `controls` that about a missing keyboard, `repair` those about a
-//! damaged file. `internet` has the question for a page that needs the Internet.
+//! damaged file. `internet` has the question for a page that needs the Internet. `work` keeps
+//! what is done to the installed desktop, such as an update.
 use super::{HUB, Input, Key, Row, Tv, Value};
 use crate::language;
 use crate::view::WebView;
-use lumo_line::desktop::{Access, CARD, NAME, Why};
+use lumo_line::desktop::{Access, CARD, Found, Job, NAME, Why};
 use lumo_line::web::Frame;
 use std::time::{Duration, Instant};
 
@@ -28,8 +29,9 @@ const LIMIT: Duration = Duration::from_secs(50);
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::tv) struct Desktop {
-    is_installed: bool,
+    found: Found,
     run: Option<Run>,
+    work: Option<work::Work>,
     /// A keyboard or a mouse is connected over USB.
     is_wired: bool,
     reports: controls::Reports,
@@ -95,6 +97,10 @@ fn words(why: Why) -> &'static str {
         Why::NoMemory => "Desktop needs more free memory. Restart the TV and try again.",
         Why::DidNotStart => "Desktop didn’t start. Try opening it again.",
         Why::Crashed => "Desktop closed unexpectedly.",
+        Why::OtherVersion => {
+            "Desktop is for another version of Lumo TV. Update it in the menu under System."
+        }
+        Why::UpdateFailed => "The new Desktop didn’t start. The one before is back.",
         Why::LoopBusy | Why::Other => "Desktop can’t open now. Restart the TV and try again.",
     }
 }
@@ -110,16 +116,24 @@ impl Tv {
     }
 
     /// The local inventory. It comes before that of the web apps, which fills the page.
-    pub fn desktop_installed(&mut self, is_installed: bool) {
-        self.desktop.is_installed = is_installed;
+    pub fn desktop_found(&mut self, found: Found) {
+        self.desktop.found = found;
+    }
+
+    /// What is there, for the menu.
+    pub(crate) fn desktop(&self) -> Found {
+        self.desktop.found
     }
 
     pub(crate) fn offers_desktop(&self) -> bool {
-        self.desktop.is_installed
+        self.desktop.found.is_installed
     }
 
     /// Somebody has chosen the card. A paused desktop goes on with its last picture.
     pub(super) fn open_desktop(&mut self, now: Instant) {
+        if self.wait_for_desktop_work(now) {
+            return;
+        }
         let Some(visit) = &mut self.hub else { return };
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         visit.desktop = true;
@@ -221,7 +235,7 @@ impl Tv {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
         }
         if why == Some(Why::HomeDamaged) && was_seen {
-            return self.check_desktop();
+            return self.begin_desktop_work(Job::Check);
         }
         // Nobody who watches something else needs to know now. The card says that it is not
         // paused any more.
@@ -276,3 +290,4 @@ mod repair;
 pub(super) mod sheet;
 #[cfg(test)]
 mod tests;
+mod work;

@@ -91,6 +91,7 @@ impl Visit {
             (self.name, self.page, self.focus) = (sheet.name, sheet.page, sheet.focus);
             self.presented = false;
             // The inventory may have changed meanwhile.
+            self.card_keep();
             self.read_web = true;
         }
     }
@@ -109,7 +110,7 @@ impl Tv {
             Key::Ok if !visit.presented => return,
             Key::Ok if visit.focus == Some(1) => {
                 return match sheet.step {
-                    Step::Repair(_) => self.repair_desktop(),
+                    Step::Repair(step) => self.answer_repair(step, now),
                     Step::NoControls { .. } => self.open_awaited_desktop(now),
                     Step::Internet(_) => self.allow_internet(now),
                 };

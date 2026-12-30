@@ -3,12 +3,13 @@
 //!
 //! - `installed` is the stamp: interface number, size and SHA-256 of the image.
 //! - `<SHA-256>.squashfs` is the image. An update adds a second one and then replaces the
-//!   stamp with one rename, so a power cut leaves the old desktop or the new one.
+//!   stamp with one rename, so a power cut leaves the old desktop or the new one. `versions`
+//!   does that and keeps the way back in `before`.
 //! - `home.ext4` holds the person's files, see `home`.
 //! - `mnt` is the empty mount point of `place`.
 //!
 //! Opening compares owner, size and stamp. It doesn't read 200 MB each time. The full
-//! check belongs to the installer. `Store` holds a lock on the folder while it lives.
+//! check belongs to `install`. `Store` holds a lock on the folder while it lives.
 //! The lock ends with the process, also after a crash.
 use crate::trouble::Trouble;
 pub use lumo_line::desktop::FOLDER;
@@ -23,23 +24,29 @@ use std::path::{Path, PathBuf};
 /// of its programs and the folders that get mounted over. Raise it with any of them.
 pub const INTERFACE: u32 = 1;
 
+mod versions;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Stamp {
+    pub interface: u32,
     pub bytes: u64,
     pub sha256: String,
 }
 
 impl Stamp {
-    /// Exactly the three lines of `text`. Anything else is a stamp of another program.
+    /// Exactly the three lines of `text`. Anything else is no stamp of ours.
     pub fn read(text: &str) -> Option<Self> {
         let mut lines = text.strip_suffix('\n')?.split('\n');
         let mut field = |name: &str| lines.next()?.strip_prefix(name)?.strip_prefix(' ');
-        let interface = field("interface")?;
+        let interface = field("interface")?.parse::<u32>().ok()?;
         let bytes = field("bytes")?.parse::<u64>().ok()?;
         let sha256 = field("sha256")?.to_owned();
-        let stamp = Self { bytes, sha256 };
-        (interface == INTERFACE.to_string()
-            && stamp.sha256.len() == 64
+        let stamp = Self {
+            interface,
+            bytes,
+            sha256,
+        };
+        (stamp.sha256.len() == 64
             && stamp
                 .sha256
                 .bytes()
@@ -50,8 +57,8 @@ impl Stamp {
 
     pub fn text(&self) -> String {
         format!(
-            "interface {INTERFACE}\nbytes {}\nsha256 {}\n",
-            self.bytes, self.sha256
+            "interface {}\nbytes {}\nsha256 {}\n",
+            self.interface, self.bytes, self.sha256
         )
     }
 
@@ -103,22 +110,32 @@ impl Store {
 
     /// The image that the stamp names, open for reading only.
     pub fn image(&self) -> Result<File, Trouble> {
-        let mut text = String::new();
-        // The limit is far above a real stamp. A longer file fails the comparison.
-        match self.file(STAMP) {
-            Ok(file) => file.take(512).read_to_string(&mut text),
-            Err(Trouble::Other(e)) if e.kind() == ErrorKind::NotFound => {
-                return Err(Trouble::NotInstalled);
-            }
-            Err(e) => return Err(e),
+        let stamp = self.stamp(STAMP)?.ok_or(Trouble::NotInstalled)?;
+        self.image_of(&stamp)
+    }
+
+    fn image_of(&self, stamp: &Stamp) -> Result<File, Trouble> {
+        if stamp.interface != INTERFACE {
+            return Err(Trouble::OtherVersion);
         }
-        .map_err(|_| Trouble::WrongStamp)?;
-        let stamp = Stamp::read(&text).ok_or(Trouble::WrongStamp)?;
         let image = self.file(&stamp.image()).map_err(|_| Trouble::WrongStamp)?;
         if image.metadata()?.len() != stamp.bytes {
             return Err(Trouble::WrongStamp);
         }
         Ok(image)
+    }
+
+    /// None if there is no such file. One with something else in it is an error.
+    fn stamp(&self, name: &str) -> Result<Option<Stamp>, Trouble> {
+        let mut text = String::new();
+        // The limit is far above a real stamp. A longer file fails the comparison.
+        match self.file(name) {
+            Ok(file) => file.take(512).read_to_string(&mut text),
+            Err(Trouble::Other(e)) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        }
+        .map_err(|_| Trouble::WrongStamp)?;
+        Stamp::read(&text).map(Some).ok_or(Trouble::WrongStamp)
     }
 
     fn file(&self, name: &str) -> Result<File, Trouble> {
@@ -175,6 +192,7 @@ pub(crate) mod tests {
     fn installed(name: &str) -> (Folder, Stamp) {
         let folder = Folder::new(name);
         let stamp = Stamp {
+            interface: INTERFACE,
             bytes: 9,
             sha256: "0123456789abcdef".repeat(4),
         };
@@ -202,7 +220,7 @@ pub(crate) mod tests {
         let right = stamp.text();
         for text in [
             String::new(),
-            right.replace("interface 1", "interface 2"),
+            right.replace("interface 1", "interface 01"),
             right.replace("bytes 9", "bytes 10"),
             right.replace("bytes 9", "bytes 09"),
             right.replace("sha256 0", "sha256 1"),
@@ -216,6 +234,9 @@ pub(crate) mod tests {
             let found = store.image();
             assert!(matches!(found, Err(Trouble::WrongStamp)), "{text:?}");
         }
+        let other = right.replace("interface 1", "interface 2");
+        fs::write(folder.0.join(STAMP), other).unwrap();
+        assert!(matches!(store.image(), Err(Trouble::OtherVersion)));
         fs::write(folder.0.join(STAMP), &right).unwrap();
         assert!(store.image().is_ok());
 

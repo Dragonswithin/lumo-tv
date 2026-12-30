@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Checks a damaged Home, and repairs it after a question on the TV. Base starts
-//! `lumo-desktop check` and `lumo-desktop repair` for it, see `Health` in
+//! `lumo-desktop check` and `lumo-desktop repair` for it, see `Outcome` in
 //! `lumo_line::desktop` for the answers.
 //!
 //! The work is done by `e2fsck` from the image, as `/sbin/e2fsck` there. It gets Home as a
@@ -13,12 +13,17 @@
 //!
 //! A repair isn't ended early and doesn't need Base. If the power goes, the next opening
 //! finds the damage again.
+//!
+//! `e2fsck` can also fail itself, for example without enough memory. That says nothing about
+//! the files. The first time the answer is to start the TV again, and a note in the `Store`
+//! remembers which start that was. Only when it fails after another start too is Home given up.
 use crate::disk::{self, take};
 use crate::place::{self, PATIENCE, SYSTEM};
 use crate::store::Store;
 use crate::trouble::Trouble;
 use crate::{home, offline, policy};
-use lumo_line::desktop::{Care, Health};
+use lumo_line::desktop::{HOME_NOTE, Job, Outcome};
+use std::fs;
 use std::io::{Error, ErrorKind, Result};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
@@ -31,12 +36,14 @@ use std::time::{Duration, Instant};
 const LONGEST_CHECK: Duration = Duration::from_secs(120);
 /// `e2fsck` needs a few MB for a disk of this size.
 const MEMORY: libc::rlim_t = 128 << 20;
+/// Another number after each start of the kernel.
+const START: &str = "/proc/sys/kernel/random/boot_id";
 
-/// Only once, in a process with a single thread.
-pub fn run(store: &Store, care: Care) -> std::result::Result<Health, Trouble> {
+/// Only once, in a process with a single thread. `job` is a check or a repair.
+pub fn run(store: &Store, job: Job) -> std::result::Result<Outcome, Trouble> {
     let image = store.image()?;
     let home = match home::damaged(store.folder()) {
-        Err(Trouble::HomeDamaged) => return Ok(Health::Hopeless),
+        Err(Trouble::HomeDamaged) => return Ok(Outcome::Hopeless),
         found => found?,
     };
     offline::isolate(libc::CLONE_NEWIPC)?;
@@ -47,19 +54,46 @@ pub fn run(store: &Store, care: Care) -> std::result::Result<Health, Trouble> {
     place::small(&folder)?;
     place::node(&folder.join("home"), disk::HOME)?;
 
-    if care == Care::Repair {
+    let failed = || Ok(failed(store.folder(), &fs::read_to_string(START)?)?);
+    if job == Job::Repair {
         let held = take(&loops, disk::HOME, &home, false, PATIENCE)?;
         let code = e2fsck(&system, "-y", None)?;
         // The last one who closes the device writes it out to the file.
         drop(held);
         home.sync_all()?;
-        if code & !(REPAIRED | RESTART) != 0 {
-            return Ok(Health::Hopeless);
+        if said(code)? == Said::Failed {
+            return failed();
         }
     }
     let _held = take(&loops, disk::HOME, &home, true, PATIENCE)?;
-    let code = e2fsck(&system, "-n", Some(LONGEST_CHECK))?;
-    health(care, code)
+    let said = said(e2fsck(&system, "-n", Some(LONGEST_CHECK))?)?;
+    if said == Said::Failed {
+        return failed();
+    }
+    // It works, so an earlier failure doesn't count any more.
+    let _ = fs::remove_file(store.folder().join(HOME_NOTE));
+    Ok(match (job, said) {
+        (Job::Repair, Said::Clean) => Outcome::Sound,
+        (Job::Repair, _) => Outcome::Hopeless,
+        // The kernel's own note about an error stays in Home until a repair, so a check
+        // without a finding still leads to one.
+        _ => Outcome::Repairable,
+    })
+}
+
+/// `start` is the present start of the TV.
+fn failed(folder: &Path, start: &str) -> Result<Outcome> {
+    let note = folder.join(HOME_NOTE);
+    match fs::read_to_string(&note) {
+        // A power cut can have left an empty one.
+        Ok(earlier) if !earlier.is_empty() && earlier != start => return Ok(Outcome::Hopeless),
+        Err(e) if e.kind() != ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    fs::write(&note, start)?;
+    fs::File::open(&note)?.sync_all()?;
+    fs::File::open(folder)?.sync_all()?;
+    Ok(Outcome::Failing)
 }
 
 // The bits of its exit status, from the manual of e2fsck.
@@ -68,15 +102,24 @@ const RESTART: i32 = 2;
 const DAMAGED: i32 = 4;
 const FAILED: i32 = 8;
 
-/// What the check at the end of both says. The kernel's own note about an error stays in
-/// Home until a repair, so a check without a finding still leads to one.
-fn health(care: Care, code: i32) -> std::result::Result<Health, Trouble> {
-    Ok(match (care, code) {
-        (Care::Repair, 0) => Health::Sound,
-        (Care::Check, 0 | DAMAGED) => Health::Repairable,
-        (_, _) if code & !(REPAIRED | RESTART | DAMAGED | FAILED) == 0 => Health::Hopeless,
-        _ => return Err(Error::other("e2fsck didn't run").into()),
-    })
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Said {
+    /// Also after it has repaired something.
+    Clean,
+    Damaged,
+    Failed,
+}
+
+/// An error if it never ran: wrong options, no such program, or somebody has ended it.
+fn said(code: i32) -> Result<Said> {
+    match code {
+        _ if code & !(REPAIRED | RESTART | DAMAGED | FAILED) != 0 => {
+            Err(Error::other("e2fsck didn't run"))
+        }
+        _ if code & FAILED != 0 => Ok(Said::Failed),
+        _ if code & DAMAGED != 0 => Ok(Said::Damaged),
+        _ => Ok(Said::Clean),
+    }
 }
 
 fn e2fsck(system: &Path, how: &str, longest: Option<Duration>) -> Result<i32> {
@@ -153,21 +196,36 @@ fn confine(root: &std::ffi::CStr) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::tests::Folder;
 
     #[test]
-    fn only_a_clean_second_check_makes_home_sound() {
-        let of = |care, code| health(care, code).ok();
-        assert_eq!(of(Care::Repair, 0), Some(Health::Sound));
-        assert_eq!(of(Care::Check, 0), Some(Health::Repairable));
-        assert_eq!(of(Care::Check, 4), Some(Health::Repairable));
-        assert_eq!(of(Care::Repair, 4), Some(Health::Hopeless));
-        for care in [Care::Check, Care::Repair] {
-            assert_eq!(of(care, 8), Some(Health::Hopeless));
-            assert_eq!(of(care, 12), Some(Health::Hopeless));
-            // Wrong options, ended by a person, and no such program.
-            for code in [16, 32, 126, 127, 128] {
-                assert_eq!(of(care, code), None, "{code}");
-            }
+    fn a_program_that_never_ran_says_nothing_about_the_files() {
+        for (code, meaning) in [
+            (0, Said::Clean),
+            (REPAIRED | RESTART, Said::Clean),
+            (DAMAGED, Said::Damaged),
+            (REPAIRED | DAMAGED, Said::Damaged),
+            (FAILED, Said::Failed),
+            (DAMAGED | FAILED, Said::Failed),
+        ] {
+            assert_eq!(said(code).unwrap(), meaning, "{code}");
         }
+        // Wrong options, ended by a person, and no such program.
+        for code in [16, 32, 126, 127, 128] {
+            assert!(said(code).is_err(), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_failure_counts_only_after_another_start_of_the_tv() {
+        let folder = Folder::new("failed");
+        for _ in 0..2 {
+            assert_eq!(failed(&folder.0, "one").unwrap(), Outcome::Failing);
+        }
+        for _ in 0..2 {
+            assert_eq!(failed(&folder.0, "two").unwrap(), Outcome::Hopeless);
+        }
+        fs::write(folder.0.join(HOME_NOTE), "").unwrap();
+        assert_eq!(failed(&folder.0, "two").unwrap(), Outcome::Failing);
     }
 }

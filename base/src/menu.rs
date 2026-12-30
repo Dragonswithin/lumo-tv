@@ -4,7 +4,7 @@
 //! `Menu` knows the open pages and which row has the focus. What is on the pages is in
 //! `pages`. `time` has the time zones and `date` what sets the clock by hand. Some pages
 //! come from Lumo's other programs: `guests` keeps them and `visit` says what the menu does
-//! with them. `lock` asks for the PIN of the locked inputs. `code` is the page for a first pairing over
+//! with them. `desktop` has the pages of the optional desktop. `lock` asks for the PIN of the locked inputs. `code` is the page for a first pairing over
 //! Bluetooth, which no release has. `index` lists what all pages together have to offer. `Tv` passes on the keys
 //! and closes the menu when it is over.
 //!
@@ -37,6 +37,7 @@ use visit::has_pages;
 #[cfg(feature = "bluetooth-setup")]
 mod code;
 mod date;
+mod desktop;
 pub mod guests;
 pub mod index;
 mod lock;
@@ -621,6 +622,10 @@ impl Menu {
     fn choose(&mut self, entry: Entry, tv: &mut Tv, now: Instant) -> Option<Order> {
         match entry {
             Entry::Radio(action) => {
+                action.choose(self, tv, now);
+                None
+            }
+            Entry::Desktop(action) => {
                 action.choose(self, tv, now);
                 None
             }

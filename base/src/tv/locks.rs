@@ -18,6 +18,7 @@ use crate::lock::{self, Kept};
 use crate::menu::Menu;
 use crate::settings::Settings;
 use crate::settings::general::{CURRENT_INPUT, HIDE_INPUT};
+use lumo_line::desktop::Job;
 use std::time::{Duration, Instant};
 
 /// What the PIN is for.
@@ -29,6 +30,8 @@ pub enum Goal {
     /// The page that changes the PIN and the locks.
     Locks,
     Reset,
+    /// Work on the desktop that deletes what somebody keeps there.
+    Desktop(Job),
 }
 
 /// What came of a PIN that somebody has typed.
