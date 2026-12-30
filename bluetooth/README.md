@@ -34,9 +34,14 @@ to logs, the phone, a web page or an assistant. Dropping a connection
 cancels the device's live input. Each app decides whether it accepts
 controller reports.
 
-A 30-second search lists at most eight HID devices. A person selects a
-device before the first connection. The service checks the encrypted
-link and the HID report map before saving a new device. It reads each
+A 30-second search lists at most eight HID devices. Only a person starting
+Search requests scan responses, for 90 ms every 120 ms. A name that
+arrives later updates the same row. Starting another search clears all
+earlier results. After enabling input, losing a connection or selecting
+Reconnect, passive listening takes 30 ms every 120 ms for 30 seconds,
+then 10.625 ms every 640 ms. A person selects a device before the first
+connection. The service checks the encrypted link and the HID report map
+before saving a new device. It reads each
 report ID from the corresponding Report Reference and uses the map for
 its fields. Battery information is optional.
 

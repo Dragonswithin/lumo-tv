@@ -26,7 +26,7 @@ use std::pin::{Pin, pin};
 use std::sync::mpsc;
 use std::task::{Context, Poll};
 use std::thread;
-use survey::{Peer, Survey};
+use survey::{Peer, Reconnect, Survey};
 use trouble_host::prelude::*;
 
 type Controller = ExternalController<wire::Wire, 1>;
@@ -83,6 +83,7 @@ struct Service<'a, 's> {
     socket: &'a UnixStream,
     mail: &'a Mail,
     search: Option<Instant>,
+    reconnect: Reconnect,
     nearby: Vec<Peer>,
     issue: Option<Issue>,
     opening: Option<Target>,
@@ -187,6 +188,9 @@ impl Service<'_, '_> {
                 self.abort(slot)?;
             }
         }
+        if enabled && !self.inputs {
+            self.reconnect = Reconnect::recent();
+        }
         self.inputs = enabled;
         Ok(())
     }
@@ -283,6 +287,8 @@ impl Service<'_, '_> {
                     || self.tasks[slot].is_some()
                 {
                     self.issue = Some(Issue::Busy);
+                } else {
+                    self.reconnect = Reconnect::recent();
                 }
             }
         }
@@ -357,6 +363,9 @@ impl Service<'_, '_> {
     }
 
     fn ended(&mut self, slot: usize, reason: End) -> io::Result<()> {
+        if self.opening.as_ref().is_none_or(|t| t.slot != slot) {
+            self.reconnect = Reconnect::recent();
+        }
         if self
             .opening
             .as_ref()
@@ -429,7 +438,7 @@ async fn work(
 ) -> io::Result<()> {
     let mail = Mail::default();
     let survey = Survey::default();
-    let scanning = Cell::new(false);
+    let scanning = Cell::new(None);
     let mut scan = None::<Task<'_, bool>>;
 
     for bond in saved.iter().flatten() {
@@ -443,6 +452,7 @@ async fn work(
         socket,
         mail: &mail,
         search: None,
+        reconnect: Reconnect::recent(),
         nearby: Vec::new(),
         issue: None,
         opening: None,
@@ -496,22 +506,25 @@ async fn work(
         if service.search.is_some_and(|due| due <= Instant::now()) {
             service.search = None;
         }
-        for peer in survey.take() {
+        for peer in survey.take(service.search) {
             service.heard(peer)?;
         }
         let need = service.scan_needed();
-        scanning.set(match &remote {
+        let allowed = match &remote {
             Some(pipe) => turns.schedule(cx, links, pipe, need, scan.is_some()),
             None => need,
-        });
+        };
+        scanning.set(allowed.then(|| service.reconnect.pace(cx, service.search)));
         if let Some(job) = &mut phone
             && let Poll::Ready(result) = job.as_mut().poll(cx)
         {
             return Poll::Ready(result);
         }
 
-        if scanning.get() && scan.is_none() {
-            scan = Some(Box::pin(survey::listen(stack, &scanning)));
+        if let Some(pace) = scanning.get()
+            && scan.is_none()
+        {
+            scan = Some(Box::pin(survey.listen(stack, &scanning, pace)));
         }
         if let Some(job) = &mut scan
             && let Poll::Ready(ok) = job.as_mut().poll(cx)
