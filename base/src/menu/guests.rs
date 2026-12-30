@@ -43,6 +43,8 @@ pub struct Guests {
     asks: Vec<Ask>,
     network_open: bool,
     network_visit: u64,
+    /// The program for the network is an older one that has no page with live counters.
+    network_plain: bool,
 }
 
 impl Guests {
@@ -111,7 +113,8 @@ impl Guests {
             let guest = &mut self.pages[*number];
             if guest.next.is_some_and(|next| next <= now) {
                 guest.next = None;
-                let id = if self.network_open && guest.part == &NETWORK && guest.id.is_empty() {
+                let is_live = self.network_open && !self.network_plain;
+                let id = if is_live && guest.part == &NETWORK && guest.id.is_empty() {
                     format!("{NETWORK_DROPS}{}", self.network_visit)
                 } else {
                     guest.id.clone()
@@ -149,16 +152,23 @@ impl Guests {
         let part = reply.ask.part;
         match &reply.ask.order {
             Order::Page(id) => {
-                let root = part == &NETWORK && (id.is_empty() || id.starts_with(NETWORK_DROPS));
+                let is_live = part == &NETWORK && id.starts_with(NETWORK_DROPS);
+                let root = is_live || (part == &NETWORK && id.is_empty());
+                let wants_live = self.network_open && !self.network_plain;
                 if root
-                    && (self.network_open == id.is_empty()
-                        || (self.network_open
-                            && *id != format!("{NETWORK_DROPS}{}", self.network_visit)))
+                    && (wants_live != is_live
+                        || (is_live && *id != format!("{NETWORK_DROPS}{}", self.network_visit)))
                 {
                     return None;
                 }
                 let number = self.find(part, if root { "" } else { id })?;
                 let page = |lines: &Vec<String>| Page::read(lines, id);
+                if is_live && reply.lines.as_ref().is_some_and(|lines| page(lines).is_none()) {
+                    // The page itself is still there, only without the counters.
+                    self.network_plain = true;
+                    self.pages[number].next = Some(now);
+                    return None;
+                }
                 let (content, pause) = match &reply.lines {
                     Some(lines) => (page(lines).map_or(Content::Gone, Content::Page), AGAIN),
                     None => (Content::Silent, SOON),
@@ -186,6 +196,8 @@ impl Guests {
     pub fn close(&mut self) {
         self.pages.clear();
         self.network_open = false;
+        // The next menu can meet a newer program.
+        self.network_plain = false;
     }
 }
 
@@ -232,6 +244,34 @@ mod tests {
         assert!(guests.is_unknown(root));
         guests.hear(&reply(&again, Some(&page)), now);
         assert_eq!(guests.page(root), Some(&page));
+    }
+
+    #[test]
+    fn a_program_without_live_counts_is_asked_for_its_plain_page() {
+        let now = Instant::now();
+        let mut guests = Guests::default();
+        let root = guests.number(&NETWORK, "", now);
+        guests.network(true, now);
+        let ask = |guests: &mut Guests| {
+            guests.want(&[root], now + AGAIN);
+            guests.take_asks().pop().unwrap()
+        };
+        let live = ask(&mut guests);
+        guests.hear(&reply(&live, None), now);
+        assert!(guests.is_unknown(root), "the page is not gone");
+        let plain = ask(&mut guests);
+        assert_eq!(plain.order, Order::Page(String::new()));
+        let page = Page::default();
+        guests.hear(&reply(&plain, Some(&page)), now);
+        assert_eq!(guests.page(root), Some(&page));
+        assert_eq!(ask(&mut guests), plain, "it is not tried again and again");
+        // Only a program without the plain page has none at all.
+        guests.hear(&reply(&plain, None), now);
+        assert!(guests.is_gone(root));
+        guests.close();
+        guests.number(&NETWORK, "", now);
+        guests.network(true, now);
+        assert_eq!(ask(&mut guests).order, Order::Page("drops 2".into()));
     }
 
     #[test]

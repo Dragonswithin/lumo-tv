@@ -646,6 +646,8 @@ fn every_setting_is_one_of_the_interface_with_its_words_and_limits() {
             "lumo/phone_control",
             "lumo/hub",
             "lumo/player",
+            "lumo/bluetooth",
+            "lumo/control_without_wifi",
             "lumo/*/automatic_mode",
             "cast/google_terms",
             "cast/show_casts",

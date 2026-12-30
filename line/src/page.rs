@@ -35,6 +35,7 @@ use std::fmt;
 
 /// The Network page with live counters. The empty page still serves the System summary.
 /// Base appends a visit number so reopening the page starts a new count.
+/// A program that does not know it yet answers `failed`, and Base takes the empty page then.
 pub const NETWORK_DROPS: &str = "drops ";
 
 /// More rows are left out. Nobody would go through them with the arrows.

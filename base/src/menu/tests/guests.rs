@@ -2,7 +2,7 @@
 //! The pages that other programs bring along.
 use super::*;
 use lumo_line::page::{
-    Choice, Order as Asked, Page as Pages, Question, Row as Line, Value as Kind,
+    Choice, NETWORK_DROPS, Order as Asked, Page as Pages, Question, Row as Line, Value as Kind,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,6 +14,8 @@ struct Radio {
     runs: bool,
     is_on: bool,
     networks: Vec<&'static str>,
+    /// It does not know the page with live counters yet.
+    is_older: bool,
     /// Everything that somebody has chosen, as `page/row=choice`.
     heard: Vec<String>,
 }
@@ -36,17 +38,22 @@ impl Radio {
             longest: 12,
             secret: true,
         };
+        let is_live = id.starts_with(NETWORK_DROPS) && !self.is_older;
         let (title, rows) = match id {
-            "" => {
+            _ if id.is_empty() || is_live => {
                 let wifi = Kind::Page {
                     id: "wifi".into(),
                     summary: "Home".into(),
                 };
                 let address = Kind::Fact("192.0.2.7".into());
-                let rows = vec![
+                let mut rows = vec![
                     Line::new("wifi", "Wi-Fi", wifi),
                     Line::new("address", "Address", address),
                 ];
+                // Only the open page has it, never the summary in System.
+                if is_live {
+                    rows.push(Line::new("drops", "Blocked", Kind::Fact("0 (+0)".into())));
+                }
                 ("Network", rows)
             }
             "wifi" => {
@@ -112,6 +119,7 @@ fn person() -> (Person, Rc<RefCell<Radio>>) {
         runs: true,
         is_on: true,
         networks: vec!["Garden", "Home"],
+        is_older: false,
         heard: Vec::new(),
     };
     let radio = Rc::new(RefCell::new(radio));
@@ -203,7 +211,7 @@ fn a_page_opens_as_its_program_describes_it() {
     person.go_to("Network");
     assert_eq!(person.row().value, Value::Page("Cable".into()));
     person.press(&[Key::Ok]);
-    assert_eq!(titles(&person), ["Network", "Wi-Fi", "Address"]);
+    assert_eq!(titles(&person), ["Network", "Wi-Fi", "Address", "Blocked"]);
     assert_eq!(person.page().about, "Lumo TV");
     assert_eq!(
         person.row().title,
@@ -238,7 +246,19 @@ fn a_program_that_does_not_answer_gets_time_to_start() {
     assert!(person.page().help.contains("does not answer"));
     radio.borrow_mut().runs = true;
     person.wait(200);
+    assert_eq!(titles(&person), ["Network", "Wi-Fi", "Address", "Blocked"]);
+}
+
+#[test]
+fn an_older_network_program_keeps_its_page_without_live_counts() {
+    let (mut person, radio) = person();
+    radio.borrow_mut().is_older = true;
+    person.open(&["Network"]);
     assert_eq!(titles(&person), ["Network", "Wi-Fi", "Address"]);
+    person.wait(5000);
+    assert_eq!(titles(&person), ["Network", "Wi-Fi", "Address"]);
+    person.open(&["Wi-Fi"]).press(&[Key::Back]);
+    assert_eq!(person.page().title, "Network");
 }
 
 #[test]
@@ -262,7 +282,9 @@ fn a_slow_program_does_not_hold_the_page_up_for_long() {
     assert_eq!(page(&tv).title, "System");
     tv.pass(now + ANSWERS);
     assert_eq!(page(&tv).title, "Network");
-    assert_eq!(tv.asks().len(), 1, "it is asked only once");
+    // Once for the summary in System, and once for the page with its live counters.
+    let asked: Vec<_> = tv.asks().into_iter().map(|ask| ask.order).collect();
+    assert_eq!(asked, ["", "drops 1"].map(|id| Asked::Page(id.into())));
     // Another key is more important than a page that has not come yet.
     press(&mut tv, Key::Back, now);
     press(&mut tv, Key::Ok, now);
@@ -338,11 +360,14 @@ fn a_text_is_for_the_row_that_asked_for_it() {
             };
             Line::new(&format!("row {place}"), "Row", Kind::Text(question))
         };
+        let Asked::Page(id) = &ask.order else {
+            unreachable!()
+        };
         let page = Pages {
             rows: (*rows.borrow()..3).map(row).collect(),
             ..Pages::default()
         };
-        Some([page.lines(""), vec![DONE.into()]].concat())
+        Some([page.lines(id), vec![DONE.into()]].concat())
     });
     person.wait(1000).press(&[Key::Ok, Key::Down]);
     // The question for the page is on its way when the keyboard opens.
@@ -356,6 +381,7 @@ fn a_text_is_for_the_row_that_asked_for_it() {
     let lines = (person.programs)(&late);
     person.tv.hear_guest(&Reply { ask: late, lines }, now);
     person.now = now;
+    assert_eq!(titles(&person).len(), 3, "the first row is gone meanwhile");
     person.type_text("a");
     assert_eq!(*heard.borrow(), ["row 1"], "it was the second one before");
 }
