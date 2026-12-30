@@ -259,6 +259,42 @@ row that it cannot show. It skips duplicates and rejects an incorrect
 position. When the server omits the position, repeating the same page
 of IDs ends the search.
 
+### Large music libraries
+
+On a real library, Albums and Artists both ended at 5,000 entries.
+Albums took 5.63 s to open and 5.65 s again on the way back from one
+album. Songs ended at the 8 s limit of a call.
+
+With more than 2,048 artists or albums, the page now has a row for each
+[letter](../player/src/jellyfin/letters.rs) and reads only the chosen
+one. Digits and signs come first. Names that Jellyfin cannot write in
+Latin letters are under Other, a row which appears when there are some.
+A smaller library opens as before.
+
+Jellyfin cannot select songs by letter, because the name that it
+compares starts with the track number. With more than 2,048 songs, the
+row is called Random Songs. It says how many there are and opens 56 of
+them, others each time. Artists, Albums and Search reach every song.
+Up to 2,048 songs are now in the order of their titles. Before, the
+first track of each album came first, then each second track.
+
+Folders of films keep the limit of 5,000 entries.
+
+These numbers are from a disposable Jellyfin 12.4 without a network, on a
+computer, whose database had 12,000 albums and 60,000 songs added to it:
+
+| Page | Time | Entries |
+| --- | ---: | --- |
+| Music | 180 ms | Artists, Albums, Random Songs |
+| Albums | 158 ms | 27 rows |
+| One letter | 73 to 170 ms | 461 or 462 albums |
+| All letters together | | 12,001 of 12,001 albums, none twice |
+| Random Songs | 467 ms, then 415 ms | 56 of 60,001 |
+
+In a second library, 42 albums and 39 artists had names with accents,
+signs and ten alphabets. Each was at one letter. The TV has not run this
+yet.
+
 In a host check with a limit of 769 entries, Player read offsets
 0, 256, 512 and 768. It found 257 distinct movies after skipping the
 photos and a duplicate page. The time limit still applies to the

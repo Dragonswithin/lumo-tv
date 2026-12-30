@@ -7,6 +7,7 @@ mod books;
 mod catalog;
 mod delivery;
 mod discovery;
+mod letters;
 mod listing;
 mod music;
 mod skips;
@@ -457,6 +458,44 @@ mod checks {
         })
     }
 
+    /// A server that makes each reply from the path, with its question, for as long as `check` runs.
+    /// Returns what was asked.
+    pub(super) fn serve(
+        answer: impl Fn(&str) -> Value + Sync,
+        check: impl FnOnce(&str),
+    ) -> Vec<String> {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let (done, over) = std::io::pipe().unwrap();
+        std::thread::scope(|scope| {
+            let host = scope.spawn(|| {
+                let mut asked = Vec::new();
+                loop {
+                    let ready =
+                        lumo_line::wait(&[listener.as_fd(), done.as_fd()], PATIENCE).unwrap();
+                    if !ready[0] {
+                        return asked;
+                    }
+                    let (mut socket, _) = listener.accept().unwrap();
+                    let mut head = BufReader::new(&socket).lines().map_while(|line| line.ok());
+                    let path = head.next().unwrap();
+                    head.find(|line| line.is_empty()).unwrap();
+                    let body = answer(&path).to_string();
+                    let length = body.len();
+                    write!(
+                        socket,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}"
+                    )
+                    .unwrap();
+                    asked.push(path);
+                }
+            });
+            check(&address);
+            drop(over);
+            host.join().unwrap()
+        })
+    }
+
     #[test]
     fn the_first_server_check_distinguishes_a_refusal_from_an_outage() {
         for (status, why) in [
@@ -492,7 +531,7 @@ mod checks {
             "MediaSources":[copy(LISTED,640,LENGTH),copy(CHOSEN,1280,ticks)]})
     }
 
-    fn library(address: &str, version: &str) -> Active {
+    pub(super) fn library(address: &str, version: &str) -> Active {
         Active {
             name: "Library".into(),
             user: "Viewer".into(),

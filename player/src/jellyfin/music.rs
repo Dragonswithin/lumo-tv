@@ -16,13 +16,19 @@ pub(super) fn place(kind: Kind, name: &str, part: Option<Part>) -> Result<String
         // Those of the songs would be many more, one for each guest.
         (Kind::Folder, Some(Part::Artists)) => format!("/Artists/AlbumArtists?ParentId={name}&"),
         (Kind::Folder, Some(Part::Albums)) => all("ParentId", "MusicAlbum", "SortName"),
-        (Kind::Folder, Some(Part::Songs)) => all("ParentId", "Audio", "SortName"),
+        // The name for sorting begins with the number on the record. That is an order for one record.
+        (Kind::Folder, Some(Part::Songs)) => all("ParentId", "Audio", "Name"),
         (Kind::Artist, None) => all("AlbumArtistIds", "MusicAlbum", "ProductionYear,SortName"),
         (Kind::Artist, Some(Part::Songs)) => all("ArtistIds", "Audio", &format!("Album,{RECORD}")),
         // An album of several records can have a folder for each of them.
         (Kind::Album, None) => all("ParentId", "Audio", RECORD),
         _ => return Err(GONE),
     })
+}
+
+/// The songs of a library, in another order each time.
+pub(super) fn by_chance(name: &str) -> String {
+    format!("/Items?ParentId={name}&Recursive=true&IncludeItemTypes=Audio&SortBy=Random&")
 }
 
 #[cfg(test)]

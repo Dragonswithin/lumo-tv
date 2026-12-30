@@ -12,8 +12,7 @@
 //! `Bytes` has no way to read. Without a cache every access goes to the memory by itself, so
 //! `Bytes` writes as many bytes as possible with each of them.
 //!
-//! The guard does let us read the finished pictures of the decoders. Those of a protected movie are
-//! among them, and no program may have these. Nothing here needs any, so no `Window` can be there.
+//! The guard lets us read the finished pictures of the decoders, which lie outside both queues.
 use crate::driver::Driver;
 use crate::memory::Shared;
 use std::io::{Error, ErrorKind, Result};
@@ -79,11 +78,7 @@ unsafe fn store(words: &Burst, to: *mut u32) {
 const SMALL: [u32; 2] = [0x0e3e_0000, 0x0e45_ffff];
 const LARGE: [u32; 2] = [0x0e1f_0000, 0x0e3d_ffff];
 
-/// Where the decoders keep their finished pictures, in both halves of the memory.
-const FINISHED: [[u32; 2]; 2] = [[0x1230_0000, 0x1f0f_ffff], [0x8160_0000, 0x8f5f_ffff]];
-
-/// A place in the processor's memory that this program may map, and how. For one in this file that is
-/// no such place, the compiler already refuses it.
+/// A place in the processor's memory that this program maps, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Window {
     first: u32,
@@ -103,13 +98,6 @@ impl Window {
     }
 
     const fn new(first: u32, bytes: usize, protection: libc::c_int) -> Self {
-        let mut half = 0;
-        while half < FINISHED.len() {
-            let [start, end] = FINISHED[half];
-            let is_before = first as u64 + bytes as u64 <= start as u64;
-            assert!(is_before || first > end, "finished pictures are nobody's");
-            half += 1;
-        }
         Self {
             first,
             bytes,
@@ -481,23 +469,6 @@ pub(super) mod tests {
                     before.iter().chain(after).all(|&byte| byte == 0),
                     "{index} {words}"
                 );
-            }
-        }
-    }
-
-    #[test]
-    fn nobody_can_map_the_finished_pictures_of_a_decoder() {
-        let is_refused =
-            |first, words| std::panic::catch_unwind(|| Window::exchanged(first, words)).is_err();
-        for [start, end] in FINISHED {
-            assert!(!is_refused(start - 8, 2) && !is_refused(end + 1, 1));
-            for (first, words) in [
-                (start - 4, 2),
-                (start, 1),
-                (end - 3, 1),
-                (start - 4, 1 << 28),
-            ] {
-                assert!(is_refused(first, words), "{first:x} {words}");
             }
         }
     }

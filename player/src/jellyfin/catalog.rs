@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Library information, subject to the same video limits as Cast.
-//! `listing` reads a long list in pages, `music` knows where the lists with songs are, and `books` which files are an audiobook.
+//! `listing` reads a long list in pages, `music` knows where the lists with songs are, `letters` divides those of a large
+//! library, and `books` knows which files are an audiobook.
 //! Keep only fields used by a page or the selected media source.
+use super::letters::Letter;
 use super::*;
 use crate::library::books::{is_one, merge};
 use crate::library::music::Part;
@@ -503,7 +505,8 @@ impl Active {
         answer.map_err(error)
     }
     pub(super) fn list(&self, name: &str, until: Instant) -> Result<Vec<Item>> {
-        let (name, part) = Part::read(name);
+        let (list, letter) = Letter::read(name);
+        let (name, part) = Part::read(list);
         let data = self.get(name, until)?;
         let kind = item(&data).ok_or(GONE)?.kind;
         if kind == Kind::Book {
@@ -511,9 +514,11 @@ impl Active {
         }
         let is_music = data["CollectionType"] == "music";
         let place = match part {
-            None if is_music => return Ok(Part::all(name)),
+            Some(part) if is_music => return self.of_music(list, (name, part), letter, until),
+            _ if letter.is_some() => return Err(GONE),
+            None if is_music => return self.music(name, until),
             None => place(&data, kind, name)?,
-            Some(_) if kind == Kind::Folder && !is_music => return Err(GONE),
+            Some(_) if kind == Kind::Folder => return Err(GONE),
             Some(_) => music::place(kind, name, part)?,
         };
         let mut items = self.entries(&place, MOST_ITEMS, until)?;

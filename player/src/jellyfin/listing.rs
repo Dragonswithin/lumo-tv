@@ -58,12 +58,16 @@ fn pages<T>(
             false => 0,
         };
         start += list.len();
-        let is_last = |all: u64| all <= start as u64;
-        if answer["TotalRecordCount"].as_u64().is_none_or(is_last) || others >= OTHERS {
+        if total(&answer).is_none_or(|all| all <= start) || others >= OTHERS {
             break;
         }
     }
     Ok(result)
+}
+
+/// How many entries the server has in this list.
+fn total(answer: &Value) -> Option<usize> {
+    answer["TotalRecordCount"].as_u64()?.try_into().ok()
 }
 
 impl Active {
@@ -80,12 +84,43 @@ impl Active {
         form: impl Fn(&Value) -> Option<T>,
     ) -> Result<Vec<T>> {
         pages(max, form, |start, count| {
-            let path = format!(
-                "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary&EnableUserData=true",
-                self.user_id
-            );
-            self.client.json(&path, None, until).map_err(error)
+            self.answer(api, start, count, until)
         })
+    }
+
+    /// The whole list, or nothing if the server has more than `long` entries in it. Its first answer
+    /// is enough to know that.
+    pub(super) fn unless_longer(
+        &self,
+        api: &str,
+        long: usize,
+        until: Instant,
+    ) -> Result<Option<Vec<Item>>> {
+        let mut is_longer = false;
+        let result = pages(long, catalog::item, |start, count| {
+            let answer = self.answer(api, start, count, until)?;
+            is_longer |= total(&answer).is_some_and(|all| all > long);
+            // An error ends the reading. Nobody sees this one.
+            if is_longer { Err(BAD) } else { Ok(answer) }
+        });
+        if is_longer {
+            Ok(None)
+        } else {
+            result.map(Some)
+        }
+    }
+
+    /// How many entries are in a list, without any of them.
+    pub(super) fn count(&self, api: &str, until: Instant) -> Result<usize> {
+        total(&self.answer(api, 0, 0, until)?).ok_or(BAD)
+    }
+
+    fn answer(&self, api: &str, start: usize, count: usize, until: Instant) -> Result<Value> {
+        let path = format!(
+            "{api}UserId={}&StartIndex={start}&Limit={count}&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary&EnableUserData=true",
+            self.user_id
+        );
+        self.client.json(&path, None, until).map_err(error)
     }
 }
 

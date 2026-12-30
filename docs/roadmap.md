@@ -25,6 +25,10 @@ existing root access. Lumo provides no rooting assistance or device recovery.
 and Lumo does everything that a TV has to do.** The order is that of a house: each
 row stands on the ones above it.
 
+**Lumo TV runs on the TV alone** (Ken, December 29, 2026). No feature may need a
+computer or a helper program on one. Servers are places to read media from, never
+a part that Lumo relies on to make a file playable.
+
 | Order | Part | State |
 | --- | --- | --- |
 | 1 | Stay on, answer the power controller, standby | [The base](../base/README.md) does it in the emulator, and it did so for 25 minutes on the TV. |
@@ -93,7 +97,7 @@ moving through Watch must never change what the next OK will do.
 | Media | First prove one [player](#lumo-player) on the installed base with sound, pause, seek, resume, offline handling and a reliable exit. Only then let Hub list its titles. Playback, account information and history stay with the player. |
 | Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
 | [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces opened on the TV before removal. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
-| Third-party apps in the store | The [reviewed trials](../web/README.md#find-an-app) currently install from the owner's computer. Show the publisher, tested version, download size, network access and verified capabilities before offering an install. Give the owner controls to disable, update or remove each app. Keep experimental apps clearly marked. |
+| Third-party apps in the store | The [reviewed trials](../web/README.md#find-an-app) currently install from the owner's computer. That is for trials only: the store has to install, update and remove an app on the TV itself. Show the publisher, tested version, download size, network access and verified capabilities before offering an install. Give the owner controls to disable, update or remove each app. Keep experimental apps clearly marked. |
 | [Android compatibility](#android-compatibility) | Planned as a separate feasibility study. Start with one published Android TV package and measure what it takes to run on this board. |
 | [Native Lumo apps](#native-lumo-apps) | Keep library work in the original Lumo Player using documented server APIs. |
 
@@ -600,7 +604,17 @@ The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
    offers a quality choice in the emulator.
 3. **Add the others one at a time.** The player and its controls stay the same.
    A connector only signs in, lists titles and returns an address to play.
-4. **Let the server convert** a file that the TV cannot play.
+4. **Play on the TV alone.** A server's own conversion may help where it is
+   already set up, but no feature counts as finished because of it. Neither a
+   computer nor a server has to prepare a file first. Still open for H.264:
+   * **Stored sideways.** The decoder takes these up to 1920×1088. Turning
+     the picture is missing. The graphics driver cannot reach the decoder's
+     memory, and its window is set in the [locked start](board.md#never-change).
+   * **Taller than 1088 rows.** The decoder gives no picture. Cast already
+     draws 720×1280 with the processor. Player does not yet.
+   * **Larger, such as 4K.** The decoder gives no picture. By its measured
+     speed at 1080p, the processor would be far too slow as well. Player has
+     to say so plainly.
 5. **Keep the sign-in on the TV,** where only Lumo can read it. The owner can
    add several servers, sign out and remove each one.
 
@@ -698,10 +712,11 @@ An update is another app change. It uses the same package, trial,
 1. **Publish a release.** Attach the signed package, its version and
    its notes to a GitHub release. Lumo trusts the release signature.
    A download from GitHub is not proof that a package is genuine.
-2. **Update through the owner's computer first.** The owner downloads
-   the release and sends it over SSH or USB. This needs no new network
-   code on the TV.
-3. **Then let the TV fetch it.** The owner starts the check. It downloads
+2. **Keep USB and SSH as other ways in.** SSH has updated the reference TV,
+   a USB drive so far only the emulator. Neither may be the only way to
+   stay current, because that would need a computer.
+3. **Let the TV fetch it.** This is the way that counts. The owner starts
+   the check. It downloads
    to a staging area, verifies the signature and stops on any mismatch.
    Confirm secure connections, a wrong clock, a lost connection and a
    full disk in the guest before relying on it.
