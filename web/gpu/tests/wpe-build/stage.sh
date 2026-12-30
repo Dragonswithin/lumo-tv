@@ -48,6 +48,10 @@ for name in "${files[@]}"; do
         else
             grep -aqF 'LUMO_WPE_EXTERNAL' "$tmp/$name"
         fi
+        # webkit-network.patch has no text of its own. It is the first to need this function.
+        if [[ $profile == platform ]]; then
+            llvm-nm -D --undefined-only "$tmp/$name" | grep -Eq ' soup_session_get_type(@|$)'
+        fi
         # A 32-bit armhf object can link against either glibc ABI. Check
         # the actual imports instead of relying only on the build flags.
         readelf --dyn-syms -W "$tmp/$name" | awk '$7 == "UND" {print $8}' > "$tmp/imports"

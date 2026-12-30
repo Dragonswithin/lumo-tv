@@ -21,6 +21,7 @@ SDK = "f4a424abc3daee5d5acd901151f2f2227aaaa1769320e80e0485d416ff19a89e"
 PATCHES = {
     WEB / "movie/webkit.patch": "4e1aa6cf4f056b7b903b677f28a77b33662042fc1992f8b520fcc6fb5604bd3b",
     WEB / "movie/webkit-vision.patch": "748e89786068eb79f41e61cacf6f320e810c3b9195e9f27ea7d2b506b4ff2497",
+    HERE / "webkit-network.patch": "2d8553a32b9160ce7d5b069e614790803ebf2efcb1761d85fc4c40a1a0b119ca",
 }
 
 

@@ -1,0 +1,27 @@
+Register the network process's address and session types before its threads start.
+
+Applies to WPE WebKit 2.54.6 after webkit.patch and webkit-vision.patch, as listed in prepare.py.
+Lumo's desktop browser uses the same library build as the Web Engine on the TV, each with its own
+copy. The desktop keeps its session on disk. There the disk cache looks for the system bus while the
+first session is set up, and GLib 2.90.3 could lock up: one thread registered an address type while
+the main thread waited for it inside the session's own registration.
+
+* The desktop's stored session needs this. On the TV every app has a private session without a disk
+  cache, so no effect is expected there.
+* It does work earlier that the process does anyway. In the desktop study that took 0.8 ms at the
+  start of a process, measured in its ARM guest and not on the TV.
+
+--- a/Source/WebKit/NetworkProcess/soup/NetworkProcessMainSoup.cpp
++++ b/Source/WebKit/NetworkProcess/soup/NetworkProcessMainSoup.cpp
+@@ -32,2 +32,3 @@
+ #include "NetworkSession.h"
++#include <libsoup/soup.h>
+ #include <WebCore/NetworkStorageSession.h>
+@@ -65,2 +66,7 @@
+ {
++    // GLib 2.90.3 can deadlock GIO's first address type registration
++    // against SoupSession class initialization. Do both on this thread
++    // before WebKit starts its IPC and GDBus workers.
++    if (!g_type_class_ref(G_TYPE_INET_SOCKET_ADDRESS) || !g_type_class_ref(SOUP_TYPE_SESSION))
++        return 79;
+     return AuxiliaryProcessMain<NetworkProcessMainSoup>(argc, argv);

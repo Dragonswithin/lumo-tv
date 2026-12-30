@@ -12,29 +12,32 @@ Engine. The TV still has the ones before.
 
 | | On the TV since December 28, 2026 | Next |
 | --- | --- | --- |
-| Library, WPE WebKit 2.54.6 | `339cff2b…` | `c5eb08f7…` |
+| Library, WPE WebKit 2.54.6 | `339cff2b…` | `39709566…` |
 | Debian's `find-gstreamer.patch` | yes | yes |
 | [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
 | [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | no | yes |
+| [webkit-network.patch](webkit-network.patch), start of the network process | no | yes |
 | Drawing with the NEON instructions of the processor | yes | yes |
 
 [prepare.py](prepare.py) lists our patches in their order and pins each
-one. A patch says at its top what it does and why.
+one. A patch says at its top what it does and why. The library on the TV
+already draws with NEON, so the next one gains nothing there.
 
 **Built from an empty folder.** On December 30, 2026 the recipe with
 [webkit.patch](../../../movie/webkit.patch) alone gave the four files on
 the TV byte for byte, with Clang and LLD 23.1.7. The next library came
-from the same recipe with both patches. Its two programs and the injected
+from the same recipe with all three patches. Its two programs and the injected
 bundle are the same bytes as on the TV. Each build took about ten minutes
 with eight jobs.
 
-**Left out.** The desktop browser starts GLib's address and session types
-early, because its network process once locked up at a start. That needs
-the system bus to be opened while the first network session is set up. In
-the source only the disk cache does this, and WebKit makes no disk cache
-for the private sessions that [the viewer](../../../runtime/view.c) uses.
-In [20 guest starts](../../../../docs/changes/web.md#the-next-engine) the
-network process showed no trace of such a lookup. A viewer that keeps a session on the TV needs that change first.
+**One build for two browsers.** Lumo's desktop browser uses the same
+library build. Each has its own copy, and neither needs the other. The
+desktop is why webkit-network.patch is in. Its session is on disk, and the
+disk cache looks for the system bus while the first session is set up. The
+network process once locked up there. On the TV, [the
+viewer](../../../runtime/view.c) uses private sessions without a disk cache.
+The finished library exports all functions that this viewer, the desktop's
+page view and its network process call.
 
 The default build includes the source hook in [external.py](../gst/external.py).
 Each process must opt in. With `LUMO_WPE_EXTERNAL=1` and the private

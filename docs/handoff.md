@@ -28,8 +28,9 @@ Everything else is byte for byte as installed. Built with
   to `9ac5c264bc1b` with `ccfba74798db`, and replaces the package with the fonts alone.
   Two guests passed. It did not open apps or scroll faster there. No film was played.
 - WebKit — the recipe gave the [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
-  `339cff2b…` byte for byte from an empty folder. It now pins the next one, `c5eb08f7…`,
-  which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5.
+  `339cff2b…` byte for byte from an empty folder. It now pins the next one, `39709566…`,
+  which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5 and the
+  [start change](../web/gpu/tests/wpe-build/webkit-network.patch) that the desktop browser needs.
 - Bluetooth QR pairing — agree the phone contract before implementing the TV half.
 
 **Reference TV.** Check the current owner instructions and the
