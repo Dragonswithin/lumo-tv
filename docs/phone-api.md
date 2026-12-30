@@ -292,6 +292,10 @@ The service confirms the source and the app from one Base reply.
 | 8 | `hdmi5`, `chromecast` | A source. The latter identifies the receiver input only. |
 | 3 | `lumohub`, `lumoplayer`, `app.scores` | A presented Hub page, Player or local package. |
 | 4 | `web.photos` | An installed Web app whose first frame has reached the display. |
+| 4 | `web.desktop` | [Lumo Desktop](desktop.md), from its first picture until it is paused or closed. |
+
+Only the desktop also has `ITEM.NAME`, **Desktop**, because `/app/list` does
+not contain it. A phone can see that it is open but cannot open it.
 
 `devices/current_input` reads **Lumo Hub** from selection through startup,
 menus and playback. The selected row of `devices/current_inputs` remains

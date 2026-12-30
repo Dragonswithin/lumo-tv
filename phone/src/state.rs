@@ -141,6 +141,13 @@ mod tests {
                 json!({"NAME_SPACE":namespace, "APP_ID":id, "MESSAGE":null})
             );
         }
+        // Only the desktop brings its name, because the list of apps doesn't have it.
+        state["foreground"] = "web.desktop".into();
+        assert_eq!(
+            current_app(&State(state.clone())).unwrap()["ITEM"],
+            json!({"TYPE":"T_APP_V1", "NAME":"Desktop",
+                "VALUE":{"NAME_SPACE":4, "APP_ID":"web.desktop", "MESSAGE":null}})
+        );
         for bad in [
             json!("hdmi1"),
             json!("chromecast"),

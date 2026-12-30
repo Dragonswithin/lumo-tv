@@ -279,8 +279,7 @@ impl Tv {
             return web.foreground();
         }
         if visit.desktop {
-            // Phones know no name for it yet.
-            return None;
+            return self.desktop_name();
         }
         if let Some(address) = visit.name.strip_prefix("run.") {
             let (id, _) = address.split_once('.')?;

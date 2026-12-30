@@ -121,9 +121,15 @@ fn the_picture_fills_the_screen_after_it_has_come() {
     assert_eq!(tv.hub_frame().unwrap().web, Some(WebView::Opening));
     tv.desktop_picture(ticket + 1, frame());
     assert_eq!(tv.hub_frame().unwrap().web, Some(WebView::Opening));
+    // Phones hear its name when the picture is on the screen, not before.
+    draw(&mut tv);
+    assert_eq!(tv.foreground(), None);
     let first = frame();
     tv.desktop_picture(ticket, first.clone());
     assert_eq!(tv.hub_frame().unwrap().web, Some(WebView::Ready(first)));
+    assert_eq!(tv.foreground(), None);
+    draw(&mut tv);
+    assert_eq!(tv.foreground().as_deref(), Some(CARD));
     // After that there is no limit any more.
     tv.check_hub_time(now + 2 * LIMIT);
     assert_eq!(tv.desktop_wish(), wish(ticket, true));
@@ -159,6 +165,7 @@ fn every_way_out_pauses_it_and_the_card_brings_it_back() {
         assert_eq!(tv.desktop_wish(), wish(ticket, true), "{i}");
         leave(&mut tv, now);
         assert_eq!(tv.desktop_wish(), wish(ticket, false), "{i}");
+        assert_ne!(tv.foreground().as_deref(), Some(CARD), "{i}");
         // It crossed with the pause and is the newest one.
         let last = frame();
         tv.desktop_picture(ticket, last.clone());
@@ -181,6 +188,7 @@ fn a_menu_covers_it_without_a_pause() {
     assert!(tv.menu().is_some());
     assert!(tv.hub_frame().unwrap().covered);
     assert_eq!(tv.desktop_wish(), wish(ticket, true));
+    assert_eq!(tv.foreground(), None);
 }
 
 #[test]

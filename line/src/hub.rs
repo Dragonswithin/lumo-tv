@@ -97,7 +97,7 @@ mod tests {
             "app.abcdefghijklmnopqrstuvw",
             "web.A",
             "web.http://a",
-            // The desktop has a card, but no public name yet.
+            // Phones hear that the desktop is open, but can't open it.
             crate::desktop::CARD,
             "run.scores.0.1.2",
             "player.signin",

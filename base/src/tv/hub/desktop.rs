@@ -204,6 +204,13 @@ impl Tv {
         }
     }
 
+    /// What phones hear while somebody sees the desktop, from its first picture on. It only
+    /// says what is there: no phone can open the desktop, see `lumo_line::hub::program`.
+    pub(super) fn desktop_name(&self) -> Option<String> {
+        let run = self.desktop.run.as_ref()?;
+        run.until.is_none().then(|| CARD.into())
+    }
+
     pub(super) fn desktop_until(&self) -> Option<Instant> {
         self.desktop.run.as_ref()?.until
     }

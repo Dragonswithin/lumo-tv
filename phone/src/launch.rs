@@ -189,6 +189,7 @@ mod tests {
             (3, "web.photos"),
             (4, "17"),
             (4, "web.screen"),
+            (4, lumo_line::desktop::CARD),
             (0, "lumoplayer"),
         ] {
             let value = json!({"VALUE":{"NAME_SPACE":ns,"APP_ID":id}});

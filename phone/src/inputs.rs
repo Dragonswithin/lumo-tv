@@ -8,7 +8,7 @@ use crate::program::Program;
 use crate::reply::{Fields, Refusal};
 use crate::settings::table::{ROOT, table};
 use crate::state::State;
-use lumo_line::{cast, hub};
+use lumo_line::{cast, desktop, hub};
 use serde_json::{Value, json};
 
 const CURRENT: &str = "devices/current_input";
@@ -28,6 +28,9 @@ pub(crate) fn app_namespace(id: &str) -> Option<u8> {
         } else {
             PROGRAM
         })
+    } else if id == desktop::CARD {
+        // Only to say that it is open. `launch` and the list take what `hub::program` knows.
+        Some(PAGE)
     } else if id == cast::ID || matches!(id.as_bytes(), [b'h', b'd', b'm', b'i', b'1'..=b'5']) {
         Some(INPUT)
     } else {
@@ -51,9 +54,13 @@ pub(crate) fn presented(tv: &State) -> Result<Option<&str>, Refusal> {
 }
 
 pub fn current_app(tv: &State) -> Result<Fields, Refusal> {
-    let value = presented(tv)?
-        .map(|id| json!({"NAME_SPACE":app_namespace(id), "APP_ID":id, "MESSAGE":null}));
-    let item = json!({"TYPE":"T_APP_V1", "VALUE":value});
+    let id = presented(tv)?;
+    let value = id.map(|id| json!({"NAME_SPACE":app_namespace(id), "APP_ID":id, "MESSAGE":null}));
+    let mut item = json!({"TYPE":"T_APP_V1", "VALUE":value});
+    if id == Some(desktop::CARD) {
+        // The list of apps, which has the other names, doesn't have the desktop.
+        item["NAME"] = desktop::NAME.into();
+    }
     Ok(Fields::from_iter([("ITEM".into(), item)]))
 }
 
@@ -244,6 +251,7 @@ fn installed_entries_allow_no_catalog_actions_urls_or_duplicate_ids() {
     for id in [
         "lumohub",
         "web.screen",
+        desktop::CARD,
         "app.",
         "tv.player",
         "https://example.org",
