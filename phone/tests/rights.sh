@@ -26,7 +26,7 @@ fail() {
 
 start() {
     "$program" settings="$settings" run="$work/run" base="$work/base" net="$work/net" \
-        record="$work/record" 2> "$work/log" &
+        record="$work/record" "$@" 2> "$work/log" &
     phone=$!
     sleep 2
     local about
@@ -51,6 +51,17 @@ chown -R 0:0 "$settings"
 start
 [[ $certificate == "$(< "$settings/certificate.json")" ]] || fail "the certificate is new"
 end
+# After disabling Network, the same user and certificate still serve a
+# paired phone. This process is alone in the private network namespace.
+start network=off
+[[ $certificate == "$(< "$settings/certificate.json")" ]] || fail "the certificate changed"
+[[ -S $work/run/bluetooth && $(stat -c %a "$work/run/bluetooth") == 600 ]] || fail "no private socket"
+grep -qF " $work/run/bluetooth" /proc/net/unix || fail "Bluetooth is not listening"
+for table in /proc/net/{tcp,tcp6,udp,udp6}; do
+    [[ ! -e $table ]] || awk 'NR > 1 { exit 1 }' "$table" || fail "unexpected IP socket"
+done
+end
+echo "Bluetooth alone needs no IP socket."
 # The program's user has made a link to a file of root, which has to stay with root.
 touch "$work/secret"
 ln "$work/secret" "$settings/link"

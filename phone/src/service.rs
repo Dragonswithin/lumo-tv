@@ -16,7 +16,7 @@ use crate::device::{self, Device};
 use crate::identity::prepare;
 use crate::pairing::Pairing;
 use crate::phones::Phones;
-use crate::program::Neighbor;
+use crate::program::{Failure, Neighbor, Program};
 use crate::server::Server;
 use crate::store::Folder;
 use crate::system::{become_user, end_signal, is_root, wait};
@@ -41,12 +41,29 @@ pub struct Options {
     pub base: PathBuf,
     /// The folder with the socket of `lumo-net`.
     pub net: PathBuf,
-    /// The TV announces the first one.
+    /// The TV announces the first one. No ports means Bluetooth only.
     pub ports: Vec<u16>,
     /// Where phones find the program: at all addresses of the TV, or only at this one.
     pub address: Ipv4Addr,
     /// The file with the serial number, see `device`.
     pub record: PathBuf,
+}
+
+/// Network can still be ending when Base switches the transport.
+/// No request from this mode may reach it, even in that interval.
+struct Offline;
+
+impl Program for Offline {
+    fn ask(
+        &mut self,
+        _: &serde_json::Value,
+    ) -> std::result::Result<Vec<serde_json::Value>, Failure> {
+        Err(Failure::Silent)
+    }
+
+    fn tell(&mut self, _: &serde_json::Value) -> std::result::Result<(), Failure> {
+        Err(Failure::Silent)
+    }
 }
 
 /// Answer phones until somebody asks the program to end.
@@ -59,7 +76,12 @@ pub fn run(options: Options) -> Result<()> {
     let mut control = Control::private(&options.run)?;
     // The control directory belongs to Base's user. Create the second,
     // private listener here, before giving up that user's privileges.
-    let radio = crate::bluetooth::Door::bind(&options.run).ok();
+    let door = crate::bluetooth::Door::bind(&options.run);
+    let radio = if options.ports.is_empty() {
+        Some(door?)
+    } else {
+        door.ok()
+    };
     if is_root() {
         folder.give_to(USER)?;
         folder = folder.enter()?;
@@ -77,20 +99,28 @@ pub fn run(options: Options) -> Result<()> {
             "another program has port {port}, so phones only find the first one"
         ));
     }
-    let mut chance = [0; 4];
-    let done = SystemRandom::new().fill(&mut chance);
-    done.map_err(|_| Error::other("no random numbers"))?;
-    let own = announce::Options {
-        net: options.net.clone(),
-        host: device::host(identity.certificate()),
-        port: options.ports[0],
-        own_port: announce::PORT,
+    let mut announcement = if let Some(&port) = options.ports.first() {
+        let mut chance = [0; 4];
+        let done = SystemRandom::new().fill(&mut chance);
+        done.map_err(|_| Error::other("no random numbers"))?;
+        let own = announce::Options {
+            net: options.net.clone(),
+            host: device::host(identity.certificate()),
+            port,
+            own_port: announce::PORT,
+        };
+        let chance = u32::from_ne_bytes(chance);
+        Some(Announcement::new(own, chance, Instant::now()))
+    } else {
+        None
     };
-    let chance = u32::from_ne_bytes(chance);
-    let mut announcement = Announcement::new(own, chance, Instant::now());
     let mut interface = Interface {
         base: Box::new(Neighbor(options.base)),
-        net: Box::new(Neighbor(options.net)),
+        net: if announcement.is_some() {
+            Box::new(Neighbor(options.net))
+        } else {
+            Box::new(Offline)
+        },
         choice: None,
         later: Default::default(),
         phones: Phones::open(folder, note),
@@ -103,12 +133,14 @@ pub fn run(options: Options) -> Result<()> {
             server.deadline(),
             radio.as_ref().and_then(crate::bluetooth::Remote::deadline),
             interface.deadline(),
-            announcement.deadline(),
+            announcement.as_ref().and_then(Announcement::deadline),
         ];
         let next = next.into_iter().flatten().min();
         let time = next.map(|next| next.saturating_duration_since(Instant::now()));
         let mut files = vec![(end.as_fd(), false)];
-        files.extend(announcement.files().map(|file| (file, false)));
+        if let Some(announcement) = &announcement {
+            files.extend(announcement.files().map(|file| (file, false)));
+        }
         files.extend(control.files().map(|file| (file, false)));
         files.extend(server.files());
         if let Some(radio) = &radio {
@@ -117,7 +149,9 @@ pub fn run(options: Options) -> Result<()> {
         let ready = wait(&files, time.unwrap_or(LONGEST_WAIT))?;
         if ready[0] {
             interface.end();
-            announcement.end();
+            if let Some(announcement) = &mut announcement {
+                announcement.end();
+            }
             return Ok(());
         }
         let now = Instant::now();
@@ -132,7 +166,9 @@ pub fn run(options: Options) -> Result<()> {
         if let Some(radio) = &mut radio {
             radio.follow(now, &mut interface);
         }
-        announcement.go_on(now, || interface.name());
+        if let Some(announcement) = &mut announcement {
+            announcement.go_on(now, || interface.name());
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Only the TV can show pairing prompts. The private worker owns the bonds.
 use super::Tv;
-use crate::settings::general::{BLUETOOTH, CONTROL_WITHOUT_WIFI, NETWORK, PHONE_CONTROL};
+use crate::settings::general::{BLUETOOTH, CONTROL_WITHOUT_WIFI, PHONE_CONTROL};
 use lumo_line::radio::{Command, Link, News, SAVED, State};
 use std::fmt;
 
@@ -52,12 +52,14 @@ impl Tv {
             .map_or(lumo_line::json::Value::Nothing, |t| t.read())
     }
 
-    pub(crate) fn remote_enabled(&self) -> bool {
+    pub(super) fn remote_requested(&self) -> bool {
         self.parts.contains(&&BLUETOOTH)
             && self.parts.contains(&&PHONE_CONTROL)
-            && self.value(&NETWORK) != 0
-            && self.value(&PHONE_CONTROL) != 0
             && self.value(&CONTROL_WITHOUT_WIFI) != 0
+    }
+
+    pub(crate) fn remote_enabled(&self) -> bool {
+        self.remote_requested() && self.value(&PHONE_CONTROL) != 0
     }
 
     pub(crate) fn remote_address(&mut self, address: Option<[u8; 6]>) {

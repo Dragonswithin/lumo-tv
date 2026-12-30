@@ -75,7 +75,10 @@ impl SetupRow {
             Self::Pair | Self::Lost if !tv.parts().contains(&&PHONE_CONTROL) => {
                 Some("Phone Control is not on this TV.")
             }
-            Self::Lost if !runs(&PHONE_CONTROL, tv) && tv.value(&NETWORK) != 0 => {
+            Self::Pair | Self::Lost if tv.value(&NETWORK) == 0 => {
+                Some("Phones reach the TV over the network, which is off.")
+            }
+            Self::Lost if !runs(&PHONE_CONTROL, tv) => {
                 Some("Open Pair a Phone to turn on Phone Control first.")
             }
             Self::Pair | Self::Lost => tv.obstacle(&PHONE_CONTROL),

@@ -177,3 +177,22 @@ fn paired_phone_switch_is_independent_and_the_address_stays_private() {
     assert!(!p.tv.remote_enabled());
     assert!(p.tv.answer(order, Instant::now()).0[0].contains("false"));
 }
+
+#[test]
+fn a_paired_controller_can_wake_without_network_or_input_devices() {
+    let now = Instant::now();
+    let settings =
+        Settings::read("network = Off\ncontrol_without_wifi = On\npower_mode = Quick Start\n");
+    let mut tv = Tv::asleep(settings, now);
+    tv.found(vec![&NETWORK, &PHONE_CONTROL, &BLUETOOTH]);
+    assert!(tv.remote_enabled() && !tv.radio_enabled());
+    assert!(tv.obstacle(&PHONE_CONTROL).is_none());
+    assert!(SetupRow::Pair.obstacle(&tv).is_some());
+    assert!(matches!(tv.press(Key::On, now), Some(Order::Wake(_))));
+    assert!(tv.remote_enabled());
+    assert_eq!(tv.press(Key::Off, now), Some(Order::Sleep));
+    assert!(tv.remote_enabled());
+    tv.change(&PHONE_CONTROL, 0, now);
+    assert!(!tv.remote_enabled());
+    assert_eq!(tv.value(&NETWORK), 0);
+}

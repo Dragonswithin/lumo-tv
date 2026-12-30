@@ -161,7 +161,7 @@ impl Tv {
 
     /// Why a setting has no effect at the moment.
     pub fn obstacle(&self, setting: &Setting) -> Option<&'static str> {
-        if *setting == PHONE_CONTROL && self.value(&NETWORK) == 0 {
+        if *setting == PHONE_CONTROL && self.value(&NETWORK) == 0 && !self.remote_requested() {
             return Some("Phones reach the TV over the network, which is off.");
         }
         if *setting == GOOGLE_TERMS && self.value(&NETWORK) == 0 {

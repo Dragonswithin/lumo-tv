@@ -20,9 +20,11 @@ the implementation. The emulator comparison below predates this service.
 
 Pair the phone over the home network first. In **Menu → System → Bluetooth**,
 turn on **Control Without Wi-Fi**. It starts off. The input-device switch is
-independent. Keep Phone Control, Network and Quick Start enabled to wake
-the TV by Bluetooth. In Quick Start the phone can connect without an
-input-device search. Eco Mode powers the TV down.
+independent. Keep Phone Control and Quick Start enabled to wake the TV by
+Bluetooth. After pairing, you can turn off Network. Phone Control then
+accepts the paired phone over Bluetooth only, without IP listeners or
+network announcements. Switching Network on or off closes the current
+connection. Reconnect with the same TV pairing. Eco Mode powers the TV down.
 
 A paired controller reads `GET /lumo/bluetooth` on either connection.
 Read it again after reconnecting on the network. There is no PUT.

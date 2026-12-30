@@ -17,7 +17,7 @@
 //! work and is not asked.
 use crate::input::Input;
 use crate::settings::cast::{GOOGLE_TERMS, REMEMBER_APP_DATA};
-use crate::settings::general::{HUB, NETWORK, PHONE_CONTROL, PLAYER};
+use crate::settings::general::{CONTROL_WITHOUT_WIFI, HUB, NETWORK, PHONE_CONTROL, PLAYER};
 use crate::settings::{Setting, Settings};
 use crate::worker::{Job, MovieSource};
 use crate::{note, reset};
@@ -72,6 +72,9 @@ struct Program {
 struct Wish {
     /// It has to run.
     runs: bool,
+    /// Only Phone Control. Continue to serve its private socket, without
+    /// any network listener or announcement.
+    bluetooth_only: bool,
     /// It may keep its `secrets`.
     keeps: bool,
 }
@@ -174,6 +177,7 @@ pub fn settings() -> [&'static Path; PROGRAMS.len() + 1] {
 #[derive(Default)]
 pub struct Parts {
     active: Vec<Part>,
+    bluetooth: bool,
     /// No settings, menus or apps from a previous household during a failed reset.
     only_login: bool,
 }
@@ -216,8 +220,9 @@ impl Parts {
                         .iter()
                         .any(|other| other.switch == &HUB && other.is_there()))
         });
+        let bluetooth = bluetooth::present();
         let parts = there.filter_map(|program| {
-            let wish = program.wish(settings);
+            let wish = program.wish(settings, bluetooth);
             let mut command = Command::new(program.path);
             command.arg(format!("settings={}", program.settings));
             let watch = if program.switch == &HUB {
@@ -232,7 +237,15 @@ impl Parts {
             let secrets = program
                 .secrets
                 .map(|(_, name)| Path::new(program.settings).join(name));
-            match Keeper::start(command, wish, watch, media, limit, secrets) {
+            match Keeper::start(
+                command,
+                wish,
+                watch,
+                media,
+                limit,
+                secrets,
+                program.switch == &PHONE_CONTROL,
+            ) {
                 Ok(reins) => Some(Part {
                     program,
                     wish,
@@ -246,6 +259,7 @@ impl Parts {
         });
         Self {
             active: parts.collect(),
+            bluetooth,
             only_login: false,
         }
     }
@@ -260,10 +274,11 @@ impl Parts {
             let command = fresh_network(program, folder)?;
             let wish = Wish {
                 runs: true,
+                bluetooth_only: false,
                 keeps: true,
             };
             let limit = program.limit.map(|limit| (limit, program.folder.into()));
-            let reins = Keeper::start(command, wish, None, None, limit, None)?;
+            let reins = Keeper::start(command, wish, None, None, limit, None, false)?;
             Ok(Part {
                 program,
                 wish,
@@ -279,6 +294,7 @@ impl Parts {
             });
         Self {
             active: part.into_iter().collect(),
+            bluetooth: false,
             only_login: true,
         }
     }
@@ -307,7 +323,7 @@ impl Parts {
             return;
         }
         for part in &mut self.active {
-            part.want(part.program.wish(settings));
+            part.want(part.program.wish(settings, self.bluetooth));
         }
     }
 
@@ -356,10 +372,16 @@ impl Program {
             && Path::new(self.path).exists()
     }
 
-    fn wish(&self, settings: &Settings) -> Wish {
+    fn wish(&self, settings: &Settings, bluetooth: bool) -> Wish {
         let on = |setting| settings.value(setting, Input::ALL[0]) != 0;
+        let bluetooth_only = self.switch == &PHONE_CONTROL
+            && bluetooth
+            && on(&PHONE_CONTROL)
+            && on(&CONTROL_WITHOUT_WIFI)
+            && !on(&NETWORK);
         Wish {
-            runs: on(self.switch) && on(self.needs),
+            runs: bluetooth_only || (on(self.switch) && on(self.needs)),
+            bluetooth_only,
             keeps: self
                 .secrets
                 .is_none_or(|(switch, _)| on(switch) && on(self.switch)),
@@ -388,6 +410,8 @@ enum Watch {
 struct Keeper {
     name: String,
     command: Command,
+    local: Option<Command>,
+    changed_transport: bool,
     wishes: Mailbox<Wish>,
     wish: Wish,
     /// There was a wish since the last deletion that it does not keep its `secrets`.
@@ -410,41 +434,53 @@ impl Keeper {
         media: Option<Sender<Job>>,
         limit: Option<(Limit, PathBuf)>,
         secrets: Option<PathBuf>,
+        phone: bool,
     ) -> Result<Reins> {
         let name = Path::new(command.get_program()).file_name();
         let name = name.unwrap_or_default().to_string_lossy().into_owned();
-        command.stdin(Stdio::null()).stdout(Stdio::null());
-        command.stderr(Stdio::piped());
+        // A previous phone program refuses this argument. An environment
+        // setting alone could be ignored and leave its ports open.
+        let mut local = phone.then(|| {
+            let mut local = Command::new(command.get_program());
+            local.args(command.get_args()).arg("network=off");
+            local
+        });
         let memory = limit.as_ref().map(|(limit, _)| libc::rlimit {
             rlim_cur: limit.memory,
             rlim_max: limit.memory,
         });
         let gift = Arc::new(AtomicI32::new(-1));
-        let given = gift.clone();
-        // SAFETY: The new process only asks the kernel for something and uses no memory.
-        unsafe {
-            command.pre_exec(move || {
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                if let Some(memory) = &memory
-                    && libc::setrlimit(libc::RLIMIT_AS, memory) != 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                // It keeps its number. No other program that starts in this moment gets it.
-                let given = given.load(Ordering::Relaxed);
-                if given >= 0 {
-                    libc::fcntl(given, libc::F_SETFD, 0);
-                }
-                Ok(())
-            });
+        for command in std::iter::once(&mut command).chain(local.as_mut()) {
+            command.stdin(Stdio::null()).stdout(Stdio::null());
+            command.stderr(Stdio::piped());
+            let given = gift.clone();
+            // SAFETY: The new process only asks the kernel for something and uses no memory.
+            unsafe {
+                command.pre_exec(move || {
+                    if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    if let Some(memory) = &memory
+                        && libc::setrlimit(libc::RLIMIT_AS, memory) != 0
+                    {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    // It keeps its number. No other program that starts in this moment gets it.
+                    let given = given.load(Ordering::Relaxed);
+                    if given >= 0 {
+                        libc::fcntl(given, libc::F_SETFD, 0);
+                    }
+                    Ok(())
+                });
+            }
         }
         let (slot, wishes) = mailbox()?;
         let runs = Arc::new(AtomicBool::new(false));
         let mut keeper = Self {
             name,
             command,
+            local,
+            changed_transport: false,
             wishes,
             wish,
             forgets: false,
@@ -463,7 +499,7 @@ impl Keeper {
     fn keep(&mut self) {
         let mut pause = FIRST_PAUSE;
         loop {
-            if self.forgets {
+            if std::mem::take(&mut self.changed_transport) || self.forgets {
                 // Somebody has changed a switch, so this end is no fault of the program.
                 pause = FIRST_PAUSE;
             }
@@ -488,6 +524,9 @@ impl Keeper {
                 note!("{} is off", self.name);
                 continue;
             }
+            if self.changed_transport {
+                continue;
+            }
             if self.forgets {
                 note!("{} starts again without what it has stored", self.name);
                 continue;
@@ -498,7 +537,11 @@ impl Keeper {
             let seconds = pause.as_secs();
             note!("{} ended with {end}, again in {seconds} s", self.name);
             let again = Instant::now() + pause;
-            while self.wish.runs && !self.forgets && Instant::now() < again {
+            while self.wish.runs
+                && !self.forgets
+                && !self.changed_transport
+                && Instant::now() < again
+            {
                 self.listen(again.saturating_duration_since(Instant::now()));
             }
             pause = (pause * 2).min(LONGEST_PAUSE);
@@ -509,6 +552,7 @@ impl Keeper {
     fn listen(&mut self, time: Duration) {
         let _ = wait(&[self.wishes.as_fd()], time);
         while let Some(wish) = self.wishes.take() {
+            self.changed_transport |= self.wish.bluetooth_only != wish.bluetooth_only;
             self.wish = wish;
             self.forgets |= !wish.keeps;
         }
@@ -554,7 +598,14 @@ impl Keeper {
             let _ = jobs.send(Job::Media(MovieSource::Cast, link, opener));
             self.command.stdin(std::os::fd::OwnedFd::from(receiver));
         }
-        let child = self.command.spawn();
+        let child = if self.wish.bluetooth_only {
+            self.local
+                .as_mut()
+                .ok_or_else(|| std::io::Error::other("missing phone mode"))?
+                .spawn()
+        } else {
+            self.command.spawn()
+        };
         self.command.stdin(Stdio::null()).stdout(Stdio::null());
         self.command.env_remove(OPENER);
         self.gift.store(-1, Ordering::Relaxed);
@@ -609,7 +660,7 @@ impl Keeper {
             }
             self.listen(Duration::ZERO);
             match late {
-                None if !self.wish.runs || self.forgets => {
+                None if !self.wish.runs || self.forgets || self.changed_transport => {
                     late = Some(Instant::now() + PATIENCE);
                     // SAFETY: Nobody has waited for the program yet, so the number is still
                     // its own.
@@ -677,15 +728,20 @@ mod tests {
             let file = std::env::temp_dir().join(file);
             let mut command = Command::new("/bin/sh");
             command.args(["-c", script, "part"]).arg(&file);
-            let wish = Wish { runs, keeps: true };
+            let wish = Wish {
+                runs,
+                bluetooth_only: false,
+                keeps: true,
+            };
             let secrets = Some(file.clone());
             let part = Part {
                 program: &PROGRAMS[0],
                 wish,
-                reins: Keeper::start(command, wish, None, media, limit, secrets).unwrap(),
+                reins: Keeper::start(command, wish, None, media, limit, secrets, true).unwrap(),
             };
             let parts = Parts {
                 active: vec![part],
+                bluetooth: false,
                 only_login: false,
             };
             Self { file, parts }
@@ -693,12 +749,20 @@ mod tests {
 
         fn want(&mut self, runs: bool) {
             let keeps = self.parts.active[0].wish.keeps;
-            self.parts.active[0].want(Wish { runs, keeps });
+            self.parts.active[0].want(Wish {
+                runs,
+                keeps,
+                bluetooth_only: false,
+            });
         }
 
         fn keep(&mut self, keeps: bool) {
             let runs = self.parts.active[0].wish.runs;
-            self.parts.active[0].want(Wish { runs, keeps });
+            self.parts.active[0].want(Wish {
+                runs,
+                keeps,
+                bluetooth_only: false,
+            });
         }
 
         fn text(&self) -> String {
@@ -957,10 +1021,58 @@ mod tests {
     }
 
     #[test]
-    fn without_the_network_no_phone_can_control_the_tv() {
+    fn only_phone_control_can_use_the_private_transport() {
+        let choice = "network = Off\ncontrol_without_wifi = On";
+        let wishes = |extra: &str, installed| {
+            let settings = Settings::read(&format!("{choice}\n{extra}"));
+            PROGRAMS.map(|program| program.wish(&settings, installed))
+        };
+        let active = wishes("", true);
+        assert_eq!(active.map(|w| w.runs), [false, true, true, false, true]);
+        assert_eq!(
+            active.map(|w| w.bluetooth_only),
+            [false, true, false, false, false]
+        );
+        for off in [
+            wishes("", false),
+            wishes("phone_control = Off", true),
+            wishes("control_without_wifi = Off", true),
+        ] {
+            assert!(!off[1].runs && !off[1].bluetooth_only);
+        }
+        let online = wishes("network = On", true);
+        assert!(online[1].runs && !online[1].bluetooth_only);
+    }
+
+    #[test]
+    fn changing_phone_transport_reaps_the_previous_service_before_restarting() {
+        let script = "trap 'echo end >> $1; exit' TERM; echo ${2:-normal} >> $1; \
+                      while :; do sleep 0.02; done";
+        let mut trial = Trial::new("transport", script, true);
+        trial.until("normal\n");
+        let phone = &mut trial.parts.active[0];
+        phone.want(Wish {
+            bluetooth_only: true,
+            ..phone.wish
+        });
+        trial.until("normal\nend\nnetwork=off\n");
+        let phone = &mut trial.parts.active[0];
+        phone.want(Wish {
+            bluetooth_only: false,
+            ..phone.wish
+        });
+        trial.until("normal\nend\nnetwork=off\nend\nnormal\n");
+        trial.parts.end();
+        trial.parts.wait();
+        trial.until("normal\nend\nnetwork=off\nend\nnormal\nend\n");
+        trial.end();
+    }
+
+    #[test]
+    fn without_bluetooth_phones_still_require_the_network() {
         let wanted = |lines: &str| {
             let settings = Settings::read(lines);
-            PROGRAMS.map(|program| program.wish(&settings).runs)
+            PROGRAMS.map(|program| program.wish(&settings, false).runs)
         };
         // Google's software waits until the owner has accepted its terms.
         assert_eq!(wanted(""), [true, true, true, false, true]);
@@ -979,7 +1091,7 @@ mod tests {
         // What apps have stored stays without the network, but not without the owner's two choices.
         let keeps = |lines: &str| {
             let settings = Settings::read(&format!("google_terms = On\n{lines}"));
-            PROGRAMS.map(|program| program.wish(&settings).keeps)
+            PROGRAMS.map(|program| program.wish(&settings, false).keeps)
         };
         assert_eq!(keeps(""), [true; 5]);
         assert_eq!(keeps("network = Off"), [true; 5]);

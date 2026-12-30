@@ -10,6 +10,7 @@ const HELP: &str = "usage: lumo-phone [NAME=VALUE]..., with whole paths
     run=FOLDER       for its own socket (/tmp/lumo-phone)
     base=FOLDER      with the socket of the program for the picture (/tmp/lumo-base)
     net=FOLDER       with the socket of the program for the network (/tmp/lumo-net)
+    network=off      serve Base and an already paired Bluetooth phone, with no IP sockets
     port=NUMBER      a port for the phones, once for each of them (7345 and 9000)
     address=ADDRESS  answer phones only there, beside another program or in a test (everywhere)
     record=FILE      with the serial number of the TV (/tmp/platform_config)";
@@ -26,19 +27,25 @@ fn options() -> Option<Options> {
         address: Ipv4Addr::UNSPECIFIED,
         record: RECORD.into(),
     };
+    let mut network = true;
     for argument in std::env::args().skip(1) {
         match argument.split_once('=')? {
             ("settings", folder) => options.settings = folder.into(),
             ("run", folder) => options.run = folder.into(),
             ("base", folder) => options.base = folder.into(),
             ("net", folder) => options.net = folder.into(),
+            ("network", "off") => network = false,
             ("port", number) => options.ports.push(number.parse().ok()?),
             ("address", address) => options.address = address.parse().ok()?,
             ("record", file) => options.record = file.into(),
             _ => return None,
         }
     }
-    if options.ports.is_empty() {
+    if !network {
+        if !options.ports.is_empty() || !options.address.is_unspecified() {
+            return None;
+        }
+    } else if options.ports.is_empty() {
         options.ports = PORTS.into();
     }
     Some(options)
