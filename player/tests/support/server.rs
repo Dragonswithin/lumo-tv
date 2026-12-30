@@ -40,6 +40,8 @@ pub fn serve(listener: TcpListener, films: &Path) {
     let server = Arc::new(StandIn {
         state: Mutex::default(),
         films: films.into(),
+        #[cfg(test)]
+        arrivals: Default::default(),
     });
     for stream in listener.incoming().flatten() {
         let server = server.clone();
@@ -60,6 +62,8 @@ struct State {
 struct StandIn {
     state: Mutex<State>,
     films: PathBuf,
+    #[cfg(test)]
+    arrivals: (Mutex<[bool; 2]>, std::sync::Condvar),
 }
 
 struct Question {
@@ -108,6 +112,29 @@ impl StandIn {
         // Before the lock, because the real one answers others in the meantime.
         if path.1.ends_with(&["latest"]) && self.films.join("slow-latest").exists() {
             thread::sleep(Duration::from_secs(4));
+        }
+        #[cfg(test)]
+        if let ["useritems", "resume"] | ["items", "latest"] = path.1 {
+            let latest = path.1[1] == "latest";
+            if latest && let Ok(status) = std::fs::read_to_string(self.films.join("refuse-latest"))
+            {
+                return Answer::Refused(status.parse().unwrap());
+            }
+            // Neither reply can start before both requests arrive.
+            if self.films.join("together").exists() {
+                let (arrivals, change) = &self.arrivals;
+                let mut seen = arrivals.lock().unwrap();
+                seen[usize::from(latest)] = true;
+                change.notify_all();
+                let (_seen, timeout) = change
+                    .wait_timeout_while(seen, Duration::from_secs(1), |seen| {
+                        !seen[usize::from(!latest)]
+                    })
+                    .unwrap();
+                if timeout.timed_out() {
+                    return Answer::Refused(503);
+                }
+            }
         }
         let mut state = self.state.lock().unwrap();
         let State {
@@ -215,6 +242,10 @@ impl StandIn {
             ("GET", ["items"]) => {
                 let of = value("parentid");
                 if value("includeitemtypes") == "AudioBook" {
+                    #[cfg(test)]
+                    if self.films.join("revoke-books").exists() {
+                        return Answer::Refused(401);
+                    }
                     // The one about a whole library only asks whether there are any.
                     let files = library.files(of).unwrap_or_default();
                     let files: Vec<_> = files.iter().map(book).collect();

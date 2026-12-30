@@ -398,22 +398,45 @@ impl Active {
             .map(str::to_owned);
             Some((entry, is_of_books(view)))
         };
-        let folders = self.read("/UserViews?", 60, until, folder)?;
-        // Most libraries with books only have some to read.
-        let is_empty = |(item, is_of_books): &(Item, bool)| {
-            *is_of_books && self.has_sound(&item.id, until) == Ok(false)
-        };
-        let folders = folders.into_iter().filter(|folder| !is_empty(folder));
-        let folders = folders.map(|(item, _)| item).collect();
+        // Let the server accept the sign-in before asking for more.
+        let views = self.read("/UserViews?", 60, until, folder)?;
+        std::thread::scope(|scope| {
+            // Recently Added can take as long as all the other rows
+            // together. Allow one extra read under the same deadline.
+            let latest = || self.added(until);
+            let helper = std::thread::Builder::new().spawn_scoped(scope, latest);
+            let page = self.shelves(views, until);
+            let added = match helper {
+                Ok(job) => job.join().expect("Recently Added reader")?,
+                Err(_) if page.is_ok() => latest()?,
+                Err(_) => Vec::new(),
+            };
+            Ok(Home { added, ..page? })
+        })
+    }
+
+    fn shelves(&self, views: Vec<(Item, bool)>, until: Instant) -> Result<Home> {
+        let mut folders = Vec::new();
+        for (folder, books) in views {
+            // Keep the folder when the server could not say whether
+            // it has audiobooks. A definite refusal of the login wins.
+            if books {
+                match self.has_sound(&folder.id, until) {
+                    Ok(false) => continue,
+                    Err(EXPIRED) => return Err(EXPIRED),
+                    _ => {}
+                }
+            }
+            folders.push(folder);
+        }
         let begun = self.entries("/UserItems/Resume?MediaTypes=Video,Audio&", 24, until)?;
         let begun = merge(begun);
         let next = self.entries("/Shows/NextUp?", 12, until)?;
         Ok(Home {
             begun,
             next,
-            added: self.added(until),
             folders,
-            silent: None,
+            ..Home::default()
         })
     }
     pub(super) fn search(&self, words: &str, until: Instant) -> Result<Vec<Item>> {

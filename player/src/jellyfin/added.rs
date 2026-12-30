@@ -4,7 +4,7 @@
 //! The server chooses: it has a new season there once, as its show, and leaves out what this person
 //! has watched or a library that they hide from this list. Its answer is a bare list, so
 //! `listing::pages` cannot read it. The first page works without this, so a slow or a failed answer
-//! only leaves the row out, and does not take the time of the whole call.
+//! only leaves the row out. A revoked sign-in still ends the visit.
 use super::catalog::item;
 use super::*;
 
@@ -14,14 +14,17 @@ const MOST: usize = 24;
 const PATIENCE: Duration = Duration::from_secs(2);
 
 impl Active {
-    pub(super) fn added(&self, until: Instant) -> Vec<Item> {
+    pub(super) fn added(&self, until: Instant) -> Result<Vec<Item>> {
         let path = format!(
             "/Items/Latest?UserId={}&IncludeItemTypes=Movie,Episode,Video,MusicVideo&GroupItems=true&Limit={MOST}&EnableImages=true&ImageTypeLimit=1&EnableImageTypes=Primary&EnableUserData=true",
             self.user_id
         );
         let until = until.min(Instant::now() + PATIENCE);
-        let answer = self.client.json(&path, None, until);
-        answer.map(|list| read(&list)).unwrap_or_default()
+        match self.client.json(&path, None, until).map_err(error) {
+            Ok(list) => Ok(read(&list)),
+            Err(EXPIRED) => Err(EXPIRED),
+            Err(_) => Ok(Vec::new()),
+        }
     }
 }
 

@@ -365,6 +365,14 @@ fn a_refused_code_ends_and_a_missed_answer_does_not() {
 }
 
 #[test]
+fn recently_added_does_not_wait_behind_resume() {
+    let room = Room::new("together");
+    let mut library = connected(&room);
+    std::fs::write(room.films.join("together"), []).unwrap();
+    assert_eq!(library.home().unwrap(), Sample::default().home().unwrap());
+}
+
+#[test]
 fn a_server_that_looks_long_for_new_films_only_costs_their_row() {
     let room = Room::new("slow");
     let mut library = connected(&room);
@@ -784,6 +792,35 @@ mod saved {
         assert!(test.file.exists());
         fs::remove_file(flag).unwrap();
         assert_eq!(library.home().unwrap(), Sample::default().home().unwrap());
+    }
+
+    #[test]
+    fn recently_added_can_be_unavailable_or_report_a_revoked_sign_in() {
+        let test = Test::new("recent-denied");
+        drop(test.login());
+        let mut expected = Sample::default().home().unwrap();
+        expected.added.clear();
+        let flag = test.room.films.join("refuse-latest");
+        for status in ["403", "503"] {
+            fs::write(&flag, status).unwrap();
+            assert_eq!(test.open().unwrap().home().unwrap(), expected);
+            assert!(test.file.exists());
+        }
+        fs::write(&flag, "401").unwrap();
+        let mut library = test.open().unwrap();
+        assert!(library.home().is_err());
+        assert_eq!(library.identity(), Account::Nobody);
+        drop(library);
+        assert_eq!(test.open().unwrap().identity(), Account::Nobody);
+    }
+
+    #[test]
+    fn a_revocation_during_the_audiobook_check_also_closes_the_library() {
+        let test = Test::new("books-denied");
+        let mut library = test.login();
+        fs::write(test.room.films.join("revoke-books"), []).unwrap();
+        assert!(library.home().is_err());
+        assert_eq!(library.identity(), Account::Nobody);
     }
 
     #[test]
