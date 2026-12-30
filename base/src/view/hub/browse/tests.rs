@@ -509,6 +509,35 @@ fn hub_pages() -> [(&'static str, Hub); 6] {
 }
 
 #[test]
+fn long_localized_hub_labels_stay_on_their_own_card() {
+    let [(_, mut home), ..] = hub_pages();
+    let mut canvas = Canvas::new();
+    draw(&home, &mut canvas);
+    let original = canvas.pixels().to_vec();
+    let layout = Layout::of(&home).unwrap();
+    let area = layout.damage(2, 0);
+    for (name, status) in [
+        ("Tienda de aplicaciones", "12 actualizaciones"),
+        ("Boutique", "12 mises à jour"),
+        ("Entrées", "Entrées actives 5"),
+        ("Aplicaciones y entradas", ""),
+    ] {
+        home.page.rows[2] = link("store", name, status)
+            .with_help("HDMI-5 · Un appareil avec un nom exceptionnellement long");
+        draw(&home, &mut canvas);
+        let mut changed = false;
+        for (i, (&a, &b)) in original.iter().zip(canvas.pixels().iter()).enumerate() {
+            if a != b {
+                changed = true;
+                assert!((area.x..area.right()).contains(&((i % 1920) as i32)));
+                assert!((area.y..area.bottom()).contains(&((i / 1920) as i32)));
+            }
+        }
+        assert!(changed);
+    }
+}
+
+#[test]
 fn hub_uses_the_same_cards_and_lists_and_shows_the_current_input() {
     use super::super::MINT;
     let [

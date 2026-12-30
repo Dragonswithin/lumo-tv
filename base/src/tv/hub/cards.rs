@@ -357,6 +357,12 @@ impl Tv {
                 if self.connected.is_some() {
                     *summary = language::tell(&format!("{count} connected"));
                 }
+                if let Some(input) = self.input_before().filter(|i| i.is_socket()) {
+                    row.help = match self.shown_name(input).filter(|_| !self.is_locked(input)) {
+                        Some(name) => format!("{input} · {name}"),
+                        None => input.to_string(),
+                    };
+                }
             } else if !editing
                 && visit.needs_pin(self, row)
                 && let Value::Page { summary, .. } = &mut row.value
