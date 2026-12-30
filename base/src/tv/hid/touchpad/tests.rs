@@ -75,6 +75,7 @@ fn only_new_visible_positions_count_after_exchange_and_gaps_restart_each_visit()
     let first = now + Duration::from_secs(5);
     tv.touchpad.presented(tv.pointer(), || first);
     assert_eq!(tv.touchpad_profile(), (1, 0, false, 0, 0));
+    assert_eq!(tv.touchpad_percentiles(), (0, 0));
     tv.touchpad.presented(tv.pointer(), || panic!());
     for (step, delay) in [(2, 18_020), (3, 34_021)] {
         tv.pass(now + PICTURE * step);
@@ -82,6 +83,7 @@ fn only_new_visible_positions_count_after_exchange_and_gaps_restart_each_visit()
             .presented(tv.pointer(), || first + Duration::from_micros(delay));
     }
     assert_eq!(tv.touchpad_profile(), (3, 18_020, false, 0, 0));
+    assert_eq!(tv.touchpad_percentiles(), (17_010, 18_020));
     let later = now + PICTURE * 5;
     put(&mut tv, "7 2 M 40 0", later);
     put(&mut tv, "7 3 M -40 0", later);
@@ -92,8 +94,52 @@ fn only_new_visible_positions_count_after_exchange_and_gaps_restart_each_visit()
     assert_eq!(tv.touchpad_profile(), (3, 18_020, false, 0, 0));
     put(&mut tv, "8 1 M 40 0", later + PICTURE * 5);
     assert_eq!(tv.touchpad_profile(), (0, 0, false, 0, 0));
+    assert_eq!(tv.touchpad_percentiles(), (0, 0));
     super::super::tests::render(&mut tv, later + PICTURE * 5);
     assert_eq!(tv.touchpad_profile(), (1, 0, false, 0, 0));
+}
+
+#[test]
+fn ten_second_drag_reports_only_aggregate_gaps_and_bounds_longer_visits() {
+    let mut now = Instant::now();
+    let mut tv = menu(now);
+    put(&mut tv, "1 1", now);
+    let frame = |tv: &mut Tv, at| {
+        let pad = &mut tv.touchpad;
+        pad.changed = true;
+        pad.presented(Some(((pad.frames.count % 2) as i32, 0)), || at);
+    };
+    frame(&mut tv, now);
+    // 600 gaps in 10 seconds, with the slowest first. Reading the
+    // percentiles must not change which samples eventually age out.
+    for i in 0..600 {
+        let us = match i {
+            0 => 87_000,
+            1..=30 => 18_000,
+            31..=299 => 17_000,
+            _ => 16_000,
+        };
+        now += Duration::from_micros(us);
+        frame(&mut tv, now);
+        if i == 0 {
+            assert_eq!(tv.touchpad_percentiles(), (87_000, 87_000));
+        }
+    }
+    let (lines, order) = tv.answer(r#"{"order":"pointer-counts"}"#, now);
+    assert!(order.is_none());
+    let reply: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+    let counts = &reply["pointer-counts"];
+    assert_eq!(counts["frames"], 601);
+    assert_eq!(counts["median_us"], 16_500);
+    assert_eq!(counts["p95_us"], 18_000);
+    assert_eq!(counts["gap_us"], 87_000);
+    for _ in 0..GAPS {
+        now += Duration::from_micros(16_681);
+        frame(&mut tv, now);
+    }
+    assert_eq!(tv.touchpad.frames.gaps.len(), GAPS);
+    assert_eq!(tv.touchpad_percentiles(), (16_681, 16_681));
+    assert_eq!(tv.touchpad_profile().1, 87_000);
 }
 
 #[test]

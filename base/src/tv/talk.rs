@@ -239,6 +239,7 @@ impl Tv {
             // Local test totals only. No coordinates or per-controller history.
             "pointer-counts" => {
                 let (frames, gap, held, timeouts, release) = self.touchpad_profile();
+                let (median, p95) = self.touchpad_percentiles();
                 Some((
                     "pointer-counts",
                     Value::Object(vec![
@@ -249,6 +250,8 @@ impl Tv {
                         ("held", held.into()),
                         ("timeouts", (timeouts as i64).into()),
                         ("release_ms", (release as i64).into()),
+                        ("median_us", (median as i64).into()),
+                        ("p95_us", (p95 as i64).into()),
                     ]),
                 ))
             }

@@ -20,10 +20,15 @@ enum Pending {
     Action(Event),
 }
 
-#[derive(Clone, Copy, Default)]
+// More than ten seconds at the panel's 60 Hz, at most 8 KiB per TV.
+// These are intervals only. Sort a copy on the local read, never on a draw.
+const GAPS: usize = 1024;
+
+#[derive(Clone, Default)]
 struct Frames {
     count: u64,
     gap_us: u64,
+    gaps: VecDeque<u64>,
     last: Option<Instant>,
 }
 
@@ -59,7 +64,7 @@ impl Touchpad {
             travel: self.travel,
             frames: Frames {
                 last: None,
-                ..self.frames
+                ..self.frames.clone()
             },
             timeouts: self.timeouts,
             release_ms: self.release_ms,
@@ -79,6 +84,12 @@ impl Touchpad {
         if let Some(last) = frames.last.replace(now) {
             let gap = now.saturating_duration_since(last).as_micros() as u64;
             frames.gap_us = frames.gap_us.max(gap);
+            if frames.gaps.len() == GAPS {
+                frames.gaps.pop_front();
+            } else if frames.gaps.capacity() < GAPS {
+                frames.gaps.reserve_exact(GAPS - frames.gaps.len());
+            }
+            frames.gaps.push_back(gap);
         }
         frames.count = frames.count.saturating_add(1);
     }
@@ -192,6 +203,18 @@ impl Tv {
             pad.timeouts,
             pad.release_ms,
         )
+    }
+
+    pub(in crate::tv) fn touchpad_percentiles(&self) -> (u64, u64) {
+        let mut gaps = Vec::from(self.touchpad.frames.gaps.clone());
+        let n = gaps.len();
+        if n == 0 {
+            return (0, 0);
+        }
+        gaps.sort_unstable();
+        // Mean of the middle pair rounded down, and nearest-rank p95.
+        let median = gaps[(n - 1) / 2].midpoint(gaps[n / 2]);
+        (median, gaps[(95 * n).div_ceil(100) - 1])
     }
 
     pub(in crate::tv) fn pointer_available(&self) -> bool {

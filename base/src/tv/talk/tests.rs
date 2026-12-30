@@ -139,7 +139,7 @@ fn pointer_read_is_quiet_and_bad_batches_have_no_effect() {
     assert_eq!(
         p.ask(json!({"order":"pointer-counts"})),
         Ok(Some(
-            json!({"pointer-counts":{"moves":1,"travel":21,"frames":0,"gap_us":0,"held":false,"timeouts":0,"release_ms":0}})
+            json!({"pointer-counts":{"moves":1,"travel":21,"frames":0,"gap_us":0,"held":false,"timeouts":0,"release_ms":0,"median_us":0,"p95_us":0}})
         ))
     );
 }
