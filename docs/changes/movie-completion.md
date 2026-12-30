@@ -687,9 +687,36 @@ The host now accepts the recorded 6,472 ms handoff and exact
 6,454 ms case. It refuses a handoff two milliseconds short or
 one late, two waiting, incomplete decode, a gap beyond the
 prefix and ambiguous earlier timestamps. The 22 stream and end
-checks passed. Physical confirmation of Player's final action
-after that seek is still open. Revert the end comparison and its
-gap field together to undo.
+checks passed. The new comparison also passed on ARM. Revert the
+end comparison and its gap field together to undo.
+
+### The paused VP9 jump on Cast
+
+On `8ef7fd46b6e7` use the same generated 18-second 1080p24 WebM
+as in Player, this time through Cast. That reaches the shared
+end check without changing a saved server account. The file has
+432 VP9 profile 0 pictures, a key every 48 and no sound track.
+
+The receiver paused at 1.596 s after a short startup buffer. It
+confirmed a paused seek to 12.517 s, then reported FINISHED 5.90 s
+after resuming. No status requests between resume and finish.
+The decoder log was read after the end.
+
+| TV reading after the jump | Earlier Player | Updated Base through Cast |
+| --- | ---: | ---: |
+| Decoded | 144 of 144 | 144 of 144 |
+| Before the target | 13 | 13 |
+| Shown / marked omitted | 133 / 0 | 133 / 0 |
+| Last handoff / submitted time | 6,472 / 6,473 ms | 6,472 / 6,473 ms |
+| Waiting | 1 | 1 |
+| Result | Timeout | Finished |
+
+The same one-millisecond shortfall now allows completion. The
+guard went from zero to one on the empty Cast page and stayed
+there through HDMI-5 return. The original Cast level and picture
+settings returned. Sound remained muted. The final picture on
+the panel and the choice of Play or Resume in Player need their
+own checks.
 
 ## Writing a large VP9 picture once
 

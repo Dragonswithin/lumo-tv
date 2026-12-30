@@ -184,8 +184,10 @@ and the earlier manager comparison have different scope.
   timed out. On `d3581bef086b` the reported last timestamp was
   one millisecond short and Resume still appeared. The
   [isolated final timestamp](changes/movie-completion.md#an-isolated-final-timestamp)
-  correction is in `d5470c83c14f`. Check the final action after
-  seeking, the panel and a converted soundtrack separately.
+  correction is in `d5470c83c14f`. The [same paused jump on Cast](changes/movie-completion.md#the-paused-vp9-jump-on-cast)
+  finished on `8ef7fd46b6e7` with the same 6,472 of 6,473 ms
+  handoff. Check Player's final action after seeking, the panel
+  and a converted soundtrack separately.
   [Last Search](changes/player-install.md#returning-to-the-last-server-search)
   recovered from a wrong port in the isolated Jellyfin lab.
   After [Quick Connect was enabled](changes/player-install.md#a-server-with-quick-connect-turned-off)

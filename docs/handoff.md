@@ -10,13 +10,16 @@ during quiet tests. Session permissions stay in the private log.
 Guest playlist completed. TV kept the update, both sign-ins
 and Web Engine. No trial pending. HDMI-5 1080p120 SDR low latency
 on. The TV still needs a separate media drive to check file playback.
+The [paused VP9 jump on Cast](changes/movie-completion.md#the-paused-vp9-jump-on-cast)
+finished with the same one-millisecond shortfall as the previous
+Player timeout. Check the title's final action separately.
 
 **Previous release** `d5470c83c14f` from `ac4761f`. Player and
 Base changed. [USB Drive](changes/player-install.md#usb-drive-as-a-source)
 appeared after Jellyfin and Immich. One FAT32 drive, four categories,
 zero writes. Back released it. No file opened on this drive.
 [VP9 end comparison](changes/movie-completion.md#an-isolated-final-timestamp)
-included, physical seek confirmation pending. Both accounts saved,
+included. Both accounts saved,
 Web Engine `ccfba74798db` unchanged. No pending trial. HDMI-5
 1080p120 SDR low latency on.
 
