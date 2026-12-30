@@ -5,7 +5,13 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `d5470c83c14f` from `ac4761f`. Player and
+**Installed release** `8ef7fd46b6e7` from `c34927c`. Player adds
+[USB music formats](changes/player-install.md#music-files-on-usb).
+Guest playlist completed. TV kept the update, both sign-ins
+and Web Engine. No trial pending. HDMI-5 1080p120 SDR low latency
+on. The TV still needs a separate media drive to check file playback.
+
+**Previous release** `d5470c83c14f` from `ac4761f`. Player and
 Base changed. [USB Drive](changes/player-install.md#usb-drive-as-a-source)
 appeared after Jellyfin and Immich. One FAT32 drive, four categories,
 zero writes. Back released it. No file opened on this drive.

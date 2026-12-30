@@ -97,7 +97,10 @@ and the earlier manager comparison have different scope.
   on Back. Zero writes. The guest opened pictures on FAT32, NTFS
   and compatible ext4, a silent MP4 on FAT32 and a [JPEG and MKV
   on a whole exFAT drive](changes/player-install.md#media-on-an-exfat-drive-without-a-partition-table).
-  Check media from a separate drive on the TV.
+  The [USB music check](changes/player-install.md#music-files-on-usb)
+  returned to Music on `8ef7fd46b6e7` in the guest with a playlist
+  of MP3, FLAC, M4A and WAV. Check actual files on a separate drive
+  on the TV.
 * [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
   returned to the second movie after playback. A longer film resumed at
   40.96 s in a fresh browser session. The [menu observer](changes/web.md#back-from-a-litefin-track-menu)

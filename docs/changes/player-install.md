@@ -1341,3 +1341,45 @@ Videos offered the MKV, entered Play Without Sound and returned
 to that choice. Music listed the AAC file. Back released the
 drive while it was still connected. The image digest was unchanged.
 No audio or panel observation.
+
+## Music files on USB
+
+Release `d5470c83c14f` recognized ADTS songs. In `b92e84a`, the
+[Music filter](../lumo-player.md#usb-drive) also recognizes MP3,
+FLAC, WAV and M4A with AAC. Keep Base, its sound protocol and the
+server formats unchanged. Undo by restoring the previous Player
+and its matching inventory.
+
+The [comparison](../../player/src/usb/audio/tests.rs) generated
+three-second files on the build computer and opened each from zero
+and from 1.4 seconds. MP3 at 44.1 kHz, mono FLAC at 96 kHz, stereo
+FLAC at 88.2 kHz and 24-bit PCM WAV at 48 kHz all delivered 144,000
+and 76,800 stereo pairs respectively. The best match to FFmpeg's
+48 kHz output was at zero offset. The largest relative root mean
+square difference was 0.083%. The AAC bytes from M4A matched the
+corresponding suffix of FFmpeg's transport stream at each start.
+The final AAC frame ended less than 19 ms beyond three seconds.
+
+Before compensation the sample-rate converter delayed MP3 by
+26 pairs and the 96 kHz file by 24. Rounding the filter duration
+alone attenuated the last isolated input at 88.2 kHz. Start the
+filter on a whole output pair and finish the pending samples at
+the end. The last isolated sample remained in the output at all
+five tested rates, with the expected total number of pairs.
+
+The first ARM run caught an overflow in the test's expected time
+on a 32-bit system. Player already counts with 64 bits. Widening
+the test multiplication in `c34927c` left the release identical.
+
+
+The ARM guest ran a FAT32 playlist of four files of digital silence,
+four seconds each in MP3, FLAC, M4A and WAV order. The first clock
+samples read 1,018 and 3,005 ms. Play returned after 19.17 seconds
+of guest time without an error. Back released the drive. The drive
+image was unchanged. This check did not measure each individual
+track or audible output.
+
+The TV kept `8ef7fd46b6e7` after the normal restart. Both sign-ins
+were present, with no mounted Player volume, no storage writes and
+no new faults. HDMI-5 returned at 1080p120 SDR with low latency on
+and sound muted. Check playback with a separate drive on the TV.
