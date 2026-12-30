@@ -93,8 +93,11 @@ pub const DOOR: &str = "/tmp/lumo-base/player-0003.sock";
 /// Only Player can ask for read-only volumes here. One connection
 /// owns the mounts. Base returns their count and one format per volume.
 /// On each subsequent zero byte, one byte says if these drives remain.
+/// REFRESH asks for the count and formats again on a fresh home read.
+/// New drives follow all existing slots, whose numbers never change.
 /// An unsupported drive has a count of 255. No paths cross the socket.
 pub mod usb {
+    pub const REFRESH: u8 = 1;
     pub const DOOR: &str = "/tmp/lumo-base/volumes.sock";
     pub const FOLDER: &str = "/dev/lumo-player-media";
     pub const MOST: usize = 4;
@@ -347,6 +350,8 @@ impl Film {
 pub enum News {
     /// Discard the paired browsers' references without disturbing playback.
     LibraryChanged,
+    /// Invalidate only selections and answers from the disconnected USB mount.
+    UsbRemoved,
     /// No film. The sentence says why it ended if that is not clear by itself.
     Nothing(Option<String>),
     Film(Film),
@@ -359,6 +364,7 @@ impl News {
     pub fn line(&self) -> String {
         let fields = match self {
             Self::LibraryChanged => vec![("library", "changed".into())],
+            Self::UsbRemoved => vec![("library", "usb-removed".into())],
             Self::Nothing(why) => {
                 let mut fields = vec![("film", "none".into())];
                 fields.extend(why.as_deref().map(|why| ("why", why.into())));
@@ -407,8 +413,10 @@ impl News {
     /// The base trusts nothing: texts are cut to what there is room for.
     pub fn read(line: &str) -> Option<Self> {
         let fields = Fields::read(line)?;
-        if fields.text("library") == Some("changed") {
-            return Some(Self::LibraryChanged);
+        match fields.text("library") {
+            Some("changed") => return Some(Self::LibraryChanged),
+            Some("usb-removed") => return Some(Self::UsbRemoved),
+            _ => {}
         }
         if let Some(text) = fields.text("notice") {
             let text = clean(text, LONGEST_WHY);
@@ -639,6 +647,7 @@ mod tests {
             News::Subtitle(Vec::new()),
             News::Notice("Subtitles are unavailable.".into()),
             News::LibraryChanged,
+            News::UsbRemoved,
         ]);
         for news in news {
             assert_eq!(News::read(&news.line()), Some(news));

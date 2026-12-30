@@ -50,17 +50,22 @@ impl Operation {
         start: bool,
         radio: bool,
     ) -> Result<Value, Refusal> {
+        if self.result["STATE"] == "BUSY" {
+            return Ok(self.result.clone());
+        }
         if !wire::fits(&self.body, radio) {
             return Ok(status(self.seq, "UNAVAILABLE"));
         }
-        if self.pending() {
+        // Base can invalidate a USB answer while the rest of this visit
+        // stays valid. A duplicate only reads Base's retained answer.
+        if self.pending()
+            || matches!(
+                self.result["STATE"].as_str(),
+                Some("PAGE" | "TITLE" | "ART")
+            )
+        {
             let result = wire::get(base, ticket, visit, self.seq, &self.body, start, radio)?;
             self.result = result;
-        }
-        // A definite refusal is final for this sequence. A missing reply
-        // left it pending, so only a read can resolve that uncertainty.
-        if self.result["STATE"] == "BUSY" {
-            return Err(Refusal::BUSY);
         }
         Ok(self.result.clone())
     }
@@ -251,7 +256,38 @@ fn exchange(
     let allowed = access == Access::Allowed;
     let state = if allowed { "READY" } else { ALLOW };
     let base = &mut *api.base;
-    let Some(ticket) = base_ticket(base, &json!({"order":"library"}))? else {
+    let ticket = match base_ticket(base, &json!({"order":"library"})) {
+        Ok(ticket) => ticket,
+        Err(why) => {
+            // This may already be a retry or poll. Without a live ticket
+            // never return library data, nor imply that a PUT was refused.
+            if let Some(call) = &call
+                && let Some(last) = api
+                    .library
+                    .0
+                    .iter()
+                    .find(|v| v.alias == alias && v.handle == call.handle && v.active(now))
+                    .and_then(|v| v.last.as_ref())
+                    .filter(|op| {
+                        op.seq == call.seq && now.saturating_duration_since(op.sent) < LIFE
+                    })
+            {
+                if call.body.as_ref().is_some_and(|b| b != &last.body) {
+                    return Err(INVALID);
+                }
+                return Ok(status(
+                    call.seq,
+                    if last.result["STATE"] == "BUSY" {
+                        "BUSY"
+                    } else {
+                        "PENDING"
+                    },
+                ));
+            }
+            return Err(why);
+        }
+    };
+    let Some(ticket) = ticket else {
         api.library.0.clear();
         return Ok(call.map_or_else(
             || json!({"VERSION":1,"STATE":"CLOSED"}),
@@ -345,7 +381,11 @@ fn exchange(
         {
             let order =
                 json!({"order":"library","ticket":ticket,"ask":alias,"name":phone.display_name()});
-            let current = base_ticket(base, &order)?;
+            let Ok(current) = base_ticket(base, &order) else {
+                // ASK is reserved too. The next poll reads the local
+                // decision without asking the question a second time.
+                return Ok(status(c.seq, "PENDING"));
+            };
             if current.as_ref() != Some(&ticket) {
                 visits.clear();
                 return Ok(status(

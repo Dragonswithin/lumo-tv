@@ -39,11 +39,27 @@ pub(crate) fn owns(id: &str) -> bool {
 // roots, while every browser keeps its own folder and captions.
 struct Mount {
     pipe: Mutex<UnixStream>,
-    home: Home,
     roots: Catalog,
 }
 
+fn formats(pipe: &mut UnixStream) -> Result<Vec<u8>> {
+    let mut count = [0];
+    pipe.read_exact(&mut count).map_err(|_| UNREAD)?;
+    if count[0] as usize > lumo_line::player::usb::MOST {
+        return Err(UNREAD);
+    }
+    let mut formats = vec![0; count[0] as usize];
+    pipe.read_exact(&mut formats).map_err(|_| UNREAD)?;
+    Ok(formats)
+}
+
 impl Mount {
+    fn refresh(&self) -> Result<Vec<u8>> {
+        let mut pipe = self.pipe.lock().map_err(|_| CHANGED)?;
+        pipe.write_all(&[REFRESH]).map_err(|_| CHANGED)?;
+        formats(&mut pipe)
+    }
+
     fn attached(&self) -> bool {
         let mut still_here = [0];
         self.pipe.lock().is_ok_and(|mut s| {
@@ -59,6 +75,7 @@ impl Mount {
 pub(crate) struct Drive {
     shared: Arc<Mutex<Weak<Mount>>>,
     control: Option<Arc<Mount>>,
+    home: Arc<Home>,
     files: Catalog,
 }
 
@@ -68,7 +85,7 @@ impl Drive {
         if !Arc::ptr_eq(&self.shared, &cursor.shared) || !cursor.attached() {
             return Err(CHANGED);
         }
-        let home = cursor.control.as_ref().ok_or(CHANGED)?.home.clone();
+        let home = (*cursor.home).clone();
         *self = cursor;
         Ok(home)
     }
@@ -81,45 +98,59 @@ impl Drive {
     }
 
     pub fn home(&mut self) -> Result<Home> {
-        self.release();
+        self.home_at(Path::new(FOLDER), || {
+            let pipe = UnixStream::connect(DOOR)
+                .map_err(|_| "The drive reader is unavailable. Try again.")?;
+            if user_of(&pipe).ok() != Some(0) {
+                return Err(UNREAD);
+            }
+            pipe.set_read_timeout(Some(Duration::from_secs(7)))
+                .map_err(|_| UNREAD)?;
+            pipe.set_write_timeout(Some(Duration::from_secs(1)))
+                .map_err(|_| UNREAD)?;
+
+            Ok(pipe)
+        })
+    }
+
+    fn home_at(
+        &mut self,
+        path: &Path,
+        connect: impl FnOnce() -> Result<UnixStream>,
+    ) -> Result<Home> {
+        // Keep the lease alive across a fresh Home read. Older cursors
+        // keep their own folders and the IDs of all existing slots.
         let mut shared = self.shared.lock().map_err(|_| CHANGED)?;
-        if let Some(mount) = shared.upgrade().filter(|m| m.attached()) {
+        let old = shared.upgrade();
+        self.files = Catalog::default();
+        self.home = Arc::default();
+        self.control = None;
+        let (mount, formats) = if let Some(mount) = old
+            && let Ok(formats) = mount.refresh()
+        {
             self.files = mount.roots.clone();
-            let home = mount.home.clone();
-            self.control = Some(mount);
-            return Ok(home);
-        }
-        let mut pipe =
-            UnixStream::connect(DOOR).map_err(|_| "The drive reader is unavailable. Try again.")?;
-        if user_of(&pipe).ok() != Some(0) {
-            return Err(UNREAD);
-        }
-        pipe.set_read_timeout(Some(Duration::from_secs(7)))
-            .map_err(|_| UNREAD)?;
-        pipe.set_write_timeout(Some(Duration::from_secs(1)))
-            .map_err(|_| UNREAD)?;
-        let mut count = [0];
-        pipe.read_exact(&mut count).map_err(|_| UNREAD)?;
-        if count == [0] {
+            (mount, formats)
+        } else {
+            let mut pipe = connect()?;
+            let formats = formats(&mut pipe)?;
+            let mount = Arc::new(Mount {
+                pipe: Mutex::new(pipe),
+                roots: self.files.clone(),
+            });
+            *shared = Arc::downgrade(&mount);
+            (mount, formats)
+        };
+        if formats.is_empty() {
             return Ok(Home::default());
         }
-        if count[0] as usize > lumo_line::player::usb::MOST {
-            return Err(UNREAD);
-        }
-        let mut formats = vec![0; count[0] as usize];
-        pipe.read_exact(&mut formats).map_err(|_| UNREAD)?;
-        let home = self.files.roots(Path::new(FOLDER), &formats)?;
-        let mount = Arc::new(Mount {
-            pipe: Mutex::new(pipe),
-            home: home.clone(),
-            roots: self.files.clone(),
-        });
-        *shared = Arc::downgrade(&mount);
+        let home = self.files.roots(path, &formats)?;
+        self.home = Arc::new(home.clone());
         self.control = Some(mount);
         Ok(home)
     }
 
     pub fn release(&mut self) {
+        self.home = Arc::default();
         self.files = Catalog::default();
         self.control = None;
     }

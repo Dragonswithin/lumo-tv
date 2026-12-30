@@ -695,8 +695,15 @@ impl Tv {
         self.press_key(key, now)
     }
 
+    fn interrupt_launch_for_key(&mut self, key: Key, now: Instant) -> bool {
+        // Sound controls leave the requested launch alone. The rear
+        // volume buttons still count as navigation when used as arrows.
+        !matches!(self.meaning(key), Key::Louder | Key::Quieter | Key::Mute)
+            && self.interrupt_launch(now)
+    }
+
     fn press_key(&mut self, key: Key, now: Instant) -> Option<Order> {
-        if self.interrupt_launch(now) && self.meaning(key) == Key::Ok {
+        if self.interrupt_launch_for_key(key, now) && self.meaning(key) == Key::Ok {
             return None;
         }
         self.leave_library_for(key, now);
@@ -840,7 +847,7 @@ impl Tv {
             next: now + NEXT_REPEAT,
             ..held
         });
-        self.interrupt_launch(now);
+        self.interrupt_launch_for_key(held.key, now);
         self.act(held.key, Some(now - held.since), now)
     }
 

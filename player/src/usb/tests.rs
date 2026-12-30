@@ -15,7 +15,6 @@ fn mounted(pipe: UnixStream) -> Drive {
     Drive {
         control: Some(Arc::new(Mount {
             pipe: Mutex::new(pipe),
-            home: Home::default(),
             roots: Catalog::default(),
         })),
         ..Drive::default()
@@ -617,22 +616,22 @@ fn phone_catalog_has_a_separate_cursor_and_shares_only_the_read_only_mount() {
     let mut roots = Catalog::default();
     let home = roots.roots(&room.0, &[FAT]).unwrap();
     let (pipe, mut base) = UnixStream::pair().unwrap();
-    base.write_all(&[1; 2]).unwrap();
+    base.write_all(&[1, FAT, 1]).unwrap();
     let mount = Arc::new(Mount {
         pipe: Mutex::new(pipe),
-        home: home.clone(),
         roots: roots.clone(),
     });
     let mut tv = Drive {
         shared: Arc::new(Mutex::new(Arc::downgrade(&mount))),
         control: Some(mount),
+        home: Arc::new(home.clone()),
         files: roots,
     };
     let top = &home.folders[0].id;
     let selection = tv.list(top).unwrap();
     let mut phone = tv.reader();
     assert!(phone.pictures().is_none());
-    assert_eq!(phone.home().unwrap(), home);
+    assert_eq!(phone.home_at(&room.0, || panic!()).unwrap(), home);
     let first = phone.list(top).unwrap();
     let second = phone.list(&first[0].id).unwrap();
     assert_eq!(second.len(), 1);
@@ -660,7 +659,7 @@ fn phone_play_usb_adopts_only_a_live_folder_of_this_visit() {
     base.write_all(&[1]).unwrap();
     let mut phone = mounted(pipe);
     let home = phone.files.roots(&room.0, &[FAT]).unwrap();
-    Arc::get_mut(phone.control.as_mut().unwrap()).unwrap().home = home.clone();
+    phone.home = Arc::new(home.clone());
     let mut tv = phone.reader();
     let id = phone.list(&home.folders[0].id).unwrap().remove(0).id;
     assert!(Drive::default().select(phone.clone()).is_err());
@@ -670,4 +669,62 @@ fn phone_play_usb_adopts_only_a_live_folder_of_this_visit() {
     assert!(tv.files.open(&id, Kind::Photo).is_ok());
     drop(base);
     assert!(tv.reader().select(tv).is_err());
+}
+
+#[test]
+fn a_second_drive_appears_at_home_while_the_existing_queue_and_phone_keep_their_files() {
+    let room = Volume::new("two");
+    let audio = crate::feed::song::tests::sound(3);
+    fs::write(room.0.join("0/first.aac"), &audio).unwrap();
+    fs::write(room.0.join("0/second.aac"), &audio).unwrap();
+    let (pipe, mut base) = UnixStream::pair().unwrap();
+    // First Home, first song, phone Home, next song, TV Home.
+    base.write_all(&[1, FAT, 1, 2, FAT, EXT, 1, 2, FAT, EXT])
+        .unwrap();
+    let mut tv = Drive::default();
+    let first = tv.home_at(&room.0, || Ok(pipe)).unwrap();
+    let tracks = tv.list(&first.folders[3].id).unwrap();
+    let queue = crate::pages::Queue::new(&tracks, None).unwrap();
+    let start = |tv: &mut Drive, i: usize| tv.song(&queue.songs[i].id, Duration::ZERO);
+    let mut first_song = start(&mut tv, 0).unwrap();
+    fs::create_dir(room.0.join("1")).unwrap();
+    fs::write(room.0.join("1/other.aac"), &audio).unwrap();
+    let mut phone = tv.reader();
+    let both = phone.home_at(&room.0, || panic!()).unwrap();
+    assert_eq!(both.folders.len(), 8);
+    assert_eq!(first.folders[3].id, both.folders[3].id);
+    assert_eq!(
+        phone.list(&both.folders[7].id).unwrap()[0].name,
+        "other.aac"
+    );
+    let mut heard = Vec::new();
+    first_song.stream.read_to_end(&mut heard).unwrap();
+    assert_eq!(heard, audio);
+    heard.clear();
+    start(&mut tv, 1)
+        .unwrap()
+        .stream
+        .read_to_end(&mut heard)
+        .unwrap();
+    assert_eq!(heard, audio);
+    let old = tv.clone();
+    assert_eq!(tv.home_at(&room.0, || panic!()).unwrap(), both);
+    let mut requests = [0; 4];
+    base.read_exact(&mut requests).unwrap();
+    assert_eq!(requests, [0, REFRESH, 0, REFRESH]);
+
+    // Losing the mounted stick closes the old lease. A remaining stick
+    // can take slot zero, but it cannot answer an old row.
+    drop(base);
+    let mut queue_reader = old;
+    assert_eq!(start(&mut queue_reader, 1).err(), Some(CHANGED));
+    assert!(!phone.attached());
+    fs::rename(room.0.join("0"), room.0.join("gone")).unwrap();
+    fs::rename(room.0.join("1"), room.0.join("0")).unwrap();
+    let (next, mut base) = UnixStream::pair().unwrap();
+    base.write_all(&[1, EXT]).unwrap();
+    let left = tv.home_at(&room.0, || Ok(next)).unwrap();
+    assert_eq!(left.folders.len(), 4);
+    assert_ne!(left.folders[3].id, first.folders[3].id);
+    assert_eq!(tv.list(&left.folders[3].id).unwrap()[0].name, "other.aac");
 }

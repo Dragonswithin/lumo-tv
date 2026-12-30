@@ -117,9 +117,7 @@ impl Visit {
         let changed = events.clone();
         let volumes = Door::open(&door.with_file_name(name), uid, move |stream| {
             let _ = volumes::serve(stream, &here, || {
-                pass(&changed, |ack| {
-                    Message::Said(ticket, News::LibraryChanged, ack)
-                });
+                pass(&changed, |ack| Message::Said(ticket, News::UsbRemoved, ack));
             });
             here.load(Ordering::Acquire)
         })

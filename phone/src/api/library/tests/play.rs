@@ -16,7 +16,9 @@ fn one_start_after_the_acknowledgment_is_lost_even_when_a_duplicate_uses_bluetoo
     let v = lab.get(PATH)["ITEM"].clone();
     panel.borrow_mut().lost = true;
     let body = play(&v, 1).to_string();
-    assert_eq!(lab.ask("PUT", PATH, &body).body["STATUS"]["RESULT"], "BUSY");
+    let first = lab.ask("PUT", PATH, &body).body;
+    assert_eq!(first["STATUS"]["RESULT"], "SUCCESS");
+    assert_eq!(first["ITEM"], status(1, "PENDING"));
     assert_eq!(
         radio(&mut lab, "PUT", PATH, &body)["ITEM"],
         status(1, "PENDING")
@@ -150,10 +152,11 @@ fn a_definite_busy_finishes_the_sequence_but_does_not_block_a_new_selection() {
     panel.borrow_mut().result = Some(json!({"STATE":"BUSY"}));
     let play1 = play(&v, 1).to_string();
     for _ in 0..2 {
-        assert_eq!(
-            lab.ask("PUT", PATH, &play1).body["STATUS"]["RESULT"],
-            "BUSY"
-        );
+        let answer = lab.ask("PUT", PATH, &play1).body;
+        assert_eq!(answer["STATUS"]["RESULT"], "SUCCESS");
+        assert_eq!(answer["ITEM"], status(1, "BUSY"));
+        panel.borrow_mut().result = None;
+        assert_eq!(lab.get(&poll(&v, 1))["ITEM"], status(1, "BUSY"));
     }
     assert_eq!(panel.borrow().jobs.len(), 1);
     panel.borrow_mut().result = None;
@@ -189,4 +192,61 @@ fn removing_the_controller_cancels_an_accepted_play_without_waiting_for_a_poll()
     );
     assert_eq!(reply.body["STATUS"]["RESULT"], "SUCCESS");
     assert_eq!(panel.borrow().canceled, 1);
+}
+
+#[test]
+fn lost_library_replies_are_pending_until_a_poll_resolves_the_reserved_sequence() {
+    let (mut lab, panel) = open("reserved");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    for (at, op) in ["LIST", "SEARCH", "TITLE", "ART", "PLAY"]
+        .iter()
+        .enumerate()
+    {
+        let seq = at as u32 + 1;
+        let mut body = json!({"VERSION":1,"VISIT":v["VISIT"],"SEQ":seq,"OP":op,"REF":REF});
+        match *op {
+            "SEARCH" | "LIST" => {
+                body["OFFSET"] = 0.into();
+                body["LIMIT"] = 8.into();
+                if *op == "SEARCH" {
+                    body["QUERY"] = "jetty".into();
+                }
+            }
+            "PLAY" => body = play(&v, seq),
+            _ => {}
+        }
+        panel.borrow_mut().lost = true;
+        let first = lab.ask("PUT", PATH, &body.to_string()).body;
+        assert_eq!(first["STATUS"]["RESULT"], "SUCCESS");
+        assert_eq!(first["ITEM"], status(seq, "PENDING"));
+        panel.borrow_mut().failed = true;
+        assert_eq!(lab.get(&poll(&v, seq))["ITEM"], status(seq, "PENDING"));
+        panel.borrow_mut().no_ticket = true;
+        assert_eq!(lab.get(&poll(&v, seq))["ITEM"], status(seq, "PENDING"));
+        panel.borrow_mut().result = Some(json!({"STATE":"BUSY"}));
+        let refused = lab.get(&poll(&v, seq));
+        assert_eq!(refused["STATUS"]["RESULT"], "SUCCESS");
+        assert_eq!(refused["ITEM"], status(seq, "BUSY"));
+        panel.borrow_mut().result = None;
+        assert_eq!(lab.get(&poll(&v, seq))["ITEM"], status(seq, "BUSY"));
+        assert_eq!(panel.borrow().jobs.len(), at + 1);
+    }
+}
+
+#[test]
+fn a_busy_error_does_not_consume_a_sequence_or_start_a_second_job() {
+    let (mut lab, panel) = open("not-accepted");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    assert_eq!(
+        lab.ask("PUT", PATH, &play(&v, 1).to_string()).body["ITEM"],
+        status(1, "PENDING")
+    );
+    let refused = lab.ask("PUT", PATH, &play(&v, 2).to_string()).body;
+    assert_eq!(refused["STATUS"]["RESULT"], "BUSY");
+    assert!(refused.get("ITEM").is_none());
+    assert_eq!(lab.get(&poll(&v, 2))["ITEM"], status(2, "STALE"));
+    assert_eq!(lab.get(PATH)["ITEM"]["NEXT"], 2);
+    assert_eq!(panel.borrow().jobs.len(), 1);
 }

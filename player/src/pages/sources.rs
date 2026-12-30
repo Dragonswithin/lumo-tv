@@ -122,20 +122,19 @@ impl Visit {
     }
 
     pub(super) fn drive(&mut self, library: &mut dyn Library) -> Result<Page> {
-        if self.home.is_none() || self.source != Some(Source::Usb) {
-            self.clear_shelves();
-            self.source = Some(Source::Usb);
-            self.home = Some(match library.source_home(Source::Usb) {
-                Ok(home) if home.folders.is_empty() => {
-                    return Ok(Self::insert(
-                        "No drive connected",
-                        "Insert a drive while the TV is on, then choose Check Again.",
-                    ));
-                }
-                Ok(home) => home,
-                Err(why) => return Ok(Self::insert("Can’t read this drive", why)),
-            });
-        }
+        // Only returning to the USB home page requests a scan for additions.
+        self.clear_shelves();
+        self.source = Some(Source::Usb);
+        self.home = Some(match library.source_home(Source::Usb) {
+            Ok(home) if home.folders.is_empty() => {
+                return Ok(Self::insert(
+                    "No drive connected",
+                    "Insert a drive while the TV is on, then choose Check Again.",
+                ));
+            }
+            Ok(home) => home,
+            Err(why) => return Ok(Self::insert("Can’t read this drive", why)),
+        });
         let home = self.home.as_ref().ok_or(STALE)?;
         let mut page = Page {
             title: Source::Usb.name().into(),

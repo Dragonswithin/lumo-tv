@@ -49,6 +49,10 @@ struct Job {
     order: Order,
     stage: Stage,
     begin: Option<Begin>,
+    // Only Player knows the source behind a phone's opaque references.
+    // If removal races its reply, reject that reply only for USB.
+    usb: bool,
+    removed: bool,
 }
 
 #[derive(Clone)]
@@ -129,11 +133,11 @@ impl Jobs {
         name: &str,
         page: &lumo_line::page::Page,
         now: Instant,
-    ) -> Option<usize> {
+    ) -> Option<(usize, bool)> {
         self.visits.iter().find_map(|job| match &job.stage {
-            Stage::Launch(plan) if Some(job.ticket) == live && now < job.deadline() => {
-                plan.focus(frame, focus, name, page)
-            }
+            Stage::Launch(plan) if Some(job.ticket) == live && now < job.deadline() => plan
+                .focus(frame, focus, name, page)
+                .map(|row| (row, job.usb)),
             _ => None,
         })
     }
@@ -188,6 +192,8 @@ impl Jobs {
             until: now + LIFE,
             order,
             stage: Stage::Queued,
+            usb: false,
+            removed: false,
         });
         Ok(state("PENDING"))
     }
@@ -283,15 +289,26 @@ fn state(word: &str) -> String {
     result(&format!(r#"{{"STATE":"{word}"}}"#))
 }
 
-fn from_player(lines: &[String], begin: Option<&Begin>) -> Option<Stage> {
+fn from_player(lines: &[String], job: &mut Job) -> Option<Stage> {
     let [body, end] = lines else {
         return None;
     };
     if end != r#"{"done":"page"}"# || body.len() > RESULT {
         return None;
     }
-    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let mut value: serde_json::Value = serde_json::from_str(body).ok()?;
+    let tag = value.as_object_mut()?.remove("USB");
     let kind = value["STATE"].as_str()?;
+    if let Some(tag) = tag {
+        if tag != true || !matches!(kind, "OPEN" | "PAGE" | "TITLE" | "ART") {
+            return None;
+        }
+        if job.removed {
+            return Some(Stage::Ready(state("STALE").into()));
+        }
+        job.usb = true;
+    }
+    let begin = job.begin.as_ref();
     if kind == "OPEN" {
         return Some(Stage::Launch(begin?.accept(&value)?));
     }
@@ -305,11 +322,33 @@ fn from_player(lines: &[String], begin: Option<&Begin>) -> Option<Stage> {
     if value.get("VERSION").is_some() || value.get("SEQ").is_some() {
         return None;
     }
-    let line = result(body);
+    let line = if job.usb {
+        result(&value.to_string())
+    } else {
+        result(body)
+    };
     (line.len() <= RESULT).then(|| Stage::Ready(line.into()))
 }
 
 impl Tv {
+    /// An unplug does not change a server account or end a phone visit.
+    /// A confirmed start is history. Invalidate only the drive's cached
+    /// rows and pictures and a launch that still depends on this drive.
+    pub(in crate::tv) fn remove_usb_jobs(&mut self, playing_usb: bool, now: Instant) -> bool {
+        let mut cancel = false;
+        for job in &mut self.library_jobs.visits {
+            job.removed = true;
+            if job.usb && job.begin.is_none() {
+                job.stage = Stage::Ready(state("STALE").into());
+            }
+            cancel |= job.playing() && (job.usb || playing_usb);
+        }
+        if cancel {
+            self.interrupt_launch(now);
+        }
+        self.library_jobs.visits.iter().any(Job::playing)
+    }
+
     // Return true if an OK already in the queue would otherwise pick the
     // newly drawn row as a local choice during the cancellation itself.
     pub(in crate::tv) fn interrupt_launch(&mut self, now: Instant) -> bool {
@@ -452,7 +491,7 @@ impl Tv {
             job.stage = reply
                 .lines
                 .as_deref()
-                .and_then(|lines| from_player(lines, job.begin.as_ref()))
+                .and_then(|lines| from_player(lines, job))
                 .unwrap_or_else(|| Stage::Ready(state("UNAVAILABLE").into()));
         }
         true

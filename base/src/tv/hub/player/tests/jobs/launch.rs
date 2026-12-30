@@ -590,6 +590,65 @@ fn library_launch_is_busy_while_opening_seeking_or_changing_items() {
 }
 
 #[test]
+fn library_launch_volume_and_mute_keep_the_draw_and_opening_media_live() {
+    let now = Instant::now();
+    let (mut tv, read) = arrive(now, FILM, "START", rows("start"));
+    let owner = tv.player_visit().unwrap();
+    let level = tv.volume();
+    tv.presented(&scene(&tv, false));
+    tv.physical_press(Key::Louder, now);
+    tv.release();
+    assert_eq!(tv.volume(), level + 1);
+    tv.answer(r#"{"order":"press","key":"quieter"}"#, now);
+    assert_eq!(tv.volume(), level);
+    let at = lumo_line::controller_time().unwrap();
+    let mute = format!(r#"{{"order":"press","key":"mute","controller_at":"{at}"}}"#);
+    tv.answer(&mute, now);
+    assert!(tv.muted());
+    tv.pass(now);
+    let [choice]: [Ask; 1] = tv.asks().try_into().unwrap();
+    assert!(matches!(&choice.order, Request::Choose { row, .. } if row == "start"));
+    send(&mut tv, choice, FILM, rows("start"), now);
+    assert!(tv.player_link(owner));
+    tv.player_news(owner, report(State::Opening, 0, 0), now);
+    let mut then = now;
+    for (name, after) in [("louder", level + 2), ("quieter", level)] {
+        let hold = format!(r#"{{"order":"hold","key":"{name}"}}"#);
+        tv.answer(&hold, then);
+        assert_eq!(tv.volume(), level + 1);
+        then += crate::tv::FIRST_REPEAT;
+        tv.answer(&hold, then);
+        tv.pass(then);
+        assert_eq!(tv.volume(), after);
+        tv.answer(&format!(r#"{{"order":"release","key":"{name}"}}"#), then);
+        assert!(tv.asks().is_empty() && tv.player_order().is_none());
+    }
+    assert!(!tv.muted());
+    tv.physical_press(Key::Mute, then);
+    tv.release();
+    tv.player_news(owner, report(State::Plays, 1, 0), then);
+    assert_eq!(check(&mut tv, &read, then)["STATE"], "STARTED");
+    assert_eq!((tv.volume(), tv.muted()), (level, true));
+    assert!(tv.asks().is_empty() && tv.player_order().is_none());
+}
+
+#[test]
+fn library_launch_rear_volume_buttons_used_as_arrows_still_cancel() {
+    let now = Instant::now();
+    for button in [Button::Louder, Button::Quieter] {
+        let (mut tv, read) = arrive(now, FILM, "START", rows("start"));
+        let level = tv.volume();
+        tv.presented(&scene(&tv, false));
+        tv.physical_press(Key::Button(button), now);
+        tv.release();
+        assert_eq!(check(&mut tv, &read, now)["STATE"], "UNAVAILABLE");
+        tv.pass(now);
+        assert_eq!(tv.volume(), level);
+        assert!(tv.asks().is_empty() && !tv.player_has_media());
+    }
+}
+
+#[test]
 fn library_launch_a_key_or_expiry_before_the_reply_preserves_the_running_film() {
     let now = Instant::now();
     for expired in [false, true] {
@@ -597,7 +656,7 @@ fn library_launch_a_key_or_expiry_before_the_reply_preserves_the_running_film() 
         let then = if expired {
             now + Duration::from_secs(10)
         } else {
-            tv.physical_press(Key::Mute, now);
+            tv.physical_press(Key::Info, now);
             tv.release();
             now
         };
@@ -652,13 +711,12 @@ fn library_launch_revoke_or_remote_key_after_back_prevents_the_choice() {
             assert_eq!(check(&mut tv, &cancel, now)["STATE"], "CLOSED");
             "STALE"
         } else {
-            // Mute leaves both focus and the page untouched. It still
+            // Info leaves both focus and the page untouched. It still
             // supersedes a pending launch, even after the frame arrives.
-            let muted = tv.muted();
             let at = lumo_line::controller_time().unwrap();
-            let line = format!(r#"{{"order":"press","key":"mute","controller_at":"{at}"}}"#);
+            let line = format!(r#"{{"order":"press","key":"info","controller_at":"{at}"}}"#);
             assert_eq!(tv.answer(&line, now).0, [r#"{"done":"press"}"#]);
-            assert_ne!(tv.muted(), muted);
+            assert_eq!(tv.hub_frame().unwrap().focus, Some(1));
             "UNAVAILABLE"
         };
         tv.pass(now);

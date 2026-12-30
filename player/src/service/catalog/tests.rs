@@ -686,3 +686,40 @@ fn catalog_art_rechecks_live_visibility_and_omits_identifiers() {
         );
     }
 }
+
+#[test]
+fn a_disconnected_mount_invalidates_only_its_own_lists() {
+    let mut library = Sample::default();
+    let mut catalog = Catalog::default();
+    let root = catalog.read(&mut library, false, &page("ROOT", 0), 4096);
+    let movies = catalog.read(
+        &mut library,
+        false,
+        &search(token(&root, "Jellyfin"), "blue hour"),
+        4096,
+    );
+    let film = token(&movies, "Blue Hour");
+    let drive = Path::Source(Source::Usb);
+    catalog
+        .list(drive)
+        .unwrap()
+        .remember("drive".into(), Key::Item(Kind::Folder, "u-0".into(), 0));
+    catalog.usb = Some(Usb {
+        reader: Box::new(Sample::default()),
+        home: Home::default(),
+    });
+    let movie = catalog.dispatch(&title(film));
+    assert!(!movie.uses_usb());
+    catalog.finish(movie);
+    let mut lost = catalog.dispatch(&page("drive", 0));
+    assert!(lost.uses_usb());
+    lost.forget_usb();
+    catalog.finish(lost);
+    assert!(!catalog.uses_usb());
+    assert!(catalog.lookup("drive", None).is_err());
+    assert!(catalog.snapshot.is_some());
+    assert_eq!(
+        catalog.read(&mut library, false, &title(film), 4096)["STATE"],
+        "TITLE"
+    );
+}

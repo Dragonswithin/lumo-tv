@@ -108,7 +108,7 @@ fn artwork(s: &str) -> bool {
 
 fn approved(data: &Value, request: &Value) -> bool {
     match data["STATE"].as_str() {
-        Some("PENDING" | "UNAVAILABLE" | "STALE" | "CLOSED") => shape(data, 1),
+        Some("BUSY" | "PENDING" | "UNAVAILABLE" | "STALE" | "CLOSED") => shape(data, 1),
         Some("STARTED") => {
             shape(data, 2)
                 && request["OP"] == "PLAY"
@@ -169,15 +169,16 @@ pub(super) fn get(
             return Err(INVALID);
         }
     }
-    let lines = base.ask(&order)?;
+    // The sequence has already been consumed. An interrupted exchange
+    // cannot tell us whether Base received the request. Never send it again.
+    let Ok(lines) = base.ask(&order) else {
+        return Ok(status(seq, "PENDING"));
+    };
     let [only] = lines.as_slice() else {
         return Err(Refusal::FAILURE);
     };
     let result = only["result"].as_str().ok_or(Refusal::FAILURE)?;
     let mut data: Value = serde_json::from_str(result).map_err(|_| Refusal::FAILURE)?;
-    if data["STATE"] == "BUSY" {
-        return Ok(status(seq, "BUSY"));
-    }
     if !approved(&data, request) {
         return Err(Refusal::FAILURE);
     }

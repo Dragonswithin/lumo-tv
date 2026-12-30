@@ -28,14 +28,13 @@ struct Work {
 struct Returned {
     work: Work,
     data: Value,
-    present: bool,
     selection: Option<Box<PhoneSelection>>,
 }
 
 impl Work {
     fn run(mut self) -> Returned {
         let mut selection = None;
-        let data = if self.request.body["OP"] == "PLAY" {
+        let mut data = if self.request.body["OP"] == "PLAY" {
             // The accepted operation prepares the destination here. Base
             // requests this exact page after any previous item has ended.
             let mut staged = Visit::new(self.request.ticket).local_only(self.local);
@@ -55,11 +54,24 @@ impl Work {
                 self.request.cap(),
             )
         };
-        let present = self.catalog.connected();
+        // Base reports loss before it grants a new mount. A late reply
+        // from this cursor must not invalidate the replacement.
+        if !self.catalog.connected() {
+            self.catalog.forget_usb();
+            selection = None;
+            data = json!({"STATE":"STALE"});
+        } else if self.catalog.uses_usb()
+            && matches!(
+                data["STATE"].as_str(),
+                Some("OPEN" | "PAGE" | "TITLE" | "ART")
+            )
+        {
+            // Private to Base. Never an account, drive name or path.
+            data["USB"] = true.into();
+        }
         Returned {
             work: self,
             data,
-            present,
             selection,
         }
     }
@@ -238,7 +250,6 @@ impl Lane {
         if let Some(Returned {
             work,
             data,
-            present,
             selection,
         }) = self.answers.take()
         {
@@ -246,15 +257,7 @@ impl Lane {
             let request = work.request;
             if self.generation == work.generation && room.ticket == request.ticket {
                 self.reader = Some(work.reader);
-                if !present {
-                    for cursor in self.cursors.drain(..) {
-                        if let Some(request) = cursor.queued {
-                            socket.disconnect(request.client)
-                        }
-                    }
-                    socket.say(room.owner, &lumo_line::player::News::LibraryChanged.line());
-                    respond(socket, request.client, &json!({"STATE":"STALE"}));
-                } else if let Some(cursor) = self
+                if let Some(cursor) = self
                     .cursors
                     .iter_mut()
                     .find(|c| c.handle == request.body["VISIT"])

@@ -468,6 +468,36 @@ impl Tv {
         Some(order)
     }
 
+    fn usb_removed(&mut self, now: Instant) {
+        let Some(p) = self.hub.as_ref().and_then(|v| v.player.as_ref()) else {
+            return;
+        };
+        let usb = p.usb;
+        let playing = usb && (p.movie.link || p.photo.is_some());
+        let launching = self.remove_usb_jobs(playing, now);
+        if !usb || launching {
+            return;
+        }
+        let Some(visit) = self.hub.as_mut() else {
+            return;
+        };
+        let Some(p) = &mut visit.player else { return };
+        p.posters = Default::default();
+        if p.movie.link {
+            // Keep the file open. Once playback ends, return to Sources
+            // without reusing any of the removed drive's page addresses.
+            p.movie.title = Some(super::ROOT.into());
+            return;
+        }
+        p.photo = None;
+        if p.beside {
+            visit.pending = None;
+        }
+        if self.launch_uncovered() {
+            self.ask_player(super::ROOT, None, now);
+        }
+    }
+
     pub fn player_news(&mut self, ticket: u64, news: News, now: Instant) {
         let Some(visit) = self.hub.as_mut() else {
             return;
@@ -485,6 +515,7 @@ impl Tv {
         }
         let s = &mut p.movie;
         match news {
+            News::UsbRemoved => self.usb_removed(now),
             News::LibraryChanged => {
                 self.interrupt_launch(now);
                 self.library_changed(ticket);

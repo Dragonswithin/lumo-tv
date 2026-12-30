@@ -103,6 +103,14 @@ connection. Poll the same visit and sequence after 500 ms and then once
 per second for up to 30 seconds. A replacement discards the previous read.
 An identical sequence cannot start work twice.
 
+* A definite refusal by the TV returns `STATUS.RESULT` equal to `SUCCESS`
+  and `ITEM.STATE` equal to `BUSY`, with VERSION and SEQ. This is a final
+  answer for that sequence. A repeat reads the same refusal.
+* Once a sequence is reserved, a missing reply from Base gives `PENDING`.
+  The change may already have happened. Poll that sequence to find out.
+* The error `STATUS.RESULT` equal to `BUSY` means the request was never
+  accepted. No sequence was reserved. Polling it gives `STALE`.
+
 | OP | Additional request fields | Result |
 | --- | --- | --- |
 | LIST | REF, OFFSET, LIMIT | PAGE with LIST, ROWS and NEXT_OFFSET |
@@ -144,10 +152,12 @@ paused item. An accepted PUT gives the TV ten seconds to complete the
 change, even if the phone disconnects. Polls only read the result. The TV
 checks membership, prepares the title and page, then saves the old position
 and stops the old item once. It starts the selected row only after showing it.
-A key press, a blocked screen, loss of permission or the end of the Player
-visit cancels a pending choice. Another PLAY cannot replace a pending one.
+Volume and mute keys leave the change running. Any other key, a blocked
+screen, loss of permission or the end of the Player visit cancels a pending
+choice. Another PLAY cannot replace a pending one.
 
-BUSY means the TV cannot switch yet, for example during loading, a seek or a
+`ITEM.STATE` equal to `BUSY` means the TV cannot switch yet, for example
+during loading, a seek or a
 track change. If opening the new item fails after the switch, the old one
 stays stopped and the request returns UNAVAILABLE. STARTED requires the new
 item's playback ID, except for photos. After a lost answer poll the original

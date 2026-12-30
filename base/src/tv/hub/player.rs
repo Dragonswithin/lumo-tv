@@ -53,6 +53,9 @@ pub(super) struct Visit {
     apps: Page,
     focus: Option<usize>,
     pub(super) name: String,
+    // The local source page or a checked phone selection sets this.
+    // Neither a title nor the opaque page token identifies a drive.
+    usb: bool,
     pub(super) history: Vec<Place>,
     typing: Option<Editor>,
     library: Option<Box<library::Panel>>,
@@ -257,6 +260,7 @@ impl Tv {
             apps: visit.page.clone(),
             focus: visit.focus,
             name: String::new(),
+            usb: false,
             history: vec![],
             typing: None,
             library: None,
@@ -503,17 +507,22 @@ impl Tv {
             library::offer(&mut page);
         }
         visit.accept_player_page(name, page, now);
-        if let Some(i) = target
+        if let Some((i, usb)) = target
             && let Some(p) = &mut visit.player
         {
             // A phone can pick a different source. Back must not
             // lead through the previous source's private pages.
             p.history.clear();
+            p.usb = usb;
             p.history.push(Place {
                 name: ROOT.into(),
                 row: None,
             });
             visit.focus = Some(i);
+        } else if (name == ROOT || source.is_some())
+            && let Some(p) = &mut visit.player
+        {
+            p.usb = source == Some(player::browse::Source::Usb);
         }
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
         if let Some(page) = unfinished.filter(|_| is_signed_in) {

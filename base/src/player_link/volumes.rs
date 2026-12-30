@@ -62,7 +62,12 @@ fn scan() -> Result<Vec<Part>> {
         if disk(&name).is_none() {
             continue;
         }
-        let number = fs::read_to_string(entry.path().join("dev"))?;
+        // An unrelated stick can disappear during enumeration. An absent
+        // mounted partition will still fail the identity check below.
+        let number = match fs::read_to_string(entry.path().join("dev")) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            other => other?,
+        };
         let Some(minor) = number
             .trim()
             .strip_prefix("8:")
@@ -70,7 +75,10 @@ fn scan() -> Result<Vec<Part>> {
         else {
             continue;
         };
-        let info = fs::metadata(entry.path())?;
+        let info = match fs::metadata(entry.path()) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            other => other?,
+        };
         parts.push(Part {
             name,
             minor: minor.into(),
@@ -188,6 +196,45 @@ fn volume(number: usize, part: &Part) -> Result<(Slot, u8)> {
     Ok((slot, code?))
 }
 
+// The index is Player's slot number. Never sort or replace an open slot.
+struct Mount<S> {
+    part: Part,
+    _slot: S,
+    format: u8,
+}
+
+fn present<S>(held: &[Mount<S>], parts: &[Part]) -> bool {
+    held.iter().all(|m| parts.contains(&m.part))
+}
+
+fn append<S>(
+    held: &mut Vec<Mount<S>>,
+    parts: Vec<Part>,
+    active: &AtomicBool,
+    mut mount: impl FnMut(usize, &Part) -> Result<(S, u8)>,
+) {
+    for part in parts.into_iter().take(PROBES) {
+        if held.len() == MOST || !active.load(Ordering::Acquire) {
+            break;
+        }
+        if !held.iter().any(|m| m.part == part)
+            && let Ok((slot, format)) = mount(held.len(), &part)
+        {
+            held.push(Mount {
+                part,
+                _slot: slot,
+                format,
+            });
+        }
+    }
+}
+
+fn formats<S>(held: &[Mount<S>]) -> Vec<u8> {
+    let mut reply = vec![held.len() as u8];
+    reply.extend(held.iter().map(|m| m.format));
+    reply
+}
+
 pub(super) fn serve(
     mut stream: UnixStream,
     active: &AtomicBool,
@@ -210,29 +257,18 @@ pub(super) fn serve(
     }
     let _ = fs::remove_file(Path::new(FOLDER).join("block"));
     let mut held = Vec::new();
-    let mut reply = vec![0];
-    for part in before.iter().take(PROBES) {
-        if !active.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        if let Ok((slot, code)) = volume(held.len(), part) {
-            held.push(slot);
-            reply.push(code);
-            if held.len() == MOST {
-                break;
-            }
-        }
+    append(&mut held, before, active, volume);
+    if !active.load(Ordering::Acquire) {
+        return Ok(());
     }
     if held.is_empty() {
         return stream.write_all(&[UNREADABLE]);
     }
-    if before != scan()? {
+    if !present(&held, &scan()?) {
         return Ok(());
     }
-    reply[0] = held.len() as u8;
-    stream.write_all(&reply)?;
-    let changed = monitor(stream, active, || Ok(scan()? == before))?;
-    drop(held);
+    stream.write_all(&formats(&held))?;
+    let changed = monitor(stream, active, held, scan, volume)?;
     if changed {
         invalidate();
     }
@@ -242,26 +278,41 @@ pub(super) fn serve(
 // The last phone may still have an idle cursor or be waiting for a different
 // server. Drop the read-only mounts on removal without waiting for its next
 // request. Only check the same drive identities we already use on a read.
-fn monitor(
+fn monitor<S>(
     mut stream: UnixStream,
     active: &AtomicBool,
-    mut same: impl FnMut() -> Result<bool>,
+    mut held: Vec<Mount<S>>,
+    mut scan: impl FnMut() -> Result<Vec<Part>>,
+    mut mount: impl FnMut(usize, &Part) -> Result<(S, u8)>,
 ) -> Result<bool> {
     while active.load(Ordering::Acquire) {
         let mut check = [0];
-        let reply = match stream.read(&mut check) {
-            Ok(1) if check == [0] => true,
-            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => false,
+        let request = match stream.read(&mut check) {
+            Ok(1) if matches!(check[0], 0 | REFRESH) => Some(check[0]),
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => None,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             _ => break,
         };
         if !active.load(Ordering::Acquire) {
             break;
         }
-        if !same().unwrap_or(false) {
+        let Ok(parts) = scan() else {
+            return Ok(true);
+        };
+        if !present(&held, &parts) {
             return Ok(true);
         }
-        if reply {
+        if request == Some(REFRESH) {
+            let count = held.len();
+            append(&mut held, parts, active, &mut mount);
+            if !active.load(Ordering::Acquire) {
+                break;
+            }
+            if count != held.len() && !scan().is_ok_and(|parts| present(&held, &parts)) {
+                return Ok(true);
+            }
+            stream.write_all(&formats(&held))?;
+        } else if request == Some(0) {
             stream.write_all(&[1])?;
         }
     }
@@ -271,6 +322,100 @@ fn monitor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn part(name: &str) -> Part {
+        Part {
+            name: name.into(),
+            minor: name.as_bytes()[2].into(),
+            inode: 7,
+            created: (1, 2),
+        }
+    }
+
+    fn mounted() -> Vec<Mount<()>> {
+        vec![Mount {
+            part: part("sdb"),
+            _slot: (),
+            format: FAT,
+        }]
+    }
+
+    #[test]
+    fn only_home_appends_drives_and_slot_order_survives_the_next_scan() {
+        let (base, mut phone) = UnixStream::pair().unwrap();
+        let active = AtomicBool::new(true);
+        let mut held = Vec::new();
+        append(
+            &mut held,
+            vec![part("sdb"), part("sdc")],
+            &active,
+            |_, p| {
+                if p.name == "sdb" {
+                    Ok(((), FAT))
+                } else {
+                    Err(ErrorKind::Unsupported.into())
+                }
+            },
+        );
+        assert_eq!(formats(&held), [1, FAT]);
+        // The unsupported drive disappears and a new drive sorts first.
+        // The two checks must not mount it, even when it comes and goes.
+        phone.write_all(&[0, 0, REFRESH, REFRESH, 0]).unwrap();
+        phone.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut seen = ["ab", "b", "ab", "ab", "ab", "ab"].into_iter();
+        let mut calls = Vec::new();
+        let changed = monitor(
+            base,
+            &active,
+            held,
+            || {
+                Ok(seen
+                    .next()
+                    .unwrap()
+                    .chars()
+                    .map(|c| part(&format!("sd{c}")))
+                    .collect())
+            },
+            |slot, p| {
+                calls.push((slot, p.name.clone()));
+                Ok(((), EXT))
+            },
+        )
+        .unwrap();
+        assert!(!changed && seen.next().is_none());
+        assert_eq!(calls, [(1, "sda".into())]);
+        let mut reply = Vec::new();
+        phone.read_to_end(&mut reply).unwrap();
+        assert_eq!(reply, [1, 1, 2, FAT, EXT, 2, FAT, EXT, 1]);
+    }
+
+    #[test]
+    fn replacement_with_the_same_device_number_requires_a_new_lease() {
+        for command in [0, REFRESH] {
+            for inode in [true, false] {
+                let (base, mut phone) = UnixStream::pair().unwrap();
+                phone.write_all(&[command]).unwrap();
+                let changed = monitor(
+                    base,
+                    &AtomicBool::new(true),
+                    mounted(),
+                    || {
+                        let mut other = part("sdb");
+                        if inode {
+                            other.inode += 1;
+                        } else {
+                            other.created.1 += 1;
+                        }
+                        Ok(vec![other])
+                    },
+                    |_, _| panic!(),
+                )
+                .unwrap();
+                assert!(changed);
+                assert_eq!(phone.read(&mut [0]).unwrap(), 0);
+            }
+        }
+    }
 
     #[test]
     fn removal_ends_an_idle_phone_mount_and_a_read_in_progress() {
@@ -282,12 +427,21 @@ mod tests {
                 phone.write_all(&[0]).unwrap();
             }
             let active = AtomicBool::new(true);
-            assert!(monitor(base, &active, || Ok(false)).unwrap());
+            assert!(monitor(base, &active, mounted(), || Ok(vec![]), |_, _| panic!()).unwrap());
             assert_eq!(phone.read(&mut [0]).unwrap(), 0);
         }
         let (base, phone) = UnixStream::pair().unwrap();
         drop(phone);
-        assert!(!monitor(base, &AtomicBool::new(true), || panic!()).unwrap());
+        assert!(
+            !monitor(
+                base,
+                &AtomicBool::new(true),
+                mounted(),
+                || panic!(),
+                |_, _| panic!()
+            )
+            .unwrap()
+        );
     }
 
     #[test]

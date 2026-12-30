@@ -15,6 +15,8 @@ struct Panel {
     canceled: usize,
     touches: usize,
     lost: bool,
+    no_ticket: bool,
+    failed: bool,
 }
 
 impl Program for Rc<RefCell<Panel>> {
@@ -28,6 +30,9 @@ impl Program for Rc<RefCell<Panel>> {
                     return Err(Failure::Silent);
                 }
             }
+            if std::mem::take(&mut panel.failed) {
+                return Err(Failure::Refused("test transport".into()));
+            }
             let result = panel
                 .result
                 .clone()
@@ -38,6 +43,9 @@ impl Program for Rc<RefCell<Panel>> {
             return crate::program::tests::Base::new("").ask(v);
         }
         assert_eq!(v["order"], "library");
+        if std::mem::take(&mut panel.no_ticket) {
+            return Err(Failure::Silent);
+        }
         if let Some(alias) = v.get("ask") {
             assert!(tag(alias.as_str().unwrap()));
             assert_eq!(v["ticket"], panel.ticket.unwrap());
@@ -310,8 +318,11 @@ fn a_replacement_owns_the_result_and_the_smaller_radio_budget_also_applies_to_po
     let good = radio(&mut lab, "GET", &poll(&v, 2), "");
     assert_eq!(good["ITEM"]["ROWS"][0], row());
     assert!(good.to_string().len() <= 4096);
-    panel.borrow_mut().result = None;
     assert_eq!(lab.get(&poll(&v, 2)), good);
+    // Unplugging a USB drive invalidates only its retained answer in
+    // Base. A repeat cannot keep handing out disconnected media.
+    panel.borrow_mut().result = Some(json!({"STATE":"STALE"}));
+    assert_eq!(lab.get(&poll(&v, 2))["ITEM"], status(2, "STALE"));
     assert_eq!(panel.borrow().jobs.len(), 2);
     panel.borrow_mut().ticket = Some("11");
     assert_eq!(lab.get(&poll(&v, 2))["ITEM"], status(2, "STALE"));

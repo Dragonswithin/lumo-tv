@@ -207,14 +207,28 @@ impl Catalog {
         }
     }
 
-    /// A drive is pinned only after its first successful home read.
-    /// Expire the visit if Base can no longer confirm that same drive.
-    pub(super) fn connected(&mut self) -> bool {
-        let here = self.usb.as_mut().is_none_or(|usb| usb.reader.same_usb());
-        if !here {
+    // Dispatch leaves USB behind for every other source, so this tags
+    // only replies tied to the mount, never a concurrent network read.
+    pub(super) fn uses_usb(&self) -> bool {
+        self.usb.is_some()
+    }
+
+    pub(super) fn forget_usb(&mut self) {
+        self.usb = None;
+        self.lists.retain(|l| l.path.source() != Ok(Source::Usb));
+        if self
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| !self.lists.iter().any(|l| l.id == s.list.as_ref()))
+        {
             self.snapshot = None;
         }
-        here
+    }
+
+    /// A drive is pinned only after its first successful home read.
+    /// Drop the drive's own references when Base reports its removal.
+    pub(super) fn connected(&mut self) -> bool {
+        self.usb.as_mut().is_none_or(|usb| usb.reader.same_usb())
     }
 
     fn list(&mut self, path: Path) -> Result<&mut List> {
@@ -266,7 +280,11 @@ impl Catalog {
             return Err(UNAVAILABLE);
         }
         if source == Source::Usb {
-            if self.usb.is_none() {
+            if let Some(usb) = &mut self.usb {
+                if matches!(path, Path::Source(Source::Usb)) {
+                    usb.home = usb.reader.source_home(source).map_err(|_| UNAVAILABLE)?;
+                }
+            } else {
                 // Never fall back to the TV's selected drive or mutate
                 // its current folder, picture reader or captions.
                 let mut reader = library.catalog_reader(source).ok_or(UNAVAILABLE)?;
