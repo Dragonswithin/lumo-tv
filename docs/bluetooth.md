@@ -122,9 +122,9 @@ reader got the 60 bytes from the picture of the screen. The guest refused
 a wrong proof, a paired phone and a phone that was not allowed. It paired
 a phone whose link was lost after Allow, and that phone then changed the
 volume over Bluetooth. It also ended the setup when the Bluetooth worker
-or Phone Control was killed. The log had none of the codes' secrets or
-addresses. **Not proven:** a real radio, a camera in front of a real
-screen, and Lumo Remote itself. The log check did not look for the key.
+or Phone Control was killed. The log had none of the secrets, addresses,
+numbers or new keys. **Not proven:** a real radio, a camera in front of a
+real screen, and Lumo Remote itself.
 
 ## What the virtual radio proved
 
