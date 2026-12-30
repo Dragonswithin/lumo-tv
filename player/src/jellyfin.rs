@@ -60,6 +60,15 @@ fn identifier(value: &Value) -> Result<&str> {
     id(value.as_str().ok_or(BAD)?)
 }
 
+/// The MCP checks the entry ID separately. Only artist and album lists
+/// can carry a letter, using the same names as the pages on the TV.
+pub(crate) fn list_entry(name: &str) -> Option<&str> {
+    use crate::library::music::Part;
+    let (list, letter) = letters::Letter::read(name);
+    let (entry, part) = Part::read(list);
+    (letter.is_none() || matches!(part, Some(Part::Artists | Part::Albums))).then_some(entry)
+}
+
 fn text(value: &Value, limit: usize) -> Option<String> {
     words::clean(value.as_str()?, limit)
 }

@@ -176,15 +176,25 @@ pub enum Order {
     Stop,
     /// Go to this place. A paused film stays paused and shows the picture there.
     Seek(Duration),
+    /// An absolute position in this chapter. At zero, unlike a rewind
+    /// key near the beginning, stay in the current chapter.
+    SeekHere(Duration),
     /// Sent only for a film that has advertised the caption control.
     Captions(bool),
-    /// The song after this one. Also this and the one below are only for a song.
+    /// The next song or chapter.
     Next,
     /// The beginning of this song, or the one before it if this one has just begun.
     Previous,
 }
 
 impl Order {
+    pub fn target(self) -> Option<Duration> {
+        match self {
+            Self::Seek(to) | Self::SeekHere(to) => Some(to),
+            _ => None,
+        }
+    }
+
     fn word(self) -> &'static str {
         match self {
             Self::Visit(..) => "visit",
@@ -193,6 +203,7 @@ impl Order {
             Self::Pause => "pause",
             Self::Stop => "stop",
             Self::Seek(_) => "seek",
+            Self::SeekHere(_) => "seek_here",
             Self::Captions(_) => "captions",
             Self::Next => "next",
             Self::Previous => "previous",
@@ -207,7 +218,7 @@ impl Order {
                 fields.extend(today.map(|day| ("today", day.to_string().into())));
             }
             Self::Local(ticket) => fields.push(("ticket", Json::Number(ticket as i64))),
-            Self::Seek(to) => fields.push(("to", milliseconds(to))),
+            Self::Seek(to) | Self::SeekHere(to) => fields.push(("to", milliseconds(to))),
             Self::Captions(on) => fields.push(("on", on.into())),
             _ => {}
         }
@@ -229,6 +240,7 @@ impl Order {
             "next" => Some(Self::Next),
             "previous" => Some(Self::Previous),
             "seek" => time(&fields, "to").map(Self::Seek),
+            "seek_here" => time(&fields, "to").map(Self::SeekHere),
             "captions" => match fields.get("on")? {
                 Json::Flag(on) => Some(Self::Captions(*on)),
                 _ => None,
@@ -257,6 +269,14 @@ impl State {
         (Self::Paused, "paused"),
         (Self::Waits, "waits"),
     ];
+
+    pub fn word(self) -> &'static str {
+        Self::ALL
+            .into_iter()
+            .find(|(state, _)| *state == self)
+            .unwrap()
+            .1
+    }
 }
 
 /// What a film really is.
@@ -288,6 +308,13 @@ pub struct Film {
     pub length: Option<Duration>,
     /// How many orders of the visit the player had carried out by then.
     pub taken: u64,
+    /// A counter local to this playback link. Even consecutive songs with
+    /// the same name have different numbers. Never a library identifier.
+    pub item: u64,
+    /// A home video rather than a film or episode.
+    pub video: bool,
+    /// Whether Player can go to a requested time in this item.
+    pub seekable: bool,
     /// No usable track, still loading or an earlier Player.
     /// A gap between words does not switch off the chosen track.
     pub captions: Option<bool>,
@@ -335,16 +362,23 @@ impl News {
                 fields
             }
             Self::Film(film) => {
-                let words = State::ALL.into_iter();
-                let word = words.filter(|(state, _)| *state == film.state);
-                let mut fields: Vec<_> = word.map(|(_, word)| ("film", word.into())).collect();
-                fields.extend([
+                let mut fields = vec![
+                    ("film", film.state.word().into()),
                     ("title", film.title.as_str().into()),
                     ("about", film.about.as_str().into()),
                     ("position", milliseconds(film.position)),
                     ("length", film.length.map_or(Json::Nothing, milliseconds)),
                     ("taken", Json::Number(film.taken as i64)),
-                ]);
+                ];
+                if film.item != 0 {
+                    fields.push(("item", Json::Number(film.item as i64)));
+                }
+                if film.video {
+                    fields.push(("video", true.into()));
+                }
+                if film.seekable {
+                    fields.push(("seekable", true.into()));
+                }
                 if let Some(on) = film.captions {
                     fields.push(("captions", on.into()));
                 }
@@ -397,6 +431,9 @@ impl News {
             position: time(&fields, "position")?,
             length: time(&fields, "length"),
             taken: number(&fields, "taken").unwrap_or(0),
+            item: number(&fields, "item").unwrap_or(0),
+            video: matches!(fields.get("video"), Some(Json::Flag(true))),
+            seekable: matches!(fields.get("seekable"), Some(Json::Flag(true))),
             captions: match fields.get("captions") {
                 Some(Json::Flag(on)) => Some(*on),
                 _ => None,
@@ -446,6 +483,9 @@ mod tests {
             position: 43 * MINUTE,
             length: Some(92 * MINUTE),
             taken: 3,
+            item: 0,
+            video: false,
+            seekable: false,
             captions: None,
             kind: Content::Film,
             next: None,
@@ -540,6 +580,7 @@ mod tests {
             Order::Stop,
             Order::Seek(Duration::ZERO),
             Order::Seek(place),
+            Order::SeekHere(Duration::ZERO),
             Order::Next,
             Order::Previous,
         ] {
@@ -603,6 +644,21 @@ mod tests {
         ] {
             assert_eq!(News::read(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn transport_hints_are_optional_and_stay_with_the_item() {
+        let old = film(State::Plays);
+        let old_line = News::Film(old.clone()).line();
+        assert!(!old_line.contains("seekable"));
+        assert_eq!(News::read(&old_line), Some(News::Film(old.clone())));
+        let new = News::Film(Film {
+            item: 21,
+            video: true,
+            seekable: true,
+            ..old
+        });
+        assert_eq!(News::read(&new.line()), Some(new));
     }
 
     #[test]

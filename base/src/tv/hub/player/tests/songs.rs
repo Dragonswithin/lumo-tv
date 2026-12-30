@@ -26,6 +26,9 @@ fn news(at: usize, state: State, seconds: u64, taken: u64) -> News {
         position: Duration::from_secs(seconds),
         length: Some(Duration::from_secs(200)),
         taken,
+        item: at as u64 + 1,
+        video: false,
+        seekable: true,
         captions: None,
         kind: Content::Song,
         next: NAMES.get(at + 1).map(|name| (*name).into()),
@@ -70,6 +73,57 @@ fn chapter(at: usize, state: State, seconds: u64, taken: u64) -> News {
     };
     film.kind = Content::Chapter;
     News::Film(film)
+}
+
+#[test]
+fn transport_cannot_skip_twice_or_target_the_next_song_with_the_same_name() {
+    use serde_json::json;
+    let now = Instant::now();
+    let (mut tv, ticket) = hearing(now);
+    let song = transport(&mut tv, now, json!({})).unwrap();
+    assert_eq!(song["kind"], "song");
+    assert_eq!(song["about"], "The Lanterns");
+    assert_eq!(song["next"], true);
+    let next = json!({"action":"next","id":song["id"]});
+    let loading = transport(&mut tv, now, next.clone()).unwrap();
+    assert_eq!(loading["state"], "opening");
+    assert!(transport(&mut tv, now, next.clone()).is_none());
+    assert_eq!(tv.player_order(), Some(Control::Next));
+    assert!(transport(&mut tv, now, next.clone()).is_none());
+    let News::Film(mut second) = news(1, State::Plays, 0, 1) else {
+        unreachable!()
+    };
+    second.title = NAMES[0].into();
+    tv.player_news(ticket, News::Film(second), now);
+    let again = transport(&mut tv, now, json!({})).unwrap();
+    assert_ne!(song["id"], again["id"]);
+    assert_eq!(song["title"], again["title"]);
+    assert!(transport(&mut tv, now, next).is_none());
+    let previous = json!({"action":"previous","id":again["id"]});
+    assert!(transport(&mut tv, now, previous).is_some());
+    assert_eq!(tv.player_order(), Some(Control::Previous));
+    tv.player_news(ticket, news(2, State::Plays, 0, 2), now);
+    let last = transport(&mut tv, now, json!({})).unwrap();
+    assert_eq!(last["next"], false);
+    let next = json!({"action":"next","id":last["id"]});
+    assert!(transport(&mut tv, now, next).is_none());
+    assert!(tv.player_order().is_none());
+}
+
+#[test]
+fn transport_chapter_start_stays_absolute_even_if_a_key_queues_it() {
+    use serde_json::json;
+    let now = Instant::now();
+    let (mut tv, ticket) = hearing(now);
+    tv.player_news(ticket, chapter(1, State::Plays, 4, 0), now);
+    let book = transport(&mut tv, now, json!({})).unwrap();
+    assert_eq!(book["kind"], "chapter");
+    let jump = json!({"action":"seek","id":book["id"],"position_ms":0});
+    assert!(transport(&mut tv, now, jump).is_some());
+    press(&mut tv, Key::Pause, now);
+    assert_eq!(tv.player_order(), Some(Control::Pause));
+    tv.player_news(ticket, chapter(1, State::Paused, 4, 1), now);
+    assert_eq!(tv.player_order(), Some(Control::SeekHere(Duration::ZERO)));
 }
 
 fn title(tv: &Tv) -> String {

@@ -132,7 +132,11 @@ impl Controller {
             state: State::Opening,
             title: words::cut(&item.name, 64),
             about: words::cut(
-                &words::list([Some(words::number(item)), item.year.map(|n| n.to_string())]),
+                &words::list([
+                    item.show.clone(),
+                    Some(words::number(item)),
+                    item.year.map(|n| n.to_string()),
+                ]),
                 64,
             ),
             position: title.from,
@@ -142,6 +146,10 @@ impl Controller {
                 .filter(|_| is_drawn || title.selected.subtitles.is_none())
                 .map(|_| is_drawn),
             kind: Content::Film,
+            item: 0,
+            video: item.kind == crate::library::Kind::Video,
+            // Direct files seek in place. Jellyfin can reopen a stream at the target.
+            seekable: !item.length.is_zero(),
             next: None,
             art: String::new(),
             skips: title.title.skips.clone(),
@@ -573,7 +581,7 @@ impl Playback for Controller {
         }
         match order {
             Order::Stop => self.finish(false, None),
-            Order::Seek(to) => self.jump(to, false, false, now),
+            Order::Seek(to) | Order::SeekHere(to) => self.jump(to, false, false, now),
             Order::Captions(on) => {
                 if let Some(track) = self.caption_track {
                     let selected = on.then_some(track);

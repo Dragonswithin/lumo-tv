@@ -46,6 +46,9 @@
 //! - `{"order":"settings"}` and `{"order":"screen"}` describe the TV for somebody who
 //!   cannot see it, see `report`.
 //! - `{"order":"apps"}` lists installed app IDs, names, availability and locks.
+//! - `{"order":"transport"}` reads the current Player item for a paired phone.
+//!   Include its `id` and an `action` to control it, with `position_ms` only for a seek.
+//!   A successful action returns the same fields with the requested change.
 //! - `{"order":"graphics"}` reads the base's cumulative local display counters.
 //! - `{"order":"focus"}` reads a fixed location and row for local menu measurements.
 //!
@@ -99,8 +102,8 @@ use crate::settings::{Kind, Setting, all};
 use crate::signal::Hdr;
 use lumo_line::hub;
 use lumo_line::json::{Value, read};
-use lumo_line::player::{CAPTIONS, CHOOSE_CAPTIONS};
-use std::time::Instant;
+use lumo_line::player::{CAPTIONS, CHOOSE_CAPTIONS, Order as Control};
+use std::time::{Duration, Instant};
 
 pub(super) const TV_NAME: &str = "system/cast_name";
 const INPUT_NAME: &str = "devices/*/name_input";
@@ -175,7 +178,13 @@ pub fn order_of(line: &str) -> Option<String> {
 /// Whether the order in a line only asks. The TV is the same after its answer, so the screen
 /// has nothing new to show. `lumo-cast` alone asks five times per second.
 pub fn only_asks(line: &str) -> bool {
-    let order = order_of(line).unwrap_or_default();
+    let Some(fields) = read(line).map(Fields) else {
+        return false;
+    };
+    let order = fields.text("order").unwrap_or_default();
+    if order == "transport" {
+        return fields.0.len() == 1;
+    }
     [
         "state",
         "settings",
@@ -187,7 +196,7 @@ pub fn only_asks(line: &str) -> bool {
         "input",
         "apps",
     ]
-    .contains(&order.as_str())
+    .contains(&order)
 }
 
 impl Tv {
@@ -227,6 +236,12 @@ impl Tv {
             Some(why) => Err(why),
             None => self.obey(order, &fields, now),
         };
+        if outcome.is_ok() && order == "transport" {
+            answer.push(Value::Object(vec![("transport", self.player_transport(now))]).to_string());
+            if fields.get("action").is_some() {
+                self.timers.used(now);
+            }
+        }
         if outcome.is_ok() && order == "pin" && fields.get("request").is_some() {
             answer.push(Value::Object(vec![("pairing", self.pin.is_some().into())]).to_string());
         }
@@ -273,6 +288,31 @@ impl Tv {
         (*from != value).then_some(OTHER_VALUE)
     }
 
+    fn transport_action(&mut self, fields: &Fields, now: Instant) -> Outcome {
+        if fields.0.len() == 1 {
+            return Ok(None);
+        }
+        let id = fields.text("id").ok_or(NO_VALUE)?;
+        let order = match (fields.text("action"), fields.0.len()) {
+            (Some("play"), 3) => Control::Play,
+            (Some("pause"), 3) => Control::Pause,
+            (Some("stop"), 3) => Control::Stop,
+            (Some("previous"), 3) => Control::Previous,
+            (Some("next"), 3) => Control::Next,
+            (Some("seek"), 4) => {
+                let Some(Value::Number(ms)) = fields.get("position_ms") else {
+                    return Err(NO_VALUE);
+                };
+                let ms = u64::try_from(*ms).map_err(|_| NO_VALUE)?;
+                Control::Seek(Duration::from_millis(ms))
+            }
+            _ => return Err(NO_VALUE),
+        };
+        self.control_player(id, order, now)
+            .then_some(None)
+            .ok_or(OTHER_SCREEN)
+    }
+
     fn obey(&mut self, order: &str, fields: &Fields, now: Instant) -> Outcome {
         let path = || fields.text("path").ok_or(NO_SETTING);
         let key = || Key::named(fields.text("key")?);
@@ -280,6 +320,7 @@ impl Tv {
         match order {
             "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
             | "quick-connect" | "apps" => Ok(None),
+            "transport" => self.transport_action(fields, now),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
                 let accepted = match fields.get("ticket") {

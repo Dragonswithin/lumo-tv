@@ -21,9 +21,11 @@ use crate::program::Program;
 use crate::reply::{Delivery, Fields, Pending, Refusal, Reply};
 use crate::settings::{self, Place};
 use crate::state::State;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::Instant;
+
+const PLAYER: &str = "/lumo/player";
 
 pub struct Interface {
     pub base: Box<dyn Program>,
@@ -108,6 +110,7 @@ impl Interface {
             about::POWER => about::power(&mut *self.base),
             inputs::APPS => inputs::installed(&mut *self.base),
             inputs::APP => inputs::current_app(&State::ask(&mut *self.base)?),
+            PLAYER => player_transport(&mut *self.base, None),
             launch::PATH | keys::PATH | pairing::START | pairing::PAIR | pairing::CANCEL => {
                 Err(Refusal::NOT_SUPPORTED)
             }
@@ -128,6 +131,7 @@ impl Interface {
         let base = &mut *self.base;
         match path {
             keys::PATH => keys::press(base, body),
+            PLAYER => player_transport(base, Some(body)).map(|reply| *fields = reply),
             inputs::APP | inputs::APPS => Err(Refusal::READ_ONLY_ERROR),
             pairing::START | pairing::PAIR | pairing::CANCEL => {
                 let pairing = &mut self.pairing;
@@ -190,6 +194,90 @@ impl Interface {
             eprintln!("lumo-net does not take an order");
         }
     }
+}
+
+/// Base issues a new ID for each item. A delayed button press must carry
+/// the ID the phone saw, even when the next song has already started.
+fn player_id(value: &Value) -> bool {
+    let Some(id) = value.as_str().filter(|id| id.len() <= 62) else {
+        return false;
+    };
+    let mut parts = id.split('.');
+    (0..3).all(|_| {
+        parts.next().is_some_and(|part| {
+            part.bytes().all(|b| b.is_ascii_digit()) && part.parse::<u64>().is_ok()
+        })
+    }) && parts.next().is_none()
+}
+
+/// Only a paired controller reaches here. One order per read or button
+/// press, with no retry, and no copy of the current title kept in Phone.
+fn player_transport(base: &mut dyn Program, body: Option<&Value>) -> Result<Fields, Refusal> {
+    let mut order = json!({"order":"transport"});
+    if let Some(body) = body {
+        let fields = body.as_object().ok_or(Refusal::INVALID_PARAMETER)?;
+        let action = body["action"].as_str().ok_or(Refusal::INVALID_PARAMETER)?;
+        match action {
+            "seek" if fields.len() == 3 && body["position_ms"].is_u64() => {
+                order["position_ms"] = body["position_ms"].clone();
+            }
+            "play" | "pause" | "previous" | "next" | "stop" if fields.len() == 2 => {}
+            _ => return Err(Refusal::INVALID_PARAMETER),
+        }
+        if !player_id(&body["id"]) {
+            return Err(Refusal::INVALID_PARAMETER);
+        }
+        order["action"] = action.into();
+        order["id"] = body["id"].clone();
+    }
+    let lines = base.ask(&order)?;
+    let [line] = lines.as_slice() else {
+        return Err(Refusal::FAILURE);
+    };
+    let item = &line["transport"];
+    let item = match item["state"].as_str() {
+        Some("idle") => json!({"state":"idle"}),
+        Some("opening" | "plays" | "paused" | "waits") => player_item(item)?,
+        _ => return Err(Refusal::FAILURE),
+    };
+    Ok(Fields::from_iter([("ITEM".into(), item)]))
+}
+
+/// Do not forward other fields of a local reply to the network.
+fn player_item(item: &Value) -> Result<Value, Refusal> {
+    if !player_id(&item["id"])
+        || !matches!(
+            item["kind"].as_str(),
+            Some("song" | "film" | "video" | "chapter")
+        )
+        || !item["position_ms"].is_u64()
+        || !item
+            .get("length_ms")
+            .is_some_and(|v| v.is_null() || v.is_u64())
+        || !["seekable", "previous", "next"]
+            .iter()
+            .all(|&key| item[key].is_boolean())
+        || !["title", "about"]
+            .iter()
+            .all(|&key| item[key].as_str().is_some_and(|v| v.chars().count() <= 64))
+    {
+        return Err(Refusal::FAILURE);
+    }
+    let names = [
+        "state",
+        "id",
+        "kind",
+        "position_ms",
+        "length_ms",
+        "seekable",
+        "title",
+        "about",
+        "previous",
+        "next",
+    ];
+    Ok(Value::Object(Fields::from_iter(
+        names.map(|key| (key.into(), item[key].clone())),
+    )))
 }
 
 #[cfg(test)]

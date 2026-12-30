@@ -14,8 +14,20 @@ use crate::tv::order_of;
 /// `lumo-net`, and the rest is for the owner's tools and `lumo-cast`, which are root here.
 pub const PHONE: u32 = 7345;
 const FOR_PHONES: &[&str] = &[
-    "state", "settings", "screen", "apps", "app", "set", "do", "press", "hold", "release", "type",
-    "pin", "say",
+    "state",
+    "settings",
+    "screen",
+    "apps",
+    "app",
+    "set",
+    "do",
+    "press",
+    "hold",
+    "release",
+    "type",
+    "pin",
+    "say",
+    "transport",
 ];
 /// `lumo-net` brings the time, and says why the TV is not in a network.
 pub const NET: u32 = 7347;
@@ -50,6 +62,7 @@ mod tests {
             "settings",
             "screen",
             "apps",
+            "transport",
             "web",
             "graphics",
             "focus",
@@ -75,9 +88,10 @@ mod tests {
 
     #[test]
     fn each_program_has_only_its_own_orders() {
-        assert_eq!(orders(ROOT).len(), 21);
+        assert_eq!(orders(ROOT).len(), 22);
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
+        assert!(phone.contains(&"transport"));
         assert_eq!(phone.len(), FOR_PHONES.len());
         for other in ["time", "receiver", "casting", "quick-connect"] {
             assert!(!phone.contains(&other), "{other}");

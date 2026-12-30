@@ -3,7 +3,8 @@
 //! address, Quick Connect code, credential or media URL here.
 use super::*;
 use crate::immich;
-use crate::library::{self, Account, Item, Kind, Library, Medium, books, music::Part};
+use crate::jellyfin;
+use crate::library::{self, Account, Item, Kind, Library, Medium, books};
 use crate::subsonic;
 use crate::words;
 
@@ -11,7 +12,7 @@ pub(super) fn catalog() -> Vec<Value> {
     let item = || json!({"type":"string","pattern":"^[a-f0-9]{32}$"});
     // A library with music and an artist have lists of their own. The names of a music server begin
     // with an s and those of a photo server with a p.
-    let list = || json!({"type":"string","pattern":"^([a-f0-9]{32}(-artists|-albums|-songs)?|[sp][a-z0-9-]{1,74})$"});
+    let list = || json!({"type":"string","pattern":"^([a-f0-9]{32}(-(artists|albums)(-in-([a-z]|signs|other))?|-songs)?|[sp][a-z0-9-]{1,74})$"});
     let offset = || json!({"type":"integer","minimum":0,"maximum":5000});
     let limit = || json!({"type":"integer","minimum":1,"maximum":20});
     vec![
@@ -138,10 +139,10 @@ fn is_entry(id: &str) -> bool {
 }
 
 /// The name of an entry, or of a list that belongs to one.
-fn list(args: &Value) -> Option<&str> {
+pub(super) fn list(args: &Value) -> Option<&str> {
     let id = args["id"].as_str()?;
     let is_own = subsonic::is_own(id) || immich::is_own(id);
-    (is_own || is_entry(Part::read(id).0)).then_some(id)
+    (is_own || jellyfin::list_entry(id).is_some_and(is_entry)).then_some(id)
 }
 
 pub(crate) fn only(args: &Value, keys: &[&str]) -> bool {

@@ -281,6 +281,110 @@ fn foreground_requires_control_and_cannot_be_changed_by_a_put() {
 }
 
 #[test]
+fn player_transport_requires_control_and_never_starts_a_visit() {
+    let mut lab = Lab::new("transport-rights");
+    let assistant = lab
+        .interface
+        .phones
+        .add_assistant("assistant", "Reader")
+        .unwrap();
+    let press = r#"{"action":"play","id":"1.2.3"}"#;
+    for key in [None, Some("unknown"), Some(assistant.as_str())] {
+        assert_eq!(lab.ask_with(key, "GET", PLAYER, "").code, 403);
+        assert_eq!(lab.ask_with(key, "PUT", PLAYER, press).code, 403);
+    }
+    assert!(lab.base.borrow().orders.is_empty());
+    let read = lab.get("/lumo/player");
+    assert_eq!(read["STATUS"]["RESULT"], "SUCCESS");
+    assert_eq!(read["ITEM"], json!({"state":"idle"}));
+    let stale = lab.ask("PUT", PLAYER, press).body;
+    assert_ne!(stale["STATUS"]["RESULT"], "SUCCESS");
+    assert!(stale.get("ITEM").is_none());
+    let base = lab.base.borrow();
+    assert_eq!(
+        base.orders,
+        vec![
+            json!({"order":"transport"}),
+            json!({"order":"transport","action":"play","id":"1.2.3"}),
+        ]
+    );
+    assert!(base.tv.player_visit().is_none());
+}
+
+#[test]
+fn player_transport_rejects_bad_buttons_before_sending_any_order() {
+    let mut lab = Lab::new("transport-buttons");
+    for body in [
+        json!({}),
+        json!({"action":"pause"}),
+        json!({"action":"stop","id":"1.2"}),
+        json!({"action":"play","id":"1.2.3.4"}),
+        json!({"action":"play","id":"1.2.+3"}),
+        json!({"action":"play","id":"1.2.18446744073709551616"}),
+        json!({"action":"toggle","id":"1.2.3"}),
+        json!({"action":"play","id":"1.2.3","order":"key"}),
+        json!({"action":"previous","id":"1.2.3","position_ms":0}),
+        json!({"action":"seek","id":"1.2.3"}),
+        json!({"action":"seek","id":"1.2.3","position_ms":-1}),
+        json!({"action":"seek","id":"1.2.3","position_ms":0.5}),
+    ] {
+        let reply = lab.ask("PUT", PLAYER, &body.to_string());
+        assert_eq!(reply.body["STATUS"], Refusal::INVALID_PARAMETER.status());
+    }
+    assert!(lab.base.borrow().orders.is_empty());
+}
+
+#[test]
+fn player_transport_reads_only_public_fields_and_sends_each_button_once() {
+    use crate::program::Failure;
+
+    struct Playing {
+        item: Value,
+        orders: Vec<Value>,
+    }
+    impl Program for Playing {
+        fn ask(&mut self, order: &Value) -> Result<Vec<Value>, Failure> {
+            self.orders.push(order.clone());
+            Ok(vec![json!({"transport":self.item})])
+        }
+        fn tell(&mut self, _: &Value) -> Result<(), Failure> {
+            unreachable!()
+        }
+    }
+    let mut lab = Lab::new("transport-active");
+    let item = json!({
+        "state":"plays","id":"1.2.3","kind":"song","position_ms":1234,"length_ms":null,
+        "seekable":false,"previous":true,"next":true,"title":"One","about":"Two"
+    });
+    let playing = Rc::new(RefCell::new(Playing {
+        item: item.clone(),
+        orders: Vec::new(),
+    }));
+    playing.borrow_mut().item["internal"] = json!("private");
+    lab.interface.base = Box::new(playing.clone());
+    assert_eq!(lab.get(PLAYER)["ITEM"], item);
+    let mut orders = vec![json!({"order":"transport"})];
+    for action in ["pause", "play", "seek", "previous", "next", "stop"] {
+        let mut body = json!({"action":action,"id":"1.2.3"});
+        if action == "seek" {
+            body["position_ms"] = json!(54000);
+        }
+        let reply = lab.ask("PUT", PLAYER, &body.to_string());
+        assert_eq!(reply.body["STATUS"]["RESULT"], "SUCCESS");
+        assert_eq!(reply.body["ITEM"], item);
+        body["order"] = json!("transport");
+        orders.push(body);
+    }
+    assert_eq!(playing.borrow().orders, orders);
+    playing.borrow_mut().item["state"] = json!("idle");
+    assert_eq!(lab.get(PLAYER)["ITEM"], json!({"state":"idle"}));
+    playing.borrow_mut().item = json!({"state":"plays"});
+    let incomplete = lab.get(PLAYER);
+    assert_eq!(incomplete["STATUS"], Refusal::FAILURE.status());
+    assert!(incomplete.get("ITEM").is_none());
+}
+
+#[test]
 fn a_tv_that_only_looks_switched_off_says_so() {
     let mut lab = Lab::new("api-power");
     lab.set("system/power_mode", "Quick Start");

@@ -78,6 +78,8 @@ fn begun(at: usize, now: Instant) -> Music {
 fn an_album_is_one_stream_and_the_server_hears_of_each_song() {
     let now = Instant::now();
     let mut music = begun(2, now);
+    let first = music.film().item;
+    assert!(music.film().seekable);
     assert_eq!(music.film().next.as_deref(), Some("The Long Way Round"));
     // The next song is asked for once, and not too early.
     say(&mut music, Kind::Clock, 157 * S, now);
@@ -103,6 +105,7 @@ fn an_album_is_one_stream_and_the_server_hears_of_each_song() {
     );
     assert_eq!((film.length, film.next), (Some(sec(320)), None));
     assert_eq!(music.song(), Some(3));
+    assert_ne!(music.film().item, first);
     let turned = events(&mut music);
     assert_eq!(saves(&turned), [(Moment::Ends, 178), (Moment::Begins, 0)]);
     // Only the last song has an end for the TV.
@@ -384,6 +387,28 @@ fn book(name: &str) -> Queue {
     let books = sample.list(&shelf.id).unwrap();
     let book = books.iter().find(|book| book.name == name).unwrap();
     Queue::new(&sample.list(&book.id).unwrap(), None).unwrap()
+}
+
+#[test]
+fn absolute_zero_stays_in_this_chapter_and_old_controls_expire_on_change() {
+    let now = Instant::now();
+    let queue = Queue {
+        at: 1,
+        from: sec(2),
+        ..book("The Salt Road")
+    };
+    let mut music = Music::new(queue, 7, 0, now);
+    let first = music.film().item;
+    music.order(Order::SeekHere(Duration::ZERO), now);
+    assert_eq!(music.song(), Some(1));
+    assert_eq!(music.film().position, Duration::ZERO);
+    assert_eq!(music.film().item, first);
+    music.order(Order::Next, now);
+    let second = music.film().item;
+    assert!(second > first);
+    music.order(Order::Previous, now);
+    assert_eq!(music.song(), Some(1));
+    assert!(music.film().item > second);
 }
 
 #[test]

@@ -10,6 +10,7 @@ saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ||
+    $mode == --player-add-with-base-phone || $mode == --player-update-with-base-phone ||
     $mode == --player-add-with-base-only || $mode == --player-update-with-base-only ]] || exit 2
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hub-release.XXXXXXXX")
 publish=
@@ -111,11 +112,13 @@ elif [[ $mode == --player-* ]]; then
         fi
     else
         if [[ $mode == *-with-base* ]]; then
-            # For a page change, keep the installed starter and updater.
+            # A page or phone control change keeps the installed starter and updater.
             # Both release readers still check account cleanup and the
             # two ends of the visit protocol.
             programs=(lumo-base)
-            if [[ $mode != *-only ]]; then
+            if [[ $mode == *-with-base-phone ]]; then
+                programs+=(lumo-phone)
+            elif [[ $mode == *-with-base ]]; then
                 programs+=(lumo-start)
                 if [[ -f $files/lumo-update ]]; then programs+=(lumo-update); fi
             fi

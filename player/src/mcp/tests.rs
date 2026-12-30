@@ -43,6 +43,38 @@ fn a_sample_can_only_read_the_same_library() {
 }
 
 #[test]
+fn player_list_accepts_letters_only_for_artists_and_albums() {
+    let id = "0123456789abcdef0123456789abcdef";
+    for part in ["artists", "albums"] {
+        let letters = ('a'..='z')
+            .map(String::from)
+            .chain(["signs".into(), "other".into()]);
+        for letter in letters {
+            let page = format!("{id}-{part}-in-{letter}");
+            let args = json!({"id":page});
+            assert_eq!(inspect::list(&args), Some(page.as_str()));
+            assert!(inspect::identifier(&args).is_none());
+            assert!(inspect::playable(&args).is_none());
+        }
+    }
+    for suffix in [
+        "-in-a",
+        "-songs-in-a",
+        "-artists-in-A",
+        "-albums-in-aa",
+        "-albums-in-",
+        "-artists-in-other-in-b",
+        "-albums-in-a-songs",
+        "-albums-in-0",
+    ] {
+        assert!(inspect::list(&json!({"id":format!("{id}{suffix}")})).is_none());
+    }
+    for entry in [id.to_ascii_uppercase(), id[1..].to_owned()] {
+        assert!(inspect::list(&json!({"id":format!("{entry}-albums-in-a")})).is_none());
+    }
+}
+
+#[test]
 fn bad_arguments_do_not_reach_a_server() {
     let mut target = Target::sample();
     for (name, args) in [

@@ -349,6 +349,9 @@ fn report(state: State, seconds: u64, taken: u64) -> News {
         position: Duration::from_secs(seconds),
         length: Some(Duration::from_secs(100)),
         taken,
+        item: 1,
+        video: false,
+        seekable: true,
         captions: None,
         kind: Default::default(),
         next: None,
@@ -382,6 +385,143 @@ fn playing(now: Instant) -> (Tv, u64) {
     tv.player_news(ticket, report(State::Plays, 20, 0), now);
     assert!(tv.player_picture().unwrap().visible);
     (tv, ticket)
+}
+
+/// Read or send a phone command over the same line as Phone Control.
+/// A refused command must not return any information about the new title.
+fn transport(
+    tv: &mut Tv,
+    now: Instant,
+    mut fields: serde_json::Value,
+) -> Option<serde_json::Value> {
+    use serde_json::{Value as Json, json};
+    let read = fields.as_object().unwrap().is_empty();
+    fields["order"] = json!("transport");
+    let line = fields.to_string();
+    assert_eq!(crate::tv::only_asks(&line), read);
+    let (rows, action) = tv.answer(&line, now);
+    assert!(action.is_none());
+    let parse = |s: &str| serde_json::from_str::<Json>(s).unwrap();
+    match rows.as_slice() {
+        [item, done] => {
+            assert_eq!(parse(done), json!({"done":"transport"}));
+            Some(parse(item)["transport"].take())
+        }
+        [failed] => {
+            assert_eq!(parse(failed)["failed"], "transport");
+            None
+        }
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn transport_reads_a_hidden_bar_and_uses_the_same_controls_as_the_keys() {
+    use serde_json::json;
+    let start = Instant::now();
+    let (mut tv, ticket) = playing(start);
+    let now = start + Duration::from_millis(5200);
+    tv.pass(now);
+    assert!(tv.player_picture().unwrap().bar.is_none());
+    let item = transport(&mut tv, now, json!({})).unwrap();
+    let id = &item["id"];
+    assert_eq!(
+        item,
+        json!({
+            "id":id, "state":"plays", "kind":"film", "title":"Night", "about":"",
+            "position_ms":25200, "length_ms":100000, "seekable":true,
+            "previous":false, "next":false,
+        })
+    );
+    assert!(tv.player_picture().unwrap().bar.is_none());
+    assert!(
+        !tv.answer(r#"{"order":"state"}"#, now)
+            .0
+            .concat()
+            .contains("Night")
+    );
+    for bad in [
+        json!({"action":"pause"}),
+        json!({"action":"next","id":id}),
+        json!({"action":"previous","id":id}),
+        json!({"action":"play","id":id,"position_ms":0}),
+        json!({"action":"seek","id":id}),
+        json!({"action":"seek","id":id,"position_ms":-1}),
+        json!({"action":"seek","id":id,"position_ms":100001}),
+        json!({"action":"seek","id":id,"position_ms":"0"}),
+    ] {
+        assert!(transport(&mut tv, now, bad).is_none());
+        assert!(tv.player_order().is_none());
+    }
+    let paused = transport(&mut tv, now, json!({"action":"pause","id":id})).unwrap();
+    assert_eq!(paused["state"], "paused");
+    assert_eq!(tv.player_order(), Some(Control::Pause));
+    tv.player_news(ticket, report(State::Paused, 25, 1), now);
+    let seek = json!({"action":"seek","id":id,"position_ms":45678});
+    let jump = transport(&mut tv, now, seek).unwrap();
+    assert_eq!(jump["position_ms"], 45678);
+    assert_eq!(jump["state"], "opening");
+    assert_eq!(
+        tv.player_order(),
+        Some(Control::Seek(Duration::from_millis(45678)))
+    );
+    tv.player_news(ticket, report(State::Paused, 46, 2), now);
+    let play = transport(&mut tv, now, json!({"action":"play","id":id})).unwrap();
+    assert_eq!(play["state"], "waits");
+    assert_eq!(tv.player_order(), Some(Control::Play));
+    let stop = transport(&mut tv, now, json!({"action":"stop","id":id}));
+    assert_eq!(stop, Some(json!({"state":"idle"})));
+    assert_eq!(tv.player_order(), Some(Control::Stop));
+}
+
+#[test]
+fn transport_refuses_stale_or_covered_items_and_non_seekable_videos() {
+    use serde_json::json;
+    let now = Instant::now();
+    let (mut tv, ticket) = playing(now);
+    let first = transport(&mut tv, now, json!({})).unwrap();
+    tv.player_news(ticket, News::Nothing(None), now);
+    assert_eq!(
+        transport(&mut tv, now, json!({})),
+        Some(json!({"state":"idle"}))
+    );
+    answer(
+        &mut tv,
+        "title.0",
+        vec![Row::new("play", "Play", Value::Action)],
+        now,
+    );
+    tv.presented(&scene(&tv, false));
+    assert!(tv.player_link(ticket));
+    let News::Film(mut film) = report(State::Opening, 0, 0) else {
+        unreachable!()
+    };
+    film.video = true;
+    film.seekable = false;
+    tv.player_news(ticket, News::Film(film.clone()), now);
+    let video = transport(&mut tv, now, json!({})).unwrap();
+    assert_ne!(video["id"], first["id"]);
+    assert_eq!(video["kind"], "video");
+    assert_eq!(video["seekable"], false);
+    let stop = json!({"action":"stop","id":first["id"]});
+    assert!(transport(&mut tv, now, stop).is_none());
+    let jump = json!({"action":"seek","id":video["id"],"position_ms":2});
+    assert!(transport(&mut tv, now, jump.clone()).is_none());
+    film.length = None;
+    film.seekable = true;
+    tv.player_news(ticket, News::Film(film), now);
+    let live = transport(&mut tv, now, json!({})).unwrap();
+    assert!(live["length_ms"].is_null());
+    assert_eq!(live["seekable"], false);
+    assert!(transport(&mut tv, now, jump).is_none());
+    press(&mut tv, Key::Menu, now);
+    assert_eq!(
+        transport(&mut tv, now, json!({})),
+        Some(json!({"state":"idle"}))
+    );
+    let pause = json!({"action":"pause","id":video["id"]});
+    assert!(transport(&mut tv, now, pause).is_none());
+    assert!(tv.player_order().is_none());
 }
 
 #[test]

@@ -11,6 +11,8 @@
 #                       it the only system there
 #   fetch-cast-media, build-cast-media   the optional shared library for the receiver
 #   build-cast-release  change only the three parts of the player in a saved release
+#   build-player-release  PLAYER_WITH_BASE=phone includes Base and Phone Control
+#                       with Player, keeping the installed starter and updater
 #   build-base-update   replace just lumo-base in an explicitly selected release
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
 #                       LUMO_AVC_TIMESTAMPS=1 includes private end-of-stream timing reports.
@@ -386,7 +388,7 @@ VIEW
                 variant=--player-${PLAYER_ACTION:-add}
                 case ${PLAYER_WITH_BASE:-0} in
                     0) ;;
-                    1|only)
+                    1|only|phone)
                         [[ $variant == --player-add || $variant == --player-update ]] ||
                             stop 'Including Base requires PLAYER_ACTION=add or update.'
                         variant+=-with-base
@@ -394,11 +396,15 @@ VIEW
                         programs+=(lumo-base)
                         if [[ $PLAYER_WITH_BASE == only ]]; then
                             variant+=-only
+                        elif [[ $PLAYER_WITH_BASE == phone ]]; then
+                            variant+=-phone
+                            crates+=(phone)
+                            programs+=(lumo-phone)
                         else
                             crates+=(start first)
                             programs+=(lumo-start lumo-update)
                         fi ;;
-                    *) stop 'Choose 0, only or 1 for PLAYER_WITH_BASE.' ;;
+                    *) stop 'Choose 0, only, phone or 1 for PLAYER_WITH_BASE.' ;;
                 esac
                 case ${PLAYER_ACTION:-add} in
                     add|update) ;;

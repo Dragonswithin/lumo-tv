@@ -4,6 +4,7 @@
 //! Music and books start from a list. Their screen stays. For music
 //! the arrows choose the song instead of the place in it.
 use super::{Key, Tv, Unfinished, skip::Offer};
+use lumo_line::json::Value;
 use lumo_line::player::{Content, Film, News, Order, SKIP, State, TRACKS, art::Art, skip::Skip};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -63,7 +64,7 @@ struct Showing {
     // Repeated keys change the bar immediately. Send only the latest
     // destination when Player confirms the preceding order.
     issued_seek: Option<Duration>,
-    queued_seek: Option<Duration>,
+    queued_seek: Option<Order>,
 }
 
 impl Showing {
@@ -150,7 +151,7 @@ impl Showing {
         self.when = now;
         self.until = Some(now + TIMEOUT);
         match order {
-            Order::Seek(to) => self.aim(to),
+            Order::Seek(to) | Order::SeekHere(to) => self.aim(to),
             Order::Play | Order::Pause => {
                 self.paused = order == Order::Pause;
                 // A change of mind while seeking is not a picture.
@@ -181,6 +182,10 @@ impl Showing {
             }
             Order::Visit(..) | Order::Local(_) => {}
         }
+    }
+
+    fn seekable(&self) -> bool {
+        self.film.seekable && self.film.length.is_some_and(|end| !end.is_zero())
     }
 }
 
@@ -267,8 +272,92 @@ impl Tv {
         current.is_some_and(|film| !film.tracks)
     }
 
+    /// The active item on the paired phone. A link opens from a presented
+    /// title or list. The next frame itself can still be pending on startup.
+    fn transport_item(&self) -> Option<(String, &Session, &Showing)> {
+        let p = self.hub.as_ref()?.player.as_ref()?;
+        let s = &p.movie;
+        let c = s.current.as_deref()?;
+        if !self.screen_on()
+            || !self.player_enabled()
+            || !self.hub_selected()
+            || !self.film_has_keys()
+            || !s.link
+            || c.stopping
+        {
+            return None;
+        }
+        // Three counters, never a library ID. Opening the same title again
+        // changes the link. Advancing within an album changes only the item.
+        let id = format!("{}.{}.{}", p.ticket, s.instance, c.film.item);
+        Some((id, s, c))
+    }
+
+    /// Read the current report even when the transient TV bar is hidden.
+    /// No additional Player request, timer or playback clock.
+    pub(in crate::tv) fn player_transport(&self, now: Instant) -> Value {
+        let Some((id, _, c)) = self.transport_item() else {
+            return Value::Object(vec![("state", "idle".into())]);
+        };
+        let film = &c.film;
+        let kind = match film.kind {
+            Content::Song => "song",
+            Content::Chapter => "chapter",
+            Content::Film if film.video => "video",
+            Content::Film => "film",
+        };
+        let position = film.position_after(now.saturating_duration_since(c.when));
+        let ms = |d: Duration| Value::Number(d.as_millis() as i64);
+        Value::Object(vec![
+            ("state", film.state.word().into()),
+            ("id", id.into()),
+            ("kind", kind.into()),
+            ("position_ms", ms(position)),
+            ("length_ms", film.length.map_or(Value::Nothing, ms)),
+            ("seekable", c.seekable().into()),
+            ("title", film.title.as_str().into()),
+            ("about", film.about.as_str().into()),
+            ("previous", (!film.has_pictures()).into()),
+            ("next", film.next.is_some().into()),
+        ])
+    }
+
+    pub(in crate::tv) fn control_player(
+        &mut self,
+        id: &str,
+        mut order: Order,
+        now: Instant,
+    ) -> bool {
+        let Some((current, s, c)) = self.transport_item() else {
+            return false;
+        };
+        // Don't send a second action against the old item while Player
+        // is changing songs. Stop can always end the current session.
+        if id != current || (order != Order::Stop && (s.next.is_some() || c.film.taken != s.taken))
+        {
+            return false;
+        }
+        match order {
+            Order::Seek(to) => {
+                if !c.seekable() || c.film.length.is_none_or(|end| to > end) {
+                    return false;
+                }
+                if c.film.kind == Content::Chapter {
+                    order = Order::SeekHere(to);
+                }
+            }
+            Order::Previous if !c.film.has_pictures() => {}
+            Order::Next if c.film.next.is_some() => {}
+            Order::Play if c.film.state == State::Plays => return true,
+            Order::Pause if c.film.state == State::Paused => return true,
+            Order::Play | Order::Pause | Order::Stop => {}
+            _ => return false,
+        }
+        self.give_movie_order(Some(order), now)
+    }
+
     /// A public setting for this active movie only. Never put an item
-    /// identifier, language preference or the title into a phone reply.
+    /// identifier, language preference or title into the settings reply.
     pub(in crate::tv) fn caption_setting(&self) -> Option<(String, &'static str)> {
         let p = self.hub.as_ref()?.player.as_ref()?;
         let s = &p.movie;
@@ -324,7 +413,7 @@ impl Tv {
         // A title may end between a key press and this send. Only
         // orders handed to the link count towards the next title.
         s.taken = s.taken.saturating_add(1);
-        if let Order::Seek(to) = order {
+        if let Some(to) = order.target() {
             s.current.as_mut().unwrap().issued_seek = Some(to);
         }
         Some(order)
@@ -378,19 +467,19 @@ impl Tv {
                 if s.offered_captions && film.captions != Some(true) {
                     current.words.clear();
                 }
-                let is_another = current.film.title != film.title;
+                let is_another = current.film.item != film.item || current.film.title != film.title;
                 current.film = film;
                 // The confirmation is for an intermediate picture. Keep
                 // the bar at the new target and hide old captions until
                 // the corresponding picture reaches the display.
                 let issued = current.issued_seek.take();
                 // A target in another chapter means nothing in this one.
-                if let Some(to) = current.queued_seek.take()
+                if let Some(order) = current.queued_seek.take()
+                    && let Some(to) = order.target()
                     && !is_another
                     && issued != Some(to)
                     && current.film.position != to
                 {
-                    let order = Order::Seek(to);
                     s.next = Some(order);
                     current.expect(order, now);
                 }
@@ -526,17 +615,29 @@ impl Tv {
             }
             _ => None,
         };
+        self.give_movie_order(order, now)
+    }
+
+    /// A key and a paired phone share one queue and one confirmation count.
+    fn give_movie_order(&mut self, order: Option<Order>, now: Instant) -> bool {
+        let Some(p) = self.hub.as_mut().and_then(|v| v.player.as_mut()) else {
+            return false;
+        };
+        let s = &mut p.movie;
+        let Some(c) = s.current.as_mut() else {
+            return false;
+        };
         if let Some(order) = order {
             if order == Order::Stop {
                 // Switching inputs can close the link before the last reply.
                 self.unfinished = None;
             }
-            if let Order::Seek(to) = order
+            if let Some(to) = order.target()
                 && (s.next.is_some() || c.film.taken != s.taken)
-                && !matches!(s.next, Some(Order::Seek(_)))
+                && s.next.and_then(Order::target).is_none()
             {
                 // A held key must not renew the earlier order's timeout.
-                c.queued_seek = Some(to);
+                c.queued_seek = Some(order);
                 c.aim(to);
             } else {
                 // A pause can go ahead of an unsent jump. Don't lose a
@@ -544,10 +645,10 @@ impl Tv {
                 if matches!(s.next, Some(Order::Captions(_))) && order != Order::Stop {
                     return true;
                 }
-                if let Some(Order::Seek(to)) = s.next
+                if s.next.and_then(Order::target).is_some()
                     && matches!(order, Order::Play | Order::Pause)
                 {
-                    c.queued_seek = Some(to);
+                    c.queued_seek = s.next;
                 }
                 s.next = Some(order);
                 c.expect(order, now);

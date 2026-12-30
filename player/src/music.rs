@@ -170,6 +170,9 @@ impl Music {
                 taken,
                 captions: None,
                 kind: player::Content::Song,
+                item: 0,
+                video: false,
+                seekable: false,
                 next: None,
                 art: String::new(),
                 skips: Vec::new(),
@@ -205,6 +208,16 @@ impl Music {
         &self.queue.songs[self.queue.at]
     }
 
+    // Identical titles can follow one another. A seek within the same song
+    // keeps the current controls valid, even when it reopens the stream.
+    fn select(&mut self, song: usize) {
+        if song != self.queue.at {
+            self.film.item = self.film.item.wrapping_add(1);
+            self.queue.at = song;
+        }
+        self.name();
+    }
+
     /// Say what plays now.
     fn name(&mut self) {
         let item = self.item();
@@ -223,6 +236,7 @@ impl Music {
         self.film.title = title;
         self.film.about = about;
         self.film.length = length;
+        self.film.seekable = length.is_some();
     }
 
     fn tell(&mut self) {
@@ -338,8 +352,7 @@ impl Music {
             self.save(Moment::Ends, self.position);
         }
         self.reported = false;
-        self.queue.at = song;
-        self.name();
+        self.select(song);
         let length = self.film.length;
         let to = length.map_or(to, |length| to.min(length.saturating_sub(REVEAL)));
         self.stream = Stream::new(number, &self.queue.songs, song, to);
@@ -367,11 +380,10 @@ impl Music {
                 }
                 self.reported = false;
             }
-            self.queue.at = song;
+            self.select(song);
         }
         self.misses = 0;
         self.position = Duration::ZERO;
-        self.name();
     }
 
     fn clock(&mut self, at: i64, held: bool, now: Instant) {
@@ -548,8 +560,11 @@ impl Playback for Music {
         }
         match order {
             Order::Stop => self.finish(false, None),
-            Order::Seek(to) => {
-                let is_back = to.is_zero() && self.queue.at > 0 && self.position < SKIP;
+            Order::Seek(to) | Order::SeekHere(to) => {
+                let is_back = matches!(order, Order::Seek(_))
+                    && to.is_zero()
+                    && self.queue.at > 0
+                    && self.position < SKIP;
                 if is_back && self.film.kind == player::Content::Chapter {
                     // Ten seconds back can be in the chapter before.
                     let before = self.queue.at - 1;
