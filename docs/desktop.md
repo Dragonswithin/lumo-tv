@@ -170,7 +170,8 @@ address itself, and only while three things are true: the person allows it, the
 TV has a network, and `lumo-net` answers that its rules are in force. Each
 question for a name has a process of its own. Any change of the TV's network or
 of the permission ends all relays with their connections. New ones start with the
-new state. If `lumo-net` said no, the next question comes after 15 s.
+new state. No answer within five seconds is a no. After a no the next question
+comes after 15 s.
 
 The relays work, but no tab is connected to them yet.
 
@@ -261,10 +262,10 @@ name server, the websites and the device at home were programs on the computer.
 | In the closed guest, December 30, 2026 | Result |
 | --- | --- |
 | No permission | Refused within 9 ms. No packet, no question for a name, no process |
-| Internet allowed | The first page after 0.4 s, others in 14 to 19 ms. A relay has 284 KiB of its own |
+| Internet allowed | The first page after 0.3 to 0.4 s, others in 8 to 19 ms. A relay has 284 to 296 KiB of its own |
 | A device at home, the TV itself, a name for both a website and a device | Refused. No packet to the device |
 | Home allowed, then taken away during a transfer | Nothing more to the device after the answer |
-| The network of a website becomes a part of the home, 8 times with two open connections | All ended within 21 ms. Until then at most one packet of 64 bytes and the reset went out, the last after 13 ms. Other pages came again after 0.3 s |
+| The network of a website becomes a part of the home, 16 times with two open connections | All ended within 25 ms. Until then the kernel still sent what was on its way, usually one or two packets and once six with 3.5 kB. The last one left after 13 ms. Other pages came again after 0.3 s |
 | The same with IPv6, while a tab connects | Ended after 13 ms, then no further attempt |
 | `lumo-net` says no | Offline, without a relay. Pages came 13 s after it could say yes again |
 | `lumo-net` killed | Pages came as soon as it was back |

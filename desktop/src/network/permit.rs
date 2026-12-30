@@ -5,12 +5,13 @@
 //! before every start and after every change of the network, never only once.
 //!
 //! Only root gets an answer. So `lumo-desktop` asks, not the relay, which has its own user
-//! by then. `in_force` waits for the answer, up to the time that the caller allows. Never
-//! call it on the thread that carries pictures and input.
+//! by then. `in_force` takes at most `PATIENCE`, also if `lumo-net` hangs. Never call it on
+//! the thread that carries pictures and input.
 use super::NET_USERS;
 use lumo_line::json::{self, Value};
 use std::io::{self, Error, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -21,6 +22,38 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 /// `lumo-net` also sends its state and the list of radio networks. That is far below this.
 const MOST: usize = 256 * 1024;
 const ORDER: &str = "users";
+
+/// Like `UnixStream::connect`, which waits without an end while the queue of the program at
+/// the other end is full. Here that is `WouldBlock` at once.
+fn connect(path: &Path) -> io::Result<UnixStream> {
+    // SAFETY: sockaddr_un has no pointers, and zero is valid in every field.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    address.sun_family = libc::AF_UNIX as _;
+    let path = path.as_os_str().as_bytes();
+    // The zero after the path has to fit, too.
+    if path.len() >= address.sun_path.len() || path.contains(&0) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    for (to, &from) in address.sun_path.iter_mut().zip(path) {
+        *to = from as _;
+    }
+    let kind = libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC;
+    // SAFETY: this only makes a new descriptor.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, kind, 0) };
+    if fd < 0 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: the descriptor is new, and nothing else owns it.
+    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    // SAFETY: the kernel reads one whole address, which lives through the call.
+    let rc = unsafe { libc::connect(fd, (&raw const address).cast(), size_of_val(&address) as _) };
+    if rc != 0 {
+        return Err(Error::last_os_error());
+    }
+    // From here on each call has a time limit of its own.
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
 
 /// The user of the program at the other end.
 fn peer(stream: &UnixStream) -> io::Result<u32> {
@@ -66,19 +99,19 @@ fn answer(line: &str) -> Option<io::Result<()>> {
 /// Ok only if `lumo-net` has said yes in time. It must run as one of these users.
 fn ask(socket: &Path, users: &[u32], patience: Duration) -> io::Result<()> {
     let until = Instant::now() + patience;
-    let mut stream = UnixStream::connect(socket)?;
+    let left = || match until.saturating_duration_since(Instant::now()) {
+        Duration::ZERO => Err(Error::from(ErrorKind::TimedOut)),
+        left => Ok(left),
+    };
+    let mut stream = connect(socket)?;
     if !users.contains(&peer(&stream)?) {
         return Err(ErrorKind::PermissionDenied.into());
     }
-    stream.set_write_timeout(Some(patience))?;
+    stream.set_write_timeout(Some(left()?))?;
     stream.write_all(format!("{{\"order\":\"{ORDER}\"}}\n").as_bytes())?;
     let (mut line, mut buffer, mut total) = (Vec::new(), [0; 4096], 0);
     loop {
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(ErrorKind::TimedOut.into());
-        }
-        stream.set_read_timeout(Some(left))?;
+        stream.set_read_timeout(Some(left()?))?;
         let count = match stream.read(&mut buffer) {
             Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
             Ok(count) => count,
@@ -165,6 +198,27 @@ mod tests {
         let another = unsafe { libc::geteuid() } + 1;
         let error = ask(&path, &[another], PATIENCE).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        std::fs::remove_file(path)
+    }
+
+    #[test]
+    fn a_full_queue_is_a_no_at_once() -> io::Result<()> {
+        let path = std::env::temp_dir().join(format!("lumo-permit-{}-full", std::process::id()));
+        let listener = UnixListener::bind(&path)?;
+        // SAFETY: this only makes the queue of our own socket as short as it can be.
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+        let mut waiting = Vec::new();
+        let full = loop {
+            match connect(&path) {
+                Ok(stream) => waiting.push(stream),
+                Err(error) => break error,
+            }
+        };
+        assert!(!waiting.is_empty() && full.kind() == ErrorKind::WouldBlock);
+        let begin = Instant::now();
+        let error = ask(&path, &[0], PATIENCE).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::WouldBlock);
+        assert!(begin.elapsed() < Duration::from_secs(1));
         std::fs::remove_file(path)
     }
 }
