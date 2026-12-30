@@ -98,7 +98,7 @@ impl Service<'_, '_> {
         };
         for (i, bond) in self.saved.iter().enumerate() {
             if let Some(saved) = bond {
-                let link = if saved.rejected {
+                let link = if saved.rejected() {
                     Link::Rejected
                 } else if self.opening.as_ref().is_some_and(|c| c.slot == i) {
                     Link::Connecting
@@ -110,7 +110,7 @@ impl Service<'_, '_> {
                 state.devices.push(Device {
                     slot: i as u8,
                     kind: saved.kind,
-                    name: saved.name.clone(),
+                    name: saved.label().to_owned(),
                     link,
                     battery: self.batteries[i],
                 });
@@ -203,6 +203,16 @@ impl Service<'_, '_> {
             _ if self.warning.is_some() || self.opening.as_ref().is_some_and(|t| t.fresh) => {
                 self.issue = Some(Issue::Busy)
             }
+            Command::Rename { slot, name } => {
+                if let Some(saved) = self.saved[slot as usize].as_mut() {
+                    if saved.alias != name {
+                        saved.alias = name;
+                        bonds::save(slot as usize, Some(saved))?;
+                    }
+                } else {
+                    self.issue = Some(Issue::Failed);
+                }
+            }
             Command::Remove(i) => {
                 let slot = i as usize;
                 if let Some(bond) = self.saved[slot].as_ref() {
@@ -249,7 +259,7 @@ impl Service<'_, '_> {
                 // A sleeping device may have changed its address. Scan for
                 // that identity, never retry a stale address or rejected bond.
                 let slot = i as usize;
-                if self.saved[slot].as_ref().is_none_or(|b| b.rejected)
+                if self.saved[slot].as_ref().is_none_or(|b| b.rejected())
                     || self.tasks[slot].is_some()
                 {
                     self.issue = Some(Issue::Busy);
@@ -265,7 +275,7 @@ impl Service<'_, '_> {
             && self.warning.is_none()
             && (self.search.is_some()
                 || self.saved.iter().enumerate().any(|(i, b)| {
-                    self.tasks[i].is_none() && b.as_ref().is_some_and(|b| !b.rejected)
+                    self.tasks[i].is_none() && b.as_ref().is_some_and(|b| !b.rejected())
                 }))
     }
 
@@ -310,6 +320,10 @@ impl Service<'_, '_> {
                     bonds::save(slot, Some(&saved))?;
                     self.saved[slot] = Some(saved);
                     self.nearby.retain(|p| p.address != start.peer.address);
+                } else if let Some(saved) = &mut self.saved[slot]
+                    && saved.lost_key(false)
+                {
+                    bonds::save(slot, Some(saved))?;
                 }
                 self.issue = None;
                 self.batteries[slot] = battery;
@@ -334,10 +348,10 @@ impl Service<'_, '_> {
                 tell(self.socket, News::Legacy(warning.peer.device.slot))?;
             }
         } else if let Some(saved) = &mut self.saved[slot] {
-            if reason == End::Rejected {
-                saved.rejected = true;
+            if saved.lost_key(reason == End::LostKey) {
                 bonds::save(slot, Some(saved))?;
-            } else if reason == End::Unsupported {
+            }
+            if reason == End::Unsupported {
                 self.issue = Some(Issue::Unsupported);
             }
         } else {

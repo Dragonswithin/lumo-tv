@@ -28,6 +28,7 @@ class Trial:
         self.search = False
         self.legacy = False
         self.prompts = 0
+        self.alias = False
 
     def send(self, action):
         self.process.stdin.write((action + "\n").encode())
@@ -49,8 +50,10 @@ class Trial:
             self.search = head.split()[1] == "true"
             self.issue = int(head.split()[2])
             self.state = {}
+            self.alias = False
             for item in items:
-                slot, kind, state, battery, _ = item.split(" ", 4)
+                slot, kind, state, battery, name = item.split(" ", 4)
+                self.alias |= slot == "0" and name == "First device"
                 self.state[int(slot)] = (int(kind), int(state), int(battery))
         elif line.startswith("display "):
             self.prompts += 1
@@ -188,14 +191,18 @@ def trials(radio, start, passive=True):
             radio.release(name)
         assert test.prompts == 1
         print("Two new private addresses after lost contact, first fresh input accepted")
+        test.send("rename 0 First device")
+        test.wait(lambda: test.alias)
         test.close()
     for name in BUNDLE:
         radio.advertise(name)
     with service(radio, start) as test:
         for i in range(3):
             test.open(i)
-        assert test.prompts == 0
-        print("All three bonds resumed after restart")
+        assert test.prompts == 0 and test.alias
+        test.send("rename 0")
+        test.wait(lambda: not test.alias)
+        print("All three bonds and owner label resumed after restart")
         radio.withdraw(PAD)
         test.wait(lambda: test.device(2)[1] == 3)
         test.send("remove 2")
@@ -208,10 +215,18 @@ def trials(radio, start, passive=True):
         radio.withdraw(OLD)
         test.wait(lambda: test.device(2)[1] == 3)
         radio.advertise(OLD)
+        test.wait(lambda: test.device(2)[1] == 1)
+        test.wait(lambda: test.device(2)[1] == 3)
+        deadline = time.monotonic() + 3
+        while radio.status(OLD)["connected"]:
+            if time.monotonic() > deadline:
+                raise TimeoutError
+            time.sleep(.02)
+        radio.advertise(OLD)
         test.wait(lambda: test.device(2)[1] == 4)
         time.sleep(1.5)
-        assert radio.status(OLD)["peak_links_per_minute"] == 2
-        print("Reordered layout and rejected bond retained without another attempt")
+        assert radio.status(OLD)["peak_links_per_minute"] == 3
+        print("Reordered layout and two explicit losses, no further attempt")
         test.send("remove 2")
         test.wait(lambda: 2 not in test.state)
         radio.advertise(BAD)

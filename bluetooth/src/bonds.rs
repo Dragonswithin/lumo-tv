@@ -12,7 +12,8 @@ pub struct Saved {
     pub info: BondInformation,
     pub kind: Kind,
     pub name: String,
-    pub rejected: bool,
+    pub alias: String,
+    losses: u8,
     attempts: [u64; 3],
 }
 impl Saved {
@@ -21,16 +22,34 @@ impl Saved {
             info,
             kind,
             name,
-            rejected: false,
+            alias: String::new(),
+            losses: 0,
             attempts: [0; 3],
         }
+    }
+    pub fn label(&self) -> &str {
+        if self.alias.is_empty() {
+            &self.name
+        } else {
+            &self.alias
+        }
+    }
+    pub fn rejected(&self) -> bool {
+        self.losses == 2
+    }
+    /// A single failed connection is not enough evidence to strand a
+    /// device. Count only explicit losses on consecutive connections.
+    pub fn lost_key(&mut self, lost: bool) -> bool {
+        let previous = self.losses;
+        self.losses = if lost { (previous + 1).min(2) } else { 0 };
+        self.losses != previous
     }
     pub fn available(&self, now: u64) -> bool {
         // Sliding one-minute limit, also after a service restart. An
         // earlier uptime means another boot, never a lost pairing.
         let oldest = self.attempts[0];
         let last = self.attempts[2];
-        !self.rejected
+        !self.rejected()
             && (last == 0
                 || last > now
                 || now - last >= 1_000 && (oldest == 0 || now.saturating_sub(oldest) >= 60_000))
@@ -43,14 +62,10 @@ impl Saved {
         self.attempts[2] = now;
     }
     fn bytes(&self) -> Vec<u8> {
-        let mut out = b"LE01".to_vec();
+        let mut out = b"LE02".to_vec();
         let bond = &self.info;
         let id = bond.identity;
-        out.extend([
-            self.kind as u8,
-            self.rejected as u8,
-            id.addr.kind.as_raw() & 1,
-        ]);
+        out.extend([self.kind as u8, self.losses, id.addr.kind.as_raw() & 1]);
         out.extend(id.addr.addr.raw());
         out.extend(id.irk.map_or([0; 16], |irk| irk.to_le_bytes()));
         out.extend(bond.ltk.to_le_bytes());
@@ -61,7 +76,9 @@ impl Saved {
         for when in self.attempts {
             out.extend(when.to_le_bytes());
         }
+        out.extend([self.name.len() as u8, self.alias.len() as u8]);
         out.extend(self.name.as_bytes());
+        out.extend(self.alias.as_bytes());
         out
     }
 
@@ -71,8 +88,9 @@ impl Saved {
             *bytes = rest;
             Some(*field)
         }
-        data = data.strip_prefix(b"LE01")?;
-        let [kind, rejected, address] = part(&mut data)?;
+        let first = data.starts_with(b"LE01");
+        data = data.strip_prefix(if first { b"LE01" } else { b"LE02" })?;
+        let [kind, losses, address] = part(&mut data)?;
         let kind = match kind {
             0 => Kind::Keyboard,
             1 => Kind::Mouse,
@@ -103,11 +121,23 @@ impl Saved {
         for when in &mut attempts {
             *when = u64::from_le_bytes(part(&mut data)?);
         }
-        let name = std::str::from_utf8(data).ok()?;
+        let (name, alias) = if first {
+            (data, &[][..])
+        } else {
+            let [n, m] = part(&mut data)?;
+            let (name, rest) = data.split_at_checked(n.into())?;
+            if rest.len() != m as usize {
+                return None;
+            }
+            (name, rest)
+        };
+        let name = std::str::from_utf8(name).ok()?;
+        let alias = std::str::from_utf8(alias).ok()?;
         if name.chars().count() > 48
             || name.chars().any(char::is_control)
             || !attempts.is_sorted()
-            || rejected > 1
+            || lumo_line::radio::label(alias) != alias
+            || losses > 2
             || info.encryption_key_len != 16
         {
             return None;
@@ -116,7 +146,8 @@ impl Saved {
             kind,
             name: name.into(),
             info,
-            rejected: rejected == 1,
+            alias: alias.into(),
+            losses: if first { 0 } else { losses },
             attempts,
         })
     }
@@ -143,11 +174,11 @@ fn private(name: &str, owner: u32) -> io::Result<Option<Vec<u8>>> {
         got => got?,
     };
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.uid() != owner || meta.mode() & 0o077 != 0 || meta.len() > 300 {
+    if !meta.is_file() || meta.uid() != owner || meta.mode() & 0o077 != 0 || meta.len() > 512 {
         return Err(ErrorKind::PermissionDenied.into());
     }
     let mut data = Vec::new();
-    file.take(301).read_to_end(&mut data)?;
+    file.take(513).read_to_end(&mut data)?;
     Ok(Some(data))
 }
 fn store(name: &str, data: &[u8]) -> io::Result<()> {
@@ -251,7 +282,16 @@ mod tests {
         entry.attempted(60001);
         assert!(!entry.available(62000));
         assert!(entry.available(7 * 86400 * 1000));
-        entry.rejected = true;
+        assert!(entry.lost_key(true));
+        assert!(!entry.rejected());
+        assert!(entry.lost_key(false));
+        entry.alias = "Second controller".into();
+        assert!(entry.lost_key(true));
+        let mut entry = Saved::read(&entry.bytes()).unwrap();
+        assert!(!entry.rejected() && entry.label() == "Second controller");
+        entry.alias.clear();
+        assert!(entry.label() == "Lab");
+        assert!(entry.lost_key(true) && entry.rejected());
         assert!(
             !Saved::read(&entry.bytes())
                 .unwrap()

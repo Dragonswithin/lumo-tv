@@ -15,7 +15,7 @@ type Result<T> = std::result::Result<T, End>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum End {
     Gone,
-    Rejected,
+    LostKey,
     Legacy,
     Unsupported,
 }
@@ -27,13 +27,27 @@ pub enum Update {
 }
 pub type Mail = RefCell<Vec<(usize, Update)>>;
 
+/// An interrupted pairing, a busy device or a missing advertisement
+/// says nothing about whether the other side kept this bond.
+fn lost_key(event: &ConnectionEvent) -> bool {
+    match event {
+        ConnectionEvent::BondLost => true,
+        ConnectionEvent::Disconnected { reason } => matches!(reason.into_inner(), 5 | 6),
+        ConnectionEvent::PairingFailed(Error::Hci(reason)) => matches!(
+            *reason,
+            bt_hci::param::Error::AUTHENTICATION_FAILURE | bt_hci::param::Error::PIN_OR_KEY_MISSING
+        ),
+        _ => false,
+    }
+}
+
 async fn secure(
     link: &ConnectionRef<'_>,
     fresh: bool,
     tell: &impl Fn(Update),
 ) -> Result<Option<BondInformation>> {
     if link.is_bonded_peer() == fresh {
-        return Err(End::Rejected);
+        return Err(End::Gone);
     }
     link.set_bondable(fresh).map_err(|_| End::Gone)?;
     link.request_security().map_err(|_| End::Gone)?;
@@ -59,17 +73,14 @@ async fn secure(
             {
                 return Ok(None);
             }
-            ConnectionEvent::BondLost => return Err(End::Rejected),
-            ConnectionEvent::Disconnected { reason } if matches!(reason.into_inner(), 5 | 6) => {
-                return Err(End::Rejected);
-            }
+            event if lost_key(&event) => return Err(End::LostKey),
             // The dependency reports missing Secure Connections support
             // separately from an ordinary refusal or a short key.
             ConnectionEvent::PairingFailed(Error::NotSupported) if fresh => {
                 return Err(End::Legacy);
             }
             ConnectionEvent::PairingFailed(_) | ConnectionEvent::PairingComplete { .. } => {
-                return Err(End::Rejected);
+                return Err(End::Gone);
             }
             ConnectionEvent::Disconnected { .. } => return Err(End::Gone),
             ConnectionEvent::PassKeyConfirm(_)
@@ -200,7 +211,7 @@ async fn reports(
             }
         };
         match select3(link.next(), notify.next(), wait).await {
-            Either3::First(ConnectionEvent::BondLost) => return Err(End::Rejected),
+            Either3::First(event) if lost_key(&event) => return Err(End::LostKey),
             Either3::First(
                 ConnectionEvent::Disconnected { .. } | ConnectionEvent::PairingFailed(_),
             ) => return Err(End::Gone),
@@ -284,14 +295,42 @@ pub async fn visit(
     stack.set_secure_connections_only(true);
     let bond = result.map_err(|_| End::Gone)??;
     if !link.security_level().is_ok_and(|s| s.encrypted()) || link.encryption_key_len() != Ok(16) {
-        return Err(End::Rejected);
+        return Err(End::Gone);
     }
     let client = with_timeout(Duration::from_secs(5), Client::new(stack, &link))
         .await
         .map_err(|_| End::Gone)?
         .map_err(|_| End::Gone)?;
-    match select(client.task(), reports(&client, &link, bond, &tell)).await {
-        Either::First(_) => Err(End::Gone),
-        Either::Second(end) => end,
+    match select(reports(&client, &link, bond, &tell), client.task()).await {
+        Either::First(end) => end,
+        Either::Second(_) => Err(End::Gone),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_explicit_authentication_or_missing_key_errors_count() {
+        use bt_hci::param::Error as Hci;
+        assert!(lost_key(&ConnectionEvent::BondLost));
+        assert!(lost_key(&ConnectionEvent::PairingFailed(Error::Hci(
+            Hci::PIN_OR_KEY_MISSING
+        ))));
+        assert!(lost_key(&ConnectionEvent::PairingFailed(Error::Hci(
+            Hci::AUTHENTICATION_FAILURE
+        ))));
+        assert!(!lost_key(&ConnectionEvent::PairingFailed(Error::Hci(
+            Hci::HARDWARE_FAILURE
+        ))));
+        for reason in [
+            Error::Disconnected,
+            Error::Timeout,
+            Error::Busy,
+            Error::InvalidState,
+            Error::NotSupported,
+        ] {
+            assert!(!lost_key(&ConnectionEvent::PairingFailed(reason)));
+        }
     }
 }

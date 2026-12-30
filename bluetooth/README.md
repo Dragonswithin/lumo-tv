@@ -34,8 +34,10 @@ bond information in `bond-0` through `bond-2`. Each file is private to
 the service user. Use the Remove action to delete a bond. Absence never
 removes one. Each device gets at most three automatic reconnect attempts
 in a sliding minute, including across a service restart during that boot.
-If the peer rejects the bond, automatic attempts stop. Remove and pair
-again to replace that bond.
+Two consecutive explicit lost-bond or authentication errors stop
+automatic attempts. A timeout leaves the device asleep. Remove and pair
+again to replace a rejected bond. Changing the name only changes the
+local label. Clear it to use the device name again.
 
 The separate `listen` mode requests a single ten-second passive scan.
 It does not load the normal host stack, touch bond storage or open

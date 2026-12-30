@@ -44,14 +44,7 @@ fn identify(mut ad: &[u8]) -> Option<Device> {
             [2 | 3, values @ ..] => hid |= values.as_chunks::<2>().0.contains(&[0x12, 0x18]),
             [8 | 9, label @ ..] => {
                 if let Ok(value) = std::str::from_utf8(label) {
-                    name = value
-                        .chars()
-                        .filter(|c| {
-                            !c.is_control()
-                                && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-                        })
-                        .take(48)
-                        .collect();
+                    name = lumo_line::radio::label(value);
                 }
             }
             [0x19, a, b] => {

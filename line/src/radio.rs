@@ -9,13 +9,14 @@ pub const MAX_LINE: usize = 4096;
 pub const SAVED: usize = 3;
 pub const NEARBY: usize = 8;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Command {
     Search,
     Pair(u8),
     Confirm(bool),
     Remove(u8),
     Reconnect(u8),
+    Rename { slot: u8, name: String },
     Cancel,
     Stop,
 }
@@ -71,6 +72,14 @@ pub enum Issue {
     Storage,
 }
 
+/// One locally displayed line. Discard controls and formatting that can
+/// change the direction of the rest of the menu or inject another line.
+pub fn label(text: &str) -> String {
+    text.chars().filter(|c|!c.is_control() && !matches!(c,
+        '\u{061c}'|'\u{200b}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2060}'..='\u{206f}'|'\u{feff}'))
+        .take(48).collect::<String>().trim().to_string()
+}
+
 impl Command {
     pub fn line(&self) -> String {
         match self {
@@ -78,6 +87,7 @@ impl Command {
             Self::Pair(i) => format!("pair {i}"),
             Self::Confirm(true) => "confirm".into(),
             Self::Confirm(false) => "refuse".into(),
+            Self::Rename { slot, name } => format!("rename {slot} {}", label(name)),
             Self::Remove(i) => format!("remove {i}"),
             Self::Reconnect(i) => format!("reconnect {i}"),
             Self::Cancel => "cancel".into(),
@@ -85,6 +95,17 @@ impl Command {
         }
     }
     pub fn read(line: &str) -> Option<Self> {
+        if line.len() > MAX_LINE || line.chars().any(char::is_control) {
+            return None;
+        }
+        if let Some(rest) = line.strip_prefix("rename ") {
+            let (slot, name) = rest.split_once(' ').unwrap_or((rest, ""));
+            let slot = slot.parse::<u8>().ok()?;
+            return ((slot as usize) < SAVED).then(|| Self::Rename {
+                slot,
+                name: label(name),
+            });
+        }
         Some(match line {
             "search" => Self::Search,
             "confirm" => Self::Confirm(true),
@@ -161,7 +182,7 @@ impl News {
                         d.kind as u8,
                         d.link as u8,
                         d.battery.unwrap_or(255),
-                        crate::page::clean(&d.name, 48)
+                        label(&d.name)
                     );
                 }
                 s
@@ -197,7 +218,7 @@ impl News {
                     _ => return None,
                 };
                 let name = parts.next()?;
-                if name.chars().any(char::is_control) || name.chars().count() > 48 {
+                if label(name) != name {
                     return None;
                 }
                 state.devices.push(Device {
@@ -317,6 +338,25 @@ mod tests {
         ] {
             assert!(News::read(&msg.line()) == Some(msg));
         }
+    }
+
+    #[test]
+    fn aliases_fit_the_local_display_and_never_add_commands() {
+        let message = Command::Rename {
+            slot: 1,
+            name: "  Living\nRoom\u{202e} ".into(),
+        };
+        assert!(message.line() == "rename 1 LivingRoom");
+        assert!(
+            Command::read("rename 1")
+                == Some(Command::Rename {
+                    slot: 1,
+                    name: String::new()
+                })
+        );
+        assert!(Command::read("rename 3 Lab").is_none());
+        assert!(Command::read("rename 0 Lab\nstop").is_none());
+        assert!(label(&"é".repeat(49)).chars().count() == 48);
     }
 
     #[test]
