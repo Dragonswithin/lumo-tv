@@ -72,9 +72,10 @@ page, requests another film as a running stream and signs out.
 home videos behind 300 photos, a music video, a folder for everything,
 a music library, a show, a film in two files, a collection and
 a playlist.
-An `.m4v` file plays directly, as an `.mp4` file does. A `.mov` file
-begins with the mark of QuickTime. Player leaves such a file to the
-server, which copies picture and sound into another container.
+An `.m4v` file plays directly, as an `.mp4` file does. For Jellyfin,
+Player asks the server to put a QuickTime `.mov` file in another
+container. The local [camera file reader](../docs/changes/player-install.md#quicktime-files-from-a-camera)
+is reserved for USB and Immich.
 Jellyfin names the type of a video after its library, `Movie`, `Video`
 or `MusicVideo`, and Player shows all three. It leaves out photos,
 books to read, and libraries with nothing else.
@@ -364,8 +365,10 @@ Play. File names and catalog sizes can describe a different version.
 * The TV cannot turn a video. When a phone file needs a rotated
   copy, the title page explains why and offers Back and Try Again.
   Immich can supply an upright copy after the server converts it.
-* Player handles compatible MP4, Matroska and VP9 WebM. An AVI or
-  QuickTime file still needs a server copy. AAC, Dolby Digital and
+* Player handles compatible MP4, self-contained MOV, Matroska
+  and VP9 WebM. AVI still needs a server copy. QuickTime AAC
+  with a version 1 sound description uses the same decoder as
+  AAC in MP4. AAC, Dolby Digital and
   Dolby Digital Plus can play with the picture. When the player recognizes an unsupported sound format
   such as Opus, a valid picture can still offer Play Without Sound.
   That choice omits the track from playback. Player does not ask for

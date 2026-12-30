@@ -1430,3 +1430,34 @@ broken directory offsets and unrelated metadata. On the computer
 a 4,032 by 3,024 JPEG with orientation 6 had blue and red above
 yellow and green in both the 330 by 440 tile and the 810 by 1,080
 photo. Restore the previous JPEG reader to undo the change.
+
+## QuickTime files from a camera
+
+On `8ef7fd46b6e7`, USB left out MOV and Immich refused a QuickTime
+header. The same decoder can handle the AVC pictures in ordinary
+self-contained MOV files. Check the actual brand again at open.
+Keep the checks for rotation, size, media references, edits,
+time stamps and packet offsets. The Jellyfin and music paths still
+require their original formats.
+
+For a [version 1 sound description](https://developer.apple.com/documentation/quicktime-file-format/sound_sample_description_version_1),
+the four extra fields precede the extensions. Read the [QuickTime AAC
+description](https://developer.apple.com/documentation/quicktime-file-format/sidecompressionparam_atom)
+inside one wave atom in the specified order. Check the format,
+decoder settings and terminator before using the same AAC reader
+as MP4. A different format or an unfamiliar layout still needs
+another copy. A recognized clear track with no suitable decoder
+can offer Play Without Sound.
+
+The [host comparison](../../player/src/usb/tests.rs) used the same
+640 by 360, 24 fps pictures in MOV and an MP4 remux. Packet bytes,
+time stamps, formats and key flags matched on all 120 pictures
+and 236 AAC packets, and on 24 pictures and 48 AAC packets on a
+seek to 4 seconds. Playing without sound delivered zero audio
+packets. A file with no sound and a file with PCM also delivered
+the same pictures. Only the silent action worked for the PCM copy.
+The 90-degree video needed rotation on both preview and playback.
+[Negative checks](../../player/src/mp4/tests.rs) refused the wrong
+brand, external data, an unknown version, bad decoder settings,
+a broken length, a missing terminator and a protected entry.
+Revert the home video reader and the USB extension list to undo.

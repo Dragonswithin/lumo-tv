@@ -2,7 +2,7 @@
 //! One AAC track in an M4A. Use the same bounds, clear track checks,
 //! sample index and ADTS writer as a movie, without needing pictures.
 use super::{
-    Boxes, Check, Description, Format, Index, Input, Packet, bad, is_sound, movie_scale,
+    Boxes, Brand, Check, Description, Format, Index, Input, Packet, bad, is_sound, movie_scale,
     unsupported,
 };
 use crate::feed::sound::Sound;
@@ -20,7 +20,7 @@ struct Audio {
 
 pub(crate) fn open(file: Box<dyn File>, length: u64, from: Duration) -> Result<Song> {
     let mut input = Input::new(file);
-    let (data, media) = input.index(length)?;
+    let (data, media) = input.index(length, Brand::Iso)?;
     let info = Boxes::read(&data)?;
     info.exclude(&[*b"mvex", *b"cmov"])?;
     let scale = movie_scale(&info)?;

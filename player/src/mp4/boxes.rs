@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Read bounded ISO BMFF boxes. Only moov lives in memory. Media
 //! bytes stay in a single sequential range until the next real seek.
-use super::{bad, protected, unsupported};
+use super::{Brand, bad, protected, unsupported};
 use crate::library::{File, PATIENCE};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::ops::Range;
@@ -81,6 +81,12 @@ impl<'a> Boxes<'a> {
     pub(super) fn need(&self, tag: &Tag) -> Result<&'a [u8]> {
         self.get(tag)?.ok_or_else(bad)
     }
+    pub(super) fn ordered<const N: usize>(&self, tags: [Tag; N]) -> Result<[&'a [u8]; N]> {
+        if !self.0.iter().map(|field| field.0).eq(tags) {
+            return Err(unsupported());
+        }
+        Ok(std::array::from_fn(|i| self.0[i].1))
+    }
     pub(super) fn only(&self) -> Result<(Tag, &'a [u8])> {
         let [field] = self.0.as_slice() else {
             return Err(unsupported());
@@ -148,7 +154,7 @@ impl Input {
 
     // Length comes from the same range response. Never probe for it
     // by closing and reopening an already positioned network stream.
-    pub(super) fn index(&mut self, length: u64) -> Result<(Vec<u8>, Range<u64>)> {
+    pub(super) fn index(&mut self, length: u64, brand: Brand) -> Result<(Vec<u8>, Range<u64>)> {
         let mut info = None;
         let mut media = None;
         let mut at = 0;
@@ -193,7 +199,7 @@ impl Input {
                         return Err(bad());
                     }
                     let desc = self.take(self.at, len as usize)?;
-                    if &desc[..4] == b"qt  " {
+                    if (&desc[..4] == b"qt  ") != (brand == Brand::QuickTime) {
                         return Err(unsupported());
                     }
                 }

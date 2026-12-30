@@ -279,3 +279,95 @@ fn a_camera_photo_fits_both_the_tile_and_the_viewer() {
         }
     }
 }
+
+/// A five-second 24 fps AVC movie with AAC, the same video with no
+/// sound, with rotation and with PCM, plus a lossless MP4 remux.
+#[test]
+#[ignore = "generated MOV files in a disposable media directory"]
+fn generated_quicktime_home_videos() {
+    let root = PathBuf::from(std::env::var_os("LUMO_USB_MOV").unwrap());
+    let (a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(&[1; 30]).unwrap();
+    let mut drive = Drive {
+        control: Some(a),
+        ..Drive::default()
+    };
+    let folder = drive
+        .files
+        .roots(&root, &[EXFAT])
+        .unwrap()
+        .folders
+        .remove(1);
+    let items = drive.list(&folder.id).unwrap();
+    assert_eq!(items.len(), 4);
+    let id = |name: &str| {
+        items
+            .iter()
+            .find(|item| item.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let open = |drive: &mut Drive, name: &str, video_only| {
+        drive.open(&Wish {
+            video_only,
+            id: id(name),
+            from: Duration::ZERO,
+            sound: None,
+            drawn: None,
+        })
+    };
+    assert_eq!(drive.title(&id("three.mov")).err(), Some(ROTATED));
+    assert_eq!(open(&mut drive, "three.mov", true).err(), Some(ROTATED));
+    for (name, only_picture) in [("one.mov", false), ("two.MOV", false), ("four.mov", true)] {
+        let title = drive.title(&id(name)).unwrap();
+        assert_eq!([title.picture.width, title.picture.height], [640, 360]);
+        assert_eq!(title.only_picture, only_picture);
+        for silent in [false, true] {
+            let reply = open(&mut drive, name, silent);
+            if only_picture && !silent {
+                assert!(reply.is_err());
+                continue;
+            }
+            let Data::Mp4(mut movie) = reply.unwrap() else {
+                panic!()
+            };
+            let sound = !silent && name == "one.mov";
+            assert_eq!(movie.tracks.sound.is_some(), sound);
+            let original = File::open(root.join("control.mp4")).unwrap();
+            let length = original.metadata().unwrap().len();
+            let mut control =
+                crate::mp4::Movie::open(Box::new(original), length, sound.then_some(1)).unwrap();
+            for at in [0, 4] {
+                if at != 0 {
+                    let to = Duration::from_secs(at);
+                    movie.seek(to).unwrap();
+                    control.seek(to).unwrap();
+                }
+                let mut video = 0;
+                let mut audio = 0;
+                while let Some(sample) = control.packet().unwrap() {
+                    let packet = movie.packet().unwrap().unwrap();
+                    assert_eq!(
+                        packet.bytes(),
+                        sample.bytes(),
+                        "packet in {name}, {video} video, {audio} audio"
+                    );
+                    assert_eq!(packet.pts, sample.pts);
+                    assert_eq!(packet.key, sample.key);
+                    assert_eq!(packet.format, sample.format);
+                    match packet.format {
+                        crate::matroska::Format::Video(..) => video += 1,
+                        crate::matroska::Format::Sound(_) => audio += 1,
+                    }
+                }
+                assert!(movie.packet().unwrap().is_none());
+                println!(
+                    "{name} silent={silent} at {at} s returned {video} pictures and {audio} audio packets"
+                );
+                assert_eq!(video, if at == 0 { 120 } else { 24 });
+                assert_eq!(audio > 0, sound);
+            }
+        }
+    }
+}

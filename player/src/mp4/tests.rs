@@ -116,7 +116,11 @@ fn timed(codec: Option<&[u8; 4]>, steps: &[u32]) -> Vec<u8> {
         tkhd[15] = 2;
         let mut entry = vec![0; 28];
         entry[7] = 1;
-        entry.extend(atom(b"dOps", &[0, 2, 0, 0, 0, 0, 187, 128, 0, 0, 0]));
+        if codec == b"mp4a" {
+            quicktime_sound(&mut entry);
+        } else {
+            entry.extend(atom(b"dOps", &[0, 2, 0, 0, 0, 0, 187, 128, 0, 0, 0]));
+        }
         // One sample occupies the padding between the two picture chunks.
         let stbl = atom(
             b"stbl",
@@ -311,7 +315,7 @@ fn only_a_checked_moving_picture_can_request_a_turn() {
     // The same without a list of the tracks from the server.
     let first = |file: Vec<u8>| {
         let size = file.len() as u64;
-        Movie::first_sound(Box::new(Cursor::new(file)), size)
+        Movie::home(Box::new(Cursor::new(file)), size, Brand::Iso, false)
     };
     let silent = first(example()).unwrap().unwrap();
     assert!(silent.tracks.sound.is_none());
@@ -446,7 +450,12 @@ fn long_film_seeks_across_32_bit_offsets_and_sparse_cursors() -> Result<()> {
 fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
     fn preview(data: Vec<u8>) -> Result<Option<(Format, bool)>> {
         let len = data.len() as u64;
-        Movie::preview(Box::new(Cursor::new(data)), len, &mut Step::default())
+        Movie::preview(
+            Box::new(Cursor::new(data)),
+            len,
+            Brand::Iso,
+            &mut Step::default(),
+        )
     }
     let good = preview(example()).unwrap().unwrap();
     assert!(!good.1);
@@ -454,7 +463,7 @@ fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
     assert_eq!(preview(audio.clone()).unwrap(), Some((good.0, true)));
     let len = audio.len() as u64;
     assert_eq!(
-        Movie::first_sound(Box::new(Cursor::new(audio.clone())), len)
+        Movie::home(Box::new(Cursor::new(audio.clone())), len, Brand::Iso, false)
             .err()
             .unwrap()
             .kind(),
@@ -498,7 +507,7 @@ fn title_reports_size_and_rate_separately_and_keeps_phone_packet_times() {
     let mut stage = Step::default();
     let mut check = |data: Vec<u8>| {
         let length = data.len() as u64;
-        let result = Movie::preview(Box::new(Cursor::new(data)), length, &mut stage);
+        let result = Movie::preview(Box::new(Cursor::new(data)), length, Brand::Iso, &mut stage);
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Unsupported);
         stage
     };
@@ -519,4 +528,63 @@ fn title_reports_size_and_rate_separately_and_keeps_phone_packet_times() {
     }
     assert!(movie.packet().unwrap().is_none());
     assert_eq!(movie.video_end().unwrap(), 68_000);
+}
+
+// MPEG-4 AAC-LC, 48 kHz, stereo. Wrap the ordinary decoder
+// description inside a version 1 QuickTime sound description.
+fn quicktime_sound(entry: &mut Vec<u8>) {
+    entry[9] = 1;
+    entry.extend([1024u32, 0, 0, 2].into_iter().flat_map(u32::to_be_bytes));
+    let mut descriptor = vec![0, 0, 0, 0, 3, 22, 0, 2, 0, 4, 17, 0x40, 0x15];
+    descriptor.extend([0; 11]);
+    descriptor.extend([5, 2, 0x11, 0x90]);
+    let wave = [
+        atom(b"frma", b"mp4a"),
+        atom(b"mp4a", &[0; 4]),
+        atom(b"esds", &descriptor),
+        atom(&[0; 4], &[]),
+    ]
+    .concat();
+    entry.extend(atom(b"wave", &wave));
+}
+
+#[test]
+fn quicktime_sound_and_video_stay_inside_the_home_video_reader() {
+    let mut movie = with_sound(Some(b"mp4a"));
+    let read = |file: Vec<u8>, brand| {
+        let length = file.len() as u64;
+        Movie::home(Box::new(Cursor::new(file)), length, brand, false)
+    };
+    assert!(read(movie.clone(), Brand::Iso).is_err());
+    assert!(read(movie.clone(), Brand::QuickTime).is_err());
+    movie[8..12].copy_from_slice(b"qt  ");
+    assert!(open(movie.clone()).is_err());
+    let mut checked = read(movie.clone(), Brand::QuickTime).unwrap().unwrap();
+    let audio = checked.tracks.sound.as_ref().unwrap();
+    assert_eq!(audio.private, [0x11, 0x90]);
+    assert_eq!(checked.packet().unwrap().unwrap().bytes(), b"ab");
+    assert_eq!(checked.packet().unwrap().unwrap().bytes(), b"cd");
+    assert_eq!(checked.packet().unwrap().unwrap().bytes(), b"--");
+    for (tag, delta) in [
+        (b"url ", 7),  // external data
+        (b"mp4a", 13), // unsupported version
+        (b"frma", 4),  // describes a different codec
+        (b"frma", 19), // unexpected decoder settings
+        (b"esds", 9),  // incomplete descriptor
+        (b"esds", 37), // missing end marker
+    ] {
+        let mut invalid = movie.clone();
+        let pos = invalid.windows(4).position(|bytes| bytes == tag).unwrap();
+        invalid[pos + delta] ^= 1;
+        assert!(
+            read(invalid, Brand::QuickTime).is_err(),
+            "{tag:?} + {delta}"
+        );
+    }
+    let wave = movie.windows(4).position(|bytes| bytes == b"frma").unwrap();
+    movie[wave..wave + 4].copy_from_slice(b"sinf");
+    assert_eq!(
+        read(movie, Brand::QuickTime).err().unwrap().kind(),
+        ErrorKind::InvalidInput
+    );
 }

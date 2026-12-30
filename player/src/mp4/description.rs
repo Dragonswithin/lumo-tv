@@ -2,7 +2,7 @@
 //! Only self-contained sample descriptions with one fixed decoder
 //! configuration. The server can still prepare other ordinary files.
 use super::boxes::{Boxes, bytes, long, short, tail, word};
-use super::{Check, Step, bad, unsupported};
+use super::{Brand, Check, Step, bad, unsupported};
 use crate::matroska::{Format, Track};
 use lumo_line::cast::{sound, video};
 use std::io::Result;
@@ -180,7 +180,21 @@ fn aac(esds: &[u8]) -> Result<&[u8]> {
     descriptor(tail(decoder, 13)?, 5)
 }
 
-fn entry(data: &[u8], video: bool, id: u32, step: &mut Step) -> Result<Track> {
+// QuickTime sound sample description version 1 has four extra
+// packet fields. For AAC the decoder description is inside wave.
+// Only accept the self-contained sequence described by Apple.
+fn quicktime_aac(entry: &[u8]) -> Result<&[u8]> {
+    let extra = Boxes::read(tail(entry, 44)?)?;
+    extra.exclude(&[*b"esds"])?;
+    let wave = Boxes::read(extra.need(b"wave")?)?;
+    let [format, codec, esds, end] = wave.ordered([*b"frma", *b"mp4a", *b"esds", [0; 4]])?;
+    if format != b"mp4a" || codec != [0; 4] || !end.is_empty() {
+        return Err(unsupported());
+    }
+    aac(esds)
+}
+
+fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Result<Track> {
     if long(data, 0)? != 1 {
         return Err(unsupported());
     }
@@ -188,8 +202,8 @@ fn entry(data: &[u8], video: bool, id: u32, step: &mut Step) -> Result<Track> {
     if short(entry, 6)? != 1 {
         return Err(unsupported());
     }
-    let extra = Boxes::read(tail(entry, if video { 78 } else { 28 })?)?;
     let (format, private) = if video {
+        let extra = Boxes::read(tail(entry, 78)?)?;
         let (code, config) = match &name {
             b"avc1" => (video::Code::H264, extra.need(b"avcC")?),
             b"hvc1" | b"hev1" => (video::Code::Hevc, extra.need(b"hvcC")?),
@@ -226,10 +240,14 @@ fn entry(data: &[u8], video: bool, id: u32, step: &mut Step) -> Result<Track> {
             return Err(unsupported());
         }
         (Format::Video(code, size), config)
+    } else if brand == Brand::QuickTime && &name == b"mp4a" && short(entry, 8)? == 1 {
+        (Format::Sound(sound::Code::Aac), quicktime_aac(entry)?)
     } else {
         if short(entry, 8)? != 0 {
             return Err(unsupported());
         }
+        let extra = Boxes::read(tail(entry, 28)?)?;
+        extra.exclude(&[*b"wave"])?;
         match &name {
             b"mp4a" => (Format::Sound(sound::Code::Aac), aac(extra.need(b"esds")?)?),
             b"ac-3" if !extra.need(b"dac3")?.is_empty() => {
@@ -317,7 +335,7 @@ impl<'a> Description<'a> {
         } else {
             Step::SoundFormat
         };
-        let track = entry(entries, video, id, &mut check.step)?;
+        let track = entry(entries, video, id, check.brand, &mut check.step)?;
         Ok(Some(Self {
             track,
             clock,

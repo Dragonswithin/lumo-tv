@@ -47,6 +47,16 @@ fn next<'a>(video: &'a mut Index, sound: Option<&'a mut Index>) -> Option<(usize
     picture.map(|_| (0, video))
 }
 
+/// The file type identifies the sound description used by the writer.
+/// Only a home video may opt into QuickTime. A server's direct MP4
+/// request and a music file still require an ISO file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Brand {
+    #[default]
+    Iso,
+    QuickTime,
+}
+
 /// Which track to hear, by its ordinal over all of them.
 #[derive(Clone, Copy)]
 enum Sound {
@@ -84,6 +94,7 @@ pub(crate) enum Step {
 
 #[derive(Default)]
 struct Check {
+    brand: Brand,
     step: Step,
     turned: bool,
     only_picture: bool,
@@ -103,12 +114,22 @@ impl Movie {
         length: u64,
         selected: Option<usize>,
     ) -> Result<Option<Self>> {
-        Self::upright(file, length, Sound::Ordinal(selected))
+        Self::upright(file, length, Brand::Iso, Sound::Ordinal(selected))
     }
 
-    /// The same with the first sound track, if there is one.
-    pub(crate) fn first_sound(file: Box<dyn File>, length: u64) -> Result<Option<Self>> {
-        Self::upright(file, length, Sound::First)
+    /// Use the first sound track when the viewer asks for sound.
+    pub(crate) fn home(
+        file: Box<dyn File>,
+        length: u64,
+        brand: Brand,
+        video_only: bool,
+    ) -> Result<Option<Self>> {
+        let sound = if video_only {
+            Sound::Ordinal(None)
+        } else {
+            Sound::First
+        };
+        Self::upright(file, length, brand, sound)
     }
 
     /// Read the same tables as Play. The caller receives only the
@@ -116,17 +137,29 @@ impl Movie {
     pub(crate) fn preview(
         file: Box<dyn File>,
         length: u64,
+        brand: Brand,
         step: &mut Step,
     ) -> Result<Option<(Format, bool)>> {
-        let mut check = Check::default();
+        let mut check = Check {
+            brand,
+            ..Check::default()
+        };
         let movie = Self::index(file, length, Sound::Preview, &mut check);
         *step = check.step;
         let movie = movie?;
         Ok((!check.turned).then_some((movie.tracks.video.format, check.only_picture)))
     }
 
-    fn upright(file: Box<dyn File>, length: u64, sound: Sound) -> Result<Option<Self>> {
-        let mut check = Check::default();
+    fn upright(
+        file: Box<dyn File>,
+        length: u64,
+        brand: Brand,
+        sound: Sound,
+    ) -> Result<Option<Self>> {
+        let mut check = Check {
+            brand,
+            ..Check::default()
+        };
         match Self::index(file, length, sound, &mut check) {
             Ok(_) if check.turned => Ok(None),
             // A second, unsupported feature cannot make packet copy
@@ -139,7 +172,7 @@ impl Movie {
 
     fn index(file: Box<dyn File>, length: u64, wanted: Sound, check: &mut Check) -> Result<Self> {
         let mut input = Input::new(file);
-        let (data, media) = input.index(length)?;
+        let (data, media) = input.index(length, check.brand)?;
         check.step = Step::Movie;
         let info = Boxes::read(&data)?;
         info.exclude(&[*b"mvex", *b"cmov"])?;

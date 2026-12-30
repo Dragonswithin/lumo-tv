@@ -16,7 +16,7 @@ use super::catalog::taken;
 use super::names::Name;
 use super::*;
 use crate::library::{Data, File, Kind, Title, Wish};
-use crate::mp4::Step;
+use crate::mp4::{Brand, Step};
 use crate::video::{self, Container};
 
 pub(super) const TURNED: &str = "This video needs a rotated copy from Immich to play upright.";
@@ -71,7 +71,8 @@ impl Active {
             }
             Err(e) => {
                 let which = match kind {
-                    Container::Mp4 => format!("{step:?}"),
+                    Container::Mp4(Brand::Iso) => format!("{step:?}"),
+                    Container::Mp4(Brand::QuickTime) => format!("QuickTime {step:?}"),
                     _ => format!("{kind:?}"),
                 };
                 failed(&which, &e);
@@ -81,7 +82,7 @@ impl Active {
                     {
                         match kind {
                             Container::Avi => "This TV needs an MP4 copy of this AVI video.",
-                            Container::QuickTime => {
+                            Container::Mp4(Brand::QuickTime) if explanation(step) == UNFIT => {
                                 "This TV needs an MP4 copy of this QuickTime video."
                             }
                             _ => explanation(step),

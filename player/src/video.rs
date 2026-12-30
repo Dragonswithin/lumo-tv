@@ -3,7 +3,7 @@
 //! container checks. There is no server conversion on either path.
 use crate::library::{Data, File, Item, Picture, Range, Result, Title};
 use crate::matroska::{self, Format, HomeSound};
-use crate::mp4::{Movie, Step};
+use crate::mp4::{Brand, Movie, Step};
 use std::io::{self, BufReader, ErrorKind, Read};
 
 /// Look at the returned bytes. The name and MIME type in the catalog
@@ -12,9 +12,8 @@ use std::io::{self, BufReader, ErrorKind, Read};
 pub(crate) enum Container {
     #[default]
     Unknown,
-    Mp4,
+    Mp4(Brand),
     Matroska,
-    QuickTime,
     Avi,
 }
 
@@ -23,8 +22,8 @@ impl Container {
         match (&data[..4], &data[4..8], &data[8..]) {
             (b"\x1a\x45\xdf\xa3", _, _) => Self::Matroska,
             (b"RIFF", _, b"AVI ") => Self::Avi,
-            (_, b"ftyp", b"qt  ") => Self::QuickTime,
-            (_, b"ftyp", _) => Self::Mp4,
+            (_, b"ftyp", b"qt  ") => Self::Mp4(Brand::QuickTime),
+            (_, b"ftyp", _) => Self::Mp4(Brand::Iso),
             _ => Self::Unknown,
         }
     }
@@ -36,7 +35,7 @@ impl Container {
         step: &mut Step,
     ) -> io::Result<Option<(Format, bool)>> {
         match self {
-            Self::Mp4 => Movie::preview(file, length, step),
+            Self::Mp4(brand) => Movie::preview(file, length, brand, step),
             Self::Matroska => {
                 let (movie, only_picture) = matroska::Movie::home(file, HomeSound::Preview)?;
                 Ok(Some((movie.tracks.video.format, only_picture)))
@@ -52,12 +51,8 @@ impl Container {
         video_only: bool,
     ) -> io::Result<Option<Data>> {
         match self {
-            Self::Mp4 => {
-                let movie = if video_only {
-                    Movie::direct(file, length, None)?
-                } else {
-                    Movie::first_sound(file, length)?
-                };
+            Self::Mp4(brand) => {
+                let movie = Movie::home(file, length, brand, video_only)?;
                 Ok(movie.map(|m| Data::Mp4(Box::new(m))))
             }
             Self::Matroska => {
@@ -119,8 +114,11 @@ mod tests {
     #[test]
     fn the_bytes_choose_the_reader_even_if_the_name_or_mime_type_is_wrong() {
         for (header, expected) in [
-            (*b"\x00\x00\x00\x20ftypisom", Container::Mp4),
-            (*b"\x00\x00\x00\x20ftypqt  ", Container::QuickTime),
+            (*b"\x00\x00\x00\x20ftypisom", Container::Mp4(Brand::Iso)),
+            (
+                *b"\x00\x00\x00\x20ftypqt  ",
+                Container::Mp4(Brand::QuickTime),
+            ),
             (*b"\x1a\x45\xdf\xa3abcdefgh", Container::Matroska),
             (*b"RIFF\x20\x00\x00\x00AVI ", Container::Avi),
             (*b"abcdefghijkl", Container::Unknown),

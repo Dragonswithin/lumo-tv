@@ -156,7 +156,7 @@ fn kind(name: &OsStr) -> Option<Kind> {
     let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
     match extension.as_str() {
         "jpg" | "jpeg" | "png" => Some(Kind::Photo),
-        "mp4" | "m4v" | "mkv" | "webm" => Some(Kind::Video),
+        "mp4" | "m4v" | "mov" | "mkv" | "webm" => Some(Kind::Video),
         ext if Music::kind(ext).is_some() => Some(Kind::Song),
         _ => None,
     }
