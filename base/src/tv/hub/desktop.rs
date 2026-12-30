@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The optional desktop as the Hub sees it: its card, its picture and whether it is open,
+//! paused or gone. This state owns no process. The TV's program carries out what
+//! `Tv::desktop_wish` says and reports back, see `desktop.rs` beside `main.rs`.
+//!
+//! The desktop outlives a visit to the Hub. Whatever takes its picture off the screen, such
+//! as Home, another input, Cast or standby, drops or hides that visit, and then the wish
+//! says that nobody sees the desktop. So no way out needs a word about it. Its last picture
+//! stays here for the return.
+use super::{HUB, Input, Key, Row, Tv, Value};
+use crate::language;
+use crate::view::WebView;
+use lumo_line::desktop::{CARD, NAME, Why};
+use lumo_line::web::Frame;
+use std::time::{Duration, Instant};
+
+/// Where the card leads. The Hub's own process can't send a row with it, see `valid_page`.
+pub(super) const LINK: &str = "tv.desktop";
+const HELP: &str = "Files and a text editor";
+/// The desktop's own program gives up after 45 seconds and knows the reason. This is for a
+/// program that hangs.
+const LIMIT: Duration = Duration::from_secs(50);
+
+#[derive(Clone, Debug, Default)]
+pub(in crate::tv) struct Desktop {
+    is_installed: bool,
+    run: Option<Run>,
+}
+
+/// One desktop from its opening to its end, over any number of pauses.
+#[derive(Clone, Debug)]
+struct Run {
+    ticket: u64,
+    /// Until the first picture.
+    until: Option<Instant>,
+    picture: WebView,
+    received: u32,
+    /// A window with unsaved work has kept it from closing.
+    is_unsaved: bool,
+}
+
+/// What the desktop's program has to do now.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Wish {
+    /// Another number is another desktop.
+    pub ticket: u64,
+    /// Whether somebody sees it. Otherwise it has to pause.
+    pub is_visible: bool,
+}
+
+impl super::Visit {
+    /// Whether an app fills the screen of the Hub and gets the keys.
+    pub(super) fn has_app(&self) -> bool {
+        self.web.is_some() || self.desktop
+    }
+
+    /// The row on the page of all apps, which also leads to its lock.
+    pub(super) fn offer_desktop(&mut self, is_installed: bool) {
+        self.page.rows.retain(|row| row.id != CARD);
+        if is_installed {
+            self.page.rows.push(card());
+        }
+    }
+}
+
+pub(super) fn card() -> Row {
+    let value = Value::Page {
+        id: LINK.into(),
+        summary: "Ready".into(),
+    };
+    Row::new(CARD, NAME, value).with_help(HELP)
+}
+
+fn words(why: Why) -> &'static str {
+    match why {
+        Why::NotInstalled => "Desktop isn’t installed.",
+        Why::WrongStamp => "Desktop is damaged. Install it again.",
+        Why::InUse => "Desktop is still closing. Try again in a moment.",
+        Why::NoSpace => "Desktop needs more free storage on the TV.",
+        Why::HomeDamaged => "The files of Desktop are damaged. Nothing was changed.",
+        Why::NoMemory => "Desktop needs more free memory. Restart the TV and try again.",
+        Why::DidNotStart => "Desktop didn’t start. Try opening it again.",
+        Why::Crashed => "Desktop closed unexpectedly.",
+        Why::LoopBusy | Why::Other => "Desktop can’t open now. Restart the TV and try again.",
+    }
+}
+
+impl Tv {
+    /// Whether the desktop has the screen of the TV. A menu can be over it.
+    pub(in crate::tv) fn desktop_shown(&self) -> bool {
+        self.input == Input::APP
+            && self.screen_on()
+            && self.hub.as_ref().is_some_and(|visit| visit.desktop)
+    }
+
+    /// The local inventory. It comes before that of the web apps, which fills the page.
+    pub fn desktop_installed(&mut self, is_installed: bool) {
+        self.desktop.is_installed = is_installed;
+    }
+
+    pub(super) fn offers_desktop(&self) -> bool {
+        self.desktop.is_installed
+    }
+
+    /// Somebody has chosen the card. A paused desktop goes on with its last picture.
+    pub(super) fn open_desktop(&mut self, now: Instant) {
+        let Some(visit) = &mut self.hub else { return };
+        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        visit.desktop = true;
+        visit.presented = false;
+        self.desktop.run.get_or_insert(Run {
+            ticket: self.hub_ticket,
+            until: Some(now + LIMIT),
+            picture: WebView::Opening,
+            received: 0,
+            is_unsaved: false,
+        });
+    }
+
+    /// The keys of the remote control. Home and Exit work as they do in every app. The keys
+    /// of a keyboard don't come this way.
+    pub(super) fn desktop_key(&mut self, key: Key) {
+        if key == Key::Back {
+            self.leave_desktop();
+        }
+    }
+
+    fn leave_desktop(&mut self) {
+        if let Some(visit) = &mut self.hub
+            && std::mem::take(&mut visit.desktop)
+        {
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        }
+    }
+
+    /// What should run. An opening that nobody waits for any more ends, because nothing in it
+    /// can be lost yet. Without a Hub nobody could come back, so its switch ends the desktop
+    /// too, but a new start of the Hub's process doesn't.
+    pub fn desktop_wish(&mut self) -> Option<Wish> {
+        let is_visible = self.desktop_shown();
+        let has_way_back = self.parts.contains(&&HUB) && self.value(&HUB) != 0;
+        let run = &mut self.desktop.run;
+        run.take_if(|run| !has_way_back || !is_visible && run.until.is_some());
+        let run = run.as_mut()?;
+        run.is_unsaved &= !is_visible;
+        Some(Wish {
+            ticket: run.ticket,
+            is_visible,
+        })
+    }
+
+    /// A picture also counts while the desktop is hidden: it can have crossed with the pause.
+    pub fn desktop_picture(&mut self, ticket: u64, frame: Frame) {
+        let run = self.desktop.run.as_mut().filter(|run| run.ticket == ticket);
+        let Some(run) = run else { return };
+        run.received = run.received.saturating_add(1);
+        run.picture = WebView::Ready(frame.numbered(run.received));
+        if run.until.take().is_some()
+            && let Some(visit) = self.hub.as_mut().filter(|visit| visit.desktop)
+        {
+            visit.presented = false;
+            self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        }
+    }
+
+    /// It should have closed for want of memory, but a window has unsaved work.
+    pub fn desktop_unsaved(&mut self, ticket: u64) {
+        if let Some(run) = self.desktop.run.as_mut().filter(|run| run.ticket == ticket) {
+            run.is_unsaved = true;
+        }
+    }
+
+    /// It has ended, and nothing of it runs any more. Without a reason, somebody has closed it.
+    pub fn desktop_ended(&mut self, ticket: u64, why: Option<Why>, now: Instant) {
+        let ended = self.desktop.run.take_if(|run| run.ticket == ticket);
+        if ended.is_none() {
+            return;
+        }
+        self.leave_desktop();
+        // Nobody who watches something else needs to know now. The card says that it is not
+        // paused any more.
+        if let Some(why) = why.filter(|_| self.hub.is_some()) {
+            self.say(words(why), now);
+        }
+    }
+
+    pub(super) fn desktop_until(&self) -> Option<Instant> {
+        self.desktop.run.as_ref()?.until
+    }
+
+    pub(super) fn desktop_late(&mut self, now: Instant) {
+        if let Some(ticket) = self.desktop.run.as_ref().map(|run| run.ticket) {
+            self.desktop_ended(ticket, Some(Why::DidNotStart), now);
+        }
+    }
+
+    pub(super) fn desktop_view(&self, visit: &super::Visit) -> Option<WebView> {
+        let run = self.desktop.run.as_ref().filter(|_| visit.desktop)?;
+        Some(run.picture.clone())
+    }
+
+    /// The name in the language of the screen, and the state, always the present one. The page itself keeps no copy of it.
+    pub(super) fn describe_desktop(&self, page: &mut super::Page) {
+        let Some(row) = page.rows.iter_mut().find(|row| row.id == CARD) else {
+            return;
+        };
+        row.title = language::say(NAME).into();
+        if let Some(run) = &self.desktop.run
+            && let Value::Page { summary, .. } = &mut row.value
+        {
+            *summary = match run.is_unsaved {
+                true => "Unsaved changes",
+                false => "Paused",
+            }
+            .into();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

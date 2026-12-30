@@ -1,0 +1,510 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What Base and `lumo-desktop` agree on, for one visit to the optional desktop. Base
+//! starts `lumo-desktop open` with one end of a Unix stream as its standard input. Both
+//! are root. `docs/desktop.md` has the whole picture.
+//!
+//! Each message is four u32 in local byte order: a kind and three values. `Ask` goes to
+//! the desktop program and `News` comes back. After `News::Picture` follows the byte `L`
+//! with the read-only picture file. After `News::Changed` follow the rectangles, four u32
+//! each. Base answers every `Changed` with `Ask::Taken` once it has read those rows, also
+//! while it hides the desktop. Until then the picture doesn't change, so a Base that keeps
+//! its copy needs nothing more after `Resumed`.
+//!
+//! The visit ends with `News::Ended` and then the end of the program. If Base goes away, the
+//! desktop ends with it. No message has typed text, a window title or a file name, and keys
+//! never reach a log.
+use crate::hid::Input;
+use std::fs::File;
+use std::io::{Error, ErrorKind, Read, Result, Write};
+use std::mem::{size_of, zeroed};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+
+pub const NAME: &str = "Desktop";
+/// The card in the Hub. It starts with `web.` because a Hub from before the desktop keeps
+/// such a card in its saved order. With a new kind of name it would refuse the whole file.
+pub const CARD: &str = "web.desktop";
+pub const PROGRAM: &str = "/system/bin/lumo-desktop";
+/// Everything of the desktop on the TV's storage.
+pub const FOLDER: &str = "/data/lumo-extras/desktop";
+/// In `FOLDER`. The installer writes it last.
+pub const STAMP: &str = "installed";
+
+pub const WIDTH: u32 = 1920;
+pub const HEIGHT: u32 = 1080;
+/// A8R8G8B8 in local byte order, always opaque.
+pub const FRAME_BYTES: usize = (WIDTH * HEIGHT * 4) as usize;
+/// More rectangles than this are no real change. The desktop's helper has the same limit.
+const MOST: usize = 4096;
+type Words = [u32; 4];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Why the desktop has to close.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum End {
+    Memory = 1,
+    Web = 2,
+    Update = 3,
+    /// Somebody pressed Power in Eco Mode.
+    Power = 4,
+    /// The sleep timer or a quiet evening ends the day in Eco Mode, perhaps with nobody there.
+    Timer = 5,
+}
+
+impl End {
+    pub const ALL: [Self; 5] = [
+        Self::Memory,
+        Self::Web,
+        Self::Update,
+        Self::Power,
+        Self::Timer,
+    ];
+
+    fn from_number(number: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|&end| end as u32 == number)
+    }
+}
+
+/// The person's answer when a window has unsaved work.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Decision {
+    OpenDesktop,
+    CloseAnyway,
+}
+
+/// Why the desktop didn't open, or ended without being asked to. Base has the words.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Why {
+    NotInstalled = 1,
+    /// The image, its stamp or the folder isn't what the installer left.
+    WrongStamp = 2,
+    /// It is still open or still closing.
+    InUse = 3,
+    /// Another program has a loop device that the desktop needs.
+    LoopBusy = 4,
+    NoSpace = 5,
+    HomeDamaged = 6,
+    NoMemory = 7,
+    /// No picture came in time.
+    DidNotStart = 8,
+    Crashed = 9,
+    Other = 10,
+}
+
+impl Why {
+    pub const ALL: [Self; 10] = [
+        Self::NotInstalled,
+        Self::WrongStamp,
+        Self::InUse,
+        Self::LoopBusy,
+        Self::NoSpace,
+        Self::HomeDamaged,
+        Self::NoMemory,
+        Self::DidNotStart,
+        Self::Crashed,
+        Self::Other,
+    ];
+}
+
+/// Without Debug, like `Input`: no key can end up in a message by accident.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Ask {
+    Input(Input),
+    Taken,
+    Pause,
+    Resume,
+    /// Close all windows and end. The answer is `Ended`, or `Unsaved` if a window stays.
+    Close(End),
+    /// The person's answer to `Unsaved`.
+    Choose(Decision),
+}
+
+impl Ask {
+    fn words(self) -> Words {
+        match self {
+            Self::Input(Input::Key { code, value }) => [1, code.into(), value as u32, 0],
+            Self::Input(Input::Motion { dx, dy }) => [2, dx as u32, dy as u32, 0],
+            Self::Input(Input::Wheel { x, y }) => [3, x as u32, y as u32, 0],
+            Self::Input(_) => [4, 0, 0, 0],
+            Self::Taken => [5, 0, 0, 0],
+            Self::Pause => [6, 0, 0, 0],
+            Self::Resume => [7, 0, 0, 0],
+            Self::Close(reason) => [8, reason as u32, 0, 0],
+            Self::Choose(Decision::OpenDesktop) => [9, 0, 0, 0],
+            Self::Choose(Decision::CloseAnyway) => [9, 1, 0, 0],
+        }
+    }
+
+    fn from_words(words: Words) -> Option<Self> {
+        Some(match words {
+            [1, code @ 0..768, value @ 0..=2, 0] => Self::Input(Input::Key {
+                code: code as u16,
+                value: value as i32,
+            }),
+            [2, dx, dy, 0] => Self::Input(Input::Motion {
+                dx: dx as i32,
+                dy: dy as i32,
+            }),
+            [3, x, y, 0] => Self::Input(Input::Wheel {
+                x: x as i32,
+                y: y as i32,
+            }),
+            [4, 0, 0, 0] => Self::Input(Input::Cancel),
+            [5, 0, 0, 0] => Self::Taken,
+            [6, 0, 0, 0] => Self::Pause,
+            [7, 0, 0, 0] => Self::Resume,
+            [8, reason, 0, 0] => Self::Close(End::from_number(reason)?),
+            [9, 0, 0, 0] => Self::Choose(Decision::OpenDesktop),
+            [9, 1, 0, 0] => Self::Choose(Decision::CloseAnyway),
+            _ => return None,
+        })
+    }
+
+    /// Never waits, because the TV's main loop sends these. If there is no room for sixteen
+    /// bytes, the desktop has stopped listening long ago, and that is an error.
+    pub fn send(self, stream: &UnixStream) -> Result<()> {
+        let raw = bytes(self.words());
+        // SAFETY: the kernel reads only this array during the call.
+        let sent = unsafe {
+            libc::send(
+                stream.as_raw_fd(),
+                raw.as_ptr().cast(),
+                raw.len(),
+                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
+            )
+        };
+        match sent {
+            0.. if sent as usize == raw.len() => Ok(()),
+            0.. => Err(ErrorKind::WriteZero.into()),
+            _ => Err(Error::last_os_error()),
+        }
+    }
+
+    pub fn read(stream: &UnixStream) -> Result<Self> {
+        Self::from_words(read(stream)?).ok_or_else(|| invalid("unknown request to the desktop"))
+    }
+}
+
+#[derive(Debug)]
+pub enum News {
+    /// Once, before the first change. The file has `FRAME_BYTES`.
+    Picture(File),
+    /// At least one, and each of them is inside the picture.
+    Changed(Vec<Rect>),
+    Paused,
+    Resumed,
+    /// A window stayed open. The desktop is paused until `Ask::Choose`.
+    Unsaved(End),
+    /// Memory is short while the desktop is paused. Base decides what to ask.
+    Memory,
+    /// `None` for a normal end.
+    Ended(Option<Why>),
+}
+
+impl News {
+    pub fn read(stream: &UnixStream) -> Result<Self> {
+        Ok(match read(stream)? {
+            [1, WIDTH, HEIGHT, 0] => Self::Picture(receive_file(stream, b'L', true)?),
+            [2, count, 0, 0] if (1..=MOST as u32).contains(&count) => {
+                let rects = (0..count).map(|_| rect(read(stream)?));
+                Self::Changed(rects.collect::<Result<_>>()?)
+            }
+            [3, 0, 0, 0] => Self::Paused,
+            [4, 0, 0, 0] => Self::Resumed,
+            [5, reason, 0, 0] => Self::Unsaved(
+                End::from_number(reason).ok_or_else(|| invalid("unknown reason to close"))?,
+            ),
+            [6, 0, 0, 0] => Self::Memory,
+            [7, 0, 0, 0] => Self::Ended(None),
+            [7, number, 0, 0] => Self::Ended(Some(
+                Why::ALL
+                    .into_iter()
+                    .find(|&why| why as u32 == number)
+                    .ok_or_else(|| invalid("unknown end of the desktop"))?,
+            )),
+            _ => return Err(invalid("unknown news from the desktop")),
+        })
+    }
+
+    pub fn write(&self, mut stream: &UnixStream) -> Result<()> {
+        let words = match self {
+            Self::Picture(file) => {
+                stream.write_all(&bytes([1, WIDTH, HEIGHT, 0]))?;
+                return send_file(stream, b"L", Some(file.as_fd()));
+            }
+            Self::Changed(rects) => {
+                let rects = rects.iter().map(|r| [r.x, r.y, r.width, r.height]);
+                let all = [[2, rects.len() as u32, 0, 0]].into_iter().chain(rects);
+                let raw: Vec<u8> = all.flat_map(bytes).collect();
+                return stream.write_all(&raw);
+            }
+            Self::Paused => [3, 0, 0, 0],
+            Self::Resumed => [4, 0, 0, 0],
+            Self::Unsaved(reason) => [5, *reason as u32, 0, 0],
+            Self::Memory => [6, 0, 0, 0],
+            Self::Ended(why) => [7, why.map_or(0, |why| why as u32), 0, 0],
+        };
+        stream.write_all(&bytes(words))
+    }
+}
+
+fn rect([x, y, width, height]: Words) -> Result<Rect> {
+    let inside =
+        |at: u32, size: u32, all| size > 0 && at.checked_add(size).is_some_and(|n| n <= all);
+    if !inside(x, width, WIDTH) || !inside(y, height, HEIGHT) {
+        return Err(invalid("a change outside of the desktop"));
+    }
+    Ok(Rect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
+fn invalid(text: &'static str) -> Error {
+    Error::new(ErrorKind::InvalidData, text)
+}
+
+fn read(mut stream: &UnixStream) -> Result<Words> {
+    let mut raw = [0; 16];
+    stream.read_exact(&mut raw)?;
+    let word = |n: usize| u32::from_ne_bytes(raw[4 * n..4 * n + 4].try_into().unwrap());
+    Ok([word(0), word(1), word(2), word(3)])
+}
+
+fn bytes(words: Words) -> [u8; 16] {
+    let mut raw = [0; 16];
+    for (to, word) in raw.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        *to = word.to_ne_bytes();
+    }
+    raw
+}
+
+/// Whether Base should offer it at all. The desktop program itself checks much more.
+pub fn is_installed(program: &Path, folder: &Path) -> bool {
+    [program, &folder.join(STAMP)]
+        .iter()
+        .all(|path| path.symlink_metadata().is_ok_and(|m| m.is_file()))
+}
+
+/// One byte with one open file. With `image`, it has to be a whole picture that the
+/// receiver can't write to.
+pub fn receive_file(stream: &UnixStream, expected: u8, image: bool) -> Result<File> {
+    let mut marker = 0u8;
+    let mut iov = libc::iovec {
+        iov_base: (&mut marker as *mut u8).cast(),
+        iov_len: 1,
+    };
+    let mut control = [0usize; 8];
+    // SAFETY: The aligned buffer is larger than one cmsghdr and one int.
+    // Set msg_controllen to precisely that length so the kernel closes any
+    // extra descriptors. Adopt even a truncated message's first FD for drop.
+    let file = unsafe {
+        let mut msg: libc::msghdr = zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        let len = libc::CMSG_LEN(size_of::<i32>() as u32);
+        msg.msg_control = control.as_mut_ptr().cast();
+        msg.msg_controllen = len as _;
+        let n = libc::recvmsg(stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC);
+        if n < 0 {
+            return Err(Error::last_os_error());
+        }
+        let hdr = libc::CMSG_FIRSTHDR(&msg);
+        if hdr.is_null()
+            || (*hdr).cmsg_level != libc::SOL_SOCKET
+            || (*hdr).cmsg_type != libc::SCM_RIGHTS
+            || (*hdr).cmsg_len != len as _
+        {
+            return Err(invalid("missing desktop frame descriptor"));
+        }
+        let fd = libc::CMSG_DATA(hdr).cast::<i32>().read_unaligned();
+        let file = File::from_raw_fd(fd);
+        if n != 1
+            || marker != expected
+            || msg.msg_flags & libc::MSG_CTRUNC != 0
+            || (image && libc::fcntl(fd, libc::F_GETFL) & libc::O_ACCMODE != libc::O_RDONLY)
+        {
+            return Err(invalid("invalid desktop frame descriptor"));
+        }
+        file
+    };
+    let meta = file.metadata()?;
+    if image && (!meta.is_file() || meta.len() != FRAME_BYTES as u64) {
+        return Err(invalid("bad frame size"));
+    }
+    Ok(file)
+}
+
+/// The packet in one piece, with an open file if there is one.
+pub fn send_file(socket: &UnixStream, packet: &[u8], fd: Option<BorrowedFd<'_>>) -> Result<()> {
+    let mut iov = libc::iovec {
+        iov_base: packet.as_ptr().cast_mut().cast(),
+        iov_len: packet.len(),
+    };
+    let mut control = [0usize; 8];
+    // SAFETY: CMSG_SPACE for one int fits the aligned buffer. Both it and
+    // the complete message live until sendmsg returns.
+    let n = unsafe {
+        let mut msg: libc::msghdr = zeroed();
+        msg.msg_iov = &mut iov;
+        msg.msg_iovlen = 1;
+        if let Some(fd) = fd {
+            let len = size_of::<libc::c_int>() as u32;
+            msg.msg_control = control.as_mut_ptr().cast();
+            msg.msg_controllen = libc::CMSG_SPACE(len) as _;
+            let hdr = libc::CMSG_FIRSTHDR(&msg);
+            (*hdr).cmsg_level = libc::SOL_SOCKET;
+            (*hdr).cmsg_type = libc::SCM_RIGHTS;
+            (*hdr).cmsg_len = libc::CMSG_LEN(len) as _;
+            libc::CMSG_DATA(hdr)
+                .cast::<libc::c_int>()
+                .write_unaligned(fd.as_raw_fd());
+        }
+        libc::sendmsg(socket.as_raw_fd(), &msg, libc::MSG_NOSIGNAL)
+    };
+    if n < 0 {
+        return Err(Error::last_os_error());
+    }
+    if n as usize != packet.len() {
+        return Err(ErrorKind::WriteZero.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests_survive_the_way() -> Result<()> {
+        let (a, b) = UnixStream::pair()?;
+        let asks = [
+            Ask::Input(Input::Key {
+                code: 767,
+                value: 2,
+            }),
+            Ask::Input(Input::Motion { dx: -5, dy: 7 }),
+            Ask::Input(Input::Wheel { x: 0, y: -120 }),
+            Ask::Input(Input::Cancel),
+            Ask::Taken,
+            Ask::Pause,
+            Ask::Resume,
+            Ask::Choose(Decision::OpenDesktop),
+            Ask::Choose(Decision::CloseAnyway),
+        ];
+        for ask in asks.into_iter().chain(End::ALL.map(Ask::Close)) {
+            ask.send(&a)?;
+            assert!(Ask::read(&b)? == ask);
+        }
+        for words in [
+            [0; 4],
+            [1, 768, 0, 0],
+            [1, 1, 3, 0],
+            [6, 1, 0, 0],
+            [8, 9, 0, 0],
+            [10; 4],
+        ] {
+            assert!(Ask::from_words(words).is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_request_never_waits_for_a_desktop_that_hangs() -> Result<()> {
+        let (a, b) = UnixStream::pair()?;
+        let stuck = (0..1_000_000).find_map(|_| Ask::Taken.send(&a).err());
+        assert_eq!(stuck.unwrap().kind(), ErrorKind::WouldBlock);
+        drop(b);
+        assert_eq!(
+            Ask::Pause.send(&a).unwrap_err().kind(),
+            ErrorKind::BrokenPipe
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn news_survive_the_way() -> Result<()> {
+        let (a, b) = UnixStream::pair()?;
+        let rect = Rect {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4,
+        };
+        News::Changed(vec![rect; 3]).write(&a)?;
+        assert!(matches!(News::read(&b)?, News::Changed(r) if r == [rect; 3]));
+        News::Unsaved(End::Timer).write(&a)?;
+        assert!(matches!(News::read(&b)?, News::Unsaved(End::Timer)));
+        for why in Why::ALL.map(Some).into_iter().chain([None]) {
+            News::Ended(why).write(&a)?;
+            assert!(matches!(News::read(&b)?, News::Ended(end) if end == why));
+        }
+        for words in [
+            [2, 0, 0, 0],
+            [2, 4097, 0, 0],
+            [1, 1280, 720, 0],
+            [7, 11, 0, 0],
+            [8, 0, 0, 0],
+        ] {
+            (&a).write_all(&bytes(words))?;
+            assert!(News::read(&b).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_change_stays_inside_the_picture() {
+        assert!(rect([0, 0, WIDTH, HEIGHT]).is_ok());
+        assert!(rect([WIDTH - 1, HEIGHT - 1, 1, 1]).is_ok());
+        for words in [
+            [0, 0, 0, 1],
+            [0, 0, 1, 0],
+            [1, 0, WIDTH, 1],
+            [0, HEIGHT, 1, 1],
+            [u32::MAX, 0, 2, 1],
+        ] {
+            assert!(rect(words).is_err(), "{words:?}");
+        }
+    }
+
+    #[test]
+    fn base_gets_only_a_whole_read_only_picture() -> Result<()> {
+        // SAFETY: a new anonymous file that belongs to `writer`.
+        let writer = unsafe { File::from_raw_fd(libc::memfd_create(c"picture".as_ptr(), 0)) };
+        writer.set_len(FRAME_BYTES as u64)?;
+        let reader = File::open(format!("/proc/self/fd/{}", writer.as_raw_fd()))?;
+        let (a, b) = UnixStream::pair()?;
+        News::Picture(reader.try_clone()?).write(&a)?;
+        assert!(matches!(News::read(&b)?, News::Picture(_)));
+        News::Picture(writer.try_clone()?).write(&a)?;
+        assert!(News::read(&b).is_err());
+        writer.set_len(FRAME_BYTES as u64 - 1)?;
+        let (a, b) = UnixStream::pair()?;
+        News::Picture(reader).write(&a)?;
+        assert!(News::read(&b).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn the_card_waits_for_the_program_and_its_stamp() -> Result<()> {
+        let folder = std::env::temp_dir().join(format!("lumo-desktop-card-{}", std::process::id()));
+        std::fs::create_dir_all(&folder)?;
+        let program = folder.join("program");
+        assert!(!is_installed(&program, &folder));
+        std::fs::write(&program, "")?;
+        assert!(!is_installed(&program, &folder));
+        std::fs::write(folder.join(STAMP), "")?;
+        assert!(is_installed(&program, &folder));
+        std::fs::remove_dir_all(folder)
+    }
+}

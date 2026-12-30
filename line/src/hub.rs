@@ -12,12 +12,12 @@ pub const READY: &str = "Lumo Hub ready";
 pub const KEEP_AWAKE: &str = r#"{"keep_awake":true}"#;
 pub const ROOT: &str = "watch";
 pub const PREFIX: &str = "hub/";
-/// Twelve locally installed apps, Web apps, Player, App Store and Inputs.
-pub const PINS: usize = 12 + crate::web::LIMIT + 3;
+/// Twelve locally installed apps, Web apps, Player, Desktop, App Store and Inputs.
+pub const PINS: usize = 12 + crate::web::LIMIT + 4;
 
 /// Stable card IDs only. Settings always has its own button.
 pub fn card(id: &str) -> bool {
-    matches!(id, "tv.player" | "store" | "inputs")
+    matches!(id, "tv.player" | crate::desktop::CARD | "store" | "inputs")
         || id.strip_prefix("app.").is_some_and(valid_package)
         || id.strip_prefix("web.").is_some_and(crate::web::valid_id)
 }
@@ -97,6 +97,8 @@ mod tests {
             "app.abcdefghijklmnopqrstuvw",
             "web.A",
             "web.http://a",
+            // The desktop has a card, but no public name yet.
+            crate::desktop::CARD,
             "run.scores.0.1.2",
             "player.signin",
             "app.K",

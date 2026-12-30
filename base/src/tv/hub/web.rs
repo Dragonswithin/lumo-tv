@@ -167,6 +167,7 @@ impl Tv {
     fn fill_apps(&mut self, installed: Option<&[App]>) {
         let has_pin = self.has_pin();
         let enabled = self.player_enabled();
+        let desktop = self.offers_desktop();
         let Some(visit) = &mut self.hub else { return };
         if !std::mem::take(&mut visit.read_web)
             || !matches!(visit.name.as_str(), "apps" | super::ROOT | "edit")
@@ -177,7 +178,7 @@ impl Tv {
             return;
         }
         if visit.on_cards() {
-            visit.fill_cards(enabled, installed.unwrap_or_default());
+            visit.fill_cards(enabled, desktop, installed.unwrap_or_default());
             return;
         }
         // On returning from an app, its own logout may have removed the
@@ -187,10 +188,12 @@ impl Tv {
             !visit.web_offers.contains(&r.id)
                 && r.id != super::locks::LINK
                 && r.id != super::player::LINK
+                && r.id != super::CARD
         });
         visit.web_offers.clear();
         let Some(apps) = installed else {
             visit.offer_player(enabled);
+            visit.offer_desktop(desktop);
             visit.offer_locks(has_pin);
             visit.focus = visit.focus.filter(|&f| f < visit.page.rows.len());
             return;
@@ -259,6 +262,7 @@ impl Tv {
             });
         }
         visit.offer_player(enabled);
+        visit.offer_desktop(desktop);
         visit.offer_locks(has_pin);
         if let Some(id) = keep {
             visit.focus = visit

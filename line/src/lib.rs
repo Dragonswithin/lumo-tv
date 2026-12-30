@@ -18,10 +18,13 @@
 //! `sum` is the one SHA-256 of all programs, for a few bytes at a time, and `erase`
 //! overwrites what was secret.
 //!
+//! `desktop` has the messages of the optional desktop. They are the only ones that are not lines.
+//!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
 pub mod cast;
 pub mod client;
+pub mod desktop;
 #[cfg(feature = "dice")]
 pub mod dice;
 pub mod erase;

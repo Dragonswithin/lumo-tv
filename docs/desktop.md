@@ -4,9 +4,10 @@ A small computer desktop on the TV for a keyboard and a mouse: files, a text
 editor, a few tools and later a web browser. It is an optional extra. The base
 never needs it, and it runs on the TV alone. Nothing depends on a computer.
 
-**In development.** `lumo-desktop` opens the image, pauses, resumes and ends it
-[in a guest](#checked-so-far). The Hub has no card for it yet, nothing can
-install it, and no TV has it.
+**In development.** The Hub has the card, and Base opens, pauses, resumes and
+ends the desktop [in a guest](#checked-so-far). It only shows a picture: it gets
+no keys and no mouse yet. The card stays hidden while no desktop is installed,
+nothing can install one, and no TV has it.
 
 ## What a person gets
 
@@ -40,10 +41,20 @@ Engine and Desktop come from the same library build, but neither needs the
 other. The recipe is still in the emulator repository.
 
 Base talks to `lumo-desktop` over one private socket, with the messages in
-[`visit.rs`](../desktop/src/visit.rs). It gets a read-only picture file, the
-rectangles that changed and a few fixed numbers. It never sees the desktop's
-own socket. Typed keys are never logged, counted by key or shown to an
-assistant.
+[`desktop.rs`](../line/src/desktop.rs) in `lumo-line`. It gets a read-only
+picture file, the rectangles that changed and a few fixed numbers. It copies
+those rows before it draws them and never maps the file, so a broken helper that
+shortens the file can't crash Base. It never sees the desktop's own socket.
+Typed keys are never logged, counted by key or shown to an assistant.
+
+In Base, [`tv/hub/desktop.rs`](../base/src/tv/hub/desktop.rs) only says what
+should be: a desktop that somebody sees, a paused one or none. The worker in
+[`desktop.rs`](../base/src/desktop.rs) compares this with what it last told the
+program, so another input, Cast or standby pauses the desktop like Home does.
+
+The card's name inside Lumo is `web.desktop`. An older Hub refuses its whole
+list of cards if one has an unknown kind of name, and that Hub may be the
+version that the TV goes back to. No web app can have this name.
 
 ## On the TV's storage
 
@@ -76,6 +87,7 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 | Step | What happens | What the person sees |
 | --- | --- | --- |
 | Open | Stamp, Home, free memory, mounts, session | "Opening Desktop" |
+| First picture | The window manager's black one is held back for up to 10 s, until the wallpaper is there | Desktop |
 | No picture after 45 s | It ends | "Desktop didn't start" |
 | Pause | Base hides it at once. Keys are released and all its processes are frozen | Hub |
 | Resume | Everything goes on, Base draws the last picture | The same windows |
@@ -116,21 +128,21 @@ active when Lumo's firewall switch is off.
 
 ## What comes next
 
-1. The card in the Hub, the picture and the end of a visit.
-2. Keyboard and mouse from USB and Bluetooth, pause and the messages above.
-3. Installing, updating and removing. The first way is a USB file signed with
+1. Keyboard and mouse from USB and Bluetooth, the hint without them, and the
+   messages above that need an answer.
+2. Installing, updating and removing. The first way is a USB file signed with
    the owner's key. Download comes later. An update keeps the old image until the
    new one has shown a picture. Removing keeps Home unless the person chooses
    otherwise, and says that it uses 512 MB. A factory reset has to delete Home,
    which it doesn't do yet. Desktop must stay out of Base's table of programs,
    because Base deletes the folder of a missing one.
-4. Memory questions, standby and waiting updates.
-5. Network rules and the relay.
-6. The browser on the open web.
-7. Sound through Base, settings, and a small MCP server for assistants. Reading
+3. Memory questions, standby and waiting updates.
+4. Network rules and the relay.
+5. The browser on the open web.
+6. Sound through Base, settings, and a small MCP server for assistants. Reading
    is separate from changing. It shows no typed text, window titles or file
    contents, and it can't install, remove or allow the Internet.
-8. The image recipe in this repository, one package and then the TV.
+7. The image recipe in this repository, one package and then the TV.
 
 ## Checked so far
 
@@ -144,7 +156,8 @@ image, a Home with errors, a second desktop and a busy loop device are refused
 without changing a file.
 
 `desktop/tests/guest.sh` opens an image in one private guest without network,
-sound or window. A small program stands in for Base.
+sound or window. A small program stands in for Base. These runs were before the
+change that waits for the wallpaper.
 
 | In the guest, December 30, 2026 | Result |
 | --- | --- |
@@ -164,7 +177,21 @@ reading.
 
 The image was the one with SHA-256 `a83def07...`, without `e2fsck`.
 
-Not tested: the browser's tabs from the mounted image, the Hub, keyboard and
-mouse of the TV, sound, `Return to Hub` with unsaved work, a real power cut, and
-how fast any of this is on the TV. The guest's storage isn't the TV's, so
-its times say little about it.
+**From the card in the Hub**, with the real Base, a virtual phone as the remote
+and the newer image (`b408a91f...`, with `e2fsck`):
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| Open to the first picture with the wallpaper | 14 to 20 s, with other work on the same computer |
+| Back, Home, Exit and another input | The Hub or the input is there. The card says "Paused". The desktop's 8 programs used no processor time in 3 s, the two that watch them 10 to 20 ms |
+| Opening it again, 7 times | The same picture within 0.4 s |
+| `lumo-desktop` killed | "Desktop closed unexpectedly." Nothing left, and it opens again |
+| Lumo Hub switched off while the desktop is paused | It ends, with nothing left after 1.2 s |
+
+The first of these guests showed a black screen with a pointer for some seconds
+before the wallpaper. That is why the program now waits for it.
+
+Not tested: the browser's tabs from the mounted image, keyboard and mouse of the
+TV, sound, `Return to Hub`, unsaved work, a real power cut, the PIN lock and
+standby outside the unit tests, and how fast any of this is on the TV. The
+guest's storage isn't the TV's, so its times say little about it.

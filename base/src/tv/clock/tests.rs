@@ -106,3 +106,23 @@ fn a_tv_that_looks_switched_off_keeps_its_clock() {
     tv.press(Key::Power, now);
     assert_eq!((tv.is_asleep(), tv.clock()), (false, "7:25 AM".into()));
 }
+
+#[test]
+fn a_program_gets_the_clock_in_the_words_of_posix() {
+    let line = |settings: &str| tv(settings, None).0.clock_for_programs();
+    assert_eq!(line(""), ("12", "UTC0".into()));
+    let pacific = "PST8PDT,M3.2.0,M11.1.0";
+    assert_eq!(line(ZONE), ("12", pacific.into()));
+    let day = "time_format = 24 hour\n";
+    assert_eq!(line(&format!("{ZONE}{day}")), ("24", pacific.into()));
+    for (place, daylight, expected) in [
+        ("Pacific Time", "On", "LUMO7"),
+        ("Pacific Time", "Off", "LUMO8"),
+        ("Delhi, Mumbai", "Off", "LUMO-5:30"),
+        ("Guam", "Auto", "CHST-10"),
+        ("Kiritimati", "On", "LUMO-14"),
+    ] {
+        let text = format!("timezone = {place}\ndaylight_savings_time = {daylight}\n");
+        assert_eq!(line(&text).1, expected, "{place}");
+    }
+}

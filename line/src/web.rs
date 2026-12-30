@@ -394,9 +394,11 @@ impl PartialEq for Frame {
     }
 }
 
+/// The screen check and the desktop have names of their own.
 pub fn valid_id(id: &str) -> bool {
     (1..=32).contains(&id.len())
         && id != CHECK
+        && Some(id) != crate::desktop::CARD.strip_prefix("web.")
         && id.as_bytes()[0].is_ascii_lowercase()
         && id
             .bytes()

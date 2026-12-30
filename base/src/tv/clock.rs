@@ -155,6 +155,31 @@ impl Tv {
         zone.map_or_else(String::new, |zone| self.time_in(zone))
     }
 
+    /// For a program with a clock of its own: `12` or `24` hours, and the zone in the words of
+    /// POSIX. Without a zone it is the one of the TV's own clock, UTC.
+    pub fn clock_for_programs(&self) -> (&'static str, String) {
+        let hours = match self.value(&TIME_FORMAT) {
+            0 => "12",
+            _ => "24",
+        };
+        let zone = self.zone();
+        let line = match (zone, self.daylight()) {
+            (None, _) => "UTC0".into(),
+            // Some programs take only capitals for a name such as ChST.
+            (Some(zone), Daylight::Auto) => zone.line().to_ascii_uppercase(),
+            (Some(zone), fixed) => {
+                // The same all year, so the moment makes no difference.
+                let ahead = zone.rule().map_or(0, |rule| rule.ahead(0, fixed)) / 60;
+                let sign = if ahead > 0 { "-" } else { "" };
+                match (ahead.abs() / 60, ahead.abs() % 60) {
+                    (hours, 0) => format!("LUMO{sign}{}", hours.min(14)),
+                    (hours, minutes) => format!("LUMO{sign}{hours}:{minutes:02}"),
+                }
+            }
+        };
+        (hours, line)
+    }
+
     /// The day where the TV is, or why there is none.
     pub(crate) fn date(&self) -> String {
         let Some(zone) = self.zone() else {

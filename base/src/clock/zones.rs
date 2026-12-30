@@ -392,6 +392,11 @@ impl Zone {
         Rule::read(self.line)
     }
 
+    /// The same in the words of POSIX, for a program with a clock of its own.
+    pub fn line(&self) -> &'static str {
+        self.line
+    }
+
     /// Where it is, and what the time that is there now does not show.
     pub fn about(&self) -> String {
         let summer = match self.rule() {

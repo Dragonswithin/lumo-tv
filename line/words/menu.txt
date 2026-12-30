@@ -3324,6 +3324,54 @@ Press OK and enter the PIN to change this lock. A locked app asks again each tim
 Pulse OK e introduzca el PIN para cambiar el bloqueo. La aplicación bloqueada pide el PIN cada vez que se abre.
 Appuyez sur OK et saisissez le code PIN pour changer ce verrou. L’appli verrouillée exige le code PIN à chaque ouverture.
 
+Desktop
+Escritorio
+Bureau
+
+Files and a text editor
+Archivos y un editor de texto
+Des fichiers et un éditeur de texte
+
+Unsaved changes
+Cambios sin guardar
+Non enregistré
+
+Desktop isn’t installed.
+El escritorio no está instalado.
+Le bureau n’est pas installé.
+
+Desktop is damaged. Install it again.
+El escritorio está dañado. Instálelo de nuevo.
+Le bureau est endommagé. Réinstallez-le.
+
+Desktop is still closing. Try again in a moment.
+El escritorio aún se está cerrando. Inténtelo en un momento.
+Le bureau se ferme encore. Réessayez dans un instant.
+
+Desktop needs more free storage on the TV.
+El escritorio necesita más espacio libre en la TV.
+Le bureau a besoin de plus d’espace libre sur la TV.
+
+The files of Desktop are damaged. Nothing was changed.
+Los archivos del escritorio están dañados. No se ha cambiado nada.
+Les fichiers du bureau sont endommagés. Rien n’a été modifié.
+
+Desktop needs more free memory. Restart the TV and try again.
+El escritorio necesita más memoria libre. Reinicie la TV e inténtelo de nuevo.
+Le bureau a besoin de plus de mémoire libre. Redémarrez la TV et réessayez.
+
+Desktop didn’t start. Try opening it again.
+El escritorio no se inició. Ábralo de nuevo.
+Le bureau n’a pas démarré. Ouvrez-le à nouveau.
+
+Desktop closed unexpectedly.
+El escritorio se cerró de forma inesperada.
+Le bureau s’est fermé de façon inattendue.
+
+Desktop can’t open now. Restart the TV and try again.
+El escritorio no se puede abrir ahora. Reinicie la TV e inténtelo de nuevo.
+Le bureau ne peut pas s’ouvrir maintenant. Redémarrez la TV et réessayez.
+
 # Lumo Player
 
 Lumo Player

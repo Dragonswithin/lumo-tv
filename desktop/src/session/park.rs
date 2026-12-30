@@ -3,39 +3,12 @@
 //! and the question about unsaved work. Base shows the question, `visit` carries the answer.
 use super::*;
 use crate::channel::Sender;
+pub use lumo_line::desktop::{Decision, End};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 pub const PRESSURE_MIB: u32 = 250;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum End {
-    Memory = 1,
-    Web = 2,
-    Update = 3,
-    /// Somebody pressed Power in Eco Mode.
-    Power = 4,
-    /// The sleep timer or a quiet evening ends the day in Eco Mode, perhaps with nobody there.
-    Timer = 5,
-}
-impl End {
-    pub const ALL: [Self; 5] = [
-        Self::Memory,
-        Self::Web,
-        Self::Update,
-        Self::Power,
-        Self::Timer,
-    ];
-    /// The number in a message of `visit`.
-    pub fn from_number(number: u32) -> Option<Self> {
-        Self::ALL.into_iter().find(|&end| end as u32 == number)
-    }
-}
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Decision {
-    OpenDesktop,
-    CloseAnyway,
-}
 #[derive(Clone, Copy, Debug)]
 pub struct Prompt {
     reason: End,

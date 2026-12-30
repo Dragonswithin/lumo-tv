@@ -11,6 +11,7 @@ use lumo_desktop::session::{End, USER};
 use lumo_desktop::store::FOLDER;
 use lumo_desktop::visit::{Ask, News};
 use lumo_desktop::{FRAME_BYTES, HEIGHT, Input, WIDTH};
+use lumo_line::desktop::Why;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufWriter, Error, Result, Write};
@@ -75,7 +76,7 @@ impl Visit {
     fn change(&self, wait: Duration) -> Result<bool> {
         match self.next(wait)? {
             None => Ok(false),
-            Some(News::Changed(_)) => Ask::Taken.write(&self.line).map(|()| true),
+            Some(News::Changed(_)) => Ask::Taken.send(&self.line).map(|()| true),
             Some(other) => Err(wrong(format!("no change but {other:?}"))),
         }
     }
@@ -96,7 +97,7 @@ impl Visit {
         loop {
             match self.next(Duration::from_secs(20))? {
                 Some(news) if wanted(&news) => return Ok(begun.elapsed()),
-                Some(News::Changed(_)) => Ask::Taken.write(&self.line)?,
+                Some(News::Changed(_)) => Ask::Taken.send(&self.line)?,
                 other => return Err(wrong(format!("unexpected {other:?}"))),
             }
         }
@@ -250,7 +251,7 @@ fn walk(program: &str, path: &str) -> Result<()> {
     );
     let step = Ask::Input(Input::Motion { dx: 90, dy: 60 });
     let moved = |visit: &Visit| -> Result<()> {
-        step.write(&visit.line)?;
+        step.send(&visit.line)?;
         visit
             .change(Duration::from_secs(10))?
             .then_some(())
@@ -260,16 +261,16 @@ fn walk(program: &str, path: &str) -> Result<()> {
     visit.settle(2)?;
     for round in 1..=2 {
         let begun = Instant::now();
-        Ask::Pause.write(&visit.line)?;
+        Ask::Pause.send(&visit.line)?;
         visit.until(|news| matches!(news, News::Paused))?;
         let paused = begun.elapsed();
         // A report that crosses with the pause must have no effect at all.
-        step.write(&visit.line)?;
+        step.send(&visit.line)?;
         if let Some(news) = visit.next(Duration::from_secs(3))? {
             return Err(wrong(format!("not quiet while paused: {news:?}")));
         }
         let begun = Instant::now();
-        Ask::Resume.write(&visit.line)?;
+        Ask::Resume.send(&visit.line)?;
         visit.until(|news| matches!(news, News::Resumed))?;
         println!(
             "round {round}: paused in {} ms, resumed in {} ms",
@@ -280,8 +281,8 @@ fn walk(program: &str, path: &str) -> Result<()> {
         visit.settle(2)?;
     }
     let begun = Instant::now();
-    Ask::Close(End::Update).write(&visit.line)?;
-    visit.until(|news| matches!(news, News::Ended(0)))?;
+    Ask::Close(End::Update).send(&visit.line)?;
+    visit.until(|news| matches!(news, News::Ended(None)))?;
     let status = visit.program.wait()?;
     println!("ended in {} ms", begun.elapsed().as_millis());
     status
@@ -327,7 +328,7 @@ fn crash(program: &str, part: &str) -> Result<()> {
             .then_some(())
             .ok_or_else(|| wrong("a bad end"));
     }
-    visit.until(|news| matches!(news, News::Ended(9)))?;
+    visit.until(|news| matches!(news, News::Ended(Some(Why::Crashed))))?;
     visit.program.wait().map(|_| ())
 }
 

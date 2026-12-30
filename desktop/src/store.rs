@@ -11,17 +11,17 @@
 //! check belongs to the installer. `Store` holds a lock on the folder while it lives.
 //! The lock ends with the process, also after a crash.
 use crate::trouble::Trouble;
+pub use lumo_line::desktop::FOLDER;
+use lumo_line::desktop::STAMP;
 use std::fs::{self, File, Metadata};
 use std::io::{ErrorKind, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-pub const FOLDER: &str = "/data/lumo-extras/desktop";
 /// What the image and this program expect of each other: the helper's channel, the names
 /// of its programs and the folders that get mounted over. Raise it with any of them.
 pub const INTERFACE: u32 = 1;
-const STAMP: &str = "installed";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Stamp {

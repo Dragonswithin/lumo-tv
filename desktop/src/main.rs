@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The program `lumo-desktop` on the TV. Base starts `open` with a Unix stream as standard
-//! input and speaks the messages of `lumo_desktop::visit`. It runs as root, has one thread
+//! input and speaks the messages of `lumo_line::desktop`. It runs as root, has one thread
 //! and stays outside the desktop. The same file runs again as the session's monitor.
 //!
 //! `open` goes through these steps and undoes them in reverse order: folder and stamp
 //! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
-//! reported to Base as `News::Ended` with the number of its `Trouble`.
+//! reported to Base as `News::Ended` with the reason in its `Trouble`.
 use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
@@ -103,13 +103,13 @@ fn base() -> Result<UnixStream> {
 
 fn open(owner: &UnixStream, wishes: &[&str]) -> ExitCode {
     let ended = run(owner, wishes);
-    let code = ended.as_ref().err().map_or(0, Trouble::code);
+    let why = ended.as_ref().err().map(Trouble::why);
     if let Err(trouble) = &ended {
         eprintln!("{trouble}");
     }
-    // Base may be gone. Then nobody needs the number.
-    let _ = News::Ended(code).write(owner);
-    if code == 0 {
+    // Base may be gone. Then nobody needs the reason.
+    let _ = News::Ended(why).write(owner);
+    if why.is_none() {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

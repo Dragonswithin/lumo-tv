@@ -313,7 +313,7 @@ impl Tv {
         if let Some(visit) = self.hub.as_mut()
             && matches!(visit.name.as_str(), "apps" | super::ROOT | "edit")
             && visit.player.is_none()
-            && visit.web.is_none()
+            && !visit.has_app()
             && visit.account.is_none()
             && visit.locks.is_none()
         {

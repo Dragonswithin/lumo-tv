@@ -6,11 +6,15 @@ use super::{Card, Goal, Input, Key, Menu, Order, Tv};
 use crate::guest::{Ask, Reply};
 use crate::settings::general::{HUB, NETWORK, PHONE_CONTROL, PLAYER};
 use crate::view::{Hub, Scene};
+use lumo_line::desktop::CARD;
 use lumo_line::hub::{self, ROOT, Sockets};
 use lumo_line::page::{Answer, Choice, Order as Request, Page, Row, Value};
 use std::time::{Duration, Instant};
 
 mod cards;
+mod desktop;
+pub(in crate::tv) use desktop::Desktop;
+pub use desktop::Wish as DesktopWish;
 mod locks;
 mod player;
 mod shortcut;
@@ -53,6 +57,8 @@ pub(super) struct Visit {
     keep_awake: bool,
     player: Option<player::Visit>,
     web: Option<web::Visit>,
+    /// The desktop fills the screen. `Tv` keeps its state over all visits.
+    desktop: bool,
     web_offers: Vec<String>,
     account: Option<web::Account>,
     locks: Option<locks::Sheet>,
@@ -269,6 +275,10 @@ impl Tv {
         if let Some(web) = &visit.web {
             return web.foreground();
         }
+        if visit.desktop {
+            // Phones know no name for it yet.
+            return None;
+        }
         if let Some(address) = visit.name.strip_prefix("run.") {
             let (id, _) = address.split_once('.')?;
             return hub::valid_package(id).then(|| format!("app.{id}"));
@@ -447,7 +457,7 @@ impl Tv {
         };
         if visit.pending.is_none()
             && visit.player.is_none()
-            && visit.web.is_none()
+            && !visit.has_app()
             && visit.account.is_none()
             && visit.locks.is_none()
         {
@@ -482,6 +492,7 @@ impl Tv {
             .as_ref()
             .map(|p| p.until)
             .or_else(|| visit.web.as_ref()?.until)
+            .or_else(|| self.desktop_until().filter(|_| visit.desktop))
             .or_else(|| visit.player.as_ref().and_then(|p| p.opening.or(p.poll)))
     }
 
@@ -503,6 +514,8 @@ impl Tv {
                 }
             } else if let Some(web) = self.hub.as_ref().and_then(|visit| visit.web.as_ref()) {
                 self.web_stopped(web.ticket, now);
+            } else if self.hub.as_ref().is_some_and(|visit| visit.desktop) {
+                self.desktop_late(now);
             } else {
                 self.hub_failed(now);
             }
@@ -635,7 +648,7 @@ impl Tv {
             || visit.busy()
             || visit.library_focus().is_some()
             || !visit.presented
-            || visit.web.is_some()
+            || visit.has_app()
             || visit.read_web
             || row >= visit.page.rows.len()
         {
@@ -672,6 +685,10 @@ impl Tv {
         }
         if visit.web.is_some() && key != Key::Exit {
             self.web_key(key);
+            return None;
+        }
+        if visit.desktop && key != Key::Exit {
+            self.desktop_key(key);
             return None;
         }
         if visit.account.is_some() && key != Key::Exit {
@@ -727,6 +744,9 @@ impl Tv {
         match target.as_str() {
             player::LINK if matches!(name.as_str(), ROOT | "apps") && id == player::LINK => {
                 self.open_player(now)
+            }
+            desktop::LINK if matches!(name.as_str(), ROOT | "apps") && id == CARD => {
+                self.open_desktop(now)
             }
             locks::LINK if name == "apps" && id == locks::LINK => {
                 visit.show_locks();
@@ -879,6 +899,7 @@ impl Tv {
                 }
             }
         }
+        self.describe_desktop(&mut page);
         self.describe_cards(visit, &mut page);
         let player = self.player_picture();
         let opening = player.as_ref().is_some_and(|p| p.first) || visit.photo_opens();
@@ -887,7 +908,11 @@ impl Tv {
             // Until Player has confirmed a picture, keep the title
             // details and show the ordinary delayed opening hint.
             player: player.filter(|p| !p.first),
-            web: visit.web.as_ref().map(web::Visit::picture),
+            web: visit
+                .web
+                .as_ref()
+                .map(web::Visit::picture)
+                .or_else(|| self.desktop_view(visit)),
             ticket: self.hub_ticket,
             covered: self.menu.is_some() || self.choice.is_some(),
             film: self.film.is_shown,
@@ -899,7 +924,7 @@ impl Tv {
                 + usize::from(photo.is_some())
                 + usize::from(visit.locks.is_some())
                 + usize::from(visit.account.is_some())
-                + usize::from(visit.web.is_some()),
+                + usize::from(visit.has_app()),
             page,
             focus: visit.focus,
             clock: self.clock(),
@@ -917,7 +942,7 @@ fn valid_page(name: &str, page: &Page) -> bool {
         && (!matches!(name, ROOT | "edit") || cards::valid(name, &page.rows))
         && page.rows.iter().all(|row| {
             hub::valid(&row.id)
-                && row.id != locks::LINK && row.id != player::LINK
+                && row.id != locks::LINK && row.id != player::LINK && row.id != CARD
                 && ( !name.starts_with("run.") || matches!(&row.value, Value::Page{id,..} if id.starts_with("run.") && name.split('.').nth(1) == id.split('.').nth(1)))
                 && !row.title.is_empty()
                 && matches!(&row.value,Value::Page{id,..} if hub::valid(id))

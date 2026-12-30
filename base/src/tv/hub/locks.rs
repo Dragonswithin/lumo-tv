@@ -51,6 +51,12 @@ impl Visit {
         {
             return Some("player".into());
         }
+        if matches!(self.name.as_str(), "apps" | super::ROOT)
+            && row.id == super::CARD
+            && target == super::desktop::LINK
+        {
+            return Some(row.id.clone());
+        }
         if !matches!(self.name.as_str(), "apps" | super::ROOT) || !self.web_offers.contains(&row.id)
         {
             return None;
@@ -216,7 +222,7 @@ impl Tv {
             || visit.row() != Some(&review.choice)
             || visit.pending.is_some()
             || visit.player.is_some()
-            || visit.web.is_some()
+            || visit.has_app()
             || visit.account.is_some()
         {
             return;

@@ -9,11 +9,11 @@
 //! Any I/O or validation error terminates the session.
 #[cfg(feature = "inside")]
 use crate::Bridge;
-use crate::{FRAME_BYTES, HEIGHT, Input, Rect, WIDTH, invalid};
+use crate::{HEIGHT, Input, Rect, WIDTH, invalid};
+use lumo_line::desktop::{receive_file, send_file};
 use std::fs::File;
 use std::io::{self, Read, Result, Write};
-use std::mem::{size_of, zeroed};
-use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd};
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::FileExt;
 use std::os::unix::net::UnixStream;
 use std::sync::{
@@ -21,93 +21,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::Duration;
-
-pub(crate) fn descriptor(stream: &UnixStream, expected: u8, image: bool) -> Result<File> {
-    let mut marker = 0u8;
-    let mut iov = libc::iovec {
-        iov_base: (&mut marker as *mut u8).cast(),
-        iov_len: 1,
-    };
-    let mut control = [0usize; 8];
-    // SAFETY: The aligned buffer is larger than one cmsghdr and one int.
-    // Set msg_controllen to precisely that length so the kernel closes any
-    // extra descriptors. Adopt even a truncated message's first FD for drop.
-    let file = unsafe {
-        let mut msg: libc::msghdr = zeroed();
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        let len = libc::CMSG_LEN(size_of::<i32>() as u32);
-        msg.msg_control = control.as_mut_ptr().cast();
-        msg.msg_controllen = len as _;
-        let n = libc::recvmsg(stream.as_raw_fd(), &mut msg, libc::MSG_CMSG_CLOEXEC);
-        if n < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let hdr = libc::CMSG_FIRSTHDR(&msg);
-        if hdr.is_null()
-            || (*hdr).cmsg_level != libc::SOL_SOCKET
-            || (*hdr).cmsg_type != libc::SCM_RIGHTS
-            || (*hdr).cmsg_len != len as _
-        {
-            return Err(invalid("missing desktop frame descriptor"));
-        }
-        let fd = libc::CMSG_DATA(hdr).cast::<i32>().read_unaligned();
-        let file = File::from_raw_fd(fd);
-        if n != 1
-            || marker != expected
-            || msg.msg_flags & libc::MSG_CTRUNC != 0
-            || (image && libc::fcntl(fd, libc::F_GETFL) & libc::O_ACCMODE != libc::O_RDONLY)
-        {
-            return Err(invalid("invalid desktop frame descriptor"));
-        }
-        file
-    };
-    let meta = file.metadata()?;
-    if image && (!meta.is_file() || meta.len() != FRAME_BYTES as u64) {
-        return Err(invalid("bad frame size"));
-    }
-    Ok(file)
-}
-
-pub(crate) fn send_raw(
-    socket: &UnixStream,
-    packet: &[u8],
-    fd: Option<BorrowedFd<'_>>,
-) -> Result<()> {
-    let bytes = packet.len();
-    let mut iov = libc::iovec {
-        iov_base: packet.as_ptr().cast_mut().cast(),
-        iov_len: bytes,
-    };
-    let mut control = [0usize; 8];
-    // SAFETY: CMSG_SPACE for one int fits the aligned buffer. Both it and
-    // the complete message live until the nonblocking sendmsg returns.
-    let n = unsafe {
-        let mut msg: libc::msghdr = zeroed();
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        if let Some(fd) = fd {
-            let len = size_of::<libc::c_int>() as u32;
-            msg.msg_control = control.as_mut_ptr().cast();
-            msg.msg_controllen = libc::CMSG_SPACE(len) as _;
-            let hdr = libc::CMSG_FIRSTHDR(&msg);
-            (*hdr).cmsg_level = libc::SOL_SOCKET;
-            (*hdr).cmsg_type = libc::SCM_RIGHTS;
-            (*hdr).cmsg_len = libc::CMSG_LEN(len) as _;
-            libc::CMSG_DATA(hdr)
-                .cast::<libc::c_int>()
-                .write_unaligned(fd.as_raw_fd());
-        }
-        libc::sendmsg(socket.as_raw_fd(), &msg, libc::MSG_NOSIGNAL)
-    };
-    if n < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if n as usize != bytes {
-        return Err(io::ErrorKind::WriteZero.into());
-    }
-    Ok(())
-}
 
 fn number(stream: &mut &UnixStream) -> Result<u32> {
     let mut raw = [0; 4];
@@ -145,8 +58,8 @@ fn watch(fd: i32) -> libc::pollfd {
 /// in the owner's hands prevents further writes to the image, never seat events.
 #[cfg(feature = "inside")]
 pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
-    send_raw(stream, b"L", Some(bridge.layer.reader.as_fd()))?;
-    let input = descriptor(stream, b'I', false)?;
+    send_file(stream, b"L", Some(bridge.layer.reader.as_fd()))?;
+    let input = receive_file(stream, b'I', false)?;
     let mut input = &UnixStream::from(std::os::fd::OwnedFd::from(input));
     let mut wakes = 0u32;
     let mut ready = true;
@@ -246,9 +159,9 @@ impl<'s> Control<'s> {
     }
     fn attach_inner(stream: &'s UnixStream, hidden: Arc<AtomicBool>) -> Result<Self> {
         stream.set_read_timeout(Some(Duration::from_secs(15)))?;
-        let pixels = descriptor(stream, b'L', true)?;
+        let pixels = receive_file(stream, b'L', true)?;
         let (keys, other) = UnixStream::pair()?;
-        send_raw(stream, b"I", Some(other.as_fd()))?;
+        send_file(stream, b"I", Some(other.as_fd()))?;
         let timeout = Some(Duration::from_secs(2));
         stream.set_read_timeout(timeout)?;
         stream.set_write_timeout(timeout)?;
@@ -439,11 +352,22 @@ impl Update<'_> {
         self.pixels
             .read_exact_at(dst, u64::from((y * WIDTH + x) * 4))
     }
+
+    /// More than half of nine rows is black, so there is no wallpaper yet.
+    pub fn is_bare(&self) -> Result<bool> {
+        let (mut row, mut black) = ([0; WIDTH as usize], 0);
+        for part in 0..9 {
+            self.row(0, HEIGHT / 9 * part + HEIGHT / 18, &mut row)?;
+            black += row.iter().filter(|&&p| p & 0x00f8_f8f8 == 0).count();
+        }
+        Ok(black > row.len() * 9 / 2)
+    }
 }
 
 #[cfg(all(test, feature = "inside"))]
 mod tests {
     use super::*;
+    use crate::FRAME_BYTES;
     use std::os::unix::fs::FileExt;
 
     #[test]
@@ -452,13 +376,13 @@ mod tests {
         let (writer, reader) =
             crate::layer::private_file(&std::env::temp_dir(), FRAME_BYTES as u64)?;
         writer.write_all_at(&0xff812345u32.to_ne_bytes(), 4)?;
-        send_raw(&a, b"L", Some(reader.as_fd()))?;
+        send_file(&a, b"L", Some(reader.as_fd()))?;
         let mut owner = Control::attach(&b)?;
         owner.input(Input::Key {
             code: 102,
             value: 1,
         })?;
-        let peer = UnixStream::from(std::os::fd::OwnedFd::from(descriptor(&a, b'I', false)?));
+        let peer = UnixStream::from(std::os::fd::OwnedFd::from(receive_file(&a, b'I', false)?));
         let mut s = &peer;
         assert_eq!(
             (number(&mut s)?, number(&mut s)?, number(&mut s)?),
@@ -475,6 +399,12 @@ mod tests {
         frame.row(1, 0, &mut pixel)?;
         assert_eq!(pixel, [0xff812345]);
         assert!(frame.row(WIDTH, 0, &mut pixel).is_err());
+        // Black with a pointer or a panel, and then with a dark wallpaper.
+        let wide = WIDTH as usize * 4;
+        writer.write_all_at(&vec![0xff; wide * 200], (wide * 880) as u64)?;
+        assert!(frame.is_bare()?);
+        writer.write_all_at(&vec![0x18; wide * 600], (wide * 100) as u64)?;
+        assert!(!frame.is_bare()?);
         writer.set_len(0)?;
         assert_eq!(
             frame.row(1, 0, &mut pixel).unwrap_err().kind(),
@@ -507,7 +437,7 @@ mod tests {
     fn reject_mutable_frame() -> Result<()> {
         let (a, b) = UnixStream::pair()?;
         let (writer, _) = crate::layer::private_file(&std::env::temp_dir(), FRAME_BYTES as u64)?;
-        send_raw(&a, b"L", Some(writer.as_fd()))?;
+        send_file(&a, b"L", Some(writer.as_fd()))?;
         assert!(Control::attach(&b).is_err());
         Ok(())
     }

@@ -7,7 +7,8 @@
 //! the image uses `bridge`, `input`, `layer`, `windows` and `wire` (feature `inside`).
 //!
 //! Base never sees the Wayland socket. It gets a read-only picture file, rectangles and
-//! fixed-size numbers, see `channel` and `visit`.
+//! fixed-size numbers, see `channel` and `visit`. `lumo_line::desktop` has the messages, the
+//! size of the picture and the folder, which Base needs too.
 #[cfg(feature = "inside")]
 mod bridge;
 pub mod browser;
@@ -15,7 +16,6 @@ pub mod channel;
 pub mod disk;
 mod exit;
 pub use exit::RemoteExit;
-mod frame;
 pub mod home;
 #[cfg(feature = "inside")]
 mod input;
@@ -38,14 +38,11 @@ mod wire;
 
 #[cfg(feature = "inside")]
 pub use bridge::Bridge;
-pub use frame::{FRAME_BYTES, Rect};
 #[cfg(feature = "inside")]
 pub use layer::Frame;
+pub use lumo_line::desktop::{FRAME_BYTES, HEIGHT, Rect, WIDTH};
 pub use lumo_line::hid::Input;
 use std::io;
-
-pub const WIDTH: u32 = 1920;
-pub const HEIGHT: u32 = 1080;
 
 fn invalid(s: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, s)

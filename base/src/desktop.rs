@@ -1,0 +1,333 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Starts the optional desktop, pauses it and ends it. `Tv::desktop_wish` says what should
+//! run, and `Owner::follow` compares that with what it has asked for so far. The messages
+//! are in `lumo_line::desktop`.
+//!
+//! The TV's main loop only sends sixteen bytes at a time and never waits. A thread of each
+//! visit starts `lumo-desktop open`, reads its news, copies the changed rows out of the
+//! picture file and in the end reaps the program. The program gets no signal when Base
+//! dies: it notices that its socket has closed, ends the desktop and writes Home out.
+use lumo_base::note;
+use lumo_base::tv::{DesktopWish, Tv};
+use lumo_line::desktop::{self, Ask, End, HEIGHT, News, Rect, WIDTH, Why};
+use lumo_line::web::{Frame, MAGIC, Message};
+use std::fs::File;
+use std::io::{ErrorKind, Read, Result};
+use std::net::Shutdown;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::FileExt;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long the program may take after its last word or ours. It gives the desktop three
+/// seconds and then writes Home out.
+const LAST: Duration = Duration::from_secs(10);
+/// The desktop is drawn at 720p and enlarged. The keyboard has the American layout.
+const LOOKS: [&str; 3] = ["1280", "us", ""];
+
+pub enum Event {
+    /// Everything but a picture and the end.
+    News(u64, News),
+    Picture(u64, Frame),
+    /// The program is gone.
+    Ended(u64, Option<Why>),
+}
+
+/// Our end of the socket to one desktop. Without it, that desktop ends.
+struct Line {
+    ticket: u64,
+    stream: UnixStream,
+    is_visible: bool,
+    /// It has been asked to make room, and nobody has seen it since.
+    makes_room: bool,
+}
+
+impl Drop for Line {
+    fn drop(&mut self) {
+        // The thread of the visit has a second handle, so closing this one is not enough.
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+pub struct Owner {
+    program: PathBuf,
+    folder: PathBuf,
+    events: Sender<super::Event>,
+    line: Option<Line>,
+    /// Alive until the program of the last visit has been reaped. Only then may another one
+    /// start, because both would need the same files.
+    running: Weak<()>,
+}
+
+impl Owner {
+    pub fn new(events: Sender<super::Event>) -> Self {
+        Self {
+            program: desktop::PROGRAM.into(),
+            folder: desktop::FOLDER.into(),
+            events,
+            line: None,
+            running: Weak::new(),
+        }
+    }
+
+    pub fn hear(&mut self, event: Event, tv: &mut Tv, now: Instant) {
+        let (ticket, done) = match event {
+            Event::Picture(ticket, frame) => {
+                tv.desktop_picture(ticket, frame);
+                (ticket, self.tell(ticket, Ask::Taken))
+            }
+            Event::News(ticket, News::Memory) => {
+                // Somebody can have opened it again in the same moment.
+                let line = self.line.as_mut().filter(|line| line.ticket == ticket);
+                let asks = line.is_some_and(|line| {
+                    !line.is_visible && !std::mem::replace(&mut line.makes_room, true)
+                });
+                let ask = Ask::Close(End::Memory);
+                (ticket, if asks { self.tell(ticket, ask) } else { Ok(()) })
+            }
+            Event::News(ticket, News::Unsaved(_)) => return tv.desktop_unsaved(ticket),
+            Event::News(..) => return,
+            Event::Ended(ticket, why) => {
+                if let Some(why) = why {
+                    note!("Desktop has ended: {why:?}");
+                }
+                self.line.take_if(|line| line.ticket == ticket);
+                return tv.desktop_ended(ticket, why, now);
+            }
+        };
+        if let Err(why) = done {
+            tv.desktop_ended(ticket, Some(why), now);
+        }
+    }
+
+    /// Call it after everything that can have changed the state, like the other programs.
+    pub fn follow(&mut self, tv: &mut Tv, now: Instant) {
+        if tv.needs_web_offers() {
+            tv.desktop_installed(desktop::is_installed(&self.program, &self.folder));
+        }
+        let wish = tv.desktop_wish();
+        let done = self.obey(wish, || tv.clock_for_programs());
+        if let (Some(wish), Err(why)) = (wish, done) {
+            tv.desktop_ended(wish.ticket, Some(why), now);
+        }
+    }
+
+    /// Start, pause, go on or end, whatever is missing for this wish.
+    fn obey(
+        &mut self,
+        wish: Option<DesktopWish>,
+        clock: impl FnOnce() -> (&'static str, String),
+    ) -> std::result::Result<(), Why> {
+        self.line
+            .take_if(|line| wish.is_none_or(|wish| wish.ticket != line.ticket));
+        let Some(DesktopWish { ticket, is_visible }) = wish else {
+            return Ok(());
+        };
+        if let Some(line) = &mut self.line {
+            if line.is_visible == is_visible {
+                return Ok(());
+            }
+            line.is_visible = is_visible;
+            line.makes_room = false;
+            return self.tell(ticket, if is_visible { Ask::Resume } else { Ask::Pause });
+        }
+        if self.running.strong_count() != 0 {
+            // The last one is still closing. Its end wakes the main loop.
+            return Ok(());
+        }
+        self.start(ticket, clock()).map_err(|error| {
+            note!("Desktop can't start: {error}");
+            Why::Other
+        })
+    }
+
+    /// A desktop that doesn't listen any more has to go.
+    fn tell(&mut self, ticket: u64, ask: Ask) -> std::result::Result<(), Why> {
+        let line = self.line.as_ref().filter(|line| line.ticket == ticket);
+        if let Some(line) = line
+            && let Err(error) = ask.send(&line.stream)
+        {
+            note!("Desktop doesn't answer: {error}");
+            self.line = None;
+            return Err(Why::Crashed);
+        }
+        Ok(())
+    }
+
+    fn start(&mut self, ticket: u64, (hours, zone): (&str, String)) -> Result<()> {
+        let (stream, other) = UnixStream::pair()?;
+        let mut command = Command::new(&self.program);
+        command
+            .arg("open")
+            .args(LOOKS)
+            .args([hours, &zone])
+            .env_clear()
+            .current_dir("/")
+            .stdin(Stdio::from(OwnedFd::from(other)))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let (events, news) = (self.events.clone(), stream.try_clone()?);
+        let running = Arc::new(());
+        self.running = Arc::downgrade(&running);
+        thread::Builder::new()
+            .name("desktop".into())
+            .spawn(move || {
+                let child = command.spawn();
+                // It holds the program's end of the socket.
+                drop(command);
+                let why = match child {
+                    Ok(child) => {
+                        let why = watch(&events, ticket, &news).unwrap_or(Some(Why::Crashed));
+                        let _ = news.shutdown(Shutdown::Both);
+                        reap(child);
+                        why
+                    }
+                    Err(_) => Some(Why::NotInstalled),
+                };
+                drop(running);
+                let _ = events.send(super::Event::Desktop(Event::Ended(ticket, why)));
+            })?;
+        self.line = Some(Line {
+            ticket,
+            stream,
+            is_visible: true,
+            makes_room: false,
+        });
+        Ok(())
+    }
+
+    /// The TV loses its power or starts again.
+    pub fn end(&mut self) {
+        self.line = None;
+    }
+
+    /// Until Home has been written out, but not for ever.
+    pub fn wait(&self) {
+        let late = Instant::now() + LAST;
+        while self.running.strong_count() != 0 && Instant::now() < late {
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+/// Pass on the news until the last one. An error means that the program is gone, that we
+/// have closed the socket or that something in the messages is wrong.
+fn watch(events: &Sender<super::Event>, ticket: u64, stream: &UnixStream) -> Result<Option<Why>> {
+    let mut picture = None;
+    let mut last = None;
+    loop {
+        let event = match News::read(stream)? {
+            News::Ended(why) => return Ok(why),
+            News::Picture(file) => {
+                picture = Some(file);
+                continue;
+            }
+            News::Changed(rects) => {
+                let file = picture.as_ref().ok_or(ErrorKind::InvalidData)?;
+                let frame = copy(file, &rects, last.as_ref())?;
+                last = Some(frame.clone());
+                Event::Picture(ticket, frame)
+            }
+            news => Event::News(ticket, news),
+        };
+        if events.send(super::Event::Desktop(event)).is_err() {
+            return Ok(None);
+        }
+    }
+}
+
+fn reap(mut child: Child) {
+    let late = Instant::now() + LAST;
+    while Instant::now() < late {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    // Its monitor sees that and ends everything else.
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The picture after a change, in the form that the screen has for the web apps. It repaints
+/// one area for each change, so this reads what lies between the rectangles as well.
+fn copy(file: &File, rects: &[Rect], last: Option<&Frame>) -> Result<Frame> {
+    let Some(last) = last else {
+        let all = Rect {
+            x: 0,
+            y: 0,
+            width: WIDTH,
+            height: HEIGHT,
+        };
+        return Frame::read(MAGIC.as_slice().chain(Rows::new(file, all)));
+    };
+    let least = |side: fn(&Rect) -> u32| rects.iter().map(side).min().unwrap_or_default();
+    let most = |side: fn(&Rect) -> u32| rects.iter().map(side).max().unwrap_or_default();
+    let (x, y) = (least(|r| r.x), least(|r| r.y));
+    let area = Rect {
+        x,
+        y,
+        width: most(|r| r.x + r.width) - x,
+        height: most(|r| r.y + r.height) - y,
+    };
+    let mut head = b"LWR1".to_vec();
+    for side in [area.x, area.y, area.width, area.height] {
+        head.extend((side as u16).to_le_bytes());
+    }
+    match Message::following(head.as_slice().chain(Rows::new(file, area)), Some(last))? {
+        Message::Picture(frame) => Ok(frame),
+        _ => Err(ErrorKind::InvalidData.into()),
+    }
+}
+
+/// An area of the picture file, one row after the other. It reads and never maps the file:
+/// the desktop can still shorten its own end of it. A short read is an error here, and a
+/// mapped page that has gone would end Base.
+struct Rows<'a> {
+    file: &'a File,
+    at: u64,
+    /// What is left of this piece, how long each piece is, and the gap up to the next one.
+    left: usize,
+    piece: usize,
+    gap: u64,
+}
+
+impl<'a> Rows<'a> {
+    fn new(file: &'a File, area: Rect) -> Self {
+        let row = 4 * area.width as usize;
+        // Whole rows are one piece.
+        let (piece, gap) = match area.width {
+            WIDTH => (row * area.height as usize, 0),
+            width => (row, 4 * u64::from(WIDTH - width)),
+        };
+        Self {
+            file,
+            at: 4 * (u64::from(area.y) * u64::from(WIDTH) + u64::from(area.x)),
+            left: piece,
+            piece,
+            gap,
+        }
+    }
+}
+
+impl Read for Rows<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize> {
+        let count = buffer.len().min(self.left);
+        let count = self.file.read_at(&mut buffer[..count], self.at)?;
+        self.at += count as u64;
+        self.left -= count;
+        if self.left == 0 {
+            self.left = self.piece;
+            self.at += self.gap;
+        }
+        Ok(count)
+    }
+}
+
+#[cfg(test)]
+mod tests;

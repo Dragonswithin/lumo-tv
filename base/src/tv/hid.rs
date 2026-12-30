@@ -133,7 +133,10 @@ impl Tv {
                     .menu
                     .as_ref()
                     .is_some_and(|m| !m.is_hidden() && m.is_list())
-                || self.menu.is_none() && self.hub.is_some() && self.web_visit().is_none())
+                || self.menu.is_none()
+                    && self.hub.is_some()
+                    && self.web_visit().is_none()
+                    && !self.desktop_shown())
     }
 
     pub(crate) fn pointer(&self) -> Option<(i32, i32)> {

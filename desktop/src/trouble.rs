@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Why the desktop didn't open or had to end. Base gets the number and shows its own words.
+//! Why the desktop didn't open or had to end. Base gets only the `Why` and shows its own words.
 //! The text here is for the log and for a person at a terminal.
+use lumo_line::desktop::Why;
 use std::fmt;
 use std::io;
 
@@ -25,19 +26,19 @@ pub enum Trouble {
 }
 
 impl Trouble {
-    /// Numbers for `visit::News::Ended`. Zero is a normal end. Only add to them.
-    pub fn code(&self) -> u32 {
+    /// The part that Base gets.
+    pub fn why(&self) -> Why {
         match self {
-            Self::NotInstalled => 1,
-            Self::WrongStamp => 2,
-            Self::InUse => 3,
-            Self::LoopBusy => 4,
-            Self::NoSpace => 5,
-            Self::HomeDamaged => 6,
-            Self::NoMemory => 7,
-            Self::DidNotStart => 8,
-            Self::Crashed => 9,
-            Self::Other(_) => 10,
+            Self::NotInstalled => Why::NotInstalled,
+            Self::WrongStamp => Why::WrongStamp,
+            Self::InUse => Why::InUse,
+            Self::LoopBusy => Why::LoopBusy,
+            Self::NoSpace => Why::NoSpace,
+            Self::HomeDamaged => Why::HomeDamaged,
+            Self::NoMemory => Why::NoMemory,
+            Self::DidNotStart => Why::DidNotStart,
+            Self::Crashed => Why::Crashed,
+            Self::Other(_) => Why::Other,
         }
     }
 }
@@ -73,12 +74,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_full_disk_has_its_own_number() {
+    fn a_full_disk_has_its_own_reason() {
         for code in [libc::ENOSPC, libc::EDQUOT] {
             let error = io::Error::from_raw_os_error(code);
             assert!(matches!(Trouble::from(error), Trouble::NoSpace));
         }
         let error = io::Error::from_raw_os_error(libc::EIO);
-        assert_eq!(Trouble::from(error).code(), 10);
+        assert_eq!(Trouble::from(error).why(), Why::Other);
     }
 }

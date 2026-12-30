@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The Hub owns the local catalog and the saved order. Only Base can add
-//! Player, installed Web apps, device names and the current source.
+//! Player, Desktop, installed Web apps, device names and the current source.
 use super::{Input, Key, Move, Page, ROOT, Row, Tv, Value, Visit, hub, player};
 use crate::language;
 use lumo_line::web::{App, LIMIT, valid_id, valid_title};
@@ -100,10 +100,10 @@ pub(super) fn valid(name: &str, rows: &[Row]) -> bool {
 
 impl Visit {
     pub(super) fn on_cards(&self) -> bool {
-        matches!(self.name.as_str(), ROOT | "edit") && self.player.is_none() && self.web.is_none()
+        matches!(self.name.as_str(), ROOT | "edit") && self.player.is_none() && !self.has_app()
     }
 
-    pub(super) fn fill_cards(&mut self, enabled: bool, apps: &[App]) {
+    pub(super) fn fill_cards(&mut self, enabled: bool, desktop: bool, apps: &[App]) {
         let keep = self.cards.wanted.take();
         let rows = &mut self.page.rows;
         // Inventory can change while the owner has the TV menu open.
@@ -143,6 +143,9 @@ impl Visit {
             rows.insert(at, link(&id, &app.name, "tv.web", "Ready", help));
             self.web_offers.push(id);
             at += 1;
+        }
+        if desktop {
+            rows.insert(at, super::desktop::card());
         }
         // Stable sort preserves the default order for newly installed cards.
         rows.sort_by_key(|r| {
@@ -259,7 +262,7 @@ impl Tv {
     }
 
     pub(super) fn describe_cards(&self, visit: &Visit, page: &mut Page) {
-        if visit.player.is_some() || visit.web.is_some() {
+        if visit.player.is_some() || visit.has_app() {
             return;
         }
         if matches!(

@@ -68,7 +68,7 @@ impl Tv {
                 v.shortcut.is_some()
                     || !matches!(v.name.as_str(), ROOT | "apps")
                     || v.player.is_some()
-                    || v.web.is_some()
+                    || v.has_app()
                     || v.read_web
             })
         {

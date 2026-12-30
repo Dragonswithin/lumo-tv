@@ -40,19 +40,18 @@ pub(crate) fn private_file(dir: &Path, len: u64) -> Result<(File, File)> {
     Ok((writer, reader))
 }
 
-impl Rect {
-    fn scaled(self, small: bool) -> Self {
-        if !small {
-            return self;
-        }
-        let scale = |v: u32| (v * 3).div_ceil(2);
-        let (x, y) = (scale(self.x), scale(self.y));
-        Self {
-            x,
-            y,
-            width: scale(self.x + self.width) - x,
-            height: scale(self.y + self.height) - y,
-        }
+/// Where a part of the desktop's picture is on the layer.
+fn scaled(rect: Rect, small: bool) -> Rect {
+    if !small {
+        return rect;
+    }
+    let scale = |v: u32| (v * 3).div_ceil(2);
+    let (x, y) = (scale(rect.x), scale(rect.y));
+    Rect {
+        x,
+        y,
+        width: scale(rect.x + rect.width) - x,
+        height: scale(rect.y + rect.height) - y,
     }
 }
 
@@ -121,7 +120,7 @@ impl Layer {
         let pixels = unsafe { std::slice::from_raw_parts_mut(self.pixels, FRAME_BYTES / 4) };
         for &rect in damage {
             source.blit(rect, invert, pixels)?;
-            self.damage.push(rect.scaled(source.w == 1280));
+            self.damage.push(scaled(rect, source.w == 1280));
         }
         Ok(())
     }
@@ -185,7 +184,7 @@ impl Source {
             return Err(invalid("screencopy damage outside image"));
         }
         let small = self.w == 1280;
-        let out = r.scaled(small);
+        let out = scaled(r, small);
         let mut line = [0u32; WIDTH as usize];
         let line = &mut line[..r.width as usize];
         let mut top = out.y;

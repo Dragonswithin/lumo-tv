@@ -62,6 +62,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+mod desktop;
 mod player_link;
 mod standby;
 mod web;
@@ -112,6 +113,7 @@ enum Event {
     Hub(bool),
     CastEnded,
     Web(web::Event),
+    Desktop(desktop::Event),
     Player(player_link::Message),
     /// The optional renderer has a report. Only Screen owns its data.
     Graphics,
@@ -122,9 +124,28 @@ struct Programs {
     hid: Option<hid::Receiver>,
     radio: hid::radio::Radio,
     web: Option<web::Player>,
+    desktop: Option<desktop::Owner>,
     player: Option<player_link::Player>,
     parts: Parts,
     guests: Guests,
+}
+
+impl Programs {
+    /// Before the TV loses its power or starts again.
+    fn end(&mut self) {
+        self.radio.end();
+        self.parts.end();
+        if let Some(desktop) = &mut self.desktop {
+            desktop.end();
+        }
+    }
+
+    fn wait(&self) {
+        self.parts.wait();
+        if let Some(desktop) = &self.desktop {
+            desktop.wait();
+        }
+    }
 }
 
 /// The folder from the command line, if there is one. `Err` stands for a line that makes no
@@ -282,6 +303,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         .is_ok()
         .then(|| player_link::Player::new(sender.clone()));
     let web = reset.is_ok().then(|| web::Player::new(sender.clone()));
+    let desktop = reset.is_ok().then(|| desktop::Owner::new(sender.clone()));
     let order = match called {
         _ if asleep => Order::Sleep,
         Some(order) => order,
@@ -380,6 +402,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         parts,
         guests,
         web,
+        desktop,
         player,
     };
     // This thread draws. The others are there already and keep the usual place.
@@ -570,9 +593,8 @@ fn stay(
                         return Err(Error::other("cannot restart in standby"));
                     }
                     question.answer(answer);
-                    programs.radio.end();
-                    programs.parts.end();
-                    programs.parts.wait();
+                    programs.end();
+                    programs.wait();
                     store.finish();
                     insist("standby update", || controller.restart());
                 }
@@ -599,6 +621,12 @@ fn stay(
             }
             Ok(Event::Web(event)) => {
                 accept_movie(jobs, MovieSource::Web, event.apply(&mut tv, Instant::now()));
+                None
+            }
+            Ok(Event::Desktop(event)) => {
+                if let Some(desktop) = &mut programs.desktop {
+                    desktop.hear(event, &mut tv, Instant::now());
+                }
                 None
             }
             Ok(Event::Player(event)) => {
@@ -638,6 +666,9 @@ fn stay(
         let setup = false;
         programs.parts.follow(tv.settings(), setup);
         programs.radio.follow(&mut tv);
+        if let Some(desktop) = &mut programs.desktop {
+            desktop.follow(&mut tv, Instant::now());
+        }
         if let Some(web) = &mut programs.web {
             web.follow(&mut tv);
         }
@@ -647,18 +678,16 @@ fn stay(
         for order in orders.into_iter().flatten() {
             match order {
                 Order::Off => {
-                    programs.radio.end();
-                    programs.parts.end();
+                    programs.end();
                     has_worked();
                     let wake = controller.devices_may_wake(tv.talks_to_players());
                     attempt("devices", wake);
-                    switch_off(controller, &store, &programs.parts, jobs);
+                    switch_off(controller, &store, &programs, jobs);
                 }
                 Order::Restart => {
                     // A phone that wants this gets its answer before its program ends.
-                    programs.radio.end();
-                    programs.parts.end();
-                    programs.parts.wait();
+                    programs.end();
+                    programs.wait();
                     has_worked();
                     restart(controller, &mut store, jobs);
                 }
@@ -666,9 +695,8 @@ fn stay(
                     let plan = plan::original(Path::new(FOLDER), once);
                     match plan::save(Path::new(FOLDER), plan) {
                         Ok(()) => {
-                            programs.radio.end();
-                            programs.parts.end();
-                            programs.parts.wait();
+                            programs.end();
+                            programs.wait();
                             restart(controller, &mut store, jobs);
                         }
                         Err(error) => {
@@ -679,9 +707,8 @@ fn stay(
                 }
                 Order::Reset => match reset::decide(store.folder()) {
                     Ok(()) => {
-                        programs.radio.end();
-                        programs.parts.end();
-                        programs.parts.wait();
+                        programs.end();
+                        programs.wait();
                         return Err(Error::other("the TV starts again as new"));
                     }
                     Err(error) => {
@@ -822,11 +849,16 @@ fn attempt(what: &str, done: Result<()>) {
 }
 
 /// Go to standby. The next start is a complete one.
-fn switch_off(controller: &Controller, store: &Store, parts: &Parts, jobs: &Sender<Job>) -> ! {
+fn switch_off(
+    controller: &Controller,
+    store: &Store,
+    programs: &Programs,
+    jobs: &Sender<Job>,
+) -> ! {
     note!("standby");
     rest(store, jobs);
     // The screen is dark by now. A program can still have something to write, such as what an app has just stored.
-    parts.wait();
+    programs.wait();
     insist("standby", || controller.switch_off())
 }
 

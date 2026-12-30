@@ -342,6 +342,7 @@ pub(super) enum Subject {
     Guide,
     Settings,
     Browser,
+    Desktop,
     Lantern,
     Count,
     Score,
@@ -361,6 +362,7 @@ pub(super) fn app(id: &str) -> Subject {
     match id {
         "tv.player" | "player" => Subject::Player,
         "app.weather" | "web.weather" => Subject::Weather,
+        lumo_line::desktop::CARD => Subject::Desktop,
         _ if id.starts_with("app.") => package(&id[4..]),
         "store" => Subject::Store,
         "inputs" | "signal" | "chromecast" => Subject::Inputs,
@@ -404,6 +406,7 @@ pub(super) fn card(c: &mut Canvas, area: Area, subject: Subject, ground: u32) {
         Subject::Console => (0x173145, 0x2b5d6e),
         Subject::Guide | Subject::Settings => (0x233969, 0x4976a3),
         Subject::Browser => (0x352b65, 0x866196),
+        Subject::Desktop => (0x1c3f5e, 0x3f8fa8),
         Subject::Lantern => (0x112846, 0x5367a0),
         Subject::Score => (0x37566c, 0x248083),
         Subject::Count | Subject::Apps => (0x283566, 0x575497),
@@ -453,6 +456,7 @@ pub(super) fn card(c: &mut Canvas, area: Area, subject: Subject, ground: u32) {
                     }
                     triangle(c, 0, 20, 29, MINT);
                 }
+                Subject::Desktop => desktop(c),
                 Subject::Lantern => lantern(c),
                 Subject::Score => cup(c),
                 Subject::Count | Subject::Apps => {
@@ -480,6 +484,20 @@ pub(super) fn card(c: &mut Canvas, area: Area, subject: Subject, ground: u32) {
             }
         })
     });
+}
+
+/// A screen on its foot with two windows and a bar below them.
+fn desktop(c: &mut Canvas) {
+    c.rounded(Area::new(-22, 50, 44, 30), 4, 0xff8fb0c8);
+    c.rounded(Area::new(-56, 74, 112, 12), 6, 0xffd8ebf7);
+    c.rounded(Area::new(-114, -86, 228, 146), 17, 0xffd8ebf7);
+    c.rounded(Area::new(-105, -77, 210, 128), 10, 0xff17324c);
+    for (x, y, w, h, ink) in [(-91, -63, 106, 74, MINT), (-20, -38, 108, 68, 0xffffbf6e)] {
+        c.rounded(Area::new(x, y, w, h), 9, ink);
+        c.rounded(Area::new(x + 5, y + 17, w - 10, h - 22), 5, 0xfff7fbff);
+    }
+    c.rounded(Area::new(-105, 37, 210, 14), 6, 0xff5b87a8);
+    disk(c, -94, 44, 4, MINT);
 }
 
 fn weather(c: &mut Canvas) {

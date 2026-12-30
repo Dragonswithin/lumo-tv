@@ -50,7 +50,7 @@ mod clock;
 mod film;
 mod hid;
 mod hub;
-pub use hub::{PhotoWords, PlayerPhoto, PlayerPicture};
+pub use hub::{DesktopWish, PhotoWords, PlayerPhoto, PlayerPicture};
 pub(crate) mod locks;
 mod missing;
 mod radio;
@@ -179,6 +179,8 @@ pub struct Tv {
     screen_since: Instant,
     choice: Option<Choice>,
     hub: Option<Box<hub::Visit>>,
+    /// Goes on over other inputs and quick standby, paused.
+    desktop: hub::Desktop,
     /// Distinguish replies even across an exit, switch or quick standby.
     hub_ticket: u64,
     /// Outlives the visit, so that the next one can go on.
@@ -250,6 +252,7 @@ impl Tv {
             screen_since: now,
             choice: None,
             hub: None,
+            desktop: hub::Desktop::default(),
             hub_ticket: 0,
             unfinished: None,
             hub_down: false,
@@ -474,6 +477,7 @@ impl Tv {
             library_jobs: self.library_jobs.after_sleep(),
             receiver: std::mem::take(&mut self.receiver),
             casting: std::mem::take(&mut self.casting),
+            desktop: std::mem::take(&mut self.desktop),
             hub_ticket: self.hub_ticket,
             hub_down: self.hub_down,
             has_original: self.has_original,

@@ -2,8 +2,8 @@
 //! Single-output Wayland transport. Only client-to-server messages carry FDs.
 //! We never request a keymap, clipboard, DMA-BUF or a new seat device from the
 //! server. recv() deliberately discards any unexpected ancillary data.
-use crate::channel::send_raw;
 use crate::invalid;
+use lumo_line::desktop::send_file;
 use std::io::{self, Read, Result};
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
@@ -158,7 +158,7 @@ impl Wire {
         for value in args {
             packet.extend(value.to_ne_bytes());
         }
-        send_raw(&self.stream, &packet, fd)
+        send_file(&self.stream, &packet, fd)
     }
 
     fn decode(&mut self) -> Result<Option<Event>> {
