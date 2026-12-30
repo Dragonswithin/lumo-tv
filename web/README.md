@@ -142,6 +142,36 @@ Its release includes this owner's access files. Do not publish it.
 Keep separate packages for other owners. Never send the build directory,
 source patch, IPKs or development tools to the TV.
 
+## Separate browser for the optional TV desktop
+
+The desktop build compiles the launcher and relay with `-DLUMO_DESKTOP`.
+It supplies its own root, engine at `/data/lumo-extras/web` and private
+`/run`. The regular TV build leaves this switch unset. Both use the same
+process checks and system call filters.
+
+The [account list](runtime/ipc.h) sets the first user and group number
+for each browser. The three roles use consecutive numbers. A build that
+overrides `UI_UID` must use the same value in both programs and reserve
+all three numbers. Desktop accounts start above the graphics accounts.
+
+| Process | TV | Desktop | Writable desktop folders |
+| --- | ---: | ---: | --- |
+| Window | 26183 | 26189 | `/profile` and `/Downloads` |
+| Web page | 26184 | 26190 | None |
+| Network | 26185 | 26191 | `/cookies` |
+
+Before launch, provide the three folders under `/data/desktop` in the
+desktop root. The parent must belong to root and allow writes only by
+root. Each folder must belong to its assigned user and group, with mode
+0700. The launcher rejects symbolic links and mounts each folder with
+*nodev*, *nosuid* and *noexec*. The online network process alone gets the
+read-only resolver and certificate files.
+Temporary storage remains separate per process. The browser must use
+these paths to save a profile, downloads or cookies.
+
+Run `python3 -B web/test_pack.py Runtime` to check the role arguments
+without starting a browser or mounting any folders.
+
 ## Installation on the matching Lumo-only TV
 
 Use the [existing release procedure](../docs/alone.md) after the

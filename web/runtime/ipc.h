@@ -39,7 +39,22 @@
 #include <sys/syscall.h>
 #include <linux/capability.h>
 enum { UI, WEB, NET, ROLES };
-#define UI_UID 26183
+// Each instance needs consecutive user and group numbers in role order.
+// The TV uses 26183..26185. Graphics and its tests occupy 26186..26188.
+#define TV_UI_UID 26183
+#define DESKTOP_UI_UID 26189
+#ifndef UI_UID
+#ifdef LUMO_DESKTOP
+#define UI_UID DESKTOP_UI_UID
+#else
+#define UI_UID TV_UI_UID
+#endif
+#endif
+_Static_assert(UI_UID > 0 && UI_UID <= UINT32_MAX - ROLES, "invalid browser user numbers");
+#ifdef LUMO_DESKTOP
+_Static_assert(UI_UID >= DESKTOP_UI_UID, "desktop accounts must follow the TV accounts");
+#endif
+
 static const char *paths[ROLES] = {NULL, "/run/web", "/run/net"};
 static struct sockaddr_un where(const char *path) {
     struct sockaddr_un a = {.sun_family = AF_UNIX};

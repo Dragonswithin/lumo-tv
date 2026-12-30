@@ -21,6 +21,21 @@ from trials import (TRIALS, adapt_library, build, defer_preloads, keep_audio_pau
                     main as trials_main, observe_login, preset, refresh_paused_text, server_url, web_files)
 
 
+class Runtime(unittest.TestCase):
+    def test_only_the_desktop_window_and_network_get_private_folders(self):
+        probe = Path(__file__).with_name("runtime") / "test_desktop.c"
+        with TemporaryDirectory() as folder:
+            binary = Path(folder) / "roles"
+            for uid, flags in [(26183, []), (27000, ["-DUI_UID=27000"]),
+                               (26189, ["-DLUMO_DESKTOP"]),
+                               (27000, ["-DLUMO_DESKTOP", "-DUI_UID=27000"])]:
+                with self.subTest(uid=uid):
+                    subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                                    "-Wno-unused-parameter", f"-DEXPECT_UID={uid}", *flags,
+                                    probe, "-o", binary], check=True)
+                    subprocess.run([binary], check=True, stdin=subprocess.DEVNULL, cwd=folder)
+
+
 class PublishedTrials(unittest.TestCase):
     def setUp(self):
         sandbox = TemporaryDirectory()

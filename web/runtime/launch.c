@@ -181,6 +181,50 @@ static int start(int role, int online, int login) {
     return 58;
 }
 
+#ifdef LUMO_DESKTOP
+// Fixed paths in the desktop's own root. Only the launcher sees the parent.
+static const struct {
+    int role;
+    char *path;
+} folders[] = {{UI, "/profile"}, {UI, "/Downloads"}, {NET, "/cookies"}};
+#define FOLDERS (sizeof folders / sizeof folders[0])
+
+static int private_folder(int parent, const char *name, uid_t owner) {
+    int fd = openat(parent, name, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    CHECK(fd);
+    struct stat st;
+    CHECK(fstat(fd, &st));
+    if (st.st_uid != owner || st.st_gid != owner || (st.st_mode & 07777) != 0700) {
+        fprintf(stderr, "Desktop folder needs its private owner and mode");
+        _exit(46);
+    }
+    return fd;
+}
+
+static void desktop_folders(void) {
+    int parent = open("/data/desktop", O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    CHECK(parent);
+    struct stat st;
+    CHECK(fstat(parent, &st));
+    if (st.st_uid || (st.st_mode & 0022)) {
+        fprintf(stderr, "Unsafe desktop folder");
+        _exit(46);
+    }
+    for (size_t i = 0; i < FOLDERS; i++) {
+        const char *name = folders[i].path + 1;
+        int fd = private_folder(parent, name, UI_UID + folders[i].role);
+        char held[32];
+        snprintf(held, sizeof held, "/proc/self/fd/%d", fd);
+        CHECK(mkdir(name, 0700));
+        CHECK(mount(held, name, NULL, MS_BIND, NULL));
+        CHECK(mount(NULL, name, NULL, MS_BIND | MS_REMOUNT | MS_NODEV | MS_NOSUID | MS_NOEXEC,
+                    NULL));
+        close(fd);
+    }
+    close(parent);
+}
+#endif
+
 // No commands or paths arrive from the UI. Each worker is ready before the page opens.
 static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
@@ -311,6 +355,15 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
         args[k++] = ROOT "/ca-bundle.crt";
         args[k++] = "/etc/ssl/certs/ca-certificates.crt";
     }
+#ifdef LUMO_DESKTOP
+    for (size_t i = 0; i < FOLDERS; i++) {
+        if (folders[i].role == role) {
+            args[k++] = "--bind";
+            args[k++] = folders[i].path;
+            args[k++] = folders[i].path;
+        }
+    }
+#endif
     if (!role) {
         args[k++] = "--ro-bind";
         args[k++] = ROOT "/app";
@@ -500,6 +553,9 @@ int main(int argc, char **argv) {
         CHECK(mount("/data/lumo-extras/web", "data", NULL, MS_BIND, NULL));
         CHECK(mount(NULL, "data", NULL, MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NODEV | MS_NOSUID,
                     NULL));
+#ifdef LUMO_DESKTOP
+        desktop_folders();
+#endif
         // Only the selected directory enters the view. Neither the launch
         // sockets nor any of the other apps live in this subtree.
         if (*bundle) {
