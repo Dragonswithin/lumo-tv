@@ -840,14 +840,17 @@ foreground app that accepts controller events gets them.
    contact, several links, malformed reports, processor time and coexistence
    with Player and Cast. Ship the optional service switched off in a normal
    update. When off it must exit and leave the interface free.
-2. **One passive listen.** With Ethernet access and a song or Cast playing,
+2. **One passive listen.** With Ethernet access and no playback,
    count reports for about ten seconds. Check Wi-Fi before, during and after
    and compare transfer speeds with and without listening. Never collect
    names or addresses, send scan requests, advertise or connect. Switch
    Bluetooth off again. Stop on any loss of Wi-Fi or radio service.
-3. **The owner pairs.** Only Ken may then enable Bluetooth, start a search
-   and choose a device on this TV. Keep all other testing on the virtual
-   radio. Never reset the USB device, load Bluetooth kernel modules, run
+3. **One computer for testing.** After rehearsal, check for zero nearby
+   devices, one with the test computer advertising, zero again when it
+   stops and one when it restarts. Stop if any count differs. Remove the
+   test bond and check the computer's pairings after every role. Only
+   the owner pairs personal devices and enters codes. Leave Bluetooth off.
+   Never reset the USB device, load Bluetooth kernel modules, run
    stock programs including `btdl_sigma` or write to radio memory.
 
 ### Desktop mode

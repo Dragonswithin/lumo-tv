@@ -104,9 +104,12 @@ While stock programs remain, keep what they share. Leave the common system
 libraries in place until nothing stock uses them. The owner's settings,
 remote, HDMI, sound, Cast and privacy choices must work as before.
 On December 29, 2026 Ken authorized one [passive listen](roadmap.md#bluetooth)
-of ten seconds after guest tests and installation with Bluetooth off,
-reserving all later enabling, searches, selection and pairing on the TV to
-himself.
+of ten seconds after guest tests and installation
+with Bluetooth off. On December 30 Ken also allowed his computer as
+the sole test peer after rehearsal. For each input device require fresh
+nearby counts of 0, 1, 0, 1 as the computer stops and starts. Stop on
+ambiguity or loss of Wi-Fi or radio service. Remove only the test bond,
+leave Bluetooth off and keep all other pairing and passkeys with Ken.
 
 ## Replace these last
 
