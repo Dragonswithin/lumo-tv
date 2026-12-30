@@ -4,6 +4,7 @@
 //! times on the movie clock. Fragmented streams stay with the server.
 mod boxes;
 mod description;
+pub(crate) mod song;
 mod table;
 #[cfg(test)]
 mod tests;

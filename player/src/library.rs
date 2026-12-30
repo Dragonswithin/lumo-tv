@@ -322,11 +322,24 @@ impl Data {
     }
 }
 
-/// The sound of a song as frames of AAC with their own heads, one after the other.
+/// A song from a server or a local file. Only our sample converter
+/// supplies decoded stereo. Never guess PCM from unknown file bytes.
 pub struct Song {
     pub stream: Box<dyn Read + Send>,
     /// The place in the file of the first frame. It can be before the one that somebody wanted.
     pub from: Duration,
+    pub(crate) decoded: bool,
+}
+
+impl Song {
+    /// Complete AAC frames with their own transport headers.
+    pub fn aac(stream: Box<dyn Read + Send>, from: Duration) -> Self {
+        Self {
+            stream,
+            from,
+            decoded: false,
+        }
+    }
 }
 
 /// What the server hears about a film or a song.

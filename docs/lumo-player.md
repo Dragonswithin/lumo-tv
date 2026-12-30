@@ -80,7 +80,13 @@ File playback from a physical drive is still unverified.
 | --- | --- |
 | Videos | MP4, M4V, MKV and WebM with supported video. The title page checks the contents before Play. There is no server to make an alternate copy. |
 | Photos | JPEG up to 10 MiB and PNG up to 5 MiB and 2,073,600 pixels. OK opens a photo. Use the arrows or start a slideshow. |
-| Music | AAC in ADTS files with the extension `.aac` or `.adts`. |
+| Music | MP3, FLAC and PCM WAV in mono or stereo at 8–96 kHz. AAC in M4A or ADTS (`.aac` or `.adts`). |
+
+Choose Music to keep the folders and show only songs. In a folder
+with several songs, choose Play to start from the first song, Shuffle
+for a different order or select the song to start with. M4A needs a
+single supported AAC track. Apple Lossless and protected purchases
+are unsupported. A file extension alone cannot identify a codec.
 
 A folder can have up to 5,000 matching items among 20,000 entries.
 Keep folders within 18 levels of the drive root. Hidden files,

@@ -9,7 +9,7 @@ use lumo_line::cast::{
 };
 use std::io::Result;
 
-pub(super) struct Sound {
+pub(crate) struct Sound {
     code: Code,
     aac: Option<(u8, u8)>,
     pub end: Option<i64>,

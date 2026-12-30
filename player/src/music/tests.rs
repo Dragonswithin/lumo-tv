@@ -480,3 +480,14 @@ fn chapters_in_many_files_follow_like_songs() {
     let border = events(&mut music);
     assert_eq!(saves(&border), [(Moment::Ends, 1_500), (Moment::Begins, 0)]);
 }
+
+#[test]
+fn usb_samples_have_the_same_lead_limit_as_compressed_frames() {
+    let music = begun(0, Instant::now());
+    for kind in [Kind::Frame, Kind::Sound] {
+        let at = music.heard + micros(AHEAD);
+        assert!(music.accepts(&Message::new(music.number(), kind, at)));
+        assert!(!music.accepts(&Message::new(music.number(), kind, at + 1)));
+    }
+    assert!(music.accepts(&Message::new(music.number(), Kind::SoundEnd, 4 * S)));
+}

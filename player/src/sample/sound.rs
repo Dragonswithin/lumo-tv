@@ -170,10 +170,10 @@ impl Sample {
         let first = frames(from.min(item.length));
         let count = usize::try_from(frames(item.length) - first).map_err(|_| GONE)?;
         self.opened = Some(number);
-        Ok(Song {
-            stream: Box::new(Cursor::new(SILENCE.repeat(count))),
-            from: Duration::from_micros((first * SAMPLES * 1000 / 48) as u64),
-        })
+        Ok(Song::aac(
+            Box::new(Cursor::new(SILENCE.repeat(count))),
+            Duration::from_micros((first * SAMPLES * 1000 / 48) as u64),
+        ))
     }
 }
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A song in the message format of Base.
 //!
-//! Its frames of AAC carry their own heads, so they go to the TV as they come, without a container
+//! USB can supply decoded 48 kHz stereo. AAC frames carry their own
+//! heads, so they go to the TV as they come, without a container
 //! and without pictures. The time of a frame is counted in samples and not added up from rounded
 //! microseconds: after an hour of songs those would be a twentieth of a second away from the clock.
 //!
@@ -26,7 +27,7 @@ const HEAD: usize = 7;
 const PIECE: usize = 8 * 1024;
 
 pub struct Song {
-    stream: Box<dyn Read + Send>,
+    song: library::Song,
     number: u32,
     /// What has come and is no message yet.
     data: Vec<u8>,
@@ -61,13 +62,14 @@ impl Song {
 
     /// One without any sound fails here, while another song can still take its place.
     pub fn new(song: library::Song, from: Duration, number: u32) -> Result<Self> {
+        let start = micros(song.from)?;
         let mut this = Self {
-            stream: song.stream,
+            song,
             number,
             data: Vec::new(),
             zero: 0,
             from: micros(from)?,
-            start: micros(song.from)?,
+            start,
             samples: 0,
             rate: None,
             ready: None,
@@ -95,6 +97,29 @@ impl Song {
 
     /// The next frame that somebody wants to hear, with its place in the song. `None` at the end.
     fn frame(&mut self) -> Result<Option<Message>> {
+        if self.song.decoded {
+            // Only the USB decoder writes this stream. It starts at the
+            // requested sample and emits whole little-endian stereo pairs.
+            if self.from != self.start {
+                return Err(bad());
+            }
+            let mut data = vec![0; PIECE];
+            let bytes = self.song.stream.read(&mut data)?;
+            if bytes == 0 {
+                return Ok(None);
+            }
+            if !bytes.is_multiple_of(4) {
+                return Err(bad());
+            }
+            data.truncate(bytes);
+            self.rate = Some(48_000);
+            let at = self.place();
+            self.samples += (bytes / 4) as u64;
+            return Ok(Some(Message {
+                data,
+                ..Message::new(self.number, Kind::Sound, at)
+            }));
+        }
         let until = Instant::now() + PATIENCE;
         loop {
             if let Some(length) = length(&self.data)?
@@ -122,7 +147,7 @@ impl Song {
             }
             let before = self.data.len();
             self.data.resize(before + PIECE, 0);
-            let count = self.stream.read(&mut self.data[before..]);
+            let count = self.song.stream.read(&mut self.data[before..]);
             self.data
                 .truncate(before + count.as_ref().map_or(0, |count| *count));
             match count {
@@ -195,10 +220,7 @@ pub(crate) mod tests {
 
     fn song(data: Vec<u8>, starts: Duration, from: Duration) -> Result<Song> {
         let stream = Box::new(Drops(Cursor::new(data)));
-        let song = library::Song {
-            stream,
-            from: starts,
-        };
+        let song = library::Song::aac(stream, starts);
         Song::new(song, from, 4)
     }
 
@@ -215,7 +237,7 @@ pub(crate) mod tests {
         let frames = 168_750;
         let stream = Box::new(Cursor::new(sound(frames)));
         let from = Duration::ZERO;
-        let mut song = Song::new(library::Song { stream, from }, from, 4).unwrap();
+        let mut song = Song::new(library::Song::aac(stream, from), from, 4).unwrap();
         let all = all(&mut song);
         assert_eq!(all.len(), frames + 2);
         assert_eq!(

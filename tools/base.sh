@@ -107,6 +107,7 @@ case "${1:-}" in
     fetch-base)
         python3 -BI tools/sources.py "$LUMO_SOURCES" "$work" --base --fetch ;;
     fetch-player-roots)
+        python3 -BI tools/sources.py "$LUMO_SOURCES" "$work" --player --fetch
         python3 -BI tools/player_roots.py "${PLAYER_SOURCES:-$LUMO_SOURCES}" --fetch ;;
     fetch-player-navidrome)
         python3 -BI tools/sources.py "$LUMO_SOURCES" "$work" --navidrome --fetch ;;

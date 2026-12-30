@@ -169,7 +169,7 @@ impl Active {
         );
         let stream = Box::new(self.client.stream(&path, until).map_err(error)?);
         self.opened = Some(Playing { id, length });
-        Ok(Song { stream, from })
+        Ok(Song::aac(stream, from))
     }
 
     fn jumps(&mut self, until: Instant) -> Result<bool> {

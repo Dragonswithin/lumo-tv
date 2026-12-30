@@ -2,7 +2,7 @@
 //! A row never contains a path. Pin the open volume, then walk one
 //! previously listed component at a time. This also confines ext volumes
 //! that contain symbolic links, devices, FIFOs or other special files.
-use super::{CHANGED, CHOOSE, UNREAD};
+use super::{CHANGED, CHOOSE, UNREAD, audio::Music};
 use crate::library::{Home, Item, Kind, MOST_ITEMS, Result};
 use crate::words;
 use lumo_line::player::usb::{EXFAT, EXT, FAT, NTFS};
@@ -157,7 +157,7 @@ fn kind(name: &OsStr) -> Option<Kind> {
     match extension.as_str() {
         "jpg" | "jpeg" | "png" => Some(Kind::Photo),
         "mp4" | "m4v" | "mkv" | "webm" => Some(Kind::Video),
-        "aac" | "adts" => Some(Kind::Song),
+        ext if Music::kind(ext).is_some() => Some(Kind::Song),
         _ => None,
     }
 }
@@ -181,6 +181,14 @@ fn label(name: &OsStr) -> String {
 }
 
 impl Entry {
+    pub fn music(&self) -> Result<Music> {
+        Path::new(&self.name)
+            .extension()
+            .and_then(OsStr::to_str)
+            .and_then(|s| Music::kind(&s.to_ascii_lowercase()))
+            .ok_or(CHANGED)
+    }
+
     pub fn length(&self) -> u64 {
         self.stamp.size
     }

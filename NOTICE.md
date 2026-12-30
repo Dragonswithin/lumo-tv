@@ -29,6 +29,15 @@ signatures and SHA-256. Its [lockfile](home/package/Cargo.lock)
 records the dependencies. The lab generates temporary test identities
 and distributes no signing keys or installation packages.
 
+## Lumo Player
+
+The optional [Player](player/) uses [Symphonia](https://github.com/pdeljanov/Symphonia)
+under the Mozilla Public License 2.0 for USB music. The
+[Player lockfile](player/Cargo.lock) identifies each upstream crate,
+version and source checksum. `make fetch-player-roots` retrieves the
+unaltered sources and their notices under `sources/vendor`. The CA
+bundle has a separate notice in each private Player build.
+
 ## Stock userspace tools
 
 The [offline review tool](tools/stock_review.py) uses the Python standard

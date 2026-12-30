@@ -178,6 +178,7 @@ def main():
     parser.add_argument("--assistant", action="store_true")
     parser.add_argument("--fallback", action="store_true")
     parser.add_argument("--base", action="store_true")
+    parser.add_argument("--player", action="store_true")
     parser.add_argument("--cast-media", action="store_true")
     parser.add_argument("--jellyfin", action="store_true")
     parser.add_argument("--sender", action="store_true")
@@ -201,6 +202,10 @@ def main():
         if args.cast_media:
             archives(dest, args.fetch, scratch, "cast-media.lock")
             print("Verified the GNU ARMv7 Rust library for the Cast receiver.")
+            return
+        if args.player:
+            rust(dest, args.fetch, scratch, (TOOLS.parent / "player" / "Cargo.toml",))
+            print("Verified the locked Player crates.")
             return
         if args.base:
             archives(dest, args.fetch, scratch, "fallback.lock")

@@ -4,7 +4,7 @@
 //! the page loop. A separate connection guard owns Pause and Stop.
 //! `song` is the same for sound without a film.
 pub mod song;
-mod sound;
+pub(crate) mod sound;
 mod video;
 use crate::library::{self, Data, Library, Wish};
 use crate::matroska::{self, Format, Packet, Tracks};

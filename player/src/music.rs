@@ -596,7 +596,10 @@ impl Playback for Music {
     }
 
     fn accepts(&self, message: &Message) -> bool {
-        if self.done || message.number != self.stream.number || message.kind != Kind::Frame {
+        if self.done
+            || message.number != self.stream.number
+            || !matches!(message.kind, Kind::Frame | Kind::Sound)
+        {
             return true;
         }
         message.pts <= self.heard + micros(AHEAD)

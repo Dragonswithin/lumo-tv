@@ -363,10 +363,7 @@ impl Active {
         let path = made(url, item, from, SONG)?;
         let stream = self.client.stream(&path, until).map_err(error)?;
         self.opened = Some(Box::new(playing));
-        Ok(Song {
-            stream: Box::new(stream),
-            from,
-        })
+        Ok(Song::aac(Box::new(stream), from))
     }
 
     pub(super) fn report(

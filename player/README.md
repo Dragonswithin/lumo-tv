@@ -19,6 +19,7 @@ for both Jellyfin and Immich. See the [integration plan](../docs/lumo-player.md)
 | [Music server](src/subsonic.rs) | The sign-in, lists, covers and songs of Navidrome or another server with the Subsonic protocol. |
 | [Photo server](src/immich.rs) | The sign-in, albums, people, months, pictures and videos of Immich. [JPEG](src/jpeg.rs) reads them in the size of the screen. |
 | [USB](src/usb.rs) | Removable volumes for this visit. [Base](../base/src/player_link/volumes.rs) mounts them read-only on request. [Player](src/usb/files.rs) keeps one folder and its ancestors. |
+| [USB music](src/usb/audio.rs) | MP3, FLAC, WAV and [AAC in M4A](src/mp4/song.rs). Files open only when the queue needs them. |
 | [Home videos](src/video.rs) | The same checked local file readers for USB and Immich. |
 | [Servers](src/servers.rs) | Separate homes and search on the TV. Explicit whole-library reads for an authorized local assistant. |
 | [Sign-ins](src/logins.rs) | The private file that each server has, and when a program may open it. |
@@ -837,10 +838,40 @@ and checks the selection. Jellyfin 12.4.0 passed on December 28.
 This measures the text reaching Base with a supplied picture clock.
 Panel readability and real playback timing remain unverified.
 
+## Music on removable drives
+
+USB Music has no server for conversion. Player reads a local file
+through the same checked directory handle as a film or photo. It
+skips tags and cover art by offset. A file with a music extension
+still needs a matching stream and a supported decoder.
+
+For MP3, FLAC and PCM WAV, [Symphonia](https://docs.rs/symphonia/0.6.1/symphonia/)
+decodes one packet at a time. Player sends 48 kHz signed little-endian
+stereo pairs to Base. Mono uses both outputs. At other sample rates
+the [shared converter](../cast/src/media/rate.rs) starts with silence
+to align the first sample, then finishes the last samples at EOF.
+The song clock counts pairs. A jump decodes a short lead-in and
+discards everything before the requested sample.
+
+An M4A needs one clear AAC track. The existing movie reader checks
+the sample table, ranges and timing and adds transport headers.
+ADTS works as before. Both use the TV's AAC decoder. The same
+one-second limit on queued music applies to stereo and AAC.
+Jellyfin and Navidrome continue to send AAC.
+
+Run the generated comparison on a computer with FFmpeg and
+libmp3lame. It writes only temporary files, uses no sound output
+and compares decoded samples or AAC packets before and after a jump.
+
+```sh
+cargo test --manifest-path player/Cargo.toml --lib generated_usb_songs_and_seeks -- --ignored --nocapture
+```
+
 ## Building for the M60-D1
 
 Run `make fetch` and `make fetch-player-roots` once. The second
-target verifies the public Debian archive pinned in
+target fetches the crates pinned in [Cargo.lock](Cargo.lock)
+and verifies the public Debian archive pinned in
 [Web's lock file](../web/dependencies.lock). `PLAYER_SOURCES` may
 name an existing folder containing that archive. The default is
 `LUMO_SOURCES` or `sources`. Builds work offline. The only roots

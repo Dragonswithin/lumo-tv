@@ -2,6 +2,7 @@
 //! Removable media. No account, whole-drive index, saved path or server
 //! fallback. A scan opens only the top directories that Base just mounted.
 //! Each directory supplies one bounded shelf plus its trail back to the top.
+mod audio;
 mod files;
 #[cfg(test)]
 mod tests;
@@ -123,14 +124,12 @@ impl Drive {
             .ok_or(ROTATED)
     }
 
-    pub fn song(&mut self, id: &str, _from: Duration) -> Result<Song> {
-        let (_, file) = self.checked(id, Kind::Song)?;
-        // Each ADTS frame says how long it lasts. The ordinary reader
-        // counts them from zero, including when asked for a later place.
-        Ok(Song {
-            stream: Box::new(file),
-            from: Duration::ZERO,
-        })
+    pub fn song(&mut self, id: &str, from: Duration) -> Result<Song> {
+        let (entry, file) = self.checked(id, Kind::Song)?;
+        entry
+            .music()?
+            .open(file, entry.length(), from)
+            .map_err(|_| "This TV cannot play this USB track. Try another song.")
     }
 
     pub fn pictures(&self) -> Option<Arc<dyn Pictures>> {
