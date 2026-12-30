@@ -325,6 +325,19 @@ const PALETTES: [u32; 6] = [
     0xff2e4273, 0xff215565, 0xff604477, 0xff305868, 0xff6d434c, 0xff375771,
 ];
 
+/// Keep the saved place legible on both light and dark covers.
+/// The strip stays inside the artwork's existing repaint area.
+fn progress(c: &mut Canvas, media: Area, row: &Item) {
+    let Some(percent @ 1..=99) = row.progress else {
+        return;
+    };
+    let track = Area::new(media.x + 16, media.bottom() - 22, media.width - 32, 8);
+    let width = (track.width * i32::from(percent) / 100).clamp(3, track.width - 3);
+    c.rounded(pad(track, 3), 7, INK);
+    c.rounded(track, 4, 0xff526877);
+    c.rounded(Area { width, ..track }, 4, MINT);
+}
+
 fn highlight(c: &mut Canvas, a: Area, hub: &Hub, at: usize, active: bool) {
     let row = &hub.page.rows[at];
     let ground = if active { ACTIVE } else { PANEL };
@@ -350,6 +363,7 @@ fn highlight(c: &mut Canvas, a: Area, hub: &Hub, at: usize, active: bool) {
             &row.id,
         );
     }
+    progress(c, image, row);
     let x = image.right() + 22;
     let width = a.right() - x - 18;
     let mut y = a.y + 64;
@@ -363,13 +377,21 @@ fn highlight(c: &mut Canvas, a: Area, hub: &Hub, at: usize, active: bool) {
         y += 49;
     }
     if y < a.bottom() - 42 {
+        // Leave the whole line in the footer. Drop a year or duration
+        // here before cutting a detail in half on the narrower card.
+        let mut detail = row.help.as_str();
+        while SMALL.width(detail) > width
+            && let Some((part, _)) = detail.rsplit_once(" · ")
+        {
+            detail = part;
+        }
         text(
             c,
             &SMALL,
             Area::new(x, 0, width, 0),
             a.bottom() - 32,
             SOFT,
-            &row.help,
+            detail,
         );
     }
 }
@@ -475,12 +497,14 @@ fn cover(c: &mut Canvas, a: Area, hub: &Hub, section: Section, at: usize, active
         c.rounded(media, 14, PALETTES[at % PALETTES.len()]);
         illustration::symbol(c, a.x + a.width / 2, a.y + media.height / 2, glyph);
     }
-    if section == Section::Videos
+    let play = section == Section::Videos
         || matches!(section, Section::Photos | Section::Library)
-            && matches!(&row.value,Kind::Page{id,..} if id.starts_with("title."))
-    {
+            && matches!(&row.value, Kind::Page {id, ..} if id.starts_with("title."));
+    if play {
         illustration::play(c, media.right() - 38, media.bottom() - 38);
     }
+    let width = media.width - if play { 58 } else { 0 };
+    progress(c, Area { width, ..media }, row);
     text(
         c,
         &SMALL,

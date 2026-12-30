@@ -180,6 +180,29 @@ fn label(name: &OsStr) -> String {
     }
 }
 
+/// Keep Track 2 before Track 10, including in the play queue. A run
+/// of digits sorts by the number of significant digits, then by the
+/// digits themselves. Even a whole file name of digits needs no parse.
+fn order(name: &str) -> Vec<u8> {
+    let folded = name.to_lowercase();
+    let mut key = Vec::with_capacity(folded.len() + 3);
+    let same = |a: &u8, b: &u8| a.is_ascii_digit() == b.is_ascii_digit();
+    for part in folded.as_bytes().chunk_by(same) {
+        if part[0].is_ascii_digit() {
+            let zeros = part.iter().take_while(|&&b| b == b'0').count();
+            let digits = &part[zeros..];
+            // Labels have at most 128 characters. Retain the ordinary
+            // order of digits relative to spaces, letters and punctuation.
+            key.extend([b'0', digits.len() as u8]);
+            key.extend(digits);
+            key.push(zeros as u8);
+        } else {
+            key.extend(part);
+        }
+    }
+    key
+}
+
 impl Entry {
     pub fn music(&self) -> Result<Music> {
         Path::new(&self.name)
@@ -354,7 +377,7 @@ impl Catalog {
                 return Err(CHANGED);
             }
         }
-        items.sort_by_cached_key(|item| (item.kind != Kind::Folder, item.name.to_lowercase()));
+        items.sort_by_cached_key(|item| (item.kind != Kind::Folder, order(&item.name)));
         self.shelf = Arc::new(entries);
         Ok(items)
     }

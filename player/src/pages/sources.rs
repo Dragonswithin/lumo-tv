@@ -143,7 +143,7 @@ impl Visit {
             let summary = folder.note.as_deref().unwrap_or_default();
             let help = [
                 "Browse folders and supported media. The drive stays read only.",
-                "Browse folders for MP4, MKV and WebM videos.",
+                "Browse folders for MP4, M4V, MOV, MKV and WebM videos.",
                 "Browse folders for JPEG and PNG photos.",
                 "Browse MP3, FLAC, WAV, M4A and AAC music.",
             ][i % 4];

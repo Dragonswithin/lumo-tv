@@ -44,6 +44,21 @@ fn is_mixed(name: &str) -> bool {
     matches!(name, "found" | "added")
 }
 
+/// Reserve both ends of the bar for titles without a saved place.
+/// A server can know the position without knowing the total length.
+fn progress(item: &Item) -> Option<u8> {
+    if !matches!(
+        item.kind,
+        Kind::Film | Kind::Episode | Kind::Video | Kind::Book
+    ) || item.position.is_zero()
+        || item.position >= item.length
+    {
+        return None;
+    }
+    // Even the longest Duration in nanoseconds times 100 fits in u128.
+    Some((100 * item.position.as_nanos() / item.length.as_nanos()).max(1) as u8)
+}
+
 /// In a list of everything, a word has to say what it is. A film has its length instead.
 fn item_row(item: &Item, is_mixed: bool) -> Row {
     if item.kind.is_heard() {
@@ -80,6 +95,7 @@ fn item_row(item: &Item, is_mixed: bool) -> Row {
     )
     .with_help(&words::cut(&about, 240))
     .with_art(item.art.as_deref())
+    .with_progress(progress(item))
 }
 
 /// The base shows it on the whole screen, and Player hears nothing of that.
@@ -117,7 +133,14 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
     ] {
         if let Some(first) = list.first() {
             let row = link(key, label, key, &first.name);
-            let row = row.with_help(&item_row(first, is_mixed(key)).help);
+            let item = item_row(first, is_mixed(key));
+            let row = if matches!(key, "begun" | "heard") {
+                let about = words::list([words::left(first), Some(item.help)]);
+                row.with_help(&words::cut(&about, 240))
+                    .with_progress(item.progress)
+            } else {
+                row.with_help(&item.help)
+            };
             page.rows.push(row.with_art(first.art.as_deref()));
         }
     }

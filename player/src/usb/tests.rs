@@ -145,6 +145,38 @@ fn folders_filters_and_back_keep_only_real_media() {
 }
 
 #[test]
+fn numbered_folders_and_tracks_keep_their_order_on_back_and_in_the_queue() {
+    let room = Volume::new("numbers");
+    let root = room.0.join("0");
+    for name in ["Disc 10", "Disc 2"] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    let names = [
+        "0.mp3",
+        "00.mp3",
+        "2 - 9.mp3",
+        "2 - 10.mp3",
+        "02 - 1.mp3",
+        "10.mp3",
+        "étude 3.mp3",
+        "Étude 11.mp3",
+        "Étude 18446744073709551616.mp3",
+    ];
+    for name in names.iter().rev() {
+        fs::write(root.join(name), b"").unwrap();
+    }
+    let mut files = Catalog::default();
+    let id = files.roots(&room.0, &[FAT]).unwrap().folders.remove(3).id;
+    let songs = files.list(&id).unwrap();
+    assert_eq!(songs[0].name, "Disc 2");
+    assert_eq!(songs[1].name, "Disc 10");
+    let queue = crate::pages::Queue::new(&songs, None).unwrap();
+    assert!(queue.songs.iter().map(|item| item.name.as_str()).eq(names));
+    assert!(files.list(&songs[0].id).unwrap().is_empty());
+    assert_eq!(files.list(&id).unwrap(), songs);
+}
+
+#[test]
 fn a_changed_file_or_a_new_stick_cannot_answer_an_old_row() {
     let room = Volume::new("replace");
     let file = room.0.join("0/clip.mp4");

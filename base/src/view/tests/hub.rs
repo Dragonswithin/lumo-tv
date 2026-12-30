@@ -21,6 +21,7 @@ fn item(id: &str, title: &str, target: &str, summary: &str) -> Item {
             summary: summary.into(),
         },
         art: String::new(),
+        progress: None,
     }
 }
 

@@ -140,6 +140,8 @@ fn home(source: Source) -> Hub {
     rows.push(link("settings", "Settings", ""));
     let mut hub = sample(source.page(), source.name(), "", rows);
     if source == Source::Jellyfin {
+        hub.page.rows[0].progress = Some(46);
+        hub.page.rows[0].help = "49 min left · 2026 · 1 h 32 min".into();
         for i in 0..3 {
             let cover = image(i, [293, 440]);
             hub.page.rows[i].art = cover.name.clone();
@@ -212,6 +214,10 @@ fn collection(which: Section) -> Hub {
         } else {
             link(&number, &name, "").with_help("At the pier")
         };
+        if which == Section::Movies && i < 2 {
+            row.progress = Some([18, 74][i]);
+            row.help = ["1 h 22 min left", "25 min left"][i].into();
+        }
         row.art = format!("art{i}");
         rows.push(row);
         if i < MOST {
@@ -330,6 +336,43 @@ fn changing_focus_or_one_cover_repaints_every_changed_pixel() {
             let old = hub.clone();
             hub.covers.remove(0);
             test(&mut hub, &old);
+        }
+    }
+}
+
+#[test]
+fn a_saved_place_is_visible_on_home_and_shelves_even_without_art() {
+    for mut hub in [
+        home(Source::Jellyfin),
+        collection(Section::Movies),
+        collection(Section::Videos),
+    ] {
+        let layout = Layout::of(&hub).unwrap();
+        let area = layout.damage(0, 0);
+        for _ in 0..2 {
+            let mut canvas = Canvas::new();
+            hub.page.rows[0].progress = None;
+            draw(&hub, &mut canvas);
+            let before = canvas.pixels();
+            let mut previous = 0;
+            for percent in [1, 46, 99] {
+                hub.page.rows[0].progress = Some(percent);
+                draw(&hub, &mut canvas);
+                let after = canvas.pixels();
+                let mut color = 0;
+                for (i, (&old, new)) in before.iter().zip(after).enumerate() {
+                    if old != new {
+                        let x = (i % 1920) as i32;
+                        let y = (i / 1920) as i32;
+                        assert!((area.x..area.right()).contains(&x));
+                        assert!((area.y..area.bottom()).contains(&y));
+                        color += usize::from(new == super::super::MINT);
+                    }
+                }
+                assert!(color > previous, "{percent} percent");
+                previous = color;
+            }
+            hub.covers.clear();
         }
     }
 }

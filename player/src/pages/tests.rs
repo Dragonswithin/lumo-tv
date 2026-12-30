@@ -770,3 +770,54 @@ fn an_episode_leads_to_the_next_one() {
     let film = open(&read(&mut v, &mut s, "begun"), "Blue Hour");
     assert!(!has_next(read(&mut v, &mut s, &film)));
 }
+
+#[test]
+fn resume_cards_keep_the_first_titles_place_on_home_and_individual_places_on_the_shelf() {
+    let mut visit = Visit::new(8);
+    let mut sample = Sample::default();
+    let home = read(&mut visit, &mut sample, "home");
+    let first = &home.rows[0];
+    assert_eq!(first.id, "begun");
+    assert!(first.help.starts_with("49 min left · "));
+    assert_eq!(first.progress, Some(46));
+    assert!(home.rows[1..].iter().all(|row| row.progress.is_none()));
+    let shelf = read(&mut visit, &mut sample, &target(first));
+    assert_eq!(shelf.rows[0].progress, first.progress);
+    assert!(shelf.rows[1].progress.is_some());
+    assert_ne!(shelf.rows[1].progress, first.progress);
+    let movie = open(&shelf, "Blue Hour");
+    read(&mut visit, &mut sample, &movie);
+    action(&mut visit, &mut sample, details::MARK);
+    let home = read(&mut visit, &mut sample, "home");
+    assert_eq!(home.rows[0].progress, shelf.rows[1].progress);
+}
+
+#[test]
+fn only_a_known_unfinished_title_gets_a_progress_bar() {
+    use crate::library::{Item, Kind};
+    let mut film = Item::new("a".into(), Kind::Film, "Film".into());
+    film.length = Duration::MAX;
+    let card = |entry: &Item| {
+        let shelf = shelves::Shelf {
+            name: "list.a".into(),
+            title: "Movies".into(),
+            items: vec![entry.clone()],
+        };
+        shelf.page(None).unwrap().rows[0].progress
+    };
+    assert_eq!(card(&film), None);
+    film.position = Duration::from_nanos(1);
+    assert_eq!(card(&film), Some(1));
+    film.position = film.length - film.position;
+    assert_eq!(card(&film), Some(99));
+    film.position = film.length;
+    assert_eq!(card(&film), None);
+    film.length = Duration::ZERO;
+    assert_eq!(card(&film), None);
+    film.position = Duration::from_secs(20);
+    film.length = Duration::from_secs(80);
+    film.kind = Kind::Folder;
+    assert_eq!(card(&film), None);
+    film.kind = Kind::Video;
+    assert_eq!(card(&film), Some(25));
+}

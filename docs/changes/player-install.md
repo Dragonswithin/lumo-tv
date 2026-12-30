@@ -1490,11 +1490,15 @@ were 640 by 360 at 24 fps over five seconds. Read counters afterwards.
 | TV on `8ef7fd46b6e7`, Cast | 120 | 120 | 120 | 120 | 0 | 13 ms early |
 
 The guest used the [short end rule](movie-completion.md#how-short-can-a-successful-end-be)
-after the counter stopped at 118. Its decoder model can hold reordered
-pictures until a further call. The source has two pictures of
-reordering. The counts fit that explanation, but the input path also
-changed. Keep the missing handoffs open. Check a MOV from a separate
-USB drive on the TV. Cast finished with the same guard count of one.
+after the counter stopped at 118. In a host check of the guest's
+decoder model on the same AVC bytes, the end of input gave 119
+coded pictures and 117 available to display. Flushing the parser
+gave 120 and 118. Draining the decoder then released the last two
+in display order, coded pictures 119 and 117 counting from zero.
+All 120 were distinct. The guest engine can wait for another call
+between those steps. This reproduces the count, leaving open whether
+the guest actually stopped there. Check a MOV from a separate USB
+drive on the TV. Cast finished with the same guard count of one.
 
 The TV kept `c4087d252c5a`, both accounts and Web Engine. From
 the Immich source, Recent Photos opened in 737 ms, the first
@@ -1505,3 +1509,45 @@ reached 15,008 KiB. No image was recorded. The photo itself,
 its orientation tag and the panel appearance were not inspected.
 Exit returned to HDMI-5 at 1080p120 SDR, low latency on, sound muted,
 guard zero. No trial left pending.
+
+## Progress on Player cards
+
+On `c4087d252c5a`, a Continue Watching card named the first title
+and its shelf could show the time left. Use the position and
+duration already in that list for a bar on the first card and
+each unfinished movie, episode, video or book cover. Round down
+to whole percent, reserving a visible sliver at either end. A
+missing duration, a zero position or a position at or past the
+end gives no bar. A book split across files can lack a whole-book
+duration. Keep the position private to Player. Hub's home page
+gets no titles or activity from this change.
+
+The [page reader](../../line/src/page.rs) ignores invalid percentages.
+Pages from an earlier version omit the field. Player sends it with
+the first two Continue cards and the titles themselves. Showing
+progress adds no request to the server. A 92-minute sample film
+after 43 minutes showed 46 percent and 49 minutes left. Marking
+it watched moved the next title into its place. A book gave 26
+percent on both pages. Synthetic screens at 1, 46 and 99 percent
+showed longer bars within the same tile with or without cover art.
+Redrawing after focus and artwork changes matched the complete
+frame. A narrow card drops the last detail to fit. The focused
+card keeps its full description below.
+
+## Numbered files and folders
+
+The old USB order put Track 10 before Track 2. Keep folders before
+files and compare numbers in names by value. When the value is
+equal, the shorter spelling comes first. The [reader](../../player/src/usb/files.rs)
+uses the same order for the shelf and the play queue. It never
+renames anything. Tests covered leading zeroes, accented capitals,
+multiple numbers, a number larger than a 64-bit integer and Back.
+
+On a computer, create 5,000 empty files named Track 5000.mp3
+through Track 1.mp3 in descending order. Open Music three times,
+read the index and each group through Player's page format, then
+check Play and selecting track 169. All 15,000 positions and IDs
+matched. Each visit had 90 groups. In a test build at optimization
+level 1, scanning and sorting averaged 11.67 ms, the index 0.34 ms
+and a group 0.12 ms with a maximum of 1.76 ms. These times exclude
+drawing, playback and the TV's USB connection.

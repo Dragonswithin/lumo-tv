@@ -207,6 +207,9 @@ fn a_book_that_somebody_has_begun_is_on_the_first_page() {
     assert!(!titles(&watching).contains(&"The Salt Road"));
     let list = read(&mut v, &mut s, &open(&home, "Continue Listening"));
     assert_eq!(titles(&list), ["The Salt Road"]);
+    assert_eq!(home.rows[1].progress, Some(26));
+    assert_eq!(list.rows[0].progress, home.rows[1].progress);
+    assert!(home.rows[1].help.starts_with("1 h 30 min left"));
     // The list goes with its first page, also if it was the last one open.
     v.stopped("", Duration::ZERO, false);
     s.report(Moment::Ends, Duration::from_secs(7_260)).unwrap();

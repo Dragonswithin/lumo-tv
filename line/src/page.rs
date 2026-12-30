@@ -21,7 +21,8 @@
 //!   `Value`: `"fact":"text"`, `"opens":"ID"` with a `"summary"`, `"switch":true`,
 //!   `"chosen":true` with a `"note"`, `"asks":"title"` with `"text"`, `"shortest"`,
 //!   `"longest"` and `"secret"`, `"leaves":true`, `"photo":"NAME"` with `"number"` and `"count"`, or
-//!   nothing for an action. An optional `"art"` is the name of a picture of what the row is about. Only `player::art` knows how it comes.
+//!   nothing for an action. An optional `"art"` names a picture, supplied by `player::art`.
+//!   An optional `"progress"` is the percentage of a title already played, from 1 to 99.
 //!
 //! The second one ends when the program has taken it. If the effect takes longer, the page
 //! shows it. `{"go":"ID"}` before the end names the page that has to be on the screen now,
@@ -64,6 +65,8 @@ pub struct Row {
     pub value: Value,
     /// The name of its picture, or nothing.
     pub art: String,
+    /// How far into an unfinished title, when known. Older pages omit it.
+    pub progress: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,6 +125,7 @@ impl Row {
             obstacle: String::new(),
             value,
             art: String::new(),
+            progress: None,
         }
     }
 
@@ -135,6 +139,13 @@ impl Row {
     pub fn with_art(self, art: Option<&str>) -> Self {
         Self {
             art: art.unwrap_or_default().into(),
+            ..self
+        }
+    }
+
+    pub fn with_progress(self, progress: Option<u8>) -> Self {
+        Self {
+            progress: progress.filter(|p| (1..=99).contains(p)),
             ..self
         }
     }
@@ -174,6 +185,9 @@ impl Row {
         }
         if !self.art.is_empty() {
             fields.push(("art", self.art.as_str().into()));
+        }
+        if let Some(percent @ 1..=99) = self.progress {
+            fields.push(("progress", i64::from(percent).into()));
         }
         Json::Object(fields).to_string()
     }
@@ -227,6 +241,9 @@ impl Row {
             obstacle: fields.clean("obstacle", LONGEST_HELP),
             value,
             art: art(fields),
+            progress: count("progress")
+                .filter(|n| (1..=99).contains(n))
+                .map(|n| n as u8),
         })
     }
 }
@@ -481,6 +498,21 @@ mod tests {
         let greeting = "{\"state\":{\"used\":\"cable\"}}";
         lines.insert(0, greeting.into());
         assert_eq!(Page::read(&lines, "wifi"), Some(wifi()));
+    }
+
+    #[test]
+    fn an_optional_percentage_never_changes_the_action() {
+        let row = Row::new("resume", "Resume", Value::Action);
+        let read = |s: &str| Row::read(&Fields::read(s).unwrap()).unwrap();
+        assert!(!row.line().contains("progress"));
+        for n in [1, 35, 99] {
+            let card = row.clone().with_progress(Some(n));
+            assert_eq!(read(&card.line()), card);
+        }
+        for bad in ["-1", "0", "100", "257", "null", "true", r#""50""#] {
+            let s = format!(r#"{{"row":"resume","title":"Resume","progress":{bad}}}"#);
+            assert_eq!(read(&s), row);
+        }
     }
 
     #[test]

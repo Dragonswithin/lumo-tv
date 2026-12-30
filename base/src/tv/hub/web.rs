@@ -201,6 +201,7 @@ impl Tv {
                     summary: detail.into(),
                 },
                 art: String::new(),
+                progress: None,
             });
         };
         add(
@@ -244,6 +245,7 @@ impl Tv {
                 obstacle: String::new(),
                 value: Value::Page { id: "tv.account".into(), summary: "Saved".into() },
                 art: String::new(),
+                progress: None,
             });
         }
         visit.offer_player(enabled);
@@ -286,6 +288,7 @@ impl Tv {
                 summary: String::new(),
             },
             art: String::new(),
+            progress: None,
         };
         let review = Page {
             title,

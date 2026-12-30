@@ -27,6 +27,11 @@ go down to **Settings** to add another one or manage sign-ins.
 | Navidrome | Artists, albums, playlists and other music lists on a Subsonic server. |
 | [USB Drive](#usb-drive) | Browse All Files, Videos, Photos or Music. Each choice keeps your folders. |
 
+In Jellyfin, a mint bar on a cover shows how far you got when
+the server knows both your position and the length. Continue Watching
+and Continue Listening show the first title's time left. Open either
+one to see the [individual titles](changes/player-install.md#progress-on-player-cards).
+
 Use the arrows to move within a gallery. Up from the first row of a
 server reaches **Search** and **Settings**. Search stays in that source.
 A long collection has an index with one cover and the range of names
@@ -90,6 +95,8 @@ A camera can store a rotation instruction instead of upright frames.
 Player can turn JPEG photos. A rotated movie still needs an upright
 copy. When offered, **Play Without Sound** plays just the video.
 
+Folders come first. [Numbers in names](changes/player-install.md#numbered-files-and-folders)
+keep their order in the queue, so Track 2 plays before Track 10.
 Choose Music to keep the folders and show only songs. In a folder
 with several songs, choose Play to start from the first song, Shuffle
 for a different order or select the song to start with. M4A needs a
@@ -549,8 +556,8 @@ preroll after a jump. They cannot establish what the panel showed.
 
 ## Later work
 
-Measure navigation on a large library and show progress on resume cards.
-Keep focus and movement at one refresh per step. Add the other
+Measure navigation on a large library on the reference TV, including
+the wait for artwork. Keep focus and movement at one refresh per step. Add the other
 [planned servers](roadmap.md#lumo-player) individually. Show the
 subtitles of a disc over the original picture, without a conversion.
 

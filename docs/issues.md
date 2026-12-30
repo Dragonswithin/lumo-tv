@@ -103,8 +103,9 @@ and the earlier manager comparison have different scope.
   opened and finished after a jump past the four GiB offset on ARM.
   In the [camera check](changes/player-install.md#camera-media-in-the-arm-guest-and-on-the-tv),
   the 12-megapixel JPEG appeared upright. USB MOV in the guest counted
-  118 of 120 pictures. Cast on the TV counted 120 from the same video.
-  Check actual files on a separate drive on the TV.
+  118 of 120 pictures. The model alone released the last two when
+  drained. Cast on the TV counted 120 from the same video. Check
+  actual files on a separate drive on the TV.
 * [Litefin in a host browser](changes/web.md#back-after-seeking-in-litefin)
   returned to the second movie after playback. A longer film resumed at
   40.96 s in a fresh browser session. The [menu observer](changes/web.md#back-from-a-litefin-track-menu)
@@ -112,12 +113,11 @@ and the earlier manager comparison have different scope.
   the host. [Changing audio while paused](changes/web.md#keeping-pause-when-switching-litefin-audio)
   now keeps Pause and saves the position in the browser. [Text on a
   paused picture](changes/web.md#changing-subtitles-on-a-paused-picture-in-litefin)
-  changed languages and survived both soundtrack changes. The [Litefin
-  package on the TV](changes/web.md#updating-litefin-on-the-existing-web-engine)
-  now includes those Pause and conversion changes. Back through track
-  choices still needs a newer viewer. Verify
-  sign-in, navigation, subtitles, tracks, seeking, resume and row
-  restoration with the remote and on the panel.
+  changed languages and survived both soundtrack changes. The [earlier
+  TV package](changes/web.md#updating-litefin-on-the-existing-web-engine)
+  included the Pause and conversion changes. Both standalone web
+  clients have since been removed from the reference TV. Continue
+  Jellyfin and Immich checks in [Lumo Player](lumo-player.md).
   The [Web movie sink](changes/web.md#picture-counts-from-base) now
   accepts measured picture counts. [Three seeks on the TV](changes/web-streaming.md#web-file-ends-and-paused-seeks-on-7d82fd6c703e)
   counted two more pictures shown than decoded, including both
@@ -134,8 +134,9 @@ and the earlier manager comparison have different scope.
   [Immich Lite](changes/web.md#back-from-a-photo) restored the same thumbnail and
   album in an isolated browser. Offline sign-out also survived a
   [fresh session](changes/web.md#reopening-a-photo-library).
-  Verify those actions and online server revocation on the TV. Measure Web
-  response against 150 ms median and 300 ms at the 95th percentile.
+  Those Web checks and server revocation remain unverified on the
+  TV. Measure Web response against 150 ms median and 300 ms at the
+  95th percentile.
 * [Hub identifies the bundled apps](changes/hub.md#recognizing-an-installed-package-and-its-update).
   Independent publishers and approval of catalog delivery remain open.
   Check optional apps through install, permissions, PIN, launch, suspension,
