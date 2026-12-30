@@ -51,7 +51,7 @@ fn outset(area: Area, by: i32) -> Area {
     )
 }
 
-fn place(index: usize, count: usize) -> Area {
+pub(super) fn place(index: usize, count: usize) -> Area {
     let at = |n: usize, total: usize, y, height| {
         let step = (SAFE.width + GAP) / total as i32;
         Area::new(SAFE.x + n as i32 * step, y, step - GAP, height)

@@ -27,6 +27,8 @@ mod menu;
 mod page;
 mod part;
 mod pin;
+mod pointer;
+pub(crate) use pointer::{Target, Targets};
 mod row;
 mod sheet;
 mod style;
@@ -126,6 +128,7 @@ pub enum State {
 #[derive(Default)]
 pub struct View {
     hub: Stage,
+    cursor: pointer::Cursor,
     /// From where the last picture comes, if it pushes the one before off the screen, and
     /// how many rows of the screen move for that.
     turn: Option<(Side, usize)>,
@@ -404,6 +407,7 @@ impl View {
             mut areas, spare, ..
         } = change;
         self.spare = spare;
+        self.cursor.update(&mut areas);
         areas.retain(|area| !canvas.visible(*area).is_empty());
         let earliest = if movie {
             controls_at + PICTURE
@@ -477,6 +481,7 @@ impl View {
         self.pin.draw(canvas);
         self.notice.draw(canvas);
         self.volume.draw(canvas);
+        self.cursor.draw(canvas);
     }
 }
 

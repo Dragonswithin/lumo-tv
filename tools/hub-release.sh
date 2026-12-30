@@ -6,7 +6,7 @@ set -euo pipefail
 umask 077
 export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
-[[ $mode == --base || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
+[[ $mode == --base || $mode == --base-hub || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ||
@@ -135,11 +135,16 @@ elif [[ $mode == --player-* ]]; then
         install -m 755 -t "$files/additions" -- "$binaries/lumo-player"
         install -m 644 "$binaries/ca-certificates-COPYRIGHT" "$files/additions/Player-CA-COPYRIGHT"
     fi
-elif [[ $mode == --hub-program ]]; then
+elif [[ $mode == --hub-program || $mode == --base-hub ]]; then
     [[ -s $files/lumo-hub ]] || stop 'Install Hub before updating its program.'
     [[ -f $binaries/lumo-hub && -s $binaries/lumo-hub && ! -L $binaries/lumo-hub ]] ||
         stop 'Expected a fresh Hub program.'
     install -m 755 -t "$files" -- "$binaries/lumo-hub"
+    if [[ $mode == --base-hub ]]; then
+        [[ -s $binaries/lumo-base && -f $binaries/lumo-base && ! -L $binaries/lumo-base ]] ||
+            stop 'Expected a fresh Base program.'
+        install -m 755 -t "$files" -- "$binaries/lumo-base"
+    fi
 elif [[ $mode == --network ]]; then
     install -m 755 -t "$files" -- "$binaries/lumo-net"
 elif [[ $mode == --phone ]]; then

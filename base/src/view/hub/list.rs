@@ -169,6 +169,14 @@ impl List {
         }
     }
 
+    pub(super) fn targets(&self, mut add: impl FnMut(Area, usize)) {
+        self.sheet.targets(|area, i, _| {
+            if let Some(i) = i {
+                add(area, i);
+            }
+        });
+    }
+
     /// Where the parts are on this page.
     fn places(&self) -> [Area; 3] {
         if self.poster.is_some() { BELOW } else { PARTS }

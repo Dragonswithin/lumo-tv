@@ -52,6 +52,16 @@ fn button(c: &mut Canvas, area: Area, row: &Item, active: bool) {
 }
 
 impl Layout {
+    pub(in crate::view::hub) fn targets(self, focus: usize, mut add: impl FnMut(Area, usize)) {
+        let cells = self.window(focus);
+        for i in cells.clone() {
+            add(self.cell(i, cells.start), i);
+        }
+        for i in self.cells..self.cells + self.tools {
+            add(self.tool(i), i);
+        }
+    }
+
     fn tool(self, at: usize) -> Area {
         match self.page {
             Page::Home(Source::Usb) => Area::new(SAFE.right() - 274, 157, 274, 72),

@@ -322,6 +322,12 @@ impl Tv {
         ])
     }
 
+    pub(in crate::tv) fn change_track(&mut self, next: bool, now: Instant) {
+        if let Some((id, _, _)) = self.transport_item() {
+            self.control_player(&id, if next { Order::Next } else { Order::Previous }, now);
+        }
+    }
+
     pub(in crate::tv) fn control_player(
         &mut self,
         id: &str,

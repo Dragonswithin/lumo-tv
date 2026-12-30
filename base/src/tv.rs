@@ -47,6 +47,7 @@ mod bar;
 mod casting;
 mod clock;
 mod film;
+mod hid;
 mod hub;
 pub use hub::{PhotoWords, PlayerPhoto, PlayerPicture};
 pub(crate) mod locks;
@@ -192,6 +193,7 @@ pub struct Tv {
     pin: Option<PairingPrompt>,
     volume_until: Option<Instant>,
     label_until: Option<Instant>,
+    pointer: hid::Pointer,
     held: Option<Held>,
     timers: Timers,
     time: clock::Known,
@@ -243,6 +245,7 @@ impl Tv {
             pin: None,
             volume_until: None,
             label_until: None,
+            pointer: hid::Pointer::default(),
             held: None,
             timers: Timers::new(now),
             time: clock::Known::default(),
@@ -414,6 +417,7 @@ impl Tv {
 
     /// Off in the way that a person has chosen. The state is the same for both ways.
     fn switch_off(&mut self, now: Instant) -> Order {
+        self.pointer.hide();
         self.leave_sound_bar();
         self.players.leave();
         self.note_time();
@@ -645,6 +649,7 @@ impl Tv {
 
     /// A key went down.
     pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
+        self.pointer.hide();
         // The viewer takes over the page they can see. A delayed phone
         // confirmation can no longer act after even a single key press.
         if let Some(visit) = &mut self.hub {
@@ -709,6 +714,7 @@ impl Tv {
 
     /// Let the time pass: repeat a held key once and close what is over.
     pub fn pass(&mut self, now: Instant) -> Option<Order> {
+        self.pointer.expire(now);
         self.time.pass(now);
         self.pin_pause.take_if(|until| *until <= now);
         self.check_hub_time(now);
@@ -788,6 +794,7 @@ impl Tv {
         }
         [
             self.bar.next(),
+            self.pointer.until,
             self.players.next(),
             self.volume_until,
             self.label_until,

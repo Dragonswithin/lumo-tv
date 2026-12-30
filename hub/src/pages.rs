@@ -449,7 +449,7 @@ impl Hub {
                     tip(
                         "arrows",
                         "Arrows and OK",
-                        "Move with the arrows. Press OK to open the highlighted item.",
+                        "In web apps use arrows, Enter, Escape and the wheel, and type in an open text box.",
                     ),
                     tip(
                         "exit",

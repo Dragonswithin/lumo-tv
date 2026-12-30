@@ -58,6 +58,20 @@ impl Dock {
         Area::new(LEFT + PITCH * card as i32, BOTTOM - height, width, height)
     }
 
+    pub(super) fn targets(&self, out: &mut super::Targets) {
+        let mut add = |area, card| out.push((area, super::Target::Input(card)));
+        for (i, socket) in self.choice.sockets.iter().enumerate() {
+            add(self.card(i), Card::Socket(socket.input));
+        }
+        add(self.card(self.menu()), Card::Menu);
+        if self.choice.hub.is_some() {
+            add(self.hub(), Card::Hub);
+        }
+        if self.choice.has_cast {
+            add(self.cast(), Card::Socket(Input::CAST));
+        }
+    }
+
     fn menu(&self) -> usize {
         self.choice.sockets.len()
     }

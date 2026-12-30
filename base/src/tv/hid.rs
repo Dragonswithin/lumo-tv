@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Local input belongs to the visible controls. Only a fresh motion can
+//! point at a row. A redraw, timeout or a key on another remote never can.
+use super::{Key, Order, Tv};
+use crate::controller::Press;
+use crate::hid::{Button, Event};
+use crate::view::{Scene, Target, Targets, View};
+use crate::{HEIGHT, WIDTH};
+use std::time::{Duration, Instant};
+
+const STAYS: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Debug)]
+pub(super) struct Pointer {
+    x: i32,
+    y: i32,
+    pub(super) until: Option<Instant>,
+    down: Option<Target>,
+    targets: Targets,
+    wheel: [i32; 2],
+}
+
+impl Default for Pointer {
+    fn default() -> Self {
+        Self {
+            x: WIDTH as i32 / 2,
+            y: HEIGHT as i32 / 2,
+            until: None,
+            down: None,
+            targets: vec![],
+            wheel: [0; 2],
+        }
+    }
+}
+
+impl Pointer {
+    pub(super) fn hide(&mut self) {
+        self.until = None;
+        self.down = None;
+        self.wheel = [0; 2];
+    }
+
+    pub(super) fn expire(&mut self, now: Instant) {
+        if self.until.is_some_and(|end| now >= end) {
+            self.hide();
+        }
+    }
+
+    fn target(&self) -> Option<Target> {
+        self.targets.iter().rev().find_map(|(a, t)| {
+            ((a.x..a.right()).contains(&self.x) && (a.y..a.bottom()).contains(&self.y))
+                .then_some(*t)
+        })
+    }
+
+    // Fine wheels can send several small reports for a single notch.
+    // Limit a burst to one navigation per picture, with no delayed actions.
+    fn roll(&mut self, x: i32, y: i32) -> Option<Key> {
+        for (i, d) in [x, y].into_iter().enumerate() {
+            self.wheel[i] = self.wheel[i].saturating_add(d);
+        }
+        let [x, y] = self.wheel;
+        self.wheel = [x % 120, y % 120];
+        match (x / 120, y / 120) {
+            (_, 1..) => Some(Key::Up),
+            (_, ..=-1) => Some(Key::Down),
+            (1.., _) => Some(Key::Right),
+            (..=-1, _) => Some(Key::Left),
+            _ => None,
+        }
+    }
+}
+
+impl Tv {
+    fn accepts_pointer(&self) -> bool {
+        self.screen_on()
+            && self.pin.is_none()
+            && self.keyboard().is_none()
+            && (self.choice.is_some()
+                || self
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| !m.is_hidden() && m.is_list())
+                || self.menu.is_none() && self.hub.is_some() && self.web_visit().is_none())
+    }
+
+    pub(crate) fn pointer(&self) -> Option<(i32, i32)> {
+        self.pointer.until?;
+        self.accepts_pointer()
+            .then_some((self.pointer.x, self.pointer.y))
+    }
+
+    pub(crate) fn pointer_frame(&mut self, view: &View, scene: &Scene) {
+        if !self.accepts_pointer() {
+            self.pointer.hide();
+            self.pointer.targets.clear();
+            return;
+        }
+        view.targets(scene, &mut self.pointer.targets);
+        if self.pointer.down != self.pointer.target() {
+            self.pointer.down = None;
+        }
+    }
+
+    fn point_at(&mut self, target: Target, click: bool, now: Instant) -> bool {
+        match target {
+            Target::Input(card) if self.choice.is_some() && self.cards().contains(&card) => {
+                self.open(card, false, now);
+                true
+            }
+            Target::Menu(depth, row, identity) if self.choice.is_none() => {
+                let Some(menu) = self.menu.as_ref() else {
+                    return false;
+                };
+                let page = crate::language::speak(self.language(), || menu.page(self));
+                if page.depth != depth || page.identity(row) != Some(identity) {
+                    return false;
+                }
+                self.menu
+                    .as_mut()
+                    .is_some_and(|m| m.point_to(depth, row, now))
+            }
+            Target::Row(ticket, i) if click && self.hub_ready() => self.point_to_row(ticket, i),
+            Target::Media(ticket) if click && self.hub_ready() => self.hub_ticket == ticket,
+            _ => false,
+        }
+    }
+
+    /// The keyboard reports its own repeats. Never arm the independent
+    /// repeat timer for a local press, even if the receiver is pulled out.
+    fn local_tap(&mut self, key: Key, now: Instant) -> Option<Order> {
+        let order = self.press(key, now);
+        self.release();
+        order
+    }
+
+    fn edit_local(&mut self, event: Event, now: Instant) -> Option<Order> {
+        self.pointer.hide();
+        let finish = if let Some(m) = &mut self.menu {
+            m.local_entry(event, now)
+        } else if self.player_keyboard().is_some() {
+            self.player_edit(event, now)
+        } else {
+            self.web_edit(event, now)
+        };
+        if finish {
+            self.local_tap(Key::Ok, now)
+        } else {
+            None
+        }
+    }
+
+    fn roll(&mut self, x: i32, y: i32, now: Instant) -> Option<Order> {
+        let key = self.pointer.roll(x, y)?;
+        self.pointer.down = None;
+        if self.menu.is_none() && self.choice.is_none() && self.hub.is_some() {
+            let key = match key {
+                Key::Up | Key::Left if self.film_has_keys() => Key::Rewind,
+                Key::Down | Key::Right if self.film_has_keys() => Key::Forward,
+                _ => key,
+            };
+            return self.act_in_hub(key, true, now);
+        }
+        let key = if self.choice.is_some() {
+            if matches!(key, Key::Down | Key::Right) {
+                Key::Right
+            } else {
+                Key::Left
+            }
+        } else if matches!(key, Key::Down | Key::Right) {
+            Key::Down
+        } else {
+            Key::Up
+        };
+        self.act(key, None, now)
+    }
+
+    /// One event from a local device. There is no text buffer outside
+    /// the editor, and no delivery behind a pairing prompt.
+    pub fn hid(&mut self, event: Event, now: Instant) -> Option<Order> {
+        use Press::{Down, Held, Up};
+        if event == Event::Cancel {
+            self.pointer.hide();
+            return None;
+        }
+        self.pointer.expire(now);
+        if self.asleep || self.pin.is_some() && event != Event::Key(Key::Back, Down) {
+            return None;
+        }
+        let pointer = self.accepts_pointer();
+        let web = self.web_visit().is_some() && self.hub_ready() && !self.is_typing();
+        match event {
+            Event::Key(_, Up) | Event::Motion { dx: 0, dy: 0 } | Event::Wheel { x: 0, y: 0 } => {
+                return None;
+            }
+            Event::Key(Key::Sleep | Key::Power | Key::On | Key::Off, _) => return None,
+            Event::Key(k, Held) if !matches!(k, Key::Up | Key::Down | Key::Left | Key::Right) => {
+                return None;
+            }
+            Event::Key(Key::PlayPause, _) if self.is_open() && !self.film_has_keys() => {
+                return None;
+            }
+            Event::Motion { .. } | Event::Button(..) if !pointer => return None,
+            Event::Wheel { .. } if !pointer && !web => return None,
+            Event::Text(_) | Event::Delete | Event::Backspace if !self.is_typing() => return None,
+            _ => {}
+        }
+        if let Some(visit) = &mut self.hub {
+            visit.forget_shortcut();
+        }
+        self.casting.used(now);
+        if self.timers.key(now) {
+            self.pointer.hide();
+            self.say("The TV stays on.", now);
+            return None;
+        }
+        if self.is_typing()
+            && matches!(
+                event,
+                Event::Text(_)
+                    | Event::Delete
+                    | Event::Backspace
+                    | Event::Key(Key::Back | Key::Ok | Key::Left | Key::Right, _)
+            )
+        {
+            return self.edit_local(event, now);
+        }
+        match event {
+            Event::Motion { dx, dy } => {
+                let p = &mut self.pointer;
+                p.x = p.x.saturating_add(dx).clamp(0, WIDTH as i32 - 1);
+                p.y = p.y.saturating_add(dy).clamp(0, HEIGHT as i32 - 1);
+                p.until = Some(now + STAYS);
+                if p.target() != p.down {
+                    p.down = None;
+                }
+                if let Some(target) = p.target() {
+                    self.point_at(target, false, now);
+                }
+            }
+            Event::Button(Button::Left, Down) if self.pointer.until.is_some() => {
+                self.pointer.down = self.pointer.target();
+            }
+            Event::Button(Button::Left, Up) => {
+                let target = self.pointer.down.take()?;
+                if self.pointer.target() == Some(target) && self.point_at(target, true, now) {
+                    let order = self.local_tap(Key::Ok, now);
+                    if self.accepts_pointer() {
+                        self.pointer.until = Some(now + STAYS);
+                    }
+                    return order;
+                }
+            }
+            Event::Button(Button::Back | Button::Right, Down) => {
+                return self.local_tap(Key::Back, now);
+            }
+            Event::Wheel { x, y } => return self.roll(x, y, now),
+            Event::Key(k, _) => return self.local_tap(k, now),
+            Event::Tab { reverse } => {
+                return self.local_tap(if reverse { Key::Up } else { Key::Down }, now);
+            }
+            Event::Next | Event::Previous if self.film_has_keys() => {
+                self.pointer.hide();
+                self.change_track(event == Event::Next, now);
+            }
+            _ => {}
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::Canvas;
+    use crate::input::{Card, Input};
+    use crate::screen::scene;
+    use crate::settings::Settings;
+    use Press::{Down, Up};
+
+    fn render(tv: &mut Tv, now: Instant) {
+        let mut view = View::new();
+        let mut canvas = Canvas::new();
+        let scene = scene(tv, false);
+        for millis in [0, 300, 600, 900] {
+            view.draw(&mut canvas, &scene, now + Duration::from_millis(millis));
+        }
+        tv.pointer_frame(&view, &scene);
+    }
+
+    fn point(tv: &mut Tv, find: impl Fn(Target) -> bool, now: Instant) {
+        let area = tv.pointer.targets.iter().find(|(_, t)| find(*t)).unwrap().0;
+        tv.hid(
+            Event::Motion {
+                dx: area.x + area.width / 2 - tv.pointer.x,
+                dy: area.y + area.height / 2 - tv.pointer.y,
+            },
+            now,
+        );
+    }
+
+    #[test]
+    fn only_motion_can_hover_and_a_hidden_click_cannot_choose() {
+        let now = Instant::now();
+        let mut tv = Tv::new(Settings::default(), now);
+        tv.hid(Event::Key(Key::Menu, Down), now);
+        render(&mut tv, now);
+        let focus = |t: &Tv| t.menu().unwrap().page(t).focus;
+        let second = |t| matches!(t, Target::Menu(0, Some(1), _));
+        point(&mut tv, second, now);
+        assert_eq!(focus(&tv), Some(1));
+        tv.pass(now + STAYS);
+        assert!(tv.pointer().is_none());
+        tv.press(Key::Down, now + STAYS);
+        tv.release();
+        render(&mut tv, now + STAYS);
+        for e in [
+            Event::Motion { dx: 0, dy: 0 },
+            Event::Button(Button::Left, Down),
+            Event::Button(Button::Left, Up),
+        ] {
+            tv.hid(e, now + STAYS);
+        }
+        assert_eq!(focus(&tv), Some(2));
+        assert_eq!(tv.menu().unwrap().page(&tv).depth, 0);
+        tv.hid(Event::Wheel { x: 0, y: 60 }, now + STAYS);
+        assert_eq!(focus(&tv), Some(2));
+        tv.hid(Event::Wheel { x: 0, y: 60 }, now + STAYS);
+        assert_eq!(focus(&tv), Some(1));
+    }
+
+    #[test]
+    fn removal_cancels_click_and_a_new_click_selects_the_card() {
+        let now = Instant::now();
+        let mut tv = Tv::new(Settings::default(), now);
+        tv.press(Key::Input, now);
+        render(&mut tv, now);
+        let input = Input::hdmi(2).unwrap();
+        point(&mut tv, |t| t == Target::Input(Card::Socket(input)), now);
+        let button = |p| Event::Button(Button::Left, p);
+        for e in [button(Down), Event::Cancel, button(Up)] {
+            assert!(tv.hid(e, now).is_none());
+        }
+        assert_ne!(tv.input(), input);
+        tv.hid(Event::Motion { dx: 1, dy: 0 }, now);
+        tv.hid(button(Down), now);
+        assert_eq!(tv.hid(button(Up), now), Some(Order::Show(input)));
+        assert!(tv.pointer().is_none());
+    }
+
+    #[test]
+    fn no_wake_repeats_or_power_from_an_accessory() {
+        let now = Instant::now();
+        let mut tv = Tv::new(Settings::default(), now);
+        for k in [Key::Off, Key::Sleep, Key::Power] {
+            assert!(tv.hid(Event::Key(k, Down), now).is_none());
+        }
+        tv.hid(Event::Key(Key::Menu, Down), now);
+        tv.hid(Event::Key(Key::Down, Down), now);
+        tv.pass(now + Duration::from_secs(1));
+        assert_eq!(tv.menu().unwrap().page(&tv).focus, Some(1));
+        assert!(tv.held.is_none());
+        tv.press(Key::Off, now);
+        tv.hid(Event::Key(Key::Home, Down), now);
+        assert!(tv.is_asleep());
+    }
+}

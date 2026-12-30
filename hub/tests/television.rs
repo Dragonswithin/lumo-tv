@@ -782,3 +782,31 @@ fn a_paired_shortcut_only_opens_the_presented_enabled_package() {
         ]
     );
 }
+
+#[test]
+fn pointer_chooses_a_drawn_card_and_cannot_activate_its_replacement() {
+    use lumo_base::controller::Press;
+    use lumo_base::hid::{Button as Mouse, Event};
+    let mut room = Room::new("pointer");
+    room.keys("home");
+    let mut view = View::new();
+    let mut canvas = Canvas::new();
+    let frame = room.frame();
+    for _ in 0..6 {
+        room.now += Duration::from_millis(300);
+        view.draw(&mut canvas, &frame, room.now);
+    }
+    lumo_base::screen::acknowledge(&mut room.tv, &view, &frame, None);
+    let mouse = |p| Event::Button(Mouse::Left, p);
+    room.tv.hid(Event::Motion { dx: -410, dy: -78 }, room.now);
+    room.tv.hid(mouse(Press::Down), room.now);
+    room.tv.hid(mouse(Press::Up), room.now);
+    room.show();
+    room.at("devices", "hdmi1");
+    // The last painted image was still the first page. No second
+    // click on that stale geometry may choose an input here.
+    room.tv.hid(mouse(Press::Down), room.now);
+    room.tv.hid(mouse(Press::Up), room.now);
+    room.show();
+    room.at("devices", "hdmi1");
+}

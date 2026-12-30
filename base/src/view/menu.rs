@@ -57,6 +57,14 @@ pub struct Menu {
 }
 
 impl Menu {
+    pub(super) fn targets(&self, out: &mut super::Targets) {
+        if self.other.is_none() && self.alone == 0.0 {
+            self.sheet.targets(|area, i, identity| {
+                out.push((area, super::Target::Menu(self.sheet.depth(), i, identity)))
+            });
+        }
+    }
+
     /// See `Page::floor`.
     pub fn floor(&self) -> usize {
         self.sheet.floor()

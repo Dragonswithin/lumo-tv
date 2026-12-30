@@ -239,6 +239,28 @@ impl Menu {
         self.typing.as_ref().map(|typing| &typing.keyboard)
     }
 
+    pub(crate) fn local_entry(&mut self, event: crate::hid::Event, now: Instant) -> bool {
+        let Some(typing) = self.typing.as_mut() else {
+            return false;
+        };
+        self.until = now + typing.stays();
+        typing.keyboard.edit(event, now)
+    }
+
+    pub(crate) fn point_to(&mut self, depth: usize, row: Option<usize>, now: Instant) -> bool {
+        if self.pages.len() != depth + 1
+            || !self.is_list()
+            || self.is_hidden()
+            || self.is_opening()
+            || self.typing.is_some()
+        {
+            return false;
+        }
+        self.pages[depth].1 = row;
+        self.until = now + STAYS;
+        true
+    }
+
     /// Take text that somebody types elsewhere, such as on a phone. The answer is whether
     /// the TV waits for any.
     pub fn take_text(&mut self, text: &str, now: Instant) -> bool {

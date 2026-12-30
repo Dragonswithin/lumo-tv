@@ -75,6 +75,7 @@ impl Screen {
             self.view.expect_hub();
         }
         self.keyboard = tv.keyboard().cloned();
+        self.view.cursor(tv.pointer());
         self.scene_cost.add(start.elapsed());
     }
 
@@ -213,6 +214,7 @@ impl Screen {
 
 /// Only the frontmost control can acknowledge a successful draw.
 pub fn acknowledge(tv: &mut Tv, view: &View, scene: &Scene, keyboard: Option<&Keyboard>) {
+    tv.pointer_frame(view, scene);
     if let Some(keyboard) = keyboard {
         if view.hub_keyboard_shown() {
             tv.player_editor_shown(scene, keyboard);

@@ -277,6 +277,20 @@ impl Sheet {
         self.page.clone_from(page);
     }
 
+    pub(super) fn targets(&self, mut mut_target: impl FnMut(Area, Option<usize>, u64)) {
+        if !self.page.alone {
+            let mut add = |area, row| {
+                if let Some(id) = self.page.identity(row) {
+                    mut_target(area, row, id)
+                }
+            };
+            add(TITLE, None);
+            for i in self.rows(LIST) {
+                add(self.row(i).common(LIST), Some(i));
+            }
+        }
+    }
+
     /// Where a row is on the screen.
     fn row(&self, row: usize) -> Area {
         self.at(row as i32 * PITCH)

@@ -42,6 +42,30 @@ restore Hub when the session closes. Input, Menu, pairing, volume and
 power stay with the base. [The test record](changes/hub.md) separates the Android client,
 Home Assistant Core and guest display checks.
 
+## Local keyboards and mice
+
+Base takes only USB keyboard and pointing devices from the kernel input
+list, including the consumer controls of a matching Logi Bolt receiver.
+It leaves the receiver’s management interfaces alone. Unplugging cancels
+held actions. Home, the arrows, Enter and Escape work like Home, the
+arrows, OK and Back. Use the US layout in an open Lumo text box. Local
+typing stays out of logs and assistant reports.
+
+Move the mouse to show the pointer in Hub, Player, the TV menu or the
+input cards. Click to choose an item. The wheel moves through a list.
+The pointer hides after three seconds or when a remote key takes over.
+Web apps accept navigation and the wheel. The current viewer has no
+pointer or mouse clicks.
+
+For the next viewer, share one event format with the planned desktop.
+Send the position on the TV layer, button changes, wheel steps in
+120ths of a notch and one key with its modifiers over the existing
+private link. Limit each message to 64 bytes and queue at most 256
+events. Combine movement until the next picture, preserve button order
+and cancel a gesture on overflow or disconnect. Only the foreground
+recipient may accept events. Block delivery and clear pending events
+whenever Lumo asks for a PIN or a password.
+
 ## Lumo Home control contract
 
 The primary interface uses Lumo Remote alone. Every page must have a

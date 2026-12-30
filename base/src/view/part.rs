@@ -161,6 +161,10 @@ impl<T> Default for Part<T> {
 }
 
 impl<T: Element> Part<T> {
+    pub(super) fn at_rest(&self) -> bool {
+        self.now.1 == 1.0
+    }
+
     pub fn is_visible(&self) -> bool {
         self.element.is_some()
     }

@@ -116,6 +116,8 @@ pub struct Keyboard {
     address: bool,
     /// Nobody can read it at the moment.
     hidden: bool,
+    // Locally typed text stays on the display even in an ordinary field.
+    local: bool,
     text: Vec<char>,
     /// The number of letters before the cursor.
     cursor: usize,
@@ -165,6 +167,7 @@ impl Keyboard {
             kind,
             address: false,
             hidden: kind != Text::Name,
+            local: false,
             text: Vec::new(),
             cursor: 0,
             fresh: None,
@@ -319,6 +322,46 @@ impl Keyboard {
             _ => {}
         }
         None
+    }
+
+    pub(crate) fn local(&self) -> bool {
+        self.local
+    }
+
+    /// Entry from a physical keyboard. Let the usual OK path accept or
+    /// cancel so the owner still checks a visible prompt before submission.
+    pub(crate) fn edit(&mut self, action: crate::hid::Event, now: Instant) -> bool {
+        use crate::controller::Press;
+        use crate::hid::Event;
+        match action {
+            Event::Text(c) if !c.is_control() => self.write(c, now),
+            Event::Backspace => self.delete(),
+            Event::Delete => {
+                if self.cursor < self.text.len() {
+                    self.cursor += 1;
+                    self.delete();
+                }
+            }
+            Event::Key(Key::Back, Press::Down) => {
+                self.focus = Focus::Title;
+                return true;
+            }
+            Event::Key(Key::Ok, Press::Down) => {
+                self.focus_done();
+                return true;
+            }
+            Event::Key(key @ (Key::Left | Key::Right), Press::Down | Press::Held)
+                if !self.text.is_empty() =>
+            {
+                self.focus = Focus::Text;
+                self.go_aside(if key == Key::Left { -1 } else { 1 });
+                return false;
+            }
+            _ => return false,
+        }
+        self.local = true;
+        self.focus_done();
+        false
     }
 
     /// Take text that somebody types elsewhere, such as on a phone. A backspace takes the

@@ -384,3 +384,29 @@ fn an_assistant_types_a_name() {
     assistant.press(&["ok"]).unwrap();
     assert_eq!(assistant.tv.settings().tv_name(), "Lumo TV!");
 }
+
+#[test]
+fn hid_edits_stay_local_and_escape_cancels() {
+    use crate::controller::Press;
+    use crate::hid::Event;
+    let mut a = Assistant::new("");
+    a.press(&["menu"]).unwrap();
+    a.go_to("System");
+    a.press(&["ok"]).unwrap();
+    a.go_to("Name of the TV");
+    a.press(&["ok"]).unwrap();
+    let name = a.tv.settings().tv_name().to_owned();
+    for e in [
+        Event::Text('x'),
+        Event::Key(Key::Left, Press::Down),
+        Event::Delete,
+        Event::Text('y'),
+    ] {
+        a.tv.hid(e, a.now);
+    }
+    assert!(a.tv.keyboard().is_some_and(|k| k.text().ends_with(&['y'])));
+    assert!(a.screen()["keyboard"]["text"].is_null());
+    a.tv.hid(Event::Key(Key::Back, Press::Down), a.now);
+    assert!(a.tv.keyboard().is_none());
+    assert!(a.tv.settings().tv_name() == name);
+}

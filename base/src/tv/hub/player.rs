@@ -621,6 +621,14 @@ impl Tv {
         }
     }
 
+    pub(in crate::tv) fn player_edit(&mut self, event: crate::hid::Event, now: Instant) -> bool {
+        self.hub
+            .as_mut()
+            .and_then(|v| v.player.as_mut())
+            .and_then(|p| p.typing.as_mut())
+            .is_some_and(|e| e.keyboard.edit(event, now))
+    }
+
     pub(in crate::tv) fn player_take_text(&mut self, text: &str, now: Instant) -> bool {
         if self.player_keyboard().is_none() {
             return false;

@@ -853,7 +853,8 @@ foreground app that accepts controller events gets them.
 
 An optional desktop could open from Lumo Hub like an app. It would start
 uninstalled and disabled. The TV itself would run a window manager, file
-manager, text editor, unprivileged terminal, picture viewer and light browser.
+manager, text editor, unprivileged terminal and picture viewer. Lumo Web
+Engine (WPE WebKit) would be the browser.
 It should suit light work. Heavy pages will be slow. Video stays in Lumo Player.
 
 The TV has four Cortex-A9 cores at 800 MHz, about 1.2 GB of memory and no swap.
@@ -866,7 +867,10 @@ First get keyboards and mice working over Bluetooth and a USB receiver.
 The kernel recognizes the Logi Bolt receiver as a keyboard and mouse.
 Lumo Remote could also act as a touchpad and keyboard over Wi-Fi.
 
-Then compare XFCE on X11 with a lighter desktop in the emulator. Time startup,
+Use unchanged Alpine Linux packages for ARMv7. Test IceWM first and
+Xfce second in the E6 emulator. Choose a small, fast existing desktop.
+Prefer a Rust program when it is as small and fast as the available
+alternatives. Time startup,
 measure memory with three browser tabs, check which packages run on 3.10
 and measure sound delay through Base. Count copies and time a frame delivered
 directly to the TV layer without reading it back through the GPU.

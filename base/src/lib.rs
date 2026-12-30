@@ -25,6 +25,7 @@
 //! - `factory`: what the factory left on this one TV, such as its measured white.
 //! - `fit`: how large a picture is on the screen, and where.
 //! - `format`: the formats in which sound comes through a cable.
+//! - `hid`: local USB keyboards and pointing devices.
 //! - `input`: the sockets and the way of their picture to the panel.
 //! - `keyboard`: a keyboard on the screen, and what the keys do with it.
 //! - `keys`: the names of the keys that the controller reports.
@@ -91,6 +92,7 @@ pub mod frames;
 mod graphics;
 pub mod guard;
 pub mod guest;
+pub mod hid;
 pub mod input;
 pub mod keyboard;
 pub mod keys;

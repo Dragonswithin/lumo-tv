@@ -614,6 +614,23 @@ impl Tv {
         }
     }
 
+    pub(super) fn point_to_row(&mut self, ticket: u64, row: usize) -> bool {
+        let Some(visit) = &mut self.hub else {
+            return false;
+        };
+        if ticket != self.hub_ticket
+            || visit.busy()
+            || !visit.presented
+            || visit.web.is_some()
+            || visit.read_web
+            || row >= visit.page.rows.len()
+        {
+            return false;
+        }
+        visit.focus = Some(row);
+        true
+    }
+
     pub(super) fn act_in_hub(&mut self, key: Key, linear: bool, now: Instant) -> Option<Order> {
         let visit = self.hub.as_mut()?;
         if visit.player.is_some() && key != Key::Exit {

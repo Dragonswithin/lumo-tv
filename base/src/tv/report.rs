@@ -324,7 +324,8 @@ pub(super) fn player_row(index: usize, id: &str) -> String {
 }
 
 fn keyboard(keyboard: &Keyboard, private: bool) -> Value {
-    let text = (!private && !keyboard.is_secret()).then(|| String::from_iter(keyboard.text()));
+    let text = (!private && !keyboard.is_secret() && !keyboard.local())
+        .then(|| String::from_iter(keyboard.text()));
     let length = keyboard.length();
     Value::Object(vec![
         ("title", keyboard.title().into()),

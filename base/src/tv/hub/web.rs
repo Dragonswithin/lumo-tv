@@ -406,6 +406,14 @@ impl Tv {
         self.hub.as_ref()?.web.as_ref()?.typing.as_ref()
     }
 
+    pub(in crate::tv) fn web_edit(&mut self, event: crate::hid::Event, now: Instant) -> bool {
+        self.hub
+            .as_mut()
+            .and_then(|v| v.web.as_mut())
+            .and_then(|w| w.typing.as_mut())
+            .is_some_and(|k| k.edit(event, now))
+    }
+
     pub(in crate::tv) fn web_take_text(&mut self, text: &str, now: Instant) -> bool {
         if self.web_keyboard().is_none() {
             return false;
@@ -801,6 +809,33 @@ mod tests {
         assert_eq!(t.hub.as_ref().unwrap().row().unwrap().id, "web.litefin");
         assert!(t.web_command().is_none());
     }
+    #[test]
+    fn hid_wheel_goes_to_the_viewer_without_a_cursor_or_clicks() {
+        use crate::controller::Press;
+        use crate::hid::{Button, Event};
+        let now = Instant::now();
+        let mut t = tv(now, Some(&[]));
+        t.act_in_hub(Key::Ok, false, now);
+        let ticket = t.web_command().unwrap().0;
+        t.web_picture(ticket, frame());
+        t.hub.as_mut().unwrap().presented = true;
+        t.hid(Event::Motion { dx: 10, dy: 10 }, now);
+        for press in [Press::Down, Press::Up] {
+            t.hid(Event::Button(Button::Left, press), now);
+        }
+        assert!(t.pointer().is_none());
+        assert!(t.web_command().unwrap().2.is_none());
+        t.hid(Event::Wheel { x: 0, y: -120 }, now);
+        assert!(matches!(
+            t.web_command().unwrap().2,
+            Some(Command::Key(b'D'))
+        ));
+        t.web_begin_entry(ticket, true);
+        t.hid(Event::Text('x'), now);
+        t.hid(Event::Key(Key::Ok, Press::Down), now);
+        assert!(matches!(t.web_command().unwrap().2, Some(Command::Text(_))));
+    }
+
     #[test]
     fn keys_need_a_visible_page_and_stale_events_do_not_reopen_it() {
         let now = Instant::now();

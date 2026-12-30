@@ -32,6 +32,7 @@ use lumo_base::edid;
 use lumo_base::factory::Factory;
 use lumo_base::guard;
 use lumo_base::guest::{Guests, Reply};
+use lumo_base::hid;
 use lumo_base::input::Input;
 use lumo_base::keys::Key;
 use lumo_base::layer::Changes;
@@ -91,6 +92,8 @@ const HELP: &str = "usage: lumo-base [settings=FOLDER]
                      partition, and lumo-base mounts that partition first.";
 
 enum Event {
+    /// One wake for pending local input. Typed text stays off this channel.
+    Hid,
     Key(Key, Press),
     /// Power, while the controller names a device in this place as the reason for the last
     /// start. If the TV looks switched off, this is the call of the device, and otherwise
@@ -114,6 +117,7 @@ enum Event {
 
 /// The other programs of Lumo: when they run, and their pages of the menu.
 struct Programs {
+    hid: Option<hid::Receiver>,
     web: Option<web::Player>,
     player: Option<player_link::Player>,
     parts: Parts,
@@ -276,6 +280,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let hub = sender.clone();
     let cast = sender.clone();
     let graphics = sender.clone();
+    let input = sender.clone();
     let player = reset
         .is_ok()
         .then(|| player_link::Player::new(sender.clone()));
@@ -378,6 +383,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let hear = move |reply| replies.send(Event::Guest(reply)).is_ok();
     let guests = Guests::start(folders, hear)?;
     let programs = Programs {
+        hid: hid::listen(move || input.send(Event::Hid).is_ok()).ok(),
         parts,
         guests,
         web,
@@ -462,6 +468,11 @@ fn stay(
         }
         tv.tell_time(kernel::now(), Instant::now());
         let order = match event {
+            Ok(Event::Hid) => programs
+                .hid
+                .as_mut()
+                .and_then(hid::Receiver::take)
+                .and_then(|event| tv.hid(event, Instant::now())),
             Ok(Event::Key(key, Press::Down)) => tv.press(key, Instant::now()),
             Ok(Event::Call(place)) if tv.is_asleep() => wake_for(place, &mut tv),
             Ok(Event::Call(_)) => tv.press(Key::Power, Instant::now()),

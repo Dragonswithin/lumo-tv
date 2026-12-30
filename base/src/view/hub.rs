@@ -311,6 +311,32 @@ impl Stage {
         }
     }
 
+    pub(super) fn targets(&self, out: &mut super::Targets) {
+        let Some(hub) = self.shown() else { return };
+        if hub.covered || hub.pending || hub.web.is_some() {
+            return;
+        }
+        let add = |area, i| out.push((area, super::Target::Row(hub.ticket, i)));
+        match &self.body {
+            Body::Browse(_) => {
+                if let Some(layout) = PlayerLayout::of(hub) {
+                    layout.targets(hub.focus.unwrap_or_default(), add);
+                }
+            }
+            Body::List(list) => list.targets(add),
+            Body::Watch(_) => {
+                let n = hub.page.rows.len();
+                for i in 0..n {
+                    out.push((watch::place(i, n), super::Target::Row(hub.ticket, i)));
+                }
+            }
+            Body::Still if hub.player.is_some() || hub.photo.is_some() => {
+                out.push((Area::SCREEN, super::Target::Media(hub.ticket)))
+            }
+            Body::Still => {}
+        }
+    }
+
     fn draw_page(&self, hub: &Hub, canvas: &mut Canvas) {
         if let Some(picture) = &hub.player {
             player::draw(canvas, picture);

@@ -24,6 +24,7 @@ pub mod client;
 #[cfg(feature = "dice")]
 pub mod dice;
 pub mod graphics;
+pub mod hid;
 pub mod hub;
 pub mod json;
 pub mod language;

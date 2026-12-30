@@ -26,6 +26,18 @@ pub struct Page {
 }
 
 impl Page {
+    /// A live list can change between the draw and a click. Compare
+    /// the labels without retaining the strings in the pointer state.
+    pub(crate) fn identity(&self, row: Option<usize>) -> Option<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        self.title.hash(&mut h);
+        if let Some(i) = row {
+            self.rows.get(i)?.title.hash(&mut h);
+        }
+        Some(h.finish())
+    }
+
     /// How far it lies below the picture of an input, which is 0, see `View::next_floor`. A
     /// row that is alone lies right below its list, and above the pages that the list leads to.
     pub fn floor(&self) -> usize {
