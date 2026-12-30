@@ -16,7 +16,8 @@ use rate::Rate;
 use std::io::{Cursor, Error, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
-use symphonia::core::codecs::audio::AudioDecoder;
+use symphonia::core::codecs::audio::{AudioDecoder, well_known::CODEC_ID_FLAC};
+use symphonia::core::errors::Error as Decode;
 use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::units::{TimeBase, Timestamp};
@@ -243,6 +244,10 @@ struct Stereo {
     rate: u32,
     filter: Option<Filter>,
     start: i64,
+    // Count missing source samples, before conversion. None until the
+    // first usable sound, when the server can still offer another copy.
+    missing: Option<u64>,
+    next_flac: Option<i64>,
     scratch: Vec<f32>,
     ready: Cursor<Vec<u8>>,
 }
@@ -272,6 +277,7 @@ impl Stereo {
         {
             return Err(bad());
         }
+        let flac = params.codec == CODEC_ID_FLAC;
         let decoder = get_codecs()
             .make_audio_decoder(params, &Default::default())
             .map_err(|_| bad())?;
@@ -297,6 +303,8 @@ impl Stereo {
             channels,
             rate,
             start,
+            missing: None,
+            next_flac: flac.then_some(start),
             filter: (rate != 48_000).then(|| Filter::new(rate)),
             scratch: Vec::new(),
             ready: Cursor::default(),
@@ -319,36 +327,74 @@ impl Stereo {
             if packet.track_id != self.track || packet.data.len() > 1 << 20 {
                 return Err(bad());
             }
-            let audio = self.decoder.decode(&packet).map_err(|_| bad())?;
-            if audio.spec().rate() != self.rate
-                || audio.spec().channels().count() != self.channels
-                || audio.frames() > 65_535
-            {
-                return Err(bad());
-            }
-            // Gapless MP3 decoding already removes negative time and
-            // end padding. Skip only the remaining samples before a seek.
+            // Gapless MP3 decoding removes negative time and end padding.
+            // Skip only the remaining samples before a seek.
             let first = packet.pts.get().max(0);
             let skip = self.start.saturating_sub(first).max(0) as u64;
-            if skip >= audio.frames() as u64 {
-                continue;
+            let (frames, rejected) = match self.decoder.decode(&packet) {
+                Ok(audio) => {
+                    if audio.spec().rate() != self.rate
+                        || audio.spec().channels().count() != self.channels
+                        || audio.frames() > 65_535
+                    {
+                        return Err(bad());
+                    }
+                    if skip >= audio.frames() as u64 {
+                        continue;
+                    }
+                    self.scratch.resize(audio.samples_interleaved(), 0.0);
+                    audio.copy_to_slice_interleaved(&mut self.scratch);
+                    if !self.scratch.iter().all(|value| value.is_finite()) {
+                        return Err(bad());
+                    }
+                    (audio.frames() as u64, false)
+                }
+                // Only a malformed packet is recoverable. Never hide a
+                // read failure, a demuxer error or a change of format.
+                Err(Decode::DecodeError(_)) if self.missing.is_some() => {
+                    // In Symphonia 0.6.1 the MP3 packet duration includes
+                    // the last frame's padding. Negative time is past.
+                    let frames = packet.dur.get().saturating_sub(packet.trim_end.get());
+                    if !(1..=65_535).contains(&frames) || skip != 0 {
+                        return Err(bad());
+                    }
+                    // A damaged Layer III frame may have left old bits
+                    // in the reservoir. Start the next frame cleanly.
+                    self.decoder.reset();
+                    self.scratch.clear();
+                    (frames, true)
+                }
+                Err(_) => return Err(bad()),
+            };
+            let mut silence = if rejected { frames } else { 0 };
+            if let Some(next) = &mut self.next_flac {
+                // The FLAC parser silently skips frames with a bad CRC.
+                // Only a following timestamp can establish such a gap.
+                silence += first.saturating_sub(*next).max(0) as u64;
+                *next = first.checked_add(frames as i64).ok_or_else(bad)?;
             }
-            self.scratch.resize(audio.samples_interleaved(), 0.0);
-            audio.copy_to_slice_interleaved(&mut self.scratch);
-            if !self.scratch.iter().all(|value| value.is_finite()) {
-                return Err(bad());
+            if silence > 0 {
+                let missing = self.missing.as_mut().ok_or_else(bad)?;
+                *missing += silence;
+                if *missing >= u64::from(self.rate) {
+                    return Err(bad());
+                }
             }
-            let pairs = self
+            let samples = self
                 .scratch
                 .chunks_exact(self.channels)
                 .skip(skip as usize)
                 .map(|frame| [frame[0], frame[self.channels - 1]]);
+            let pairs = std::iter::repeat_n([0.; 2], silence as usize).chain(samples);
             if let Some(filter) = &mut self.filter {
                 filter.convert(pairs, bytes);
             } else {
                 pairs.for_each(|p| put(bytes, p));
             }
             if !bytes.is_empty() {
+                if !rejected {
+                    self.missing = Some(0);
+                }
                 return Ok(true);
             }
         }

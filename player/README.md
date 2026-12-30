@@ -878,17 +878,26 @@ to align the first sample, then finishes the last samples at EOF.
 The song clock counts pairs. A jump decodes a short lead-in and
 discards everything before the requested sample.
 
+After playback starts, Player can replace a rejected packet with silence
+for its exact sample count. A missing FLAC frame needs a following
+timestamp to establish the gap. A second of consecutive damage stops
+the song. An error while reading the file or locating the next packet
+still ends playback. The opening must produce decoded sound before
+Player accepts the original file.
+
 An M4A needs one clear AAC track. The existing movie reader checks
 the sample table, ranges and timing and adds transport headers.
 ADTS works as before. Both use the TV's AAC decoder. The same
 one-second limit on queued music applies to stereo and AAC.
 
-Run the generated comparison on a computer with FFmpeg and
-libmp3lame. It writes only temporary files, uses no sound output
-and compares decoded samples or AAC packets before and after a jump.
+Run the generated comparisons on a computer with FFmpeg, ffprobe and
+libmp3lame. They write only temporary files and use no sound output.
+They compare samples and AAC packets across jumps, and check that a
+damaged song recovers at the original sample position.
 
 ```sh
 cargo test --manifest-path player/Cargo.toml --lib generated_usb_songs_and_seeks -- --ignored --nocapture
+cargo test --manifest-path player/Cargo.toml --lib one_bad_packet -- --ignored --nocapture
 ```
 
 ## Building for the M60-D1

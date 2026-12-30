@@ -422,3 +422,139 @@ fn jump_to_minute_fifty_over_http() {
         assert!(shift.unsigned_abs() < 4800);
     }
 }
+
+// MPEG-1 Layer III at 128 kb/s, 48 kHz, without padding. Silent frames
+// have empty spectral data. A count of 511 spectral pairs cannot fit in
+// a granule of 576 samples and must be refused by the decoder.
+fn reject_mp3(frame: &mut [u8]) {
+    frame[8] = 255;
+    frame[9] |= 128;
+}
+
+#[test]
+fn a_bad_start_or_a_second_of_broken_packets_fails_but_separate_losses_do_not_add_up() {
+    const SIZE: usize = 384;
+    const FRAMES: usize = 80;
+    fn song(losses: impl Iterator<Item = usize>) -> Result<Song> {
+        let mut frame = [0; SIZE];
+        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x94, 0x00]);
+        let mut data = frame.repeat(FRAMES);
+        for index in losses {
+            reject_mp3(&mut data[index * SIZE..]);
+        }
+        Music::Mp3.open(Cursor::new(data), (FRAMES * SIZE) as u64, Duration::ZERO)
+    }
+    assert!(song(0..1).is_err());
+    let mut pcm = Vec::new();
+    song((1..26).chain(27..52))
+        .unwrap()
+        .stream
+        .read_to_end(&mut pcm)
+        .unwrap();
+    assert_eq!(pcm.len(), FRAMES * 1152 * 4);
+    pcm.clear();
+    let mut broken = song(1..60).unwrap();
+    assert!(broken.stream.read_to_end(&mut pcm).is_err());
+    let lost = pcm.len() / 4 - 1152;
+    assert!((48_000 - 1152..48_000).contains(&lost));
+}
+
+#[test]
+#[ignore = "generates local MP3 and FLAC files with FFmpeg and locates packets with ffprobe"]
+fn one_bad_packet_leaves_the_next_notes_at_their_original_sample() {
+    use symphonia::core::{checksum::Crc16Ansi, io::Monitor};
+    const SECOND: usize = 48_000 * 4;
+    let dir = Folder::new("damaged");
+    for (extension, rate) in [("mp3", 48_000), ("flac", 44_100)] {
+        let path = dir.0.join(format!("test.{extension}"));
+        run(ffmpeg()
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("sine=frequency=733:sample_rate={rate}:duration=3"),
+                "-ac",
+                "2",
+            ])
+            .arg(&path));
+        let decode = || {
+            let mut stream = open(&path, Duration::ZERO).unwrap();
+            let mut pcm = Vec::new();
+            while let Some(message) = stream.message().unwrap() {
+                if message.kind == Kind::Sound {
+                    assert_eq!(message.pts, (pcm.len() / 4) as i64 * 1_000_000 / 48_000);
+                    pcm.extend(message.data);
+                }
+            }
+            pcm
+        };
+        let clean = decode();
+        assert_eq!(clean.len(), 3 * SECOND);
+        let info: serde_json::Value = serde_json::from_slice(&run(Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "packet=pos,size,pts_time",
+                "-of",
+                "json",
+            ])
+            .arg(&path)))
+        .unwrap();
+        let packets = info["packets"].as_array().unwrap();
+        let packet = packets
+            .iter()
+            .find(|p| p["pts_time"].as_str().unwrap().parse::<f32>().unwrap() >= 1.35)
+            .unwrap();
+        let offset = |p: &serde_json::Value| p["pos"].as_str().unwrap().parse::<usize>().unwrap();
+        let at = offset(packet);
+        let len: usize = packet["size"].as_str().unwrap().parse().unwrap();
+        let mut file = fs::read(&path).unwrap();
+        if extension == "mp3" {
+            // Loss of the padded last frame must not lengthen a gapless song.
+            let mut tail = file.clone();
+            reject_mp3(&mut tail[offset(packets.last().unwrap())..]);
+            fs::write(&path, tail).unwrap();
+            let end = decode();
+            assert_eq!(end.len(), clean.len());
+            assert!(end[end.len() - 256..].iter().all(|&b| b == 0));
+        }
+        let frame = &mut file[at..at + len];
+        if extension == "mp3" {
+            reject_mp3(frame);
+        } else {
+            // Fixed block size, one-byte frame number and no optional
+            // fields. The padding bit of a subframe must be 0.
+            assert_eq!(&frame[..2], &[0xff, 0xf8]);
+            assert!(frame[4] < 128 && !matches!(frame[2] >> 4, 6 | 7) && frame[2] & 15 < 12);
+            frame[6] |= 128;
+        }
+        for repair_crc in [false, true] {
+            if repair_crc {
+                // With intact framing the decoder itself must reject it.
+                // Without, FLAC drops the frame before decoding.
+                let mut crc = Crc16Ansi::new(0);
+                crc.process_buf_bytes(&file[at..at + len - 2]);
+                file[at + len - 2..at + len].copy_from_slice(&crc.crc().to_be_bytes());
+            }
+            fs::write(&path, &file).unwrap();
+            let damaged = decode();
+            assert_eq!(damaged.len(), clean.len());
+            assert!(damaged[..SECOND] == clean[..SECOND]);
+            assert!(
+                damaged[SECOND..2 * SECOND]
+                    .windows(600 * 4)
+                    .any(|p| p.iter().all(|&b| b == 0))
+            );
+            assert!(clean[2 * SECOND..].iter().any(|&b| b != 0));
+            assert!(damaged[2 * SECOND..] == clean[2 * SECOND..]);
+            eprintln!(
+                "{extension}, corrected frame CRC {repair_crc}, {} pairs, identical final second",
+                damaged.len() / 4
+            );
+            if extension == "mp3" {
+                break;
+            }
+        }
+    }
+}
