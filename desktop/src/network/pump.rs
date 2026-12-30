@@ -57,6 +57,16 @@ impl BrowserStream {
         result
     }
 
+    /// The outgoing connection. Both pumps must have ended normally.
+    pub fn out(&self) -> BorrowedFd<'_> {
+        self.ports[3].as_fd()
+    }
+
+    /// The queue ended it because another page needed the place.
+    pub fn is_retired(&self) -> bool {
+        self.activity.lock().unwrap().retired
+    }
+
     pub fn last(&self) -> Option<Instant> {
         let a = self.activity.lock().unwrap();
         (!a.draining && !a.retired && !a.pending.contains(&true)).then_some(a.last)

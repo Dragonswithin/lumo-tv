@@ -189,7 +189,11 @@ impl Relay {
             let adapter = task(move || frontend.run(0, inner.grant.cancellation(), BROWSER_IDLE))?;
             let result = stream.run(1, relay.grant.cancellation(), BROWSER_IDLE);
             adapter.join().map_err(|_| ErrorKind::BrokenPipe)??;
-            result
+            result?;
+            if stream.is_retired() {
+                return Ok(());
+            }
+            connect::settle(stream.out(), &relay.grant)
         })
     }
 
@@ -214,7 +218,8 @@ impl Relay {
             let socket = relay.connect(Request { host, port }, app.as_fd(), until)?;
             connect::keepalive(&socket)?;
             ticket.connected();
-            pump(app, socket, relay.grant.cancellation(), None)
+            pump(&app, &socket, relay.grant.cancellation(), None)?;
+            connect::settle(socket.as_fd(), &relay.grant)
         })
     }
 }

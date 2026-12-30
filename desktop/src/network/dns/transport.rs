@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::{self, Error, ErrorKind, Read, Write};
 use std::mem::size_of_val;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::time::{Duration, Instant};
 
 const GRACE: Duration = Duration::from_millis(500);
@@ -80,6 +80,9 @@ fn open(server: SocketAddr, tcp: bool, random: &mut File) -> io::Result<Socket> 
     }
     // SAFETY: unique owner of the fresh socket, including on early errors.
     let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    if tcp {
+        crate::network::connect::close_hard(fd.as_fd())?;
+    }
     for _ in 0..16 {
         // Uniform over the dynamic port range. Never substitute a predictable
         // port or reuse another question's socket if binding fails.

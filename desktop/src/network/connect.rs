@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Pinned numeric destinations only. The single deadline covers all
 //! candidates. A disconnected client or a revoked grant wakes every wait.
+//!
+//! Every outgoing socket closes hard from the start: what the kernel has not sent yet is
+//! thrown away and the other end gets a reset. Otherwise the kernel would go on sending
+//! after the relay is gone, without a user that a rule of `lumo-net` could go by, and by
+//! then the address may belong to the home. Only `settle` takes that off again, once a
+//! connection has ended normally and the other end has everything.
 use super::Grant;
 use std::io::{self, Error, ErrorKind};
 use std::mem::size_of_val;
@@ -66,6 +72,60 @@ pub(super) fn wait(
     }
 }
 
+/// How long a connection that has ended may take to deliver its last bytes.
+const SETTLE: Duration = Duration::from_secs(2);
+const LOOK: Duration = Duration::from_millis(20);
+
+fn linger(socket: BorrowedFd<'_>, hard: bool) -> io::Result<()> {
+    let value = libc::linger {
+        l_onoff: hard.into(),
+        l_linger: 0,
+    };
+    // SAFETY: Linux copies one `linger` for this option and the descriptor stays borrowed.
+    let rc = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_LINGER,
+            (&raw const value).cast(),
+            size_of_val(&value) as _,
+        )
+    };
+    if rc != 0 {
+        return Err(Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// For each outgoing TCP socket, right after it has been opened.
+pub(super) fn close_hard(socket: BorrowedFd<'_>) -> io::Result<()> {
+    linger(socket, true)
+}
+
+/// Call only when both directions have ended by themselves. The socket may close softly
+/// once the other end has acknowledged everything. After `SETTLE`, or if the grant is gone,
+/// it still closes hard.
+pub(super) fn settle(socket: BorrowedFd<'_>, grant: &Grant) -> io::Result<()> {
+    let until = Instant::now() + SETTLE;
+    loop {
+        if !grant.valid() {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let mut waiting: libc::c_int = 0;
+        // SAFETY: the kernel writes one integer, the bytes that nobody has acknowledged.
+        if unsafe { libc::ioctl(socket.as_raw_fd(), libc::TIOCOUTQ as _, &mut waiting) } != 0 {
+            return Err(Error::last_os_error());
+        }
+        if waiting == 0 {
+            return linger(socket, false);
+        }
+        if Instant::now() >= until {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
 fn single(
     addr: SocketAddr,
     grant: &Grant,
@@ -90,6 +150,7 @@ fn single(
     }
     // SAFETY: sole owner of the new fd, closed on every error or timeout.
     let socket = unsafe { TcpStream::from_raw_fd(fd) };
+    close_hard(socket.as_fd())?;
     if !grant.valid() {
         return Err(ErrorKind::PermissionDenied.into());
     }
@@ -182,4 +243,98 @@ pub(super) fn keepalive(socket: &TcpStream) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::{Client, Consent, Dialog};
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::os::unix::net::UnixStream;
+
+    /// A connection of the relay, the other end of it, and what allows it.
+    fn connection() -> (Consent, Grant, TcpStream, TcpStream) {
+        let mut consent = Consent::default();
+        consent.dialog(Dialog::FirstUse, b"A\0").unwrap();
+        let grant = consent.grant(Client::Browser).unwrap();
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let (page, _tab) = UnixStream::pair().unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let out = open(&[Ipv4Addr::LOCALHOST.into()], port, &grant, page.as_fd()).unwrap();
+        let (site, _) = listener.accept().unwrap();
+        site.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        (consent, grant, out, site)
+    }
+
+    /// More than the other end has room for, so that some of it waits in the kernel.
+    fn fill(mut out: &TcpStream) -> usize {
+        let mut sent = 0;
+        loop {
+            match out.write(&[7; 65536]) {
+                Ok(n) => sent += n,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return sent,
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+
+    /// The bytes that arrive, and how it ends.
+    fn drain(mut site: TcpStream) -> (usize, io::Result<()>) {
+        let (mut arrived, mut buffer) = (0, vec![0; 65536]);
+        loop {
+            match site.read(&mut buffer) {
+                Ok(0) => return (arrived, Ok(())),
+                Ok(n) => arrived += n,
+                Err(e) => return (arrived, Err(e)),
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_after_a_relay_has_gone() {
+        let (_consent, _grant, out, site) = connection();
+        let sent = fill(&out);
+        drop(out);
+        let (arrived, end) = drain(site);
+        assert_eq!(end.unwrap_err().kind(), ErrorKind::ConnectionReset);
+        assert!(arrived < sent, "{arrived} of {sent} arrived");
+    }
+
+    #[test]
+    fn a_normal_end_delivers_everything() {
+        let (_consent, grant, out, site) = connection();
+        let sent = fill(&out);
+        let reader = std::thread::spawn(move || drain(site));
+        out.shutdown(std::net::Shutdown::Write).unwrap();
+        settle(out.as_fd(), &grant).unwrap();
+        drop(out);
+        let (arrived, end) = reader.join().unwrap();
+        assert!(end.is_ok());
+        assert_eq!(arrived, sent);
+    }
+
+    #[test]
+    fn neither_a_slow_end_nor_a_lost_permission_closes_softly() {
+        for revoke in [false, true] {
+            let (mut consent, grant, out, site) = connection();
+            let sent = fill(&out);
+            out.shutdown(std::net::Shutdown::Write).unwrap();
+            if revoke {
+                consent.invalidate();
+            }
+            let begun = Instant::now();
+            let error = settle(out.as_fd(), &grant).unwrap_err().kind();
+            if revoke {
+                assert_eq!(error, ErrorKind::PermissionDenied);
+                assert!(begun.elapsed() < SETTLE);
+            } else {
+                assert_eq!(error, ErrorKind::TimedOut);
+            }
+            drop(out);
+            let (arrived, end) = drain(site);
+            assert_eq!(end.unwrap_err().kind(), ErrorKind::ConnectionReset);
+            assert!(arrived < sent);
+        }
+    }
 }
