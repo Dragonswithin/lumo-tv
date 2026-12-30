@@ -14,17 +14,6 @@ static char *drawing_mode(void) {
     return partial == 2 ? "motion" : (partial ? "regions" : "full");
 }
 static char application[33] = "screen";
-// Without the base's socket nothing plays, neither pictures nor sound. WebKit then finds nothing for
-// it in GStreamer and answers "no" to a page. The names are the decoders in web/movie/build.sh, the
-// two readers for files and our sinks. A test build has its own sinks and ranks.
-#ifdef LUMO_MEDIA_TEST
-#define NO_FILMS NULL
-#else
-#define NO_FILMS                                                                                   \
-    "GST_PLUGIN_FEATURE_RANK=rialtomsevideosink:NONE,rialtomseaudiosink:NONE,qtdemux:NONE,"        \
-    "matroskademux:NONE,avdec_aac:NONE,avdec_flac:NONE,avdec_mp3float:NONE,avdec_opus:NONE,"       \
-    "avdec_vorbis:NONE"
-#endif
 // Where the page's process finds the base's socket for films. The other two never get it.
 #define MOVIE "/movie"
 static int films;
@@ -154,21 +143,13 @@ static int start(int role, int online, int login) {
                    "WEBKIT_GST_CUSTOM_VIDEO_SINK=lumoframes",
 #endif
 #endif
-#ifndef LUMO_MEDIA_TEST
-                   // No scanner or code generator runs in the sandbox. The plugins are there in
-                   // every visit. Without them WebKit has no video element, and a page that asks
-                   // it what plays stops with an error.
-                   "GST_PLUGIN_SYSTEM_PATH_1_0=" MULTI "/gstreamer-1.0",
-                   "GST_PLUGIN_PATH_1_0=",
-                   "GST_REGISTRY_FORK=no",
-                   "ORC_CODE=backup",
-#endif
                    // Films, always last. WebKit leaves a hole in the page and gives the compressed
                    // film to our sinks, see web/movie/sinks.c. It looks for them under these
-                   // names. A film never goes into a file.
-                   films ? "LUMO_MOVIE=" MOVIE : NO_FILMS,
+                   // names. A film never goes into a file, and no scanner or code generator
+                   // runs in the sandbox.
+                   films ? "LUMO_MOVIE=" MOVIE : NULL,
                    // The TV's decoder and its display know the curves of HDR10 and HLG.
-                   films ? "LUMO_MOVIE_HDR=1" : NULL,
+                   "LUMO_MOVIE_HDR=1",
                    films_also,
                    "WEBKIT_GST_QUIRKS=rialto",
                    "WEBKIT_GST_HOLE_PUNCH_QUIRK=rialto",
@@ -177,6 +158,12 @@ static int start(int role, int online, int login) {
                    // What a page may load of a film through Media Source, at most. That is 10 s
                    // with 100 Mbit/s. WebKit's own limit is more than half of the free memory.
                    "MSE_MAX_BUFFER_SIZE=V:128M,A:8M,T:1M",
+#ifndef LUMO_MEDIA_TEST
+                   "GST_PLUGIN_SYSTEM_PATH_1_0=" MULTI "/gstreamer-1.0",
+                   "GST_PLUGIN_PATH_1_0=",
+                   "GST_REGISTRY_FORK=no",
+                   "ORC_CODE=backup",
+#endif
                    NULL};
     if (!role) {
         char *args[] = {"/view", application, drawing_mode(), login ? "--login" : NULL, NULL};

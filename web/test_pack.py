@@ -4,7 +4,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from io import BytesIO, StringIO
 import json
-import re
 import subprocess
 import tarfile
 import sys
@@ -35,16 +34,6 @@ class Runtime(unittest.TestCase):
                                     "-Wno-unused-parameter", f"-DEXPECT_UID={uid}", *flags,
                                     probe, "-o", binary], check=True)
                     subprocess.run([binary], check=True, stdin=subprocess.DEVNULL, cwd=folder)
-
-    def test_without_the_film_socket_no_packaged_decoder_is_left(self):
-        web = Path(__file__).parent
-        text = re.search(r"#define NO_FILMS\s+\\\n(.+?)#endif", (web / "runtime/launch.c").read_text(), re.S)[1]
-        value = "".join(re.findall(r'"([^"]*)"', text))
-        off = dict(item.split(":") for item in value.removeprefix("GST_PLUGIN_FEATURE_RANK=").split(","))
-        self.assertEqual(set(off.values()), {"NONE"})
-        sounds = re.search(r"^sounds=(.+)$", (web / "movie/build.sh").read_text(), re.M)[1].split(",")
-        self.assertEqual(off.keys(), {"avdec_" + name for name in sounds} | {
-            "qtdemux", "matroskademux", "rialtomsevideosink", "rialtomseaudiosink"})
 
     def test_a_failed_view_is_not_hidden_by_a_helper_that_ended_first(self):
         probe = Path(__file__).with_name("runtime") / "test_return.c"
