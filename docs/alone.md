@@ -100,12 +100,12 @@ needs neither a computer nor a network.
    After the first minute, **Confirm Now** keeps the new version and deletes
    the previous one. **Go Back** restarts the TV with the previous version.
 
-The TV can also keep the update automatically. It needs 24 hours of
-uninterrupted operation, including at least one hour with a picture on
-the screen. The page rounds the remaining time up to the next hour.
+The TV can also keep the update automatically. It needs ten minutes of
+uninterrupted operation, including at least two minutes with a picture on
+the screen. The page rounds the remaining time up to the next minute.
 If a check misses an answer, the TV hides the estimate and waits for
-fresh evidence before confirming. The count starts over after five
-minutes without a good answer, if Base, Start or Phone restarts, or if
+fresh evidence before confirming. The count starts over after one
+minute without a good answer, if Base, Start or Phone restarts, or if
 the record of the trial is damaged. Another update waiting to start
 clears the count. If you discard it, the trial starts counting again.
 A failed confirmation leaves the trial in place. The TV waits at least
@@ -117,8 +117,8 @@ your approval.
 
 The TV stays dark and silent during the restart. The next time you press
 Power, the new version is running on trial. Quick Start standby counts
-toward the first minute and the 24 hours. Time in standby or with
-**Screen Off** does not count toward the hour of picture time. The TV
+toward the first minute and the ten minutes. Time in standby or with
+**Screen Off** does not count toward the two minutes of picture time. The TV
 waits until the screen is on and its checks pass before it confirms the
 update automatically.
 

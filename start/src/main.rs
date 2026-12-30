@@ -148,7 +148,7 @@ fn main() -> ExitCode {
         ["release"] => release(&places),
         ["settle"] => settled(&places, false, None),
         ["settle", "remove-player"] => settled(&places, true, None),
-        ["settle", "after-day", receipt] => settled(&places, false, Some(receipt)),
+        ["settle", "after-trial", receipt] => settled(&places, false, Some(receipt)),
         ["hostkey"] => read(MOST_KEYS).and_then(|key| {
             cover::lift(&places.system)?;
             login::take_host_key(&places.system, &key)

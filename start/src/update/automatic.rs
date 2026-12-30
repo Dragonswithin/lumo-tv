@@ -19,22 +19,27 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-const HOUR: Duration = Duration::from_secs(3600);
-const DAY: Duration = Duration::from_secs(24 * HOUR.as_secs());
-const PERIOD: Duration = Duration::from_secs(30);
-const MAX_GAP: Duration = Duration::from_secs(5 * 60);
+const MINUTE: Duration = Duration::from_secs(60);
+/// How long the version has to run, and for how much of that with a picture. Short while the
+/// only TV with Lumo has its owner beside it. A public release needs longer, see `docs/issues.md`.
+const RUN: Duration = Duration::from_secs(10 * 60);
+const PICTURE: Duration = Duration::from_secs(2 * 60);
+/// The pause after a confirmation that failed.
+const RETRY: Duration = Duration::from_secs(3600);
+const PERIOD: Duration = Duration::from_secs(5);
+const MAX_GAP: Duration = Duration::from_secs(60);
 const FILE: &str = "trial-time";
 
 #[derive(Default)]
 pub(crate) struct Clock {
     started: bool,
-    // Zero means unavailable. The worker publishes hours remaining plus one.
-    hours: Arc<AtomicU32>,
+    // Zero means unavailable. The worker publishes minutes remaining plus one.
+    minutes: Arc<AtomicU32>,
 }
 
 impl Clock {
-    pub(crate) fn hours(&self) -> Option<u32> {
-        self.hours.load(Ordering::Relaxed).checked_sub(1)
+    pub(crate) fn minutes(&self) -> Option<u32> {
+        self.minutes.load(Ordering::Relaxed).checked_sub(1)
     }
 
     pub(crate) fn start(&mut self, system: &Path, folder: &Path) {
@@ -44,12 +49,12 @@ impl Clock {
         self.started = true;
         let system = system.to_owned();
         let folder = folder.to_owned();
-        let hours = Arc::clone(&self.hours);
+        let minutes = Arc::clone(&self.minutes);
         let _ = std::thread::Builder::new()
             .name("trial".into())
             .spawn(move || {
-                monitor(&system, &folder, &hours);
-                hours.store(0, Ordering::Relaxed);
+                monitor(&system, &folder, &minutes);
+                minutes.store(0, Ordering::Relaxed);
             });
     }
 }
@@ -177,7 +182,7 @@ impl Count {
         }
         let age = now.saturating_duration_since(self.since);
         let lit = (self.last - self.first.picture).min(age);
-        let left = DAY.saturating_sub(age).max(HOUR.saturating_sub(lit));
+        let left = RUN.saturating_sub(age).max(PICTURE.saturating_sub(lit));
         let due = left.is_zero() && visible && self.retry.is_none_or(|when| now >= when);
         self.record = format!(
             "{} {} {} {}",
@@ -189,10 +194,10 @@ impl Count {
         save(folder, &self.record)?;
         self.last_good = now;
         if due {
-            self.retry = Some(now + HOUR);
+            self.retry = Some(now + RETRY);
         }
-        let hours = left.as_nanos().div_ceil(HOUR.as_nanos()) as u32;
-        Ok((hours, due))
+        let minutes = left.as_nanos().div_ceil(MINUTE.as_nanos()) as u32;
+        Ok((minutes, due))
     }
 }
 
@@ -203,7 +208,7 @@ impl Count {
 fn sample<'a>(
     count: &'a mut Option<Count>,
     folder: &Path,
-    hours: &AtomicU32,
+    minutes: &AtomicU32,
     now: Instant,
     answer: Result<Option<Reading>>,
 ) -> Option<&'a mut Count> {
@@ -218,17 +223,17 @@ fn sample<'a>(
     if let Ok(Some(s)) = answer {
         let timer = count.get_or_insert_with(|| Count::begin(now, s.clone()));
         if let Ok((left, due)) = timer.step(folder, now, s) {
-            hours.store(left + 1, Ordering::Relaxed);
+            minutes.store(left + 1, Ordering::Relaxed);
             return if due { count.as_mut() } else { None };
         }
         // Writing the private witness failed. Do not reuse that decision.
         *count = None;
     }
-    hours.store(0, Ordering::Relaxed);
+    minutes.store(0, Ordering::Relaxed);
     None
 }
 
-fn monitor(system: &Path, folder: &Path, hours: &AtomicU32) {
+fn monitor(system: &Path, folder: &Path, minutes: &AtomicU32) {
     let original = system.join(cover::ORIGINAL);
     let running = loop {
         match releases::running(&original, system) {
@@ -246,11 +251,11 @@ fn monitor(system: &Path, folder: &Path, hours: &AtomicU32) {
             }
             Err(error) => Err(error),
         };
-        if let Some(timer) = sample(&mut count, folder, hours, Instant::now(), answer) {
+        if let Some(timer) = sample(&mut count, folder, minutes, Instant::now(), answer) {
             // No shared mount changes in this process. Only the usual
             // one-shot settler ever gets a private view of /system.
             let done = Command::new(system.join(super::TOOL))
-                .args(["settle", "after-day", &timer.record])
+                .args(["settle", "after-trial", &timer.record])
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -259,7 +264,7 @@ fn monitor(system: &Path, folder: &Path, hours: &AtomicU32) {
             if done {
                 break;
             }
-            timer.retry = Some(Instant::now() + HOUR);
+            timer.retry = Some(Instant::now() + RETRY);
         }
         std::thread::sleep(PERIOD);
     }
@@ -285,11 +290,11 @@ fn eligible(folder: &Path, s: &Reading, record: &str) -> Result<()> {
         && fields
             .next()
             .and_then(|v| v.parse::<u64>().ok())
-            .is_some_and(|age| age >= DAY.as_secs())
+            .is_some_and(|age| age >= RUN.as_secs())
         && fields
             .next()
             .and_then(|v| v.parse::<u128>().ok())
-            .is_some_and(|lit| lit >= HOUR.as_millis())
+            .is_some_and(|lit| lit >= PICTURE.as_millis())
         && fields
             .next()
             .and_then(|v| v.parse::<u128>().ok())
@@ -325,10 +330,10 @@ mod tests {
         let first = fake("same", Duration::ZERO, true);
         let mut count = Count::begin(start, first.clone());
         count.step(folder, start, first).unwrap();
-        let age = DAY - PERIOD;
+        let age = RUN - PERIOD;
         assert_eq!(
             count
-                .step(folder, start + age, fake("same", HOUR, true))
+                .step(folder, start + age, fake("same", PICTURE, true))
                 .unwrap(),
             (1, false)
         );
@@ -340,34 +345,34 @@ mod tests {
         with_file("miss", |folder, start| {
             let clock = Clock::default();
             let mut count = nearly_due(folder, start);
-            let due = start + DAY;
-            clock.hours.store(2, Ordering::Relaxed);
-            assert!(sample(&mut count, folder, &clock.hours, due, Err(unknown())).is_none());
-            assert_eq!(clock.hours(), None);
-            let answer = Ok(Some(fake("same", HOUR, true)));
-            assert!(sample(&mut count, folder, &clock.hours, due + PERIOD, answer).is_some());
-            assert_eq!(clock.hours(), Some(0));
+            let due = start + RUN;
+            clock.minutes.store(2, Ordering::Relaxed);
+            assert!(sample(&mut count, folder, &clock.minutes, due, Err(unknown())).is_none());
+            assert_eq!(clock.minutes(), None);
+            let answer = Ok(Some(fake("same", PICTURE, true)));
+            assert!(sample(&mut count, folder, &clock.minutes, due + PERIOD, answer).is_some());
+            assert_eq!(clock.minutes(), Some(0));
         });
     }
 
     #[test]
-    fn five_minutes_without_a_good_answer_reset_even_at_the_deadline() {
+    fn a_minute_without_a_good_answer_reset_even_at_the_deadline() {
         with_file("gap", |folder, start| {
             let clock = Clock::default();
-            let limit = start + DAY - PERIOD + Duration::from_secs(300);
-            let answer = || Ok(Some(fake("same", HOUR, true)));
+            let limit = start + RUN - PERIOD + MAX_GAP;
+            let answer = || Ok(Some(fake("same", PICTURE, true)));
             for (when, due) in [(limit - Duration::from_millis(1), true), (limit, false)] {
                 let mut count = nearly_due(folder, start);
                 assert_eq!(
-                    sample(&mut count, folder, &clock.hours, when, answer()).is_some(),
+                    sample(&mut count, folder, &clock.minutes, when, answer()).is_some(),
                     due
                 );
-                assert_eq!(clock.hours(), Some(if due { 0 } else { 24 }));
+                assert_eq!(clock.minutes(), Some(if due { 0 } else { 10 }));
             }
             let mut count = nearly_due(folder, start);
-            assert!(sample(&mut count, folder, &clock.hours, limit, Err(unknown())).is_none());
+            assert!(sample(&mut count, folder, &clock.minutes, limit, Err(unknown())).is_none());
             assert!(count.is_none() && !folder.join(FILE).exists());
-            assert_eq!(clock.hours(), None);
+            assert_eq!(clock.minutes(), None);
         });
     }
 
@@ -375,21 +380,21 @@ mod tests {
     fn a_short_gap_cannot_hide_a_restart_lost_time_or_a_damaged_witness() {
         with_file("hidden", |folder, start| {
             let clock = Clock::default();
-            let due = start + DAY;
+            let due = start + RUN;
             for (who, shown, damage) in [
-                ("restarted", HOUR, false),
-                ("same", HOUR - PERIOD, false),
-                ("same", HOUR, true),
+                ("restarted", PICTURE, false),
+                ("same", PICTURE - PERIOD, false),
+                ("same", PICTURE, true),
             ] {
                 let mut count = nearly_due(folder, start);
-                assert!(sample(&mut count, folder, &clock.hours, due, Err(unknown())).is_none());
+                assert!(sample(&mut count, folder, &clock.minutes, due, Err(unknown())).is_none());
                 if damage {
                     let text = &count.as_ref().unwrap().record;
                     save(folder, &"x".repeat(text.len())).unwrap();
                 }
                 let answer = Ok(Some(fake(who, shown, true)));
-                assert!(sample(&mut count, folder, &clock.hours, due + PERIOD, answer).is_none());
-                assert_eq!(clock.hours(), Some(24));
+                assert!(sample(&mut count, folder, &clock.minutes, due + PERIOD, answer).is_none());
+                assert_eq!(clock.minutes(), Some(10));
             }
         });
     }
@@ -398,44 +403,44 @@ mod tests {
     fn withdrawing_a_waiting_update_starts_a_new_count() {
         with_file("waiting", |folder, start| {
             let clock = Clock::default();
-            let due = start + DAY;
+            let due = start + RUN;
             let mut count = nearly_due(folder, start);
-            assert!(sample(&mut count, folder, &clock.hours, due, Ok(None)).is_none());
+            assert!(sample(&mut count, folder, &clock.minutes, due, Ok(None)).is_none());
             assert!(count.is_none() && !folder.join(FILE).exists());
-            assert_eq!(clock.hours(), None);
-            let answer = Ok(Some(fake("same", HOUR, true)));
-            assert!(sample(&mut count, folder, &clock.hours, due + PERIOD, answer).is_none());
-            assert_eq!(clock.hours(), Some(24));
+            assert_eq!(clock.minutes(), None);
+            let answer = Ok(Some(fake("same", PICTURE, true)));
+            assert!(sample(&mut count, folder, &clock.minutes, due + PERIOD, answer).is_none());
+            assert_eq!(clock.minutes(), Some(10));
             assert_eq!(count.unwrap().since, due + PERIOD);
         });
     }
 
     #[test]
-    fn day_includes_sleep_but_needs_an_hour_of_picture_and_a_fresh_awake_answer() {
+    fn the_time_includes_sleep_but_needs_two_minutes_of_picture_and_a_fresh_awake_answer() {
         with_file("sleep", |folder, start| {
-            let mut count = Count::begin(start, fake("same", HOUR, true));
+            let mut count = Count::begin(start, fake("same", PICTURE, true));
             let mut tick = |age, lit, on| {
                 count
-                    .step(folder, start + age, fake("same", HOUR + lit, on))
+                    .step(folder, start + age, fake("same", PICTURE + lit, on))
                     .unwrap()
             };
-            assert_eq!(tick(Duration::ZERO, Duration::ZERO, true), (24, false));
-            let half = HOUR / 2;
-            assert_eq!(tick(half, half, false), (24, false));
-            assert_eq!(tick(DAY, half, false), (1, false));
-            assert_eq!(tick(DAY, half, true), (1, false));
-            assert_eq!(tick(DAY + half, HOUR, false), (0, false));
-            assert_eq!(tick(DAY + half, HOUR, true), (0, true));
-            // Treat a failed attempt as pending for the entire next hour.
-            assert!(!tick(DAY + half + HOUR - Duration::from_millis(1), HOUR, true).1);
-            assert!(tick(DAY + half + HOUR, HOUR, true).1);
+            assert_eq!(tick(Duration::ZERO, Duration::ZERO, true), (10, false));
+            let half = PICTURE / 2;
+            assert_eq!(tick(half, half, false), (9, false));
+            assert_eq!(tick(RUN, half, false), (1, false));
+            assert_eq!(tick(RUN, half, true), (1, false));
+            assert_eq!(tick(RUN + half, PICTURE, false), (0, false));
+            assert_eq!(tick(RUN + half, PICTURE, true), (0, true));
+            // Treat a failed attempt as pending for the entire next RETRY.
+            assert!(!tick(RUN + half + RETRY - Duration::from_millis(1), PICTURE, true).1);
+            assert!(tick(RUN + half + RETRY, PICTURE, true).1);
             let receipt = &count.record;
-            let now = fake("same", 2 * HOUR, true);
+            let now = fake("same", 2 * PICTURE, true);
             assert!(eligible(folder, &now, receipt).is_ok());
             for stale in [
-                fake("new", 2 * HOUR, true),
-                fake("same", HOUR, true),
-                fake("same", 2 * HOUR, false),
+                fake("new", 2 * PICTURE, true),
+                fake("same", PICTURE, true),
+                fake("same", 2 * PICTURE, false),
             ] {
                 assert!(eligible(folder, &stale, receipt).is_err());
             }
@@ -452,10 +457,10 @@ mod tests {
             count.step(folder, start, first).unwrap();
             let one = Duration::from_secs(1);
             for (n, current) in ["one", "base", "phone", "start"].iter().enumerate() {
-                let when = start + n as u32 * DAY;
+                let when = start + n as u32 * RUN;
                 assert!(
                     !count
-                        .step(folder, when + DAY - one, fake(current, DAY, true))
+                        .step(folder, when + RUN - one, fake(current, RUN, true))
                         .unwrap()
                         .1
                 );
@@ -465,16 +470,16 @@ mod tests {
                 let next = ["base", "phone", "start"][n];
                 assert_eq!(
                     count
-                        .step(folder, when + DAY, fake(next, DAY, true))
+                        .step(folder, when + RUN, fake(next, RUN, true))
                         .unwrap(),
-                    (24, false)
+                    (10, false)
                 );
             }
-            let s = fake("start", 2 * DAY, true);
-            assert!(count.step(folder, start + 4 * DAY, s.clone()).unwrap().1);
+            let s = fake("start", 2 * RUN, true);
+            assert!(count.step(folder, start + 4 * RUN, s.clone()).unwrap().1);
             // A newly started login begins with a fresh in-memory witness.
-            let mut new = Count::begin(start + 4 * DAY, s.clone());
-            assert_eq!(new.step(folder, start + 4 * DAY, s).unwrap(), (24, false));
+            let mut new = Count::begin(start + 4 * RUN, s.clone());
+            assert_eq!(new.step(folder, start + 4 * RUN, s).unwrap(), (10, false));
         });
     }
 
@@ -492,16 +497,16 @@ mod tests {
                 match *damage {
                     "missing" => fs::remove_file(&path).unwrap(),
                     "truncated" => fs::write(&path, "x").unwrap(),
-                    "foreign" => save(folder, "other 86400 3600000 3600000").unwrap(),
+                    "foreign" => save(folder, "other 600 120000 120000").unwrap(),
                     "public" => {
                         fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap()
                     }
                     _ => fs::hard_link(&path, folder.join("other")).unwrap(),
                 }
-                let late = fake("ours", DAY, true);
+                let late = fake("ours", RUN, true);
                 assert_eq!(
-                    count.step(folder, start + DAY, late.clone()).unwrap(),
-                    (24, false),
+                    count.step(folder, start + RUN, late.clone()).unwrap(),
+                    (10, false),
                     "{n}"
                 );
                 assert!(eligible(folder, &late, &count.record).is_err());
@@ -512,18 +517,21 @@ mod tests {
 
     #[test]
     fn monotonic_deadline_is_inclusive_and_restarts_on_decreasing_evidence() {
-        with_file("day", |folder, start| {
+        with_file("whole", |folder, start| {
             let s = fake("same", Duration::ZERO, true);
             let mut c = Count::begin(start, s.clone());
             c.step(folder, start, s.clone()).unwrap();
-            let full = fake("same", DAY, true);
+            let full = fake("same", RUN, true);
             assert_eq!(
-                c.step(folder, start + DAY - Duration::from_millis(1), full.clone())
+                c.step(folder, start + RUN - Duration::from_millis(1), full.clone())
                     .unwrap(),
                 (1, false)
             );
-            assert!(c.step(folder, start + DAY, full).unwrap().1);
-            assert_eq!(c.step(folder, start + DAY + HOUR, s).unwrap(), (24, false));
+            assert!(c.step(folder, start + RUN, full).unwrap().1);
+            assert_eq!(
+                c.step(folder, start + RUN + PICTURE, s).unwrap(),
+                (10, false)
+            );
         });
     }
 
@@ -540,10 +548,10 @@ mod tests {
             let serve = std::thread::spawn(move || {
                 for (visible, ms, faults) in [
                     (true, 0, 0),
-                    (true, 3_600_001, 0),
-                    (true, 3_600_002, 0),
-                    (false, 3_600_003, 0),
-                    (true, 3_600_004, 1),
+                    (true, 120_001, 0),
+                    (true, 120_002, 0),
+                    (false, 120_003, 0),
+                    (true, 120_004, 1),
                 ] {
                     let (mut client, _) = listener.accept().unwrap();
                     let mut request = String::new();
@@ -564,7 +572,7 @@ mod tests {
             let mut counter = Count::begin(start, first.clone());
             assert!(!counter.step(&menu, start, first).unwrap().1);
             let last = read(&base, root, login).unwrap();
-            assert!(counter.step(&menu, start + DAY, last).unwrap().1);
+            assert!(counter.step(&menu, start + RUN, last).unwrap().1);
             assert!(verify(root, root, &counter.record).is_ok());
             assert!(verify(root, root, &counter.record).is_err());
             assert!(verify(root, root, &counter.record).is_err());

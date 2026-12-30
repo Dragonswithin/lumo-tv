@@ -2922,17 +2922,17 @@ On trial
 En prueba
 En essai
 
-On trial · about {} h left
-En prueba · aprox. {} h
-En essai · encore environ {} h
+On trial · about {} min left
+En prueba · aprox. {} min
+En essai · encore environ {} min
 
-On trial, kept automatically in about 1 hour. Confirming deletes the old version.
-En prueba. Se guardará automáticamente en cerca de una hora. Confirmar borra la versión anterior.
-Essai validé automatiquement dans une heure environ. Confirmer supprime l’ancienne version.
+On trial, kept automatically in about 1 minute. Confirming deletes the old version.
+En prueba. Se guardará automáticamente en cerca de un minuto. Confirmar borra la versión anterior.
+Essai validé automatiquement dans une minute environ. Confirmer supprime l’ancienne version.
 
-On trial, kept automatically in about {} hours. Confirming deletes the old version.
-En prueba. Se guardará automáticamente en unas {} horas. Confirmar borra la versión anterior.
-Essai validé automatiquement dans environ {} heures. Confirmer supprime l’ancienne version.
+On trial, kept automatically in about {} minutes. Confirming deletes the old version.
+En prueba. Se guardará automáticamente en unos {} minutos. Confirmar borra la versión anterior.
+Essai validé automatiquement dans environ {} minutes. Confirmer supprime l’ancienne version.
 
 On trial · waiting for checks
 En prueba · verificando

@@ -287,3 +287,7 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 ## Security review at the end
 
 * Desktop browser window: it shows the address and title that the page view reports, checks only that an address begins with http or https, and its website code has had no security review.
+
+## Before the first public release
+
+* Updates keep themselves after ten minutes with two minutes of picture (`start/src/update/automatic.rs`). Make both times longer again.
