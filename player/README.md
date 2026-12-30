@@ -140,12 +140,12 @@ without an album and a playlist. Each song is one tone. After the server
 has read them, one file of the first album loses its content. The check
 goes through artists, albums, songs, the playlist and a search. Then
 it plays the album through the [transport](src/transport.rs) and a
-socket, with a clock that says that everything was heard. FFmpeg decodes
-what has arrived. On December 28, Jellyfin 12.4.0 gave one stream of 24 s
-with the three tones in their order, one frame every 21.3 ms, and
-without the lost song. A jump to 6.5 s in the last song of 9 s began
-within 50 ms before that, although this server begins 5 s before the
-end at the latest. No loudspeaker was used.
+socket, with a clock that says that everything was heard. On Jellyfin
+12.4.0, two original songs and one converted song made one stream of 24 s
+with the three tones in order, skipping the damaged song. A jump to
+6.5 s in the last song began at 6.50 s. After a jump to 1.5 s in each
+original FLAC, MP3 and M4A, the stereo sample counts matched and the
+AAC packets arrived unchanged. No loudspeaker was used.
 
 `make check-player-navidrome` does the same with a fresh Navidrome, see
 [a music server](#a-music-server), and `make check-player-immich` shows photos
@@ -700,11 +700,13 @@ timing remains a separate check.
 
 [Music](src/music.rs) plays a list from the chosen song to its end, or
 all of it in another order. For the TV it is one stream with one
-clock. Only the first song sends a Start message. The server converts
-every song to AAC with two channels at 48 kHz, so nothing changes for the
-decoder at the border of two songs. [Song](src/feed/song.rs) gives each
-frame its time and leaves out what the server sends from before the
-wanted place.
+clock. Only the first song sends a Start message. Jellyfin and Navidrome
+can send original FLAC, MP3 and AAC files by range. Player uses the same
+[reader](src/audio.rs) as for USB music. Unsupported formats can use a
+stereo AAC copy from the server. [Song](src/feed/song.rs) gives each
+frame its time and leaves out sound from before the wanted place.
+Each successful server open logs only the codec and whether the server
+sent the original or a converted copy.
 
 20 seconds before the end of a song, Player opens the next one. It
 follows at the exact time where the last one ended. The clock of the TV
@@ -874,7 +876,6 @@ An M4A needs one clear AAC track. The existing movie reader checks
 the sample table, ranges and timing and adds transport headers.
 ADTS works as before. Both use the TV's AAC decoder. The same
 one-second limit on queued music applies to stereo and AAC.
-Jellyfin sends AAC. Navidrome can send original files.
 
 Run the generated comparison on a computer with FFmpeg and
 libmp3lame. It writes only temporary files, uses no sound output

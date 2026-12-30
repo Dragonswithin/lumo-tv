@@ -145,6 +145,7 @@ def originals():
 
 
 def compare():
+    originals()
     start, end, heard = tones("album")
     expected = [(tone, seconds) for name, (_, _, seconds, tone, _) in SONGS.items() if "Tides" in name and "Broken" not in name]
     require(start == 0 and abs(end - 24) < .2, f"The album lasts from {start} to {end} s")

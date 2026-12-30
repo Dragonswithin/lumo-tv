@@ -65,7 +65,18 @@ impl Music {
     ) -> Result<Option<Song>> {
         let input = client.file(path, until)?;
         match input.index(until, |file, length| self.open(file, length, from)) {
-            Ok(song) => Ok(Some(song)),
+            Ok(song) => {
+                // Only the fixed delivery and codec. A queue can open its
+                // next song while the listener is still hearing this one.
+                let codec = match self {
+                    Self::Flac => "FLAC",
+                    Self::Mp3 => "MP3",
+                    Self::Adts | Self::M4a => "AAC",
+                    Self::Wave => "WAV",
+                };
+                eprintln!("song opened: original {codec}");
+                Ok(Some(song))
+            }
             Err(e) if e.kind() == ErrorKind::Unsupported => Ok(None),
             Err(e) => Err(e),
         }
@@ -99,6 +110,13 @@ impl Music {
             from,
             decoded: true,
         })
+    }
+}
+
+impl Song {
+    pub(crate) fn converted(stream: Box<dyn Read + Send>, from: Duration) -> Self {
+        eprintln!("song opened: converted AAC");
+        Self::aac(stream, from)
     }
 }
 
