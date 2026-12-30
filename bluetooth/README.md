@@ -15,6 +15,14 @@ non-root user with no network, a private writable directory and read access
 to the kernel's random source. Switching off closes the service. The USB
 interface belongs to that session only.
 
+Every start first stops scanning and cancels an outstanding connection.
+The worker keeps only numeric live handles on a private volatile mount,
+separate from bond storage. It disconnects those handles after a restart,
+drops data on unknown connections and removes handles on disconnect. If
+the child dies abnormally, Base launches one sandboxed cleanup process,
+even if the owner has just switched the service off. It never restarts a
+failed cleanup. The next normal start repeats the same controller checks.
+
 The only wire format is [line's private socket](../line/src/radio.rs).
 The menu must show pairing digits on the local screen only, clear them
 as soon as requested or if the service ends, and never mirror this stream

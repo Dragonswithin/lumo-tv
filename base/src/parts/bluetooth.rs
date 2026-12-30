@@ -16,6 +16,11 @@ use std::time::{Duration, Instant};
 
 pub(super) const FOLDER: &str = "/data/lumo-bluetooth";
 const BONDS: &str = "/data/lumo-bluetooth/bonds";
+// Parent owns both mount points. Only the worker can see live handles,
+// never retained on the data partition or treated as active after a crash.
+const TEMP: &str = "/tmp/lumo-bluetooth";
+const ROOT: &str = "/tmp/lumo-bluetooth/root";
+const RUN: &str = "/tmp/lumo-bluetooth/run";
 const PROGRAM: &str = "/system/bin/lumo-bluetooth";
 // Dedicated to this worker. No TV input, media or network group.
 const USER: u32 = 7350;
@@ -35,7 +40,7 @@ fn private_directory(path: &str, user: u32) -> Result<()> {
         return Err(ErrorKind::PermissionDenied.into());
     }
     if info.uid() != user || info.gid() != user {
-        // Only root can replace a directory within /data or FOLDER.
+        // Only the child directories of FOLDER and TEMP change ownership.
         chown(path, Some(user), Some(user))?;
     }
     Ok(())
@@ -219,15 +224,16 @@ fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
         ))?;
         check(libc::mount(
             c"none".as_ptr(),
-            c"/tmp".as_ptr(),
+            c"/tmp/lumo-bluetooth/root".as_ptr(),
             c"tmpfs".as_ptr(),
             libc::MS_NODEV | libc::MS_NOSUID,
             c"mode=0755,size=64k".as_ptr().cast(),
         ))?;
-        check(libc::chdir(c"/tmp".as_ptr()))?;
+        check(libc::chdir(c"/tmp/lumo-bluetooth/root".as_ptr()))?;
         libc::umask(0o022);
         check(libc::mkdir(c"dev".as_ptr(), 0o755))?;
         check(libc::mkdir(c"bonds".as_ptr(), 0o700))?;
+        check(libc::mkdir(c"run".as_ptr(), 0o700))?;
         for path in [c"dev/urandom", c"service"] {
             let fd = libc::open(
                 path.as_ptr(),
@@ -252,6 +258,11 @@ fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
             c"bonds",
             libc::MS_NOEXEC | libc::MS_NODEV,
         )?;
+        bind(
+            c"/tmp/lumo-bluetooth/run",
+            c"run",
+            libc::MS_NOEXEC | libc::MS_NODEV,
+        )?;
         check(libc::chroot(c".".as_ptr()))?;
         check(libc::chdir(c"/bonds".as_ptr()))?;
         libc::umask(0o077);
@@ -269,17 +280,28 @@ fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
 
 pub struct Session {
     pub socket: UnixStream,
-    child: Child,
+    child: Option<Child>,
 }
 
 /// Start only on the explicit settings or passive-check path. Keep this
 /// calling thread alive until the child has stopped.
 pub fn launch(listen: bool) -> Result<Session> {
+    let (socket, child) = spawn(listen.then_some("listen"))?;
+    Ok(Session {
+        socket,
+        child: Some(child),
+    })
+}
+
+fn spawn(mode: Option<&str>) -> Result<(UnixStream, Child)> {
     if !present() {
         return Err(ErrorKind::NotFound.into());
     }
     private_directory(FOLDER, 0)?;
     private_directory(BONDS, USER)?;
+    private_directory(TEMP, 0)?;
+    private_directory(ROOT, 0)?;
+    private_directory(RUN, USER)?;
     let (socket, control) = UnixStream::pair()?;
     let usb = claim()?;
     let fd = usb.as_raw_fd();
@@ -300,8 +322,8 @@ pub fn launch(listen: bool) -> Result<Session> {
         .stdin(Stdio::from(OwnedFd::from(control)))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if listen {
-        program.arg("listen");
+    if let Some(value) = mode {
+        program.arg(value);
     }
     let parent = std::process::id() as libc::pid_t;
     // SAFETY: the file remains open through spawn. The child performs
@@ -310,39 +332,52 @@ pub fn launch(listen: bool) -> Result<Session> {
         program.pre_exec(move || isolate(fd, parent, &files));
     }
     let child = program.spawn()?;
-    Ok(Session { socket, child })
+    Ok((socket, child))
+}
+
+fn reap(mut child: Child) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_millis(3800);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) => return Err(ErrorKind::ConnectionAborted.into()),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            outcome => {
+                let _ = child.kill();
+                child.wait()?;
+                return Err(outcome.err().unwrap_or_else(|| ErrorKind::TimedOut.into()));
+            }
+        }
+    }
 }
 
 impl Session {
     pub fn finished(&mut self) -> Result<bool> {
-        Ok(self.child.try_wait()?.is_some())
+        match &mut self.child {
+            Some(child) => Ok(child.try_wait()?.is_some()),
+            None => Ok(true),
+        }
     }
     pub fn stop(&mut self) -> Result<()> {
         // EOF takes the same path as Stop, including on a full socket.
+        // Take the child before any fallible work. Drop cannot run another
+        // cleanup. A cleanup process has no Session and cannot recurse.
+        let Some(child) = self.child.take() else {
+            return Ok(());
+        };
         let _ = self.socket.shutdown(Shutdown::Write);
-        let deadline = Instant::now() + Duration::from_millis(3800);
-        while !self.finished()? {
-            if Instant::now() >= deadline {
-                self.child.kill()?;
-                self.child.wait()?;
-                return Err(ErrorKind::TimedOut.into());
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        if let Err(reason) = reap(child) {
+            let (_channel, cleaner) = spawn(Some("clean"))?;
+            reap(cleaner)?;
+            return Err(reason);
         }
-        if self.child.wait()?.success() {
-            Ok(())
-        } else {
-            Err(ErrorKind::ConnectionAborted.into())
-        }
+        Ok(())
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if self.stop().is_err() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
+        let _ = self.stop();
     }
 }
 

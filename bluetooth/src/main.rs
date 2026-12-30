@@ -13,14 +13,16 @@ fn start() -> io::Result<()> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     sandbox::begin()?;
-    let passive = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [] => false,
-        [arg] if arg == "listen" => true,
+    use lumo_bluetooth::Mode;
+    let mode = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [] => Mode::Input,
+        [arg] if arg == "listen" => Mode::Listen,
+        [arg] if arg == "clean" => Mode::Clean,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let wire = usb::open()?;
     let control = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
-    lumo_bluetooth::run(control, wire, passive)
+    lumo_bluetooth::run(control, wire, mode, std::path::Path::new("/run"))
 }
 fn main() -> ExitCode {
     std::panic::set_hook(Box::new(|_| {}));

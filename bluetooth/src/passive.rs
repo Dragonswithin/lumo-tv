@@ -17,6 +17,7 @@ pub async fn count(
     controller: Controller,
     socket: &UnixStream,
     commands: mpsc::Receiver<Command>,
+    links: &crate::clean::Shared,
 ) -> io::Result<()> {
     let total = Cell::new(0u32);
     let reader = async {
@@ -37,9 +38,13 @@ pub async fn count(
     };
     let listen = async {
         let prepare = async {
-            SetEventMask::new(EventMask::new().enable_le_meta(true))
-                .exec(&controller)
-                .await?;
+            SetEventMask::new(
+                EventMask::new()
+                    .enable_le_meta(true)
+                    .enable_disconnection_complete(true),
+            )
+            .exec(&controller)
+            .await?;
             LeSetEventMask::new(LeEventMask::new().enable_le_adv_report(true))
                 .exec(&controller)
                 .await?;
@@ -63,11 +68,21 @@ pub async fn count(
                 Err(mpsc::TryRecvError::Empty) => Poll::Pending,
                 _ => Poll::Ready(()),
             });
-            select(Timer::after_secs(10), cancel).await;
+            if let Either::Second(failed) = select(
+                select(Timer::after_secs(10), cancel),
+                crate::clean::listen(&controller, links),
+            )
+            .await
+            {
+                return failed;
+            }
         }
         let stop = async { LeSetScanEnable::new(false, false).exec(&controller).await };
         if !matches!(with_timeout(Duration::from_secs(2), stop).await, Ok(Ok(()))) || !started {
             return Err(io::ErrorKind::TimedOut.into());
+        }
+        if !links.borrow().idle() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
         }
         tell(socket, News::Count(total.get()))
     };

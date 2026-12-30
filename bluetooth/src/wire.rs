@@ -16,6 +16,7 @@ pub type Packet = (PacketKind, Vec<u8>);
 type SendPacket = dyn Fn(PacketKind, &[u8]) -> io::Result<()>;
 
 pub struct Wire {
+    pub(crate) links: crate::clean::Shared,
     next: mpsc::Receiver<Option<Packet>>,
     send: Box<SendPacket>,
 }
@@ -38,6 +39,7 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
     let (packets, next) = mpsc::sync_channel(32);
     (
         Wire {
+            links: Default::default(),
             next,
             send: Box::new(send),
         },
@@ -53,8 +55,20 @@ impl embedded_io::ErrorType for Wire {
 }
 impl Transport for Wire {
     async fn read<'a, P: PacketToHost<'a>>(&self, rx: &'a mut [u8]) -> Result<P, Error> {
-        let (kind, bytes) = poll_fn(|_| match self.next.try_recv() {
-            Ok(Some(p)) => Poll::Ready(Ok(p)),
+        let (kind, bytes) = poll_fn(|cx| match self.next.try_recv() {
+            Ok(Some((kind, bytes))) => {
+                if self
+                    .links
+                    .borrow_mut()
+                    .accept(kind, &bytes)
+                    .map_err(|_| Error::InvalidValue)?
+                {
+                    Poll::Ready(Ok((kind, bytes)))
+                } else {
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }
             Err(mpsc::TryRecvError::Empty) => Poll::Pending,
             _ => Poll::Ready(Err(Error::InvalidValue)),
         })
@@ -77,6 +91,11 @@ impl Transport for Wire {
                 0x2001..=0x2003 | 0x2005 | 0x200b..=0x2014 | 0x2019..=0x201b) => {}
             PacketKind::AclData if bytes.len() >= 4 => {}
             _ => return Err(Error::InvalidValue),
+        }
+        if matches!(P::KIND, PacketKind::Cmd) {
+            self.links
+                .borrow_mut()
+                .command(u16::from_le_bytes([bytes[0], bytes[1]]));
         }
         (self.send)(P::KIND, bytes).map_err(|_| Error::InvalidValue)
     }

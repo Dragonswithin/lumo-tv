@@ -2,7 +2,7 @@
 //! Only the isolated lab. Standard input is the private control socket;
 //! standard output is a bidirectional datagram pair to a virtual controller.
 use bt_hci::transport::PacketKind;
-use lumo_bluetooth::{run, wire};
+use lumo_bluetooth::{Mode, run, wire};
 use std::io;
 use std::os::{
     fd::AsFd,
@@ -40,7 +40,12 @@ fn serve() -> io::Result<()> {
     run(
         control,
         wire,
-        std::env::args().nth(1).as_deref() == Some("listen"),
+        if std::env::args().nth(1).as_deref() == Some("listen") {
+            Mode::Listen
+        } else {
+            Mode::Input
+        },
+        std::path::Path::new("."),
     )
 }
 fn main() -> ExitCode {

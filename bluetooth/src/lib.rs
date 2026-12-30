@@ -2,6 +2,7 @@
 //! One local Bluetooth LE central. Only Base has the other end of the
 //! inherited socket. No external listener, network stack or diagnostic log.
 mod bonds;
+mod clean;
 mod descriptor;
 mod device;
 mod passive;
@@ -401,6 +402,7 @@ async fn work(
     socket: &UnixStream,
     commands: mpsc::Receiver<Command>,
     saved: [Option<Saved>; SAVED],
+    links: &clean::Shared,
 ) -> io::Result<()> {
     let mail = Mail::default();
     let survey = Survey::default();
@@ -428,11 +430,15 @@ async fn work(
     };
     let mut runner = stack.runner();
     let mut drive = pin!(runner.run_with_handler(&survey));
+    let mut detach = pin!(clean::during(stack, links));
     let mut previous = None;
     let mut deadline = None::<Timer>;
     poll_fn(|cx| {
         if drive.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
+        }
+        if let Poll::Ready(result) = detach.as_mut().poll(cx) {
+            return Poll::Ready(result);
         }
         for _ in 0..16 {
             if service.stop.is_some() {
@@ -474,6 +480,7 @@ async fn work(
         }
         if let Some(since) = service.stop {
             if scan.is_none()
+                && links.borrow().idle()
                 && stack.connections().next().is_none()
                 && since.elapsed() >= Duration::from_millis(80)
             {
@@ -495,13 +502,29 @@ async fn work(
     .await
 }
 
-pub fn run(control: UnixStream, wire: wire::Wire, listen: bool) -> io::Result<()> {
-    control.set_nonblocking(false)?;
+pub enum Mode {
+    Input,
+    Listen,
+    Clean,
+}
+
+pub fn run(
+    control: UnixStream,
+    wire: wire::Wire,
+    mode: Mode,
+    volatile: &'static std::path::Path,
+) -> io::Result<()> {
+    let links = wire.links.clone();
+    links.borrow_mut().open(volatile)?;
+    let controller = Controller::new(wire);
+    wire::wait(clean::before(&controller, &links))?;
+    if matches!(mode, Mode::Clean) {
+        return Ok(());
+    }
     control.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
     let commands = commands(control.try_clone()?)?;
-    let controller = Controller::new(wire);
-    if listen {
-        return wire::wait(passive::count(controller, &control, commands));
+    if matches!(mode, Mode::Listen) {
+        return wire::wait(passive::count(controller, &control, commands, &links));
     }
     let saved = bonds::load()?;
     let mut resources = HostResources::<DefaultPacketPool, SAVED, 6, 1, SAVED>::new();
@@ -511,7 +534,7 @@ pub fn run(control: UnixStream, wire: wire::Wire, listen: bool) -> io::Result<()
         .set_secure_connections_only(true)
         .build();
     stack.resolve_peers_on_host();
-    let result = wire::wait(work(&stack, &control, commands, saved));
+    let result = wire::wait(work(&stack, &control, commands, saved, &links));
     if let Err(e) = &result {
         let _ = tell(&control, News::ClearPasskey);
         let _ = tell(
