@@ -181,7 +181,21 @@ impl Tv {
             && !self.settings.app_locked("player")
             && p.opening.is_none()
             && !p.name.is_empty())
-        .then_some(p.ticket)
+        .then_some(p.library_ticket)
+    }
+
+    pub(super) fn library_changed(&mut self, ticket: u64) {
+        let Some(p) = self
+            .hub
+            .as_mut()
+            .and_then(|h| h.player.as_mut())
+            .filter(|p| p.ticket == ticket)
+        else {
+            return;
+        };
+        self.hub_ticket = self.hub_ticket.wrapping_add(1);
+        p.library_ticket = self.hub_ticket;
+        self.library_jobs.clear();
     }
 
     fn library_panel(&self) -> Option<&Panel> {

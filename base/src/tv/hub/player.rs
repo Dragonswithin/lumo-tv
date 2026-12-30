@@ -44,6 +44,8 @@ pub(super) struct Visit {
     /// The page that comes next is another part of this list and takes its place.
     beside: bool,
     pub(super) ticket: u64,
+    // Changes of source invalidate phones without reopening Player.
+    library_ticket: u64,
     pub(super) opening: Option<Instant>,
     pub(super) poll: Option<Instant>,
     apps: Page,
@@ -247,6 +249,7 @@ impl Tv {
             unfinished: self.unfinished.take(),
             beside: false,
             ticket: self.hub_ticket,
+            library_ticket: self.hub_ticket,
             opening: Some(now + super::PATIENCE),
             poll: None,
             apps: visit.page.clone(),

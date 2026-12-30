@@ -11,6 +11,17 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
+fn mounted(pipe: UnixStream) -> Drive {
+    Drive {
+        control: Some(Arc::new(Mount {
+            pipe: Mutex::new(pipe),
+            home: Home::default(),
+            roots: Catalog::default(),
+        })),
+        ..Drive::default()
+    }
+}
+
 struct Volume(PathBuf);
 impl Volume {
     fn new(name: &str) -> Self {
@@ -203,10 +214,7 @@ fn a_changed_file_or_a_new_stick_cannot_answer_an_old_row() {
 #[test]
 fn a_closed_drive_door_invalidates_the_selection() {
     let (a, mut b) = UnixStream::pair().unwrap();
-    let mut drive = Drive {
-        control: Some(a),
-        ..Drive::default()
-    };
+    let mut drive = mounted(a);
     b.write_all(&[1]).unwrap();
     assert!(drive.attached());
     drop(b);
@@ -221,10 +229,7 @@ fn generated_usb_video_music_and_photos() {
     let root = PathBuf::from(std::env::var_os("LUMO_USB_FIXTURE").unwrap());
     let (a, mut b) = UnixStream::pair().unwrap();
     b.write_all(&[1; 30]).unwrap();
-    let mut drive = Drive {
-        control: Some(a),
-        ..Drive::default()
-    };
+    let mut drive = mounted(a);
     let id = drive
         .files
         .roots(&root, &[FAT])
@@ -320,10 +325,7 @@ fn generated_quicktime_home_videos() {
     let root = PathBuf::from(std::env::var_os("LUMO_USB_MOV").unwrap());
     let (a, mut b) = UnixStream::pair().unwrap();
     b.write_all(&[1; 30]).unwrap();
-    let mut drive = Drive {
-        control: Some(a),
-        ..Drive::default()
-    };
+    let mut drive = mounted(a);
     let folder = drive
         .files
         .roots(&root, &[EXFAT])
@@ -457,10 +459,7 @@ fn usb_video_titles_tell_the_controller_the_indexed_duration() {
     }
     let (socket, mut base) = UnixStream::pair().unwrap();
     base.write_all(&[1; 3]).unwrap();
-    let mut drive = Drive {
-        control: Some(socket),
-        ..Drive::default()
-    };
+    let mut drive = mounted(socket);
     let home = drive.files.roots(&room.0, &[FAT]).unwrap();
     let list = drive.list(&home.folders[1].id).unwrap();
     assert_eq!(list.len(), 3);
@@ -479,10 +478,7 @@ fn usb_captions_belong_to_their_own_title() {
     let root = PathBuf::from(std::env::var_os("LUMO_USB_FIXTURE").unwrap());
     let (socket, mut base) = UnixStream::pair().unwrap();
     base.write_all(&[1; 16]).unwrap();
-    let mut drive = Drive {
-        control: Some(socket),
-        ..Drive::default()
-    };
+    let mut drive = mounted(socket);
     let home = drive.files.roots(&root, &[FAT]).unwrap();
     let list = drive.list(&home.folders[1].id).unwrap();
     assert_eq!(list.len(), 2);
@@ -608,4 +604,45 @@ fn usb_subtitles_reject_invalid_text_and_an_in_place_replacement() {
     }
     fs::write(&file, b"two lines").unwrap();
     assert!(files.captions.read(&video, 1).is_err());
+}
+
+#[test]
+fn phone_catalog_has_a_separate_cursor_and_shares_only_the_read_only_mount() {
+    let room = Volume::new("shared");
+    let root = room.0.join("0");
+    fs::create_dir(root.join("More")).unwrap();
+    fs::write(root.join("More/second.jpg"), b"second").unwrap();
+    fs::write(root.join("first.jpg"), b"first").unwrap();
+    fs::write(root.join("More/.hidden.jpg"), b"hidden").unwrap();
+    let mut roots = Catalog::default();
+    let home = roots.roots(&room.0, &[FAT]).unwrap();
+    let (pipe, mut base) = UnixStream::pair().unwrap();
+    base.write_all(&[1; 2]).unwrap();
+    let mount = Arc::new(Mount {
+        pipe: Mutex::new(pipe),
+        home: home.clone(),
+        roots: roots.clone(),
+    });
+    let mut tv = Drive {
+        shared: Arc::new(Mutex::new(Arc::downgrade(&mount))),
+        control: Some(mount),
+        files: roots,
+    };
+    let top = &home.folders[0].id;
+    let selection = tv.list(top).unwrap();
+    let mut phone = tv.reader();
+    assert!(phone.pictures().is_none());
+    assert_eq!(phone.home().unwrap(), home);
+    let first = phone.list(top).unwrap();
+    let second = phone.list(&first[0].id).unwrap();
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].name, "second.jpg");
+    assert!(tv.files.open(&selection[1].id, Kind::Photo).is_ok());
+    assert!(tv.files.open(&second[0].id, Kind::Photo).is_err());
+    assert!(phone.files.open(&selection[1].id, Kind::Photo).is_err());
+    tv.release();
+    assert!(phone.attached());
+    assert!(phone.files.open(&second[0].id, Kind::Photo).is_ok());
+    phone.release();
+    assert!(tv.shared.lock().unwrap().upgrade().is_none());
 }

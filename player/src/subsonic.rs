@@ -264,6 +264,26 @@ pub struct Subsonic {
 }
 
 impl Subsonic {
+    /// The library home resets the alphabet index. Keep it separate
+    /// from the TV's current page and any album scan in progress.
+    pub(crate) fn reader(&self, selected: bool) -> Self {
+        let mut reader = Self::new(self.roots.clone());
+        if selected && let Some(s) = &self.session {
+            reader.session = Some(Active {
+                server: s.server.clone(),
+                user: s.user.clone(),
+                client: s.client.clone(),
+                key: s.key.clone(),
+                jumps: None,
+                index: Default::default(),
+                display: None,
+                opened: None,
+                playing: None,
+            });
+        }
+        reader
+    }
+
     /// It forgets the login at the end of the program.
     pub fn new(roots: Arc<RootCertStore>) -> Self {
         Self {

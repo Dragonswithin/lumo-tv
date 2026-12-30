@@ -345,6 +345,8 @@ impl Film {
 /// What the player says during a visit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum News {
+    /// Discard the paired browsers' references without disturbing playback.
+    LibraryChanged,
     /// No film. The sentence says why it ended if that is not clear by itself.
     Nothing(Option<String>),
     Film(Film),
@@ -356,6 +358,7 @@ pub enum News {
 impl News {
     pub fn line(&self) -> String {
         let fields = match self {
+            Self::LibraryChanged => vec![("library", "changed".into())],
             Self::Nothing(why) => {
                 let mut fields = vec![("film", "none".into())];
                 fields.extend(why.as_deref().map(|why| ("why", why.into())));
@@ -404,6 +407,9 @@ impl News {
     /// The base trusts nothing: texts are cut to what there is room for.
     pub fn read(line: &str) -> Option<Self> {
         let fields = Fields::read(line)?;
+        if fields.text("library") == Some("changed") {
+            return Some(Self::LibraryChanged);
+        }
         if let Some(text) = fields.text("notice") {
             let text = clean(text, LONGEST_WHY);
             return (!text.is_empty()).then_some(Self::Notice(text));
@@ -632,6 +638,7 @@ mod tests {
             News::Subtitle(vec!["Where were you?".into(), "At the harbor.".into()]),
             News::Subtitle(Vec::new()),
             News::Notice("Subtitles are unavailable.".into()),
+            News::LibraryChanged,
         ]);
         for news in news {
             assert_eq!(News::read(&news.line()), Some(news));

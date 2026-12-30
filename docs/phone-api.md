@@ -97,6 +97,32 @@ The reply has `VERSION`, `SEQ` and `STATE`. A lost reply can be read with
 does not open another question. Clear local results when the visit changes,
 on disconnect or when access ends. Two controllers can have live visits.
 
+Use the same request envelope for these operations. Keep requests within
+4,096 bytes. A response with `STATE` equal to `PENDING` releases the
+connection. Poll the same visit and sequence after 500 ms and then once
+per second for up to 30 seconds. A replacement discards the previous read.
+An identical sequence cannot start work twice.
+
+| OP | Additional request fields | Result |
+| --- | --- | --- |
+| LIST | REF, OFFSET, LIMIT | PAGE with LIST, ROWS and NEXT_OFFSET |
+| SEARCH | Source REF, QUERY, OFFSET, LIMIT | PAGE with the same fields |
+| TITLE | Item REF | TITLE with ROW and ABOUT |
+
+Begin with `REF` equal to `ROOT`. A row has REF, KIND, NAME, SUBTITLE,
+DURATION_MS, RESUME_MS and FLAGS. Use only the operations listed in FLAGS.
+Times and the next offset may be null. Use offsets 0 through 5,000 and
+queries of 1 through 128 characters with at least one non-space character.
+Ask for up to 20 rows on Wi-Fi or 8 on Bluetooth. Replies fit in 16 KiB
+or 4 KiB respectively. Always use the returned offset for the next page.
+
+LIST and REF are opaque 32-digit lowercase hexadecimal strings belonging
+to one controller visit. Each visit retains eight lists with up to 200
+recent references each. On STALE, read the parent again. An unavailable
+or hidden item gives UNAVAILABLE. Closing Player, changing the signed-in
+source, locking Player or withdrawing access invalidates pending results.
+Keep names, queries and results out of logs.
+
 ### Touchpad
 
 A paired controller can use `/lumo/pointer` over Wi-Fi or Bluetooth.

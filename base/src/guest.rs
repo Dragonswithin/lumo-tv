@@ -8,7 +8,7 @@
 //!
 //! Each question has a connection of its own, because a program can start again at any
 //! time. No order goes out twice.
-use crate::settings::Setting;
+use crate::settings::{Setting, general::PLAYER};
 use lumo_line::client::Client;
 use lumo_line::page::Order;
 use std::io::Result;
@@ -27,15 +27,40 @@ pub struct Ask {
     pub order: Order,
 }
 
+impl Ask {
+    /// This namespace belongs only to the paired phone relay. Neither
+    /// menu navigation nor a Player row may initiate a job this way.
+    pub(crate) fn library_job(&self) -> bool {
+        self.part == &PLAYER
+            && match &self.order {
+                Order::Page(id) | Order::Choose { page: id, .. } => id.starts_with("library "),
+            }
+    }
+}
+
 /// What came back: all lines, or nothing if the program does not run or takes too long.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Reply {
     pub ask: Ask,
     pub lines: Option<Vec<String>>,
 }
 
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A result can contain someone's library. The order itself
+        // already hides its arguments in Debug.
+        f.debug_struct("Reply")
+            .field("ask", &self.ask)
+            .field("answered", &self.lines.is_some())
+            .finish()
+    }
+}
+
 /// The ways to the threads.
-pub struct Guests(Vec<(&'static Setting, Sender<Order>)>);
+pub struct Guests {
+    regular: Vec<(&'static Setting, Sender<Order>)>,
+    library: Option<Sender<Order>>,
+}
 
 impl Guests {
     /// Start a thread for each program, which has its socket in this folder. `hear` gets
@@ -51,16 +76,28 @@ impl Guests {
             thread.spawn(move || serve(part, &folder, &orders, hear))?;
             Ok((part, sender))
         };
-        programs
-            .into_iter()
-            .map(start)
-            .collect::<Result<_>>()
-            .map(Self)
+        // A slow search must never run ahead of a screen request.
+        // Tv sends at most one order at a time on this separate lane.
+        let library = programs
+            .iter()
+            .find(|(part, _)| *part == &PLAYER)
+            .map(|p| start(p.clone()))
+            .transpose()?
+            .map(|(_, worker)| worker);
+        let regular = programs.into_iter().map(start).collect::<Result<_>>()?;
+        Ok(Self { regular, library })
     }
 
     pub fn ask(&self, ask: Ask) {
-        let way = self.0.iter().find(|(part, _)| *part == ask.part);
-        if let Some((_, way)) = way {
+        let way = if ask.library_job() {
+            self.library.as_ref()
+        } else {
+            self.regular
+                .iter()
+                .find(|(part, _)| *part == ask.part)
+                .map(|(_, way)| way)
+        };
+        if let Some(way) = way {
             // Without the thread there is no answer, and the page says so.
             let _ = way.send(ask.order);
         }
@@ -76,7 +113,7 @@ fn serve(
     for order in orders {
         // Only a page in the active Player visit can wait for a server.
         // The local System page and every other guest keep the short limit.
-        let remote = part == &crate::settings::general::PLAYER
+        let remote = part == &PLAYER
             && match &order {
                 Order::Page(id) | Order::Choose { page: id, .. } => !id.is_empty(),
             };
@@ -104,6 +141,44 @@ mod tests {
     use lumo_line::page::{Page, Row, Value};
     use lumo_line::server::Server;
     use lumo_line::wait;
+
+    #[test]
+    fn library_job_waiting_for_player_does_not_hold_up_the_screen() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::fd::AsFd;
+        use std::os::unix::net::UnixListener;
+
+        let folder = std::env::temp_dir().join(format!("lumo-browse-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let listener = UnixListener::bind(lumo_line::server::socket(&folder)).unwrap();
+        let (sender, replies) = channel();
+        let guests = Guests::start(vec![(&PLAYER, folder.clone())], move |r| {
+            sender.send(r).is_ok()
+        })
+        .unwrap();
+        let issue = |id: &str| {
+            let order = Order::Page(id.into());
+            guests.ask(Ask {
+                part: &PLAYER,
+                order: order.clone(),
+            });
+            assert_eq!(wait(&[listener.as_fd()], PATIENCE).unwrap(), [true]);
+            let (conn, _) = listener.accept().unwrap();
+            conn.set_read_timeout(Some(PATIENCE)).unwrap();
+            let mut line = String::new();
+            BufReader::new(&conn).read_line(&mut line).unwrap();
+            assert_eq!(Order::read(&line), Some(order));
+            conn
+        };
+        let mut browse = issue("library 7 1 {}");
+        let mut screen = issue("home");
+        let done = b"{\"done\":\"page\"}\n";
+        screen.write_all(done).unwrap();
+        assert!(!replies.recv_timeout(PATIENCE).unwrap().ask.library_job());
+        browse.write_all(done).unwrap();
+        assert!(replies.recv_timeout(PATIENCE).unwrap().ask.library_job());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_program_that_hangs_holds_nobody_up() {

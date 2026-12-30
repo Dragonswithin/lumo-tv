@@ -65,6 +65,16 @@ impl Interface {
         now: Instant,
         pending: Option<Pending>,
     ) -> Delivery {
+        self.deliver_over(request, now, pending, false)
+    }
+
+    pub(crate) fn deliver_over(
+        &mut self,
+        request: &Request,
+        now: Instant,
+        pending: Option<Pending>,
+        radio: bool,
+    ) -> Delivery {
         self.retry_phones(now);
         let (path, query) = request.uri.split_once('?').unwrap_or((&request.uri, ""));
         if path == mcp::PATH {
@@ -101,7 +111,7 @@ impl Interface {
             return Delivery::Now(pointer::answer(self, request, now));
         }
         if path == library::PATH {
-            return Delivery::Now(library::answer(self, request, query, now));
+            return Delivery::Now(library::answer(self, request, query, now, radio));
         }
         let mut fields = Fields::new();
         let outcome = match method {
@@ -196,7 +206,8 @@ impl Interface {
     pub(crate) fn page(&mut self, line: &str) -> Vec<String> {
         self.retry_phones(Instant::now());
         let answer = crate::pages::answer(&mut self.phones, line);
-        self.library.refresh(&self.phones);
+        self.library
+            .refresh(&self.phones, &mut *self.base, Instant::now());
         self.pairing.reconsider(&mut *self.base, &self.phones);
         answer
     }

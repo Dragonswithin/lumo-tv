@@ -171,6 +171,27 @@ pub struct Jellyfin {
 }
 
 impl Jellyfin {
+    /// A title can choose a different edition. Never use it to change
+    /// the TV's current choice, or expire its stored login on a read.
+    pub(crate) fn reader(&self, selected: bool) -> Self {
+        let mut reader = Self::new(self.device.clone(), self.roots.clone());
+        if selected && let Session::Active(s) = &self.session {
+            reader.session = Session::Active(Active {
+                name: s.name.clone(),
+                user: s.user.clone(),
+                user_id: s.user_id.clone(),
+                client: s.client.clone(),
+                check: s.check.clone(),
+                opened: None,
+                edition: None,
+                played_edition: s.played_edition.clone(),
+                progress_on_listing: s.progress_on_listing,
+                playing: None,
+            });
+        }
+        reader
+    }
+
     pub fn new(device: String, roots: Arc<RootCertStore>) -> Self {
         Self {
             device,
@@ -281,6 +302,10 @@ impl Jellyfin {
 }
 
 impl Library for Jellyfin {
+    fn catalog_reader(&self, source: Source) -> Option<Box<dyn Library>> {
+        Some(Box::new(self.reader(source == Source::Jellyfin)))
+    }
+
     fn identity(&self) -> Account {
         match &self.session {
             Session::None => Account::Nobody,

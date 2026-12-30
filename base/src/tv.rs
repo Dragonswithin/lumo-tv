@@ -186,6 +186,8 @@ pub struct Tv {
     guests: Guests,
     /// A reply to an old private page must drain before a new request.
     library_wait: Option<lumo_line::page::Order>,
+    /// Phone browsing is separate from the menu and the consent panel.
+    library_jobs: talk::jobs::Jobs,
     /// One sentence, and until when it is on the screen.
     notice: Option<(String, Instant)>,
     /// The sound that nobody plays, until the TV has said so.
@@ -245,6 +247,7 @@ impl Tv {
             menu: None,
             guests: Guests::default(),
             library_wait: None,
+            library_jobs: Default::default(),
             notice: None,
             unplayed: None,
             doubt: None,
@@ -336,15 +339,19 @@ impl Tv {
     pub fn asks(&mut self) -> Vec<Ask> {
         let mut asks = self.guests.take_asks();
         // Ordinary guest navigation must never reach the private orders.
-        asks.retain(|ask| !Self::library_order(ask));
-        asks.extend(self.send_library());
         asks.extend(self.ask_hub());
+        asks.retain(|ask| !Self::library_order(ask) && !ask.library_job());
+        asks.extend(self.send_library());
+        asks.extend(self.send_library_job());
         asks
     }
 
     /// One of them has answered.
     pub fn hear_guest(&mut self, reply: &Reply, now: Instant) {
-        if self.hear_library(reply, now) || self.hear_hub(reply, now) {
+        if self.hear_library_job(reply, now)
+            || self.hear_library(reply, now)
+            || self.hear_hub(reply, now)
+        {
             return;
         }
         let mut menu = self.menu.take();
@@ -418,6 +425,7 @@ impl Tv {
             radio: self.radio.after_sleep(),
             touchpad: self.touchpad.after_sleep(),
             library_wait: self.library_wait.take(),
+            library_jobs: self.library_jobs.after_sleep(),
             receiver: std::mem::take(&mut self.receiver),
             casting: std::mem::take(&mut self.casting),
             hub_ticket: self.hub_ticket,
@@ -758,6 +766,7 @@ impl Tv {
         self.cover_hub();
         // Everything after this has to know the input.
         let order = self.end_choice(now).or_else(|| self.leave_visit(now));
+        self.expire_library_jobs(now);
         self.follow_sound_bar(now);
         self.follow_players(now);
         if self.asleep {
@@ -844,6 +853,7 @@ impl Tv {
             self.choice.map(|choice| choice.until),
             self.hub_deadline(),
             self.library_deadline(),
+            self.library_jobs.next(),
             self.movie_deadline(),
             self.photo_deadline(),
             self.menu.as_ref().map(Menu::next),

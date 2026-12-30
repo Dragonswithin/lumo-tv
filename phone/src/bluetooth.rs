@@ -296,7 +296,7 @@ impl Visit {
             };
             owner.get_or_insert_with(|| phone.clone());
             self.recognized.store(true, Ordering::Relaxed);
-            api.deliver(request, now, pending)
+            api.deliver_over(request, now, pending, true)
         };
         let result = self
             .connection

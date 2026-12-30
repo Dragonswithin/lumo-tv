@@ -3,6 +3,8 @@
 //! permission to show a library, open a film or keep a session alive.
 //! `worker` owns the library, and `easel` brings its pictures beside it.
 mod assistant;
+mod browse;
+mod catalog;
 mod easel;
 mod worker;
 use crate::library::Library;
@@ -236,6 +238,9 @@ impl Service {
 
     fn page(&mut self, socket: &mut Server, client: u64, order: page::Order) -> Result<()> {
         let name = address(&order);
+        if matches!(order, page::Order::Page(_)) && name.starts_with("library ") {
+            return self.browse(socket, client, name);
+        }
         let reply = if name.is_empty() && matches!(order, page::Order::Page(_)) {
             Ok(settings().lines(name))
         } else if let Some((ticket, _)) = player::read_address(name)
@@ -281,6 +286,18 @@ impl Service {
                 room.access = item.access;
             }
             match item.answer {
+                Answer::Browsed {
+                    client,
+                    ticket,
+                    data,
+                } => {
+                    if ticket == room.ticket && socket.has(room.owner) && socket.has(client) {
+                        browse::respond(socket, client, &data);
+                    } else {
+                        socket.disconnect(client);
+                    }
+                }
+                Answer::LibraryChanged => socket.say(room.owner, &News::LibraryChanged.line()),
                 Answer::Inspected(client, data) => room.assistants.inspected(socket, client, data),
                 Answer::Page {
                     offer,

@@ -442,6 +442,7 @@ impl Tv {
         }
         let s = &mut p.movie;
         match news {
+            News::LibraryChanged => self.library_changed(ticket),
             News::Film(film) => {
                 if s.title.is_none()
                     || s.next.is_some()

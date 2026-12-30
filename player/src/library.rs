@@ -373,6 +373,12 @@ pub struct VideoInfo {
 }
 
 pub trait Library: Send {
+    /// An independent reader for the paired phone. Network readers are
+    /// short-lived and cannot change saved sign-ins or the TV's selection.
+    /// A stateless sample may serve the same reads directly.
+    fn catalog_reader(&self, _source: Source) -> Option<Box<dyn Library>> {
+        None
+    }
     /// The day at the place of the TV, at the start of each visit. `None` if the TV does not know it.
     fn set_day(&mut self, _today: Option<Day>) {}
     /// A local source. It has no account, server or saved connection.

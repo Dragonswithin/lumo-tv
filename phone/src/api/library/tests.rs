@@ -9,12 +9,26 @@ use std::{cell::RefCell, rc::Rc};
 struct Panel {
     ticket: Option<&'static str>,
     prompts: usize,
+    jobs: Vec<Value>,
+    result: Option<Value>,
+    canceled: usize,
 }
 
 impl Program for Rc<RefCell<Panel>> {
     fn ask(&mut self, v: &Value) -> Result<Vec<Value>, Failure> {
-        assert_eq!(v["order"], "library");
         let mut panel = self.borrow_mut();
+        if v["order"] == "library-job" {
+            assert_eq!(v["ticket"], panel.ticket.unwrap());
+            if v.get("body").is_some() {
+                panel.jobs.push(v.clone());
+            }
+            let result = panel
+                .result
+                .clone()
+                .unwrap_or_else(|| json!({"STATE":"PENDING"}));
+            return Ok(vec![json!({"result":result.to_string()})]);
+        }
+        assert_eq!(v["order"], "library");
         if let Some(alias) = v.get("ask") {
             assert!(tag(alias.as_str().unwrap()));
             assert_eq!(v["ticket"], panel.ticket.unwrap());
@@ -23,15 +37,18 @@ impl Program for Rc<RefCell<Panel>> {
         }
         Ok(vec![json!({"library":panel.ticket})])
     }
-    fn tell(&mut self, _: &Value) -> Result<(), Failure> {
-        unreachable!()
+    fn tell(&mut self, v: &Value) -> Result<(), Failure> {
+        assert_eq!(v["order"], "library-job");
+        assert_eq!(v.as_object().unwrap().len(), 3);
+        self.borrow_mut().canceled += 1;
+        Ok(())
     }
 }
 fn open(label: &str) -> (Lab, Rc<RefCell<Panel>>) {
     let mut lab = Lab::new(label);
     let panel = Rc::new(RefCell::new(Panel {
         ticket: Some("10"),
-        prompts: 0,
+        ..Default::default()
     }));
     lab.interface.base = Box::new(panel.clone());
     (lab, panel)
@@ -168,4 +185,140 @@ fn visits_are_bound_to_controller_and_player_and_expire() {
     let req = request(Some(lab.key()), "GET", PATH, "");
     let v = lab.interface.answer(&req, Instant::now() + LIFE);
     assert_ne!(v.body["ITEM"]["VISIT"], c["VISIT"]);
+}
+
+fn list(visit: &Value, seq: u32, limit: u32) -> Value {
+    json!({"VERSION":1,"VISIT":visit["VISIT"],"SEQ":seq,"OP":"LIST","REF":"ROOT","OFFSET":0,"LIMIT":limit})
+}
+const REF: &str = "11112222333344445555666677778888";
+fn row() -> Value {
+    json!({"REF":REF,"KIND":"source","NAME":"Movies","SUBTITLE":"A shelf","DURATION_MS":null,"RESUME_MS":null,"FLAGS":["LIST","SEARCH"]})
+}
+fn page() -> Value {
+    json!({"STATE":"PAGE","ROWS":[row()],"NEXT_OFFSET":null,"LIST":"00001111222233334444555566667777"})
+}
+fn poll(v: &Value, n: u32) -> String {
+    format!("{PATH}?VISIT={}&SEQ={n}", v["VISIT"].as_str().unwrap())
+}
+fn radio(lab: &mut Lab, method: &str, path: &str, data: &str) -> Value {
+    let req = request(Some(lab.key()), method, path, data);
+    let crate::reply::Delivery::Now(answer) =
+        lab.interface.deliver_over(&req, Instant::now(), None, true)
+    else {
+        unreachable!()
+    };
+    answer.body
+}
+
+#[test]
+fn no_dispatch_before_consent_and_no_result_after_an_interrupted_search() {
+    let (mut lab, panel) = open("library-privacy");
+    let v = lab.get(PATH)["ITEM"].clone();
+    let first = list(&v, 1, 20);
+    assert_eq!(
+        lab.ask("PUT", PATH, &first.to_string()).body["ITEM"],
+        status(1, ALLOW)
+    );
+    assert_eq!((panel.borrow().prompts, panel.borrow().jobs.len()), (0, 0));
+    decision(&mut lab, Choice::Switch(true));
+    let msg=json!({"VERSION":1,"VISIT":v["VISIT"],"SEQ":2,"OP":"SEARCH","REF":REF,"QUERY":"A made-up film","OFFSET":0,"LIMIT":8}).to_string();
+    for _ in 0..2 {
+        assert_eq!(
+            lab.ask("PUT", PATH, &msg).body["ITEM"],
+            status(2, "PENDING")
+        );
+    }
+    assert_eq!(panel.borrow().jobs.len(), 1);
+    assert_eq!(
+        lab.ask("PUT", PATH, &list(&v, 2, 8).to_string()).body["STATUS"]["RESULT"],
+        "INVALID_PARAMETER"
+    );
+    decision(&mut lab, Choice::Switch(false));
+    panel.borrow_mut().result = Some(page());
+    assert_eq!(lab.get(&poll(&v, 2))["ITEM"], status(2, ALLOW));
+    assert_eq!(panel.borrow().canceled, 1);
+    decision(&mut lab, Choice::Switch(true));
+    assert_eq!(lab.get(&poll(&v, 2))["ITEM"], status(2, "STALE"));
+}
+
+#[test]
+fn a_replacement_owns_the_result_and_the_smaller_radio_budget_also_applies_to_polls() {
+    let (mut lab, panel) = open("library-budget");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    let first = list(&v, 1, 20).to_string();
+    assert_eq!(
+        radio(&mut lab, "PUT", PATH, &first)["STATUS"]["RESULT"],
+        "INVALID_PARAMETER"
+    );
+    assert_eq!(
+        lab.ask("PUT", PATH, &first).body["ITEM"],
+        status(1, "PENDING")
+    );
+    assert_eq!(
+        radio(&mut lab, "GET", &poll(&v, 1), "")["ITEM"],
+        status(1, "UNAVAILABLE")
+    );
+    assert_eq!(
+        radio(&mut lab, "PUT", PATH, &list(&v, 2, 8).to_string())["ITEM"],
+        status(2, "PENDING")
+    );
+    assert_eq!(panel.borrow().jobs[1]["radio"], true);
+    assert_eq!(lab.get(&poll(&v, 1))["ITEM"], status(1, "STALE"));
+    panel.borrow_mut().result = Some(page());
+    let good = radio(&mut lab, "GET", &poll(&v, 2), "");
+    assert_eq!(good["ITEM"]["ROWS"][0], row());
+    assert!(good.to_string().len() <= 4096);
+    panel.borrow_mut().result = None;
+    assert_eq!(lab.get(&poll(&v, 2)), good);
+    assert_eq!(panel.borrow().jobs.len(), 2);
+    panel.borrow_mut().ticket = Some("11");
+    assert_eq!(lab.get(&poll(&v, 2))["ITEM"], status(2, "STALE"));
+}
+
+#[test]
+fn request_shapes_and_reply_fields_are_checked_in_both_directions() {
+    let (mut lab, panel) = open("library-invalid");
+    decision(&mut lab, Choice::Switch(true));
+    let v = lab.get(PATH)["ITEM"].clone();
+    let good = list(&v, 1, 8);
+    for (k, x) in [
+        ("REF", json!("not a ref")),
+        ("OFFSET", json!(5001)),
+        ("LIMIT", json!(false)),
+        ("LIMIT", json!(0)),
+        ("LIMIT", json!(20.0)),
+        ("OP", json!("UNKNOWN")),
+        ("NAME", json!("x")),
+    ] {
+        let mut wrong = good.clone();
+        wrong[k] = x;
+        assert_eq!(
+            lab.ask("PUT", PATH, &wrong.to_string()).body["STATUS"]["RESULT"],
+            "INVALID_PARAMETER"
+        );
+    }
+    for query in [String::new(), " ".into(), "α".repeat(129)] {
+        let mut wrong = good.clone();
+        wrong["OP"] = "SEARCH".into();
+        wrong["REF"] = REF.into();
+        wrong["QUERY"] = query.into();
+        assert_eq!(
+            lab.ask("PUT", PATH, &wrong.to_string()).body["STATUS"]["RESULT"],
+            "INVALID_PARAMETER"
+        );
+    }
+    assert!(panel.borrow().jobs.is_empty());
+    let mut bad = page();
+    bad["ROWS"][0]["HIDDEN"] = true.into();
+    panel.borrow_mut().result = Some(bad);
+    let result = lab.ask("PUT", PATH, &good.to_string()).body;
+    assert_eq!(result["STATUS"]["RESULT"], "FAILURE");
+    assert!(result.get("ITEM").is_none());
+    let title = json!({"VERSION":1,"VISIT":v["VISIT"],"SEQ":2,"OP":"TITLE","REF":REF});
+    panel.borrow_mut().result = Some(json!({"STATE":"TITLE","ROW":row(),"ABOUT":"α".repeat(512)}));
+    assert_eq!(
+        lab.ask("PUT", PATH, &title.to_string()).body["ITEM"]["STATE"],
+        "TITLE"
+    );
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One owner for all library operations. A missing server may delay
 //! a page or report, but never the screen loop or a Stop.
+use super::browse::{Browsers, Request};
 use super::easel::Source;
 use crate::feed::{Feed, song::Song};
 use crate::library::{Account, Library, Moment, Result, Wish};
@@ -25,6 +26,7 @@ use std::time::Duration;
 pub(super) enum Job {
     /// The number of the visit, and the day at the place of the TV.
     Enter(u64, Option<Day>, bool),
+    Browse(Request),
     Inspect {
         client: u64,
         name: String,
@@ -70,6 +72,12 @@ pub(super) enum Job {
 }
 
 pub(super) enum Answer {
+    LibraryChanged,
+    Browsed {
+        client: u64,
+        ticket: u64,
+        data: serde_json::Value,
+    },
     Page {
         client: u64,
         order: Order,
@@ -95,6 +103,7 @@ struct Task(u64, Job);
 struct Session {
     owner: u64,
     visit: Visit,
+    phones: Browsers,
 }
 
 fn run(
@@ -114,6 +123,7 @@ fn run(
             library.set_day(today);
             session = Some(Session {
                 owner,
+                phones: Browsers::new(ticket, local, library.as_ref()),
                 visit: Visit::new(ticket)
                     .local_only(local)
                     .with_access(access.clone()),
@@ -133,9 +143,15 @@ fn run(
                 continue;
             }
             Job::Report(moment, position) => {
-                if library.report(moment, position).is_err()
-                    && matches!(library.identity(), Account::Nobody)
-                {
+                let failed = library.report(moment, position).is_err();
+                if room.phones.changed(library.as_ref()) {
+                    out.put(Delivery {
+                        owner,
+                        access: room.visit.access(),
+                        answer: Answer::LibraryChanged,
+                    });
+                }
+                if failed && matches!(library.identity(), Account::Nobody) {
                     out.put(Delivery {
                         owner,
                         access: Access::Off,
@@ -157,7 +173,12 @@ fn run(
         if active.load(Ordering::Acquire) != owner {
             continue;
         }
-        let answer = match job {
+        let mut answer = match job {
+            Job::Browse(request) => Answer::Browsed {
+                client: request.client,
+                ticket: request.ticket,
+                data: room.phones.read(&request, library.as_mut()),
+            },
             Job::Inspect { client, name, args } => {
                 let result = if room.visit.access() == Access::Off {
                     crate::mcp::error("access_off")
@@ -223,6 +244,16 @@ fn run(
             Access::Off
         };
         if active.load(Ordering::Acquire) == owner {
+            if room.phones.changed(library.as_ref()) {
+                if let Answer::Browsed { data, .. } = &mut answer {
+                    *data = serde_json::json!({"STATE":"STALE"});
+                }
+                out.put(Delivery {
+                    owner,
+                    access,
+                    answer: Answer::LibraryChanged,
+                });
+            }
             out.put(Delivery {
                 owner,
                 access,
@@ -336,7 +367,7 @@ impl Worker {
                     }
                     reserve = 0;
                 }
-                Job::Enter(..) | Job::Page { .. } | Job::Inspect { .. } => {}
+                Job::Enter(..) | Job::Page { .. } | Job::Inspect { .. } | Job::Browse(_) => {}
             }
             if jobs.len() >= 26 - reserve {
                 return Ok(false);

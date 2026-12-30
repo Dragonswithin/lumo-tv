@@ -17,7 +17,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 pub(crate) const CHOOSE: &str = "Choose a folder on the USB drive.";
@@ -35,15 +35,50 @@ pub(crate) fn owns(id: &str) -> bool {
     id.starts_with("u-")
 }
 
+// Base grants one read-only mount. Share its lifetime and its pinned
+// roots, while every browser keeps its own folder and captions.
+struct Mount {
+    pipe: Mutex<UnixStream>,
+    home: Home,
+    roots: Catalog,
+}
+
+impl Mount {
+    fn attached(&self) -> bool {
+        let mut still_here = [0];
+        self.pipe.lock().is_ok_and(|mut s| {
+            s.write_all(&[0])
+                .and_then(|_| s.read_exact(&mut still_here))
+                .is_ok()
+                && still_here == [1]
+        })
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Drive {
-    control: Option<UnixStream>,
+    shared: Arc<Mutex<Weak<Mount>>>,
+    control: Option<Arc<Mount>>,
     files: Catalog,
 }
 
 impl Drive {
+    pub fn reader(&self) -> Self {
+        Self {
+            shared: self.shared.clone(),
+            ..Self::default()
+        }
+    }
+
     pub fn home(&mut self) -> Result<Home> {
         self.release();
+        let mut shared = self.shared.lock().map_err(|_| CHANGED)?;
+        if let Some(mount) = shared.upgrade().filter(|m| m.attached()) {
+            self.files = mount.roots.clone();
+            let home = mount.home.clone();
+            self.control = Some(mount);
+            return Ok(home);
+        }
         let mut pipe =
             UnixStream::connect(DOOR).map_err(|_| "The drive reader is unavailable. Try again.")?;
         if user_of(&pipe).ok() != Some(0) {
@@ -64,7 +99,13 @@ impl Drive {
         let mut formats = vec![0; count[0] as usize];
         pipe.read_exact(&mut formats).map_err(|_| UNREAD)?;
         let home = self.files.roots(Path::new(FOLDER), &formats)?;
-        self.control = Some(pipe);
+        let mount = Arc::new(Mount {
+            pipe: Mutex::new(pipe),
+            home: home.clone(),
+            roots: self.files.clone(),
+        });
+        *shared = Arc::downgrade(&mount);
+        self.control = Some(mount);
         Ok(home)
     }
 
@@ -74,13 +115,7 @@ impl Drive {
     }
 
     pub fn attached(&mut self) -> bool {
-        let mut still_here = [0];
-        self.control.as_mut().is_some_and(|s| {
-            s.write_all(&[0])
-                .and_then(|_| s.read_exact(&mut still_here))
-                .is_ok()
-                && still_here == [1]
-        })
+        self.control.as_ref().is_some_and(|m| m.attached())
     }
 
     pub fn list(&mut self, id: &str) -> Result<Vec<Item>> {

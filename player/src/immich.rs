@@ -38,6 +38,16 @@ pub(crate) use videos::UNFIT;
 
 /// Where Immich is on a computer of its own.
 pub(crate) const PORT: u16 = 2283;
+
+/// The asset filter accepts a person ID even after somebody hides the
+/// person. Recheck the visible People list before following an old link.
+pub(crate) fn visible_parent(name: &str) -> Option<String> {
+    match names::Name::read(name)? {
+        names::Name::Person(_) => names::Name::Top(names::Top::People).write(),
+        _ => None,
+    }
+}
+
 const OLDEST: (u32, u32) = (3, 2);
 const NAME: &str = "Immich";
 
@@ -49,6 +59,7 @@ const CLOSED: &str = "This server takes no passwords. Turn on password login in 
 const FORGET: &str = "Could not clear the saved sign-in of Immich.";
 const HERE: &str = "Signed out here. The server could not confirm sign-out.";
 
+#[derive(Clone)]
 struct Active {
     user: String,
     client: Client,
@@ -111,6 +122,15 @@ pub struct Immich {
 }
 
 impl Immich {
+    pub(crate) fn reader(&self, selected: bool) -> Self {
+        let mut reader = Self::new(self.roots.clone());
+        if selected {
+            reader.session = self.session.clone();
+            reader.today = self.today;
+        }
+        reader
+    }
+
     /// It forgets the login at the end of the program.
     pub fn new(roots: Arc<RootCertStore>) -> Self {
         Self {

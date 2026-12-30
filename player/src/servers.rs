@@ -183,6 +183,20 @@ impl Servers {
 }
 
 impl Library for Servers {
+    fn catalog_reader(&self, source: Source) -> Option<Box<dyn Library>> {
+        // Only this source's signed-in client can answer. In particular
+        // the longer lived USB reader retains no network accounts.
+        let mut reader = Self::new(
+            self.main.reader(source == Source::Jellyfin),
+            self.music.reader(source == Source::Music),
+            self.photos.reader(source == Source::Immich),
+        );
+        if source == Source::Usb {
+            reader.usb = self.usb.reader();
+        }
+        Some(Box::new(reader))
+    }
+
     fn has_usb(&self) -> bool {
         true
     }

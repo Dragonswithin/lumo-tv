@@ -9,6 +9,8 @@ use crate::{
 use lumo_line::json::{hex, read};
 use std::time::{Duration, Instant};
 
+mod wire;
+
 pub(crate) const PATH: &str = "/lumo/player/library";
 const LIFE: Duration = Duration::from_secs(30);
 const ALLOW: &str = "ALLOW_ON_TV";
@@ -34,21 +36,90 @@ struct Operation {
     result: Value,
 }
 
+impl Operation {
+    fn pending(&self) -> bool {
+        self.result["STATE"] == "PENDING"
+    }
+
+    fn progress(
+        &mut self,
+        base: &mut dyn Program,
+        ticket: &str,
+        visit: &str,
+        start: bool,
+        radio: bool,
+    ) -> Result<Value, Refusal> {
+        if !wire::fits(&self.body, radio) {
+            return Ok(status(self.seq, "UNAVAILABLE"));
+        }
+        if self.pending() {
+            let result = wire::get(base, ticket, visit, self.seq, &self.body, start, radio)?;
+            self.result = result;
+        }
+        Ok(self.result.clone())
+    }
+}
+
+impl Visit {
+    fn cancel(&self, base: &mut dyn Program) {
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|o| o.body["OP"] != "ASK" && o.result["STATE"] != ALLOW)
+        {
+            let _ =
+                base.tell(&json!({"order":"library-job","ticket":self.ticket,"visit":self.handle}));
+        }
+    }
+
+    fn active(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.seen) < LIFE && self.next != 0
+    }
+
+    fn retain_access(&self, phones: &Phones) -> bool {
+        phones
+            .list()
+            .iter()
+            .any(|p| p.rights == Rights::Control && p.alias() == self.alias)
+            && (!self.granted || phones.library_access(&self.alias) == Access::Allowed)
+    }
+}
+
 impl Visits {
-    pub(super) fn refresh(&mut self, phones: &Phones) {
+    pub(super) fn refresh(&mut self, phones: &Phones, base: &mut dyn Program, now: Instant) {
         self.0.retain(|v| {
-            phones
-                .list()
-                .iter()
-                .any(|p| p.rights == Rights::Control && p.alias() == v.alias)
-                && (!v.granted || phones.library_access(&v.alias) == Access::Allowed)
+            let live = v.retain_access(phones) && v.active(now);
+            if !live {
+                v.cancel(base)
+            }
+            live
         });
     }
 }
 
-pub(super) fn answer(api: &mut Interface, req: &Request, query: &str, now: Instant) -> Reply {
-    match exchange(api, req, query, now) {
-        Ok(item) => Reply::new(PATH, Ok(()), Fields::from_iter([("ITEM".into(), item)])),
+pub(super) fn answer(
+    api: &mut Interface,
+    req: &Request,
+    query: &str,
+    now: Instant,
+    radio: bool,
+) -> Reply {
+    match exchange(api, req, query, now, radio) {
+        Ok(item) => {
+            let cap = if radio { 4096 } else { 16384 };
+            let seq = item["SEQ"].as_u64();
+            let reply = Reply::new(PATH, Ok(()), Fields::from_iter([("ITEM".into(), item)]));
+            if reply.body.to_string().len() > cap
+                && let Some(seq) = seq
+            {
+                return Reply::new(
+                    PATH,
+                    Ok(()),
+                    Fields::from_iter([("ITEM".into(), status(seq as u32, "UNAVAILABLE"))]),
+                );
+            }
+            reply
+        }
         Err(why) => Reply::new(PATH, Err(why), Fields::new()),
     }
 }
@@ -86,8 +157,7 @@ fn parse(req: &Request, query: &str) -> Result<Option<Call>, Refusal> {
             // Only a flat object. Reject repeated fields as well as hidden choices.
             if obj["VERSION"] != 1
                 || read(raw).is_none_or(|v| v.len() != len)
-                || obj["OP"] != "ASK"
-                || len != 4
+                || !wire::valid(&obj, len)
             {
                 return Err(INVALID);
             }
@@ -133,6 +203,7 @@ fn exchange(
     req: &Request,
     query: &str,
     now: Instant,
+    radio: bool,
 ) -> Result<Value, Refusal> {
     let call = parse(req, query)?;
     let phone = req
@@ -153,29 +224,34 @@ fn exchange(
             |c| status(c.seq, "CLOSED"),
         ));
     };
-    api.library.refresh(&api.phones);
+    api.library.refresh(&api.phones, base, now);
     let visits = &mut api.library.0;
-    visits.retain(|v| {
-        v.ticket == ticket && now.saturating_duration_since(v.seen) < LIFE && v.next != 0
-    });
+    visits.retain(|v| v.ticket == ticket);
     let index = visits.iter().position(|v| v.alias == alias);
     if let Some(c) = call {
         let Some(v) = index
             .map(|i| &mut visits[i])
             .filter(|v| v.handle == c.handle)
         else {
-            return Ok(status(c.seq, "STALE"));
+            return Ok(status(
+                c.seq,
+                if !allowed && c.body.is_none() {
+                    ALLOW
+                } else {
+                    "STALE"
+                },
+            ));
         };
         v.seen = now;
         v.granted = allowed;
-        if let Some(last) = &v.last
+        if let Some(last) = &mut v.last
             && last.seq == c.seq
             && now.saturating_duration_since(last.sent) < LIFE
         {
             if c.body.as_ref().is_some_and(|b| b != &last.body) {
                 return Err(INVALID);
             }
-            return Ok(last.result.clone());
+            return last.progress(base, &ticket, &v.handle, false, radio);
         }
         let Some(body) = c.body else {
             return Ok(status(c.seq, "STALE"));
@@ -183,16 +259,32 @@ fn exchange(
         if c.seq != v.next {
             return Err(INVALID);
         }
+        let ask = body["OP"] == "ASK";
+        if !wire::fits(&body, radio) {
+            return Err(INVALID);
+        }
+        if v.last
+            .as_ref()
+            .is_some_and(|l| l.pending() && ask && now.saturating_duration_since(l.sent) < LIFE)
+        {
+            return Err(Refusal::BUSY);
+        }
         v.next = v.next.wrapping_add(1);
-        let result = status(c.seq, state);
-        // Record the accepted sequence before the local send. A timeout
-        // after display must never turn a duplicate into a second question.
-        v.last = Some(Operation {
+        let result = status(c.seq, if ask || !allowed { state } else { "PENDING" });
+        // Reserve the sequence before crossing the process boundary. Even
+        // after a lost reply, a duplicate can only poll, never start again.
+        let last = v.last.insert(Operation {
             seq: c.seq,
             sent: now,
             body,
             result: result.clone(),
         });
+        if !ask {
+            if !allowed {
+                return Ok(result);
+            }
+            return last.progress(base, &ticket, &v.handle, true, radio);
+        }
         if !allowed
             && access != Access::Twice
             && api.pairing.deadline().is_none()

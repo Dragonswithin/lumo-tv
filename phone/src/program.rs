@@ -43,7 +43,13 @@ pub struct Neighbor(pub PathBuf);
 
 impl Program for Neighbor {
     fn ask(&mut self, order: &Value) -> Result<Vec<Value>, Failure> {
-        let client = Client::open(&self.0, PATIENCE);
+        // A library exchange may ask twice. Only enqueue or read a ready
+        // result here. The phone link must stay free while Player works.
+        let wait = match order["order"].as_str() {
+            Some("library" | "library-job") => Duration::from_millis(100),
+            _ => PATIENCE,
+        };
+        let client = Client::open(&self.0, wait);
         let lines = client.and_then(|mut client| client.ask(&order.to_string()));
         understand(&lines.map_err(|_| Failure::Silent)?)
     }

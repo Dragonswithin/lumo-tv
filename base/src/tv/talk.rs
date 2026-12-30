@@ -50,6 +50,8 @@
 //! - `{"order":"apps"}` lists installed app IDs, names, availability and locks.
 //! - `{"order":"volume-target"}` asks which output a volume key can control now.
 //! - `{"order":"pointer"}` reads availability. A batch from a paired phone is one gesture update.
+//! - `{"order":"library-job"}` starts, polls or cancels a private Player
+//!   request using a ticket, a phone visit and for starts and polls a sequence.
 //! - `{"order":"transport"}` reads the current Player item for a paired phone.
 //!   Include its `id` and an `action` to control it, with `position_ms` only for a seek.
 //!   A successful action returns the same fields with the requested change.
@@ -95,6 +97,7 @@
 //! A path is the place below `tv_settings/` in the TV's network interface, and a value is
 //! the one that the interface has: a number for a level and a word for everything else.
 //! Names are settings here, too.
+pub(super) mod jobs;
 use super::locks::Goal;
 use super::{Order, PIN_STAYS, PairingPrompt, Tv};
 use crate::dolby;
@@ -197,6 +200,9 @@ pub fn only_asks(line: &str) -> bool {
         return false;
     };
     let order = fields.text("order").unwrap_or_default();
+    if order == "library-job" {
+        return fields.0.len() == 4 && fields.get("seq").is_some();
+    }
     if matches!(order, "transport" | "pointer" | "library" | UPDATE) {
         return fields.0.len() == 1;
     }
@@ -275,6 +281,11 @@ impl Tv {
         answer.extend(words.map(|words| Value::Object(vec![words]).to_string()));
         let outcome = match self.refuse(&fields) {
             Some(why) => Err(why),
+            None if order == "library-job" && line.len() > jobs::REQUEST => Err(NO_VALUE),
+            None if order == "library-job" => self.library_job(&fields, now).map(|line| {
+                answer.push(line);
+                None
+            }),
             None => self.obey(order, &fields, now),
         };
         if outcome.is_ok() && order == UPDATE && fields.0.len() == 1 {

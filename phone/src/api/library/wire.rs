@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Only the versioned fields of library rows cross the phone boundary.
+use super::{INVALID, Refusal, Value, status, tag};
+use crate::program::Program;
+use serde_json::json;
+
+fn reference(value: &Value) -> bool {
+    value.as_str().is_some_and(tag)
+}
+
+pub(super) fn valid(request: &Value, count: usize) -> bool {
+    let named = reference(&request["REF"]);
+    let page = request["LIMIT"]
+        .as_u64()
+        .is_some_and(|n| (1..=20).contains(&n))
+        && request["OFFSET"].as_u64().is_some_and(|n| n <= 5000);
+    match request["OP"].as_str() {
+        Some("ASK") => count == 4,
+        Some("TITLE") => named && count == 5,
+        Some("LIST") => (named || request["REF"] == "ROOT") && page && count == 7,
+        Some("SEARCH") => {
+            named
+                && page
+                && count == 8
+                && request["QUERY"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 128)
+        }
+        _ => false,
+    }
+}
+
+fn shape(value: &Value, size: usize) -> bool {
+    value.as_object().is_some_and(|m| m.len() == size)
+}
+
+fn display(value: &Value, size: usize) -> bool {
+    value
+        .as_str()
+        .is_some_and(|s| s.chars().count() <= size && !s.chars().any(char::is_control))
+}
+
+fn row(r: &Value) -> bool {
+    shape(r, 7)
+        && reference(&r["REF"])
+        && matches!(
+            r["KIND"].as_str(),
+            Some(
+                "source"
+                    | "shelf"
+                    | "folder"
+                    | "show"
+                    | "season"
+                    | "film"
+                    | "episode"
+                    | "artist"
+                    | "album"
+                    | "song"
+                    | "book"
+                    | "chapter"
+                    | "photo"
+                    | "video"
+            )
+        )
+        && display(&r["NAME"], 96)
+        && display(&r["SUBTITLE"], 96)
+        && ["DURATION_MS", "RESUME_MS"].iter().all(|&k| {
+            r.get(k)
+                .is_some_and(|n| n.is_null() || n.as_i64().is_some_and(|n| n >= 0))
+        })
+        && r["FLAGS"].as_array().is_some_and(|flags| {
+            flags.len() <= 6
+                && flags.iter().enumerate().all(|(i, f)| {
+                    !flags[..i].contains(f)
+                        && matches!(
+                            f.as_str(),
+                            Some("LIST" | "SEARCH" | "TITLE" | "ART" | "PLAY" | "RESUME")
+                        )
+                })
+        })
+}
+
+fn approved(data: &Value, request: &Value) -> bool {
+    match data["STATE"].as_str() {
+        Some("PENDING" | "UNAVAILABLE" | "STALE" | "CLOSED") => shape(data, 1),
+        Some("PAGE") => {
+            shape(data, 4)
+                && matches!(request["OP"].as_str(), Some("LIST" | "SEARCH"))
+                && reference(&data["LIST"])
+                && data["ROWS"].as_array().is_some_and(|rows| {
+                    rows.len() as u64 <= request["LIMIT"].as_u64().unwrap_or(0)
+                        && rows.iter().all(row)
+                })
+                && data.get("NEXT_OFFSET").is_some_and(|v| {
+                    v.is_null()
+                        || v.as_u64().is_some_and(|n| {
+                            n > request["OFFSET"].as_u64().unwrap_or(5000) && n <= 5000
+                        })
+                })
+        }
+        Some("TITLE") => {
+            shape(data, 3)
+                && request["OP"] == "TITLE"
+                && row(&data["ROW"])
+                && data["ROW"]["REF"] == request["REF"]
+                && display(&data["ABOUT"], 512)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn fits(request: &Value, radio: bool) -> bool {
+    !radio || request["LIMIT"].as_u64().unwrap_or(0) <= 8
+}
+
+pub(super) fn get(
+    base: &mut dyn Program,
+    ticket: &str,
+    visit: &str,
+    seq: u32,
+    request: &Value,
+    start: bool,
+    radio: bool,
+) -> Result<Value, Refusal> {
+    if !fits(request, radio) {
+        return Ok(status(seq, "UNAVAILABLE"));
+    }
+    let mut order = json!({"order":"library-job","ticket":ticket,"visit":visit,"seq":seq});
+    if start {
+        order["radio"] = radio.into();
+        order["body"] = request.to_string().into();
+        if order.to_string().len() >= 4096 {
+            return Err(INVALID);
+        }
+    }
+    let lines = base.ask(&order)?;
+    let [only] = lines.as_slice() else {
+        return Err(Refusal::FAILURE);
+    };
+    let result = only["result"].as_str().ok_or(Refusal::FAILURE)?;
+    let mut data: Value = serde_json::from_str(result).map_err(|_| Refusal::FAILURE)?;
+    if data["STATE"] == "BUSY" {
+        return Err(Refusal::BUSY);
+    }
+    if !approved(&data, request) {
+        return Err(Refusal::FAILURE);
+    }
+    data["VERSION"] = 1.into();
+    data["SEQ"] = seq.into();
+    Ok(data)
+}
