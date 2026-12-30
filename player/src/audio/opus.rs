@@ -19,6 +19,7 @@ const RATE: u32 = 48_000;
 // An Opus packet carries at most 120 ms, with one or two output channels.
 const PAIRS: usize = 5760;
 const SET_GAIN: i32 = 4034;
+const INVALID_PACKET: i32 = -4;
 
 unsafe extern "C" {
     fn opus_decoder_create(rate: i32, channels: i32, error: *mut i32) -> *mut c_void;
@@ -68,7 +69,9 @@ impl Decoder {
         Ok(decoder)
     }
 
-    fn decode(&mut self, packet: &[u8], pcm: &mut [i16; 2 * PAIRS]) -> Result<usize> {
+    // Only INVALID_PACKET is recoverable. Keep size, state and decoder
+    // errors separate from a rejected packet inside a running song.
+    fn decode(&mut self, packet: &[u8], pcm: &mut [i16; 2 * PAIRS]) -> Result<Option<usize>> {
         // Include room for all 48 small frames and their length fields.
         // Empty input would request loss concealment, not an ordinary packet.
         if packet.is_empty() || packet.len() > 65_536 {
@@ -86,10 +89,11 @@ impl Decoder {
                 0,
             )
         };
-        if !(1..=PAIRS as i32).contains(&count) {
-            return Err(bad());
+        match count {
+            INVALID_PACKET => Ok(None),
+            1.. if count <= PAIRS as i32 => Ok(Some(count as usize)),
+            _ => Err(bad()),
         }
-        Ok(count as usize)
     }
 }
 
@@ -99,6 +103,8 @@ struct Stream {
     decoder: Decoder,
     track: u32,
     target: i64,
+    // No concealment until the first usable audio, including after a jump.
+    missing: Option<u64>,
     pcm: Box<[i16; 2 * PAIRS]>,
     ready: Cursor<Vec<u8>>,
 }
@@ -146,6 +152,7 @@ pub(super) fn song(
         decoder,
         track: id,
         target,
+        missing: None,
         pcm: Box::new([0; 2 * PAIRS]),
         ready: Cursor::default(),
     };
@@ -173,7 +180,31 @@ impl Stream {
             if packet.track_id != self.track {
                 return Err(bad());
             }
-            let count = self.decoder.decode(&packet.data, &mut self.pcm)?;
+            let decoded = self.decoder.decode(&packet.data, &mut self.pcm)?;
+            let count = match decoded {
+                Some(n) => n,
+                None => {
+                    let missing = self.missing.as_mut().ok_or_else(bad)?;
+                    // Ogg's block includes the end trim. Only the useful
+                    // duration counts toward a second of consecutive loss.
+                    let count = usize::try_from(packet.block_dur().get()).map_err(|_| bad())?;
+                    // Frames are multiples of 2.5 ms. Symphonia 0.6.1 reads
+                    // only five bits of the six-bit code 3 frame count, so
+                    // never guess the duration if that high bit is set.
+                    if !(120..=PAIRS).contains(&count)
+                        || !count.is_multiple_of(120)
+                        || matches!(&*packet.data, [toc, n, ..] if toc & 3 == 3 && n & 32 != 0)
+                    {
+                        return Err(bad());
+                    }
+                    *missing += packet.dur.get();
+                    if *missing >= u64::from(RATE) {
+                        return Err(bad());
+                    }
+                    self.pcm[..2 * count].fill(0);
+                    count
+                }
+            };
             let first = self
                 .target
                 .saturating_sub(packet.pts.get())
@@ -181,6 +212,9 @@ impl Stream {
             let trim = usize::try_from(packet.trim_end.get()).map_err(|_| bad())?;
             let last = count.checked_sub(trim).ok_or_else(bad)?;
             if first < last {
+                if decoded.is_some() {
+                    self.missing = Some(0);
+                }
                 bytes.extend(
                     self.pcm[2 * first..2 * last]
                         .iter()
@@ -210,9 +244,13 @@ fn opus_requires_a_known_channel_map_and_bounded_packets() {
     let mut head = *b"OpusHead\x01\x02\x38\x01\x80\xbb\0\0\0\0\0";
     let mut decoder = Decoder::new(&head).unwrap();
     let mut pcm = Box::new([0; 2 * PAIRS]);
-    let n = decoder.decode(&[0xf8, 0xff, 0xfe], &mut pcm).unwrap();
+    let n = decoder
+        .decode(&[0xf8, 0xff, 0xfe], &mut pcm)
+        .unwrap()
+        .unwrap();
     assert_eq!(n, 960);
     assert!(pcm[..n * 2].iter().all(|x| x.abs() <= 1));
+    assert_eq!(decoder.decode(&[0xff, 0x41, 0xff], &mut pcm).unwrap(), None);
     assert!(decoder.decode(&[], &mut pcm).is_err());
     assert!(decoder.decode(&vec![0; 65_537], &mut pcm).is_err());
     head[18] = 1;
