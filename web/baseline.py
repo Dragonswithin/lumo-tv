@@ -243,6 +243,9 @@ LICENSED_WORKERS = {
     # d5470c83c14f, read-only USB source and isolated final VP9 handoff.
     "fd90698bf27b101a86b07b76daea2aa3fb1d4e0b3ab560bf066f3501be4130cc":
         "b50be14f257a01799f5ab81d1aa3e5673a86db375e8303e1ec6c44424c30fde9",
+    # 9ac5c264bc1b, updates that confirm themselves after a day of use.
+    "4ccd7ef014b82c063e20746be2e7f7e2a1aaf000ac470024141dd68dd7ffa0ef":
+        "671d06357c3a0b0d943c004b63e9b76225c20a3507d787ea2c64c0600669d2b5",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
