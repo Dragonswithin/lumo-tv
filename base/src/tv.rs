@@ -13,7 +13,8 @@
 //! another device can play the sound is in `audible`, which keys go to the devices at the sockets
 //! is in `wire`, a film in an app is in `film`, what it does by itself when somebody casts is in
 //! `casting`, a console or a computer at the input is in `source`, what would look better with another device is in
-//! `advice`, and the clock on the screen is in `clock`.
+//! `advice`, and the clock on the screen is in `clock`. `setup` is the first pairing of a phone over
+//! Bluetooth, which no release has.
 use crate::edid::{self, Promise};
 use crate::format::{Format, Formats, Heard};
 use crate::guest::{Ask, Reply};
@@ -55,6 +56,8 @@ mod missing;
 mod radio;
 mod receiver;
 mod report;
+#[cfg(feature = "bluetooth-setup")]
+pub(crate) mod setup;
 mod source;
 mod talk;
 mod timers;
@@ -215,6 +218,8 @@ pub struct Tv {
     /// The switches of Lumo's other programs, as far as these are there.
     parts: Vec<&'static Setting>,
     radio: radio::Panel,
+    #[cfg(feature = "bluetooth-setup")]
+    setup: setup::Session,
     receiver: receiver::Receiver,
     casting: casting::Casting,
     /// Whether the TV's original system is still there, see `lumo_start::cover`.
@@ -270,6 +275,8 @@ impl Tv {
             players: Players::default(),
             parts: Vec::new(),
             radio: Default::default(),
+            #[cfg(feature = "bluetooth-setup")]
+            setup: Default::default(),
             receiver: Default::default(),
             casting: Default::default(),
             has_original: false,
@@ -347,6 +354,11 @@ impl Tv {
         // Ordinary guest navigation must never reach the private orders.
         asks.extend(self.ask_hub());
         asks.retain(|ask| !Self::library_order(ask) && !ask.library_job());
+        #[cfg(feature = "bluetooth-setup")]
+        {
+            asks.retain(|ask| !Self::is_setup(ask));
+            asks.extend(self.ask_setup());
+        }
         asks.extend(self.send_library());
         asks.extend(self.send_library_job());
         asks
@@ -354,6 +366,10 @@ impl Tv {
 
     /// One of them has answered.
     pub fn hear_guest(&mut self, reply: &Reply, now: Instant) {
+        #[cfg(feature = "bluetooth-setup")]
+        if self.hear_setup(reply, now) {
+            return;
+        }
         self.expire_library_jobs(now);
         if self.hear_library_job(reply)
             || self.hear_library(reply, now)
@@ -451,6 +467,8 @@ impl Tv {
             players: std::mem::take(&mut self.players),
             parts: std::mem::take(&mut self.parts),
             radio: self.radio.after_sleep(),
+            #[cfg(feature = "bluetooth-setup")]
+            setup: self.setup.after_sleep(),
             touchpad: self.touchpad.after_sleep(),
             library_wait: self.library_wait.take(),
             library_jobs: self.library_jobs.after_sleep(),
@@ -715,6 +733,10 @@ impl Tv {
         if self.library_open() && self.library_owns(key) {
             return None;
         }
+        #[cfg(feature = "bluetooth-setup")]
+        if self.setup_waits(key, now, now) {
+            return None;
+        }
         // A separate remote has taken over. A queued tap must never
         // operate the page that this key is about to open.
         self.touchpad.clear();
@@ -826,6 +848,8 @@ impl Tv {
             }
             None => self.guests.close(),
         }
+        #[cfg(feature = "bluetooth-setup")]
+        self.pass_setup(now);
         self.explain_silence(now);
         self.ask_whether_heard(now);
         self.notice = self.notice.take().filter(|(_, until)| *until > now);
@@ -909,6 +933,8 @@ impl Tv {
             (self.film_active() != self.film.is_shown).then(Instant::now),
             self.visit_ends(),
             self.next_minute(),
+            #[cfg(feature = "bluetooth-setup")]
+            self.setup_deadline(),
         ]
         .into_iter()
         .flatten()

@@ -20,7 +20,7 @@ use std::{
 use trouble_host::__export::embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use trouble_host::prelude::*;
 
-pub const PSM: u16 = 129;
+pub const PSM: u16 = lumo_line::transport::CHANNEL as u16;
 // Required LE flags then the complete list of 128-bit services, in LE wire order. No name or other data.
 const BEACON: [u8; 21] = [
     2, 1, 6, 17, 7, 0x3a, 0x8a, 0x89, 0x89, 0x7d, 0x3b, 0xe9, 0x90, 0xe0, 0x42, 0xa2, 0x93, 0xd5,

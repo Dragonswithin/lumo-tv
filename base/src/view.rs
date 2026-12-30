@@ -31,6 +31,8 @@ mod pointer;
 pub(crate) use pointer::{Target, Targets};
 mod radio;
 mod row;
+#[cfg(feature = "bluetooth-setup")]
+mod setup;
 mod sheet;
 mod style;
 mod terms;
@@ -53,6 +55,8 @@ pub(crate) use hub::WebView;
 pub(crate) use hub::{GALLERY_SIZE, PlayerLayout};
 pub use page::{Page, Row, Value};
 use part::{Change, Element, Part};
+#[cfg(feature = "bluetooth-setup")]
+pub(crate) use setup::SetupPicture;
 use std::cmp::{Ordering, Reverse};
 use std::sync::Arc;
 use std::time::Instant;
@@ -131,6 +135,8 @@ pub struct View {
     hub: Stage,
     cursor: pointer::Cursor,
     prompt: radio::Prompt,
+    #[cfg(feature = "bluetooth-setup")]
+    setup: setup::Card,
     /// From where the last picture comes, if it pushes the one before off the screen, and
     /// how many rows of the screen move for that.
     turn: Option<(Side, usize)>,
@@ -157,7 +163,24 @@ impl View {
         self.prompt.set(number);
     }
 
+    /// The code or the question of a first pairing over Bluetooth.
+    #[cfg(feature = "bluetooth-setup")]
+    pub(crate) fn setup(&mut self, picture: Option<SetupPicture>) {
+        self.setup.set(picture);
+    }
+
+    /// Whether a person can read that question.
+    #[cfg(feature = "bluetooth-setup")]
+    pub(crate) fn setup_asks(&self) -> bool {
+        self.setup.asks() && !self.board.is_visible()
+    }
+
+    /// Whether something is on the canvas that nothing else may keep or move.
     pub(crate) fn radio_prompt(&self) -> bool {
+        #[cfg(feature = "bluetooth-setup")]
+        if self.setup.visible() {
+            return true;
+        }
         self.prompt.visible()
     }
 
@@ -170,7 +193,7 @@ impl View {
     /// input. A part leaving its old place can still need the canvas.
     pub(crate) fn menu_slide(&mut self) -> Option<(Arc<Overlay>, i32, i32)> {
         if self.hub.shown().is_some()
-            || self.prompt.visible()
+            || self.radio_prompt()
             || self.welcome.is_visible()
             || self.trouble.is_visible()
             || self.label.is_visible()
@@ -341,7 +364,7 @@ impl View {
             .follow(scene.hub.as_deref(), stays, now, &mut change);
         let hub_turn = self.hub.turn().map(|side| (side, HEIGHT));
         // Never animate a previous picture containing pairing digits.
-        self.turn = hub_turn.or(turn).filter(|_| !self.prompt.visible());
+        self.turn = hub_turn.or(turn).filter(|_| !self.radio_prompt());
         // The middle has room for one of the two. The other one has to be gone first.
         let welcome = open.welcome.then_some(&());
         let welcome = welcome.filter(|_| !self.trouble.is_visible());
@@ -416,6 +439,8 @@ impl View {
         self.spare = spare;
         self.cursor.update(&mut areas);
         self.prompt.update(&mut areas);
+        #[cfg(feature = "bluetooth-setup")]
+        self.setup.update(&mut areas);
         areas.retain(|area| !canvas.visible(*area).is_empty());
         let earliest = if movie {
             controls_at + PICTURE
@@ -487,6 +512,8 @@ impl View {
         self.board.draw(canvas);
         self.label.draw(canvas);
         self.prompt.draw(canvas);
+        #[cfg(feature = "bluetooth-setup")]
+        self.setup.draw(canvas);
         self.pin.draw(canvas);
         self.notice.draw(canvas);
         self.volume.draw(canvas);

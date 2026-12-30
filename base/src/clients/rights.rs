@@ -33,6 +33,8 @@ const FOR_PHONES: &[&str] = &[
     "bluetooth-remote",
     "volume-target",
     "pointer",
+    #[cfg(feature = "bluetooth-setup")]
+    "phone-setup",
 ];
 /// `lumo-net` brings the time, and says why the TV is not in a network.
 pub const NET: u32 = 7347;
@@ -117,7 +119,8 @@ mod tests {
         assert!(phone.contains(&"library-job"));
         assert!(phone.contains(&"pointer"));
         assert!(phone.contains(&"volume-target"));
-        assert_eq!(phone.len(), FOR_PHONES.len());
+        let setup = usize::from(cfg!(feature = "bluetooth-setup"));
+        assert_eq!(phone.len() + setup, FOR_PHONES.len());
         for other in ["time", "receiver", "casting", "quick-connect"] {
             assert!(!phone.contains(&other), "{other}");
         }
@@ -126,6 +129,17 @@ mod tests {
             assert!(orders(user).is_empty(), "{user}");
         }
         assert!(!may(None, ROOT, r#"{"order":"say"}"#));
+    }
+
+    /// The first pairing over Bluetooth belongs to Phone Control, and a release does not know it.
+    #[test]
+    fn only_phone_control_reports_a_setup_and_only_where_it_is_built_in() {
+        let order = r#"{"order":"phone-setup","ticket":"1"}"#;
+        assert_eq!(
+            may(Some(PHONE), ROOT, order),
+            cfg!(feature = "bluetooth-setup")
+        );
+        assert!(!may(Some(NET), ROOT, order) && !may(Some(7300), ROOT, order));
     }
 
     #[test]

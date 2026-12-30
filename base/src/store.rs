@@ -69,8 +69,8 @@ enum Job {
     Write(String),
     /// Leave word about a restart, or take it back.
     Restart(Option<Cause>),
-    /// Write at once what still waits, then answer.
-    Finish(Sender<()>),
+    /// Write at once what still waits, then answer whether the file has the newest text.
+    Finish(Sender<bool>),
 }
 
 /// The way to the thread that writes the file.
@@ -173,15 +173,32 @@ impl Store {
             note!("store: the last settings may be lost");
         }
     }
+
+    /// Keep this text, and wait until the file has it. Without that, the answer is `false`.
+    #[cfg(feature = "bluetooth-setup")]
+    pub fn keep_now(&mut self, text: String) -> bool {
+        let (done, wait) = channel();
+        self.text.clone_from(&text);
+        // Also the same text again, because an earlier try can have failed.
+        self.writer.send(Job::Write(text)).is_ok()
+            && self.writer.send(Job::Finish(done)).is_ok()
+            && wait.recv_timeout(PATIENCE).unwrap_or(false)
+    }
 }
 
 /// The writing thread. It ends with the `Store`.
 fn serve(folder: &Path, jobs: &Receiver<Job>) {
     let mut waiting: Option<String> = None;
-    let write = |text: Option<String>| {
-        if let Some(Err(error)) = text.map(|text| write(folder, &text)) {
-            note!("store: {error}");
+    let mut is_written = true;
+    let mut write = |text: Option<String>| {
+        if let Some(text) = text {
+            let done = write(folder, &text);
+            is_written = done.is_ok();
+            if let Err(error) = done {
+                note!("store: {error}");
+            }
         }
+        is_written
     };
     loop {
         let job = if waiting.is_some() {
@@ -197,11 +214,15 @@ fn serve(folder: &Path, jobs: &Receiver<Job>) {
                 }
             }
             Ok(Job::Finish(done)) => {
-                write(waiting.take());
-                let _ = done.send(());
+                let _ = done.send(write(waiting.take()));
             }
-            Err(RecvTimeoutError::Timeout) => write(waiting.take()),
-            Err(RecvTimeoutError::Disconnected) => return write(waiting.take()),
+            Err(RecvTimeoutError::Timeout) => {
+                write(waiting.take());
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                write(waiting.take());
+                return;
+            }
         }
     }
 }
@@ -262,6 +283,25 @@ mod tests {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
         assert!(!folder.0.join(DRAFT).exists());
+    }
+
+    #[cfg(feature = "bluetooth-setup")]
+    #[test]
+    fn a_text_that_has_to_be_there_is_in_the_file_or_the_answer_is_no() {
+        let folder = Folder::new("now");
+        let mut store = Store::open(&folder.0).unwrap();
+        let saved = || fs::read_to_string(folder.0.join(FILE)).unwrap();
+        assert!(store.keep_now("volume = 1\n".into()));
+        assert_eq!(saved(), "volume = 1\n");
+        // Nothing can be written while a folder has the name of the draft.
+        fs::create_dir(folder.0.join(DRAFT)).unwrap();
+        for _ in 0..2 {
+            assert!(!store.keep_now("volume = 2\n".into()));
+            assert_eq!(saved(), "volume = 1\n");
+        }
+        fs::remove_dir(folder.0.join(DRAFT)).unwrap();
+        assert!(store.keep_now("volume = 2\n".into()));
+        assert_eq!(saved(), "volume = 2\n");
     }
 
     #[test]

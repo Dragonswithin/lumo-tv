@@ -8,10 +8,10 @@
 //! come from the same HMAC with different words in front, and the phone computes the same.
 //!
 //! `Secret` has no `Debug` and overwrites its bytes at its end. Nothing here is logged.
+use lumo_line::erase::erase;
 use lumo_line::json::read_hex;
 use ring::hmac::{HMAC_SHA256, Key, sign, verify};
 use rustls::{ProtocolVersion, ServerConnection};
-use std::sync::atomic::{Ordering, compiler_fence};
 
 /// RFC 8446, section 7.5. The word in front marks a label that nobody has registered. The
 /// test of a release looks for this text in the finished program.
@@ -30,15 +30,6 @@ pub fn channel(tls: &ServerConnection) -> Option<Channel> {
     }
     tls.export_keying_material([0; 32], LABEL.as_bytes(), Some(&[]))
         .ok()
-}
-
-/// Overwrite bytes that are over, in a way that the compiler keeps.
-pub fn wipe(bytes: &mut [u8]) {
-    for byte in bytes {
-        // SAFETY: It is an exclusive reference to one initialized byte.
-        unsafe { std::ptr::write_volatile(byte, 0) };
-    }
-    compiler_fence(Ordering::SeqCst);
 }
 
 /// The one-time secret of a code.
@@ -69,7 +60,7 @@ impl Secret {
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        wipe(&mut self.0);
+        erase(&mut self.0);
     }
 }
 

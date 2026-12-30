@@ -20,6 +20,8 @@ use crate::phones::{Phones, Rights};
 use crate::program::Program;
 use crate::reply::{Delivery, Fields, Pending, Refusal, Reply};
 use crate::settings::{self, Place};
+#[cfg(feature = "bluetooth-setup")]
+use crate::setup::Setup;
 use crate::state::State;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
@@ -42,6 +44,9 @@ pub struct Interface {
     pub later: VecDeque<(Instant, Value)>,
     pub phones: Phones,
     pub pairing: Pairing,
+    /// The first pairing over Bluetooth.
+    #[cfg(feature = "bluetooth-setup")]
+    pub setup: Setup,
     /// How much the assistants change at the moment.
     pub pace: mcp::Pace,
     /// Recent touchpad requests across both transports. Only their times.
@@ -95,6 +100,10 @@ impl Interface {
                 return Delivery::Now(Reply::bare(200, Refusal::BUSY));
             }
             return Delivery::Now(Reply::bare(403, Refusal::REQUIRES_PAIRING));
+        }
+        #[cfg(feature = "bluetooth-setup")]
+        if let Some(key) = request.key.as_ref().filter(|_| !is_open || phone.is_some()) {
+            self.phones.claim(key, now);
         }
         // Recheck control rights on every visit, including the one
         // that could choose an app after another client removed a phone.
@@ -211,6 +220,10 @@ impl Interface {
     /// revocation before serving another network request.
     pub(crate) fn page(&mut self, line: &str) -> Vec<String> {
         self.retry_phones(Instant::now());
+        #[cfg(feature = "bluetooth-setup")]
+        if let Some(answer) = self.setup_page(line, Instant::now()) {
+            return answer;
+        }
         let answer = crate::pages::answer(&mut self.phones, line);
         self.refresh_library();
         self.pairing.reconsider(&mut *self.base, &self.phones);
@@ -226,18 +239,28 @@ impl Interface {
     /// When there is something to do even if nobody asks.
     pub fn deadline(&self) -> Option<Instant> {
         let order = self.later.front().map(|(time, _)| *time);
-        self.pairing
+        let times = self
+            .pairing
             .deadline()
             .into_iter()
             .chain(order)
-            .chain(self.library.deadline())
-            .min()
+            .chain(self.library.deadline());
+        #[cfg(feature = "bluetooth-setup")]
+        let times = times
+            .chain(self.setup.deadline())
+            .chain(self.phones.unclaimed_deadline());
+        times.min()
     }
 
     /// Do what has its time now.
     pub fn go_on(&mut self, now: Instant) {
         self.pairing.expire(&mut *self.base, now);
         self.library.expire(&mut *self.base, now);
+        #[cfg(feature = "bluetooth-setup")]
+        {
+            self.expire_setup(now);
+            self.phones.pass_unclaimed(now);
+        }
         while let Some((_, order)) = self.later.pop_front_if(|(time, _)| *time <= now) {
             self.change_connection(&order);
         }
@@ -247,6 +270,8 @@ impl Interface {
     pub fn end(&mut self) {
         self.pairing.end(&mut *self.base);
         self.library.end(&mut *self.base);
+        #[cfg(feature = "bluetooth-setup")]
+        self.phones.end_unclaimed(Instant::now());
         for (_, order) in std::mem::take(&mut self.later) {
             self.change_connection(&order);
         }

@@ -75,6 +75,8 @@ impl Screen {
         self.view.cursor(tv.pointer());
         self.view
             .radio_code(tv.menu().and_then(|m| m.radio_code(tv)));
+        #[cfg(feature = "bluetooth-setup")]
+        self.view.setup(tv.setup_picture());
         self.scene_cost.add(start.elapsed());
     }
 
@@ -165,6 +167,14 @@ impl Screen {
         match result {
             Ok((shown, wake)) => {
                 self.failed = false;
+                #[cfg(feature = "bluetooth-setup")]
+                if shown
+                    && frame.is_none()
+                    && self.layer.is_mostly_there()
+                    && self.view.setup_asks()
+                {
+                    tv.setup_drawn(Instant::now());
+                }
                 if shown
                     && self.layer.is_mostly_there()
                     && (frame.is_some() || !self.view.has_video())

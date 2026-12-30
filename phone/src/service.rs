@@ -125,6 +125,8 @@ pub fn run(options: Options) -> Result<()> {
         later: Default::default(),
         phones: Phones::open(folder, note),
         pairing: Pairing::default(),
+        #[cfg(feature = "bluetooth-setup")]
+        setup: crate::setup::Setup::new(identity.certificate()),
         pace: Default::default(),
         pointers: Default::default(),
         library: Default::default(),
@@ -161,6 +163,11 @@ pub fn run(options: Options) -> Result<()> {
         for (client, line) in control.news().lines {
             let answer = interface.page(&line);
             answer.iter().for_each(|line| control.say(client, line));
+            // One of them can have the secret of a code.
+            #[cfg(feature = "bluetooth-setup")]
+            answer.into_iter().for_each(|mut line| {
+                lumo_line::erase::erase_text(&mut line);
+            });
         }
         server.go_on(now, |request, pending| {
             interface.deliver(request, now, pending)

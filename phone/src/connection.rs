@@ -102,11 +102,12 @@ impl<S: Read + Write + AsFd> Connection<S> {
     }
 
     /// Read, answer and write as far as possible. After an error the connection is over.
+    /// `answer` can also ask how the two ends have agreed on their encryption.
     pub(crate) fn go_on(
         &mut self,
         now: Instant,
         mut radio: Option<&mut Counts>,
-        answer: &mut impl FnMut(&Request, Option<Pending>) -> Delivery,
+        answer: &mut impl FnMut(&Request, Option<Pending>, &ServerConnection) -> Delivery,
     ) -> Result<()> {
         let mut has_answered = false;
         self.receive()?;
@@ -144,9 +145,14 @@ impl<S: Read + Write + AsFd> Connection<S> {
                     }
                 }
             };
-            match answer(&request, pending) {
+            match answer(&request, pending, &self.tls) {
                 Delivery::Now(reply) => {
                     self.last = request.last;
+                    self.say(&reply, radio.as_deref_mut())?;
+                }
+                #[cfg(feature = "bluetooth-setup")]
+                Delivery::Last(reply) => {
+                    self.last = true;
                     self.say(&reply, radio.as_deref_mut())?;
                 }
                 Delivery::Later(wait) => {

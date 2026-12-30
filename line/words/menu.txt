@@ -3401,3 +3401,103 @@ Diaporama
 The server has no picture of this photo.
 El servidor no tiene una imagen de esta foto.
 Le serveur n’a pas d’image de cette photo.
+
+Show Code turns on Bluetooth to set up a phone.
+Mostrar código activa Bluetooth para configurar un móvil.
+Afficher le code active le Bluetooth pour configurer un téléphone.
+
+Show Code
+Mostrar código
+Afficher le code
+
+Close
+Cerrar
+Fermer
+
+In Lumo Remote, choose Add a TV, then Scan Code.
+En Lumo Remote, elija añadir una TV y luego escanear el código.
+Dans Lumo Remote, choisissez d’ajouter une TV, puis de scanner le code.
+
+Use the buttons on the TV.
+Use los botones de la TV.
+Utilisez les boutons de la TV.
+
+Use OK in Lumo Remote or the buttons on the TV.
+Use OK en Lumo Remote o los botones de la TV.
+Utilisez OK dans Lumo Remote ou les boutons de la TV.
+
+Don’t Allow
+No permitir
+Ne pas autoriser
+
+Allow
+Permitir
+Autoriser
+
+Finishing…
+Terminando…
+Finalisation…
+
+Let Lumo Remote control this TV?
+¿Permitir que Lumo Remote controle esta TV?
+Laisser Lumo Remote contrôler cette TV ?
+
+Your phone shows
+Su móvil muestra
+Votre téléphone affiche
+
+This replaces that phone’s earlier key.
+Sustituye la clave anterior de ese móvil.
+Cela remplace l’ancienne clé de ce téléphone.
+
+Lumo Remote can control this TV now.
+Lumo Remote ya puede controlar esta TV.
+Lumo Remote peut maintenant contrôler cette TV.
+
+Bluetooth isn’t ready. Try again.
+Bluetooth no está listo. Inténtelo de nuevo.
+Le Bluetooth n’est pas prêt. Réessayez.
+
+Phone Control isn’t ready. Try again.
+Control por teléfono no está listo. Inténtelo de nuevo.
+Contrôle par téléphone n’est pas prêt. Réessayez.
+
+The TV can’t save a phone right now.
+La TV no puede guardar un móvil en este momento.
+La TV ne peut pas enregistrer de téléphone pour le moment.
+
+The code has ended. Show a new one.
+El código ya no sirve. Muestre uno nuevo.
+Le code n’est plus valable. Affichez-en un nouveau.
+
+The phone didn’t finish. Show a new code.
+El móvil no terminó. Muestre un código nuevo.
+Le téléphone n’a pas terminé. Affichez un nouveau code.
+
+Too many devices are paired. Remove one first.
+Hay demasiados dispositivos vinculados. Quite uno primero.
+Trop d’appareils sont associés. Retirez-en un d’abord.
+
+Phone Control is off.
+Control por teléfono está desactivado.
+Contrôle par téléphone est désactivé.
+
+Phone Control is off. Turn it on under System first.
+Control por teléfono está desactivado. Actívelo primero en Sistema.
+Contrôle par téléphone est désactivé. Activez-le d’abord dans Système.
+
+Bluetooth is not on this TV.
+Bluetooth no está en esta TV.
+Le Bluetooth n’est pas sur cette TV.
+
+Without a network: your phone reads a code from the TV.
+Sin red: su móvil lee un código de la TV.
+Sans réseau : votre téléphone lit un code sur la TV.
+
+Not finished
+Sin terminar
+Non terminé
+
+This phone did not finish its setup. If it never does, its new key goes away after a day.
+Este móvil no terminó la configuración. Si no lo hace, su clave nueva se borra tras un día.
+Ce téléphone n’a pas terminé. S’il ne le fait pas, sa nouvelle clé disparaît après un jour.

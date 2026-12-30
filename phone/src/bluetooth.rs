@@ -2,13 +2,16 @@
 //! One private byte stream from Base. The LE peer is unknown until the
 //! ordinary HTTPS handler verifies an existing phone's right to control.
 //! A change of transport cannot open pairing, create a token or retry a key.
+//! The one exception is `setup`, which no release has: while a code is on the
+//! screen, somebody unknown may prove here that they have read it, and a
+//! paired phone hears that the TV is busy.
 use crate::api::{Interface, pointer};
 use crate::connection::Connection;
 use crate::phones::{Phone, Rights};
 use crate::reply::{Delivery, Fields, Refusal, Reply};
 use crate::{about, http, keys, mcp, pairing};
 use lumo_line::transport::Replies;
-use rustls::ServerConfig;
+use rustls::{ServerConfig, ServerConnection};
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{ErrorKind, Read, Result, Write};
@@ -136,6 +139,8 @@ struct Visit {
     // Saved identity contains the same digest as the pairing list. Never
     // retain the HTTP authorization field between requests.
     owner: Option<Phone>,
+    #[cfg(feature = "bluetooth-setup")]
+    setup: crate::setup::Visit,
     first: Instant,
     counts: Counts,
 }
@@ -257,9 +262,18 @@ impl Drop for Visit {
 }
 
 impl Visit {
+    /// Whether nobody knows yet who this is.
+    fn is_stranger(&self) -> bool {
+        #[cfg(feature = "bluetooth-setup")]
+        if self.setup.proved {
+            return false;
+        }
+        self.owner.is_none()
+    }
+
     fn deadline(&self) -> Instant {
         let next = self.connection.next();
-        if self.owner.is_none() {
+        if self.is_stranger() {
             next.min(self.first)
         } else {
             next
@@ -275,13 +289,36 @@ impl Visit {
     fn advance(&mut self, now: Instant, api: &mut Interface) -> bool {
         if !self.live(api)
             || self.connection.deadline() <= now
-            || (self.owner.is_none() && now >= self.first)
+            || (self.is_stranger() && now >= self.first)
         {
             return false;
         }
+        // Its question or its key is gone, and it has not asked for that.
+        #[cfg(feature = "bluetooth-setup")]
+        if self.setup.proved && self.owner.is_none() && !api.setup.holds(&self.setup) {
+            return false;
+        }
         let owner = &mut self.owner;
-        let mut answer = |request: &http::Request, pending| {
+        #[cfg(feature = "bluetooth-setup")]
+        let setup = &mut self.setup;
+        let mut answer = |request: &http::Request, pending, tls: &ServerConnection| {
             let path = request.uri.split('?').next().unwrap_or_default();
+            #[cfg(feature = "bluetooth-setup")]
+            if path == crate::setup::PATH {
+                let channel = crate::setup::proof::channel(tls);
+                let done = api.set_up(request, now, setup, channel);
+                if done.paired.is_some() {
+                    *owner = done.paired;
+                    self.recognized.store(true, Ordering::Relaxed);
+                }
+                return if done.last {
+                    Delivery::Last(done.reply)
+                } else {
+                    Delivery::Now(done.reply)
+                };
+            }
+            #[cfg(not(feature = "bluetooth-setup"))]
+            let _ = tls;
             let phone = request.key.as_deref().and_then(|key| api.phones.find(key));
             let blocked = matches!(
                 path,
@@ -294,6 +331,11 @@ impl Visit {
             }) else {
                 return Delivery::Now(Reply::bare(403, Refusal::REQUIRES_PAIRING));
             };
+            // It keeps its key, and nothing here counts against the code.
+            #[cfg(feature = "bluetooth-setup")]
+            if api.setup.is_open() {
+                return Delivery::Last(Reply::bare(200, Refusal::BUSY));
+            }
             owner.get_or_insert_with(|| phone.clone());
             self.recognized.store(true, Ordering::Relaxed);
             api.deliver_over(request, now, pending, true)
@@ -317,6 +359,10 @@ impl Remote {
 
     pub fn follow(&mut self, now: Instant, api: &mut Interface) {
         if self.current.as_mut().is_some_and(|v| !v.advance(now, api)) {
+            #[cfg(feature = "bluetooth-setup")]
+            if let Some(visit) = &self.current {
+                api.leave_setup(&visit.setup);
+            }
             self.current = None;
         }
         if let Ok((pipe, _)) = self.door.listener.accept()
@@ -336,6 +382,8 @@ impl Remote {
                     recognized,
                     first: now + FIRST,
                     owner: None,
+                    #[cfg(feature = "bluetooth-setup")]
+                    setup: api.setup.visit(),
                     counts: Counts::default(),
                 });
             }
@@ -347,9 +395,7 @@ impl Remote {
 mod tests {
     use super::*;
     use crate::{api::tests::Lab, identity::tests::pair, store::tests::Scratch};
-    use rustls::{
-        ClientConnection, Connection as Tls, ServerConnection, StreamOwned, pki_types::ServerName,
-    };
+    use rustls::{ClientConnection, Connection as Tls, StreamOwned, pki_types::ServerName};
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::Ipv4Addr;
     use std::os::unix::fs::DirBuilderExt;

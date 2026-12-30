@@ -45,6 +45,11 @@ impl Bridge {
         transport::write(&mut self.wire, &Frame::Mode(flags))
     }
 
+    /// Whether a phone with a valid key is there now.
+    pub fn has_phone(&self) -> bool {
+        self.recognized && self.phone.is_some()
+    }
+
     fn close(&mut self, id: u32) -> Result<()> {
         if id == self.last {
             self.phone = None;

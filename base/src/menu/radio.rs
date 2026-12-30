@@ -44,6 +44,19 @@ impl Menu {
         self.pages.last().is_some_and(|&(place, _)| is_page(place))
     }
 
+    /// Whether the page is only for somebody in front of the TV.
+    pub(crate) fn is_private(&self) -> bool {
+        #[cfg(feature = "bluetooth-setup")]
+        if self
+            .pages
+            .last()
+            .is_some_and(|(place, _)| *place == Place::Code)
+        {
+            return true;
+        }
+        self.radio_open()
+    }
+
     pub(crate) fn pairing_slot(&self) -> Option<u8> {
         match self.pages.last() {
             Some((Place::Radio(Sheet::Pairing(slot)), _)) if self.typing.is_none() => Some(*slot),

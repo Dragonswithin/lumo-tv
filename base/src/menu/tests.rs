@@ -895,7 +895,13 @@ fn rear_buttons_reach_setup_and_the_two_local_services() {
     owner.press(&[UP, SELECT, DOWN, SELECT]);
     assert_eq!(owner.row().title, "Bluetooth");
     assert!(!owner.row().works);
-    assert!(owner.page().help.contains("virtual"));
+    // A release says that this is not for a real TV. Here only the radio is missing.
+    let why = if cfg!(feature = "bluetooth-setup") {
+        "Bluetooth is not on this TV."
+    } else {
+        "available only in the virtual setup"
+    };
+    assert!(owner.page().help.contains(why));
     owner.press(&[DOWN, SELECT]);
     assert_eq!(owner.page().title, "Phone Control");
     owner.press(&[UP, UP, SELECT, DOWN, SELECT]);

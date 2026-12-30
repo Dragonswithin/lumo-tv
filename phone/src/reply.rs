@@ -11,6 +11,9 @@ use std::time::Instant;
 /// One outstanding response per connection. Other clients still run.
 pub(crate) enum Delivery {
     Now(Reply),
+    /// The connection ends with this one.
+    #[cfg(feature = "bluetooth-setup")]
+    Last(Reply),
     Later(Pending),
 }
 

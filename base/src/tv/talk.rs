@@ -55,6 +55,12 @@
 //! - `{"order":"transport"}` reads the current Player item for a paired phone.
 //!   Include its `id` and an `action` to control it, with `position_ms` only for a seek.
 //!   A successful action returns the same fields with the requested change.
+//! - `{"order":"phone-setup","ticket":"..."}` is about a first pairing over Bluetooth, see
+//!   `setup`, and no release knows it. Phone Control asks this way what has become of the
+//!   question for that code. With `"ask":"4821"` it wants the question on the screen, with
+//!   `"again":true` for a phone that the TV knows. `"end":"paired"` says that the key is saved,
+//!   and any other word there why it is over. The answer is `asking`, `allowed`, `denied`,
+//!   `kept` or `gone`.
 //! - `{"order":"graphics"}` reads the base's cumulative local display counters.
 //! - `{"order":"focus"}` reads a fixed location and row for local menu measurements.
 //!
@@ -99,6 +105,8 @@
 //! Names are settings here, too.
 pub(super) mod jobs;
 use super::locks::Goal;
+#[cfg(feature = "bluetooth-setup")]
+use super::setup::Report;
 use super::{Order, PIN_STAYS, PairingPrompt, Tv};
 use crate::dolby;
 use crate::input::Input;
@@ -130,6 +138,19 @@ const LONGEST_PIN: usize = 8;
 const TRIAL: &str = "owner-trial-v1";
 
 pub(super) type Outcome = Result<Option<Order>, &'static str>;
+
+/// The order for a first pairing over Bluetooth.
+#[cfg(feature = "bluetooth-setup")]
+const SETUP: &str = "phone-setup";
+
+/// The answer to it with this word.
+#[cfg(feature = "bluetooth-setup")]
+pub(super) fn setup_answer(word: &str) -> Vec<String> {
+    let lines = [(SETUP, word.into()), ("done", SETUP.into())];
+    lines
+        .map(|line| Value::Object(vec![line]).to_string())
+        .into()
+}
 
 const NO_ORDER: &str = "no such order";
 const NO_SETTING: &str = "no such setting";
@@ -241,6 +262,12 @@ impl Tv {
         self.time.pass(now);
         let fields = Fields(read(line).unwrap_or_default());
         let order = fields.text("order").unwrap_or_default();
+        #[cfg(feature = "bluetooth-setup")]
+        if order == SETUP
+            && let Some(word) = self.phone_setup(&fields, now)
+        {
+            return (setup_answer(word), None);
+        }
         let mut answer = Vec::new();
         let words = match order {
             "state" => Some(("state", self.state())),
@@ -515,6 +542,9 @@ impl Tv {
                 Ok(None)
             }
             "pin" | "type" | "say" if self.asleep => Err("the TV is off"),
+            // Nothing may cover the question or stand in for it.
+            #[cfg(feature = "bluetooth-setup")]
+            "pin" | "say" if self.setup_open() => Err("a phone is being set up"),
             "pin" => self.pairing_prompt(fields, now),
             "type" => {
                 let text = fields.text("text").unwrap_or_default();
@@ -533,6 +563,28 @@ impl Tv {
             }
             _ => Err(NO_ORDER),
         }
+    }
+
+    /// `None` if the order makes no sense.
+    #[cfg(feature = "bluetooth-setup")]
+    fn phone_setup(&mut self, fields: &Fields, now: Instant) -> Option<&'static str> {
+        let ticket = fields.text("ticket")?;
+        let report = match (fields.get("ask"), fields.get("end")) {
+            (None, None) => Report::State,
+            (Some(Value::Text(number)), None) => Report::Ask {
+                number: number.as_bytes().try_into().ok()?,
+                again: matches!(fields.get("again"), Some(Value::Flag(true))),
+            },
+            (None, Some(Value::Text(why))) if why == "paired" => Report::Paired,
+            (None, Some(Value::Text(why))) => Report::End(why.clone()),
+            _ => return None,
+        };
+        if let Report::Ask { number, .. } = &report
+            && !number.iter().all(u8::is_ascii_digit)
+        {
+            return None;
+        }
+        Some(self.setup_report(ticket, report, now))
     }
 
     fn pairing_prompt(&mut self, fields: &Fields, now: Instant) -> Outcome {

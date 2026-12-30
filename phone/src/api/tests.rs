@@ -28,7 +28,7 @@ pub(crate) struct Lab {
     pub base: Rc<RefCell<Base>>,
     pub net: Rc<RefCell<Net>>,
     key: String,
-    _scratch: Scratch,
+    pub scratch: Scratch,
 }
 
 impl Lab {
@@ -46,6 +46,8 @@ impl Lab {
             later: Default::default(),
             phones,
             pairing: Pairing::default(),
+            #[cfg(feature = "bluetooth-setup")]
+            setup: Setup::new(b"a certificate"),
             pace: Default::default(),
             pointers: Default::default(),
             library: Default::default(),
@@ -59,7 +61,7 @@ impl Lab {
             base,
             net,
             key,
-            _scratch: scratch,
+            scratch,
         }
     }
 
@@ -202,10 +204,10 @@ fn saved_control_returns_after_a_temporary_list_read_error() {
     use std::time::Duration;
 
     let mut lab = Lab::new("api-return");
-    let file = lab._scratch.path().join("phones.json");
+    let file = lab.scratch.path().join("phones.json");
     let allow = |mode| set_permissions(&file, Permissions::from_mode(mode)).unwrap();
     allow(0);
-    lab.interface.phones = Phones::open(lab._scratch.folder(), |_| ());
+    lab.interface.phones = Phones::open(lab.scratch.folder(), |_| ());
     let now = Instant::now();
     let query = request(Some(lab.key()), "GET", ASK, "");
     let first = lab.interface.answer(&query, now);
@@ -241,10 +243,10 @@ fn saved_control_returns_after_a_temporary_list_read_error() {
 fn withdrawing_temporary_pairing_also_closes_an_open_prompt() {
     use lumo_line::page::{Choice, Order};
     let mut lab = Lab::new("api-temporary");
-    let file = lab._scratch.path().join("phones.json");
+    let file = lab.scratch.path().join("phones.json");
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();
-    lab.interface.phones = Phones::open(lab._scratch.folder(), |_| ());
+    lab.interface.phones = Phones::open(lab.scratch.folder(), |_| ());
     let toggle = |on| {
         Order::Choose {
             page: String::new(),
@@ -531,14 +533,14 @@ fn losing_a_phone_revokes_just_that_key_and_its_pending_renewal() {
     let fresh = renewal(&mut lab, "replacement");
     let mut result = lab.ask_with(None, "PUT", pairing::PAIR, &fresh);
     let new = result.body["ITEM"]["AUTH_TOKEN"].take();
-    lab.interface.phones = phones(&lab._scratch);
+    lab.interface.phones = phones(&lab.scratch);
     for key in [other.as_str(), new.as_str().unwrap()] {
         assert_eq!(lab.ask_with(Some(key), "GET", "/app/current", "").code, 200);
     }
     assert!(lab.interface.phones.find(&old).is_none());
 
     renewal(&mut lab, "replacement");
-    std::fs::remove_dir_all(lab._scratch.path()).unwrap();
+    std::fs::remove_dir_all(lab.scratch.path()).unwrap();
     assert!(remove(&mut lab, "replacement").why.is_some());
     assert!(lab.base.borrow().tv.pin().is_some());
     assert!(lab.interface.phones.find(new.as_str().unwrap()).is_some());

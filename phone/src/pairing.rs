@@ -135,7 +135,7 @@ fn random_below(limit: u32) -> Result<u32, Refusal> {
 }
 
 /// A field that a phone sends as a text or as a number.
-fn text(body: &Value, field: &str) -> Result<String, Refusal> {
+pub(crate) fn text(body: &Value, field: &str) -> Result<String, Refusal> {
     let text = match &body[field] {
         Value::String(text) => text.clone(),
         Value::Number(number) => number.to_string(),

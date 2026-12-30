@@ -4,7 +4,8 @@
 //! `Menu` knows the open pages and which row has the focus. What is on the pages is in
 //! `pages`. `time` has the time zones and `date` what sets the clock by hand. Some pages
 //! come from Lumo's other programs: `guests` keeps them and `visit` says what the menu does
-//! with them. `lock` asks for the PIN of the locked inputs. `index` lists what all pages together have to offer. `Tv` passes on the keys
+//! with them. `lock` asks for the PIN of the locked inputs. `code` is the page for a first pairing over
+//! Bluetooth, which no release has. `index` lists what all pages together have to offer. `Tv` passes on the keys
 //! and closes the menu when it is over.
 //!
 //! Left and Right change a value where it is. OK opens what has more to it: a page, all
@@ -33,6 +34,8 @@ use setup::SetupRow;
 use std::time::{Duration, Instant};
 use visit::has_pages;
 
+#[cfg(feature = "bluetooth-setup")]
+mod code;
 mod date;
 pub mod guests;
 pub mod index;
@@ -622,6 +625,11 @@ impl Menu {
                 None
             }
             Entry::Setup(row) => {
+                row.choose(self, tv, now);
+                None
+            }
+            #[cfg(feature = "bluetooth-setup")]
+            Entry::Code(row) => {
                 row.choose(self, tv, now);
                 None
             }

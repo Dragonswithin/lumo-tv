@@ -108,6 +108,7 @@ $(home_tasks):
 
 check-release-assets:
 	@python3 -BI tools/test_release_assets.py
+	@python3 -BI tools/test_unreleased.py
 
 build-web-release:
 	@bash web/build.sh

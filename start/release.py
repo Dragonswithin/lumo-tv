@@ -41,6 +41,11 @@ LOGIN = b"#!/sbin/ash\nexec /system/bin/lumo-start login\n"
 ORIGINAL_LOGIN = (b"#!/sbin/ash\n/system/bin/lumo-start login &\n"
                   b"exec /system/bin/lumo-start inside /system/bin/clean_debug_log.sh\n")
 PRIVATE = {"bin/wifi/bcm43569a2-firmware.bin", "bin/wifi/bcm43569a2.nvm", "owner/authorized_keys"}
+# What only a program with the Cargo feature `bluetooth-setup` contains: the
+# label of its TLS exporter and the words before its log lines. The first
+# pairing of a phone over Bluetooth is not for a real TV yet. Take this out
+# only when the owner of the project allows it.
+UNRELEASED = (b"EXPERIMENTAL lumo setup", b"Bluetooth setup")
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record
 
@@ -157,6 +162,11 @@ def extend(source, tree):
             output.write(body)
 
 
+def check_released(name, program):
+    require(not any(mark in program for mark in UNRELEASED),
+            f"{name} has the first pairing over Bluetooth, which no release may have")
+
+
 def player_protocol(program):
     # A permanent reader can check that both ends agree even after a
     # future protocol change. The version is part of the socket path.
@@ -256,6 +266,8 @@ def contents(raw, *, reversible=False, reference=False):
     digests = {k: sha256(v).hexdigest() for k, v in files.items()}
     if not reference:
         require(not WITHDRAWN.intersection(digests.values()), "withdrawn release component")
+        for name, body in files.items():
+            check_released(name, body)
     for name in sorted(files.keys() - {"etc/version"}):
         h.update(f"{digests[name]}  ./{name}\n".encode("ascii"))
     for name, target in sorted(links.items()):

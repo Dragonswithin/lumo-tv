@@ -15,7 +15,8 @@
 //! and `language` has the words for the other languages of the screen. The optional player
 //! keeps an extra connection open for the duration of a visit.
 //!
-//! `sum` is the one SHA-256 of all programs, for a few bytes at a time.
+//! `sum` is the one SHA-256 of all programs, for a few bytes at a time, and `erase`
+//! overwrites what was secret.
 //!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
@@ -23,6 +24,7 @@ pub mod cast;
 pub mod client;
 #[cfg(feature = "dice")]
 pub mod dice;
+pub mod erase;
 pub mod graphics;
 pub mod hid;
 pub mod hub;

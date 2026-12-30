@@ -8,6 +8,7 @@
 //! - `name`: the name for people.
 //! - `key`: the SHA-256 of the key that the phone sends with each request.
 //! - `assistant`: `looks` or `changes`, see `Rights`. A phone does not have this field.
+//! - `setup` and `left`: only for a key that no phone has used yet, see `unclaimed`.
 //!
 //! Only the phone has the key itself. It has 256 random bits, so its sum is enough to
 //! recognize it and no help in finding it. For the same reason, comparing two sums needs
@@ -27,6 +28,8 @@ use std::io::Result;
 use std::time::{Duration, Instant};
 
 mod library;
+#[cfg(feature = "bluetooth-setup")]
+mod unclaimed;
 pub(crate) use library::Access;
 
 const FILE: &str = "phones.json";
@@ -39,6 +42,12 @@ const RETRY: Duration = Duration::from_secs(5);
 /// The page of the menu where the owner removes a device has room for 100 rows, and each
 /// device needs one.
 pub const MOST: usize = 100;
+/// A phone can have an earlier key beside one that it has not used yet.
+const LINES: usize = if cfg!(feature = "bluetooth-setup") {
+    2 * MOST
+} else {
+    MOST
+};
 
 type Sum = [u8; 32];
 
@@ -85,7 +94,7 @@ impl Phone {
         })
     }
 
-    fn line(&self) -> String {
+    fn fields(&self) -> Vec<(&'static str, Value)> {
         let mut fields = vec![
             ("id", self.id.as_str().into()),
             ("name", self.name.as_str().into()),
@@ -95,7 +104,7 @@ impl Phone {
             let word = if may_change { "changes" } else { "looks" };
             fields.push(("assistant", word.into()));
         }
-        format!("{}\n", Value::Object(fields))
+        fields
     }
 }
 
@@ -122,6 +131,8 @@ pub struct Phones {
     assistants: Option<bool>,
     retry_at: Option<Instant>,
     library: library::Permissions,
+    #[cfg(feature = "bluetooth-setup")]
+    marks: unclaimed::Marks,
 }
 
 impl Phones {
@@ -154,6 +165,8 @@ impl Phones {
         }
         Self {
             library: library::Permissions::open(&folder),
+            #[cfg(feature = "bluetooth-setup")]
+            marks: unclaimed::Marks::read(&text),
             folder,
             storage,
             list,
@@ -190,11 +203,15 @@ impl Phones {
         let list: Vec<_> = text
             .lines()
             .filter_map(Phone::read)
-            .take(MOST + 1)
+            .take(LINES + 1)
             .collect();
-        if list.len() <= MOST && (text.is_empty() || !list.is_empty()) {
+        if list.len() <= LINES && (text.is_empty() || !list.is_empty()) {
             self.list = list;
             self.storage = Storage::Ready;
+            #[cfg(feature = "bluetooth-setup")]
+            {
+                self.marks = unclaimed::Marks::read(&text);
+            }
         }
     }
 
@@ -214,6 +231,12 @@ impl Phones {
         }
     }
 
+    /// Whether a new key would outlive a restart.
+    #[cfg(feature = "bluetooth-setup")]
+    pub(crate) fn can_save(&self) -> bool {
+        matches!(self.storage, Storage::Ready)
+    }
+
     pub fn allow_temporary(&mut self, on: bool) -> bool {
         if let Storage::Unread { allow_temporary } = &mut self.storage {
             *allow_temporary = on;
@@ -224,6 +247,17 @@ impl Phones {
 
     pub fn list(&self) -> &[Phone] {
         &self.list
+    }
+
+    /// The same for people: each device once, whatever number of keys it has.
+    pub fn devices(&self) -> impl Iterator<Item = &Phone> {
+        let is_first = |(place, phone): &(usize, &Phone)| {
+            self.list[..*place]
+                .iter()
+                .all(|before| before.id != phone.id)
+        };
+        let all = self.list.iter().enumerate();
+        all.filter(is_first).map(|(_, phone)| phone)
     }
 
     /// The phone that has this key.
@@ -304,14 +338,23 @@ impl Phones {
 
     fn save(&mut self, list: Vec<Phone>) -> Result<()> {
         if matches!(self.storage, Storage::Ready) {
-            let text: String = list.iter().map(Phone::line).collect();
+            let text: String = list.iter().map(|phone| self.line(phone)).collect();
             self.folder.write(FILE, &text)?;
         } else {
             self.storage = Storage::Temporary;
         }
         self.list = list;
         self.library.forget_absent(&self.list);
+        #[cfg(feature = "bluetooth-setup")]
+        self.marks.forget_absent(&self.list);
         Ok(())
+    }
+
+    fn line(&self, phone: &Phone) -> String {
+        let fields = phone.fields();
+        #[cfg(feature = "bluetooth-setup")]
+        let fields = [fields, self.marks.fields(phone)].concat();
+        format!("{}\n", Value::Object(fields))
     }
 }
 

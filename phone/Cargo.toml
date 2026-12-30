@@ -15,6 +15,10 @@ bluetooth-setup = []
 name = "setup_channel"
 required-features = ["bluetooth-setup"]
 
+[[example]]
+name = "setup_phone"
+required-features = ["bluetooth-setup"]
+
 [dependencies]
 httparse = "1"
 libc = "0.2"

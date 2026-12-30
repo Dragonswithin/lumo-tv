@@ -40,6 +40,7 @@
 //! - `picture`: the way of the picture from a socket to the panel.
 //! - `player`: which of these devices gets a key, and what they hear about the TV.
 //! - `pulse`: whether the converter is still the one that Lumo has set up.
+//! - `qr`: the squares of the code for a first pairing over Bluetooth. No release has it.
 //! - `registers`: the few registers of the main chip that no driver covers.
 //! - `reset`: makes the TV as new for the next person.
 //! - `retimer`: the chip behind HDMI-1, and what helps when it hangs.
@@ -113,6 +114,8 @@ pub mod parts;
 pub mod picture;
 pub mod player;
 pub mod pulse;
+#[cfg(feature = "bluetooth-setup")]
+mod qr;
 #[cfg(test)]
 mod random_use;
 pub mod raster;

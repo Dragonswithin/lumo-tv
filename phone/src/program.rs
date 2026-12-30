@@ -98,6 +98,10 @@ pub(crate) mod tests {
         pub orders: Vec<Value>,
         /// Whether it answers.
         pub runs: bool,
+        /// Whether it can write its settings.
+        pub saves: bool,
+        /// How far its clock is ahead, for a test that lets time go by.
+        pub ahead: Duration,
     }
 
     impl Base {
@@ -106,6 +110,8 @@ pub(crate) mod tests {
                 tv: Tv::new(Settings::read(settings), Instant::now()),
                 orders: Vec::new(),
                 runs: true,
+                saves: true,
+                ahead: Duration::ZERO,
             }
         }
 
@@ -125,7 +131,11 @@ pub(crate) mod tests {
             self.orders.push(order.clone());
             let line = order.to_string();
             assert!(may(Some(PHONE), 0, &line), "the base refuses {line}");
-            understand(&self.tv.answer(&line, Instant::now()).0)
+            let now = Instant::now() + self.ahead;
+            let answer = self.tv.answer(&line, now).0;
+            // As the main thread of the base does.
+            let instead = self.tv.setup_saved(self.saves, now);
+            understand(&instead.unwrap_or(answer))
         }
 
         fn tell(&mut self, order: &Value) -> Result<(), Failure> {

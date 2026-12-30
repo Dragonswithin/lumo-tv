@@ -7,6 +7,9 @@ pub const INPUTS: u8 = 1;
 pub const PHONE: u8 = 2;
 pub const AWAKE: u8 = 4;
 pub const LIMIT: usize = 512;
+/// The channel (PSM) over LE on which a phone finds this stream. The Bluetooth worker opens
+/// it, and the code for a first pairing names it.
+pub const CHANNEL: u8 = 129;
 
 /// On the private socket from Phone Control to Base only, prefix each
 /// reply chunk with its length and one bit for a recognized controller.

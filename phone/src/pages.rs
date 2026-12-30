@@ -42,8 +42,7 @@ fn page(phones: &Phones, id: &str) -> Option<Page> {
             return None;
         }
         let rows = phones
-            .list()
-            .iter()
+            .devices()
             .filter(|p| p.rights == Rights::Control)
             .map(|p| {
                 let alias = p.alias();
@@ -92,13 +91,13 @@ fn page(phones: &Phones, id: &str) -> Option<Page> {
     }
     match id {
         "" => Some(first(phones)),
-        DEVICES => Some(devices(phones.list())),
+        DEVICES => Some(devices(phones)),
         _ => None,
     }
 }
 
 fn first(phones: &Phones) -> Page {
-    let count = phones.list().len();
+    let count = phones.devices().count();
     let devices = Value::Page {
         id: DEVICES.into(),
         summary: count.to_string(),
@@ -136,9 +135,18 @@ fn first(phones: &Phones) -> Page {
     page
 }
 
-fn devices(list: &[Phone]) -> Page {
+/// What a phone does not do that has never used its new key.
+#[cfg(feature = "bluetooth-setup")]
+const UNFINISHED: (&str, &str) = (
+    "Not finished",
+    "This phone did not finish its setup. If it never does, its new key goes away after a day.",
+);
+
+fn devices(phones: &Phones) -> Page {
     let row = |phone: &Phone| {
         let (summary, help) = match phone.rights {
+            #[cfg(feature = "bluetooth-setup")]
+            _ if phones.is_unfinished(&phone.id) => UNFINISHED,
             Rights::Control => ("", "It can do everything that a remote control can."),
             Rights::Assist { may_change: false } => ("Can look", "An AI assistant."),
             Rights::Assist { may_change: true } => ("Can change", "An AI assistant."),
@@ -149,7 +157,7 @@ fn devices(list: &[Phone]) -> Page {
         };
         Row::new(&phone.id, &phone.name, page).with_help(help)
     };
-    let mut rows: Vec<_> = list.iter().map(row).collect();
+    let mut rows: Vec<_> = phones.devices().map(row).collect();
     if rows.is_empty() {
         let none = Row::new("none", "No Devices", Value::Fact(String::new()));
         rows.push(none.with_help(HOW_TO_PAIR));

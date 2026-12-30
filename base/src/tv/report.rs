@@ -24,8 +24,9 @@
 //!   empty if the TV does not know the time.
 //! - `keyboard`: what the TV wants to have typed. Secrets and text typed into Player stay here. The `focus` is
 //!   `Title`, where OK leaves, `Text`, or what is on the key.
-//! - `pairing`: whether the number for a new phone is there. The number stays here, because
-//!   it proves that somebody sees the screen.
+//! - `pairing`: whether the number for a new phone is there, or a first pairing over Bluetooth
+//!   is open. The number, the code and the question stay here, because they prove that
+//!   somebody sees the screen.
 //! - `mark`: a word that is a different one as soon as a key means something else. Whoever
 //!   sends it along with a key as `seen` can be sure to press it on this screen.
 use super::Tv;
@@ -160,7 +161,7 @@ impl Tv {
                 ("focus", choice.focus.id().into()),
             ])
         });
-        let private = self.menu().is_some_and(Menu::radio_open);
+        let private = self.menu().is_some_and(Menu::is_private);
         let menu = self.menu().filter(|_| !self.is_asleep() && !private);
         Value::Object(vec![
             ("mark", self.mark().into()),
@@ -171,7 +172,7 @@ impl Tv {
             ("volume", volume.unwrap_or(Value::Nothing)),
             ("choice", choice.unwrap_or(Value::Nothing)),
             ("notice", scene.notice.into()),
-            ("pairing", scene.pin.is_some().into()),
+            ("pairing", self.shows_pairing(scene.pin.is_some()).into()),
             ("bluetooth", self.radio_counts()),
             (
                 "menu",
@@ -186,6 +187,16 @@ impl Tv {
                     }),
             ),
         ])
+    }
+
+    #[cfg_attr(
+        not(feature = "bluetooth-setup"),
+        expect(clippy::unused_self, reason = "the number is the only way then")
+    )]
+    fn shows_pairing(&self, number: bool) -> bool {
+        #[cfg(feature = "bluetooth-setup")]
+        let number = number || self.setup_open();
+        number
     }
 
     /// Everything that decides what a key does, as one word.
@@ -209,13 +220,13 @@ impl Tv {
             let page = menu.page(self);
             let row = page
                 .row()
-                .filter(|_| !menu.radio_open())
+                .filter(|_| !menu.is_private())
                 .map(|row| &row.title);
             (menu.titles(self), page.focus, row, page.alone).hash(&mut hash);
         }
         let keyboard = self
             .keyboard()
-            .filter(|_| !self.menu().is_some_and(Menu::radio_open));
+            .filter(|_| !self.menu().is_some_and(Menu::is_private));
         let keyboard = keyboard.map(|keyboard| (keyboard.title(), focused(keyboard)));
         keyboard.hash(&mut hash);
         format!("{:08x}", hash.finish() as u32)
@@ -227,7 +238,7 @@ impl Tv {
         let lit = self.is_lit();
         let (page, row, opens) = if !lit {
             ("dark", None, None)
-        } else if self.pin().is_some() || self.menu().is_some_and(Menu::radio_open) {
+        } else if self.pin().is_some() || self.menu().is_some_and(Menu::is_private) {
             ("other", None, None)
         } else if self.keyboard().is_some() {
             ("keyboard", None, None)

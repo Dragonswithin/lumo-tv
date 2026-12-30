@@ -326,13 +326,14 @@ impl Parts {
         self.active.iter().map(part).collect()
     }
 
-    /// Start and end programs after a change of the settings.
-    pub fn follow(&mut self, settings: &Settings) {
+    /// Start and end programs after a change of the settings. `setup` says that a phone is
+    /// about to be paired over Bluetooth, which needs Phone Control also without a network.
+    pub fn follow(&mut self, settings: &Settings, setup: bool) {
         if self.only_login {
             return;
         }
         for part in &mut self.active {
-            part.want(part.program.wish(settings, self.bluetooth));
+            part.want(part.program.wish_during(settings, self.bluetooth, setup));
         }
     }
 
@@ -379,6 +380,21 @@ impl Program {
     fn is_taken_away(&self) -> bool {
         matches!(Path::new(self.needs_file).try_exists(), Ok(false))
             && Path::new(self.path).exists()
+    }
+
+    /// The same while a phone may be `setup` over Bluetooth. Only Phone Control starts for
+    /// that, so it never ends or changes a program.
+    fn wish_during(&self, settings: &Settings, bluetooth: bool, setup: bool) -> Wish {
+        let mut wish = self.wish(settings, bluetooth);
+        if setup && bluetooth && !wish.runs && self.is_for_phones(settings) {
+            (wish.runs, wish.bluetooth_only) = (true, true);
+        }
+        wish
+    }
+
+    /// Whether this is Phone Control, and people want it.
+    fn is_for_phones(&self, settings: &Settings) -> bool {
+        self.switch == &PHONE_CONTROL && settings.value(self.switch, Input::ALL[0]) != 0
     }
 
     fn wish(&self, settings: &Settings, bluetooth: bool) -> Wish {
@@ -1041,11 +1057,36 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
         let mut trial = Trial::with("reset", "exec sleep 60", true, None, None);
         trial.parts.only_login = true;
-        trial.parts.follow(&Settings::read("network = Off"));
+        trial.parts.follow(&Settings::read("network = Off"), false);
         assert!(trial.parts.active[0].wish.runs);
         assert!(trial.parts.switches().is_empty());
         assert!(trial.parts.folders().is_empty());
         trial.end();
+    }
+
+    #[test]
+    fn a_first_pairing_starts_phone_control_and_changes_no_other_program() {
+        let wishes = |text: &str, installed, setup| {
+            let settings = Settings::read(text);
+            PROGRAMS.map(|program| program.wish_during(&settings, installed, setup))
+        };
+        let state = |wishes: [Wish; 5]| wishes.map(|w| (w.runs, w.bluetooth_only));
+        for text in [
+            "",
+            "network = Off",
+            "network = Off\nphone_control = Off",
+            "network = Off\ncontrol_without_wifi = On",
+        ] {
+            for installed in [false, true] {
+                let before = state(wishes(text, installed, false));
+                let mut expected = before;
+                if text == "network = Off" && installed {
+                    assert_eq!(expected[1], (false, false));
+                    expected[1] = (true, true);
+                }
+                assert_eq!(state(wishes(text, installed, true)), expected, "{text}");
+            }
+        }
     }
 
     #[test]

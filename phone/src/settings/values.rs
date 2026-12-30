@@ -203,7 +203,7 @@ impl Now<'_> {
             };
             json!({"DEVICE ID": phone.id, "DEVICE NAME": name})
         };
-        self.phones.list().iter().map(row).collect()
+        self.phones.devices().map(row).collect()
     }
 
     /// The TV itself, and the picture and the sound that come in. Without them, only their source

@@ -347,6 +347,13 @@ VIEW
             cargo clippy "${flags[@]}" "${manifest[@]}" --all-targets -- -D warnings
             cargo test "${flags[@]}" "${manifest[@]}"
         done
+        # The first pairing over Bluetooth, which no release has.
+        for crate in base phone; do
+            manifest=(--manifest-path "$crate/Cargo.toml" --features bluetooth-setup)
+            cargo clippy "${flags[@]}" "${manifest[@]}" --all-targets -- -D warnings
+            cargo test "${flags[@]}" "${manifest[@]}" --lib setup
+        done
+        python3 -BI tools/test_unreleased.py
         [[ -f $LUMO_SOURCES/$(grep -o 'tzdata.*' tools/sources.lock) ]] ||
             echo 'The time zones were not compared. make fetch gets the database for that.' ;;
     build-player|check-player-arm|build-player-release|build-base|build-base-update|build-part-update|build-hub-release|build-web-support|build-cast-release)
@@ -627,6 +634,10 @@ VIEW
                 stop "The second build of $program is another one."
             readelf -lWd "$binaries/$program" > "$work/elf"
             ! grep -Eq 'INTERP|NEEDED' "$work/elf" || stop "$program needs a library."
+            # The inventory of a release refuses such a program too.
+            python3 -BIc 'import sys; sys.path.insert(0, sys.argv[1]); import release
+release.check_released(sys.argv[2], open(sys.argv[2], "rb").read())' "$root/start" "$binaries/$program" ||
+                stop "$program is not for a release."
         done
         if [[ $1 == build-player || $1 == check-player-arm || $1 == build-player-release ]]; then
             # The installer accepts one notice for Player. Keep the CA text

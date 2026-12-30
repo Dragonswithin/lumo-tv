@@ -8,6 +8,8 @@
 //! Each of Lumo's other programs has a page that begins with its switch. All that follows
 //! comes from the program itself, see `visit`. The pages in `WITHOUT_SWITCH` come from it as a
 //! whole. The time zones are in `time`, and `date` has what sets the clock by hand.
+#[cfg(feature = "bluetooth-setup")]
+use super::code::CodeRow;
 use super::date::{self, Draft, Unit};
 use super::radio;
 use super::setup::SetupRow;
@@ -72,6 +74,9 @@ pub(super) enum Place {
     Input(Input),
     System,
     Setup,
+    /// The code for a first pairing over Bluetooth.
+    #[cfg(feature = "bluetooth-setup")]
+    Code,
     Time,
     /// The parts of the world, and the time zones in one of `PARTS`.
     Parts,
@@ -104,6 +109,8 @@ pub(super) enum Place {
 pub(super) enum Entry {
     Open(Place),
     Setup(SetupRow),
+    #[cfg(feature = "bluetooth-setup")]
+    Code(CodeRow),
     Radio(radio::Action),
     /// A setting, and the input that it is for.
     Setting(&'static Setting, Input),
@@ -173,6 +180,8 @@ impl Place {
             Self::Input(input) => return input.to_string(),
             Self::System => "System",
             Self::Setup => "Set Up a Phone",
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Code => "Bluetooth",
             Self::Time => "Time",
             Self::Parts => TIME_ZONE.title,
             Self::Zones(part) => return language::place(PARTS[part].name).into(),
@@ -203,6 +212,8 @@ impl Place {
         match self {
             Self::Main | Self::Advice => tv.about_input(false),
             Self::Setup => language::say("Volume moves. Input selects.").into(),
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Code => language::say("Volume moves. Input selects.").into(),
             Self::Radio(sheet) => sheet.about(tv),
             Self::Part(setting) if *setting == BLUETOOTH => radio::about(tv),
             Self::Part(_) | Self::Guest(_) => {
@@ -342,6 +353,8 @@ impl Place {
                     .collect()
             }
             Self::Setup => SetupRow::entries(),
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Code => CodeRow::entries(tv),
             Self::System => {
                 let parts = tv.parts().iter().map(|part| Open(Self::Part(part)));
                 let mut entries: Vec<_> = parts.collect();
@@ -445,6 +458,8 @@ impl Entry {
         let action = |title| (language::say(title).into(), Value::Action);
         let (title, value) = match self {
             Self::Setup(row) => row.row(tv),
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Code(row) => row.row(),
             Self::Radio(action) => action.row(tv),
             Self::Open(Place::Reset) => {
                 let title = language::say("Reset to Factory Settings").into();
@@ -543,6 +558,8 @@ impl Entry {
                 return obstacle.filter(|why| !why.is_empty()).map(Into::into);
             }
             Self::Setup(row) => row.obstacle(tv),
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Code(row) => row.obstacle(tv),
             Self::Radio(action) => action.obstacle(tv),
             Self::Open(Place::Part(setting)) => tv.obstacle(setting),
             Self::Setting(setting, _) => tv.obstacle(setting),
@@ -577,6 +594,9 @@ impl Entry {
                 time::about_zone(value)
             }
             (None, Self::Open(Place::Zones(part))) => language::place(PARTS[part].about).into(),
+            // Two sentences of their own, and both are in the right language already.
+            #[cfg(feature = "bluetooth-setup")]
+            (None, Self::Code(row)) => row.help(tv).into(),
             (None, _) => language::explain(self.purpose(tv)),
         }
     }
@@ -598,6 +618,8 @@ impl Entry {
                 return time::about_zone(value);
             }
             Self::Setup(row) => row.help(tv),
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Code(row) => return row.help(tv).into(),
             Self::Radio(action) => action.help(tv),
             Self::Open(Place::Setup) => {
                 "Connect a phone or remove a lost one using the buttons on the TV."

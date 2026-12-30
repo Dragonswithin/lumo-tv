@@ -81,6 +81,51 @@ records in a private network namespace. It supplies no Bluetooth
 driver or pairing permission to a physical TV. Physical rear-button
 timing and a real Wi-Fi association remain to be checked.
 
+### With a code on the TV
+
+**No release has this.** It is behind the Cargo feature `bluetooth-setup`
+of Base and Phone Control, which is off. A phone and a TV that have no
+network pair with a QR code: **Menu → System → Set Up a Phone →
+Bluetooth → Show Code**. The contract, `docs/bluetooth-setup.md` of
+Lumo Remote, says what the code holds and what each side sends.
+
+| Part | What it does |
+| --- | --- |
+| [Base](../base/src/tv/setup.rs) | Has the page, [draws the code](../base/src/qr.rs), asks the question and keeps the time. Turns Bluetooth on for as long as this takes. |
+| [Phone Control](../phone/src/setup.rs) | Has the secret, [checks the proof](../phone/src/setup/proof.rs) of a phone and makes its key. |
+| Bluetooth worker | Carries the bytes, as for a paired phone. Nothing in it knows about the setup. |
+
+- The secret, the number and a new key are only in memory until the
+  phone finishes. Then the key is saved, then Control Without Wi-Fi, and
+  only after both the phone hears that it is paired. In any other case
+  the switch is as before.
+- A new key that no phone has used is **Not finished** in Paired Devices.
+  It goes away after 24 hours of running time. An earlier key of the same
+  phone works until the new one has been used.
+- Only a fresh press of a button on the TV or in Lumo Remote shows a code
+  or allows a phone. An assistant, a keyboard and a held key cannot.
+- The page is not in the state that other programs read. The log has
+  steps, reasons and seconds, and never a code, number, key or name.
+- `tools/base.sh` and the [release inventory](../start/release.py) refuse a
+  program with this feature. `tools/test_unreleased.py` checks that.
+
+`make test-base` runs the tests with the feature as well. They have the
+real Base, the real connection of Phone Control and a phone that does its
+own sums, for every way that a setup can go wrong. Two lab tools help
+with a real client: [setup_channel](../phone/examples/setup_channel.rs)
+shows what a TLS library exports, and
+[setup_phone](../phone/examples/setup_phone.rs) is a phone without an app.
+
+On December 30, 2026 this ran once in a closed guest with a virtual radio
+and two virtual phones, with only the three buttons on the TV. A barcode
+reader got the 60 bytes from the picture of the screen. The guest refused
+a wrong proof, a paired phone and a phone that was not allowed. It paired
+a phone whose link was lost after Allow, and that phone then changed the
+volume over Bluetooth. It also ended the setup when the Bluetooth worker
+or Phone Control was killed. The log had none of the codes' secrets or
+addresses. **Not proven:** a real radio, a camera in front of a real
+screen, and Lumo Remote itself. The log check did not look for the key.
+
 ## What the virtual radio proved
 
 [The phone test](../home/phone_lab.py) uses a software Bluetooth link

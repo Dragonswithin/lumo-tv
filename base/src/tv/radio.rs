@@ -22,10 +22,10 @@ pub(super) struct Panel {
     passkey: Option<u32>,
     legacy: Option<u8>,
     commands: Vec<Command>,
-    totals: Option<std::sync::Arc<crate::hid::radio::Totals>>,
+    pub(super) totals: Option<std::sync::Arc<crate::hid::radio::Totals>>,
     open: bool,
     unavailable: bool,
-    address: Option<[u8; 6]>,
+    pub(super) address: Option<[u8; 6]>,
 }
 
 impl Panel {
@@ -73,8 +73,18 @@ impl Tv {
         self.remote_requested() && self.value(&PHONE_CONTROL) != 0
     }
 
+    /// Whether phones reach the TV over Bluetooth now. A first pairing needs that before
+    /// anybody has saved the choice, so only the radio may ask this.
+    pub(crate) fn remote_wanted(&self) -> bool {
+        #[cfg(feature = "bluetooth-setup")]
+        if self.setup_holds_radio() {
+            return true;
+        }
+        self.remote_enabled()
+    }
+
     pub(crate) fn remote_address(&mut self, address: Option<[u8; 6]>) {
-        self.radio.address = address.filter(|_| self.remote_enabled());
+        self.radio.address = address.filter(|_| self.remote_wanted());
     }
 
     /// Private reply to Phone Control. Never include the address in
@@ -179,6 +189,8 @@ impl Tv {
     }
 
     pub(crate) fn radio_ended(&mut self, unavailable: bool) {
+        #[cfg(feature = "bluetooth-setup")]
+        self.setup_lost_radio();
         let interrupted =
             self.radio_enabled() && self.radio_page() && self.radio.search != Search::Idle;
         self.radio = Panel {

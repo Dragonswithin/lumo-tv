@@ -542,6 +542,14 @@ fn stay(
             }
             Ok(Event::Question(question)) => {
                 let (answer, order) = question.prepare(&mut tv, Instant::now());
+                // A phone hears that it is paired only when a power cut changes nothing.
+                #[cfg(feature = "bluetooth-setup")]
+                let answer = if tv.setup_saves() {
+                    let done = store.keep_now(tv.settings().text());
+                    tv.setup_saved(done, Instant::now()).unwrap_or(answer)
+                } else {
+                    answer
+                };
                 if tv.is_asleep() && matches!(order, Some(Order::Restart)) {
                     // No other order can restart a sleeping TV. Verify
                     // the panel before acknowledging the owner.
@@ -573,6 +581,11 @@ fn stay(
             }
             Ok(Event::Guest(reply)) => {
                 tv.hear_guest(&reply, Instant::now());
+                // It can have been the secret of a code.
+                #[cfg(feature = "bluetooth-setup")]
+                for mut line in reply.lines.into_iter().flatten() {
+                    lumo_line::erase::erase_text(&mut line);
+                }
                 None
             }
             Ok(Event::CastEnded) => {
@@ -619,7 +632,11 @@ fn stay(
             programs.guests.ask(ask);
         }
         store.keep(tv.settings().text());
-        programs.parts.follow(tv.settings());
+        #[cfg(feature = "bluetooth-setup")]
+        let setup = tv.setup_holds_radio();
+        #[cfg(not(feature = "bluetooth-setup"))]
+        let setup = false;
+        programs.parts.follow(tv.settings(), setup);
         programs.radio.follow(&mut tv);
         if let Some(web) = &mut programs.web {
             web.follow(&mut tv);

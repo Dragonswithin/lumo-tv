@@ -295,6 +295,10 @@ impl Tv {
         at: Instant,
         now: Instant,
     ) -> Option<Order> {
+        #[cfg(feature = "bluetooth-setup")]
+        if self.setup_waits(key, at, now) {
+            return None;
+        }
         if self.library_owns(key)
             && let Some(v) = self.hub.as_ref()
             && let Some(p) = &v.player
@@ -320,10 +324,14 @@ impl Tv {
     /// Holds, repeats and assistant presses do not use this path.
     pub fn physical_press(&mut self, key: Key, now: Instant) -> Option<Order> {
         if self.library_key(key, now) {
-            None
-        } else {
-            self.press(key, now)
+            return None;
         }
+        #[cfg(feature = "bluetooth-setup")]
+        self.setup_by_hand(true);
+        let order = self.press(key, now);
+        #[cfg(feature = "bluetooth-setup")]
+        self.setup_by_hand(false);
+        order
     }
 
     pub(in crate::tv) fn library_hid(&mut self, input: Event, now: Instant) -> bool {

@@ -15,7 +15,7 @@ use std::io::{ErrorKind, Read, Result, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -34,6 +34,8 @@ pub(crate) struct Totals {
     controller: AtomicU32,
     listen: AtomicU32,
     gap_us: AtomicU32,
+    /// A paired phone controls the TV over this radio. Not a count, and in no answer.
+    phone: AtomicBool,
 }
 
 impl Totals {
@@ -52,6 +54,15 @@ impl Totals {
             Input::Key { .. } | Input::Cancel => return,
         };
         counter.store(counter.load(Relaxed).saturating_add(amount), Relaxed);
+    }
+
+    #[cfg(feature = "bluetooth-setup")]
+    pub(crate) fn has_phone(&self) -> bool {
+        self.phone.load(Relaxed)
+    }
+
+    pub(crate) fn set_phone(&self, there: bool) {
+        self.phone.store(there, Relaxed);
     }
 
     pub(crate) fn read(&self) -> lumo_line::json::Value {
@@ -144,6 +155,7 @@ fn serve(
 ) -> Result<()> {
     let mut reader = Reader::default();
     let mut waiting = false;
+    let totals = shared.lock().unwrap().totals.clone();
     socket.set_write_timeout(Some(Duration::from_millis(300)))?;
     loop {
         let due = if waiting {
@@ -162,6 +174,7 @@ fn serve(
             Some(-1) => Duration::MAX,
             Some(ms) => Duration::from_millis(ms as u64),
         };
+        totals.set_phone(bridge.has_phone());
         let mut files = vec![control.as_fd(), socket.as_fd(), bridge.wire.as_fd()];
         if let Some(pipe) = &bridge.phone {
             files.push(pipe.as_fd());
@@ -362,11 +375,11 @@ impl Radio {
     pub fn next(&self, tv: &Tv) -> Option<Instant> {
         self.retries
             .due
-            .filter(|_| !tv.is_asleep() || tv.remote_enabled())
+            .filter(|_| !tv.is_asleep() || tv.remote_wanted())
     }
 
     fn mode(tv: &Tv) -> u8 {
-        let mut mode = if tv.remote_enabled() { PHONE } else { 0 };
+        let mut mode = if tv.remote_wanted() { PHONE } else { 0 };
         if !tv.is_asleep() {
             if tv.radio_enabled() {
                 mode |= INPUTS;
@@ -399,7 +412,7 @@ impl Radio {
             if let Some(v) = &mut self.visit {
                 v.stop();
             }
-            if !tv.radio_enabled() && !tv.remote_enabled() {
+            if !tv.radio_enabled() && !tv.remote_wanted() {
                 self.retries = Retries::default();
             }
             tv.radio_ended(self.retries.locked);
@@ -422,6 +435,11 @@ impl Radio {
         if let Some(v) = &mut self.visit
             && !v.stopping
         {
+            // The mode without phones ends their link, and the next one advertises again.
+            #[cfg(feature = "bluetooth-setup")]
+            if tv.setup_cuts() && v.mode & PHONE != 0 {
+                v.switch(mode & !PHONE, tv);
+            }
             v.switch(mode, tv);
             if mode & INPUTS != 0 {
                 v.send(commands);

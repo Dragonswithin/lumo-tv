@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! On the TV itself, either before the first phone or after losing one.
 //! These are shortcuts into the installed programs. No settings or keys
-//! are copied here, and choosing a route never turns a service on.
+//! are copied here, and choosing a route never turns a service on. The page behind
+//! Bluetooth is `code`. No release has it, see the feature `bluetooth-setup`.
 use super::{Entry, Menu, Place, visit::runs};
 use crate::language::say;
 use crate::settings::general::{NETWORK, PHONE_CONTROL};
@@ -49,6 +50,9 @@ impl SetupRow {
                 "Wi-Fi",
                 page(if runs(&NETWORK, tv) { "" } else { say("Off") }),
             ),
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth => ("Bluetooth", page("")),
+            #[cfg(not(feature = "bluetooth-setup"))]
             Self::Bluetooth => ("Bluetooth", Value::Fact(say("Virtual only").into())),
             Self::Pair => (
                 "Pair a Phone",
@@ -66,6 +70,21 @@ impl SetupRow {
 
     pub(super) fn obstacle(self, tv: &Tv) -> Option<&'static str> {
         match self {
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth if !tv.parts().contains(&&PHONE_CONTROL) => {
+                Some("Phone Control is not on this TV.")
+            }
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth if !tv.parts().contains(&&crate::settings::general::BLUETOOTH) => {
+                Some("Bluetooth is not on this TV.")
+            }
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth if !tv.setup_possible() => {
+                Some("Phone Control is off. Turn it on under System first.")
+            }
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth => None,
+            #[cfg(not(feature = "bluetooth-setup"))]
             Self::Bluetooth => Some(
                 "Bluetooth pairing is available only in the virtual setup. Use Wi-Fi or Ethernet on this TV.",
             ),
@@ -92,6 +111,9 @@ impl SetupRow {
             Self::Wifi => {
                 "Join the same network as your phone. Already connected by cable or Wi-Fi? Choose Pair a Phone."
             }
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth => "Without a network: your phone reads a code from the TV.",
+            #[cfg(not(feature = "bluetooth-setup"))]
             Self::Bluetooth => {
                 "Bluetooth pairing is available only in the virtual setup. Use Wi-Fi or Ethernet on this TV."
             }
@@ -113,7 +135,11 @@ impl SetupRow {
             Self::Wifi => Place::Guest(tv.guests_mut().number(&NETWORK, "wifi", now)),
             Self::Lost => Place::Guest(tv.guests_mut().number(&PHONE_CONTROL, "devices", now)),
             Self::Pair => Place::Part(&PHONE_CONTROL),
-            Self::Bluetooth | Self::Later => return,
+            #[cfg(feature = "bluetooth-setup")]
+            Self::Bluetooth => Place::Code,
+            #[cfg(not(feature = "bluetooth-setup"))]
+            Self::Bluetooth => return,
+            Self::Later => return,
         };
         menu.show(place, tv, now);
     }
