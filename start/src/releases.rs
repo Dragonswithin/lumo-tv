@@ -19,7 +19,7 @@
 //! A release is written under a name that nobody starts, read back from the card and compared
 //! before it gets its own. All links change in one step. So the TV has a whole release after a
 //! power cut at any moment.
-use crate::{archive, cover, install};
+use crate::{archive, cover, install, restart};
 use std::fs::{self, File, Permissions};
 use std::io::{Error, ErrorKind, Result};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
@@ -214,7 +214,72 @@ fn reclaim(folder: &Path, protected: &[PathBuf]) -> Result<()> {
 /// Write the release of an archive beside the one that runs, and start it a single time. The
 /// answer is its folder.
 pub fn offer(system: &Path, archive: &[u8], running: &Path) -> Result<PathBuf> {
+    let _lock = update_lock(system)?;
     bring(system, archive, NEXT, Some(running))
+}
+
+/// The menu, an owner deployment and a manual decision share the
+/// same next link. Keep the lock until any refusal has been withdrawn.
+fn update_lock(system: &Path) -> Result<File> {
+    let file = File::open(system.join(FOLDER))?;
+    file.try_lock()
+        .map_err(|_| bad("another update is in progress"))?;
+    Ok(file)
+}
+
+/// The running and kept releases must be the same, with no pending
+/// trial. A broken link is not permission to overwrite it.
+pub fn can_update(system: &Path, running: &Path) -> Result<()> {
+    if !is_kept(system, running) || pending(&system.join(FOLDER))?.is_some() {
+        return Err(bad("keep or discard the previous trial first"));
+    }
+    Ok(())
+}
+
+/// Recheck immediately before the first write and again when asking
+/// for the restart. Never discard any other version's pending trial.
+pub fn deploy(system: &Path, bytes: &[u8], running: &Path, base: &Path, mode: &str) -> Result<()> {
+    let archive = archive::Release::parse(bytes, archive::Layout::Owner)?;
+    if mode == restart::STANDBY && !archive.standby_ready() {
+        return Err(bad("this release needs the TV switched on"));
+    }
+    archive.same_owner(running)?;
+    archive.check_removal_from(running)?;
+    let folder = system.join(FOLDER);
+    let _lock = update_lock(system)?;
+    can_update(system, running)?;
+    if restart::before_update(base)? != mode {
+        return Err(bad("power changed before writing the release"));
+    }
+    let mut release = PathBuf::new();
+    install::writable(system, || {
+        release = write(&folder, &archive, Some(running))?;
+        can_update(system, running)?;
+        point(&folder, NEXT, &release)
+    })?;
+    match restart::after_update(base, mode) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            withdraw(system, running, &release)?;
+            Err(error)
+        }
+    }
+}
+
+fn withdraw(system: &Path, running: &Path, trial: &Path) -> Result<()> {
+    let folder = system.join(FOLDER);
+    install::writable(system, || {
+        if !is_kept(system, running)
+            || pending(&folder)?.as_deref() != Some(trial)
+            || running == trial
+        {
+            return Err(bad("the pending release changed"));
+        }
+        fs::remove_file(folder.join(NEXT))?;
+        keep(&folder)?;
+        remove(trial)?;
+        keep(&folder)
+    })
 }
 
 /// Put the release of an archive into the place of the present one, which goes at once. No
@@ -387,6 +452,7 @@ pub fn settle(system: &Path, release: &Path) -> Result<()> {
 /// Finish erasing before making the new selection durable. A power
 /// cut after consent can leave the former app signed out.
 pub fn settle_update(system: &Path, release: &Path, erase: Option<&Path>) -> Result<()> {
+    let _lock = update_lock(system)?;
     let folder = system.join(FOLDER);
     install::writable(system, || {
         archive::check_folder(&folder)?;
@@ -425,6 +491,28 @@ fn keep(folder: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_staged_release_or_another_writer_stops_an_update() {
+        let system = std::env::temp_dir().join(format!("lumo-update-lock-{}", std::process::id()));
+        let folder = system.join(FOLDER);
+        let running = folder.join("r-current");
+        fs::create_dir_all(&running).unwrap();
+        symlink("r-current", folder.join(CURRENT)).unwrap();
+        assert!(can_update(&system, &running).is_ok());
+        assert!(can_update(&system, &folder.join("r-trial")).is_err());
+        let lock = update_lock(&system).unwrap();
+        assert!(update_lock(&system).is_err());
+        drop(lock);
+        assert!(update_lock(&system).is_ok());
+        for target in ["r-missing", "../other"] {
+            symlink(target, folder.join(NEXT)).unwrap();
+            assert!(can_update(&system, &running).is_err());
+            assert_eq!(fs::read_link(folder.join(NEXT)).unwrap(), Path::new(target));
+            fs::remove_file(folder.join(NEXT)).unwrap();
+        }
+        fs::remove_dir_all(system).unwrap();
+    }
 
     #[test]
     fn player_removal_needs_a_real_change_and_the_right_decision() {

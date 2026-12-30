@@ -594,6 +594,29 @@ fn a_restart_does_not_switch_the_tv_on() {
 }
 
 #[test]
+fn owner_restart_requires_the_unchanged_power_state() {
+    let mut program = Program::new("power_mode = Quick Start\n");
+    let check = json!({"order": UPDATE});
+    let restart = |mode| json!({"order": UPDATE, "restart": mode});
+    assert!(only_asks(&check.to_string()));
+    assert!(!only_asks(&restart(STANDBY).to_string()));
+    assert_eq!(
+        program.ask(check.clone()),
+        Ok(Some(json!({"power":"awake"})))
+    );
+    assert!(program.ask(restart(STANDBY)).is_err());
+    program.done(json!({"order": "do", "path": SCREEN_OFF}));
+    assert!(program.ask(check.clone()).is_err());
+    assert!(program.ask(restart(AWAKE)).is_err());
+    program.done(json!({"order":"press","key":"off"}));
+    assert_eq!(program.ask(check), Ok(Some(json!({"power":"standby"}))));
+    assert!(program.ask(restart(AWAKE)).is_err());
+    program.done(restart(STANDBY));
+    assert!(program.tv.is_asleep());
+    assert_eq!(program.orders.last(), Some(&Order::Restart));
+}
+
+#[test]
 fn a_socket_starts_again_only_when_its_card_changes() {
     let mut program = Program::new("hdmi5.hdmi_color = Off\n");
     assert_eq!(

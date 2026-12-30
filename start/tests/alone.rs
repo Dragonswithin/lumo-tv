@@ -8,6 +8,67 @@ use std::process::Command;
 mod support;
 
 #[test]
+fn no_release_after_a_refused_update() {
+    use lumo_start::restart::{AWAKE, STANDBY, UPDATE};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    let Some(tv) = support::inside("no_release_after_a_refused_update") else {
+        return;
+    };
+    let system = &tv.system;
+    let running = releases::replace(system, &tv.archive("1", "A")).unwrap();
+    let candidate = tv.archive("2", "A");
+    let original = tv.folder();
+    let base = std::env::temp_dir().join(format!("lumo-owner-{}", std::process::id()));
+    fs::create_dir(&base).unwrap();
+    // This candidate is too old for a standby update.
+    let deploy = |mode| releases::deploy(system, &candidate, &running, &base, mode);
+    assert!(
+        deploy(STANDBY)
+            .unwrap_err()
+            .to_string()
+            .contains("switched on")
+    );
+    assert_eq!(tv.folder(), original);
+
+    let listener = UnixListener::bind(lumo_line::server::socket(&base)).unwrap();
+    let query = format!(r#"{{"order":"{UPDATE}"}}"#);
+    let request = format!(r#"{{"order":"{UPDATE}","restart":"awake"}}"#);
+    let answer = |expected: &str, reply: &str| {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut order = String::new();
+        BufReader::new(stream.try_clone().unwrap())
+            .read_line(&mut order)
+            .unwrap();
+        assert_eq!(order.trim_end(), expected);
+        if expected == request {
+            let pending = releases::next(system).unwrap();
+            assert!(pending.is_dir() && pending != running);
+        } else {
+            assert_eq!(tv.folder(), original);
+        }
+        writeln!(stream, "{reply}").unwrap();
+    };
+    let refused = format!(r#"{{"failed":"{UPDATE}","why":"changed"}}"#);
+    let ready = format!("{{\"power\":\"awake\"}}\n{{\"done\":\"{UPDATE}\"}}");
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            answer(&query, &refused);
+            // Next time the state changes while the bytes are being checked.
+            answer(&query, &ready);
+            answer(&request, &refused);
+        });
+        for _ in 0..2 {
+            assert!(deploy(AWAKE).is_err());
+            assert_eq!(tv.folder(), original);
+            assert!(releases::is_kept(system, &running));
+        }
+    });
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn a_tv_with_nothing_but_lumo_has_one_release() {
     let Some(tv) = support::inside("a_tv_with_nothing_but_lumo_has_one_release") else {
         return;

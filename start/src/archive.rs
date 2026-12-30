@@ -390,6 +390,15 @@ impl<'a> Release<'a> {
         ))
     }
 
+    /// A trial that enters with the converter in reset must understand
+    /// the matching start protocol. An older Base would show a picture.
+    pub(crate) fn standby_ready(&self) -> bool {
+        ["bin/lumo-base", "bin/lumo-start"].iter().all(|path| {
+            matches!(self.members.get(path), Some(Member::File(_, bytes))
+                if contains(bytes, crate::restart::UPDATE.as_bytes()))
+        })
+    }
+
     /// A public installer has to be authenticated separately. It must
     /// also be the exact one included in this release.
     pub(crate) fn same_starter(&self, starter: &[u8]) -> bool {

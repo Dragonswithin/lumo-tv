@@ -270,6 +270,8 @@ pub struct Controller {
     early: Mutex<VecDeque<Message>>,
     /// What `wait` has to give to the controller, see `renew_cards`, and how often it may try.
     cards: Mutex<Option<(Cards, u8)>>,
+    // Only the thread that reads answers can check the reset line.
+    hold: Mutex<Option<std::sync::mpsc::Sender<Result<()>>>>,
 }
 
 impl Controller {
@@ -278,6 +280,7 @@ impl Controller {
             driver: Driver::open_without_waiting(DEVICE)?,
             early: Mutex::default(),
             cards: Mutex::default(),
+            hold: Mutex::default(),
         })
     }
 
@@ -299,6 +302,40 @@ impl Controller {
     /// second, and another `sign_of_life` in this time would call it off.
     pub fn restart(&self) -> Result<()> {
         self.sign_of_life(SHORTEST_PATIENCE)
+    }
+
+    /// The panel is already off in the required sequence. Leave the
+    /// converter held through the update *and* a failed trial's restart.
+    /// The standby controller stops instead of restarting with SILENT set.
+    /// Clearing ACTIVE as on a normal wake would also release the converter.
+    pub fn hold_for_update(&self) -> Result<()> {
+        let (done, wait) = std::sync::mpsc::channel();
+        // Publish the work only once the nudge has gone to the
+        // controller. Never leave a delayed reset after a failed send.
+        {
+            let mut pending = lock(&self.hold);
+            self.command(REASON, &[])?;
+            *pending = Some(done);
+        }
+        wait.recv_timeout(Duration::from_secs(4))
+            .map_err(|_| Error::other("controller did not confirm standby"))?
+    }
+
+    fn prepare_update(&self) -> Result<()> {
+        self.command(PIN, &[CONVERTER_HELD, 1])?;
+        self.command(MORE, &[ACTIVE, 1])?;
+        self.command(MORE, &[SILENT, 0])?;
+        // The nudge wakes wait() *before* it has read the old reason.
+        // A different answer must come first. Read the pin to drain
+        // that earlier reply, then check the new SILENT bit itself.
+        if !self.holds_converter()? {
+            return Err(Error::other("converter reset was not confirmed"));
+        }
+        let state = self.ask(REASON, &[], |answer| answer.get(NAME_AT) == Some(&REASON))?;
+        if state.get(SILENT_AT) != Some(&0) {
+            return Err(Error::other("controller cannot restart from standby"));
+        }
+        Ok(())
     }
 
     /// Whether the frame converter is in its reset and cannot start. After a fault, the
@@ -517,6 +554,10 @@ impl Controller {
     /// of `renew_cards`.
     pub fn wait(&self) -> Result<Message> {
         loop {
+            let hold = lock(&self.hold).take();
+            if let Some(done) = hold {
+                let _ = done.send(self.prepare_update());
+            }
             let cards = lock(&self.cards).take();
             if let Some((cards, tries)) = cards
                 && let Err(error) = self.give_cards(&cards)

@@ -52,13 +52,26 @@ touch contact
 status() {
     echo 'only system yes'
     if [[ -e started ]]; then echo "version $target"; else echo "version $old"; fi
-    echo 'kept yes'
-    echo 'another version waits no'
+    if [[ -e modern ]]; then echo 'checked update yes'; fi
+    if [[ -e modern && -e started ]]; then echo 'kept no'; else echo 'kept yes'; fi
+    if [[ -e late ]]; then echo 'another version waits yes'; else echo 'another version waits no'; fi
 }
 case ${!#} in
     *'lumo-start status') status ;;
+    *'lumo-base focus')
+        if [[ -f dark ]]; then echo '{"focus":{"page":"dark"}}'; else echo '{"focus":{"page":"menu"}}'; fi ;;
+    *'lumo-start can-update') echo preflight >>actions; test -s modern; cat modern ;;
+    *'lumo-start deploy standby')
+        cmp - ready/release.tar
+        touch started
+        echo deploy >>actions ;;
+    *'lumo-start trial-check') echo verified >>actions; echo standby ;;
     *'lumo-start release') cmp - ready/release.tar; echo sent >>actions ;;
-    *'lumo-start restart') touch started; echo restart >>actions ;;
+    *'lumo-start restart')
+        if [[ -f refuse-restart ]]; then touch late; exit 1; fi
+        touch started; echo restart >>actions ;;
+    *'read v < /system/original/lumo/next/etc/version'*"= '$target' && /system/bin/lumo-start settle")
+        rm late; echo discarded >>actions ;;
     *'echo $start') echo initial ;;
     *'echo $start;'*) echo following; status ;;
     *) exit 71 ;;
@@ -85,3 +98,23 @@ touch "$room/original/SUPERSEDED"
 update "$start" >/dev/null
 [[ "$(cat "$room/actions")" == $'sent\nrestart' && "$(sha256sum <"$start")" == "$original" ]]
 echo "One direct update and restart. Source archive unchanged. Wrong owner, wrong source and tampering refused."
+
+# Neither the initial bridge nor an explicit refusal may send a byte.
+rm "$room"/{started,actions}
+touch "$room/refuse-restart"
+if update "$start" >"$room/out" 2>&1; then exit 1; fi
+[[ ! -e $room/late && $(cat "$room/actions") == $'sent\ndiscarded' ]]
+rm "$room"/{actions,refuse-restart}
+touch "$room/dark"
+if update "$start" >"$room/out" 2>&1; then exit 1; fi
+grep -q 'Switch on' "$room/out"
+[[ ! -e $room/actions ]]
+touch "$room/modern"
+if update "$start" >"$room/out" 2>&1; then exit 1; fi
+[[ $(cat "$room/actions") == preflight ]]
+rm "$room/actions"
+echo standby >"$room/modern"
+update "$start" >"$room/out"
+grep -q 'on trial' "$room/out"
+[[ $(cat "$room/actions") == $'preflight\ndeploy\nverified' ]]
+echo "An old sleeping TV and a refusal get no release. A standby update stays on trial."

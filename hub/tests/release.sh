@@ -333,6 +333,7 @@ case ${!#} in
     *'boot_id'*)
         if [[ -f $LOG.start ]]; then echo after; status; else echo before; fi ;;
     *'lumo-start status'*) status ;;
+    *'lumo-base focus') echo '{"focus":{"page":"menu"}}' ;;
     *'lumo-start release') cat > "$LOG.sent" ;;
     *'lumo-start restart') touch "$LOG.start" ;;
     *'lumo-start settle')

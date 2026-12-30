@@ -51,6 +51,7 @@ state() {
 }
 command=${!#}
 case $command in
+    *'lumo-base focus') echo '{"focus":{"page":"menu"}}' ;;
     *'lumo-start release') cmp - "$pair/release.tar"; touch ready ;;
     *'lumo-start restart') test -f ready; touch running ;;
     *'echo $start') echo initial ;;

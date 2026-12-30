@@ -206,12 +206,54 @@ bring() {
     on_tv "cat > $brought && chmod 700 $brought && $brought check > /dev/null" "$PROGRAMS/lumo-start"
 }
 
+# Older releases know how to say whether the screen is dark. They
+# cannot do a dark restart, including the first update that adds one.
+can_update() {
+    local mode focus
+    if grep -qxF 'checked update yes' <<<"$1"; then
+        mode=$(on_tv "$own can-update") || stop 'The TV declined the update. Nothing was sent.'
+        [[ $mode == awake || $mode == standby ]] || stop 'Unknown restart state. Nothing was sent.'
+        printf '%s\n' "$mode"
+    else
+        focus=$(on_tv "/system/bin/lumo-base focus") || stop 'Cannot verify the screen. Nothing was sent.'
+        python3 -BI -c '
+import json, sys
+page = json.loads(sys.stdin.read())["focus"]["page"]
+if not isinstance(page, str) or not page or page == "dark":
+    sys.exit("Switch on the TV for the first update. Nothing was sent.")
+' <<<"$focus" || return 1
+        echo legacy
+    fi
+}
+
 # Restart the TV with the lumo-start $1, and wait until $2 is a line of its status.
 restart() {
     local ask='read start < /proc/sys/kernel/random/boot_id; echo $start' before now= round
     before=$(on_tv "$ask")
     echo 'The TV starts again now.'
-    on_tv "$1 restart" || true
+    if [[ $command == update && $mode != legacy ]]; then
+        on_tv "$own deploy $mode" "$archive" || {
+            # An accepted restart can cut the connection. An explicit
+            # refusal must end this attempt without waiting for a reboot.
+            [[ $? == 255 ]] || stop 'The TV declined the update or restart.'
+        }
+    elif [[ $command == update ]]; then
+        on_tv "$1 restart" || {
+            if [[ $? != 255 ]]; then
+                # A legacy TV may have gone to sleep after preflight.
+                # Only discard this unstarted trial on the kept release.
+                local now
+                now=$(on_tv "$own status")
+                if grep -qxF 'kept yes' <<<"$now" && grep -qxF 'another version waits yes' <<<"$now" &&
+                   grep -qxF "version $prior" <<<"$now"; then
+                    on_tv "read v < /system/original/lumo/next/etc/version && test \"\$v\" = '$target' && $own settle"
+                fi
+                stop 'The TV refused the restart. Check the update status.'
+            fi
+        }
+    else
+        on_tv "$1 restart" || true
+    fi
     for ((round = 0; round < rounds; round++)); do
         sleep 3
         # After `first back` the program is in another place.
@@ -353,7 +395,16 @@ case $command in
             *) usage ;;
         esac
         target=$(name)
-        on_tv "$own release" "$archive"
+        status=$(on_tv "$own status")
+        grep -qxF 'only system yes' <<<"$status" && grep -qxF 'kept yes' <<<"$status" &&
+            grep -qxF 'another version waits no' <<<"$status" || stop 'Expected a settled Lumo TV.'
+        prior=$(awk '/^version /{print $2}' <<<"$status")
+        [[ $prior =~ ^[[:alnum:]]+$ && ( -z $previous || $previous == "$prior" ) ]] ||
+            stop 'The running release changed.'
+        mode=$(can_update "$status")
+        if [[ $mode == legacy ]]; then
+            on_tv "$own release" "$archive"
+        fi
         restart "$own" "version $target"
         # A login can survive a stalled base. Recheck after each wait
         # because the TV can fall back while the trial runs.
@@ -362,7 +413,17 @@ case $command in
                 check_trial "$now"
                 case $(grep '^kept ' <<< "$now") in
                     'kept yes') break ;;
-                    'kept no') settlement "$now"
+                    'kept no')
+                        settlement "$now"
+                        if [[ $mode == standby ]]; then
+                            case $(on_tv "$own trial-check" 2>/dev/null || true) in
+                                standby|awake)
+                                    echo "Release $target is on trial. Check it after switching on, then choose Keep in Software Update."
+                                    exit 0 ;;
+                            esac
+                            sleep 3
+                            continue
+                        fi
                         on_tv "$own $settle" 2> /dev/null && break ;;
                     *) stop 'Cannot verify the trial state.' ;;
                 esac

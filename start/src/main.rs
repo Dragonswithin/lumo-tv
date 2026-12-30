@@ -43,6 +43,9 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
   choose                 for the start of the TV only
 
   Lumo as the only system (docs/alone.md):
+  can-update             ask Base whether a release can start now
+  trial-check            read a running trial's power state after proof
+  deploy awake|standby   read a release and restart only in the checked state
   release                read a release from the standard input. If Lumo is the only system, the
                          next start has it a single time, and `settle` keeps it
   settle                 keep the release that runs, and delete all others. A new one has to
@@ -139,6 +142,9 @@ fn main() -> ExitCode {
         ["check"] => examine(&places).map(|()| println!("This TV can have Lumo")),
         ["restart"] if runs_lumo(&places) => restart::lumo(&below(restart::BASE)),
         ["restart"] => restart::original(&below(restart::TOOL)),
+        ["can-update"] => can_update(&places),
+        ["trial-check"] => trial_check(&places),
+        ["deploy", mode @ ("awake" | "standby")] => deploy(&places, mode),
         ["release"] => release(&places),
         ["settle"] => settled(&places, false),
         ["settle", "remove-player"] => settled(&places, true),
@@ -278,6 +284,24 @@ fn running_release(system: &Path, seen: &Path, reversible: &Path) -> Result<Opti
     releases::running(system, seen).map(Some)
 }
 
+fn can_update(places: &Places) -> Result<()> {
+    let original = places.seen.join(cover::ORIGINAL);
+    let running = releases::running(&original, &places.seen)?;
+    releases::can_update(&original, &running)?;
+    let mode = restart::before_update(&places.root.join(restart::BASE.trim_start_matches('/')))?;
+    println!("{mode}");
+    Ok(())
+}
+
+fn deploy(places: &Places, mode: &str) -> Result<()> {
+    model::check(&places.root)?;
+    let archive = read(LARGEST)?;
+    cover::lift(&places.system)?;
+    let running = releases::running(&places.system, &places.seen)?;
+    let base = places.root.join(restart::BASE.trim_start_matches('/'));
+    releases::deploy(&places.system, &archive, &running, &base, mode)
+}
+
 fn release(places: &Places) -> Result<()> {
     model::check(&places.root)?;
     let archive = read(LARGEST)?;
@@ -292,22 +316,43 @@ fn release(places: &Places) -> Result<()> {
     Ok(())
 }
 
+fn trial_check(places: &Places) -> Result<()> {
+    let original = places.seen.join(cover::ORIGINAL);
+    let running = releases::running(&original, &places.seen)?;
+    if releases::is_kept(&original, &running) || releases::has_next(&original) {
+        return Err(Error::other("expected a running trial"));
+    }
+    proof(places)?;
+    let mode = restart::before_update(&places.root.join(restart::BASE.trim_start_matches('/')))?;
+    println!("{mode}");
+    Ok(())
+}
+
 /// A new release has to show first that it works. Its login says nothing about that, because it
 /// does not need `lumo-base`.
+fn proof(places: &Places) -> Result<()> {
+    let uptime = fs::read_to_string(places.root.join("proc/uptime"))?;
+    let seconds = uptime.split('.').next().and_then(|text| text.parse().ok());
+    if seconds.is_none_or(|seconds: u64| seconds < update::PROOF) {
+        let text = format!(
+            "a new release has to run for {} seconds first",
+            update::PROOF
+        );
+        return Err(Error::new(ErrorKind::WouldBlock, text));
+    }
+    restart::is_alive(&places.root.join(restart::BASE.trim_start_matches('/')))
+}
+
 fn settled(places: &Places, remove_player: bool) -> Result<()> {
     cover::lift(&places.system)?;
     let running = releases::running(&places.system, &places.seen)?;
     if !releases::is_kept(&places.system, &running) {
-        let uptime = fs::read_to_string(places.root.join("proc/uptime"))?;
-        let seconds = uptime.split('.').next().and_then(|text| text.parse().ok());
-        if seconds.is_none_or(|seconds: u64| seconds < update::PROOF) {
-            let text = format!(
-                "a new release has to run for {} seconds first",
-                update::PROOF
-            );
-            return Err(Error::new(ErrorKind::WouldBlock, text));
+        proof(places)?;
+        if restart::before_update(&places.root.join(restart::BASE.trim_start_matches('/')))?
+            != restart::AWAKE
+        {
+            return Err(Error::other("first switch on to check this release"));
         }
-        restart::is_alive(&places.root.join(restart::BASE.trim_start_matches('/')))?;
     }
     let data = places.root.join("data");
     releases::settle_update(
@@ -561,6 +606,7 @@ fn status_alone(places: &Places) {
     let is_kept = releases::running(&system, &places.seen)
         .is_ok_and(|running| releases::is_kept(&system, &running));
     println!("runs lumo\nonly system yes");
+    println!("checked update yes");
     println!("version {}", version.as_deref().unwrap_or("unknown"));
     println!("kept {}", yes(is_kept));
     if let Ok(installed) = releases::has_player(&places.seen) {

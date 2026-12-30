@@ -764,13 +764,12 @@ impl Picture {
 
     /// End the picture and take the power from the panel, and return when it is gone. Only a
     /// new start of the TV brings it back.
-    pub fn switch_off(&mut self) {
+    pub fn switch_off(&mut self) -> bool {
         self.darken();
         let steps = self.panel.switch_off();
-        if !self.chips.run(&steps) {
-            self.chips.run(&steps);
-        }
+        let sent = self.chips.run(&steps) || self.chips.run(&steps);
         sleep(panel::SWITCHING_OFF);
+        sent
     }
 
     /// Make the screen black and leave the socket.

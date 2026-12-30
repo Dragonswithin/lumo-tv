@@ -104,6 +104,7 @@ use crate::signal::Hdr;
 use lumo_line::hub;
 use lumo_line::json::{Value, read};
 use lumo_line::player::{CAPTIONS, CHOOSE_CAPTIONS, Order as Control};
+use lumo_start::restart::{AWAKE, STANDBY, UPDATE};
 use std::time::{Duration, Instant};
 
 pub(super) const TV_NAME: &str = "system/cast_name";
@@ -183,7 +184,7 @@ pub fn only_asks(line: &str) -> bool {
         return false;
     };
     let order = fields.text("order").unwrap_or_default();
-    if order == "transport" {
+    if matches!(order, "transport" | UPDATE) {
         return fields.0.len() == 1;
     }
     [
@@ -241,6 +242,10 @@ impl Tv {
             Some(why) => Err(why),
             None => self.obey(order, &fields, now),
         };
+        if outcome.is_ok() && order == UPDATE && fields.0.len() == 1 {
+            let mode = if self.asleep { STANDBY } else { AWAKE };
+            answer.push(Value::Object(vec![("power", mode.into())]).to_string());
+        }
         if outcome.is_ok() && order == "transport" {
             answer.push(Value::Object(vec![("transport", self.player_transport(now))]).to_string());
             if fields.get("action").is_some() {
@@ -266,7 +271,9 @@ impl Tv {
             use Order::{Clock, Off, Reset, Sleep};
             matches!(order, Off | Sleep | Clock(_) | Reset)
         };
-        let counts = |order: &Order| !self.asleep || always(order);
+        let counts = |sent: &Order| {
+            !self.asleep || always(sent) || (order == UPDATE && matches!(sent, Order::Restart))
+        };
         let end = match outcome {
             Ok(_) => vec![("done", order.into())],
             Err(why) => vec![("failed", order.into()), ("why", why.into())],
@@ -325,6 +332,18 @@ impl Tv {
         match order {
             "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
             | "quick-connect" | "apps" | "bluetooth-remote" | "input-counts" => Ok(None),
+            // This is a separate order so rights::may never admits a
+            // phone's regular "do" request through the updater's path.
+            UPDATE if self.listening => Err("the screen is off"),
+            UPDATE if fields.0.len() == 1 => Ok(None),
+            UPDATE
+                if fields.0.len() == 2
+                    && fields.text("restart")
+                        == Some(if self.asleep { STANDBY } else { AWAKE }) =>
+            {
+                Ok(Some(Order::Restart))
+            }
+            UPDATE => Err("power changed during the update"),
             "transport" => self.transport_action(fields, now),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;

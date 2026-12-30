@@ -80,6 +80,7 @@ mod tests {
             "pin",
             "type",
             "say",
+            lumo_start::restart::UPDATE,
             "receiver",
             "casting",
         ];
@@ -94,7 +95,8 @@ mod tests {
         assert!(may(Some(ROOT), ROOT, counts));
         assert!(!may(Some(PHONE), ROOT, counts));
         assert!(!may(Some(NET), ROOT, counts));
-        assert_eq!(orders(ROOT).len(), 23);
+        assert_eq!(orders(ROOT).len(), 24);
+        assert!(!orders(PHONE).contains(&lumo_start::restart::UPDATE));
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
         assert!(phone.contains(&"transport"));

@@ -44,6 +44,7 @@ case "${!#}" in
     *"lumo-start first")
         cat >received
         [[ ! -f lost-reply ]] ;;
+    *"lumo-base focus") echo '{"focus":{"page":"menu"}}' ;;
     *"lumo-start release") cat >/dev/null ;;
     *"lumo-start restart") ;;
     *) exit 1 ;;

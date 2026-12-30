@@ -63,6 +63,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 mod player_link;
+mod standby;
 mod web;
 
 /// The controller hears a sign of life every few seconds and waits `PATIENCE` seconds
@@ -197,25 +198,23 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let controller = Arc::new(Controller::open()?);
     controller.report_in()?;
     controller.sign_of_life(PATIENCE)?;
-    let held = controller.holds_converter().unwrap_or_else(|error| {
-        note!("{error}");
-        false
-    });
-    if held {
-        // It needs seconds for its start, so that begins now.
-        controller.restart_converter()?;
-    }
-    // Nobody should notice when this program starts again while the TV looks switched off.
+    let held = controller.holds_converter()?;
+    // On an update or its automatic return the controller has kept
+    // the converter in reset. Never release it before knowing why.
     let Reason {
         asleep,
         device,
         restarts,
-    } = controller.reason().unwrap_or_else(|error| {
-        note!("{error}");
-        Reason::default()
-    });
+    } = controller.reason()?;
+    let deferred = held && (restarts.is_some() || asleep);
+    let asleep = deferred || asleep;
+    if held && !deferred {
+        controller.restart_converter()?;
+    }
     keep_time(&controller);
-    controller.sleep(asleep)?;
+    if !deferred {
+        controller.sleep(asleep)?;
+    }
     if settings.is_none()
         && let Err(error) = store::mount()
     {
@@ -275,37 +274,24 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         note!("no other program can speak with this one: {error}");
     }
 
-    let bus = Arc::new(Bus::open()?);
-    let converter = Arc::new(Converter::new(bus.clone()));
-    follow_layer(converter.clone())?;
-    let factory = Factory::read();
     let hub = sender.clone();
     let cast = sender.clone();
-    let graphics = sender.clone();
     let input = sender.clone();
     let radio = sender.clone();
     let player = reset
         .is_ok()
         .then(|| player_link::Player::new(sender.clone()));
     let web = reset.is_ok().then(|| web::Player::new(sender.clone()));
-    let news = move |news| sender.send(Event::News(news)).is_ok();
     let order = match called {
         _ if asleep => Order::Sleep,
         Some(order) => order,
         None => Order::Wake(tv.input()),
     };
-    let first = match order {
-        Order::Wake(input) => Some((input, tv.looks())),
-        _ => None,
-    };
-    let hands = controller.clone();
-    let jobs = worker::start(bus, converter, hands, factory, promise, first, news)?;
-    // The chips can need more time for their start than a device for its picture.
-    tv.expect_picture(Instant::now());
-    let screen = Screen::open(move || {
-        let _ = graphics.send(Event::Graphics);
-    })?;
-    carry_out(order, &tv, &jobs);
+    let (mut screen, jobs) = standby::Display::waiting(controller.clone(), sender);
+    if !deferred {
+        screen.start(&mut tv, &order)?;
+        carry_out(order, &tv, &jobs);
+    }
     if let Err(error) = devices::protect() {
         note!("other programs may reach the chips or the TV's keys: {error}");
     }
@@ -407,7 +393,7 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
 fn stay(
     mut tv: Tv,
     mut store: Store,
-    mut screen: Screen,
+    mut screen: standby::Display,
     mut programs: Programs,
     controller: &Controller,
     jobs: &Sender<Job>,
@@ -425,7 +411,7 @@ fn stay(
         let now = Instant::now();
         if now >= sign {
             worker::report_media_delay(now);
-            let answers = now - alive < SILENCE;
+            let answers = screen.waiting_for_power() || now - alive < SILENCE;
             // They can come back before the controller loses its patience.
             store.expect_restart((!answers).then_some(Cause::Silence));
             if answers {
@@ -553,7 +539,37 @@ fn stay(
                 tv.takes_movies(has_decoder);
                 None
             }
-            Ok(Event::Question(question)) => question.respond(&mut tv, Instant::now()),
+            Ok(Event::Question(question)) => {
+                let (answer, order) = question.prepare(&mut tv, Instant::now());
+                if tv.is_asleep() && matches!(order, Some(Order::Restart)) {
+                    // No other order can restart a sleeping TV. Verify
+                    // the panel before acknowledging the owner.
+                    store.keep(tv.settings().text());
+                    let off = screen.waiting_for_power() || rest(&store, jobs);
+                    let ready = if off {
+                        controller.hold_for_update()
+                    } else {
+                        Err(Error::other("panel power-down not confirmed"))
+                    };
+                    if let Err(error) = ready {
+                        note!("standby update: {error}");
+                        question.answer(vec![format!(
+                            r#"{{"failed":"{}","why":"standby unavailable"}}"#,
+                            lumo_start::restart::UPDATE
+                        )]);
+                        attempt("stay asleep", controller.sleep(true));
+                        return Err(Error::other("cannot restart in standby"));
+                    }
+                    question.answer(answer);
+                    programs.radio.end();
+                    programs.parts.end();
+                    programs.parts.wait();
+                    store.finish();
+                    insist("standby update", || controller.restart());
+                }
+                question.answer(answer);
+                order
+            }
             Ok(Event::Guest(reply)) => {
                 tv.hear_guest(&reply, Instant::now());
                 None
@@ -664,6 +680,11 @@ fn stay(
                 Order::Wake(_) => {
                     note!("awake");
                     attempt("awake", controller.sleep(false));
+                    if screen.waiting_for_power() {
+                        controller.restart_converter()?;
+                        screen.start(&mut tv, &order)?;
+                        alive = Instant::now();
+                    }
                 }
                 Order::Clock(time) => {
                     set_clock(time, controller);
@@ -811,12 +832,12 @@ fn insist(what: &str, order: impl Fn() -> Result<()>) -> ! {
 }
 
 /// Get everything ready to lose its power.
-fn rest(store: &Store, jobs: &Sender<Job>) {
+fn rest(store: &Store, jobs: &Sender<Job>) -> bool {
     let (done, rest) = channel();
     let _ = jobs.send(Job::Off(done));
     store.finish();
     // Chips that do not answer must not keep the TV on.
-    let _ = rest.recv_timeout(REST);
+    rest.recv_timeout(REST).unwrap_or(false)
 }
 
 /// Wait for keys and for the HDMI devices, on a thread of its own. All answers of the

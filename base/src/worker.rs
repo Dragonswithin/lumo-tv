@@ -86,7 +86,7 @@ pub enum Job {
     Rest,
     /// End them, take the power from the panel, and then say so. Only a new start of the TV
     /// brings it back.
-    Off(Sender<()>),
+    Off(Sender<bool>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,7 +134,7 @@ struct Waiting {
     channel: Option<bool>,
     sound_bar: Option<(bool, Option<Formats>)>,
     rest: bool,
-    off: Option<Sender<()>>,
+    off: Option<Sender<bool>>,
 }
 
 impl Waiting {
@@ -228,8 +228,7 @@ impl Waiting {
             sound.sound_bar(plays, known);
         }
         if let Some(done) = self.off {
-            picture.switch_off();
-            let _ = done.send(());
+            let _ = done.send(picture.switch_off());
         } else if self.rest {
             picture.darken();
         }
@@ -252,6 +251,29 @@ pub fn start(
     news: impl Fn(News) -> bool + Send + 'static,
 ) -> Result<Sender<Job>> {
     let (sender, jobs) = channel();
+    start_with(
+        bus,
+        converter,
+        controller,
+        factory,
+        promise,
+        first,
+        (jobs, news),
+    )?;
+    Ok(sender)
+}
+
+/// A standby update leaves the chips untouched until the first wake.
+/// Parts can already have connected to the same queue by then.
+pub fn start_with(
+    bus: Arc<Bus>,
+    converter: Arc<Converter>,
+    controller: Arc<Controller>,
+    factory: Factory,
+    promise: Promise,
+    first: Option<(Input, Looks)>,
+    (jobs, news): (Receiver<Job>, impl Fn(News) -> bool + Send + 'static),
+) -> Result<()> {
     let chip = Arc::new(Chip::open()?);
     let chips = Chips::new(chip.clone(), converter.clone());
     let (white, hands) = (factory.white, controller.clone());
@@ -268,7 +290,7 @@ pub fn start(
     thread::Builder::new()
         .name("chips".into())
         .spawn(move || work(picture, sound, pulse, chip, &jobs, news))?;
-    Ok(sender)
+    Ok(())
 }
 
 /// At 24 fps the processor can report a different latency after it
@@ -320,7 +342,13 @@ fn work(
             return;
         };
         let new_look = waiting.looks.is_some();
+        let off = waiting.off.is_some();
         waiting.carry_out(&mut picture, sound.as_mut(), &mut player, &news);
+        // The panel power is now off until a new boot. Even a pulse
+        // check could release the reset held for a standby update.
+        if off {
+            return;
+        }
         let now = picture.follow();
         let new_movie = picture.movie() != movie;
         movie = picture.movie();

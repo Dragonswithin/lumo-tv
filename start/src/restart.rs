@@ -17,6 +17,40 @@ const ORDER: &str = "{\"order\":\"do\",\"path\":\"system/reset_and_admin/service
 /// Lumo answers at once.
 const PATIENCE: Duration = Duration::from_secs(10);
 
+/// Only a local owner may make this request. Phone Control and the
+/// network service have distinct, restricted lists of orders in Base.
+pub const UPDATE: &str = "owner-update-v1";
+pub const STANDBY: &str = "standby";
+pub const AWAKE: &str = "awake";
+
+/// Ask without changing anything. The second request must name the
+/// very state seen here. If power changes in between, the trial is withdrawn.
+pub fn before_update(base: &Path) -> Result<&'static str> {
+    let order = format!(r#"{{"order":"{UPDATE}"}}"#);
+    let reply = Client::open(base, PATIENCE)?.ask(&order)?;
+    if let [line, done] = reply.as_slice()
+        && *done == format!(r#"{{"done":"{UPDATE}"}}"#)
+        && let Some(mode) = [AWAKE, STANDBY]
+            .into_iter()
+            .find(|mode| *line == format!(r#"{{"power":"{mode}"}}"#))
+    {
+        return Ok(mode);
+    }
+    Err(Error::other("the TV cannot restart for an update"))
+}
+
+pub fn after_update(base: &Path, mode: &str) -> Result<()> {
+    if ![AWAKE, STANDBY].contains(&mode) {
+        return Err(Error::other("unknown update mode"));
+    }
+    let order = format!(r#"{{"order":"{UPDATE}","restart":"{mode}"}}"#);
+    let reply = Client::open(base, PATIENCE)?.ask(&order)?;
+    if matches!(reply.as_slice(), [done] if *done == format!(r#"{{"done":"{UPDATE}"}}"#)) {
+        return Ok(());
+    }
+    Err(Error::other("the TV declined the update restart"))
+}
+
 /// An error if the program with this folder does not answer. It refuses this order, which is an answer.
 pub fn is_alive(base: &Path) -> Result<()> {
     probe(base, PATIENCE)
