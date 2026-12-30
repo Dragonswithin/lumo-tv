@@ -26,10 +26,16 @@ def check(path, length, expected):
     raise ValueError(f"Unexpected size or checksum for {path.name}")
 
 
-def archives(dest, fetch, scratch, manifest="sources.lock"):
+def archives(dest, fetch, scratch, manifest="sources.lock", *, player=False):
     for line in (TOOLS / manifest).read_text().splitlines():
         sha, size, url = line.split()
         name = url.rsplit("/", 1)[-1]
+        # Player shares the musl headers. Other builds do not need Opus.
+        if player:
+            if not name.startswith(("opus-", "musl-")):
+                continue
+        elif name.startswith("opus-"):
+            continue
         cached = dest / name
         if not cached.exists() and fetch:
             print(f"Fetching {name}", flush=True)
@@ -204,8 +210,9 @@ def main():
             print("Verified the GNU ARMv7 Rust library for the Cast receiver.")
             return
         if args.player:
+            archives(dest, args.fetch, scratch, player=True)
             rust(dest, args.fetch, scratch, (TOOLS.parent / "player" / "Cargo.toml",))
-            print("Verified the locked Player crates.")
+            print("Verified the locked Player crates, Opus and musl.")
             return
         if args.base:
             archives(dest, args.fetch, scratch, "fallback.lock")
