@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `6ee0ad6602b4` from `695fe97`. Player opens
+**Installed release** `0bc0712791bb` from `1d58081`. Only Player
+changed. A [real Immich video](changes/player-install.md#one-home-video-through-the-last-picture)
+finished with 95 of 95 pictures counted in Play Without Sound.
+Ten other titles stopped before Play. Five sizes, four containers
+and one sample check. The memory guard rose once during the visit.
+Both sign-ins and Web Engine `ccfba74798db` remain. HDMI-5
+1080p120 SDR low latency on. No pending trial.
+
+**Previous release** `6ee0ad6602b4` from `695fe97`. Player opens
 at [Choose a source](changes/player-install.md#source-selection-with-two-real-servers).
 Jellyfin and Immich opened on the first try. Album browsing and
 a real full-screen photo worked. Five short videos stopped before

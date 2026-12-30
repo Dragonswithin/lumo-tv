@@ -556,11 +556,13 @@ visit](lumo-player.md#native-jellyfin-on-the-m60-d1) confirmed
 Direct Play to the last half-second marker on both halves and a
 return to the same result. [Music and audiobooks](lumo-player.md#music-in-development)
 and [posters and covers](lumo-player.md#posters-in-development)
-are in the prepared build. The [film and song check](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
+are installed on the reference TV. The [film and song check](changes/film-sound.md#switching-between-a-film-and-a-song-in-player)
 passed on both virtual outputs. Check listening and album transitions
 on the TV. [Navidrome](lumo-player.md#a-music-server-in-development) has
 lab evidence. [Immich](lumo-player.md#a-photo-server-in-development)
-opened photos on the reference TV with both accounts saved. Use one TV playback path for films, music
+opened real photos and [one short video](changes/player-install.md#one-home-video-through-the-last-picture)
+on the reference TV with both accounts saved. Improve handling of
+files that fail the size, container or timing checks. Use one TV playback path for films, music
 and audiobooks from the owner's own server. Coordinate with the
 [shared decoder work](../base/src/media.rs) and the
 [Web Engine plan](web-engine-plan.md). Keep service sign-in and browsing

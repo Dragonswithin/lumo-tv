@@ -1197,3 +1197,37 @@ group gave a notice before the Play button appeared. No decoder
 started. The location check does not reveal the words on the
 screen. Back restored Short Videos and then Immich on the picker.
 Exit returned to HDMI-5 at 1080p120 SDR with low latency on.
+
+## One home video through the last picture
+
+On the earlier source picker five Immich titles failed before Play.
+Player `1d58081` checks the picture independently when the audio
+format is recognized but unsupported. An unusable title stays open
+with Back, Try Again and an explanation. A failed title records
+the check and the error class, omitting contents and addresses.
+
+Both builds matched `0bc0712791bb`. One ARM trial matched all 12
+programs and libraries and passed the four selected checks. The
+TV kept the Player update and both sign-ins. Only Player and the
+release inventory changed.
+
+In Short Videos, the same first five failed on one MP4 sample
+check and four picture sizes. Five earlier clips added a size
+refusal and four files the MP4 reader could not recognize. The
+counter alone cannot identify a different container. No refused
+file started a decoder. Down reached Try Again, and Back restored
+the clip. No server settings changed.
+
+A different title offered Play Without Sound. This was the only
+clip played. The TV reported 95 pictures written, taken, decoded
+and handed to the display. It reported zero left out and a final
+handoff 19 ms early. The title came back with the silent action
+selected. Back restored the clip, its group, Short Videos, then
+Immich on the picker. Peak Player memory was 10,620 KiB. No
+continuous log, panel or listening observation during playback.
+
+Exit restored HDMI-5 at 1080p120 SDR with low latency on. The
+memory guard went from zero before the visit to one at exit.
+A later read still showed one and no matching fault lines. As
+on other first visits, the trigger remains unverified. Reverting
+the title change does not require changing any server settings.
