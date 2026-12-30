@@ -5,7 +5,38 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `04bb6f53ec57` from `94dc30b` updates
+**Installed and kept** `0eedca2cfeaf` from `c3fd2cd`, December 30, 2026.
+The standby update from `565e769e8095` took 84 s, 96 s including checks.
+One wake and manual confirmation. All 24 files and three links matched.
+All three sign-ins stayed in place. No faults appeared in the available log.
+The TV stayed awake on HDMI-5 at 1080p120 SDR with low latency on.
+Both Bluetooth switches ended off. Volume and mute were unchanged.
+The fixed fallback remains `2f4561eaaa97`. Web Engine did not change.
+
+**Input on the reference TV.** The test mouse delivered 618 of 618 reports.
+The longest sender and receiver gaps were 17.604 and 59.914 ms.
+In a separate search with a 16-byte test name, the reader discarded
+363 single bytes after full packets and none elsewhere. Across 2,266
+events there were no length mismatches, partial records or retries.
+The receiving endpoint still reads 16 bytes at a time.
+
+**[Touchpad](phone-api.md#touchpad) on the reference TV.** One request at
+a time. Each drag lasted ten seconds. Gaps in ms are median / p95 / longest.
+
+| Link | Moves delivered | Sender | Reply | Displayed position |
+| --- | ---: | --- | --- | --- |
+| Wi-Fi | 160/160 | 62.579 / 62.595 / 62.603 | 60.362 / 90.148 / 90.720 | 19.991 / 39.995 / 50.187 |
+| Bluetooth | 100/100 | 91.033 / 134.992 / 155.969 | 91.031 / 134.993 / 155.972 | 20.009 / 50.009 / 89.977 |
+
+**[Library Access](lumo-player.md#library-access-for-phones).** In the isolated
+guest the app exercised permission, an early OK, lists, search, covers,
+resume, replacement, albums and revocation. A lost reply or a closed app
+still produced one start. On the TV the test stopped before the question
+and permissions page because a temporary Bluetooth entry outlasted the
+24 s check. It cleared on its own. Allow up to 40 s next time. Both pages
+still need a look on the real panel. No playback on the TV in this visit.
+
+**Earlier release** `04bb6f53ec57` from `94dc30b` updates
 the Player movie reader. [Thirteen Immich titles](changes/player-install.md#checking-thirty-home-videos)
 passed the container check and stopped at later checks. Four of
 30 offer Play. Both sign-ins saved, Web Engine `ccfba74798db`

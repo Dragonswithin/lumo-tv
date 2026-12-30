@@ -549,6 +549,13 @@ real TV before these work too:
 
 ### Lumo Player
 
+The [reference release](handoff.md) now includes
+[Library Access](lumo-player.md#library-access-for-phones). Each paired
+controller needs permission on the TV before it can browse, search,
+request artwork or choose something to play. The app and Player passed
+the joint guest check. The permission question and controller list still
+need a look on the real panel.
+
 **In development.** [Lumo Player](lumo-player.md) opens from
 its card on the first Hub page. The paired Android 17 remote also opened
 it from [Shortcuts → Add shortcut → Installed apps](changes/player-install.md#opening-player-from-installed-apps).
@@ -818,10 +825,13 @@ still be changed.
 
 ### Bluetooth
 
-**Work began December 29, 2026.** Keyboards, mice, controllers and remotes
-over Bluetooth LE come first. Headphones, speakers and a direct phone link
-come later. The [virtual radio](bluetooth.md) already models a phone,
-keyboard, mouse and gamepad. All connections still use that lab.
+The optional service supports input devices and a separate **Control
+Without Wi-Fi** switch for paired phones. Both start off. First pairing
+over Bluetooth, headphones and speakers are later steps.
+The [reference TV](handoff.md) received every report from the test mouse.
+The [touchpad](phone-api.md#touchpad) worked over both links with one
+request at a time. Keep that limit. The longest gap between displayed
+positions was under 100 ms on each link.
 
 | What could connect | What it is good for |
 | --- | --- |
@@ -830,21 +840,20 @@ keyboard, mouse and gamepad. All connections still use that lab.
 | Lumo Remote on a phone | Control without a network, and pairing the first phone |
 | A remote control | People who have no phone at hand |
 
-The seven controller reads are complete. The radio supports LE. Keyboard,
-mouse and controller compatibility still needs a test. The USB
-receiver also exposes a keyboard and pointer through Linux input devices.
-Both routes should use the same keys, pointer and wheel in Lumo. Only a
+The [virtual radio](bluetooth.md) models a phone, keyboard, mouse and
+gamepad. Compatibility with physical accessories still needs checking.
+The USB receiver exposes a keyboard and pointer through Linux input
+devices. Both routes share keys, pointer and wheel in Lumo. Only a
 foreground app that accepts controller events gets them.
 
 1. **Guest first.** Check pairing, bonds across restart, sleep and loss of
    contact, several links, malformed reports, processor time and coexistence
    with Player and Cast. Ship the optional service switched off in a normal
    update. When off it must exit and leave the interface free.
-2. **One passive listen.** With Ethernet access and no playback,
-   count reports for about ten seconds. Check Wi-Fi before, during and after
-   and compare transfer speeds with and without listening. Never collect
-   names or addresses, send scan requests, advertise or connect. Switch
-   Bluetooth off again. Stop on any loss of Wi-Fi or radio service.
+2. **First radio check complete.** The controller answered seven reads
+   and the passive listening check is complete. For live checks use
+   Ethernet, monitor Wi-Fi and stop on any loss of Wi-Fi or radio service.
+   Keep nearby names and addresses out of the records.
 3. **One computer for testing.** After rehearsal, check for zero nearby
    devices, one with the test computer advertising, zero again when it
    stops and one when it restarts. Stop if any count differs. Remove the
@@ -867,23 +876,21 @@ With Cast running, one measurement left 610 MB free. The data partition holds
 in one compressed file on the TV. The Mali-400 supports OpenGL ES 2.0 but
 reading pictures back from it is slow. The kernel is Linux 3.10.
 
-First get keyboards and mice working over Bluetooth and a USB receiver.
+The guest uses labwc on Wayland with LXQt components from Alpine Linux
+for ARMv7. Use 720p for responsive dragging and offer 1080p for reading.
 The kernel recognizes the Logi Bolt receiver as a keyboard and mouse.
-Lumo Remote could also act as a touchpad and keyboard over Wi-Fi.
+Plan for Bluetooth input and for a touchpad and keyboard in Lumo Remote.
 
-Use unchanged Alpine Linux packages for ARMv7. Test IceWM first and
-Xfce second in the E6 emulator. Choose a small, fast existing desktop.
-Prefer a Rust program when it is as small and fast as the available
-alternatives. Time startup,
-measure memory with three browser tabs, check which packages run on 3.10
-and measure sound delay through Base. Count copies and time a frame delivered
-directly to the TV layer without reading it back through the GPU.
+Keep Home in a preallocated, journaled ext4 image. Aim for 512 MiB and
+reserve at least 256 MiB for the TV. Check the image when opening the
+desktop. Measure launch time, memory with three browser tabs, sound delay
+through Base and the cost of putting a frame on the TV layer.
 
 Use a separate account without root and with its own network rules. Keep TV
-settings, keys, Player sign-ins and other programs private. Closing the app
-must stop its processes. Lumo Remote must always be able to leave it.
-Ken will decide after seeing the measurements and a picture. No desktop
-component will be added before that decision.
+settings, keys, Player sign-ins and other programs private. Home and
+Quick Start standby should suspend the session. Ask about unsaved changes
+before an update or Eco Mode shuts it down. Lumo Remote must always be
+able to leave it. The desktop remains an emulator study.
 
 ### Languages
 
