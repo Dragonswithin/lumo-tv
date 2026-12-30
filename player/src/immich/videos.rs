@@ -15,36 +15,58 @@
 use super::catalog::taken;
 use super::names::Name;
 use super::*;
-use crate::library::{Data, Kind, Picture, Range, Title, Wish};
+use crate::library::{Data, File, Kind, Picture, Range, Title, Wish};
 use crate::matroska::Format;
-use crate::mp4::Movie;
+use crate::mp4::{Movie, Step};
 
-pub(super) const TURNED: &str = "This TV cannot turn videos. Set Immich to transcode all of them.";
+pub(super) const TURNED: &str = "This video needs a rotated copy from Immich to play upright.";
 pub(crate) const UNFIT: &str = "This TV cannot play the form in which the server has this video.";
 
+/// One fixed label per step. No request, filename, response text or
+/// movie metadata is written into the TV log.
+fn failed(stage: &str, e: &io::Error) {
+    let reason = match Denial::of(e) {
+        Some(d) => format!("{d:?}"),
+        None => format!("{:?}", e.kind()),
+    };
+    eprintln!("video check: {stage} {reason}");
+}
+
 impl Active {
-    fn movie(&self, id: &str, until: Instant, video_only: bool) -> Result<Movie> {
+    /// Both the title and Play check the file Immich actually serves.
+    /// Looking at a title never sends packets or saves a file reference.
+    fn movie<T>(
+        &self,
+        id: &str,
+        until: Instant,
+        parse: impl FnOnce(Box<dyn File>, u64, &mut Step) -> io::Result<Option<T>>,
+    ) -> Result<T> {
         let path = format!("/api/assets/{id}/video/playback");
-        let file = self.client.file(&path, until).map_err(error)?;
+        let file = self.client.file(&path, until).map_err(|e| {
+            failed("Request", &e);
+            error(e)
+        })?;
+        let mut step = Step::Container;
         let movie = file.index(until, |file, length| {
-            if video_only {
-                Movie::direct(Box::new(file), length, None)
-            } else {
-                Movie::first_sound(Box::new(file), length)
-            }
+            parse(Box::new(file), length, &mut step)
         });
         match movie {
             Ok(Some(movie)) => Ok(movie),
-            Ok(None) => Err(TURNED),
-            Err(e) => Err(match e.kind() {
-                // Another container has nothing that looks like an index.
-                ErrorKind::Unsupported | ErrorKind::InvalidInput | ErrorKind::InvalidData
-                    if Denial::of(&e).is_none() =>
-                {
-                    UNFIT
-                }
-                _ => error(e),
-            }),
+            Ok(None) => {
+                eprintln!("video check: Rotation Required");
+                Err(TURNED)
+            }
+            Err(e) => {
+                failed(&format!("{step:?}"), &e);
+                Err(match e.kind() {
+                    ErrorKind::Unsupported | ErrorKind::InvalidInput | ErrorKind::InvalidData
+                        if Denial::of(&e).is_none() =>
+                    {
+                        UNFIT
+                    }
+                    _ => error(e),
+                })
+            }
         }
     }
 
@@ -52,13 +74,23 @@ impl Active {
         let Some(Name::Video(id)) = Name::read(name) else {
             return Err(GONE);
         };
-        let item = taken(&self.ask(&format!("/assets/{id}"), until)?);
-        let item = item.filter(|item| item.kind == Kind::Video).ok_or(GONE)?;
-        let Format::Video(_, [width, height]) = self.movie(id, until, false)?.tracks.video.format
-        else {
+        let path = format!("/api/assets/{id}");
+        let asset = self.client.read(&path, until).map_err(|e| {
+            failed("Details", &e);
+            error(e)
+        })?;
+        let item = taken(&asset)
+            .filter(|item| item.kind == Kind::Video && item.id == name)
+            .ok_or_else(|| {
+                eprintln!("video check: Details Unavailable");
+                GONE
+            })?;
+        let (format, only_picture) = self.movie(id, until, Movie::preview)?;
+        let Format::Video(_, [width, height]) = format else {
             return Err(UNFIT);
         };
         Ok(Title {
+            only_picture,
             about: item.note.clone().unwrap_or_default(),
             item,
             picture: Picture {
@@ -84,11 +116,17 @@ impl Immich {
 
     pub fn open(&mut self, wish: &Wish) -> Result<Data> {
         self.with(|active, until| match Name::read(&wish.id) {
-            Some(Name::Video(id)) => Ok(Data::Mp4(Box::new(active.movie(
-                id,
-                until,
-                wish.video_only,
-            )?))),
+            Some(Name::Video(id)) => {
+                let movie = active.movie(id, until, |file, length, step| {
+                    *step = Step::Playback;
+                    if wish.video_only {
+                        Movie::direct(file, length, None)
+                    } else {
+                        Movie::first_sound(file, length)
+                    }
+                })?;
+                Ok(Data::Mp4(Box::new(movie)))
+            }
             _ => Err(GONE),
         })
     }

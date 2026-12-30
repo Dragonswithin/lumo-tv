@@ -268,7 +268,28 @@ impl Visit {
             _ if name.starts_with("title.") => {
                 let id = name.strip_prefix("title.").ok_or(STALE)?;
                 if self.details.as_ref().is_none_or(|d| d.title.item.id != id) {
-                    let title = library.title(id)?;
+                    let title = match library.title(id) {
+                        Ok(title) => title,
+                        Err(why)
+                            if self.source == Some(Source::Immich)
+                                && sources::signed_in(library, Source::Immich) =>
+                        {
+                            let item = self
+                                .shelf
+                                .as_ref()
+                                .and_then(|s| {
+                                    s.items.iter().find(|item| {
+                                        item.id == id && item.kind == crate::library::Kind::Video
+                                    })
+                                })
+                                .ok_or(why)?;
+                            // Never leave a different playable title behind the
+                            // error page, including for the local controller.
+                            self.details = None;
+                            return Ok(details::unavailable(item, why));
+                        }
+                        Err(why) => return Err(why),
+                    };
                     if title.item.id != id || !title.item.kind.plays() {
                         return Err(STALE);
                     }
@@ -376,6 +397,9 @@ impl Visit {
                     _ => return Err(STALE),
                 };
                 next = "settings".into();
+            }
+            (_, "retry", Choice::Action) if name.starts_with("title.") => {
+                next = name.into();
             }
             (_, "resume" | "play" | "silent", _) if name.starts_with("title.") => {
                 let details = self.details.as_ref().ok_or(STALE)?;

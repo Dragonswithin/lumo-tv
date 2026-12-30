@@ -2,7 +2,7 @@
 //! Only self-contained sample descriptions with one fixed decoder
 //! configuration. The server can still prepare other ordinary files.
 use super::boxes::{Boxes, bytes, long, short, tail, word};
-use super::{bad, unsupported};
+use super::{Check, Step, bad, unsupported};
 use crate::matroska::{Format, Track};
 use lumo_line::cast::{sound, video};
 use std::io::Result;
@@ -180,7 +180,7 @@ fn aac(esds: &[u8]) -> Result<&[u8]> {
     descriptor(tail(decoder, 13)?, 5)
 }
 
-fn entry(data: &[u8], video: bool, id: u32) -> Result<Track> {
+fn entry(data: &[u8], video: bool, id: u32, step: &mut Step) -> Result<Track> {
     if long(data, 0)? != 1 {
         return Err(unsupported());
     }
@@ -195,6 +195,7 @@ fn entry(data: &[u8], video: bool, id: u32) -> Result<Track> {
             b"hvc1" | b"hev1" => (video::Code::Hevc, extra.need(b"hvcC")?),
             _ => return Err(unsupported()),
         };
+        *step = Step::Geometry;
         extra.exclude(&[*b"clap", *b"dvcC", *b"dvvC", *b"st3d", *b"sv3d"])?;
         // The optional QuickTime field descriptor also explicitly
         // labels progressive material. No field pairing is needed.
@@ -210,7 +211,9 @@ fn entry(data: &[u8], video: bool, id: u32) -> Result<Track> {
         if size.contains(&0) {
             return Err(bad());
         }
+        *step = Step::Dimensions;
         code.rate(size).ok_or_else(unsupported)?;
+        *step = Step::VideoFormat;
         if config.first() != Some(&1) {
             return Err(unsupported());
         }
@@ -226,6 +229,13 @@ fn entry(data: &[u8], video: bool, id: u32) -> Result<Track> {
             }
             b"ec-3" if !extra.need(b"dec3")?.is_empty() => {
                 (Format::Sound(sound::Code::DolbyDigitalPlus), &[][..])
+            }
+            // No decoder on this path. Skip only a recognized clear
+            // audio entry on the title check. Unknown boxes, malformed
+            // descriptions and protected entries still stop the check.
+            b"Opus" | b"fLaC" | b"alac" | b".mp3" | b"lpcm" | b"sowt" | b"twos" => {
+                *step = Step::SoundCodec;
+                return Err(unsupported());
             }
             _ => return Err(unsupported()),
         }
@@ -258,8 +268,9 @@ impl<'a> Description<'a> {
         data: &'a [u8],
         selected: bool,
         movie_scale: u32,
-        turn: &mut bool,
+        check: &mut Check,
     ) -> Result<Option<Self>> {
+        check.step = Step::Track;
         let track = Boxes::read(data)?;
         let media = Boxes::read(track.need(b"mdia")?)?;
         let kind: [u8; 4] = bytes(media.need(b"hdlr")?, 8)?;
@@ -283,13 +294,22 @@ impl<'a> Description<'a> {
         if id == 0 {
             return Err(bad());
         }
-        *turn |= video && turned(header, if wide { 52 } else { 40 })?;
+        check.step = Step::Rotation;
+        check.turned |= video && turned(header, if wide { 52 } else { 40 })?;
+        check.step = Step::Clock;
         let clock = Clock::read(&track, &media, movie_scale)?;
+        check.step = Step::References;
         let info = Boxes::read(media.need(b"minf")?)?;
         local(&info)?;
         let samples = Boxes::read(info.need(b"stbl")?)?;
         samples.exclude(&[*b"saiz", *b"saio", *b"stz2", *b"cslg"])?;
-        let track = entry(samples.need(b"stsd")?, video, id)?;
+        let entries = samples.need(b"stsd")?;
+        check.step = if video {
+            Step::VideoFormat
+        } else {
+            Step::SoundFormat
+        };
+        let track = entry(entries, video, id, &mut check.step)?;
         Ok(Some(Self {
             track,
             clock,

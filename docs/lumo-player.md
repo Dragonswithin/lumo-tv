@@ -31,7 +31,10 @@ source reaches **Search** and **Settings**. Search stays in that source.
 A long collection has an index with one cover and the range of names
 for each group. OK on a photo opens it at full size. Back returns to
 the same tile. A home video also offers **Play Without Sound** for
-this viewing only. The volume setting stays where it was.
+this viewing only. The volume setting stays where it was. This
+may be the only option if Player recognizes a soundtrack it cannot
+play. If the video cannot open, the reason stays on screen with
+**Back** and **Try Again**.
 
 Back from a source returns to the picker. If you leave a film by
 switching inputs, choose the same source to return to its details.

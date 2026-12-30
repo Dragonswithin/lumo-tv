@@ -238,6 +238,9 @@ pub type Mark = (Duration, Option<String>);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Title {
     pub item: Item,
+    /// A home video with unsupported sound. The only offered playback
+    /// uses a fresh, picture-only index, also after a jump.
+    pub only_picture: bool,
     /// What it is about. May be empty.
     pub about: String,
     pub picture: Picture,

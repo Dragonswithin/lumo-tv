@@ -52,6 +52,37 @@ enum Sound {
     Ordinal(Option<usize>),
     /// The server has not listed the tracks. A file without sound is fine, too.
     First,
+    /// The title of a home video can still offer the picture alone
+    /// when the first audio format has no decoder.
+    Preview,
+}
+
+/// A fixed step is safe to report even with a private file or server.
+/// Never keep the HTTP error, URL or any bytes of the movie in a report.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Step {
+    #[default]
+    Container,
+    Movie,
+    Track,
+    Rotation,
+    Clock,
+    References,
+    VideoFormat,
+    Geometry,
+    Dimensions,
+    SoundFormat,
+    SoundCodec,
+    Samples,
+    Interleave,
+    Playback,
+}
+
+#[derive(Default)]
+struct Check {
+    step: Step,
+    turned: bool,
+    only_picture: bool,
 }
 
 impl Movie {
@@ -76,27 +107,43 @@ impl Movie {
         Self::upright(file, length, Sound::First)
     }
 
+    /// Read the same tables as Play. The caller receives only the
+    /// picture format and whether normal playback has to be withheld.
+    pub(crate) fn preview(
+        file: Box<dyn File>,
+        length: u64,
+        step: &mut Step,
+    ) -> Result<Option<(Format, bool)>> {
+        let mut check = Check::default();
+        let movie = Self::index(file, length, Sound::Preview, &mut check);
+        *step = check.step;
+        let movie = movie?;
+        Ok((!check.turned).then_some((movie.tracks.video.format, check.only_picture)))
+    }
+
     fn upright(file: Box<dyn File>, length: u64, sound: Sound) -> Result<Option<Self>> {
-        let mut turn = false;
-        match Self::index(file, length, sound, &mut turn) {
-            Ok(_) if turn => Ok(None),
+        let mut check = Check::default();
+        match Self::index(file, length, sound, &mut check) {
+            Ok(_) if check.turned => Ok(None),
             // A second, unsupported feature cannot make packet copy
             // safe once a turn is known. Incomplete validation also
             // rules out a conversion request for this track.
-            Err(e) if turn && e.kind() == ErrorKind::Unsupported => Err(bad()),
+            Err(e) if check.turned && e.kind() == ErrorKind::Unsupported => Err(bad()),
             other => other.map(Some),
         }
     }
 
-    fn index(file: Box<dyn File>, length: u64, wanted: Sound, turn: &mut bool) -> Result<Self> {
+    fn index(file: Box<dyn File>, length: u64, wanted: Sound, check: &mut Check) -> Result<Self> {
         let mut input = Input::new(file);
         let (data, media) = input.index(length)?;
+        check.step = Step::Movie;
         let info = Boxes::read(&data)?;
         info.exclude(&[*b"mvex", *b"cmov"])?;
         let scale = movie_scale(&info)?;
         let selected = match wanted {
             Sound::Ordinal(selected) => selected,
-            Sound::First => {
+            Sound::First | Sound::Preview => {
+                check.step = Step::Track;
                 let sounds = info
                     .all(b"trak")
                     .map(is_sound)
@@ -107,10 +154,24 @@ impl Movie {
         let mut video = None;
         let mut sound = None;
         for (i, track) in info.all(b"trak").enumerate() {
-            let Some(description) = Description::read(track, selected == Some(i), scale, turn)?
-            else {
-                continue;
+            let description = match Description::read(track, selected == Some(i), scale, check) {
+                Ok(Some(d)) => d,
+                Ok(None) => continue,
+                // Only a refused sound format. A damaged index, a
+                // protected entry, or a refusal about the picture still
+                // rejects the title. Play must never drop sound silently.
+                Err(e)
+                    if matches!(wanted, Sound::Preview)
+                        && selected == Some(i)
+                        && check.step == Step::SoundCodec
+                        && e.kind() == ErrorKind::Unsupported =>
+                {
+                    check.only_picture = true;
+                    continue;
+                }
+                Err(e) => return Err(e),
             };
+            check.step = Step::Samples;
             let target = match description.track.format {
                 Format::Video(..) => &mut video,
                 Format::Sound(_) => &mut sound,
@@ -121,16 +182,18 @@ impl Movie {
             *target = Some(Index::new(description)?);
         }
         drop(data);
+        check.step = Step::Track;
         let (picture, mut video) = video.ok_or_else(unsupported)?;
         let (audio, mut sound) = match sound {
             Some((a, s)) if picture.number != a.number => (Some(a), Some(s)),
-            None if selected.is_none() => (None, None),
+            None if selected.is_none() || check.only_picture => (None, None),
             _ => return Err(unsupported()),
         };
 
         // Check every range and the interleave before issuing the
         // first decoder command. A track far ahead of the other
         // would fill the bounded queue before playback could start.
+        check.step = Step::Interleave;
         let mut end = media.start;
         let mut through = [0i64; 2];
         let paired = sound.is_some();

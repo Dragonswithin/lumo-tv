@@ -51,6 +51,25 @@ pub(super) struct Details {
     files: Vec<Item>,
 }
 
+/// A phone clip can lack a playable copy. Leave its explanation
+/// visible until the viewer tries again or goes back to the same tile.
+pub(super) fn unavailable(item: &Item, why: &str) -> Page {
+    let choice = |id, text, value| {
+        Row::new(id, text, value)
+            .with_help(why)
+            .with_art(item.art.as_deref())
+    };
+    Page {
+        title: words::cut(&item.name, 64),
+        about: "Video unavailable".into(),
+        summary: String::new(),
+        rows: vec![
+            choice("back", "Back", Value::Leave),
+            choice("retry", "Try Again", Value::Action),
+        ],
+    }
+}
+
 impl Details {
     pub fn new(title: Title, languages: &Languages) -> Self {
         let preferred = |medium, language: &Option<String>| {
@@ -140,7 +159,7 @@ impl Details {
 
     pub fn play(&self, from: Duration, video_only: bool) -> Effect {
         Effect::Play(Box::new(Start {
-            video_only,
+            video_only: video_only || self.title.only_picture,
             title: self.title.clone(),
             from,
             selected: self.selected,
@@ -240,12 +259,18 @@ impl Details {
                     .push(Row::new("resume", &resume, Value::Action).with_help(&about));
                 "Play from Beginning"
             };
-            page.rows
-                .push(Row::new("play", beginning, Value::Action).with_help(&about));
+            if !self.title.only_picture {
+                page.rows
+                    .push(Row::new("play", beginning, Value::Action).with_help(&about));
+            }
             if item.kind == Kind::Video {
                 page.rows.push(
                     Row::new("silent", "Play Without Sound", Value::Action).with_help(
-                        "Play just the picture this time. Leave the TV volume unchanged.",
+                        if self.title.only_picture {
+                            "This TV cannot play the sound in this video. You can still watch it."
+                        } else {
+                            "Play just the picture this time. Leave the TV volume unchanged."
+                        },
                     ),
                 );
             }

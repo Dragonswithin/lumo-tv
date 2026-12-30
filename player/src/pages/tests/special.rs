@@ -311,3 +311,64 @@ fn only_a_home_video_offers_the_picture_alone() {
         assert_eq!(start.wish().video_only, video_only);
     }
 }
+
+#[test]
+fn only_picture_suppresses_play_and_survives_a_second_start() {
+    let mut s = Sample::default();
+    let id = s.home().unwrap().begun.remove(0).id;
+    let mut title = s.title(&id).unwrap();
+    title.item.kind = Kind::Video;
+    title.item.position = Duration::ZERO;
+    title.tracks.clear();
+    title.only_picture = true;
+    let mut visit = Visit::new(8);
+    let page = format!("title.{id}");
+    visit.details = Some(details::Details::new(title, &visit.languages));
+    let shown = read(&mut visit, &mut s, &page);
+    assert_eq!(shown.rows[0].id, "silent");
+    assert!(shown.rows[0].help.contains("cannot play the sound"));
+    assert!(
+        visit
+            .request(&mut s, &choose(&page, "play", Choice::Action), false)
+            .is_err()
+    );
+    let (_, Effect::Play(start)) = ask_page(
+        &mut visit,
+        &mut s,
+        &choose(&page, "silent", Choice::Action),
+        false,
+    ) else {
+        panic!()
+    };
+    assert!(start.wish().video_only);
+    let Some(Program::Film(again)) = visit.offer() else {
+        panic!()
+    };
+    assert!(again.wish().video_only);
+}
+
+#[test]
+fn a_missing_home_video_keeps_an_explanation_and_no_previous_play_action() {
+    let mut visit = Visit::new(8);
+    let mut s = Sample::default().with_photos();
+    let sources = sign_in_to_photos(&mut visit, &mut s);
+    read(&mut visit, &mut s, &open(&sources, "Immich"));
+    let id = s.home().unwrap().begun.remove(0).id;
+    read(&mut visit, &mut s, &format!("title.{id}"));
+    assert!(visit.offer().is_some());
+    visit.shelf = Some(shelves::Shelf {
+        name: "list.pm-short".into(),
+        title: "Short Videos".into(),
+        items: vec![Item::new(
+            "pv-missing".into(),
+            Kind::Video,
+            "A video".into(),
+        )],
+    });
+    let page = read(&mut visit, &mut s, "title.pv-missing");
+    assert_eq!(page.rows[0].value, Value::Leave);
+    assert_eq!(page.rows[1].id, "retry");
+    assert!(!page.rows[0].help.is_empty());
+    assert!(visit.offer().is_none() && visit.details.is_none());
+    assert_eq!(action(&mut visit, &mut s, "retry"), page);
+}

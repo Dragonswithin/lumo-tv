@@ -263,6 +263,9 @@ fn picture(picture: &Picture) -> String {
 
 /// What the TV gets of a film with these tracks, in one honest line.
 pub fn form(title: &Title, sound: Option<&Track>, subtitles: Option<&Track>) -> String {
+    if title.only_picture {
+        return format!("{}   ·   Picture only", picture(&title.picture));
+    }
     let is_drawn = subtitles.is_some_and(|track| track.is_drawn);
     let is_sound_original = sound.is_none_or(|track| track.is_original);
     let form = match (title.picture.is_original && !is_drawn, is_sound_original) {

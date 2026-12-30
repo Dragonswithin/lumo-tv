@@ -182,7 +182,7 @@ pub fn check() {
     plays(&mut library, film, [640, 360], true, 25);
     // The server has turned it. Its copy has one key picture in ten seconds.
     plays(&mut library, hevc, [360, 640], false, 75);
-    let turn = "This TV cannot turn videos. Set Immich to transcode all of them.";
+    let turn = "This video needs a rotated copy from Immich to play upright.";
     assert_eq!(library.title(&h264.id), Err(turn));
     let form = "This TV cannot play the form in which the server has this video.";
     assert_eq!(library.title(&other.id), Err(form));

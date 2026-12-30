@@ -61,6 +61,10 @@ fn header(n: usize, at: usize) -> Vec<u8> {
 // A file with two multi-sample chunks separated by padding. The
 // table covers a signed composition offset and a 64-bit chunk index.
 fn example() -> Vec<u8> {
+    with_sound(None)
+}
+
+fn with_sound(codec: Option<&[u8; 4]>) -> Vec<u8> {
     let mut mvhd = header(100, 36);
     mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
     mvhd[20..24].copy_from_slice(&(1u32 << 16).to_be_bytes());
@@ -103,7 +107,37 @@ fn example() -> Vec<u8> {
         .concat(),
     );
     let trak = atom(b"trak", &[atom(b"tkhd", &tkhd), mdia].concat());
-    let moov = atom(b"moov", &[atom(b"mvhd", &mvhd), trak].concat());
+    let mut tracks = vec![atom(b"mvhd", &mvhd), trak];
+    if let Some(codec) = codec {
+        tkhd[15] = 2;
+        let mut entry = vec![0; 28];
+        entry[7] = 1;
+        entry.extend(atom(b"dOps", &[0, 2, 0, 0, 0, 0, 187, 128, 0, 0, 0]));
+        // One sample occupies the padding between the two picture chunks.
+        let stbl = atom(
+            b"stbl",
+            &[
+                atom(b"stsd", &[&count[..], &atom(codec, &entry)].concat()),
+                field(b"stsz", &[0, 2, 1]),
+                field(b"stsc", &[0, 1, 1, 1, 1]),
+                field(b"stco", &[0, 1, start + 4]),
+                field(b"stts", &[0, 1, 1, 40]),
+            ]
+            .concat(),
+        );
+        let minf = atom(b"minf", &[atom(b"dinf", &dref), stbl].concat());
+        let mdia = atom(
+            b"mdia",
+            &[
+                field(b"mdhd", &[0, 0, 0, 1000, 40, 0]),
+                atom(b"hdlr", b"\0\0\0\0\0\0\0\0soun"),
+                minf,
+            ]
+            .concat(),
+        );
+        tracks.push(atom(b"trak", &[atom(b"tkhd", &tkhd), mdia].concat()));
+    }
+    let moov = atom(b"moov", &tracks.concat());
     [ftyp, atom(b"mdat", b"abcd--efgh"), moov].concat()
 }
 
@@ -402,4 +436,55 @@ fn long_film_seeks_across_32_bit_offsets_and_sparse_cursors() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
+    fn preview(data: Vec<u8>) -> Result<Option<(Format, bool)>> {
+        let len = data.len() as u64;
+        Movie::preview(Box::new(Cursor::new(data)), len, &mut Step::default())
+    }
+    let good = preview(example()).unwrap().unwrap();
+    assert!(!good.1);
+    let audio = with_sound(Some(b"Opus"));
+    assert_eq!(preview(audio.clone()).unwrap(), Some((good.0, true)));
+    let len = audio.len() as u64;
+    assert_eq!(
+        Movie::first_sound(Box::new(Cursor::new(audio.clone())), len)
+            .err()
+            .unwrap()
+            .kind(),
+        ErrorKind::Unsupported
+    );
+    assert!(open(audio.clone()).unwrap().tracks.sound.is_none());
+    let mut bad_description = audio.clone();
+    let last = bad_description
+        .windows(4)
+        .rposition(|w| w == b"stsd")
+        .unwrap();
+    bad_description[last + 11] = 2;
+    assert_eq!(
+        preview(bad_description).unwrap_err().kind(),
+        ErrorKind::Unsupported
+    );
+    assert_eq!(
+        preview(with_sound(Some(b"????"))).unwrap_err().kind(),
+        ErrorKind::Unsupported
+    );
+    let mut bad_picture = audio.clone();
+    set(&mut bad_picture, b"co64", 3, 0);
+    assert_eq!(
+        preview(bad_picture).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+    // The room for a soundless action must not also admit a protected entry.
+    assert_eq!(
+        preview(with_sound(Some(b"enca"))).unwrap_err().kind(),
+        ErrorKind::InvalidInput
+    );
+    let mut rotated = audio;
+    for (i, n) in [(10, 0), (11, 1 << 16), (13, (-65536i32) as u32), (14, 0)] {
+        set(&mut rotated, b"tkhd", i, n);
+    }
+    assert_eq!(preview(rotated).unwrap(), None);
 }

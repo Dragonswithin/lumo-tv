@@ -360,14 +360,14 @@ Player reads the index of that file before it shows the page, so the
 size there is the one that the TV gets. The jumps, the clock and
 the end are those of every other film. Three things are different from Jellyfin:
 
-* The TV cannot turn a picture. Immich turns it in every copy, but it leaves an
-  upright H.264 video of a phone as it is. Player says so instead of opening the
-  page. It helps to let Immich transcode all videos, in its settings
-  for the administrator, and to run that job once for the old ones.
-* A file in another form than MP4 or MOV, or with sound other than AAC and Dolby
-  Digital, does not play. There is no conversion on demand. The
-  live conversion of Immich is off by default and called an alpha version, so
-  Player does not use it.
+* The TV cannot turn a video. When a phone file needs a rotated
+  copy, the title page explains why and offers Back and Try Again.
+  Immich can supply an upright copy after the server converts it.
+* Video needs MP4 or MOV. AAC and Dolby Digital can play with the
+  picture. When the player recognizes an unsupported sound format
+  such as Opus, a valid picture can still offer Play Without Sound.
+  That choice omits the track from playback. Player does not ask for
+  a conversion on demand.
 * Nobody remembers where somebody has stopped.
 
 `make check-player-immich` needs Docker and the images of Immich, its

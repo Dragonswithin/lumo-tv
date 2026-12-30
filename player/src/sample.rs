@@ -601,6 +601,7 @@ impl Library for Sample {
         }
         let streams = entry.streams.iter().enumerate();
         Ok(Title {
+            only_picture: false,
             item: entry.item.clone(),
             about: entry.about.into(),
             picture: entry.picture.clone(),

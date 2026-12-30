@@ -279,6 +279,7 @@ fn details(
     Some((
         source.clone(),
         Title {
+            only_picture: false,
             item,
             picture,
             tracks,
