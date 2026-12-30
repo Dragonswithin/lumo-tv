@@ -88,6 +88,10 @@ mod tests {
 
     #[test]
     fn each_program_has_only_its_own_orders() {
+        let counts = r#"{"order":"input-counts"}"#;
+        assert!(may(Some(ROOT), ROOT, counts));
+        assert!(!may(Some(PHONE), ROOT, counts));
+        assert!(!may(Some(NET), ROOT, counts));
         assert_eq!(orders(ROOT).len(), 22);
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);

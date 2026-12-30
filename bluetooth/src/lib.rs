@@ -88,6 +88,7 @@ struct Service<'a, 's> {
     tasks: [Option<Task<'a, Result<(), End>>>; SAVED],
     batteries: [Option<u8>; SAVED],
     stop: Option<Instant>,
+    mouse_reports: u32,
 }
 
 impl Service<'_, '_> {
@@ -330,6 +331,7 @@ impl Service<'_, '_> {
                 self.batteries[slot] = battery;
             }
             Update::Battery(value) => self.batteries[slot] = Some(value),
+            Update::MouseReport => self.mouse_reports = self.mouse_reports.saturating_add(1),
             Update::Event(event) => tell(self.socket, News::Input(slot as u8, event))?,
         }
         Ok(())
@@ -427,11 +429,14 @@ async fn work(
         tasks: [const { None }; SAVED],
         batteries: [None; SAVED],
         stop: None,
+        mouse_reports: 0,
     };
     let mut runner = stack.runner();
     let mut drive = pin!(runner.run_with_handler(&survey));
     let mut detach = pin!(clean::during(stack, links));
     let mut previous = None;
+    let mut reported = 0;
+    let mut count_timer = None;
     let mut deadline = None::<Timer>;
     poll_fn(|cx| {
         if drive.as_mut().poll(cx).is_ready() {
@@ -472,6 +477,16 @@ async fn work(
         service.advance(cx, scan.is_some())?;
         if scanning.get() != service.scan_needed() {
             cx.waker().wake_by_ref();
+        }
+        // One scalar across all mice. No key counts or per-device data.
+        // The timer sends the final count even if motion has stopped.
+        if service.mouse_reports != reported {
+            let timer = count_timer.get_or_insert_with(|| Timer::after_millis(250));
+            if Pin::new(timer).poll(cx).is_ready() {
+                reported = service.mouse_reports;
+                tell(socket, News::Count(reported))?;
+                count_timer = None;
+            }
         }
         let state = service.state();
         if previous.as_ref() != Some(&state) && service.stop.is_none() {

@@ -12,6 +12,7 @@ use std::io::{ErrorKind, Read, Result, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -19,11 +20,51 @@ use std::time::{Duration, Instant};
 type Wake = Arc<dyn Fn() -> bool + Send + Sync>;
 type Shared = Arc<Mutex<Exchange>>;
 
+/// One visit, all devices together. Only the local owner can read
+/// these scalars. No keys, coordinates or per-device histories. Read
+/// from the worker directly, so a new count never wakes the UI.
+#[derive(Default)]
+pub(crate) struct Totals {
+    reports: AtomicU32,
+    travel: AtomicU32,
+    wheel: AtomicU32,
+    controller: AtomicU32,
+}
+
+impl Totals {
+    fn accept(&self, report: lumo_line::hid::Input) {
+        use lumo_line::hid::Input;
+        let (counter, amount) = match report {
+            Input::Motion { dx, dy } => (
+                &self.travel,
+                dx.unsigned_abs().saturating_add(dy.unsigned_abs()),
+            ),
+            Input::Wheel { x, y } => (
+                &self.wheel,
+                x.unsigned_abs().saturating_add(y.unsigned_abs()),
+            ),
+            Input::Controller { .. } => (&self.controller, 1),
+            Input::Key { .. } | Input::Cancel => return,
+        };
+        counter.store(counter.load(Relaxed).saturating_add(amount), Relaxed);
+    }
+
+    pub(crate) fn read(&self) -> lumo_line::json::Value {
+        lumo_line::json::Value::Object(vec![
+            ("reports", (self.reports.load(Relaxed) as i64).into()),
+            ("travel", (self.travel.load(Relaxed) as i64).into()),
+            ("wheel120", (self.wheel.load(Relaxed) as i64).into()),
+            ("controller", (self.controller.load(Relaxed) as i64).into()),
+        ])
+    }
+}
+
 #[derive(Default)]
 struct Exchange {
     commands: Vec<Command>,
     news: Vec<News>,
     input: Queue,
+    totals: Arc<Totals>,
     ended: bool,
 }
 
@@ -40,6 +81,7 @@ impl Exchange {
         match item {
             News::Input(slot, report) => {
                 let device = keys.get_mut(slot as usize).ok_or(ErrorKind::InvalidData)?;
+                self.totals.accept(report);
                 if let Some(event) = device.accept(report) {
                     self.input.push(event);
                 }
@@ -47,7 +89,7 @@ impl Exchange {
                     *keys = Default::default();
                 }
             }
-            News::Count(_) => return Err(ErrorKind::InvalidData.into()),
+            News::Count(n) => self.totals.reports.store(n, Relaxed),
             news if self.news.len() < 32 => self.news.push(news),
             _ => return Err(ErrorKind::InvalidData.into()),
         }
@@ -274,7 +316,10 @@ impl Radio {
         }
         if self.visit.is_none() && self.retries.ready(Instant::now()) {
             match Visit::open(self.wake.clone()) {
-                Ok(v) => self.visit = Some(v),
+                Ok(v) => {
+                    tv.input_totals(v.shared.lock().unwrap().totals.clone());
+                    self.visit = Some(v);
+                }
                 Err(e) => {
                     self.retries.fault(Instant::now());
                     tv.radio_ended(self.retries.locked);
@@ -332,6 +377,38 @@ impl Drop for Radio {
 mod tests {
     use super::*;
     use lumo_line::hid::Input;
+    #[test]
+    fn counts_do_not_cancel_even_when_5500_reports_fit_in_one_frame() {
+        let mut exchange = Exchange::default();
+        let mut keys = Default::default();
+        for n in 0..5500 {
+            let dx = if n % 100 < 50 { 1 } else { -1 };
+            exchange
+                .hear(&mut keys, News::Input(0, Input::Motion { dx, dy: 0 }))
+                .unwrap();
+        }
+        exchange.hear(&mut keys, News::Count(5500)).unwrap();
+        exchange
+            .hear(&mut keys, News::Input(0, Input::Wheel { x: 0, y: -120 }))
+            .unwrap();
+        exchange
+            .hear(&mut keys, News::Input(1, Input::Key { code: 42, value: 1 }))
+            .unwrap();
+        assert!(exchange.input.pop(Instant::now()) == Some(Event::Motion { dx: 0, dy: 0 }));
+        assert_eq!(
+            exchange.totals.read().to_string(),
+            r#"{"reports":5500,"travel":5500,"wheel120":120,"controller":0}"#
+        );
+        assert!(exchange.news.is_empty());
+        let mut tv = Tv::new(Default::default(), Instant::now());
+        tv.input_totals(exchange.totals.clone());
+        let question = r#"{"order":"input-counts"}"#;
+        assert!(crate::tv::only_asks(question));
+        assert!(tv.answer(question, Instant::now()).0[0].contains("5500"));
+        tv.radio_ended(false);
+        assert!(!tv.answer(question, Instant::now()).0[0].contains("5500"));
+    }
+
     #[test]
     fn recovery_is_delayed_and_cannot_loop() {
         let mut r = Retries::default();

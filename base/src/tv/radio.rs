@@ -11,6 +11,7 @@ pub(super) struct Panel {
     passkey: Option<u32>,
     legacy: Option<u8>,
     commands: Vec<Command>,
+    totals: Option<std::sync::Arc<crate::hid::radio::Totals>>,
     open: bool,
     unavailable: bool,
 }
@@ -24,6 +25,17 @@ impl fmt::Debug for Panel {
 impl Tv {
     pub(crate) fn radio_enabled(&self) -> bool {
         self.parts.contains(&&BLUETOOTH) && self.value(&BLUETOOTH) != 0
+    }
+
+    pub(crate) fn input_totals(&mut self, totals: std::sync::Arc<crate::hid::radio::Totals>) {
+        self.radio.totals = Some(totals);
+    }
+
+    pub(super) fn input_counts(&self) -> lumo_line::json::Value {
+        self.radio
+            .totals
+            .as_ref()
+            .map_or(lumo_line::json::Value::Nothing, |t| t.read())
     }
 
     pub(crate) fn radio_state(&self) -> Option<&State> {

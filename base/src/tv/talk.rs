@@ -195,6 +195,7 @@ pub fn only_asks(line: &str) -> bool {
         "focus",
         "quick-connect",
         "input",
+        "input-counts",
         "apps",
     ]
     .contains(&order)
@@ -229,6 +230,7 @@ impl Tv {
                 "quick-connect",
                 Value::Object(vec![("code", self.quick_connect_code().into())]),
             )),
+            "input-counts" => Some(("input-counts", self.input_counts())),
             "input" => Some(("input", self.shown_input().into())),
             _ => None,
         };
@@ -320,7 +322,7 @@ impl Tv {
         let key = || key().ok_or("no such key");
         match order {
             "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
-            | "quick-connect" | "apps" => Ok(None),
+            | "quick-connect" | "apps" | "input-counts" => Ok(None),
             "transport" => self.transport_action(fields, now),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;

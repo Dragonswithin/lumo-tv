@@ -373,6 +373,17 @@ impl Descriptor {
         self.reports.iter().any(|r| r.id == id)
     }
 
+    // Count only a whole, accepted pointer report. In particular, never
+    // count keyboard or consumer reports on a composite device.
+    pub(crate) fn mouse_report(&self, id: u8) -> bool {
+        self.invalid == 0
+            && self.kind == Kind::Mouse
+            && self
+                .reports
+                .iter()
+                .any(|r| r.id == id && r.fields.iter().any(|f| f.pointer))
+    }
+
     /// A lost or malformed report releases held keys (including repeats).
     /// Sixteen consecutive failures indicate an incompatible report layout.
     pub(crate) fn report(&mut self, id: u8, data: &[u8], out: &mut Vec<Input>) -> bool {
@@ -741,7 +752,10 @@ mod tests {
         assert!(d.kind() == Kind::Mouse && !d.accepts(2));
         let mut out = Vec::new();
         let report = [1, 0, 4, 0, 0, 0, 0, 0, 1, 23, 0, 1];
+        assert!(d.report(1, &[], &mut out) && !d.mouse_report(1));
+        out.clear();
         assert!(d.report(1, &report, &mut out));
+        assert!(d.mouse_report(1) && !d.mouse_report(2));
         assert!(
             out == [
                 Input::Key {
@@ -755,6 +769,7 @@ mod tests {
         let mut d = Descriptor::for_link(&composite, true).unwrap();
         out.clear();
         assert!(d.accepts(2) && d.report(1, &report, &mut out));
+        assert!(!d.mouse_report(1));
         assert!(out.contains(&Input::Key { code: 30, value: 1 }));
     }
 
