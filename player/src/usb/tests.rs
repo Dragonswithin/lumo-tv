@@ -248,3 +248,34 @@ fn generated_usb_video_music_and_photos() {
     }
     assert_eq!(seen, [2, 2, 1]);
 }
+
+/// Use a generated 4032 by 3024 JPEG, red/green above blue/yellow,
+/// tagged with EXIF orientation 6. The original file stays on the drive.
+#[test]
+#[ignore = "generated camera JPEG in a disposable media directory"]
+fn a_camera_photo_fits_both_the_tile_and_the_viewer() {
+    let root = PathBuf::from(std::env::var_os("LUMO_USB_FIXTURE").unwrap());
+    let mut files = Catalog::default();
+    let photos = files.roots(&root, &[FAT]).unwrap().folders.remove(2);
+    let item = files.list(&photos.id).unwrap().remove(0);
+    for (id, size) in [
+        (item.art.as_deref().unwrap(), [330, 440]),
+        (item.id.as_str(), [810, 1080]),
+    ] {
+        let image = files.picture(id).unwrap();
+        assert_eq!(image.size, size);
+        let [width, height] = size.map(usize::from);
+        let rgb = image.colors.as_chunks::<3>().0;
+        assert_eq!(rgb.len(), width * height);
+        let point = |x: usize, y: usize| rgb[y * width + x];
+        for (x, y, expected) in [
+            (0, 0, [0, 0, 255]),
+            (width - 1, 0, [255, 0, 0]),
+            (0, height - 1, [255, 255, 0]),
+            (width - 1, height - 1, [0, 255, 0]),
+        ] {
+            let mut channels = point(x, y).into_iter().zip(expected);
+            assert!(channels.all(|(got, need)| got.abs_diff(need) <= 12));
+        }
+    }
+}

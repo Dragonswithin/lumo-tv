@@ -31,7 +31,8 @@ Use the arrows to move within a gallery. Up from the first row of a
 server reaches **Search** and **Settings**. Search stays in that source.
 A long collection has an index with one cover and the range of names
 for each group. OK on a photo opens it at full size. Back returns to
-the same tile. A home video also offers **Play Without Sound** for
+the same tile. Player uses the [camera orientation](changes/player-install.md#camera-orientation-for-jpeg-photos)
+in JPEG files for both the tile and the full-screen photo. A home video also offers **Play Without Sound** for
 this viewing only. The volume setting stays where it was. This
 may be the only option if Player recognizes a soundtrack it cannot
 play. If the video cannot open, the reason stays on screen with

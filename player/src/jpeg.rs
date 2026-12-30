@@ -18,6 +18,7 @@
 mod crew;
 mod entropy;
 mod gamut;
+mod orientation;
 mod plane;
 mod scan;
 #[cfg(test)]
@@ -26,6 +27,7 @@ mod tests;
 use crate::png::Image;
 use entropy::Code;
 use gamut::Gamut;
+use orientation::Orientation;
 use plane::{Plane, Rows};
 
 /// Points of a file. A camera has fewer, and more would take too long.
@@ -244,6 +246,8 @@ impl Frame {
 pub fn read(file: &[u8], room: [u16; 2]) -> Option<Image> {
     let mut rest = file.strip_prefix(b"\xff\xd8")?;
     let mut tables = Tables::default();
+    let mut header = None;
+    let mut orientation = None;
     let mut frame: Option<Frame> = None;
     let mut gamut = Gamut::default();
     let mut is_plain = false;
@@ -269,15 +273,25 @@ pub fn read(file: &[u8], room: [u16; 2]) -> Option<Image> {
         let data = after.get(2..length)?;
         rest = &after[length..];
         match kind {
-            0xc0..=0xc2 if frame.is_none() => frame = Some(Frame::read(data, *kind == 0xc2, room)?),
+            0xc0..=0xc2 if header.is_none() => header = Some((data, *kind == 0xc2)),
             0xc4 => tables.read_codes(data)?,
             0xdb => tables.read_steps(data)?,
             0xdd => restart = word(data)?,
             // Other forms of the format, or a second picture in the first one.
             0xc0..=0xcf => return None,
+            0xe1 if frame.is_none() && orientation.is_none() => {
+                orientation = Orientation::read(data)
+            }
             0xe2 => gamut.read(data),
             0xee if data.starts_with(b"Adobe") => is_plain = data.get(11) == Some(&0),
             0xda => {
+                // Camera metadata may follow the size. Decide the
+                // reduction only when we have to decode the first scan.
+                if frame.is_none() {
+                    let (header, progressive) = header?;
+                    let room = orientation.unwrap_or_default().room(room);
+                    frame = Some(Frame::read(header, progressive, room)?);
+                }
                 scans += 1;
                 let frame = frame.as_mut().filter(|_| scans <= MOST_SCANS)?;
                 rest = scan::read(frame, &tables, data, restart, rest)?;
@@ -285,12 +299,18 @@ pub fn read(file: &[u8], room: [u16; 2]) -> Option<Image> {
             _ => {}
         }
     }
-    let mut frame = frame.filter(|_| scans > 0)?;
+    let mut frame = frame?;
     frame.finish(&tables)?;
     is_plain |= frame.parts.iter().map(|part| part.id).eq(*b"RGB");
     let planes: Vec<_> = frame.parts.iter().map(|part| &part.plane).collect();
     let change = gamut.change();
     let colors = plane::together(&planes, frame.size, is_plain, change.as_ref());
     let size = frame.size.map(|way| way as u16);
-    Some(Image { size, colors })
+    // Release the decoded component planes before a possible transpose.
+    drop(frame);
+    Some(
+        orientation
+            .unwrap_or_default()
+            .display(Image { size, colors }),
+    )
 }

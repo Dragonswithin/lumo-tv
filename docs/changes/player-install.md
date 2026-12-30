@@ -1410,3 +1410,23 @@ had a one-millisecond gap. The guest had an exact match. This
 checks large file offsets and the final action in the guest.
 Physical USB transfer speed, the panel and the final action in
 Player on the TV remain unverified.
+
+## Camera orientation for JPEG photos
+
+The reader in `8ef7fd46b6e7` presented every photo in storage
+order. The first differing case in the corner test was a mirror
+image. A portrait taken with the camera sideways also needs the
+screen dimensions exchanged before the decoder chooses a size.
+
+Read only the main image's [orientation field](https://pdfa.org/wp-content/uploads/2020/07/TIFF6.pdf#page=36)
+in EXIF. Ignore an unusable tag. Release the decoded planes before
+turning the fitted RGB picture. No camera directory, thumbnail or
+location is sent to Base. Immich previews and USB photos go through
+the same reader. A file with no orientation tag keeps its old layout.
+
+The [corner checks](../../player/src/jpeg/tests.rs) cover all eight
+orientations in both byte orders, a tag just before the first scan,
+broken directory offsets and unrelated metadata. On the computer
+a 4,032 by 3,024 JPEG with orientation 6 had blue and red above
+yellow and green in both the 330 by 440 tile and the 810 by 1,080
+photo. Restore the previous JPEG reader to undo the change.

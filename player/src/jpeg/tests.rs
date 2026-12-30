@@ -220,3 +220,116 @@ fn a_phone_with_more_colors_does_not_look_pale() {
         assert_eq!(show(other, [200, 100, 100]), [200, 100, 100]);
     }
 }
+
+fn tagged(photo: &[u8], payload: &[u8]) -> Vec<u8> {
+    let len = (payload.len() + 2) as u16;
+    [
+        &photo[..2],
+        b"\xff\xe1",
+        &len.to_be_bytes(),
+        payload,
+        &photo[2..],
+    ]
+    .concat()
+}
+
+fn exif(code: u16, little: bool) -> Vec<u8> {
+    let mut data = b"Exif\0\0".to_vec();
+    let short = |v: u16| {
+        if little {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        }
+    };
+    let long = |v: u32| {
+        if little {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        }
+    };
+    data.extend(if little { b"II" } else { b"MM" });
+    data.extend(short(42));
+    // A non-default location, a second tag and a thumbnail directory
+    // pointer test that orientation comes only from the first directory.
+    data.extend(long(12));
+    data.extend([0; 4]);
+    data.extend(short(2));
+    for (tag, value) in [(0x103, 6), (0x112, code)] {
+        data.extend(short(tag));
+        data.extend(short(3));
+        data.extend(long(1));
+        data.extend(short(value));
+        data.extend([0; 2]);
+    }
+    data.extend(long(u32::MAX));
+    data
+}
+
+#[test]
+fn camera_turns_fit_the_screen_and_keep_each_corner() {
+    // Original corners in reading order are A B / C D.
+    let order = [
+        *b"ABCD", *b"BADC", *b"DCBA", *b"CDAB", *b"ACBD", *b"CADB", *b"DBCA", *b"BDAC",
+    ];
+    let corners = |picture: &Image| {
+        let [w, h] = picture.size.map(usize::from);
+        let colors = picture.colors.as_chunks::<3>().0;
+        [0, w - 1, (h - 1) * w, h * w - 1].map(|at| colors[at])
+    };
+    for (hex, room, little) in [(PLAIN, SCREEN, false), (PASSES, [17, 12], true)] {
+        let jpeg = bytes(hex);
+        for (i, expected) in order.iter().enumerate() {
+            let [w, h] = room;
+            let original = read(&jpeg, if i < 4 { room } else { [h, w] }).unwrap();
+            let image = read(&tagged(&jpeg, &exif(i as u16 + 1, little)), room).unwrap();
+            let [x, y] = original.size;
+            assert_eq!(image.size, if i < 4 { [x, y] } else { [y, x] });
+            assert!(image.size[0] <= w && image.size[1] <= h);
+            let reference = corners(&original);
+            assert_eq!(
+                corners(&image),
+                expected.map(|c| reference[(c - b'A') as usize]),
+                "EXIF {}",
+                i + 1
+            );
+        }
+    }
+}
+
+#[test]
+fn unusable_camera_notes_never_hide_the_photo() {
+    let jpeg = bytes(GRAY);
+    let expected = read(&jpeg, SCREEN).unwrap();
+    let unchanged =
+        |payload: &[u8]| assert_eq!(read(&tagged(&jpeg, payload), SCREEN).unwrap(), expected);
+    unchanged(b"other data");
+    for invalid in [0, 9, u16::MAX] {
+        unchanged(&exif(invalid, true));
+    }
+    let good = exif(6, false);
+    for end in 0..good.len() - 4 {
+        unchanged(&good[..end]);
+    }
+    for at in [0, 6, 9, 10, 13, 18, 19, 32, 35, 39] {
+        let mut data = good.clone();
+        data[at] = 0xff;
+        unchanged(&data);
+    }
+    let later = tagged(&tagged(&jpeg, &good), b"unrelated");
+    assert_eq!(read(&later, SCREEN).unwrap().size, [SIZE[1], SIZE[0]]);
+}
+
+#[test]
+fn a_tag_after_the_frame_header_can_still_turn_the_picture() {
+    let jpeg = bytes(PLAIN);
+    let scan = jpeg.windows(2).position(|b| b == b"\xff\xda").unwrap();
+    let mut photo = jpeg.clone();
+    let segment = tagged(&jpeg[..2], &exif(8, true));
+    photo.splice(scan..scan, segment[2..].iter().copied());
+    assert_eq!(
+        read(&photo, [25, 16]),
+        read(&tagged(&jpeg, &exif(8, true)), [25, 16])
+    );
+}
