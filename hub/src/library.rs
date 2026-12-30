@@ -25,7 +25,7 @@ pub struct Installed {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Library {
-    /// None uses the default Watch shortcuts. An explicit empty list stays empty.
+    /// Ordered card IDs. Remaining installed cards follow in the default order.
     pub pins: Option<Vec<String>>,
     pub apps: Vec<Installed>,
     pub assistant: bool,
@@ -102,18 +102,7 @@ impl Library {
     pub fn available(&self, id: &str) -> bool {
         match id.strip_prefix("app.") {
             Some(app) => self.app(app).is_some_and(|item| item.enabled),
-            None => matches!(
-                id,
-                "hdmi1"
-                    | "hdmi2"
-                    | "hdmi3"
-                    | "hdmi4"
-                    | "hdmi5"
-                    | "signal"
-                    | "guide"
-                    | "assistant"
-                    | "store"
-            ),
+            None => lumo_line::hub::card(id),
         }
     }
 
@@ -139,7 +128,20 @@ impl Library {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
             other => other?,
         };
-        let library = serde_json::from_slice::<Self>(&data)?;
+        let mut library = serde_json::from_slice::<Self>(&data)?;
+        // Older favorites could include individual sockets and tools. Keep
+        // the order of surviving apps and the first shortcut to Inputs.
+        if let Some(pins) = &mut library.pins {
+            let mut inputs = pins.iter().any(|id| id == "inputs");
+            pins.retain_mut(|id| match id.as_str() {
+                "signal" | "guide" | "assistant" => false,
+                "hdmi1" | "hdmi2" | "hdmi3" | "hdmi4" | "hdmi5" => {
+                    *id = "inputs".into();
+                    !std::mem::replace(&mut inputs, true)
+                }
+                _ => true,
+            });
+        }
         if !library.valid() {
             return Err(ErrorKind::InvalidData.into());
         }

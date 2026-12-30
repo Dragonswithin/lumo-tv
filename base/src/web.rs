@@ -23,6 +23,23 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+// This marker is an ordinary, receipt-covered file of the installed
+// package. Never look in a page, private browser data or a remote URL.
+fn keep_awake(root: &Path, id: &str) -> bool {
+    if !web::valid_id(id) {
+        return false;
+    }
+    let app = root.join(web::APPS).join(id);
+    let assets = app.join("assets");
+    [&app, &assets]
+        .iter()
+        .all(|dir| dir.symlink_metadata().is_ok_and(|m| m.is_dir()))
+        && assets
+            .join("lumo-keep-awake")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == 0)
+}
+
 pub enum Event {
     FromView(u64, Message, SyncSender<()>),
     /// An app brings films, see `door`.
@@ -194,6 +211,9 @@ impl Player {
             Err(()) => return tv.web_stopped(ticket, Instant::now()),
         };
         let name = id.to_owned();
+        if keep_awake(Path::new(EXTRAS), &name) {
+            tv.web_keep_awake(ticket);
+        }
         let events = self.events.clone();
         let task = thread::Builder::new()
             .name("web visit".into())
@@ -327,6 +347,26 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keep_awake_only_reads_an_empty_regular_marker_inside_the_app() {
+        use std::{env, fs};
+        let root = env::temp_dir().join(format!("lumo-web-awake-{}", std::process::id()));
+        let folder = root.join(web::APPS).join("clock").join("assets");
+        fs::create_dir_all(&folder).unwrap();
+        let marker = folder.join("lumo-keep-awake");
+        assert!(!keep_awake(&root, "clock"));
+        fs::write(&marker, b"").unwrap();
+        assert!(keep_awake(&root, "clock"));
+        assert!(!keep_awake(&root, "../clock"));
+        fs::write(&marker, b"x").unwrap();
+        assert!(!keep_awake(&root, "clock"));
+        fs::remove_file(&marker).unwrap();
+        fs::write(folder.join("other"), b"").unwrap();
+        std::os::unix::fs::symlink("other", &marker).unwrap();
+        assert!(!keep_awake(&root, "clock"));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn a_web_sink_can_recognize_the_count_offer() {

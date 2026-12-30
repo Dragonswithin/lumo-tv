@@ -16,58 +16,51 @@ package. See the [Hub checks](../docs/changes/hub.md) and the
 
 ## The first screen
 
-**Watch** opens on **Apps**. Right selects **Devices**. Down reaches your
-favorites. Another Down reaches App Store, Remote guide, TV tools and
-Favorites. You can use the page without a network connection.
+The first page shows Lumo Player when enabled, then installed apps,
+App Store and Inputs. Left and Right move along the cards and scroll
+to more apps. Press OK to open a card. Down selects Settings and Up
+returns to the same card. The page works offline.
 
 | From | What to do |
 | --- | --- |
 | Another input | Press Input, select Lumo Hub and press OK. Or select Lumo Hub in the phone's input list. |
-| Watch | OK opens the highlighted item. Back stays on this page. |
-| Shortcuts | App Store, Remote guide and Home Assistant are the defaults. Press OK on a shortcut to open it. |
-| Favorites | The star opens Edit favorites. Pin up to four items in order. Hidden inputs can still be unpinned. Clearing the row leaves Choose favorites. Restore defaults asks first and keeps installed apps. |
-| Apps | Open an enabled app. App Store manages local apps. The owner can install [web apps](../web/README.md) separately. |
-| Devices | Select a visible HDMI input by name. |
-| TV tools | Learn how to check a signal, look up the controls or open Home Assistant setup. |
-| In an app | Back moves up a page. When the app closes, Hub restores focus to its card, including after a phone launch. Home or Exit goes to Watch. |
+| Settings → Favorites | Select a card, press OK and move it with Up or Down. OK saves the order. Back cancels the move. Restore defaults asks first and keeps installed apps. |
+| Settings → Manage apps | Check app locks and sign-ins. Open App Store to manage local packages. |
+| Settings → TV settings | Adjust the picture, sound and other TV settings. Remote guide and Home Assistant are also available in Settings. |
+| Inputs | The dot marks Lumo Hub as the current input. Select a visible HDMI input by name or choose Chromecast when available. |
+| In an app | Back moves up a page. Closing an app returns to its card, including after a phone launch. |
+| Any page | Home or Exit goes to the first page. Back on the first page stays there. |
 
 Menu, volume, mute, power and the pairing PIN stay with the TV. A Cast
 session that automatically changed inputs can return to the previous
 input, including Hub. Selecting another input yourself takes precedence.
 
-The base draws the [Hub](../base/src/view/hub.rs) on its existing 1920 × 1080
-canvas. It reuses the [palette and safe area](../base/src/view/style.rs),
-DejaVu type, four bars, symbols, solid mint focus and the look of the
-[menu panel](../base/src/view/menu.rs). The [landscape and
-cards](../base/src/view/hub/watch/art.rs) are illustrations. The base draws
-each of them once and after that only copies it. They require no downloads,
-browser or extra framebuffer.
-
-### Navigation and drawing
-
-* A page comes in from below and with Back from above. The [display
-  layer](../base/src/slide.rs) moves the whole screen for that, so nothing
-  is drawn again on the way.
-* The bar of the focus glides to its next place. The words that belong to it
-  follow when it is there.
-* The menu and the choice of the input move over the page. Below the panel
-  of the menu there is a flat color, so nothing shines through its words.
-  Exit brings you back to Watch.
-* The word Opening only appears when an answer takes longer than 150 ms.
-  Until then the page before it stays.
-
-Counting a point updates the two score headings and leaves the rest of the
-screen alone. At rest the renderer asks for no more frames.
+The base draws [Hub](../base/src/view/hub.rs) on its existing 1920 × 1080
+canvas, using the same cards and lists as Player. Inside a page, the
+selected row appears on the right and the picture and explanation on
+the left. These illustrations require no downloads. At rest the renderer
+asks for no more frames.
 
 ## Web apps
 
-With [Lumo Web Engine](../web/README.md) installed, choose **Apps** and
-open **Lumo Web Engine** for a local screen check. Installed web apps
-have their own entries here. Choose **Done** to replace a field after
-typing with the TV keyboard. Back leaves the app at its card in Apps.
-Exit goes to Watch. The TV discards local browser data when the app closes.
+With [Lumo Web Engine](../web/README.md) installed, choose **Settings →
+Manage apps → Lumo Web Engine** for a local screen check. Enabled web
+apps appear on the first page. Choose **Done** to replace a field after
+typing with the TV keyboard. Back leaves the app at its card.
+Exit opens the first page. The TV discards local browser data when the app closes.
 See [the third-party app list](../web/README.md#find-an-app) for the
 reviewed downloads and server requirements.
+
+## Automatic power off
+
+Hub pages and ordinary idle apps follow the TV’s no-signal timer. Pressing
+a key or using a pointer or controller in an app counts as activity.
+A local clock or photo frame can keep the TV on while it is in front.
+Add `"keep_awake": true` alongside `"version": 1` in its package. The
+store discloses this before installation. For a [Web app](../web/README.md),
+include an empty file named `lumo-keep-awake` beside `index.html` before
+packaging. Leaving the app restores the usual timer. The separate sleep
+timer and the Power button still work.
 
 ## Local App Store
 
@@ -86,8 +79,8 @@ is one. Highlight **Update** to review the new package separately,
 including a change of name. Install writes a verified copy. Open starts the first
 screen. Each remote choice advances the app. Leaving ends that play
 session. A higher offered version can replace an installed copy. Turn off
-hides an app and removes its pin. Remove asks separately with **Keep app**
-focused. Removal deletes the installed package, including its pin, even
+hides an app and removes it from the saved order. Remove asks separately with **Keep app**
+focused. Removal deletes the installed package, including its position, even
 when the original catalog is gone.
 
 The [Hub update](../docs/alone.md#preparing-an-update-with-lumo-hub)
@@ -120,7 +113,7 @@ The maximum is 16 KiB per app and 12 installed apps, including disabled
 ones. This keeps both the install and its temporary replacement small.
 The displayed size is the compact package payload before library metadata
 and filesystem allocation. A [single private library](src/library.rs)
-holds installed packages, pin order and AI permission. Changes stage,
+holds installed packages, card order and AI permission. Changes stage,
 sync, verify and rename that file. An uncommitted stage is discarded at
 open. A damaged library is left untouched and Hub stays unavailable.
 With default preferences, removing the last app leaves no library file.
@@ -137,12 +130,12 @@ about how many video players the M60-D1 could run.
 | A game, quiz or step-by-step guide | A small local package, with each action driven by the remote | All three examples ran on the ARM guest. |
 | An existing TV web app | The owner can install the optional Web Engine and a reviewed app package. | [Immich Lite and Litefin](../docs/changes/web.md#browsing-on-isolated-servers) opened on the TV. The guest displayed a full-screen photo through a test proxy and browsed a Jellyfin library. |
 | Home Assistant to operate the TV | Pair through Phone Control. Keep the integration on the Home Assistant server. | Core discovered and controlled the lab TV. There is nothing to install from the store. |
-| Films from a personal server | A separate [Lumo Player](../docs/roadmap.md#lumo-player) could supply playable titles to Hub. | Only the design preview uses sample titles. Playback with sound, seek, resume and a clean exit still needs testing. |
+| Films from a personal server | Choose [Lumo Player](../docs/lumo-player.md) on the first page. | Player offers Jellyfin, Navidrome, Immich and USB when installed. |
 | A third-party streaming service | Evaluate each provider's TV player, sign-in, playback requirements, remote controls, memory use and removal independently. | No third-party player has passed those checks on this base. |
 
 ## Home Assistant
 
-Start from **TV tools → Home Assistant**, or its favorite. **Phone Control**
+Start from **Settings → Home Assistant**. **Phone Control**
 opens the same pairing controls as the TV menu. The other rows guide
 setup with Up, Down or OK.
 
@@ -190,7 +183,7 @@ Choosing another source always cancels the visit.
 **Turn off from outside Hub** with **Menu → System → Lumo Hub**. This
 stops the process and removes the input. The base still has the switch
 and ordinary input cards. Turning it back on keeps the owner's installed
-apps and pins. A lab build without the extra needs no Hub files. Its only
+apps and card order. A lab build without the extra needs no Hub files. Its only
 program is `/system/bin/lumo-hub`, its own run directory is `/tmp/lumo-hub`
 and its data is in `/data/lumo-hub`. A complete uninstall must also account
 for an independently provided catalog. There is no second startup path,
@@ -220,14 +213,19 @@ are absolute. There is no new network listener.
 
 | Tool | Result |
 | --- | --- |
-| `hub_status` | Read the Hub input ID and name, sample or local scope, layout, default shortcuts, permissions, saved favorites and revision. For the TV's actual selection use Phone Control's `tv_status`. |
+| `hub_status` | Read the Hub input ID and name, sample or local scope, layout, default cards, permissions, saved favorites and revision. For the TV's actual selection use Phone Control's `tv_status`. |
 | `hub_catalog` | Separate titles, versions, publishers and sizes for installed copies and offers. A null publisher for a listed version means unverified. Also reports permissions and skipped packages. |
 | `hub_app` | Inspect a package by ID, including its publisher, permissions and first screen. |
 | `hub_preview` | Follow numbered choices in a fresh, isolated session. Try `{"id":"quickcount","choices":[2,1,3,2,1]}`. |
 | `plan_favorites` | Review one ordered replacement with its undo and a ten-minute lifetime. A null list restores the defaults. |
 | `apply_favorites` | Requires the latest plan, unchanged state and `confirm: true`. A successful plan is used once. |
 
-Only the first four are advertised by default. **System → Lumo Hub**
+Favorite IDs are `tv.player`, `app.<package>`, `web.<package>`, `store`
+and `inputs`. Saved cards come first in the specified order. Other cards
+follow in their usual order. The TV supplies the actual Web app inventory
+and hides unavailable cards. Settings stays separate.
+
+Only the first four tools are advertised by default. **System → Lumo Hub**
 shows the local AI client count and offers **AI edits** and **Disconnect
 AI clients**. The owner controls edits. Refresh tool discovery after a
 permission change. No tool installs or removes packages or controls a
@@ -242,7 +240,7 @@ Use private SSD scratch for output and discard it when done.
 | Command | Checks |
 | --- | --- |
 | `make test-base test-hub` | Base behavior, Hub, package tests, virtual remote, frame comparisons and a real process pair using stdio |
-| `make check-base-remote` | Lumo Remote's released client against disposable TV services, including Home remapping and a full Scoreboard install, play, disable, re-enable, removal, exit to Watch and explicit HDMI selection |
+| `make check-base-remote` | Lumo Remote's released client against disposable TV services, including Home remapping and a full Scoreboard install, play, disable, re-enable, removal, exit to the first page and explicit HDMI selection |
 | `make check-hub-assistant` | Home Assistant's pinned client on loopback after `make fetch-home-assistant` |
 | `make check-hub-core HASS_PYTHON=/absolute/path/to/venv/bin/python` | Full Core discovery, PIN setup, source switching and remote keys on an isolated network. Use Python 3.14 and the [test dependencies](tests/core-requirements.txt). It creates a fresh configuration, uses no home network and installs nothing. |
 | `make check-hub-arm` | Pixel identity of the host and ARMv7 renderers across the Hub pages and focus positions. No additional draws at rest. |

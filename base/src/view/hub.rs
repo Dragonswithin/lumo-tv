@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A full-screen input in the visual language of the TV. The first screen
-//! keeps the current input in reach. Other pages share the Settings sheet.
-//! It needs neither a browser nor a second layer.
+//! The Hub and Player share the card row, action lists and footer in
+//! `browse`. Player also has account pages using a Settings sheet.
 //!
 //! `Hub` is what should be on the screen, and `Stage` is what a person sees of it. The pages
 //! are like floors below the picture of the input. Each page comes in from below, over the
 //! one that has led to it, and with Back that one comes from above again. This is a movement
 //! of the whole screen: `Stage` only says with `turn` that it is due, and `Layer` does it.
-//! Inside of a page, `watch` and `list` move what changes. While the menu or the choice of
+//! Inside a page, repaint only the affected parts. While the menu or the choice of
 //! the input stays open over the Hub, the page below changes at once. One that closes
 //! together with the Hub goes away on its page.
 //!
@@ -22,7 +21,6 @@ mod player;
 mod poster;
 mod soft;
 mod song;
-mod watch;
 
 use super::menu;
 use super::part::Change;
@@ -31,15 +29,15 @@ use super::welcome;
 use crate::area::Area;
 use crate::canvas::Canvas;
 use crate::color::straighten;
+use crate::language::say;
 use crate::slide::Side;
 use crate::text::{BODY, Font, NAME, SMALL, TITLE};
 use list::List;
-use lumo_line::hub::{NAME as PRODUCT, ROOT};
+use lumo_line::hub::NAME as PRODUCT;
 use lumo_line::page::{Page as Content, Row as Item, Value as Kind};
 use lumo_line::player::art::Art;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use watch::{Cards, Watch};
 
 /// How long an answer may take before a person has to know that something is going on.
 const PATIENCE: Duration = Duration::from_millis(150);
@@ -89,12 +87,6 @@ fn right(canvas: &mut Canvas, font: &Font, x: i32, y: i32, color: u32, text: &st
     canvas.text(font, x - font.width(text), y, color, text);
 }
 
-/// Lumo's sign and the name of the Hub.
-fn name(canvas: &mut Canvas, x: i32, mark: u32, color: u32) {
-    welcome::mark(canvas, x, 135, 52, mark);
-    canvas.text(&NAME, x + 82, 134, color, PRODUCT);
-}
-
 fn grid(canvas: &mut Canvas, color: u32, size: i32) {
     for x in [-2 * size - 3, 3] {
         for y in [-2 * size - 3, 3] {
@@ -135,9 +127,9 @@ impl Hub {
         let (y, title, words) = if self.web.is_some() {
             let title = self.item().map(|row| row.title.as_str());
             let title = title.unwrap_or("Lumo Web Engine");
-            (462, title, "Opening…   Back returns to Apps.")
+            (462, title, say("Opening… Back returns to Lumo Hub."))
         } else {
-            (504, PRODUCT, "Opening…")
+            (504, PRODUCT, say("Opening…"))
         };
         welcome::mark(canvas, SAFE.x, y, 68, MINT);
         canvas.text(&TITLE, SAFE.x + 110, y, WHITE, title);
@@ -166,7 +158,7 @@ impl Hub {
         }
         let seen = [before, self].map(Self::shows_app);
         if seen == [false; 2] {
-            // Only the landscape can be seen.
+            // Only the dark background can be seen.
             return None;
         }
         match (&before.web, &self.web) {
@@ -190,7 +182,6 @@ enum Body {
     /// Nothing. The Hub is still opening, or an app has the screen.
     #[default]
     Still,
-    Watch(Box<Watch>),
     List(Box<List>),
     Browse(browse::Browse),
 }
@@ -204,8 +195,6 @@ pub(super) struct Stage {
     /// Since when an answer is missing, and whether that is too long.
     asked: Option<Instant>,
     is_late: bool,
-    cards: Cards,
-    is_prepared: bool,
 }
 
 impl Stage {
@@ -217,16 +206,6 @@ impl Stage {
     /// Whether the last picture is another page that comes in from this side.
     pub fn turn(&self) -> Option<Side> {
         self.turn
-    }
-
-    /// Draw what takes longest on a thread of its own, once, so that nobody has to wait for
-    /// it on the first visit.
-    pub fn prepare(&mut self) {
-        if !std::mem::replace(&mut self.is_prepared, true) {
-            let thread = std::thread::Builder::new().name("landscape".into());
-            // Without a thread, the first visit does it.
-            _ = thread.spawn(watch::prepare);
-        }
     }
 
     /// Go on to this time. What looks different now is added to `change`. `stays` is whether
@@ -256,7 +235,6 @@ impl Stage {
                 shelf.follow(self.is_late, &mut change.areas);
                 None
             }
-            Body::Watch(watch) => watch.follow(hub, self.is_late, now, &mut change.areas),
             Body::List(list) => list.follow(hub, self.is_late, now, &mut change.areas),
         });
         next.into_iter().chain(late).min()
@@ -270,10 +248,6 @@ impl Stage {
             match &mut self.body {
                 Body::Still => change.areas.extend(hub.app_changes(before)),
                 Body::Browse(shelf) => shelf.turn_to(before, hub, &mut change.areas),
-                Body::Watch(watch) => {
-                    self.cards.prepare(hub);
-                    watch.turn_to(before, hub, &mut change.areas);
-                }
                 Body::List(list) => list.turn_to(before, hub, self.is_late, &mut change.areas),
             }
             return;
@@ -289,14 +263,10 @@ impl Stage {
         }
         self.body = match hub {
             Some(hub) if hub.player.is_some() || hub.photo.is_some() => Body::Still,
-            Some(hub) if hub.web.is_none() && hub.name == ROOT => {
-                self.cards.prepare(hub);
-                Body::Watch(Box::new(Watch::new(hub)))
-            }
             Some(hub) if let Some(layout) = PlayerLayout::of(hub) => {
-                Body::Browse(browse::Browse::new(layout, self.is_late))
+                Body::Browse(browse::Browse::new(layout, hub, self.is_late))
             }
-            Some(hub) if hub.web.is_none() && !hub.name.is_empty() => {
+            Some(hub) if hub.web.is_none() && hub.name.starts_with("player.") => {
                 Body::List(Box::new(List::new(hub, self.is_late)))
             }
             _ => Body::Still,
@@ -318,18 +288,8 @@ impl Stage {
         }
         let add = |area, i| out.push((area, super::Target::Row(hub.ticket, i)));
         match &self.body {
-            Body::Browse(_) => {
-                if let Some(layout) = PlayerLayout::of(hub) {
-                    layout.targets(hub.focus.unwrap_or_default(), add);
-                }
-            }
+            Body::Browse(shelf) => shelf.targets(hub.focus.unwrap_or_default(), add),
             Body::List(list) => list.targets(add),
-            Body::Watch(_) => {
-                let n = hub.page.rows.len();
-                for i in 0..n {
-                    out.push((watch::place(i, n), super::Target::Row(hub.ticket, i)));
-                }
-            }
             Body::Still if hub.player.is_some() || hub.photo.is_some() => {
                 out.push((Area::SCREEN, super::Target::Media(hub.ticket)))
             }
@@ -360,10 +320,9 @@ impl Stage {
         }
         canvas.rounded(Area::SCREEN, 0, INK);
         match &self.body {
-            Body::Watch(watch) => watch.draw(hub, &self.cards, canvas),
             Body::List(list) => list.draw(hub, canvas),
             Body::Browse(shelf) => shelf.draw(hub, canvas),
-            Body::Still if hub.covered => watch::landscape(canvas),
+            Body::Still if hub.covered => (),
             Body::Still => hub.draw_opening(canvas),
         }
     }

@@ -311,6 +311,24 @@ fn sharing_a_page_name_cannot_share_a_visit() {
 }
 
 #[test]
+fn opening_player_from_the_card_row_keeps_list_navigation_and_back() {
+    let now = Instant::now();
+    let mut tv = apps(now, false);
+    let visit = tv.hub.as_mut().unwrap();
+    visit.name = lumo_line::hub::ROOT.into();
+    visit.cards = Default::default();
+    press(&mut tv, Key::Ok, now);
+    tv.player_ready(tv.player_visit().unwrap(), now);
+    answer(&mut tv, ROOT, links(), now);
+    press(&mut tv, Key::Down, now);
+    assert_eq!(tv.hub_frame().unwrap().focus, Some(1));
+    press(&mut tv, Key::Back, now);
+    tv.web_offers(None);
+    tv.presented(&scene(&tv, false));
+    assert_eq!(tv.hub_position(), ("watch", Some(0), Some(LINK.into())));
+}
+
+#[test]
 fn a_missing_player_or_page_returns_to_apps() {
     let now = Instant::now();
     for connected in [false, true] {

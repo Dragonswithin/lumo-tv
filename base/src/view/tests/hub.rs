@@ -57,27 +57,29 @@ fn opening() -> Hub {
     }
 }
 
-/// The first page: two buttons, three pins and four destinations.
+/// More cards than fit across one row and a fixed Settings button.
 fn watch(focus: Option<usize>) -> Hub {
     let rows = vec![
-        item("apps", "Apps", "apps", ""),
-        item("devices", "Devices", "devices", ""),
-        item("hdmi1", "Game console", "tv.hdmi1", "HDMI-1"),
-        item("chess", "Chess", "run.chess", ""),
-        item("paint", "A drawing board for all", "run.paint", ""),
-        item("shop", "App Store", "store", ""),
-        item("help", "Remote guide", "guide", ""),
-        item("tools", "Tools", "tools", ""),
-        item("edit", "Edit", "edit", ""),
+        item("tv.player", "Lumo Player", "tv.player", "Ready"),
+        item("web.weather", "Weather", "tv.web", "Ready"),
+        item("app.count", "Quick Count", "run.count", "Ready"),
+        item("app.scores", "Scoreboard", "run.scores", "Ready"),
+        item("app.lantern", "Lantern Bay", "run.lantern", "Ready"),
+        item("web.check", "Screen check", "tv.web", ""),
+        item("store", "App Store", "store", "2 updates"),
+        item("inputs", "Inputs", "devices", "3 connected"),
+        item("settings", "Settings", "tools", ""),
     ];
-    hub(ROOT, 1, focus, "Watch", rows)
+    let mut home = hub(ROOT, 1, focus, "Apps and inputs", rows);
+    home.page.about.clear();
+    home
 }
 
-/// The same with two other favorites in the places of the old ones.
-fn other_pins() -> Hub {
+/// A different selection of apps in the same places.
+fn other_apps() -> Hub {
     let mut hub = watch(Some(3));
-    hub.page.rows[2] = item("hdmi3", "Record player", "tv.hdmi3", "HDMI-3");
-    hub.page.rows[4].title = "Paint".into();
+    hub.page.rows[2] = item("web.test", "New app", "tv.web", "Ready");
+    hub.page.rows[4].title = "A very long application title with a final word".into();
     hub
 }
 
@@ -127,6 +129,29 @@ fn still(scene: &Scene) -> Vec<u32> {
 }
 
 #[test]
+fn pointer_follows_the_scrolled_cards_and_the_rows_actually_drawn() {
+    let mut tv = Tv::new();
+    let mut out = Targets::new();
+    for hub in [watch(Some(7)), watch(Some(8)), list("tools", 2, 11)] {
+        let scene = at_scene(&hub);
+        tv.draw(&scene);
+        if tv.view.turn().is_some() {
+            tv.view.targets(&scene, &mut out);
+            assert!(out.is_empty());
+        }
+        tv.now += Duration::from_millis(300);
+        tv.rest(&scene);
+        tv.view.targets(&scene, &mut out);
+        let actual = out.iter().map(|(_, hit)| *hit).collect::<Vec<_>>();
+        let rows = if hub.name == ROOT { 4..9 } else { 6..12 };
+        let expected = rows
+            .map(|row| Target::Row(hub.ticket, row))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
 fn every_picture_of_the_hub_is_complete_at_any_pace() {
     let mut next_minute = watch(Some(3));
     next_minute.clock = "8:16 PM".into();
@@ -166,7 +191,7 @@ fn every_picture_of_the_hub_is_complete_at_any_pace() {
         Some(elsewhere),
         Some(later),
         Some(watch(Some(1))),
-        Some(other_pins()),
+        Some(other_apps()),
         Some(fewer),
         Some(covered(opening())),
         None,
@@ -298,7 +323,7 @@ fn it_looks_the_same_whichever_way_a_person_came() {
     let ends = [
         watch(Some(0)),
         watch(Some(3)),
-        other_pins(),
+        other_apps(),
         watch(Some(7)),
         watch(None),
         list("tools", 2, 0),
@@ -450,121 +475,132 @@ fn a_quick_answer_needs_no_words() {
     assert!(tv.part(foot) != before);
 }
 
-/// The panel takes a new picture every 16.7 ms, and about one megapixel can be written into
-/// the screen memory in that time. Half of that leaves time for drawing.
+#[test]
+fn a_score_change_does_not_repaint_the_controls_or_the_picture() {
+    let scoreboard = |score: usize, focus| {
+        let mut page = hub(
+            &format!("run.scoreboard.0.{score}.0"),
+            2,
+            Some(focus),
+            "Scoreboard",
+            vec![
+                item(
+                    "button0",
+                    "Blue +1",
+                    &format!("run.scoreboard.0.{}.0", score + 1),
+                    "",
+                ),
+                item(
+                    "button1",
+                    "Gold +1",
+                    &format!("run.scoreboard.0.{score}.1"),
+                    "",
+                ),
+            ],
+        );
+        page.page.about = format!("Blue {score}   ·   0 Gold");
+        for row in &mut page.page.rows {
+            row.help = "Give either side a point.".into();
+        }
+        at_scene(&page)
+    };
+    let mut tv = Tv::new();
+    tv.rest(&scoreboard(9, 0));
+    tv.changed();
+    tv.draw(&scoreboard(10, 0));
+    let score = tv.changed();
+    assert!(score.right() < 772 && score.y >= 765 && !score.is_empty());
+    assert!(tv.is_complete());
+    tv.draw(&scoreboard(10, 1));
+    let rows = tv.changed();
+    assert!(rows.x >= 772 && rows.height <= 188 && !rows.is_empty());
+    assert!(tv.is_complete());
+}
+
+#[test]
+fn identical_hub_replies_present_once_before_ok_can_work_again() {
+    for pending in [false, true] {
+        let mut tv = Tv::new();
+        let mut page = watch(Some(1));
+        tv.rest(&at_scene(&page));
+        let pixels = tv.canvas.pixels();
+        tv.changed();
+        page.ticket += 1;
+        if pending {
+            tv.draw(&at_scene(&late(page.clone())));
+            assert!(tv.changed().is_empty());
+        }
+        let reply = at_scene(&page);
+        tv.draw(&reply);
+        assert_eq!(tv.changed().height, 1);
+        assert!(tv.canvas.pixels() == pixels);
+        tv.draw(&reply);
+        assert!(tv.changed().is_empty());
+    }
+}
+
+/// In the shared browser a focus change takes one picture. It costs
+/// less than half the pixels writable between two refreshes of the TV.
 #[test]
 fn a_step_of_the_focus_fits_between_two_pictures_of_the_panel() {
-    let ways = [
+    for (from, to) in [
         (watch(Some(0)), watch(Some(1))),
         (watch(Some(1)), watch(Some(2))),
         (watch(Some(2)), watch(Some(3))),
-        (watch(Some(3)), watch(Some(5))),
         (watch(Some(5)), watch(Some(8))),
         (watch(Some(0)), watch(None)),
         (list("tools", 2, 0), list("tools", 2, 1)),
-    ];
-    for (from, to) in ways {
+    ] {
         let mut tv = Tv::new();
         tv.rest(&at_scene(&from));
-        let mut before = tv.canvas.pixels();
-        let mut pictures = 0;
-        loop {
-            let next = tv.draw(&at_scene(&to));
-            let after = tv.canvas.pixels();
-            let written = before.iter().zip(&after).filter(|(a, b)| a != b).count();
-            assert!(
-                written < 500_000,
-                "{:?} to {:?}: {written}",
-                from.focus,
-                to.focus
-            );
-            pictures += usize::from(written > 0);
-            before = after;
-            if next.is_none() {
-                break;
-            }
-            tv.now += PICTURE;
-        }
-        // The bar takes 160 ms, and then the help comes in 110 ms.
-        assert!((14..=19).contains(&pictures), "{:?}: {pictures}", to.focus);
-    }
-}
-
-/// The bar stops a little before its time is over. The words that follow do not wait for that.
-#[test]
-fn a_step_in_a_list_has_no_pause() {
-    let mut tv = Tv::new();
-    tv.rest(&at_scene(&list("tools", 2, 0)));
-    let next = at_scene(&list("tools", 2, 1));
-    let mut before = tv.canvas.pixels();
-    let mut pictures = 0;
-    while tv.draw(&next).is_some() {
+        let before = tv.canvas.pixels();
+        assert_eq!(tv.draw(&at_scene(&to)), None);
         let after = tv.canvas.pixels();
-        assert!(before != after, "picture {pictures}");
-        before = after;
-        pictures += 1;
-        tv.now += PICTURE;
-    }
-    assert!((12..=15).contains(&pictures), "{pictures}");
-}
-
-/// Nothing flickers beside the list while a person goes down with a key held.
-#[test]
-fn the_words_wait_until_the_bar_has_arrived() {
-    let mut tv = Tv::new();
-    tv.rest(&at_scene(&list("tools", 2, 0)));
-    let words = Area::new(PANEL.right(), 230, 1920 - PANEL.right(), 660);
-    let are_there = |tv: &Tv| tv.part(words).iter().any(|pixel| *pixel != style::INK);
-    let mut seen = vec![are_there(&tv)];
-    for row in 1..=6 {
-        for _ in 0..4 {
-            tv.draw(&at_scene(&list("tools", 2, row)));
-            seen.push(are_there(&tv));
-            tv.now += PICTURE;
-        }
-    }
-    // The old ones go once, and no others come.
-    let gone = seen.iter().position(|there| !there).unwrap();
-    assert!(gone <= 8 && !seen[gone..].contains(&true), "{seen:?}");
-    tv.rest(&at_scene(&list("tools", 2, 6)));
-    assert!(are_there(&tv));
-}
-
-/// The bar fills and empties while it goes over a button. So the words in it have to be at
-/// the same place in the finished picture and in the bar.
-#[test]
-fn the_words_of_a_button_stand_still_below_the_bar() {
-    let row = Area::new(0, 790, 1920, 150);
-    let button = |focus| {
-        let mut tv = Tv::new();
-        tv.rest(&at_scene(&watch(Some(focus))));
-        tv.part(row)
-    };
-    let without = button(0);
-    for focus in 5..=8 {
-        let with = button(focus);
-        // Only the button with the bar is different in its row.
-        let at = |i: usize| (i % crate::WIDTH, i / crate::WIDTH);
-        let differ = (0..with.len()).filter(|i| with[*i] != without[*i]).map(at);
-        let columns: Vec<_> = differ.map(|(x, _)| x).collect();
-        let (left, right) = (columns.iter().min(), columns.iter().max());
-        let inside = left.unwrap() + 30..right.unwrap() - 30;
-        assert!((300..450).contains(&inside.len()), "{inside:?}");
-        // The color of the button is the one between its rim and the drawing.
-        let ground = without[60 * crate::WIDTH + left.unwrap() + 12];
-        let (mut letters, mut others) = (0, 0);
-        for i in 0..with.len() {
-            let (x, y) = at(i);
-            if inside.contains(&x) && (40..120).contains(&y) {
-                let is_letter = [with[i] != style::MINT, without[i] != ground];
-                letters += usize::from(is_letter == [true; 2]);
-                others += usize::from(is_letter[0] != is_letter[1]);
-            }
-        }
+        let written = before.iter().zip(&after).filter(|(a, b)| a != b).count();
         assert!(
-            letters > 400 && others * 50 < letters,
-            "{focus}: {letters} {others}"
+            (1..500_000).contains(&written),
+            "{:?} to {:?}: {written}",
+            from.focus,
+            to.focus
         );
+        assert!(tv.is_complete());
+    }
+}
+
+#[test]
+fn settings_leaves_the_scrolled_cards_in_place_and_up_restores_the_frame() {
+    let mut tv = Tv::new();
+    let home = at_scene(&watch(Some(7)));
+    tv.rest(&home);
+    let selected = tv.canvas.pixels();
+    let row = Area::new(96, 312, 1288, 516);
+    let cards = tv.part(row);
+    let button = Area::new(1560, 923, 264, 80);
+    let inactive = tv.part(button);
+    tv.draw(&at_scene(&watch(Some(8))));
+    assert!(cards == tv.part(row) && tv.is_complete());
+    assert!(!inactive.contains(&style::MINT));
+    assert!(tv.part(button).contains(&style::MINT));
+    tv.draw(&home);
+    assert!(tv.canvas.pixels() == selected);
+}
+
+#[test]
+fn the_list_and_its_explanation_change_together() {
+    let mut tv = Tv::new();
+    let mut page = list("tools", 2, 0);
+    let explanation = Area::new(96, 765, 626, 134);
+    let rows = Area::new(772, 273, 1052, 600);
+    tv.rest(&at_scene(&page));
+    for row in 1..12 {
+        let before = [explanation, rows].map(|area| tv.part(area));
+        page.focus = Some(row);
+        let scene = at_scene(&page);
+        assert_eq!(tv.draw(&scene), None);
+        for (area, old) in [explanation, rows].into_iter().zip(before) {
+            assert!(tv.part(area) != old);
+        }
+        assert!(tv.canvas.pixels() == still(&scene), "row {row}");
     }
 }
 
@@ -608,27 +644,26 @@ fn no_page_shines_through_the_menu() {
     }
 }
 
-/// A list lies exactly below the menu. It stays there, only its bar goes.
+/// As in Player, the new list stays still while the TV menu slides over it.
 #[test]
 fn the_menu_slides_over_a_list() {
     let mut tv = Tv::new();
     let page = list("tools", 2, 3);
     tv.rest(&at_scene(&page));
     let before = tv.canvas.pixels();
-    let mut without_bar = Vec::new();
     for picture in 0..12 {
         tv.draw(&below_menu(Some(page.clone())));
         tv.now += PICTURE;
         let end = tv.view.menu.panel().right().max(0) as usize;
         let now = tv.canvas.pixels();
-        let differ = (0..crate::HEIGHT).filter(|y| {
+        for y in 0..crate::HEIGHT {
             let row = y * crate::WIDTH + end..(y + 1) * crate::WIDTH;
-            now[row.clone()] != before[row]
-        });
-        without_bar.push(differ.count());
-        assert!(without_bar[picture] <= 84, "{picture}: {without_bar:?}");
+            assert!(
+                now[row.clone()] == before[row],
+                "picture {picture}, row {y}"
+            );
+        }
     }
-    assert!(without_bar.iter().any(|rows| *rows > 60));
 }
 
 #[test]

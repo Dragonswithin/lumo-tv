@@ -43,60 +43,92 @@ fn selecting_the_hub_cuts_the_socket_without_changing_volume_or_mute() {
     assert!(!answer.lines.as_ref().unwrap().join("").contains("Console"));
     room.tv.hear_guest(&answer, room.now);
     room.show();
-    room.at("watch", "apps");
+    room.at("watch", "store");
     let watch = room.frame().hub.unwrap();
-    assert_eq!(watch.page.about, "Lumo Hub");
+    assert_eq!(watch.page.title, "Apps and inputs");
     assert!(!watch.page.about.contains("HDMI"));
     assert!(watch.page.rows.iter().all(|row| row.id != "return"));
     room.keys("back exit home");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     assert_eq!(room.orders, [Order::Show(Input::APP)]);
     assert_eq!(Library::load(&room.files.0).unwrap(), Library::default());
 }
 
 #[test]
-fn watch_keeps_every_saved_shelf_size_and_never_pins_the_return_action() {
-    let pins = ["hdmi5", "store", "signal", "assistant"];
-    for count in 0..=pins.len() {
-        let mut room = Room::new("watch-pins");
-        let saved = Library {
-            pins: Some(pins[..count].iter().map(|s| s.to_string()).collect()),
-            ..Library::default()
-        };
-        saved.save(&room.files.0).unwrap();
-        room.app = Hub::open(&room.files.0, &catalog()).unwrap();
-        room.keys("home up left");
-        room.at("watch", "apps");
-        let frame = room.frame().hub.unwrap();
-        let shelf = &frame.page.rows[2..frame.page.rows.len() - 4];
-        assert_eq!(shelf.len(), count.max(1));
-        if count > 0 {
-            assert_eq!(shelf[0].title, "Media PC");
-            assert_eq!(frame.page.about, "Lumo Hub");
-        }
-        room.keys("right right");
-        room.at("watch", "devices");
-        room.keys("down left");
-        for row in shelf {
-            room.at("watch", &row.id);
-            room.keys("right");
-        }
-        let end = if count == 0 { "first" } else { pins[count - 1] };
-        room.at("watch", end);
-        room.keys("down right right right down");
-        room.at("watch", "edit");
-        room.keys("up");
-        room.at("watch", end);
-        room.keys("up left back");
-        room.at("watch", "apps");
-        assert_eq!(room.orders, [Order::Show(Input::APP)]);
-        assert_eq!(Library::load(&room.files.0).unwrap(), saved);
-    }
+fn the_optional_cards_leave_the_store_inputs_and_settings_in_reach() {
+    let mut room = Room::new("home");
+    room.keys("home up left");
+    room.at("watch", "store");
+    let home = room.frame().hub.unwrap();
+    assert_eq!(
+        home.page
+            .rows
+            .iter()
+            .map(|r| r.id.as_str())
+            .collect::<Vec<_>>(),
+        ["store", "inputs", "settings"]
+    );
+    room.keys("right right");
+    room.at("watch", "inputs");
+    room.keys("down right");
+    room.at("watch", "settings");
+    room.keys("ok");
+    room.at("tools", "edit");
+    room.keys("back up");
+    room.at("watch", "inputs");
+    room.keys("ok up up");
+    room.at("devices", "lumohub");
+    room.keys("ok");
+    room.at("watch", "store");
+    assert_eq!(room.orders, [Order::Show(Input::APP)]);
+}
+
+#[test]
+fn installed_apps_join_the_home_row_and_keep_their_real_names() {
+    use lumo_base::settings::general::{NETWORK, PLAYER};
+    use lumo_line::web::{App, LIMIT};
+
+    let mut room = Room::new("inventory");
+    room.tv.found(vec![&NETWORK, &PHONE_CONTROL, &HUB, &PLAYER]);
+    let mut apps: Vec<_> = (0..LIMIT)
+        .map(|i| App {
+            id: format!("local-{i}"),
+            name: format!("Sample {i}"),
+            enabled: true,
+            online: false,
+            saved_login: false,
+        })
+        .collect();
+    apps[0].name = "Settings".into();
+    apps[2].enabled = false;
+    room.push("home");
+    room.answer_pages();
+    room.tv.presented(&room.frame());
+    assert!(!room.tv.hub_ready());
+    room.tv.web_offers(Some(&apps));
+    room.show();
+    room.at("watch", "tv.player");
+    let home = room.frame().hub.unwrap();
+    let ids = home
+        .page
+        .rows
+        .iter()
+        .map(|r| r.id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(ids.len(), LIMIT + 3);
+    assert_eq!(ids[1], "web.local-0");
+    assert_eq!(home.page.rows[1].title, "Settings");
+    assert!(!ids.contains(&"web.local-2"));
+    assert_eq!(ids[LIMIT..], ["store", "inputs", "settings"]);
+    room.keys("right right right right down");
+    room.at("watch", "settings");
+    room.keys("up");
+    room.at("watch", "web.local-4");
 }
 
 #[test]
 fn a_watch_reply_with_misplaced_controls_cannot_change_the_input() {
-    for index in [0, 1, 5, 6, 7, 8] {
+    for index in [0, 1, 2] {
         let mut room = Room::new("bad-watch");
         room.push("home");
         let ask = room.tv.asks().pop().unwrap();
@@ -107,7 +139,7 @@ fn a_watch_reply_with_misplaced_controls_cannot_change_the_input() {
             .iter()
             .position(|line| line.contains("\"row\""))
             .unwrap();
-        lines.swap(first + index, first + 2);
+        lines.swap(first + index, first + (index + 1) % 3);
         room.tv.hear_guest(&reply, room.now);
         assert!(room.tv.hub_unavailable() && room.tv.choice().is_some());
         assert_eq!(room.orders, [Order::Show(Input::APP)]);
@@ -122,22 +154,22 @@ fn the_hub_is_a_selected_input_until_an_explicit_change() {
     room.keys("input up");
     assert_eq!(room.tv.choice().unwrap().focus, Card::Hub);
     room.keys("ok");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     let screen = &room.request(json!({"order":"screen"}))[0]["screen"];
     assert_eq!(screen["input"]["id"], "lumohub");
     assert!(screen["input"]["retained"].is_null());
-    assert_eq!(screen["hub"]["focus"], "apps");
+    assert_eq!(screen["hub"]["focus"], "store");
     room.keys("right ok");
     room.at("devices", "hdmi1");
     room.input("Lumo Hub");
     room.show();
     room.at("devices", "hdmi1");
     room.keys("back");
-    room.at("watch", "devices");
+    room.at("watch", "inputs");
     room.keys("input");
     assert_eq!(room.tv.choice().unwrap().focus, Card::Hub);
     room.keys("back");
-    room.at("watch", "devices");
+    room.at("watch", "inputs");
     room.input("HDMI-5");
     room.socket(5);
     assert_eq!(room.tv.settings().text(), saved);
@@ -151,10 +183,10 @@ fn the_hub_is_a_selected_input_until_an_explicit_change() {
     );
     room.keys("home right ok down ok");
     room.socket(2);
-    room.keys("home down ok exit");
-    room.at("watch", "apps");
+    room.keys("home ok exit");
+    room.at("watch", "store");
     room.keys("home home");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     assert_eq!(
         &room.orders[3..],
         [
@@ -181,7 +213,7 @@ fn an_active_cec_player_gets_no_hub_navigation_or_transport_keys() {
             .any(|(_, word)| matches!(word, Say::Press(_)))
     );
     room.keys("home right right ok play pause stop rewind forward back left down up exit");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     assert!(
         !room
             .tv
@@ -197,7 +229,7 @@ fn hidden_omitted_off_and_absent_sources_leave_the_old_chooser() {
     room.send(json!({"order":"set","path":"devices/hdmi2/hide_input","value":"Hidden"}));
     room.keys("home right ok");
     let frame = room.frame().hub.unwrap();
-    assert_eq!(frame.page.rows.len(), 4);
+    assert_eq!(frame.page.rows.len(), 5);
     assert!(frame.page.rows.iter().all(|row| row.id != "hdmi2"));
     room.tv.change(&HUB, 0, room.now);
     assert!(room.tv.hub_unavailable());
@@ -208,7 +240,7 @@ fn hidden_omitted_off_and_absent_sources_leave_the_old_chooser() {
     room.socket(3);
     room.tv.change(&HUB, 1, room.now);
     room.keys("home");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     room.tv.found(vec![&PHONE_CONTROL]);
     assert!(room.tv.hub_unavailable());
     room.keys("home back exit");
@@ -238,13 +270,14 @@ fn delayed_frames_and_late_responses_cannot_select_or_reopen() {
     assert!(room.frame().hub.unwrap().pending);
     let second = room.reply(second);
     room.tv.hear_guest(&second, room.now);
+    room.tv.web_offers(None);
     let first_frame = room.frame();
     room.push("ok");
     assert!(room.tv.hub_selected() && !room.tv.hub_ready());
     room.tv.presented(&first_frame);
-    room.at("watch", "apps");
+    room.at("watch", "store");
     let mark = room.request(json!({"order":"screen"}))[0]["screen"]["mark"].clone();
-    room.push("down");
+    room.push("right");
     room.tv.presented(&first_frame);
     room.push("ok");
     assert!(room.tv.asks().is_empty());
@@ -252,7 +285,7 @@ fn delayed_frames_and_late_responses_cannot_select_or_reopen() {
     let stale = room.request(json!({"order":"press","key":"ok","seen":mark,"by":"assistant"}));
     assert_eq!(stale[0]["why"], "the screen has changed");
     room.show();
-    room.at("watch", "store");
+    room.at("watch", "inputs");
     room.push("ok");
     let next = room.tv.asks().pop().unwrap();
     room.input("HDMI-3");
@@ -271,7 +304,7 @@ fn a_departing_menu_cannot_confirm_an_install() {
     let mut room = Room::new("cover");
     let mut view = View::new();
     let mut canvas = Canvas::new();
-    room.keys("home down ok ok");
+    room.keys("home ok ok");
     room.at("detail.lanternbay", "install");
     let old = room.frame();
     view.draw(&mut canvas, &old, room.now);
@@ -305,7 +338,7 @@ fn a_departing_menu_cannot_confirm_an_install() {
 #[test]
 fn a_restart_withdraws_the_input_without_stealing_the_picture_on_return() {
     let mut room = Room::new("supervisor");
-    room.keys("home down ok");
+    room.keys("home ok");
     room.at("store", "lanternbay");
     let old = room.frame();
     room.tv.hub_running(false, room.now);
@@ -325,7 +358,7 @@ fn a_restart_withdraws_the_input_without_stealing_the_picture_on_return() {
     assert!(room.tv.choice().is_none());
     room.tv.hub_running(true, room.now);
     room.keys("home");
-    room.at("watch", "apps");
+    room.at("watch", "store");
 }
 
 #[test]
@@ -348,14 +381,14 @@ fn volume_pin_power_and_escape_are_still_the_tvs() {
     room.keys("home louder mute");
     assert_eq!(room.tv.volume(), volume + 1);
     assert!(room.tv.muted());
-    room.at("watch", "apps");
+    room.at("watch", "store");
     room.send(json!({"order":"pin","pin":"3482"}));
     room.keys("right ok");
     assert!(room.tv.pin().is_some());
     let report = room.request(json!({"order":"screen"}));
     assert!(!json!(report).to_string().contains("3482"));
     room.keys("back");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     room.keys("play pause stop forward rewind");
     assert!(
         !room
@@ -367,25 +400,25 @@ fn volume_pin_power_and_escape_are_still_the_tvs() {
     room.keys("menu");
     assert!(room.tv.menu().is_some());
     room.keys("back");
-    room.at("watch", "apps");
-    room.keys("down right right ok");
+    room.at("watch", "store");
+    room.keys("down ok down down down down ok");
     room.at("assistant", "phone");
     room.keys("ok");
     assert!(room.tv.menu().is_some());
     room.keys("exit");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     room.keys("home off");
     assert!(room.tv.is_asleep());
     assert!(!room.tv.hub_selected());
     room.keys("on");
-    room.at("watch", "apps");
+    room.at("watch", "store");
     assert_eq!(room.orders.last(), Some(&Order::Wake(Input::APP)));
 }
 
 #[test]
 fn pairing_shows_the_advertised_tv_name_without_sending_it_to_hub() {
     let mut room = Room::new("discovery");
-    room.keys("home down right right ok down");
+    room.keys("home down ok down down down down ok down");
     room.at("assistant", "add");
     let page = room.frame().hub.unwrap().page;
     assert_eq!(page.about, "Lumo TV");
@@ -396,7 +429,7 @@ fn pairing_shows_the_advertised_tv_name_without_sending_it_to_hub() {
     );
     room.keys("exit");
     room.send(json!({"order":"set","path":"system/cast_name","value":"Front Room"}));
-    room.keys("home down down right right ok down down");
+    room.keys("home down ok down down down down");
     room.at("tools", "assistant");
     room.push("ok");
     let ask = room.tv.asks().pop().unwrap();
@@ -422,21 +455,21 @@ fn pairing_shows_the_advertised_tv_name_without_sending_it_to_hub() {
     room.send(json!({"order":"set","path":"system/cast_name","value":""}));
     assert_eq!(room.frame().hub.unwrap().page.about, "Lumo TV");
     room.keys("exit");
-    room.at("watch", "apps");
+    room.at("watch", "store");
 }
 
 #[test]
 fn the_setup_and_remote_guides_have_a_forward_and_return_path() {
     let mut room = Room::new("directions");
-    room.keys("home down right right ok down");
+    room.keys("home down ok down down down down ok down");
     room.at("assistant", "add");
     room.keys("ok");
     room.at("assistant", "pair");
     room.keys("ok");
     room.at("assistant", "source");
     room.keys("ok");
-    room.at("watch", "assistant");
-    room.keys("down ok down ok");
+    room.at("tools", "assistant");
+    room.keys("up ok");
     room.at("guide", "open");
     room.keys("ok");
     room.at("guide", "arrows");
@@ -447,7 +480,7 @@ fn the_setup_and_remote_guides_have_a_forward_and_return_path() {
     room.keys("ok");
     room.at("tools", "guide");
     room.keys("exit");
-    room.at("watch", "apps");
+    room.at("watch", "store");
 }
 
 #[test]
@@ -457,14 +490,14 @@ fn small_remote_and_rear_buttons_can_open_and_leave_the_hub() {
     assert_eq!(room.tv.choice().unwrap().focus, Card::Hub);
     room.now += Duration::from_secs(2);
     room.show();
-    room.at("watch", "apps");
+    room.at("watch", "store");
     for button in [Button::Louder, Button::Input] {
         room.tv.press(Key::Button(button), room.now);
         room.tv.release();
         room.show();
     }
     assert_eq!(room.tv.choice().unwrap().focus, Card::Hub);
-    room.keys("back home channel_down channel_down play_pause");
+    room.keys("back home channel_down channel_up play_pause");
     room.at("store", "lanternbay");
     room.keys("last last");
     room.at("watch", "store");
@@ -473,7 +506,7 @@ fn small_remote_and_rear_buttons_can_open_and_leave_the_hub() {
 #[test]
 fn app_install_turn_off_reopen_without_catalog_and_remove() {
     let mut room = Room::new("install");
-    room.keys("home down ok down down");
+    room.keys("home ok down down");
     let catalog_mark = room.request(json!({"order":"screen"}))[0]["screen"]["mark"].clone();
     room.keys("ok");
     room.at("detail.scoreboard", "install");
@@ -490,13 +523,13 @@ fn app_install_turn_off_reopen_without_catalog_and_remove() {
     room.at("detail.scoreboard", "enable");
     room.keys("exit");
     room.app = Hub::open(&room.files.0, &room.files.0.join("offline")).unwrap();
-    room.keys("home ok");
+    room.keys("home down ok down ok");
     room.at("apps", "store");
     room.keys("ok ok ok");
     room.at("detail.scoreboard", "open");
-    room.keys("exit home ok ok");
+    room.keys("exit home ok");
     room.at("run.scoreboard.0.0.0", "button0");
-    room.keys("back down ok ok down down ok");
+    room.keys("back right ok ok down down ok");
     room.at("remove.scoreboard", "back");
     room.keys("ok");
     room.at("detail.scoreboard", "remove");
@@ -508,42 +541,39 @@ fn app_install_turn_off_reopen_without_catalog_and_remove() {
 }
 
 #[test]
-fn edited_favorites_survive_restarts_and_disappearing_pins() {
+fn moving_one_card_needs_confirmation_and_survives_a_restart() {
     let mut room = Room::new("favorites");
-    room.keys("home down down right right right ok");
-    room.at("edit", "hdmi1");
+    room.keys("home down ok ok");
+    room.at("edit", "store");
+    room.keys("ok down back");
+    room.at("edit", "store");
+    assert!(Library::load(&room.files.0).unwrap().pins.is_none());
     room.keys("ok down ok");
-    assert!(room.tv.notice().unwrap().contains("make room"));
-    room.keys("up ok down ok back");
-    room.at("watch", "edit");
+    room.at("edit", "store");
+    assert_eq!(
+        Library::load(&room.files.0).unwrap().pins.unwrap(),
+        ["inputs", "store"]
+    );
+    room.keys("back back");
+    room.at("watch", "settings");
     room.keys("exit");
     room.app = Hub::open(&room.files.0, &catalog()).unwrap();
-    room.keys("home down");
-    room.at("watch", "store");
-    let shelf = Library::load(&room.files.0).unwrap();
-    assert_eq!(
-        shelf.pins.unwrap(),
-        ["store", "guide", "assistant", "hdmi2"]
-    );
-    room.keys("right right right");
-    room.at("watch", "hdmi2");
-    room.send(json!({"order":"set","path":"devices/hdmi2/hide_input","value":"Hidden"}));
-    room.push("ok");
-    room.show();
-    room.at("watch", "store");
-    assert_eq!(room.orders, [Order::Show(Input::APP)]);
+    room.input("HDMI-5");
+    room.keys("home");
+    room.at("watch", "inputs");
+    room.keys("ok");
+    room.at("devices", "hdmi1");
 }
 
 #[test]
-fn the_remote_can_clear_every_pin_and_restore_the_three_defaults() {
+fn old_socket_shortcuts_migrate_once_and_defaults_can_be_restored() {
     let mut room = Room::new("defaults");
-    room.keys("home down down right right right ok");
-    room.at("edit", "hdmi1");
-    room.keys("down down down down down ok down down ok down ok");
-    assert_eq!(Library::load(&room.files.0).unwrap().pins, Some(Vec::new()));
-    room.keys("back up");
-    room.at("watch", "first");
-    room.keys("ok up up ok");
+    let old = json!({"pins":["hdmi1", "hdmi5", "guide", "store"], "assistant":false, "apps":[]});
+    fs::write(room.files.0.join("library.json"), old.to_string()).unwrap();
+    room.app = Hub::open(&room.files.0, &catalog()).unwrap();
+    room.keys("home down ok ok");
+    room.at("edit", "inputs");
+    room.keys("down down ok");
     room.at("defaults", "back");
     room.keys("ok");
     room.at("edit", "defaults");
@@ -553,19 +583,19 @@ fn the_remote_can_clear_every_pin_and_restore_the_three_defaults() {
     room.keys("down");
     let blocked = room.request(json!({"order":"press","key":"ok","seen":before,"by":"assistant"}));
     assert_eq!(blocked[0]["why"], "the screen has changed");
-    assert_eq!(Library::load(&room.files.0).unwrap().pins, Some(Vec::new()));
+    assert_eq!(
+        Library::load(&room.files.0).unwrap().pins.unwrap(),
+        ["inputs", "store"]
+    );
     let seen = room.request(json!({"order":"screen"}))[0]["screen"]["mark"].clone();
     room.send(json!({"order":"press","key":"ok","seen":seen,"by":"assistant"}));
     room.show();
-    room.at("edit", "hdmi1");
+    room.at("edit", "store");
     assert!(fs::read_dir(&room.files.0).unwrap().next().is_none());
     room.keys("back exit");
     room.input("HDMI-5");
     room.keys("home");
-    room.at("watch", "apps");
-    assert_eq!(room.frame().hub.unwrap().page.about, "Lumo Hub");
-    room.keys("down right right");
-    room.at("watch", "assistant");
+    room.at("watch", "store");
 }
 
 #[test]
@@ -574,7 +604,7 @@ fn a_full_library_survives_a_whole_new_catalog_and_can_be_emptied_by_remote() {
     let original = common::Scratch::new("original-offers");
     capacity::supply(&original.0, 'a');
     room.app = Hub::open(&room.files.0, &original.0).unwrap();
-    room.keys("home down ok");
+    room.keys("home ok");
     for i in 1..=MAX_APPS {
         let id = capacity::id('a', i);
         room.at("store", &id);
@@ -591,7 +621,7 @@ fn a_full_library_survives_a_whole_new_catalog_and_can_be_emptied_by_remote() {
     let replacement = common::Scratch::new("replacement-offers");
     capacity::supply(&replacement.0, 'b');
     room.app = Hub::open(&room.files.0, &replacement.0).unwrap();
-    room.keys("home down ok");
+    room.keys("home down ok down ok up up ok");
     assert_eq!(room.frame().hub.unwrap().page.rows.len(), 2 * MAX_APPS);
     room.keys("up up");
     let new = capacity::id('b', MAX_APPS);
@@ -599,15 +629,16 @@ fn a_full_library_survives_a_whole_new_catalog_and_can_be_emptied_by_remote() {
     room.keys("ok ok");
     room.at(&format!("detail.{new}"), "install");
     assert!(room.tv.notice().unwrap().contains("make room"));
-    room.keys("exit home ok");
+    room.keys("exit home");
     for _ in 1..MAX_APPS {
-        room.keys("down");
+        room.keys("right");
     }
     let last = capacity::id('a', MAX_APPS);
-    room.at("apps", &format!("app.{last}"));
+    room.keys("down up");
+    room.at("watch", &format!("app.{last}"));
     room.keys("ok ok");
     room.at(&format!("run.{last}.1.1.0"), "button0");
-    room.keys("exit home down ok");
+    room.keys("back right ok");
     for i in 1..=MAX_APPS {
         room.at("store", &capacity::id('a', i));
         room.keys("ok down down ok");
@@ -617,7 +648,7 @@ fn a_full_library_survives_a_whole_new_catalog_and_can_be_emptied_by_remote() {
     room.at("store", &capacity::id('b', 1));
     assert!(fs::read_dir(&room.files.0).unwrap().next().is_none());
     room.keys("exit");
-    room.at("watch", "apps");
+    room.at("watch", "store");
 }
 
 #[test]
@@ -629,14 +660,76 @@ fn catalog_ids_cannot_turn_an_app_into_a_named_input() {
     offer["id"] = "hdmi1".into();
     fs::write(supply.0.join("hdmi1.lumo"), offer.to_string()).unwrap();
     room.app = Hub::open(&room.files.0, &supply.0).unwrap();
-    room.keys("home down ok");
+    room.keys("home ok");
     let hub = room.frame().hub.unwrap();
     assert_eq!(hub.page.rows[0].title, "Quick Count");
     room.keys("ok ok ok");
     room.at("run.hdmi1.0.0.0", "button0");
     room.keys("exit");
-    room.at("watch", "apps");
+    room.at("watch", "app.hdmi1");
     assert_eq!(room.orders, [Order::Show(Input::APP)]);
+}
+
+#[test]
+fn only_an_open_opted_in_package_suspends_automatic_power_off() {
+    use lumo_base::settings::general::SLEEP_TIMER;
+    use lumo_hub::library::{Catalog, Installed};
+
+    let mut room = Room::new("display");
+    let mut app = Catalog::load(&catalog())
+        .offers
+        .remove("scoreboard")
+        .unwrap();
+    app.keep_awake = true;
+    let library = Library {
+        apps: vec![Installed { app, enabled: true }],
+        ..Default::default()
+    };
+    library.save(&room.files.0).unwrap();
+    room.app = Hub::open(&room.files.0, &catalog()).unwrap();
+    room.keys("home ok");
+    room.at("run.scoreboard.0.0.0", "button0");
+    room.now += Duration::from_secs(11 * 60);
+    assert_eq!(room.tv.pass(room.now), None);
+    assert!(room.tv.hub_ready());
+    room.at("run.scoreboard.0.0.0", "button0");
+    room.tv.change(&SLEEP_TIMER, 1, room.now);
+    assert_eq!(
+        room.tv.pass(room.now + Duration::from_secs(30 * 60)),
+        Some(Order::Off)
+    );
+
+    let mut room = Room::new("return");
+    library.save(&room.files.0).unwrap();
+    room.app = Hub::open(&room.files.0, &catalog()).unwrap();
+    room.keys("home ok back");
+    room.at("watch", "app.scoreboard");
+    // A device polling a stationary mouse is not user activity.
+    room.tv.hid(
+        lumo_base::hid::Event::Motion { dx: 0, dy: 0 },
+        room.now + Duration::from_secs(8 * 60),
+    );
+    assert_eq!(
+        room.tv.pass(room.now + Duration::from_secs(10 * 60)),
+        Some(Order::Off)
+    );
+}
+
+#[test]
+fn an_ordinary_app_needs_a_key_or_real_input_to_stay_on() {
+    let mut room = Room::new("activity");
+    room.keys("home ok down down ok ok ok");
+    room.at("run.scoreboard.0.0.0", "button0");
+    room.now += Duration::from_secs(8 * 60);
+    room.tv
+        .hid(lumo_base::hid::Event::Motion { dx: 1, dy: 0 }, room.now);
+    room.now += Duration::from_secs(8 * 60);
+    assert_eq!(room.tv.pass(room.now), None);
+    room.keys("down");
+    room.now += Duration::from_secs(8 * 60);
+    assert_eq!(room.tv.pass(room.now), None);
+    room.now += Duration::from_secs(2 * 60);
+    assert_eq!(room.tv.pass(room.now), Some(Order::Off));
 }
 
 #[test]
@@ -646,7 +739,7 @@ fn changed_areas_produce_the_same_screen_as_a_fresh_draw() {
     let mut canvas = Canvas::new();
     let steps = [
         "home right ok down up back left ok down up back exit",
-        "home down ok down down ok ok ok",
+        "home ok down down ok ok ok",
         "ok ok ok ok ok ok ok ok ok ok down ok down ok down ok up ok",
         "down down down ok down ok back back back down right right right ok",
         "down down down down down down down down up up ok up up up up up up up up",
@@ -746,11 +839,11 @@ fn a_paired_shortcut_only_opens_the_presented_enabled_package() {
     room.answer_pages();
     room.tv.web_offers(None);
     room.show();
-    room.at("watch", "apps");
+    room.at("watch", "store");
     // Install through the ordinary store. Back to the input, then
     // select the package using only the phone protocol.
-    room.keys("home down ok down down ok ok exit");
-    room.at("watch", "apps");
+    room.keys("home ok down down ok ok exit");
+    room.at("watch", "app.scoreboard");
     room.input("HDMI-1");
     room.socket(1);
     let ticket = room.request(launch)[0]["ticket"].clone();
@@ -758,7 +851,7 @@ fn a_paired_shortcut_only_opens_the_presented_enabled_package() {
     room.answer_pages();
     room.tv.web_offers(None);
     room.show();
-    room.at("apps", "app.scoreboard");
+    room.at("watch", "app.scoreboard");
     let state = room.request(json!({"order":"state"}))[0]["state"].clone();
     assert_eq!(state["shortcut"], json!({"ticket":ticket,"ready":true}));
     assert!(state["foreground"].is_null());
@@ -772,11 +865,11 @@ fn a_paired_shortcut_only_opens_the_presented_enabled_package() {
     );
     assert_eq!(room.request(confirm)[0]["failed"], "app");
     room.keys("back");
-    room.at("apps", "app.scoreboard");
+    room.at("watch", "app.scoreboard");
     room.keys("back");
-    room.at("watch", "apps");
+    room.at("watch", "app.scoreboard");
     room.keys("exit");
-    room.at("watch", "apps");
+    room.at("watch", "app.scoreboard");
     assert_eq!(
         room.orders,
         [
@@ -784,6 +877,43 @@ fn a_paired_shortcut_only_opens_the_presented_enabled_package() {
             Order::Show(hdmi(1)),
             Order::Show(Input::APP)
         ]
+    );
+}
+
+#[test]
+fn pointer_opens_settings_and_previews_a_new_order_before_saving() {
+    use lumo_base::controller::Press;
+    use lumo_base::hid::{Button as Mouse, Event};
+    let mut room = Room::new("pointer-edit");
+    room.keys("home right");
+    let mut view = View::new();
+    let mut canvas = Canvas::new();
+    let mut click = |room: &mut Room, dx, dy| {
+        let frame = room.frame();
+        for _ in 0..4 {
+            room.now += Duration::from_millis(300);
+            view.draw(&mut canvas, &frame, room.now);
+        }
+        lumo_base::screen::acknowledge(&mut room.tv, &view, &frame, None);
+        room.tv.hid(Event::Motion { dx, dy }, room.now);
+        for press in [Press::Down, Press::Up] {
+            room.tv.hid(Event::Button(Mouse::Left, press), room.now);
+        }
+        room.show();
+    };
+    click(&mut room, 738, 423); // Settings at 1698, 963.
+    room.at("tools", "edit");
+    click(&mut room, -798, -647); // Favorites at 900, 316.
+    room.at("edit", "store");
+    click(&mut room, 1, 0); // Pick up the store.
+    click(&mut room, 0, 102); // Move it into the second slot.
+    room.at("edit", "store");
+    assert_eq!(room.frame().hub.unwrap().focus, Some(1));
+    assert!(Library::load(&room.files.0).unwrap().pins.is_none());
+    click(&mut room, 1, 0); // Confirm the displayed order.
+    assert_eq!(
+        Library::load(&room.files.0).unwrap().pins.unwrap(),
+        ["inputs", "store"]
     );
 }
 
@@ -802,7 +932,7 @@ fn pointer_chooses_a_drawn_card_and_cannot_activate_its_replacement() {
     }
     lumo_base::screen::acknowledge(&mut room.tv, &view, &frame, None);
     let mouse = |p| Event::Button(Mouse::Left, p);
-    room.tv.hid(Event::Motion { dx: -410, dy: -78 }, room.now);
+    room.tv.hid(Event::Motion { dx: 430, dy: -78 }, room.now);
     room.tv.hid(mouse(Press::Down), room.now);
     room.tv.hid(mouse(Press::Up), room.now);
     room.show();

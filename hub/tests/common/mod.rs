@@ -105,6 +105,7 @@ impl Room {
     }
     pub fn show(&mut self) {
         self.answer_pages();
+        self.tv.web_offers(None);
         self.tv.presented(&self.frame());
     }
     pub fn keys(&mut self, keys: &str) {

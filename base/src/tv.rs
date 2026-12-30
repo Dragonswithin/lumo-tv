@@ -647,6 +647,19 @@ impl Tv {
         }
     }
 
+    /// Only real, accepted input counts as use. Remote keys, local
+    /// keyboards and pointers can all dismiss the last-minute warning.
+    fn app_activity(&mut self, now: Instant) -> bool {
+        self.casting.used(now);
+        if self.listening {
+            // With the screen off the person cannot see a warning.
+            self.timers.used(now);
+            false
+        } else {
+            self.timers.key(now)
+        }
+    }
+
     /// A key went down.
     pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
         self.pointer.hide();
@@ -668,11 +681,7 @@ impl Tv {
                 _ => None,
             };
         }
-        self.casting.used(now);
-        if self.listening {
-            // Nobody can see a warning, so the key does what it always does.
-            self.timers.used(now);
-        } else if self.timers.key(now) && !matches!(key, Key::Power | Key::Off) {
+        if self.app_activity(now) && !matches!(key, Key::Power | Key::Off) {
             self.say("The TV stays on.", now);
             return None;
         }
@@ -752,7 +761,10 @@ impl Tv {
             // Audio-only playback can have no TV signal for hours. A menu
             // or an idle Hub is still subject to the no-signal timer.
             self.film.is_shown = self.film_active();
-            self.timers.picture(self.film.is_shown, now);
+            // A clock can keep the TV awake without pretending to be
+            // a movie. The separate sleep timer still takes priority.
+            self.timers
+                .picture(self.film.is_shown || self.app_keeps_awake(), now);
             self.ensure_input_choice(now);
         }
         self.timers.unneeded(self.casting.unneeded());

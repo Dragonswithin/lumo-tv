@@ -7,7 +7,7 @@ path](../line/src/cast/media.rs) and keeps library information out of
 Hub. See the [client and tests](../player/README.md).
 
 The reference TV uses [native Player for both Jellyfin and Immich](changes/player-install.md#two-signed-in-libraries).
-Open Home → Apps → Lumo Player. In Lumo Remote, open
+Choose **Lumo Player** on the first Hub page. In Lumo Remote, open
 **Shortcuts → Add shortcut → Installed apps** on the paired TV.
 Tap **Lumo Player** to open it or **Pin** to keep it on the remote.
 In the [newer Android source](phone-api.md#apps-on-the-shortcuts-page)
@@ -543,7 +543,7 @@ receiver still need independent measurements.
 ## Using Player in development
 
 * On a compatible build turn on Networking, Lumo Hub and Lumo
-  Player in System. Open Home → Apps → Lumo Player. A Hub or
+  Player in System. Open Home → Lumo Player. A Hub or
   app lock applies before the server page opens.
 * Choose Jellyfin to set it up. [Find Servers](../player/README.md#finding-a-server) has first focus there.
   OK starts the local search. Down opens the manual route. A failed

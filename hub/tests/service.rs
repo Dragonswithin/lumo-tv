@@ -206,7 +206,7 @@ fn sample_mcp_inspects_and_plays_data_without_installing_anything() {
     assert_eq!(status["source"], "lumohub");
     assert_eq!(status["source_name"], "Lumo Hub");
     assert!(status.get("retained").is_none());
-    assert_eq!(status["defaults"], json!(["store", "guide", "assistant"]));
+    assert_eq!(status["defaults"], json!(["tv.player", "store", "inputs"]));
     let list = mcp.tool("hub_catalog", json!({}));
     let packages = list["apps"].as_array().unwrap();
     assert_eq!(packages.len(), 3);
@@ -268,18 +268,18 @@ fn live_access_needs_the_switch_a_fresh_plan_and_an_explicit_confirmation() {
     assert_eq!(tools["tools"].as_array().unwrap().len(), 6);
     assert_eq!(tools["tools"][5]["annotations"]["readOnlyHint"], false);
     for pins in [
-        json!(["hdmi2", "hdmi2"]),
+        json!(["store", "store"]),
         json!(["app.scoreboard"]),
         json!(["hdmi6"]),
         json!([0]),
     ] {
         assert!(mcp.tool("plan_favorites", json!({"favorites":pins}))["error"].is_string());
     }
-    let stale = mcp.plan(json!(["guide"]));
+    let stale = mcp.plan(json!(["inputs"]));
     choose(root, "assistant", Choice::Switch(false));
     choose(root, "assistant", Choice::Switch(true));
     assert_eq!(mcp.apply(&stale, true)["error"], "changed");
-    let pins = json!(["guide", "hdmi2", "assistant"]);
+    let pins = json!(["inputs", "store", "tv.player"]);
     let plan = mcp.plan(pins.clone());
     assert_eq!(mcp.apply(&plan, false)["error"], "confirmation_required");
     assert!(mcp.tool("hub_status", json!({}))["favorites"].is_null());
