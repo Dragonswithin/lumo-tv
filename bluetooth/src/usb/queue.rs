@@ -242,10 +242,20 @@ fn receive(
         {
             return Err(ErrorKind::NotConnected.into());
         }
-        // Check the stop signal again even if completions never run dry.
-        let ready = if n == 0 { 0 } else { COUNT };
-        for _ in 0..ready {
-            let Some(i) = queue.reap()? else { break };
+        // Even a poll timeout can be followed by a completion before
+        // this thread runs again. Only an empty reap establishes idle
+        // time, and only up to the instant before that check. A full
+        // batch returns to poll so that shutdown still takes priority.
+        for _ in 0..COUNT {
+            let seen = Instant::now();
+            let Some(i) = queue.reap()? else {
+                for pipe in &mut pipes {
+                    if !pipe.expire(seen, out)? {
+                        return Ok(());
+                    }
+                }
+                break;
+            };
             let order = queue.slots[i].order;
             let data = queue.slots[i].take();
             let reason = if i < EVENTS {
@@ -261,13 +271,6 @@ fn receive(
                 .deliver(order, data, out, Instant::now())
                 .inspect_err(|_| diagnostics::failed(reason))?
             {
-                return Ok(());
-            }
-        }
-        // Reap completions already waiting before judging a gap. Even
-        // steady traffic on one endpoint cannot hide an idle other one.
-        for pipe in &mut pipes {
-            if !pipe.expire(Instant::now(), out)? {
                 return Ok(());
             }
         }

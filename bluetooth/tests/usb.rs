@@ -346,6 +346,10 @@ pub unsafe fn ioctl<T>(fd: i32, request: system::c_ulong, arg: *mut T) -> i32 {
         assert!(queue.posted[pipe].len() < [16, 4][pipe]);
         queue.posted[pipe].push_back(id);
         queue.submitted += 1;
+        if bus.case == "busy" && (1..=24).contains(&queue.reaped) {
+            let number = queue.reaped + 16;
+            assert!(queue.arrival(Ok(busy::piece(number))));
+        }
     } else if request == usb::DISCARD as system::c_ulong {
         for pipe in &mut queue.posted {
             if let Some(index) = pipe.iter().position(|other| *other == id) {
@@ -437,6 +441,10 @@ fn usb_child() {
         std::process::exit(0);
     }
     let (wire, reader) = opened.unwrap();
+    if bus.case == "busy" {
+        busy::run(bus, &wire, || reader.finish().unwrap());
+        std::process::exit(0);
+    }
     let control = UnixStream::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
     let (mut parent, remote) = UnixStream::pair().unwrap();
     let flags = transport::Frame::Mode(transport::INPUTS | transport::AWAKE);
@@ -503,11 +511,13 @@ fn check(case: &str) {
         .current_dir(&path)
         .stdin(Stdio::from(OwnedFd::from(worker)))
         .stdout(Stdio::null())
-        .stderr(if interleaved_count(case).is_some() || case == "missing" {
-            Stdio::piped()
-        } else {
-            Stdio::inherit()
-        })
+        .stderr(
+            if interleaved_count(case).is_some() || matches!(case, "missing" | "busy") {
+                Stdio::piped()
+            } else {
+                Stdio::inherit()
+            },
+        )
         .spawn()
         .unwrap();
     base.set_read_timeout(Some(Duration::from_millis(40)))
@@ -549,6 +559,10 @@ fn check(case: &str) {
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(_) => panic!("unexpected read error"),
         }
+        if case == "busy" {
+            enforce_deadline(&mut child);
+            continue;
+        }
         if case != "partial" && !searched && start.elapsed() >= Duration::from_millis(250) {
             rx.get_mut().write_all(b"search\n").unwrap();
             searched = true;
@@ -584,7 +598,21 @@ fn check(case: &str) {
     println!(
         "{case} listen={listening} failed={failed} stop={stopped} EOF_ms={eof} exit={code} active={active}"
     );
-    if case == "partial" {
+    if case == "busy" {
+        let mut report = [0; end::SIZE];
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_exact(&mut report)
+            .unwrap();
+        assert_eq!(
+            &report[56..60],
+            &0u32.to_le_bytes(),
+            "idle despite a waiting completion"
+        );
+        assert_eq!(code, 0, "incomplete report");
+    } else if case == "partial" {
         assert!(!listening && !stopped && !active && code == 0);
     } else if matches!(case, "refused" | "disabled") {
         assert!(failed && !listening && !stopped && code == 1);
@@ -659,4 +687,12 @@ fn interleaved_events() {
 #[ignore = "sixty seconds at 200 split reports and 200 short events per second"]
 fn interleaved_traffic() {
     check("interleaved_traffic");
+}
+
+#[path = "usb/busy.rs"]
+mod busy;
+
+#[test]
+fn a_full_inbox_must_not_expire_a_ready_completion() {
+    check("busy");
 }
