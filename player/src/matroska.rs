@@ -8,7 +8,7 @@ mod ebml;
 #[cfg(test)]
 mod tests;
 mod tracks;
-use crate::library::Data;
+use crate::library::{Data, File};
 pub use block::Packet;
 use ebml::{Element, Fields, Reader, child, integer};
 use lumo_line::cast::media::PICTURE;
@@ -85,7 +85,20 @@ fn index(mut data: &[u8], track: u64) -> Result<Vec<(u64, u64)>> {
     Ok(found)
 }
 
+/// Immich offers a file with no track listing. The title check
+/// distinguishes unsupported sound from a film with no sound.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HomeSound {
+    Preview,
+    First,
+    None,
+}
+
 impl Movie {
+    pub(crate) fn home(file: Box<dyn File>, sound: HomeSound) -> Result<(Self, bool)> {
+        Self::read(Selection::Home(sound), 0, ebml::Input::File(file))
+    }
+
     pub fn open(data: Data) -> Result<Self> {
         let (selection, base, input) = match data {
             Data::File { file, sound } => (Selection::File(sound), 0, ebml::Input::File(file)),
@@ -94,8 +107,12 @@ impl Movie {
                 i64::try_from(zero.as_nanos()).map_err(|_| bad())?,
                 ebml::Input::Stream(stream),
             ),
-            Data::Mp4(_) => return Err(unsupported()),
+            Data::Mp4(_) | Data::Matroska(_) => return Err(unsupported()),
         };
+        Self::read(selection, base, input).map(|(movie, _)| movie)
+    }
+
+    fn read(selection: Selection, base: i64, input: ebml::Input) -> Result<(Self, bool)> {
         let mut input = Reader::new(input);
         let head = input
             .head(None)?
@@ -141,7 +158,7 @@ impl Movie {
                         return Err(bad());
                     }
                     let data = input.take(field, 1024 * 1024)?;
-                    let found = Tracks::read(&data, selection)?;
+                    let (found, only_picture) = Tracks::read(&data, selection)?;
                     if webm
                         && !matches!(
                             found.video.format,
@@ -150,14 +167,15 @@ impl Movie {
                     {
                         return Err(unsupported());
                     }
-                    tracks = Some(found);
+                    tracks = Some((found, only_picture));
                 }
                 CUES => {
                     cues = Some(field.start);
                     input.skip(field)?;
                 }
                 CLUSTER => {
-                    return Ok(Self {
+                    let (tracks, only_picture) = tracks.ok_or_else(bad)?;
+                    let movie = Self {
                         input,
                         segment: start,
                         end: segment.end,
@@ -166,13 +184,14 @@ impl Movie {
                         first: field.start,
                         cues,
                         index: Vec::new(),
-                        tracks: tracks.ok_or_else(bad)?,
+                        tracks,
                         cluster: Some(Cluster {
                             end: field.end,
                             time: None,
                         }),
                         queued: VecDeque::new(),
-                    });
+                    };
+                    return Ok((movie, only_picture));
                 }
                 _ => input.skip(field)?,
             }

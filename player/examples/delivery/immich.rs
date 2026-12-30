@@ -184,8 +184,8 @@ pub fn check() {
     plays(&mut library, hevc, [360, 640], false, 75);
     let turn = "This video needs a rotated copy from Immich to play upright.";
     assert_eq!(library.title(&h264.id), Err(turn));
-    let form = "This TV cannot play the form in which the server has this video.";
-    assert_eq!(library.title(&other.id), Err(form));
+    // A non-MP4 with the sound first should be seekable in both modes.
+    plays(&mut library, other, [640, 360], true, 25);
 
     let [long, wide, turned] = [&harbor[0], &harbor[1], &harbor[2]];
     let (above, below) = ([50, 20], [50, 80]);
@@ -229,6 +229,6 @@ pub fn check() {
     // Another photo than those that are still here. The key is worth nothing any more.
     assert!(old.picture(&small(&harbor[3])).is_none());
     println!(
-        "Player signed in to Immich, found every list, showed five photos upright and played two videos, and its key ended with the sign-out."
+        "Player signed in to Immich, found every list, showed five photos upright and played three videos, and its key ended with the sign-out."
     );
 }

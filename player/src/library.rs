@@ -288,6 +288,9 @@ pub enum Data {
     /// A self-contained file whose sample index has already been
     /// checked while the server can still offer another container.
     Mp4(Box<crate::mp4::Movie>),
+    /// A seekable home video with its first sound track or just its
+    /// picture. Checked on the same range that will supply the packets.
+    Matroska(Box<crate::matroska::Movie>),
     /// The original Matroska file with all its tracks, at any place.
     File {
         file: Box<dyn File>,

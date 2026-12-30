@@ -58,6 +58,7 @@ impl Movie {
     fn open(data: Data) -> Result<Self> {
         match data {
             Data::Mp4(movie) => Ok(Self::Mp4(movie)),
+            Data::Matroska(movie) => Ok(Self::Matroska(movie)),
             data => Ok(Self::Matroska(Box::new(matroska::Movie::open(data)?))),
         }
     }
@@ -115,7 +116,12 @@ impl Feed {
         if wish.video_only {
             // Verify the actual demuxer before the first message. Another
             // container, stream or edition has no such guarantee.
-            if !matches!(&data, Data::Mp4(movie) if movie.tracks.sound.is_none()) {
+            let quiet = match &data {
+                Data::Mp4(movie) => movie.tracks.sound.is_none(),
+                Data::Matroska(movie) => movie.tracks.sound.is_none(),
+                _ => false,
+            };
+            if !quiet {
                 return Err(REFUSED);
             }
             return Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED));

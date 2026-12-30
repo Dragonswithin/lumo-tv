@@ -64,7 +64,7 @@ def film(folder):
     h264 = ("-pix_fmt", "yuv420p", "-c:v", "libx264", "-g", "25")
     # The sound is the first track.
     make("film.mp4", *picture, *tone, "-map", "1:a", "-map", "0:v", *h264, "-c:a", "aac")
-    make("other.mkv", *picture, *h264)
+    make("other.mkv", *picture, *tone, "-map", "1:a", "-map", "0:v", *h264, "-c:a", "aac")
     # Two phones that somebody has held upright. A browser needs a copy only of the first one.
     make("lying.mp4", *picture, "-pix_fmt", "yuv420p", "-c:v", "libx265", "-x265-params", "log-level=error", "-tag:v", "hvc1")
     make("hevc.mp4", "-display_rotation", "90", "-i", str(folder / "lying.mp4"), "-c", "copy")

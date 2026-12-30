@@ -1252,3 +1252,24 @@ timestamps 0, 8, 34 and 42 ms. The end was 68 ms. Three consecutive
 sequence. Sustained 60 fps passed. A step of 1,499 ticks at 90 kHz
 across 60 pictures failed. A title can explain a rate refusal
 separately from a frame too tall or wide for the AVC decoder.
+
+## Home videos in other containers
+
+The first native photo client tried an MP4 index for every video.
+Even a working Matroska file was rejected. The catalog describes
+the upload, and Immich can send a different file. Check the
+signature of the actual range response on every open. Keep its
+prefix available for the selected reader. No new external decoder
+or service is required.
+
+A temporary Immich 4.0.1 server supplied the lab video in Matroska
+with AAC first. The file reader delivered 75 pictures and 141 sound
+frames. Play Without Sound delivered 75 pictures and no sound.
+Both supplied 25 pictures from a jump to the last second. A VP9
+WebM with Opus offers the picture alone in a synthetic track test.
+A track requiring projection failed. A file without a usable
+index can still be unable to seek. The reader never substitutes an
+audible stream for a picture-only request.
+
+No change to the server or TV decoder limits. Revert the home
+video container change to require MP4 again.

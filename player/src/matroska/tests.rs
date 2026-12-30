@@ -186,3 +186,67 @@ fn vp9_track_checks_size_speed_crop_and_colour() {
         );
     }
 }
+
+fn camera_file(webm: bool, audio: &[u8], extra: &[u8]) -> Vec<u8> {
+    let header = field(
+        0x1a45dfa3,
+        &field(0x4282, if webm { b"webm" } else { b"matroska" }),
+    );
+    let mut segment = field(SEGMENT, &[]);
+    segment[4] = 0xff;
+    let track = |n, codec: &[u8], more: &[u8]| {
+        field(
+            0xae,
+            &[
+                field(0xd7, &[n]),
+                field(0x83, &[n]),
+                field(0x86, codec),
+                more.to_vec(),
+            ]
+            .concat(),
+        )
+    };
+    let video = field(
+        0xe0,
+        &[field(0xb0, &[1, 64]), field(0xba, &[180]), extra.to_vec()].concat(),
+    );
+    let video = track(1, if webm { b"V_VP9" } else { b"V_MPEG4/ISO/AVC" }, &video);
+    let tracks = field(TRACKS, &[track(2, audio, &[]), video].concat());
+    [header, segment, tracks, cluster(10, false)].concat()
+}
+
+#[test]
+fn home_video_uses_the_first_sound_only_when_requested() {
+    let file = || Box::new(Cursor::new(camera_file(false, b"A_AAC", &[])));
+    for sound in [HomeSound::Preview, HomeSound::First, HomeSound::None] {
+        let (mut m, unheard) = Movie::home(file(), sound).unwrap();
+        assert!(!unheard);
+        assert_eq!(m.tracks.sound.is_none(), sound == HomeSound::None);
+        let mut heard = Vec::new();
+        while let Some(p) = m.packet().unwrap() {
+            heard.extend_from_slice(p.bytes());
+        }
+        assert_eq!(
+            heard,
+            if sound == HomeSound::None {
+                &b"ab"[..]
+            } else {
+                &b"acb"[..]
+            }
+        );
+    }
+}
+
+#[test]
+fn home_webm_keeps_the_picture_without_trying_to_play_opus() {
+    let file = || Box::new(Cursor::new(camera_file(true, b"A_OPUS", &[])));
+    let (movie, unheard) = Movie::home(file(), HomeSound::Preview).unwrap();
+    assert!(unheard && movie.tracks.sound.is_none());
+    assert!(Movie::home(file(), HomeSound::First).is_err());
+    let (movie, _) = Movie::home(file(), HomeSound::None).unwrap();
+    assert!(movie.tracks.sound.is_none());
+    for webm in [true, false] {
+        let transformed = camera_file(webm, b"A_AAC", &field(0x7670, &[]));
+        assert!(Movie::home(Box::new(Cursor::new(transformed)), HomeSound::None).is_err());
+    }
+}

@@ -2,7 +2,7 @@
 //! Identify tracks by Matroska track number. The server's selection
 //! is an index among internal streams, including unselected tracks.
 use super::ebml::{Fields, real};
-use super::{bad, unsupported};
+use super::{HomeSound, bad, unsupported};
 use lumo_line::cast::{sound, video};
 use std::collections::HashSet;
 use std::io::Result;
@@ -33,12 +33,13 @@ pub struct Tracks {
 pub(super) enum Selection {
     File(Option<usize>),
     Stream,
+    Home(HomeSound),
 }
 
 // Matroska Video and Colour elements (RFC 9559, section 5.1.4.1.28).
 // We draw the full coded rectangle, with square pixels and SDR colour.
 // Ask for conversion when a projection, crop or colour mapping is needed.
-fn vp9(v: &Fields<'_>, size: [u16; 2]) -> Result<video::Code> {
+fn rectangle(v: &Fields<'_>, size: [u16; 2]) -> Result<()> {
     if v.optional(0x54b2)?.unwrap_or(0) != 0
         || v.optional(0x54b0)?.is_some_and(|n| n != u64::from(size[0]))
         || v.optional(0x54ba)?.is_some_and(|n| n != u64::from(size[1]))
@@ -51,6 +52,11 @@ fn vp9(v: &Fields<'_>, size: [u16; 2]) -> Result<video::Code> {
             return Err(unsupported());
         }
     }
+    Ok(())
+}
+
+fn vp9(v: &Fields<'_>, size: [u16; 2]) -> Result<video::Code> {
+    rectangle(v, size)?;
     if let Some(raw) = v.get(0x55b0) {
         let color = Fields::read(raw)?;
         if !matches!(color.optional(0x55b2)?.unwrap_or(0), 0 | 8)
@@ -66,7 +72,7 @@ fn vp9(v: &Fields<'_>, size: [u16; 2]) -> Result<video::Code> {
 }
 
 impl Track {
-    fn read(number: u64, kind: u64, entry: &Fields<'_>) -> Result<Self> {
+    fn read(number: u64, kind: u64, entry: &Fields<'_>, home: bool) -> Result<Self> {
         // Compressed or encrypted tracks require a different reader.
         if entry.get(0x6d80).is_some()
             || entry.get(0xe2).is_some()
@@ -90,6 +96,11 @@ impl Track {
                     b"V_MPEGH/ISO/HEVC" => video::Code::Hevc,
                     _ => vp9(&v, size)?,
                 };
+                if home && code != video::Code::Vp9 {
+                    // No service conversion or rendering of a rotation on
+                    // this path. Reject a view that would come out wrong.
+                    rectangle(&v, size)?;
+                }
                 let max = code.rate(size).ok_or_else(unsupported)?;
                 if v.optional(0x9a)? == Some(1)
                     || entry
@@ -122,11 +133,13 @@ impl Track {
 }
 
 impl Tracks {
-    pub(super) fn read(data: &[u8], want: Selection) -> Result<Self> {
+    pub(super) fn read(data: &[u8], want: Selection) -> Result<(Self, bool)> {
         let tracks = Fields::read(data)?;
         let mut numbers = HashSet::new();
         let mut video = None;
         let mut sound = None;
+        let mut only_picture = false;
+        let home = matches!(want, Selection::Home(_));
         for (pos, raw) in tracks.all(0xae).enumerate() {
             let entry = Fields::read(raw)?;
             let number = entry.number(0xd7)?;
@@ -137,24 +150,43 @@ impl Tracks {
             let enabled = entry.optional(0xb9)?.unwrap_or(1) != 0;
             let asked = match want {
                 Selection::File(index) => index == Some(pos),
-                Selection::Stream => sound.is_none() && kind == 2 && enabled,
+                Selection::Home(HomeSound::None) => false,
+                Selection::Stream | Selection::Home(_) => {
+                    !only_picture && sound.is_none() && kind == 2 && enabled
+                }
             };
             if asked {
                 if kind != 2 || !enabled {
                     return Err(unsupported());
                 }
-                sound = Some(Track::read(number, kind, &entry)?);
+                // WebM commonly contains Opus. Check it only enough to
+                // offer a picture-only choice. This never selects a later
+                // audio track or removes one during ordinary playback.
+                if matches!(want, Selection::Home(HomeSound::Preview))
+                    && entry.get(0x6d80).is_none()
+                    && matches!(
+                        entry.need(0x86)?,
+                        b"A_OPUS" | b"A_VORBIS" | b"A_FLAC" | b"A_MPEG/L3"
+                    )
+                {
+                    only_picture = true;
+                } else {
+                    sound = Some(Track::read(number, kind, &entry, home)?);
+                }
             } else if kind == 1 && video.is_none() && enabled {
-                video = Some(Track::read(number, kind, &entry)?);
+                video = Some(Track::read(number, kind, &entry, home)?);
             }
         }
         if matches!(want, Selection::File(Some(_))) && sound.is_none() {
             return Err(unsupported());
         }
-        Ok(Self {
-            video: video.ok_or_else(unsupported)?,
-            sound,
-        })
+        Ok((
+            Self {
+                video: video.ok_or_else(unsupported)?,
+                sound,
+            },
+            only_picture,
+        ))
     }
 
     pub(super) fn named(&self, n: u64) -> Option<&Track> {

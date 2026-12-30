@@ -302,10 +302,10 @@ accounts saved. [On the source picker](changes/player-install.md#source-selectio
 both servers opened on the first try. A later
 [home video on the TV](changes/player-install.md#one-home-video-through-the-last-picture)
 reached the final picture with sound excluded. Other clips were
-refused before playback. A photo there is a
-picture in the graphics layer of Base, in 1080p like every page. Nothing
-of the video path is involved. A video takes the same way as an MP4 file
-from Jellyfin. On the TV, look at these things first:
+refused before playback. Photos use the 1080p graphics layer in
+Base. Videos use the same file readers as Jellyfin for MP4,
+[Matroska and WebM](changes/player-install.md#home-videos-in-other-containers).
+Further checks on the TV include
 
 * how long a photo takes after OK and after an arrow. The processor of
   the TV has to unpack a JPEG of about three million points. The ARM build took 0.11 s for a noisy one of 650 KB, but

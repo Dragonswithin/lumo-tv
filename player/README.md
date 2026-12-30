@@ -353,22 +353,21 @@ while it reads, on up to three of the four cores. It has to hold a
 progressive file as a whole, and one that needs more than 24 MB for that has
 no picture. Colors in Display P3, as from an iPhone, become sRGB.
 
-A video has a page with **Play**, and a slide show passes over it. Immich sends
-one file: its own copy if it has made one, or else the original. By
-default it makes a copy of everything that is not H.264 in 8 bits, in 720p.
-Player reads the index of that file before it shows the page, so the
-size there is the one that the TV gets. The jumps, the clock and
-the end are those of every other film. Three things are different from Jellyfin:
+A video opens its own page. Slideshows skip over videos. Immich may
+supply either its prepared copy or the original. Player reads the
+first bytes of the returned file and checks its tracks before showing
+Play. File names and catalog sizes can describe a different version.
 
 * The TV cannot turn a video. When a phone file needs a rotated
   copy, the title page explains why and offers Back and Try Again.
   Immich can supply an upright copy after the server converts it.
-* Video needs MP4 or MOV. AAC and Dolby Digital can play with the
-  picture. When the player recognizes an unsupported sound format
+* Player handles compatible MP4, Matroska and VP9 WebM. An AVI or
+  QuickTime file still needs a server copy. AAC, Dolby Digital and
+  Dolby Digital Plus can play with the picture. When the player recognizes an unsupported sound format
   such as Opus, a valid picture can still offer Play Without Sound.
   That choice omits the track from playback. Player does not ask for
   a conversion on demand.
-* Nobody remembers where somebody has stopped.
+* Immich does not save a playback position.
 
 `make check-player-immich` needs Docker and the images of Immich, its
 database and its queue. It downloads nothing and says which one is missing. The
@@ -378,11 +377,16 @@ Immich 4.0.1 and 3.4.3 refused a wrong password, showed every list without the
 trash, and gave five photos in the right size and upright,
 one of them turned by its EXIF note. A video with its sound as the first track
 and the copy of an upright HEVC video came with all pictures, also after a jump.
-An upright H.264 video and a Matroska file were refused with their reason.
+That build refused an upright H.264 video and a Matroska file.
 All of these files were made by FFmpeg, none by a phone. After the sign-out the old key opened
 nothing. This server had no machine learning and no people, so
 the search by content and the portraits have only been tried with
-answers of our own. No photo and no video has been on the TV yet.
+answers of our own.
+
+On December 30 a [real home video](../docs/changes/player-install.md#one-home-video-through-the-last-picture)
+finished on the TV, with sound excluded. Later the same 4.0.1 lab
+also passed [Matroska with audio first](../docs/changes/player-install.md#home-videos-in-other-containers).
+The physical and lab checks used separate libraries.
 
 ## One Jellyfin server per session
 
