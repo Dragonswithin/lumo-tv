@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One expendable process per uncached name. The guard owns the deadline
-//! and both firewall rulesets. This child has no filesystem calls after
+//! and `lumo-net` the rules for this user. This child has no filesystem calls after
 //! initialization and cannot pass descriptors back to the guard.
-use super::{LIMIT, Pinned, UID, transport, valid_name, wire};
+use super::{LIMIT, MODE, Pinned, UID, transport, valid_name, wire};
 use std::fs::{self, File};
 use std::io::{self, Error, ErrorKind};
 use std::net::IpAddr;
@@ -25,7 +25,7 @@ pub(super) fn spawn(pin: &Pinned, name: &str) -> io::Result<(Child, OwnedFd)> {
 
     let parent = process::id() as libc::pid_t;
     let mut cmd = Command::new("/proc/self/exe");
-    cmd.arg("--desktop-lookup")
+    cmd.arg(MODE)
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::from(worker))
@@ -112,7 +112,7 @@ fn isolate() -> io::Result<()> {
     Ok(())
 }
 
-/// Dispatch --desktop-lookup at the very start of the executable.
+/// `super::super::supervise` calls this at the very start of the program.
 pub fn worker() -> io::Result<()> {
     isolate()?;
     let mut random = File::open("/dev/urandom")?;

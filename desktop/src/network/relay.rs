@@ -73,8 +73,8 @@ fn task<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> io::Result
 }
 
 impl Relay {
-    /// Start inside the dedicated worker only, after installing both
-    /// firewall families, pinning its route epoch and dropping privileges.
+    /// Only in the relay's own process, see `process`, which has the user of its grant. The
+    /// routes stay the same until it ends.
     pub fn start(
         routes: Routes,
         grant: Grant,

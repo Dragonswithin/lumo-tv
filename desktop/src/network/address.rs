@@ -150,15 +150,6 @@ impl Routes {
         })
     }
 
-    /// Deny these hosts to both firewall identities, before any home grant.
-    pub fn forbidden_hosts(&self) -> &[IpAddr] {
-        &self.forbidden
-    }
-
-    pub(super) fn connected(&self) -> &[(IpAddr, u8)] {
-        &self.connected
-    }
-
     pub(super) fn families(&self) -> [bool; 2] {
         self.defaults
     }
@@ -280,7 +271,7 @@ mod tests {
             "10.2.3.0",
             "10.2.3.255",
         ] {
-            assert!(routes.forbidden_hosts().contains(&ip(name)), "{name}");
+            assert!(routes.forbidden.contains(&ip(name)), "{name}");
             assert!(!routes.check(ip(name), true), "{name}");
         }
         for name in [

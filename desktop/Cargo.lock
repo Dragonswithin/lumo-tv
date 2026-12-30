@@ -14,6 +14,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "lumo-line",
+ "lumo-net",
 ]
 
 [[package]]
@@ -21,4 +22,12 @@ name = "lumo-line"
 version = "0.1.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "lumo-net"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lumo-line",
 ]

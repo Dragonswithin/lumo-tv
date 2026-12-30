@@ -162,8 +162,17 @@ its files, which comes with the installer.
 - **The biggest risk is the old kernel.** A hole that a page can reach breaks
   every wall and gives root. The walls make that harder, not impossible.
 
-The rules for the network belong in `lumo-net`, one set for each user. They stay
-active when Lumo's firewall switch is off.
+**The way to the network.** `lumo-net` has one set of [rules](../net/src/going.rs)
+for each user, which stay active when Lumo's firewall switch is off. The desktop
+and its tabs may send nothing. For each tab
+[`network`](../desktop/src/network/mod.rs) starts one relay, which checks every
+address itself, and only while three things are true: the person allows it, the
+TV has a network, and `lumo-net` answers that its rules are in force. Each
+question for a name has a process of its own. Any change of the TV's network or
+of the permission ends all relays with their connections. New ones start with the
+new state. If `lumo-net` said no, the next question comes after 15 s.
+
+The relays work, but no tab is connected to them yet.
 
 ## What comes next
 
@@ -176,7 +185,7 @@ active when Lumo's firewall switch is off.
    which it doesn't do yet. Desktop must stay out of Base's table of programs,
    because Base deletes the folder of a missing one.
 3. Memory questions, standby and waiting updates.
-4. Network rules and the relay.
+4. Connecting the tabs with their relays, and the question about the Internet.
 5. The browser on the open web.
 6. Sound through Base, settings, and a small MCP server for assistants. Reading
    is separate from changing. It shows no typed text, window titles or file
@@ -244,6 +253,25 @@ are switched on but no page is installed: the window started 68 ms after the
 choice in the start menu, came back from the taskbar, and opened again after it
 was killed. The tab said that it had stopped, which is right without a page.
 After the end nothing was left.
+
+**The relays** in the same kind of guest, with the real `lumo-net`.
+`desktop/examples/relays.rs` stands in for the tabs, without a web engine. The
+name server, the websites and the device at home were programs on the computer.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| No permission | Refused within 9 ms. No packet, no question for a name, no process |
+| Internet allowed | The first page after 0.4 s, others in 14 to 19 ms. A relay has 284 KiB of its own |
+| A device at home, the TV itself, a name for both a website and a device | Refused. No packet to the device |
+| Home allowed, then taken away during a transfer | Nothing more to the device after the answer |
+| The network of a website becomes a part of the home, 8 times with two open connections | All ended within 21 ms. Until then at most one packet of 64 bytes and the reset went out, the last after 13 ms. Other pages came again after 0.3 s |
+| The same with IPv6, while a tab connects | Ended after 13 ms, then no further attempt |
+| `lumo-net` says no | Offline, without a relay. Pages came 13 s after it could say yes again |
+| `lumo-net` killed | Pages came as soon as it was back |
+| The program with the relays killed | No relay left, nothing sent any more |
+
+A finished connection over IPv6 can't be tested there, because the guest's
+virtual network chip leaves out a checksum.
 
 Not tested: the browser's tabs from the mounted image, keyboard and mouse of the
 TV, sound, `Return to Hub`, unsaved work, a real power cut, the PIN lock and

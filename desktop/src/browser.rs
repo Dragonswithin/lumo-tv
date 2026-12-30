@@ -14,7 +14,8 @@
 //! | `child` | What its first process does as root before the engine's launcher runs |
 //!
 //! Every tab has its own mounts and its own network, in which nothing is up. There is no way
-//! to the Internet or the home yet, `network` has the parts for it.
+//! to the Internet or the home yet. `network::Keeper` has the relays for it, but no tab is
+//! connected to one.
 mod broker;
 mod budget;
 mod child;

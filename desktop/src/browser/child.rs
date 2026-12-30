@@ -68,9 +68,11 @@ pub(crate) fn downloads(disk: &Path) -> Result<()> {
     )
 }
 
-/// Call first in main beside session::supervise(). Only the tab child takes this path. It
+/// Call first in main beside session::supervise(). It also starts the other processes of a
+/// tab, see `network::supervise`. Only the tab child takes the path in this file. It
 /// builds a small `/data` from the parts and hides the TV's own.
 pub fn supervise() -> Result<()> {
+    crate::network::supervise()?;
     if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new(MODE)) {
         return Ok(());
     }

@@ -7,6 +7,7 @@
 //! Only root gets an answer. So `lumo-desktop` asks, not the relay, which has its own user
 //! by then. `in_force` waits for the answer, up to the time that the caller allows. Never
 //! call it on the thread that carries pictures and input.
+use super::NET_USERS;
 use lumo_line::json::{self, Value};
 use std::io::{self, Error, ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
@@ -62,11 +63,11 @@ fn answer(line: &str) -> Option<io::Result<()>> {
     (text("done") == Some(ORDER)).then_some(Ok(()))
 }
 
-/// Ok only if `lumo-net` has said yes in time. `user` is the one that it must run as.
-fn ask(socket: &Path, user: u32, patience: Duration) -> io::Result<()> {
+/// Ok only if `lumo-net` has said yes in time. It must run as one of these users.
+fn ask(socket: &Path, users: &[u32], patience: Duration) -> io::Result<()> {
     let until = Instant::now() + patience;
     let mut stream = UnixStream::connect(socket)?;
-    if peer(&stream)? != user {
+    if !users.contains(&peer(&stream)?) {
         return Err(ErrorKind::PermissionDenied.into());
     }
     stream.set_write_timeout(Some(patience))?;
@@ -104,7 +105,7 @@ fn ask(socket: &Path, user: u32, patience: Duration) -> io::Result<()> {
 
 /// Ok if the rules are in force now. Anything else means that the desktop is offline.
 pub fn in_force() -> io::Result<()> {
-    ask(Path::new(SOCKET), 0, PATIENCE)
+    ask(Path::new(SOCKET), &NET_USERS, PATIENCE)
 }
 
 #[cfg(test)]
@@ -131,7 +132,7 @@ mod tests {
         });
         // SAFETY: this only reads the calling identity.
         let me = unsafe { libc::geteuid() };
-        let result = ask(&path, me, Duration::from_millis(300));
+        let result = ask(&path, &[0, me], Duration::from_millis(300));
         server.join().unwrap();
         std::fs::remove_file(path)?;
         result
@@ -158,11 +159,11 @@ mod tests {
     #[test]
     fn nobody_there_or_somebody_else_is_a_no() -> io::Result<()> {
         let path = std::env::temp_dir().join(format!("lumo-permit-{}-other", std::process::id()));
-        assert!(ask(&path, 0, PATIENCE).is_err());
+        assert!(ask(&path, &[0], PATIENCE).is_err());
         let _listener = UnixListener::bind(&path)?;
         // SAFETY: this only reads the calling identity.
         let another = unsafe { libc::geteuid() } + 1;
-        let error = ask(&path, another, PATIENCE).unwrap_err();
+        let error = ask(&path, &[another], PATIENCE).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
         std::fs::remove_file(path)
     }

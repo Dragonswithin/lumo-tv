@@ -2,11 +2,11 @@
 //! Guard owns a cache and two request channels for exactly one grant.
 //! The relay inherits only the other two ends. One re-exec per cache
 //! miss parses DNS as UID 26202. Its two possible peers are the pinned
-//! resolver (enforced by both OUTPUT filters) and the guard (one inherited
+//! resolver (enforced by the rules of `lumo-net`) and the guard (one inherited
 //! socket). No names or addresses in environment, argv or diagnostics.
 //!
-//! Install both rulesets before Guard::start. Replace the grant and rules
-//! on any route or resolver change, including loss of the default route.
+//! `Keeper` starts a guard only after a yes of `permit`. It replaces the grant and the
+//! guard on any route or resolver change, including loss of the default route.
 mod guard;
 mod packet;
 mod transport;
@@ -20,9 +20,8 @@ pub use worker::worker;
 use super::{
     Grant, Resolver,
     address::{Routes, valid_name},
-    connect, firewall,
+    connect,
 };
-use std::fmt::Write;
 use std::io::{self, ErrorKind};
 use std::net::IpAddr;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
@@ -33,6 +32,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 pub const UID: u32 = 26202;
+/// First argument of the search for a name, see `super::supervise`.
+pub(super) const MODE: &str = "--desktop-lookup";
 const LIMIT: Duration = Duration::from_secs(3);
 
 #[derive(Clone)]
@@ -52,31 +53,6 @@ impl Pinned {
             server,
             routes: routes.clone(),
         })
-    }
-
-    /// Combine the relay and resolver owner rules into one transaction.
-    pub fn rules(&self, ipv6: bool) -> String {
-        let mut text = firewall::rules(&self.routes, ipv6);
-        text.truncate(text.strip_suffix("COMMIT\n").unwrap().len());
-        text.push_str("-N LUMO-DESK-DNS\n");
-        if self.server.is_ipv6() == ipv6 {
-            for (protocol, matcher) in [(6, "tcp"), (17, "udp")] {
-                writeln!(
-                    text,
-                    "-A LUMO-DESK-DNS -d {} -p {protocol} -m {matcher} --dport 53 -j RETURN",
-                    self.server
-                )
-                .unwrap();
-            }
-        }
-        text.push_str("-A LUMO-DESK-DNS -j DROP\n");
-        writeln!(
-            text,
-            "-I OUTPUT 1 -m owner --uid-owner {UID} -j LUMO-DESK-DNS"
-        )
-        .unwrap();
-        text.push_str("COMMIT\n");
-        text
     }
 }
 
@@ -212,13 +188,6 @@ mod tests {
         for server in [own, "127.0.0.1".parse().unwrap(), "::1".parse().unwrap()] {
             assert!(Pinned::new(&routes, server).is_err());
         }
-        let p = Pinned::new(&routes, "192.168.1.1".parse().unwrap()).unwrap();
-        assert_eq!(p.rules(false).matches(" --dport 53 -j RETURN").count(), 2);
-        assert!(!p.rules(true).contains("--dport"));
-        for family in [true, false] {
-            let s = p.rules(family);
-            assert_eq!(s.matches("COMMIT\n").count(), 1);
-            assert!(s.contains("-A LUMO-DESK-DNS -j DROP\n"));
-        }
+        assert!(Pinned::new(&routes, "192.168.1.1".parse().unwrap()).is_ok());
     }
 }
