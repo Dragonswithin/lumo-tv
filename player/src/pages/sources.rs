@@ -145,7 +145,7 @@ impl Visit {
                 "Browse folders and supported media. The drive stays read only.",
                 "Browse folders for MP4, M4V, MOV, MKV and WebM videos.",
                 "Browse folders for JPEG and PNG photos.",
-                "Browse MP3, FLAC, WAV, M4A and AAC music.",
+                "Browse MP3, FLAC, Opus, WAV, M4A and AAC music.",
             ][i % 4];
             page.rows.push(
                 link(

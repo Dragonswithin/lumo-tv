@@ -2,6 +2,7 @@
 //! The same reader for a USB file and an original on a music server.
 //! Keep AAC on the TV's decoder. Only recognized audio files become stereo here.
 mod input;
+mod opus;
 #[cfg(test)]
 mod tests;
 // Use the same low-pass filter as our Cast receiver. Only the receiver
@@ -63,6 +64,7 @@ pub(super) enum Music {
     M4a,
     Mp3,
     Flac,
+    Opus,
     Wave,
 }
 
@@ -73,6 +75,7 @@ impl Music {
             "m4a" => Some(Self::M4a),
             "mp3" => Some(Self::Mp3),
             "flac" => Some(Self::Flac),
+            "ogg" | "oga" | "opus" => Some(Self::Opus),
             "wav" | "wave" => Some(Self::Wave),
             _ => None,
         }
@@ -128,6 +131,7 @@ impl Music {
             // The queue may open its next song before the previous one ends.
             let codec = match self {
                 Self::Flac => "FLAC",
+                Self::Opus => "Opus",
                 Self::Mp3 => "MP3",
                 Self::Adts | Self::M4a => "AAC",
                 Self::Wave => "WAV",
@@ -153,6 +157,11 @@ impl Music {
         let until = input.until.clone();
         let file = MediaSourceStream::new(Box::new(input), Default::default());
         let options = Default::default();
+        if matches!(self, Self::Opus) {
+            let ogg = symphonia::default::formats::OggReader::try_new(file, options)
+                .map_err(|_| bad())?;
+            return opus::song(Box::new(ogg), from, until);
+        }
         let format: Box<dyn FormatReader> = match self {
             Self::Mp3 => Box::new(MpaReader::try_new(file, options).map_err(|_| bad())?),
             Self::Flac => Box::new(FlacReader::try_new(file, options).map_err(|_| bad())?),

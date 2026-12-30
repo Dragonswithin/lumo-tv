@@ -7,7 +7,7 @@ license = "GPL-2.0-or-later"
 description = "Films from the owner's own server on Lumo TV"
 
 [dependencies]
-symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "pcm", "wav"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "ogg", "pcm", "wav"] }
 httparse = "1"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

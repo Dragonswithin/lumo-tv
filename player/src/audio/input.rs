@@ -205,6 +205,7 @@ impl Input {
         let (head, body) = match kind {
             Music::Mp3 => mp3(&mut file, length)?,
             Music::Flac => flac(&mut file, length)?,
+            Music::Opus => (Vec::new(), 0..length),
             Music::Wave => wave(&mut file, length)?,
             _ => return Err(bad()),
         };

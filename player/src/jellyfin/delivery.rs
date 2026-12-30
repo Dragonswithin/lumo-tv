@@ -83,6 +83,7 @@ fn songs(rate: u32, direct: bool) -> Value {
         profile["DirectPlayProfiles"] = json!([
             {"Type":"Audio", "Container":"mp3", "AudioCodec":"mp3"},
             {"Type":"Audio", "Container":"flac", "AudioCodec":"flac"},
+            {"Type":"Audio", "Container":"opus,ogg,oga", "AudioCodec":"opus"},
             {"Type":"Audio", "Container":"aac,adts,m4a,mp4", "AudioCodec":"aac"},
         ]);
         profile["CodecProfiles"][0]["Conditions"][0]["Value"] = "96000".into();
@@ -109,6 +110,7 @@ fn music_file(source: &Value) -> Option<Music> {
         .find_map(|format| match (format, codec) {
             ("mp3", "mp3") => Some(Music::Mp3),
             ("flac", "flac") => Some(Music::Flac),
+            ("opus" | "ogg" | "oga", "opus") => Some(Music::Opus),
             ("m4a" | "mp4", "aac") => Some(Music::M4a),
             ("aac" | "adts", "aac") => Some(Music::Adts),
             _ => None,
@@ -518,6 +520,11 @@ mod tests {
             {"Type":"Video"}, {"Type":"Audio","Codec":"aac","Channels":2,"SampleRate":48000}
         ]});
         assert!(matches!(music_file(&source), Some(Music::M4a)));
+        source["Container"] = "ogg,oga".into();
+        source["MediaStreams"][1]["Codec"] = "vorbis".into();
+        assert!(music_file(&source).is_none());
+        source["MediaStreams"][1]["Codec"] = "opus".into();
+        assert!(matches!(music_file(&source), Some(Music::Opus)));
         source["Container"] = "flac".into();
         assert!(music_file(&source).is_none());
         source["MediaStreams"][1]["Codec"] = "flac".into();
