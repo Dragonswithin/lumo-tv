@@ -25,6 +25,8 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::Instant;
 
+pub(crate) mod pointer;
+
 const PLAYER: &str = "/lumo/player";
 const BLUETOOTH: &str = "/lumo/bluetooth";
 const VOLUME: &str = "/lumo/volume";
@@ -41,6 +43,8 @@ pub struct Interface {
     pub pairing: Pairing,
     /// How much the assistants change at the moment.
     pub pace: mcp::Pace,
+    /// Recent touchpad requests across both transports. Only their times.
+    pub pointers: VecDeque<Instant>,
     pub device: Device,
 }
 
@@ -87,6 +91,9 @@ impl Interface {
         }
         if path == launch::PATH && method == "PUT" {
             return launch::reply(&mut *self.base, now, &request.body, None);
+        }
+        if path == pointer::PATH {
+            return Delivery::Now(pointer::answer(self, request, now));
         }
         let mut fields = Fields::new();
         let outcome = match method {

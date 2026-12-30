@@ -47,6 +47,7 @@
 //!   cannot see it, see `report`.
 //! - `{"order":"apps"}` lists installed app IDs, names, availability and locks.
 //! - `{"order":"volume-target"}` asks which output a volume key can control now.
+//! - `{"order":"pointer"}` reads availability. A batch from a paired phone is one gesture update.
 //! - `{"order":"transport"}` reads the current Player item for a paired phone.
 //!   Include its `id` and an `action` to control it, with `position_ms` only for a seek.
 //!   A successful action returns the same fields with the requested change.
@@ -185,7 +186,7 @@ pub fn only_asks(line: &str) -> bool {
         return false;
     };
     let order = fields.text("order").unwrap_or_default();
-    if matches!(order, "transport" | UPDATE) {
+    if matches!(order, "transport" | "pointer" | UPDATE) {
         return fields.0.len() == 1;
     }
     [
@@ -200,6 +201,7 @@ pub fn only_asks(line: &str) -> bool {
         "volume-target",
         "input",
         "input-counts",
+        "pointer-counts",
         "apps",
     ]
     .contains(&order)
@@ -234,6 +236,14 @@ impl Tv {
                 "quick-connect",
                 Value::Object(vec![("code", self.quick_connect_code().into())]),
             )),
+            // Local test totals only. No coordinates or per-controller history.
+            "pointer-counts" => Some((
+                "pointer-counts",
+                Value::Object(vec![
+                    ("moves", (self.touchpad_count() as i64).into()),
+                    ("travel", (self.touchpad_travel() as i64).into()),
+                ]),
+            )),
             "input-counts" => Some(("input-counts", self.input_counts())),
             "input" => Some(("input", self.shown_input().into())),
             "bluetooth-remote" => Some(("bluetooth-remote", self.remote_info())),
@@ -248,6 +258,11 @@ impl Tv {
         if outcome.is_ok() && order == UPDATE && fields.0.len() == 1 {
             let mode = if self.asleep { STANDBY } else { AWAKE };
             answer.push(Value::Object(vec![("power", mode.into())]).to_string());
+        }
+        if outcome.is_ok() && order == "pointer" {
+            answer.push(
+                Value::Object(vec![("pointer", self.pointer_available().into())]).to_string(),
+            );
         }
         if outcome.is_ok() && order == "transport" {
             answer.push(Value::Object(vec![("transport", self.player_transport(now))]).to_string());
@@ -349,9 +364,8 @@ impl Tv {
         let key = || key().ok_or("no such key");
         match order {
             "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
-            | "quick-connect" | "apps" | "bluetooth-remote" | "volume-target" | "input-counts" => {
-                Ok(None)
-            }
+            | "quick-connect" | "apps" | "bluetooth-remote" | "volume-target" | "input-counts"
+            | "pointer-counts" => Ok(None),
             // This is a separate order so rights::may never admits a
             // phone's regular "do" request through the updater's path.
             UPDATE if self.listening => Err("the screen is off"),
@@ -365,6 +379,15 @@ impl Tv {
             }
             UPDATE => Err("power changed during the update"),
             "transport" => self.transport_action(fields, now),
+            "pointer" if fields.0.len() == 1 => Ok(None),
+            "pointer" if fields.0.len() == 2 => {
+                let batch = fields
+                    .text("batch")
+                    .and_then(lumo_line::pointer::Batch::read)
+                    .ok_or(NO_VALUE)?;
+                self.touchpad(batch, now)
+            }
+            "pointer" => Err(NO_VALUE),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
                 let before = self.input;

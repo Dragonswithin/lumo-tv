@@ -30,6 +30,7 @@ const FOR_PHONES: &[&str] = &[
     "transport",
     "bluetooth-remote",
     "volume-target",
+    "pointer",
 ];
 /// `lumo-net` brings the time, and says why the TV is not in a network.
 pub const NET: u32 = 7347;
@@ -67,6 +68,7 @@ mod tests {
             "transport",
             "bluetooth-remote",
             "volume-target",
+            "pointer",
             "web",
             "graphics",
             "focus",
@@ -93,15 +95,20 @@ mod tests {
 
     #[test]
     fn each_program_has_only_its_own_orders() {
-        let counts = r#"{"order":"input-counts"}"#;
-        assert!(may(Some(ROOT), ROOT, counts));
-        assert!(!may(Some(PHONE), ROOT, counts));
-        assert!(!may(Some(NET), ROOT, counts));
-        assert_eq!(orders(ROOT).len(), 25);
+        for counts in [
+            r#"{"order":"input-counts"}"#,
+            r#"{"order":"pointer-counts"}"#,
+        ] {
+            assert!(may(Some(ROOT), ROOT, counts));
+            assert!(!may(Some(PHONE), ROOT, counts));
+            assert!(!may(Some(NET), ROOT, counts));
+        }
+        assert_eq!(orders(ROOT).len(), 26);
         assert!(!orders(PHONE).contains(&lumo_start::restart::UPDATE));
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
         assert!(phone.contains(&"transport"));
+        assert!(phone.contains(&"pointer"));
         assert!(phone.contains(&"volume-target"));
         assert_eq!(phone.len(), FOR_PHONES.len());
         for other in ["time", "receiver", "casting", "quick-connect"] {

@@ -2,7 +2,7 @@
 //! One private byte stream from Base. The LE peer is unknown until the
 //! ordinary HTTPS handler verifies an existing phone's right to control.
 //! A change of transport cannot open pairing, create a token or retry a key.
-use crate::api::Interface;
+use crate::api::{Interface, pointer};
 use crate::connection::Connection;
 use crate::phones::{Phone, Rights};
 use crate::reply::{Delivery, Fields, Refusal, Reply};
@@ -187,11 +187,14 @@ impl Counts {
         if let Some(n) = refused {
             *n = n.saturating_add(1);
         }
-        // Both Bluetooth clients already expect JSON on these two paths.
+        // Bluetooth clients expect length-delimited JSON on these paths.
         // The direct stream has no HTTP cache.
         let compact = reply.code == 200
             && status == "SUCCESS"
-            && matches!(reply.body["URI"].as_str(), Some(about::POWER | keys::PATH));
+            && matches!(
+                reply.body["URI"].as_str(),
+                Some(about::POWER | keys::PATH | pointer::PATH)
+            );
         let bytes = http::response(reply.code, &reply.body, last, compact);
         if let Some(start) = self.started.take() {
             let took = start.elapsed();
@@ -407,14 +410,21 @@ mod tests {
         assert!(!tv.is_handshaking());
         let mut lab = Lab::new("bt-length");
         let press = r#"{"KEYLIST":[{"CODESET":3,"CODE":8,"ACTION":"KEYPRESS"}]}"#;
+        let power = lab.ask("GET", about::POWER, "");
+        let key = lab.ask("PUT", keys::PATH, press);
+        let menu = r#"{"KEYLIST":[{"CODESET":4,"CODE":8,"ACTION":"KEYPRESS"}]}"#;
+        lab.ask("PUT", keys::PATH, menu);
+        let motion = r#"{"VERSION":1,"VISIT":1,"SEQ":1,"EVENTS":[{"T":"M","DX":1,"DY":0}]}"#;
         let mut counts = Counts::default();
         for (reply, expected) in [
+            (power, [(261, 283, 12), (204, 226, 9)]),
+            (key, [(166, 188, 8), (109, 131, 6)]),
             (
-                lab.ask("GET", about::POWER, ""),
-                [(261, 283, 12), (204, 226, 9)],
+                lab.ask("GET", pointer::PATH, ""),
+                [(205, 227, 9), (148, 170, 7)],
             ),
             (
-                lab.ask("PUT", keys::PATH, press),
+                lab.ask("PUT", pointer::PATH, motion),
                 [(166, 188, 8), (109, 131, 6)],
             ),
         ] {
@@ -450,7 +460,7 @@ mod tests {
             }
             counts.flushed(true);
         }
-        assert_eq!((counts.requests, counts.replies), (2, 2));
+        assert_eq!((counts.requests, counts.replies), (4, 4));
     }
 
     #[test]
@@ -568,24 +578,40 @@ mod tests {
         drop(silent);
 
         let token = lab.key().to_owned();
+        let assistant = lab
+            .interface
+            .phones
+            .add_assistant("local", "Reader")
+            .unwrap();
         let pipe = UnixStream::connect(path).unwrap();
         pipe.set_read_timeout(Some(FIRST)).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let client = std::thread::spawn(move || {
             let tls = ClientConnection::new(phone, ServerName::from(Ipv4Addr::LOCALHOST)).unwrap();
             let mut s = BufReader::new(StreamOwned::new(tls, Client(pipe, FromBase::default())));
-            for (path, key, status) in [
-                ("/state/device/power_mode", "", 403),
-                (pairing::START, token.as_str(), 403),
-                ("/state/device/power_mode", token.as_str(), 200),
-                ("/lumo/player", token.as_str(), 200),
+            let menu = r#"{"KEYLIST":[{"CODESET":4,"CODE":8,"ACTION":"KEYPRESS"}]}"#;
+            let heartbeat = r#"{"VERSION":1,"VISIT":1,"SEQ":1,"EVENTS":[]}"#;
+            for (path, key, body, status) in [
+                ("/state/device/power_mode", "", "", 403),
+                (pairing::START, token.as_str(), "", 403),
+                ("/lumo/pointer", "", "", 403),
+                ("/lumo/pointer", assistant.as_str(), heartbeat, 403),
+                ("/state/device/power_mode", token.as_str(), "", 200),
+                ("/lumo/player", token.as_str(), "", 200),
+                (keys::PATH, token.as_str(), menu, 200),
+                ("/lumo/pointer", token.as_str(), "", 200),
+                ("/lumo/pointer", token.as_str(), heartbeat, 200),
             ] {
                 let auth = if key.is_empty() {
                     String::new()
                 } else {
                     format!("AUTH: {key}\r\n")
                 };
-                let request = format!("GET {path} HTTP/1.1\r\nHost: tv\r\n{auth}\r\n");
+                let method = if body.is_empty() { "GET" } else { "PUT" };
+                let request = format!(
+                    "{method} {path} HTTP/1.1\r\nHost: tv\r\n{auth}Content-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
                 for part in request.as_bytes().chunks(9) {
                     s.get_mut().write_all(part).unwrap();
                 }
@@ -631,7 +657,7 @@ mod tests {
         }
         assert!(remote.current.as_ref().unwrap().owner.is_some());
         let counts = &remote.current.as_ref().unwrap().counts;
-        assert_eq!((counts.requests, counts.replies, counts.pairing), (4, 4, 2));
+        assert_eq!((counts.requests, counts.replies, counts.pairing), (9, 9, 4));
         assert!(lab.interface.phones.remove("phone-1").unwrap());
         remote.follow(Instant::now(), &mut lab.interface);
         assert!(remote.current.is_none());

@@ -97,6 +97,8 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         "focus",
         "quick-connect",
         "volume-target",
+        "pointer",
+        "pointer-counts",
         "input",
     ] {
         assert!(asks(order), "{order}");
@@ -110,6 +112,34 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         assert!(!asks(order), "{order}");
     }
     assert!(!only_asks("{\"order\":") && !only_asks(""));
+}
+
+#[test]
+fn pointer_read_is_quiet_and_bad_batches_have_no_effect() {
+    let mut p = Program::new("");
+    let get = json!({"order":"pointer"});
+    assert_eq!(p.ask(get.clone()), Ok(Some(json!({"pointer":false}))));
+    p.done(json!({"order":"press","key":"menu"}));
+    assert_eq!(p.ask(get), Ok(Some(json!({"pointer":true}))));
+    for bad in [
+        json!({"order":"pointer","batch":42}),
+        json!({"order":"pointer","batch":"1 1 M 20 1 D 3"}),
+        json!({"order":"pointer","batch":"1 1","other":true}),
+    ] {
+        assert!(!only_asks(&bad.to_string()));
+        assert!(p.ask(bad).is_err());
+    }
+    let put = json!({"order":"pointer","batch":"1 1 M 20 1"});
+    assert!(!only_asks(&put.to_string()));
+    for _ in 0..2 {
+        assert_eq!(p.ask(put.clone()), Ok(Some(json!({"pointer":true}))));
+        p.now += Duration::from_millis(80);
+        p.tv.pass(p.now);
+    }
+    assert_eq!(
+        p.ask(json!({"order":"pointer-counts"})),
+        Ok(Some(json!({"pointer-counts":{"moves":1,"travel":21}})))
+    );
 }
 
 #[test]

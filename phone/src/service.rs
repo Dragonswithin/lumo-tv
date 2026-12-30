@@ -126,6 +126,7 @@ pub fn run(options: Options) -> Result<()> {
         phones: Phones::open(folder, note),
         pairing: Pairing::default(),
         pace: Default::default(),
+        pointers: Default::default(),
         device,
     };
     loop {

@@ -195,6 +195,7 @@ pub struct Tv {
     volume_until: Option<Instant>,
     label_until: Option<Instant>,
     pointer: hid::Pointer,
+    touchpad: hid::Touchpad,
     held: Option<Held>,
     timers: Timers,
     time: clock::Known,
@@ -248,6 +249,7 @@ impl Tv {
             volume_until: None,
             label_until: None,
             pointer: hid::Pointer::default(),
+            touchpad: hid::Touchpad::default(),
             held: None,
             timers: Timers::new(now),
             time: clock::Known::default(),
@@ -408,6 +410,7 @@ impl Tv {
             players: std::mem::take(&mut self.players),
             parts: std::mem::take(&mut self.parts),
             radio: self.radio.after_sleep(),
+            touchpad: self.touchpad.after_sleep(),
             receiver: std::mem::take(&mut self.receiver),
             casting: std::mem::take(&mut self.casting),
             hub_ticket: self.hub_ticket,
@@ -666,6 +669,13 @@ impl Tv {
 
     /// A key went down.
     pub fn press(&mut self, key: Key, now: Instant) -> Option<Order> {
+        // A separate remote has taken over. A queued tap must never
+        // operate the page that this key is about to open.
+        self.touchpad.clear();
+        self.press_key(key, now)
+    }
+
+    fn press_key(&mut self, key: Key, now: Instant) -> Option<Order> {
         self.pointer.hide();
         // The viewer takes over the page they can see. A delayed phone
         // confirmation can no longer act after even a single key press.
@@ -777,6 +787,7 @@ impl Tv {
             return Some(self.switch_off(now));
         }
         order
+            .or_else(|| self.touchpad_frame(now))
             .or_else(|| self.repeat(now))
             .or_else(|| self.follow_source())
     }
@@ -812,6 +823,7 @@ impl Tv {
         [
             self.bar.next(),
             self.pointer.until,
+            self.touchpad.next(),
             self.players.next(),
             self.volume_until,
             self.label_until,

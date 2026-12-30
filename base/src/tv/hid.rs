@@ -8,16 +8,26 @@ use crate::view::{Scene, Target, Targets, View};
 use crate::{HEIGHT, WIDTH};
 use std::time::{Duration, Instant};
 
+mod touchpad;
+pub(super) use touchpad::Touchpad;
+
 const STAYS: Duration = Duration::from_secs(3);
 // A resting mouse can drift by a few pixels. Keep fine positioning
 // available as soon as the pointer is visible.
 const WAKE_DISTANCE: i32 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Mouse,
+    Touchpad,
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct Pointer {
     x: i32,
     y: i32,
     pub(super) until: Option<Instant>,
+    source: Source,
     drift: [i32; 2],
     down: Option<Target>,
     targets: Targets,
@@ -31,6 +41,7 @@ impl Default for Pointer {
             x: WIDTH as i32 / 2,
             y: HEIGHT as i32 / 2,
             until: None,
+            source: Source::Mouse,
             drift: [0; 2],
             down: None,
             targets: vec![],
@@ -43,9 +54,26 @@ impl Default for Pointer {
 impl Pointer {
     pub(super) fn hide(&mut self) {
         self.until = None;
+        self.release();
+    }
+
+    fn release(&mut self) {
         self.drift = [0; 2];
         self.down = None;
         self.wheel = [0; 2];
+    }
+
+    // Only the device that pressed may complete the click. Don't mix
+    // wheel fractions or resting drift between unrelated controllers.
+    fn take(&mut self, source: Source, event: Event) -> bool {
+        if source != self.source {
+            if self.down.is_some() || matches!(event, Event::Cancel | Event::Button(_, Press::Up)) {
+                return false;
+            }
+            self.release();
+            self.source = source;
+        }
+        true
     }
 
     pub(super) fn expire(&mut self, now: Instant) {
@@ -153,7 +181,7 @@ impl Tv {
     /// The keyboard reports its own repeats. Never arm the independent
     /// repeat timer for a local press, even if the receiver is pulled out.
     fn local_tap(&mut self, key: Key, now: Instant) -> Option<Order> {
-        let order = self.press(key, now);
+        let order = self.press_key(key, now);
         self.release();
         order
     }
@@ -213,12 +241,27 @@ impl Tv {
     /// One event from a local device. There is no text buffer outside
     /// the editor, and no delivery behind a pairing prompt.
     pub fn hid(&mut self, event: Event, now: Instant) -> Option<Order> {
+        self.hid_from(Source::Mouse, event, now)
+    }
+
+    fn hid_from(&mut self, source: Source, event: Event, now: Instant) -> Option<Order> {
         use Press::{Down, Held, Up};
-        if event == Event::Cancel {
-            self.pointer.hide();
+        self.pointer.expire(now);
+        if matches!(
+            event,
+            Event::Cancel | Event::Motion { .. } | Event::Wheel { .. } | Event::Button(..)
+        ) && !self.pointer.take(source, event)
+        {
             return None;
         }
-        self.pointer.expire(now);
+        if event == Event::Cancel {
+            if source == Source::Touchpad {
+                self.pointer.release();
+            } else {
+                self.pointer.hide();
+            }
+            return None;
+        }
         if self.asleep || self.pin.is_some() && event != Event::Key(Key::Back, Down) {
             return None;
         }
@@ -249,6 +292,9 @@ impl Tv {
             Event::Text(_) | Event::Delete | Event::Backspace if !self.is_typing() => return None,
             _ => event,
         };
+        if source == Source::Mouse {
+            self.touchpad.clear();
+        }
         if let Some(visit) = &mut self.hub {
             visit.forget_shortcut();
         }
@@ -272,8 +318,13 @@ impl Tv {
         match event {
             Event::Motion { dx, dy } => {
                 let p = &mut self.pointer;
+                let (x, y) = (p.x, p.y);
                 p.x = p.x.saturating_add(dx).clamp(0, WIDTH as i32 - 1);
                 p.y = p.y.saturating_add(dy).clamp(0, HEIGHT as i32 - 1);
+                if source == Source::Touchpad {
+                    let travel = u64::from(x.abs_diff(p.x) + y.abs_diff(p.y));
+                    self.touchpad.travel = self.touchpad.travel.saturating_add(travel);
+                }
                 p.until = Some(now + STAYS);
                 if p.target() != p.down {
                     p.down = None;
@@ -323,7 +374,7 @@ mod tests {
     use crate::settings::Settings;
     use Press::{Down, Up};
 
-    fn render(tv: &mut Tv, now: Instant) {
+    pub(super) fn render(tv: &mut Tv, now: Instant) {
         let mut view = View::new();
         let mut canvas = Canvas::new();
         let scene = scene(tv, false);

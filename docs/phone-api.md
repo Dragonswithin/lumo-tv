@@ -46,7 +46,7 @@ Begin with TLS, use the usual pinned TV certificate, Host header and token,
 and send requests in order. Respect the negotiated SDU size up to 512 bytes.
 Split or join data as needed. A packet boundary has no HTTP meaning.
 Use Content-Length to read a complete JSON response. Successful Bluetooth
-replies to the power status and key endpoints omit Content-Type and
+replies to the power status, key and touchpad endpoints omit Content-Type and
 Cache-Control to fit in fewer radio packets. Network responses are unchanged.
 Open the channel within eight seconds of connecting. Send the first
 authenticated request within five seconds of opening the channel.
@@ -78,6 +78,35 @@ This is a live reading. If the bar disconnects while a key is held,
 the next read follows the new route. The read never presses a key or
 reserves an output. Keep using `/key_command/` and the existing audio
 settings for volume and mute. If the read fails, the target is unknown.
+
+### Touchpad
+
+A paired controller can use `/lumo/pointer` over Wi-Fi or Bluetooth.
+An assistant or an unpaired phone cannot use it. `GET` returns
+`ITEM.VERSION` equal to 1 and `ITEM.AVAILABLE` for the current screen.
+Check again when the screen changes. `URI_NOT_FOUND` means the TV
+does not support this feature.
+
+The pointer works on the input cards, ordinary menu lists, Lumo Hub
+and Lumo Player. It stays out of PIN and text entry, Bluetooth setup,
+Web apps and the HDMI picture itself.
+
+Send a `PUT` with `VERSION` 1, a random unsigned 32-bit `VISIT` for
+each opening of the pad, a positive `SEQ` starting at 1 and an array
+`EVENTS` of up to 32 entries. Use whole numbers and send batches in order.
+
+| `T` | Other fields | Action |
+| --- | --- | --- |
+| `M` | `DX`, `DY` | Move by this many pixels over about 50 ms. |
+| `W` | `DX`, `DY` | Scroll in units of 1/120 of a wheel step. |
+| `D`, `U` | `B` | Press or release button 1 (select) or 2 (Back). |
+| `X` | None | Cancel and release both buttons. |
+
+The TV acknowledges a repeated sequence without applying it again.
+A new visit releases the old one. While holding a button, send at
+least one batch every 400 ms. An empty array keeps the hold alive.
+One second of silence releases both buttons. The TV keeps only local
+totals for movement count and distance. The phone cannot read them.
 
 ### Pairing a phone
 
