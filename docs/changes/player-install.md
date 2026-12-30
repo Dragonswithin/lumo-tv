@@ -1551,3 +1551,70 @@ matched. Each visit had 90 groups. In a test build at optimization
 level 1, scanning and sorting averaged 11.67 ms, the index 0.34 ms
 and a group 0.12 ms with a maximum of 1.76 ms. These times exclude
 drawing, playback and the TV's USB connection.
+
+## Older USB formats
+
+The [original drive check](#usb-drive-as-a-source) covered FAT32,
+exFAT, NTFS and a compatible ext4 volume. For the first two FAT
+variants and earlier Linux filesystems use a single generated disk
+with four partitions. Give each the same two names. Photo 10.jpg
+is black and Photo 2.jpg is a different color on each partition.
+
+On `0b869a9e010c` the headless ARM guest mounted all four read-only,
+with device files, execution and set-user-ID disabled. Use the
+virtual paired phone to open All Files and the first photo on
+each volume. Read one pixel near the center of the full-size
+viewer. Black would indicate the wrong order on any volume.
+
+| Volume | Reader | Expected color | Red, green, blue |
+| --- | --- | --- | --- |
+| FAT12 | vfat | Red | 254, 0, 0 |
+| FAT16 | vfat | Green | 0, 255, 0 |
+| ext2 | ext4 | Blue | 0, 0, 254 |
+| ext3 | ext4 | Yellow | 254, 255, 0 |
+
+Back released all four mounts. The disk image and the reference
+were unchanged. The Linux volumes had been cleanly unmounted
+and used features understood by this kernel. The reference TV
+still needs a separate media drive for file playback checks.
+
+## The progress pages on the reference TV
+
+A first package with the combined account upgrade would also
+have changed the starter. Discarded before either start. The
+[Base and Player option](../../player/README.md#owner-updates)
+in `1eaf959` kept the installed starter and USB updater. The two
+builds of `0b869a9e010c` matched. Changes from `c4087d252c5a`
+were confined to Base, Player, the inventory and version. All
+eight direct page protocol users compiled their test targets.
+The five ARM checks, all 12 program and library comparisons and
+the [older volume trial](#older-usb-formats) passed in one guest.
+
+The TV kept the release. Both accounts, the Web Engine receipt
+and the advertised Cast identity survived. From HDMI-5, open
+Lumo Player with the paired remote. Read anonymous focus after
+each key. Times include the key and focus read. Compare with
+the [previous source check](#source-selection-with-two-real-servers).
+
+| Action | Focus reached | Time | Single-refresh intervals | Longer |
+| --- | --- | ---: | ---: | ---: |
+| OK on Jellyfin | Continue Watching | 1,651 ms | 15 | 0 |
+| OK on Continue Watching | First item | 332 ms | 15 | 0 |
+| Back | Continue Watching | 275 ms | 15 | 0 |
+| Back | Jellyfin | 323 ms | 15 | 0 |
+
+One visit cannot distinguish the 284 ms difference entering the
+server from normal variation. No missed key, failed exchange or
+draw over 60 ms. Exit returned to HDMI-5 in 354 ms by focus.
+Both the TV and the soundbar stayed silent. No title opened.
+Appearance of the new bars on the panel is unconfirmed.
+
+The CPU display counter recorded a call of at least 60 ms on
+each transition. [One turn](../../base/src/slide.rs) can submit
+several pictures while writing a page. A separate read after
+Exit showed that of all 95 immediate posts and six synchronous
+slide submissions since startup, none had taken 60 ms. Their
+maxima were 31 microseconds and 31.217 ms. Use [step intervals
+and individual calls](menu-rows.md#finding-delays-during-page-entry)
+to interpret the longer outer call. A skipped canvas update can
+also mean there was no changed image to submit.

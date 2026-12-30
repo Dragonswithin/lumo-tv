@@ -66,6 +66,10 @@ searches the network during Jellyfin setup. Down opens manual entry.
    Each scan has its own IDs. Leaving Player forgets the folder and
    playback position. No USB catalog is sent to a server or assistant.
 
+For large movies use **exFAT** on a separate media drive. Player
+opened and jumped past the four GiB boundary in a test file on exFAT.
+There is no need to reformat a readable drive.
+
 The [drive reader](../base/src/player_link/volumes.rs) accepts FAT,
 exFAT, NTFS and compatible, clean Linux ext volumes. It tries up to
 12 partitions and offers up to four readable volumes. The TV needs
@@ -77,12 +81,16 @@ recovery are skipped. Even a read-only mount can otherwise
 so the reader also disables replay.
 
 Use a partitioned drive or format the whole drive as one volume.
-The [ARM guest](changes/player-install.md#usb-drive-as-a-source)
-opened photos on FAT32, exFAT, NTFS and a compatible ext4 volume.
 The reference TV recognized a FAT32 volume and released it on Back.
-A [WebM larger than four GiB](changes/player-install.md#a-movie-larger-than-four-gib-on-exfat)
-opened, jumped forward and finished in the ARM guest on exFAT.
 File playback from a physical drive is still unverified.
+
+| Drive format | Opened in the ARM guest |
+| --- | --- |
+| [FAT12 and FAT16](changes/player-install.md#older-usb-formats) | JPEG |
+| [FAT32](changes/player-install.md#usb-drive-as-a-source) | JPEG, PNG, MP4, [music](changes/player-install.md#music-files-on-usb) and [MOV](changes/player-install.md#camera-media-in-the-arm-guest-and-on-the-tv) |
+| [exFAT](changes/player-install.md#media-on-an-exfat-drive-without-a-partition-table) | JPEG, MKV and a [WebM larger than four GiB](changes/player-install.md#a-movie-larger-than-four-gib-on-exfat) |
+| [NTFS](changes/player-install.md#usb-drive-as-a-source) | JPEG |
+| Clean [ext2, ext3](changes/player-install.md#older-usb-formats) and [ext4](changes/player-install.md#usb-drive-as-a-source) | JPEG on compatible volumes |
 
 | Choice | What Player can open |
 | --- | --- |

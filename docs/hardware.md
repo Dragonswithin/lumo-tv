@@ -93,6 +93,26 @@ was insufficient. Check where the guard count changes relative
 to recognition of the signal and the end of cover. Keep this event
 separate from the [Dolby Vision burst](changes/movie-completion.md#both-halves-at-24-and-30-fps).
 
+On `0b869a9e010c`, HDMI-1 was the first selection after starting
+on HDMI-5. Sample the interrupt counter and uptime only through
+the first increase. Read the existing messages afterwards. No
+internal video or settings change.
+
+| Event | Seconds since input selection |
+| --- | ---: |
+| No picture reported | 0.975 |
+| Counter rose from 0 to 1 | 3.08–3.14 |
+| First HDMI-1 4K60 report | 3.588 |
+
+The count changed about 0.45–0.51 s before the stable signal report.
+For HDMI, [the picture worker](../base/src/picture.rs) reports the
+signal after sending the uncover command. The initial recognition
+and the panel's first visible picture have no separate timestamps
+here. The log gave no driver error. HDMI-5 and low latency returned
+without a second increase. To narrow it further, compare the time of
+the first recognized chip signal with the count on a future build.
+Leave the guard settings alone.
+
 ## The video decoder
 
 The chip decodes movies by itself. That leaves the processor free, and it is the

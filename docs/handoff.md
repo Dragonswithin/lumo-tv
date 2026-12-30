@@ -5,7 +5,17 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `c4087d252c5a` from `126831c`. Player adds
+**Installed release** `0b869a9e010c` from `1eaf959` includes
+[progress on covers and numbered USB files](changes/player-install.md#progress-on-player-cards).
+The guest opened JPEGs on [four older formats](changes/player-install.md#older-usb-formats).
+[Continue Watching](changes/player-install.md#the-progress-pages-on-the-reference-tv)
+opened and both Back steps restored focus. Both sign-ins remain.
+Starter, USB update option, Web Engine and fallback unchanged.
+No pending trial. The [first HDMI-1 guard count](hardware.md#first-picture-after-starting-on-hdmi-5)
+came before the stable signal report. HDMI-5 1080p120 SDR, low
+latency on. Use a separate drive for physical media checks.
+
+**Previous release** `c4087d252c5a` from `126831c`. Player adds
 [JPEG orientation and compatible MOV files](changes/player-install.md#camera-media-in-the-arm-guest-and-on-the-tv).
 Both accounts retained. A real photo opened in Immich and Back
 restored the tile. The guest took 118 of 120 decoded MOV pictures.
