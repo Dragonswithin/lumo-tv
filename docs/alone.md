@@ -103,9 +103,13 @@ needs neither a computer nor a network.
 The TV can also keep the update automatically. It needs 24 hours of
 uninterrupted operation, including at least one hour with a picture on
 the screen. The page rounds the remaining time up to the next hour.
-If the TV loses track of the trial or Base, Start or Phone crashes or is
-forced to restart, the count starts over. A failed confirmation leaves
-the trial in place. The TV waits at least an hour before trying again.
+If a check misses an answer, the TV hides the estimate and waits for
+fresh evidence before confirming. The count starts over after five
+minutes without a good answer, if Base, Start or Phone restarts, or if
+the record of the trial is damaged. Another update waiting to start
+clears the count. If you discard it, the trial starts counting again.
+A failed confirmation leaves the trial in place. The TV waits at least
+an hour before trying again.
 An update that [removes Lumo Player](#removing-lumo-player) always needs
 your approval.
 

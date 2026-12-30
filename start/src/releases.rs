@@ -133,17 +133,37 @@ pub fn is_kept(system: &Path, release: &Path) -> bool {
     named(&system.join(FOLDER), CURRENT).is_ok_and(|kept| kept == release)
 }
 
-/// Both ends of a live trial must be known. In particular, a broken
-/// current link is never evidence for replacing the return path.
-pub fn unattended_trial(system: &Path, running: &Path) -> Result<bool> {
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Trial {
+    End,
+    Waiting,
+    Count,
+}
+
+/// Both ends of a live trial must be known. A waiting release can be
+/// withdrawn, so the same login must still be able to resume watching.
+pub(crate) fn trial(system: &Path, running: &Path) -> Result<Trial> {
     let folder = system.join(FOLDER);
     let kept = named(&folder, CURRENT)?;
-    if running == kept || pending(&folder)?.is_some() {
-        return Ok(false);
+    if running == kept {
+        return Ok(Trial::End);
+    }
+    if pending(&folder)?.is_some() {
+        return Ok(Trial::Waiting);
     }
     archive::check_folder(&kept)?;
     archive::check_folder(running)?;
-    Ok(!removes_player(system, running)?)
+    Ok(if removes_player(system, running)? {
+        Trial::End
+    } else {
+        Trial::Count
+    })
+}
+
+/// The settler checks again under the release lock. Only an eligible
+/// trial with no waiting release may replace the return path.
+pub fn unattended_trial(system: &Path, running: &Path) -> Result<bool> {
+    Ok(trial(system, running)? == Trial::Count)
 }
 
 fn releases(folder: &Path) -> Result<Vec<PathBuf>> {
@@ -557,10 +577,17 @@ mod tests {
         check(&new, false);
         assert!(unattended_trial(&root, &new).unwrap());
         assert!(!unattended_trial(&root, &old).unwrap());
+        assert_eq!(trial(&root, &old).unwrap(), Trial::End);
         for link in ["r-future", "../broken"] {
             symlink(link, root.join("lumo/next")).unwrap();
             assert!(!unattended_trial(&root, &new).unwrap_or(false));
+            if link == "r-future" {
+                assert_eq!(trial(&root, &new).unwrap(), Trial::Waiting);
+            } else {
+                assert!(trial(&root, &new).is_err());
+            }
             fs::remove_file(root.join("lumo/next")).unwrap();
+            assert_eq!(trial(&root, &new).unwrap(), Trial::Count);
         }
         // A failed live proof returns before the writable mount or any deletion.
         let failed = guarded_settle(&root, &new, None, || {
@@ -572,6 +599,7 @@ mod tests {
         fs::write(old.join("bin/lumo-player"), "installed").unwrap();
         check(&new, true);
         assert!(!unattended_trial(&root, &new).unwrap());
+        assert_eq!(trial(&root, &new).unwrap(), Trial::End);
         check(&old, false);
         let file = new.join("bin/lumo-player");
         fs::write(&file, "updated").unwrap();
