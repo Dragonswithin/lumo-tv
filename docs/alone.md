@@ -102,6 +102,19 @@ needs neither a computer nor a network.
 Whoever does not keep the new version has the former one after the next start, whatever the reason for that start was. So a
 version without a picture or without working keys goes by itself.
 
+### After an update in Quick Start standby
+
+The TV stays dark and silent during the restart. The next time you press
+Power, the new version is running on trial. Open **System → Software
+Update** and choose **Keep This Version** when you are satisfied. The
+button becomes available one minute after the restart. Time in standby
+counts toward that minute. **Go Back** restarts the previous version.
+
+There is no deadline for choosing. Quick Start keeps the trial running
+through ordinary sleep and wake. Until you choose Keep, the next full
+restart, power loss or Eco Mode shutdown brings back the previous version,
+even if the trial ran for a day.
+
 The TV refuses a package with another signature and the version that it has already. It cannot know whether a version is
 older or was withdrawn. `alone.sh` refuses to sign one that is marked `SUPERSEDED`.
 

@@ -198,14 +198,14 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     let controller = Arc::new(Controller::open()?);
     controller.report_in()?;
     controller.sign_of_life(PATIENCE)?;
-    let held = controller.holds_converter()?;
-    // On an update or its automatic return the controller has kept
-    // the converter in reset. Never release it before knowing why.
-    let Reason {
-        asleep,
-        device,
-        restarts,
-    } = controller.reason()?;
+    let (
+        held,
+        Reason {
+            asleep,
+            device,
+            restarts,
+        },
+    ) = standby::at_start(|| controller.holds_converter(), || controller.reason());
     let deferred = held && (restarts.is_some() || asleep);
     let asleep = deferred || asleep;
     if held && !deferred {
