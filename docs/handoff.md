@@ -1,12 +1,11 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-The TV kept `0eedca2cfeaf`. A full restart during the trial of `9ac5c264bc1b` had brought it back.
-The Library Access question and page still need a look on the panel.
-
-**Ready, not installed** `2bed783b341e` for `0eedca2cfeaf`, with Web Engine `564b79e5e363`. Built from
-`729cd16` and the exception of `6b5c32c`. Only for the reference TV, because it has Set Up a Phone.
-It replaces `9ac5c264bc1b` and `13731e8ae058`. New since `9ac5c264bc1b`:
+**Installed and kept** `2bed783b341e` with Web Engine `564b79e5e363`, December 30, 2026, 15:32 PST.
+The release before it is `0eedca2cfeaf`. The fixed fallback remains `2f4561eaaa97`. HDMI-1 came back
+at 4K60. Built from `729cd16` and the exception of `6b5c32c`. Only for the reference TV, because it has
+Set Up a Phone. The first pairing with the owner there is the next step. The Library Access question
+and page still need a look on the panel. New since `9ac5c264bc1b`, whose trial a full restart had ended:
 
 - An update keeps itself after ten minutes with two of picture.
 - A device that sends no picture gets its cards again, and the input stays over a restart.
@@ -15,9 +14,9 @@ It replaces `9ac5c264bc1b` and `13731e8ae058`. New since `9ac5c264bc1b`:
 - The desktop's card and page, out of sight without a desktop.
 
 One guest start with the package's own programs showed Hub and a code, and paired a virtual phone.
-No faults in the kernel log. The Web Engine step ran only in the earlier guest of `13731e8ae058`.
+No faults in the kernel log.
 
-**Replaced** `9ac5c264bc1b` from `31aa927`, a Base update for
+**Not kept** `9ac5c264bc1b` from `31aa927`, a Base update for
 `0eedca2cfeaf`. It adds the permission question as the headline, shorter
 hints (`59cea4f`) and [updates that confirm themselves](alone.md#an-update-from-the-menu)
 (`a8c635b`, `f7d44dc`). Base, the starter and the USB updater changed.
@@ -34,26 +33,24 @@ Everything else is byte for byte as installed. Built with
   with **Confirm Now** and **Go Back**. The question filled the headline
   and **Not Now** left access off. No faults in the kernel log. HDMI signal,
   soundbar, sign-ins, Bolt and the Wi-Fi transfer were simulated.
-- The next visit updates in standby, wakes once and only reads the trial.
-  It confirms nothing. A full restart or power loss during the trial
-  brings back `0eedca2cfeaf`. Read the version again after a day of use.
-- Web Engine — system `13731e8ae058` with engine `564b79e5e363` is ready and not
-  installed. It adds the [new library, the launcher and the fonts](changes/web.md#the-next-engine)
-  to `9ac5c264bc1b` with `ccfba74798db`, and replaces the package with the fonts alone.
-  Its guest passed. It did not open apps or scroll faster there. No film was played. Without
+- A full restart during the trial at 14:00 on December 30 brought back `0eedca2cfeaf`.
+- Web Engine — engine `564b79e5e363` is on the TV with `2bed783b341e`. It adds the
+  [new library, the launcher and the fonts](changes/web.md#the-next-engine) to `ccfba74798db`.
+  Its guest passed with system `13731e8ae058`. It did not open apps or scroll faster there. No film was played. Without
   the base's film socket a page has [no video element](changes/web.md#the-next-engine), also on the TV's engine. It stays like this.
-- WebKit — the recipe gave the [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
-  `339cff2b…` byte for byte from an empty folder. It now pins the next one, `39709566…`,
+- WebKit — the recipe gave the [earlier library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
+  `339cff2b…` byte for byte from an empty folder. The one in `564b79e5e363` is `39709566…`,
   which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5 and the
   [start change](../web/gpu/tests/wpe-build/webkit-network.patch) that the desktop browser needs.
-- Bluetooth QR pairing — agree the phone contract before implementing the TV half.
+- Bluetooth QR pairing — the whole way passed with the app in the virtual setup. On the TV it is
+  still open.
 
 **Reference TV.** Check the current owner instructions and the
 [board procedure](board.md#when-a-change-is-allowed) before any
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed and kept** `0eedca2cfeaf` from `c3fd2cd`, December 30, 2026.
+**Installed before** `0eedca2cfeaf` from `c3fd2cd`, December 30, 2026.
 The standby update from `565e769e8095` took 84 s, 96 s including checks.
 One wake and manual confirmation. All 24 files and three links matched.
 All three sign-ins stayed in place. No faults appeared in the available log.
