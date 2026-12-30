@@ -1618,3 +1618,47 @@ maxima were 31 microseconds and 31.217 ms. Use [step intervals
 and individual calls](menu-rows.md#finding-delays-during-page-entry)
 to interpret the longer outer call. A skipped canvas update can
 also mean there was no changed image to submit.
+
+## USB albums with subfolders
+
+On `0b869a9e010c` a subfolder beside music made the page a mixed
+collection. That hid Play and Shuffle. Choose the track layout when
+all files are songs. Folders open separately. A folder with other
+media keeps the gallery. Actions tell the renderer which symbols to
+show for music, videos and photos while waiting for pictures.
+
+On the host, a folder beside 120 songs stayed out of the queue.
+The last group still selected song 120 of 120. Focus changes
+between an action and a subfolder redrew the same pixels as a
+complete repaint. In the guest for `84e9ca364d32` the virtual
+remote found a folder, four songs and a cover in the gallery.
+Under Music it opened the subfolder and returned to the same row.
+Up twice reached Play. The [four-song album](#music-files-on-usb)
+of digital silence returned to Play after 19.11 guest seconds.
+Back released the FAT32 volume. Its image was unchanged.
+Physical file playback and audible output remain open.
+
+## Receiving the Jellyfin shelves together
+
+After the server accepts the library request, Recently Added can
+run alongside the other lists. Player allows one extra request
+at a time and keeps the same deadline. With no thread available,
+it reads the lists in order. A busy server or permission limit
+can leave Recently Added empty. An explicit revocation from
+that request or the audiobook check ends the session.
+
+The stand-in server withheld Resume and Recently Added until
+it received both. The old client timed out. The new client
+returned the expected page on both the host and the ARM guest.
+Status 403 or 503 from Recently Added kept the account. Status
+401 removed the saved sign-in, including after reopening Player.
+These checks used a disposable login.
+
+On the reference TV, `84e9ca364d32` reached Continue Watching
+in 1,223 ms from the source picker. The [previous visit](#the-progress-pages-on-the-reference-tv)
+took 1,651 ms. Each is one measurement, including the remote
+round trip. Server load and cached data can vary. Player's peak
+virtual size was 15,336 KiB. Back restored Jellyfin in 334 ms
+and Exit returned to HDMI-5 in 357 ms. All 45 measured transition
+intervals took one refresh each. The longest individual display
+call was 24.804 ms. No titles opened.

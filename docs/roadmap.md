@@ -543,8 +543,12 @@ real TV before these work too:
 **In development.** [Lumo Player](lumo-player.md) opens from
 Home → Apps on the TV. The paired Android 17 remote also opened
 it from [Shortcuts → Add shortcut → Installed apps](changes/player-install.md#opening-player-from-installed-apps).
-Start with [source selection](lumo-player.md#choosing-a-source). Each
-source has its own home page and search. If Find Servers receives no
+Start with [source selection](lumo-player.md#choosing-a-source).
+Search stays in the selected server. [USB Drive](lumo-player.md#usb-drive)
+has its own folder browser, including [music beside subfolders](changes/player-install.md#usb-albums-with-subfolders).
+Eight filesystems opened a photo in the guest. On the TV a FAT32
+volume appeared and Back released it. Check physical media playback
+with a separate drive. If Find Servers receives no
 local answer and Litefin is installed, the TV can offer
 [Use Litefin Address](changes/player-install.md#the-configured-choice-on-the-tv)
 for review. Player signs in separately. The virtual remote and

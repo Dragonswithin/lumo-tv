@@ -5,7 +5,15 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `0b869a9e010c` from `1eaf959` includes
+**Installed release** `84e9ca364d32` from `99751bd` includes
+[USB albums with subfolders](changes/player-install.md#usb-albums-with-subfolders)
+and [the first signed-in Jellyfin page](changes/player-install.md#receiving-the-jellyfin-shelves-together).
+Continue Watching opened in 1,223 ms. Back restored the source.
+Both accounts saved, Web Engine `ccfba74798db` unchanged. HDMI-5
+1080p120 SDR with low latency on, no pending trial. A separate
+media drive is still needed for physical USB file playback.
+
+**Previous release** `0b869a9e010c` from `1eaf959` includes
 [progress on covers and numbered USB files](changes/player-install.md#progress-on-player-cards).
 The guest opened JPEGs on [four older formats](changes/player-install.md#older-usb-formats).
 [Continue Watching](changes/player-install.md#the-progress-pages-on-the-reference-tv)
