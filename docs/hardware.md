@@ -109,9 +109,40 @@ For HDMI, [the picture worker](../base/src/picture.rs) reports the
 signal after sending the uncover command. The initial recognition
 and the panel's first visible picture have no separate timestamps
 here. The log gave no driver error. HDMI-5 and low latency returned
-without a second increase. To narrow it further, compare the time of
-the first recognized chip signal with the count on a future build.
-Leave the guard settings alone.
+without a second increase. Leave the guard
+settings alone.
+
+### First recognition on the main chip
+
+Use [Arrival](../base/src/arrival.rs) to keep the first observation
+that returned a picture and the beginning of the current continuous
+format. Log the two ages after uncover, with no extra calls to the
+processor. A brief loss can make the first age longer. The guest
+on `bb682e393827` reported both as 356 ms for a virtual 4K60 signal.
+
+On that build the reference TV started on HDMI-5 at 1080p120 SDR
+with low latency on. Select HDMI-1 first. Stop reading the counter
+at its first change and inspect the messages afterwards.
+
+| Event | Seconds since input selection |
+| --- | ---: |
+| No picture reported | 0.987 |
+| Count rose from 0 to 1 | 3.02–3.08 |
+| First recognized picture and start of the continuous format | 3.210 |
+| Uncover returned and 2160p60 SDR was reported | 3.635 |
+
+The increase came about **130–190 ms before Base first recognized
+the signal**. Both ages were 425 ms. The interval includes the
+resolution of the sampled uptime. There is a short, unmeasured
+delay from computing the ages to writing the message. The return
+to HDMI-5 kept the count at one.
+
+This event preceded the link request for the new format, picture
+setup and uncover in [Picture::follow](../base/src/picture.rs).
+The processor can change state while Base waits for its signal
+query. The next useful comparison is the start and end of that
+query. No driver message identified a client. The cause and
+the actual first picture on the panel remain open.
 
 ## The video decoder
 

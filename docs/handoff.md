@@ -5,7 +5,17 @@
 hardware access. Keep the guest headless and use silent fixtures
 during quiet tests. Session permissions stay in the private log.
 
-**Installed release** `84e9ca364d32` from `99751bd` includes
+**Installed release** `bb682e393827` from `6c4f5c8`. The
+[USB guide](lumo-player.md#usb-drive) shows the picker and folder
+controls. A [4K PNG](changes/player-install.md#fitting-a-4k-png-from-usb)
+opened in the ARM guest. Physical USB file playback needs separate
+media. The [first guard count](hardware.md#first-recognition-on-the-main-chip)
+preceded recognition of HDMI-1. No playback on the reference TV
+in this check. Back on HDMI-5 at 1080p120 SDR with low latency on.
+Both sign-ins retained, Web Engine `ccfba74798db` unchanged.
+No pending trial.
+
+**Previous release** `84e9ca364d32` from `99751bd` includes
 [USB albums with subfolders](changes/player-install.md#usb-albums-with-subfolders)
 and [the first signed-in Jellyfin page](changes/player-install.md#receiving-the-jellyfin-shelves-together).
 Continue Watching opened in 1,223 ms. Back restored the source.
