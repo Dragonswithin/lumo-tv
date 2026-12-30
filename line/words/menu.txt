@@ -2630,6 +2630,14 @@ Searching…
 Buscando…
 Recherche…
 
+Search stopped
+Búsqueda detenida
+Recherche arrêtée
+
+When Bluetooth is ready, choose Find Devices to try again.
+Cuando Bluetooth esté listo, elija Buscar dispositivos para volver a intentarlo.
+Quand le Bluetooth est prêt, choisissez Chercher des appareils pour réessayer.
+
 Bluetooth LE
 =
 =

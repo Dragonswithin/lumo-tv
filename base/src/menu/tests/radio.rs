@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use super::*;
 use crate::settings::general::BLUETOOTH;
-use lumo_line::radio::{Device, Kind, Link, News, State};
+use lumo_line::radio::{Command, Device, Kind, Link, News, State};
 
 fn device(slot: u8, kind: Kind, link: Link) -> Device {
     Device {
@@ -69,7 +69,6 @@ fn only_the_panel_receives_the_pairing_digits_and_cancel_returns_to_devices() {
 
 #[test]
 fn a_prompt_requires_the_pairing_page_and_is_private_even_there() {
-    use lumo_line::radio::Command;
     let mut mouse = device(0, Kind::Mouse, Link::Connected);
     mouse.name = "Sample mouse".into();
     let mut p = start(vec![mouse, device(3, Kind::Keyboard, Link::Nearby)]);
@@ -124,6 +123,79 @@ fn a_restart_only_reports_unavailable_when_retries_are_exhausted() {
     assert_eq!(p.page().rows[1].title, "Starting Bluetooth…");
     p.tv.radio_ended(true);
     assert_eq!(p.page().rows[1].title, "Bluetooth unavailable");
+}
+
+fn searching() -> Person {
+    let mut p = start(vec![]);
+    p.open(&["Find Devices"]);
+    assert!(p.tv.radio_commands() == [Command::Search]);
+    p.tv.radio_news(News::State(State {
+        searching: true,
+        ..State::default()
+    }));
+    assert_eq!(p.row().title, "Stop Search");
+    p
+}
+
+#[test]
+fn interrupted_search_stays_visible_through_a_restart_until_an_explicit_retry() {
+    let mut p = searching();
+    p.tv.radio_ended(false);
+    assert_eq!(p.row().title, "Starting Bluetooth…");
+    assert_eq!(p.page().about, "Search stopped");
+    assert!(p.page().help.contains("Find Devices"));
+    assert!(p.tv.radio_commands().is_empty());
+    p.tv.radio_ended(false);
+    p.tv.radio_news(News::State(State::default()));
+    assert!(p.tv.radio_commands().is_empty());
+    assert_eq!(p.row().title, "Find Devices");
+    assert_eq!(p.page().about, "Search stopped");
+    assert!(p.page().help.contains("try again"));
+    p.press(&[Key::Ok]);
+    assert!(p.tv.radio_commands() == [Command::Search]);
+    assert_ne!(p.page().about, "Search stopped");
+    // The new worker can fail before it acknowledges Find Devices.
+    p.tv.radio_ended(false);
+    assert_eq!(p.page().about, "Search stopped");
+}
+
+#[test]
+fn interrupted_search_does_not_outlive_the_page_or_the_switch() {
+    let mut p = searching();
+    p.tv.radio_ended(false);
+    assert!(p.tv.radio_commands().is_empty());
+    p.tv.radio_news(News::State(State::default()));
+    p.press(&[Key::Back]);
+    assert!(p.tv.radio_commands() == [Command::Cancel]);
+    p.open(&["Bluetooth"]);
+    assert_eq!(p.page().about, "Bluetooth LE");
+    assert!(p.tv.radio_commands().is_empty());
+
+    let mut p = searching();
+    p.tv.radio_ended(true);
+    assert_eq!(p.row().title, "Bluetooth unavailable");
+    assert!(p.page().help.contains("off and on"));
+    p.press(&[Key::Up, Key::Left]);
+    assert!(!p.tv.radio_enabled());
+    assert!(p.tv.radio_commands().is_empty());
+    p.press(&[Key::Right]);
+    p.tv.radio_news(News::State(State::default()));
+    assert_eq!(p.page().about, "Bluetooth LE");
+    assert!(p.tv.radio_commands().is_empty());
+}
+
+#[test]
+fn a_stopped_or_finished_search_is_not_a_worker_interruption() {
+    let mut p = searching();
+    p.press(&[Key::Ok]);
+    assert!(p.tv.radio_commands() == [Command::Cancel]);
+    p.tv.radio_ended(false);
+    assert_eq!(p.page().about, "Bluetooth LE");
+
+    let mut p = searching();
+    p.tv.radio_news(News::State(State::default()));
+    p.tv.radio_ended(false);
+    assert_eq!(p.page().about, "Bluetooth LE");
 }
 
 #[test]

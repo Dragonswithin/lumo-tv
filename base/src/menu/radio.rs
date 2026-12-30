@@ -140,6 +140,7 @@ fn issue(issue: Issue) -> &'static str {
 
 pub(super) fn about(tv: &Tv) -> String {
     let label = match state(tv) {
+        _ if tv.radio_search_stopped() => "Search stopped",
         Some(State { issue: Some(i), .. }) => issue(*i),
         Some(s) if s.searching => "Searching…",
         _ => "Bluetooth LE",
@@ -158,7 +159,8 @@ pub(super) fn devices(tv: &Tv, rows: &mut Vec<Entry>) {
                 "If this continues, turn Bluetooth off and on again.",
             )
         } else {
-            Action::Message("Starting Bluetooth…", "")
+            let help = if tv.radio_search_stopped() { RETRY } else { "" };
+            Action::Message("Starting Bluetooth…", help)
         }));
         return;
     };
@@ -173,6 +175,7 @@ pub(super) fn devices(tv: &Tv, rows: &mut Vec<Entry>) {
     rows.push(Entry::Radio(Action::Guide));
 }
 
+const RETRY: &str = "When Bluetooth is ready, choose Find Devices to try again.";
 const REMOVE: &str = "Remove and pair again.";
 const FIND: &str = "Put your device in pairing mode. Only Bluetooth LE input devices are shown.";
 const LEGACY: &str =
@@ -299,6 +302,7 @@ impl Action {
     pub(super) fn help(self, tv: &Tv) -> &'static str {
         use Action::*;
         match self {
+            Find if tv.radio_search_stopped() => RETRY,
             Find | Stop | Guide => FIND,
             Device(i) => match device(tv, i) {
                 Some(d) if d.link == Link::Rejected => REMOVE,

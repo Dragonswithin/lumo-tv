@@ -5,8 +5,19 @@ use crate::settings::general::{BLUETOOTH, CONTROL_WITHOUT_WIFI, PHONE_CONTROL};
 use lumo_line::radio::{Command, Link, News, SAVED, State};
 use std::fmt;
 
+/// This belongs to the open menu, not a particular worker. A worker
+/// restart must neither forget an interruption nor repeat the search.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Search {
+    #[default]
+    Idle,
+    Active,
+    Interrupted,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Panel {
+    search: Search,
     state: Option<State>,
     passkey: Option<u32>,
     legacy: Option<u8>,
@@ -97,6 +108,14 @@ impl Tv {
             self.radio.passkey = None;
         }
         if self.radio.commands.len() < 8 {
+            match command {
+                // Track the request even if the worker exits before its first reply.
+                Command::Search => self.radio.search = Search::Active,
+                Command::Cancel | Command::Pair(_) if self.radio.search == Search::Active => {
+                    self.radio.search = Search::Idle;
+                }
+                _ => {}
+            }
             self.radio.commands.push(command);
         }
     }
@@ -124,6 +143,9 @@ impl Tv {
     /// None of those may leave a pairing request running in the background.
     pub(crate) fn radio_commands(&mut self) -> Vec<Command> {
         let open = self.radio_page();
+        if !open || !self.radio_enabled() {
+            self.radio.search = Search::Idle;
+        }
         if !open && self.radio.open {
             self.radio.commands.clear();
             self.radio_command(Command::Cancel);
@@ -138,7 +160,16 @@ impl Tv {
             .filter(|_| self.radio_page())
             .and_then(|m| m.pairing_slot());
         match news {
-            News::State(state) => self.radio.state = Some(state),
+            News::State(state) => {
+                if self.radio.search != Search::Interrupted {
+                    self.radio.search = if state.searching {
+                        Search::Active
+                    } else {
+                        Search::Idle
+                    };
+                }
+                self.radio.state = Some(state);
+            }
             News::ClearPasskey => self.radio.passkey = None,
             News::Passkey(n) if pairing.is_some() => self.radio.passkey = Some(n),
             News::Legacy(slot) if pairing == Some(slot) => self.radio.legacy = Some(slot),
@@ -148,10 +179,21 @@ impl Tv {
     }
 
     pub(crate) fn radio_ended(&mut self, unavailable: bool) {
+        let interrupted =
+            self.radio_enabled() && self.radio_page() && self.radio.search != Search::Idle;
         self.radio = Panel {
+            search: if interrupted {
+                Search::Interrupted
+            } else {
+                Search::Idle
+            },
             unavailable,
             ..Panel::default()
         };
+    }
+
+    pub(crate) fn radio_search_stopped(&self) -> bool {
+        self.radio.search == Search::Interrupted && self.radio_enabled()
     }
 
     pub(crate) fn radio_unavailable(&self) -> bool {
