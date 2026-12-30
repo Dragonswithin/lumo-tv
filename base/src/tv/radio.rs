@@ -12,6 +12,7 @@ pub(super) struct Panel {
     legacy: Option<u8>,
     commands: Vec<Command>,
     open: bool,
+    unavailable: bool,
 }
 
 impl fmt::Debug for Panel {
@@ -93,8 +94,15 @@ impl Tv {
         }
     }
 
-    pub(crate) fn radio_ended(&mut self) {
-        self.radio = Panel::default();
+    pub(crate) fn radio_ended(&mut self, unavailable: bool) {
+        self.radio = Panel {
+            unavailable,
+            ..Panel::default()
+        };
+    }
+
+    pub(crate) fn radio_unavailable(&self) -> bool {
+        self.radio.unavailable
     }
 
     /// Only counts go to the existing local assistant interface.

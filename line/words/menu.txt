@@ -2638,6 +2638,10 @@ Bluetooth unavailable
 Bluetooth no disponible
 Bluetooth indisponible
 
+Starting Bluetooth…
+Iniciando Bluetooth…
+Démarrage du Bluetooth…
+
 If this continues, turn Bluetooth off and on again.
 Si esto continúa, apague Bluetooth y vuelva a encenderlo.
 Si cela persiste, désactivez puis réactivez le Bluetooth.

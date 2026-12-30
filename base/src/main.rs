@@ -442,6 +442,7 @@ fn stay(
             .next()
             .into_iter()
             .chain(programs.player.as_ref().and_then(player_link::Player::next))
+            .chain(programs.radio.next().filter(|_| !tv.is_asleep()))
             .fold(sign, Instant::min);
         let next = screen
             .show(now, &mut tv)

@@ -152,10 +152,14 @@ pub(super) fn devices(tv: &Tv, rows: &mut Vec<Entry>) {
         return;
     }
     let Some(state) = state(tv) else {
-        rows.push(Entry::Radio(Action::Message(
-            "Bluetooth unavailable",
-            "If this continues, turn Bluetooth off and on again.",
-        )));
+        rows.push(Entry::Radio(if tv.radio_unavailable() {
+            Action::Message(
+                "Bluetooth unavailable",
+                "If this continues, turn Bluetooth off and on again.",
+            )
+        } else {
+            Action::Message("Starting Bluetooth…", "")
+        }));
         return;
     };
     rows.push(Entry::Radio(if state.searching {

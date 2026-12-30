@@ -118,6 +118,15 @@ fn names_and_battery_stay_out_of_the_settings_index() {
 }
 
 #[test]
+fn a_restart_only_reports_unavailable_when_retries_are_exhausted() {
+    let mut p = start(vec![]);
+    p.tv.radio_ended(false);
+    assert_eq!(p.page().rows[1].title, "Starting Bluetooth…");
+    p.tv.radio_ended(true);
+    assert_eq!(p.page().rows[1].title, "Bluetooth unavailable");
+}
+
+#[test]
 fn rejected_devices_require_new_pairing_and_full_storage_blocks_adding() {
     let mut p = start(vec![
         device(0, Kind::Controller, Link::Rejected),

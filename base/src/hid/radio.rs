@@ -198,22 +198,55 @@ impl Visit {
     }
 }
 
+/// Only a fresh choice of Off clears a lockout. Sleep cannot turn
+/// repeated faults into an unlimited cycle of controller starts.
+#[derive(Default)]
+struct Retries {
+    attempts: Vec<Instant>,
+    due: Option<Instant>,
+    locked: bool,
+}
+
+impl Retries {
+    fn fault(&mut self, now: Instant) {
+        let due = now + Duration::from_secs(5);
+        self.attempts
+            .retain(|&t| due.duration_since(t) < Duration::from_secs(600));
+        self.locked = self.attempts.len() >= 3;
+        self.due = (!self.locked).then_some(due);
+    }
+
+    fn ready(&mut self, now: Instant) -> bool {
+        if self.locked || self.due.is_some_and(|t| t > now) {
+            return false;
+        }
+        if self.due.take().is_some() {
+            self.attempts.push(now);
+        }
+        true
+    }
+}
+
 pub struct Radio {
     wake: Wake,
     visit: Option<Visit>,
-    failed: bool,
+    retries: Retries,
 }
 impl Radio {
     pub fn new(wake: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self {
             wake: Arc::new(wake),
             visit: None,
-            failed: false,
+            retries: Retries::default(),
         }
     }
 
-    /// A fault waits for a fresh off/on choice. Closing and opening
-    /// quickly still releases the first claim before the next launch.
+    pub fn next(&self) -> Option<Instant> {
+        self.retries.due
+    }
+
+    /// A retry begins only after the former worker and its cleanup
+    /// have released the interface. Never delay the menu thread.
     pub fn follow(&mut self, tv: &mut Tv) {
         let enabled = tv.radio_enabled() && !tv.is_asleep();
         if self
@@ -223,23 +256,28 @@ impl Radio {
         {
             let old = self.visit.take().unwrap();
             let _ = old.worker.join();
-            self.failed = !old.stopping;
-            tv.radio_ended();
+            if !old.stopping {
+                self.retries.fault(Instant::now());
+            }
+            tv.radio_ended(self.retries.locked);
             let _ = tv.hid(Event::Cancel, Instant::now());
         }
         if !enabled {
             if let Some(v) = &mut self.visit {
                 v.stop();
             }
-            tv.radio_ended();
-            self.failed = false;
+            if !tv.radio_enabled() {
+                self.retries = Retries::default();
+            }
+            tv.radio_ended(self.retries.locked);
             return;
         }
-        if self.visit.is_none() && !self.failed {
+        if self.visit.is_none() && self.retries.ready(Instant::now()) {
             match Visit::open(self.wake.clone()) {
                 Ok(v) => self.visit = Some(v),
                 Err(e) => {
-                    self.failed = true;
+                    self.retries.fault(Instant::now());
+                    tv.radio_ended(self.retries.locked);
                     crate::note!("Bluetooth unavailable: {:?}", e.kind());
                 }
             }
@@ -294,6 +332,26 @@ impl Drop for Radio {
 mod tests {
     use super::*;
     use lumo_line::hid::Input;
+    #[test]
+    fn recovery_is_delayed_and_cannot_loop() {
+        let mut r = Retries::default();
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        assert!(r.ready(start));
+        for s in [1, 7, 13] {
+            r.fault(at(s));
+            assert!(!r.ready(at(s + 4)));
+            assert!(r.ready(at(s + 5)));
+        }
+        r.fault(at(19));
+        assert!(r.locked && r.due.is_none() && !r.ready(at(700)));
+        let mut spaced = Retries::default();
+        for s in [1, 10, 20, 601] {
+            spaced.fault(at(s));
+            assert!(spaced.ready(at(s + 5)));
+        }
+        assert_eq!(spaced.attempts.len(), 3);
+    }
     #[test]
     fn input_stays_with_its_source_and_an_interrupted_report_cancels() {
         let mut r = Reader::default();
