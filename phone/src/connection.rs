@@ -35,8 +35,8 @@ enum Step {
     Answer,
 }
 
-pub struct Connection {
-    stream: TcpStream,
+pub struct Connection<S = TcpStream> {
+    stream: S,
     tls: ServerConnection,
     /// What has arrived and is not used yet.
     input: Vec<u8>,
@@ -54,6 +54,12 @@ impl Connection {
     pub fn new(stream: TcpStream, config: Arc<ServerConfig>, now: Instant) -> Result<Self> {
         stream.set_nonblocking(true)?;
         stream.set_nodelay(true)?;
+        Self::with_stream(stream, config, now)
+    }
+}
+
+impl<S: Read + Write + AsFd> Connection<S> {
+    pub(crate) fn with_stream(stream: S, config: Arc<ServerConfig>, now: Instant) -> Result<Self> {
         let mut tls = ServerConnection::new(config).map_err(Error::other)?;
         // The size of an answer is the only limit for what waits to be sent.
         tls.set_buffer_limit(None);

@@ -28,6 +28,7 @@
 pub mod about;
 pub mod announce;
 pub mod api;
+mod bluetooth;
 pub mod chance;
 pub mod connection;
 pub mod device;

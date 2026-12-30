@@ -194,6 +194,7 @@ pub fn only_asks(line: &str) -> bool {
         "graphics",
         "focus",
         "quick-connect",
+        "bluetooth-remote",
         "input",
         "input-counts",
         "apps",
@@ -232,6 +233,7 @@ impl Tv {
             )),
             "input-counts" => Some(("input-counts", self.input_counts())),
             "input" => Some(("input", self.shown_input().into())),
+            "bluetooth-remote" => Some(("bluetooth-remote", self.remote_info())),
             _ => None,
         };
         answer.extend(words.map(|words| Value::Object(vec![words]).to_string()));
@@ -322,7 +324,7 @@ impl Tv {
         let key = || key().ok_or("no such key");
         match order {
             "state" | "settings" | "screen" | "input" | "web" | "graphics" | "focus"
-            | "quick-connect" | "apps" | "input-counts" => Ok(None),
+            | "quick-connect" | "apps" | "bluetooth-remote" | "input-counts" => Ok(None),
             "transport" => self.transport_action(fields, now),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
@@ -446,7 +448,9 @@ impl Tv {
             return Ok(self.open_hub(now));
         }
         // Enabling the radio and adding devices belong to the on-screen menu.
-        if path == crate::settings::general::BLUETOOTH.path {
+        if path == crate::settings::general::BLUETOOTH.path
+            || path == crate::settings::general::CONTROL_WITHOUT_WIFI.path
+        {
             return Err(NO_SETTING);
         }
         if [&HUB, &PLAYER]

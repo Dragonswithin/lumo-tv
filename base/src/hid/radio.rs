@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The optional LE child has one private stream. The UI thread never
+//! The LE child has separate input and phone streams. The UI never
 //! waits for the child, even during removal or a radio failure. Each
 //! device keeps its own modifiers. Mouse reports use the same bounded
 //! queue and display cadence as USB. Only a wakeup crosses the TV bus.
@@ -7,7 +7,10 @@ use super::{Event, Queue, keys::Keys};
 use crate::parts::bluetooth;
 use crate::tv::{Order, Tv};
 use lumo_line::radio::{Command, MAX_LINE, News, SAVED};
+use lumo_line::transport::{AWAKE, INPUTS, PHONE};
 use lumo_line::wait;
+mod bridge;
+use bridge::Bridge;
 use std::io::{ErrorKind, Read, Result, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
@@ -62,6 +65,8 @@ impl Totals {
 #[derive(Default)]
 struct Exchange {
     commands: Vec<Command>,
+    modes: Vec<u8>,
+    address: Option<[u8; 6]>,
     news: Vec<News>,
     input: Queue,
     totals: Arc<Totals>,
@@ -70,7 +75,7 @@ struct Exchange {
 
 impl Exchange {
     fn wait(&self, now: Instant) -> Option<i32> {
-        if self.news.is_empty() {
+        if self.news.is_empty() && self.address.is_none() {
             self.input.wait(now)
         } else {
             None
@@ -127,6 +132,7 @@ impl Reader {
 fn serve(
     mut control: UnixStream,
     mut socket: &UnixStream,
+    mut bridge: Bridge,
     shared: &Shared,
     wake: &Wake,
 ) -> Result<()> {
@@ -150,7 +156,12 @@ fn serve(
             Some(-1) => Duration::MAX,
             Some(ms) => Duration::from_millis(ms as u64),
         };
-        let ready = wait(&[control.as_fd(), socket.as_fd()], delay)?;
+        let mut files = vec![control.as_fd(), socket.as_fd(), bridge.wire.as_fd()];
+        if let Some(pipe) = &bridge.phone {
+            files.push(pipe.as_fd());
+        }
+        let ready = wait(&files, delay)?;
+        drop(files);
         if ready[0] {
             let mut signals = [0; 32];
             let n = control.read(&mut signals)?;
@@ -160,9 +171,33 @@ fn serve(
             if signals[..n].contains(&1) {
                 waiting = false;
             }
-            let commands = std::mem::take(&mut shared.lock().unwrap().commands);
+            let (modes, commands) = {
+                let mut pending = shared.lock().unwrap();
+                (
+                    std::mem::take(&mut pending.modes),
+                    std::mem::take(&mut pending.commands),
+                )
+            };
+            for mode in modes {
+                if (mode ^ bridge.flags) & INPUTS != 0 {
+                    reader.keys = Default::default();
+                }
+                bridge.mode(mode)?;
+            }
             for command in commands {
                 writeln!(socket, "{}", command.line())?;
+            }
+        }
+        // Complete work on the old descriptor before a radio event
+        // may install another connection in its place.
+        if ready.get(3) == Some(&true) {
+            bridge.read_phone()?;
+        }
+        if ready[2] {
+            let before = bridge.address;
+            bridge.read_radio()?;
+            if before != bridge.address {
+                shared.lock().unwrap().address = bridge.address;
             }
         }
         if ready[1] {
@@ -181,6 +216,7 @@ struct Visit {
     worker: JoinHandle<()>,
     shared: Shared,
     stopping: bool,
+    mode: u8,
 }
 
 impl Visit {
@@ -190,8 +226,8 @@ impl Visit {
         let shared = Shared::default();
         let exchange = shared.clone();
         let worker = thread::Builder::new().name("radio".into()).spawn(move || {
-            let result = bluetooth::launch(false).and_then(|mut child| {
-                let result = serve(other, &child.socket, &exchange, &wake);
+            let result = bluetooth::with_remote().and_then(|(mut child, stream)| {
+                let result = serve(other, &child.socket, Bridge::new(stream)?, &exchange, &wake);
                 result.and(child.stop())
             });
             if let Err(error) = result {
@@ -205,6 +241,7 @@ impl Visit {
             worker,
             shared,
             stopping: false,
+            mode: 0,
         })
     }
 
@@ -219,6 +256,34 @@ impl Visit {
         if self.control.write_all(&[signal]).is_err() {
             self.stop();
         }
+    }
+
+    fn switch(&mut self, mode: u8, tv: &mut Tv) {
+        if self.mode == mode {
+            return;
+        }
+        let mut pending = self.shared.lock().unwrap();
+        if pending.modes.len() >= 8 {
+            drop(pending);
+            self.stop();
+            return;
+        }
+        if (mode ^ self.mode) & INPUTS != 0 {
+            pending.input = Queue::default();
+            pending.commands.clear();
+            if mode & INPUTS == 0 {
+                let _ = tv.hid(Event::Cancel, Instant::now());
+            }
+        }
+        if mode & PHONE == 0 {
+            pending.address = None;
+            tv.remote_address(None);
+        }
+        // Remember every switch, even an Off immediately followed by On.
+        pending.modes.push(mode);
+        self.mode = mode;
+        drop(pending);
+        self.notify(2);
     }
 
     fn send(&mut self, commands: Vec<Command>) {
@@ -283,14 +348,29 @@ impl Radio {
         }
     }
 
-    pub fn next(&self) -> Option<Instant> {
-        self.retries.due
+    pub fn next(&self, tv: &Tv) -> Option<Instant> {
+        self.retries
+            .due
+            .filter(|_| !tv.is_asleep() || tv.remote_enabled())
+    }
+
+    fn mode(tv: &Tv) -> u8 {
+        let mut mode = if tv.remote_enabled() { PHONE } else { 0 };
+        if !tv.is_asleep() {
+            if tv.radio_enabled() {
+                mode |= INPUTS;
+            }
+            if mode != 0 {
+                mode |= AWAKE;
+            }
+        }
+        mode
     }
 
     /// A retry begins only after the former worker and its cleanup
     /// have released the interface. Never delay the menu thread.
     pub fn follow(&mut self, tv: &mut Tv) {
-        let enabled = tv.radio_enabled() && !tv.is_asleep();
+        let mode = Self::mode(tv);
         if self
             .visit
             .as_ref()
@@ -304,11 +384,11 @@ impl Radio {
             tv.radio_ended(self.retries.locked);
             let _ = tv.hid(Event::Cancel, Instant::now());
         }
-        if !enabled {
+        if mode == 0 {
             if let Some(v) = &mut self.visit {
                 v.stop();
             }
-            if !tv.radio_enabled() {
+            if !tv.radio_enabled() && !tv.remote_enabled() {
                 self.retries = Retries::default();
             }
             tv.radio_ended(self.retries.locked);
@@ -331,13 +411,16 @@ impl Radio {
         if let Some(v) = &mut self.visit
             && !v.stopping
         {
-            v.send(commands);
+            v.switch(mode, tv);
+            if mode & INPUTS != 0 {
+                v.send(commands);
+            }
         }
     }
 
     pub fn take(&mut self, tv: &mut Tv, now: Instant) -> Option<Order> {
         let visit = self.visit.as_mut()?;
-        if visit.stopping || !tv.radio_enabled() || tv.is_asleep() {
+        if visit.stopping {
             return None;
         }
         let mut pending = visit.shared.lock().unwrap();
@@ -345,6 +428,9 @@ impl Radio {
             return None;
         }
         let news = std::mem::take(&mut pending.news);
+        if let Some(address) = pending.address.take() {
+            tv.remote_address(Some(address));
+        }
         let input = pending
             .input
             .wait(now)
@@ -353,8 +439,14 @@ impl Radio {
             .flatten();
         drop(pending);
         visit.notify(1);
+        let inputs = visit.mode & Self::mode(tv) & INPUTS != 0;
         for msg in news {
-            tv.radio_news(msg);
+            if inputs || matches!(msg, News::State(_)) {
+                tv.radio_news(msg);
+            }
+        }
+        if !inputs {
+            return None;
         }
         input.and_then(|event| tv.hid(event, now))
     }
@@ -462,7 +554,10 @@ mod tests {
         let shared = pending.clone();
         let (tx, rx) = mpsc::channel();
         let wake: Wake = Arc::new(move || tx.send(()).is_ok());
-        let worker = thread::spawn(move || serve(other, &socket, &shared, &wake));
+        let (wire, _peer) = UnixStream::pair().unwrap();
+        let worker = thread::spawn(move || {
+            serve(other, &socket, Bridge::new(wire).unwrap(), &shared, &wake)
+        });
         writeln!(service, "{}", News::State(Default::default()).line()).unwrap();
         rx.recv_timeout(timeout).unwrap();
         {

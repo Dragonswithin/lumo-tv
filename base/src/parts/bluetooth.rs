@@ -190,7 +190,7 @@ fn bind(source: &CStr, target: &CStr, flags: libc::c_ulong) -> Result<()> {
 
 /// Called in the child after fork. Only system calls, no allocation or
 /// inherited library locks. The new root and its mounts die with the child.
-fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
+fn isolate(usb: i32, channel: Option<i32>, parent: libc::pid_t, files: &[i32]) -> Result<()> {
     let memory = libc::rlimit {
         rlim_cur: super::MEMORY,
         rlim_max: super::MEMORY,
@@ -200,7 +200,7 @@ fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
         rlim_max: 0,
     };
     // SAFETY: all paths live through the calls. The only descriptors
-    // that survive exec are the private channel, null output and USB.
+    // that survive exec are the private channels, null output and USB.
     unsafe {
         check(libc::dup2(usb, 3))?;
         for &fd in files {
@@ -209,6 +209,12 @@ fn isolate(usb: i32, parent: libc::pid_t, files: &[i32]) -> Result<()> {
             {
                 return Err(Error::last_os_error());
             }
+        }
+        if let Some(stream) = channel {
+            // The child end is at least 4, and the USB handle has
+            // already moved to 3. dup2(fd, fd) preserves CLOEXEC.
+            check(libc::dup2(stream, 4))?;
+            check(libc::fcntl(4, libc::F_SETFD, 0))?;
         }
         check(libc::setrlimit(libc::RLIMIT_AS, &raw const memory))?;
         check(libc::setrlimit(libc::RLIMIT_CORE, &raw const none))?;
@@ -286,14 +292,31 @@ pub struct Session {
 /// Start only on the explicit settings or passive-check path. Keep this
 /// calling thread alive until the child has stopped.
 pub fn launch(listen: bool) -> Result<Session> {
-    let (socket, child) = spawn(listen.then_some("listen"))?;
+    let (socket, child) = spawn(listen.then_some("listen"), None)?;
     Ok(Session {
         socket,
         child: Some(child),
     })
 }
 
-fn spawn(mode: Option<&str>) -> Result<(UnixStream, Child)> {
+/// One control channel and a separate bounded stream for the phone.
+/// The worker receives no listener and cannot open a network socket.
+pub fn with_remote() -> Result<(Session, UnixStream)> {
+    let (parent, worker) = UnixStream::pair()?;
+    if worker.as_raw_fd() < 4 {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let (socket, child) = spawn(Some("remote"), Some(&worker))?;
+    Ok((
+        Session {
+            socket,
+            child: Some(child),
+        },
+        parent,
+    ))
+}
+
+fn spawn(mode: Option<&str>, channel: Option<&UnixStream>) -> Result<(UnixStream, Child)> {
     if !present() {
         return Err(ErrorKind::NotFound.into());
     }
@@ -325,11 +348,12 @@ fn spawn(mode: Option<&str>) -> Result<(UnixStream, Child)> {
     if let Some(value) = mode {
         program.arg(value);
     }
+    let channel = channel.map(AsRawFd::as_raw_fd);
     let parent = std::process::id() as libc::pid_t;
     // SAFETY: the file remains open through spawn. The child performs
     // only the system calls in isolate before running its private binary.
     unsafe {
-        program.pre_exec(move || isolate(fd, parent, &files));
+        program.pre_exec(move || isolate(fd, channel, parent, &files));
     }
     let child = program.spawn()?;
     Ok((socket, child))
@@ -362,7 +386,7 @@ pub fn recover() -> Result<()> {
     // USB transfer in flight. Allow for its final read before claiming.
     let deadline = Instant::now() + Duration::from_millis(900);
     loop {
-        match spawn(Some("clean")) {
+        match spawn(Some("clean"), None) {
             Ok((_channel, child)) => return reap(child),
             Err(e) if e.kind() == ErrorKind::ResourceBusy && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(40))
@@ -404,7 +428,7 @@ impl Session {
         };
         let _ = self.socket.shutdown(Shutdown::Write);
         if let Err(reason) = reap(child) {
-            let (_channel, cleaner) = spawn(Some("clean"))?;
+            let (_channel, cleaner) = spawn(Some("clean"), None)?;
             reap(cleaner)?;
             return Err(reason);
         }

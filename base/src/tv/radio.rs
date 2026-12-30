@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Only the TV can show pairing prompts. The private worker owns the bonds.
 use super::Tv;
-use crate::settings::general::BLUETOOTH;
+use crate::settings::general::{BLUETOOTH, CONTROL_WITHOUT_WIFI, NETWORK, PHONE_CONTROL};
 use lumo_line::radio::{Command, Link, News, SAVED, State};
 use std::fmt;
 
@@ -14,6 +14,20 @@ pub(super) struct Panel {
     totals: Option<std::sync::Arc<crate::hid::radio::Totals>>,
     open: bool,
     unavailable: bool,
+    address: Option<[u8; 6]>,
+}
+
+impl Panel {
+    // Keep the worker's identity through quick start. Pairing prompts,
+    // pending actions and visit state always end with the page.
+    pub(super) fn after_sleep(&self) -> Self {
+        Self {
+            address: self.address,
+            totals: self.totals.clone(),
+            state: self.state.clone(),
+            ..Self::default()
+        }
+    }
 }
 
 impl fmt::Debug for Panel {
@@ -36,6 +50,31 @@ impl Tv {
             .totals
             .as_ref()
             .map_or(lumo_line::json::Value::Nothing, |t| t.read())
+    }
+
+    pub(crate) fn remote_enabled(&self) -> bool {
+        self.parts.contains(&&BLUETOOTH)
+            && self.parts.contains(&&PHONE_CONTROL)
+            && self.value(&NETWORK) != 0
+            && self.value(&PHONE_CONTROL) != 0
+            && self.value(&CONTROL_WITHOUT_WIFI) != 0
+    }
+
+    pub(crate) fn remote_address(&mut self, address: Option<[u8; 6]>) {
+        self.radio.address = address.filter(|_| self.remote_enabled());
+    }
+
+    /// Private reply to Phone Control. Never include the address in
+    /// settings, the screen report, a log or the Bluetooth count.
+    pub(super) fn remote_info(&self) -> lumo_line::json::Value {
+        use lumo_line::json::Value;
+        if !self.parts.contains(&&BLUETOOTH) {
+            return Value::Nothing;
+        }
+        match self.radio.address.filter(|_| self.remote_enabled()) {
+            None => false.into(),
+            Some(bytes) => bytes.map(|b| format!("{b:02X}")).join(":").into(),
+        }
     }
 
     pub(crate) fn radio_state(&self) -> Option<&State> {

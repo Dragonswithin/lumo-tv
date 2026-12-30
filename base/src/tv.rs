@@ -407,6 +407,7 @@ impl Tv {
             work: std::mem::take(&mut self.work),
             players: std::mem::take(&mut self.players),
             parts: std::mem::take(&mut self.parts),
+            radio: self.radio.after_sleep(),
             receiver: std::mem::take(&mut self.receiver),
             casting: std::mem::take(&mut self.casting),
             hub_ticket: self.hub_ticket,

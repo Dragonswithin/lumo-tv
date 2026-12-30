@@ -2642,6 +2642,14 @@ Starting Bluetooth…
 Iniciando Bluetooth…
 Démarrage du Bluetooth…
 
+Control Without Wi-Fi
+Control sin wifi
+Commande sans Wi-Fi
+
+Use an already paired phone over Bluetooth. Keep Quick Start on to wake the TV.
+Use por Bluetooth un teléfono ya vinculado. Active Inicio rápido para encender la TV.
+Utilisez un téléphone déjà associé en Bluetooth. Activez Démarrage rapide pour allumer le téléviseur.
+
 If this continues, turn Bluetooth off and on again.
 Si esto continúa, apague Bluetooth y vuelva a encenderlo.
 Si cela persiste, désactivez puis réactivez le Bluetooth.

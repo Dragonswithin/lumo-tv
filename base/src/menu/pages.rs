@@ -376,6 +376,9 @@ impl Place {
             Self::Part(setting) if *setting == BLUETOOTH => {
                 let mut rows = vec![Setting(setting)];
                 radio::devices(tv, &mut rows);
+                if tv.parts().contains(&&PHONE_CONTROL) {
+                    rows.push(Setting(&crate::settings::general::CONTROL_WITHOUT_WIFI));
+                }
                 rows
             }
             Self::Part(setting) => {
@@ -427,6 +430,9 @@ impl Place {
                 draft.values(unit).position(|known| known == chosen)
             }
             // The first row switches the program off, and nobody should do so by accident.
+            // Keep the input switch selected while it is off, even if
+            // an independent phone switch appears just below it.
+            Self::Part(s) if *s == BLUETOOTH && tv.value(s) == 0 => Some(0),
             Self::Part(_) => Some(usize::from(self.entries(tv).len() > 1)),
             _ => None,
         };

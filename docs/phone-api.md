@@ -16,6 +16,39 @@ the implementation. The emulator comparison below predates this service.
 | Inputs | [Input Control](../phone/src/inputs.rs) lists the physical sources and available optional inputs. Hub uses `lumohub` and the receiver uses `chromecast`. Opening Hub waits for its first page. |
 | Apps | `GET /app/list` reads installed apps. `GET /app/current` identifies the presented app. `PUT /app/launch` opens an installed app by ID on a compatible Base. Neither path accepts an arbitrary URL. |
 
+### Control without Wi-Fi
+
+Pair the phone over the home network first. In **Menu → System → Bluetooth**,
+turn on **Control Without Wi-Fi**. It starts off. The input-device switch is
+independent. Keep Phone Control, Network and Quick Start enabled to wake
+the TV by Bluetooth. In Quick Start the phone can connect without an
+input-device search. Eco Mode powers the TV down.
+
+A paired controller reads `GET /lumo/bluetooth` on either connection.
+Read it again after reconnecting on the network. There is no PUT.
+An assistant or an unpaired client cannot read it.
+
+| Response | Meaning |
+| --- | --- |
+| `URI_NOT_FOUND` | The Bluetooth extra or this TV feature is absent. |
+| `ITEM` contains only `ENABLED: false` | Control is off or the worker is unavailable. Forget the saved endpoint. |
+| `ITEM.ENABLED` is true | `ADDRESS` is the TV's static random LE address in uppercase colon-separated octets. `ADDRESS_TYPE` is `random`, `PSM` is 129 and `VERSION` is 1. |
+
+The address belongs to the household. Keep it out of logs and renew it
+on a household reset. The TV advertises service
+`64b0f7d5-93a2-42e0-90e9-3b7d89898a3a` without a device name or model.
+A phone with a saved endpoint can connect directly.
+
+One LE credit-based L2CAP channel carries the existing TLS connection.
+Begin with TLS, use the usual pinned TV certificate, Host header and token,
+and send requests in order. Respect the negotiated SDU size up to 512 bytes.
+Split or join data as needed. A packet boundary has no HTTP meaning.
+Send the first authenticated request within five seconds. This channel
+accepts a single paired controller and provides no pairing operations.
+Turning off the switch or removing that phone ends the stream. After a
+disconnect, never replay a key whose delivery is uncertain. Casting and
+the soundbar's own controls still need the network.
+
 ### Pairing a phone
 
 Open **Menu → System → Set Up a Phone**. With no remote, press
@@ -26,8 +59,8 @@ Select a page title to go back. **Not Now** closes setup.
 * **Wi-Fi** opens the network list. If Network is off, turn it on
   first. A TV already on the same network over Ethernet needs no
   Wi-Fi change.
-* **Bluetooth** is for the virtual setup only. The physical TV
-  leaves its Bluetooth radio alone.
+* **Bluetooth** first pairing is a virtual setup exercise. On a TV,
+  complete pairing on the home network before using Bluetooth control.
 * **Pair a Phone** opens Phone Control. Turn it on there if needed.
   Opening setup never changes these switches.
 * **Lost Phone** opens the list of paired devices directly.

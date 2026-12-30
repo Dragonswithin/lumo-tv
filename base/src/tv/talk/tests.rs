@@ -185,11 +185,19 @@ fn the_state_has_every_setting_once() {
 }
 
 #[test]
-fn every_value_of_the_state_can_be_set() {
+fn every_value_of_the_state_can_be_set_except_panel_only_switches() {
     let mut program = Program::new("hdmi1.Standard.backlight = 71\nhdmi2.name_input = Player\n");
     let before = program.state();
     for entry in before["settings"].as_array().unwrap() {
-        program.set(entry["path"].as_str().unwrap(), entry["value"].clone());
+        let path = entry["path"].as_str().unwrap();
+        if matches!(path, "lumo/bluetooth" | "lumo/control_without_wifi") {
+            assert_eq!(
+                program.ask(json!({"order":"set","path":path,"value":entry["value"]})),
+                Err(NO_SETTING.into())
+            );
+        } else {
+            program.set(path, entry["value"].clone());
+        }
     }
     assert_eq!(program.state(), before);
 }

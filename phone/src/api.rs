@@ -26,6 +26,7 @@ use std::collections::VecDeque;
 use std::time::Instant;
 
 const PLAYER: &str = "/lumo/player";
+const BLUETOOTH: &str = "/lumo/bluetooth";
 
 pub struct Interface {
     pub base: Box<dyn Program>,
@@ -111,6 +112,10 @@ impl Interface {
             inputs::APPS => inputs::installed(&mut *self.base),
             inputs::APP => inputs::current_app(&State::ask(&mut *self.base)?),
             PLAYER => player_transport(&mut *self.base, None),
+            BLUETOOTH => {
+                let lines = self.base.ask(&json!({"order":"bluetooth-remote"}))?;
+                crate::bluetooth::item(&lines)
+            }
             launch::PATH | keys::PATH | pairing::START | pairing::PAIR | pairing::CANCEL => {
                 Err(Refusal::NOT_SUPPORTED)
             }

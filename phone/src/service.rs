@@ -57,6 +57,9 @@ pub fn run(options: Options) -> Result<()> {
     let serial = device::serial(&options.record);
     std::fs::create_dir_all(&options.run)?;
     let mut control = Control::private(&options.run)?;
+    // The control directory belongs to Base's user. Create the second,
+    // private listener here, before giving up that user's privileges.
+    let radio = crate::bluetooth::Door::bind(&options.run).ok();
     if is_root() {
         folder.give_to(USER)?;
         folder = folder.enter()?;
@@ -66,7 +69,9 @@ pub fn run(options: Options) -> Result<()> {
     let device = Device::new(serial, identity.certificate(), note);
     let address = |port: &u16| SocketAddr::from((options.address, *port));
     let addresses: Vec<_> = options.ports.iter().map(address).collect();
-    let mut server = Server::open(identity.config()?, &addresses)?;
+    let config = identity.config()?;
+    let mut radio = radio.map(|door| door.serve(config.clone()));
+    let mut server = Server::open(config, &addresses)?;
     for port in server.taken() {
         note(&format!(
             "another program has port {port}, so phones only find the first one"
@@ -96,6 +101,7 @@ pub fn run(options: Options) -> Result<()> {
     loop {
         let next = [
             server.deadline(),
+            radio.as_ref().and_then(crate::bluetooth::Remote::deadline),
             interface.deadline(),
             announcement.deadline(),
         ];
@@ -105,6 +111,9 @@ pub fn run(options: Options) -> Result<()> {
         files.extend(announcement.files().map(|file| (file, false)));
         files.extend(control.files().map(|file| (file, false)));
         files.extend(server.files());
+        if let Some(radio) = &radio {
+            files.extend(radio.files());
+        }
         let ready = wait(&files, time.unwrap_or(LONGEST_WAIT))?;
         if ready[0] {
             interface.end();
@@ -120,6 +129,9 @@ pub fn run(options: Options) -> Result<()> {
         server.go_on(now, |request, pending| {
             interface.deliver(request, now, pending)
         });
+        if let Some(radio) = &mut radio {
+            radio.follow(now, &mut interface);
+        }
         announcement.go_on(now, || interface.name());
     }
 }

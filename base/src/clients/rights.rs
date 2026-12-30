@@ -28,6 +28,7 @@ const FOR_PHONES: &[&str] = &[
     "pin",
     "say",
     "transport",
+    "bluetooth-remote",
 ];
 /// `lumo-net` brings the time, and says why the TV is not in a network.
 pub const NET: u32 = 7347;
@@ -63,6 +64,7 @@ mod tests {
             "screen",
             "apps",
             "transport",
+            "bluetooth-remote",
             "web",
             "graphics",
             "focus",
@@ -92,7 +94,7 @@ mod tests {
         assert!(may(Some(ROOT), ROOT, counts));
         assert!(!may(Some(PHONE), ROOT, counts));
         assert!(!may(Some(NET), ROOT, counts));
-        assert_eq!(orders(ROOT).len(), 22);
+        assert_eq!(orders(ROOT).len(), 23);
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
         assert!(phone.contains(&"transport"));

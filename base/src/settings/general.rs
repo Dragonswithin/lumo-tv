@@ -168,6 +168,16 @@ pub static BLUETOOTH: Setting = Setting {
 };
 
 /// Only shown when the separately installed application is present.
+pub static CONTROL_WITHOUT_WIFI: Setting = Setting {
+    path: "lumo/control_without_wifi",
+    title: "Control Without Wi-Fi",
+    help: "Use an already paired phone over Bluetooth. Keep Quick Start on to wake the TV.",
+    kind: Kind::Switch,
+    scope: Scope::Tv,
+    usual: Usual::Value(0),
+};
+
+/// Only shown when the separately installed application is present.
 pub static HUB: Setting = Setting {
     path: "lumo/hub",
     title: lumo_line::hub::NAME,
@@ -209,7 +219,7 @@ pub static SOFTWARE_UPDATE: Setting = Setting {
     usual: Usual::Value(1),
 };
 
-pub static ALL: [&Setting; 16] = [
+pub static ALL: [&Setting; 17] = [
     &CURRENT_INPUT,
     &VOLUME,
     &MUTE,
@@ -226,4 +236,5 @@ pub static ALL: [&Setting; 16] = [
     &HUB,
     &PLAYER,
     &BLUETOOTH,
+    &CONTROL_WITHOUT_WIFI,
 ];

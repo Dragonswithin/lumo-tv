@@ -147,3 +147,33 @@ fn rejected_devices_require_new_pairing_and_full_storage_blocks_adding() {
     p.press(&[Key::Down]);
     assert!(p.page().help.contains("classic Bluetooth"));
 }
+
+#[test]
+fn paired_phone_switch_is_independent_and_the_address_stays_private() {
+    use crate::settings::general::{CONTROL_WITHOUT_WIFI, NETWORK, PHONE_CONTROL};
+    let mut p = Person::new(1);
+    p.tv.found(vec![&NETWORK, &PHONE_CONTROL, &BLUETOOTH]);
+    p.press(&[Key::Menu]).open(&["System", "Bluetooth"]);
+    p.press(&[Key::Down]);
+    assert_eq!(p.row().title, CONTROL_WITHOUT_WIFI.title);
+    assert!(!p.tv.remote_enabled());
+    p.press(&[Key::Right]);
+    assert!(p.tv.remote_enabled() && !p.tv.radio_enabled());
+    p.tv.remote_address(Some([0xC3; 6]));
+    let start = Instant::now();
+    let order = r#"{"order":"bluetooth-remote"}"#;
+    assert!(p.tv.answer(order, start).0[0].contains("C3:C3"));
+    for query in ["settings", "screen", "state", "focus"] {
+        let reply = p.tv.answer(&format!(r#"{{"order":"{query}"}}"#), start);
+        assert!(!reply.0.join("").contains("C3:C3"));
+    }
+    let path = CONTROL_WITHOUT_WIFI.path;
+    let refused = p.tv.answer(
+        &format!(r#"{{"order":"set","path":"{path}","value":0}}"#),
+        start,
+    );
+    assert!(refused.1.is_none() && p.tv.remote_enabled());
+    p.press(&[Key::Left]);
+    assert!(!p.tv.remote_enabled());
+    assert!(p.tv.answer(order, Instant::now()).0[0].contains("false"));
+}
