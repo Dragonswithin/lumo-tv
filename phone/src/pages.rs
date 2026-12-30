@@ -139,7 +139,7 @@ fn first(phones: &Phones) -> Page {
 #[cfg(feature = "bluetooth-setup")]
 const UNFINISHED: (&str, &str) = (
     "Not finished",
-    "This phone did not finish its setup. If it never does, its new key goes away after a day.",
+    "This phone hasn’t finished its setup. If it doesn’t within a day, the new pairing is removed.",
 );
 
 fn devices(phones: &Phones) -> Page {

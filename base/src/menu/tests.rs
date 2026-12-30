@@ -897,7 +897,7 @@ fn rear_buttons_reach_setup_and_the_two_local_services() {
     assert!(!owner.row().works);
     // A release says that this is not for a real TV. Here only the radio is missing.
     let why = if cfg!(feature = "bluetooth-setup") {
-        "Bluetooth is not on this TV."
+        "Bluetooth isn’t installed on this TV."
     } else {
         "available only in the virtual setup"
     };

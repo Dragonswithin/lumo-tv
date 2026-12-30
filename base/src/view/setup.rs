@@ -36,7 +36,7 @@ const LINE: i32 = 52;
 const SMALL_LINE: i32 = 42;
 
 const ASKS: &str = "Let Lumo Remote control this TV?";
-const SHOWS: &str = "Your phone shows";
+const SHOWS: &str = "Allow only if your phone shows";
 const REPLACES: &str = "This replaces that phone’s earlier key.";
 
 /// What is beside the page.

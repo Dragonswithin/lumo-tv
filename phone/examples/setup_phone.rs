@@ -16,10 +16,11 @@
 //! | `prove`, `wait`, `finish`, `cancel` | The steps of the contract |
 //! | `get PATH`, `key SET CODE` | Ordinary requests with the new key |
 //! | `other FILE` | Asks for the power state with the key in this file |
+//! | `keep FILE` | Adds the new key to this file, for a check that no log has it |
 //! | `ended SECONDS` | Waits until the TV ends the link |
 //!
 //! It prints the number, because a phone shows it. It never prints the secret, a proof, a key
-//! or the address. All of them end with the tool.
+//! or the address. All of them end with the tool, except for a key after `keep`.
 use lumo_line::json::{hex, read_hex};
 use ring::digest::{SHA256, digest};
 use ring::hmac::{HMAC_SHA256, Key, sign};
@@ -33,6 +34,7 @@ use rustls::{
 };
 use serde_json::{Value, json};
 use std::error::Error;
+use std::fs::File;
 use std::io::{ErrorKind, Read, Write, stdin};
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
@@ -280,6 +282,13 @@ impl Phone {
             ["other", file] => {
                 let other = std::fs::read_to_string(file)?;
                 self.ask(other.trim(), "/state/device/power_mode", "")
+            }
+            ["keep", file] => {
+                let key = Some(&key)
+                    .filter(|key| !key.is_empty())
+                    .ok_or("no key yet")?;
+                writeln!(File::options().append(true).open(file)?, "{key}")?;
+                Ok(json!({"kept": true}))
             }
             ["ended", seconds] => self.ended(seconds.parse()?),
             _ => Err("no such step".into()),

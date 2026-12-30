@@ -3442,9 +3442,9 @@ Let Lumo Remote control this TV?
 ¿Permitir que Lumo Remote controle esta TV?
 Laisser Lumo Remote contrôler cette TV ?
 
-Your phone shows
-Su móvil muestra
-Votre téléphone affiche
+Allow only if your phone shows
+Permita solo si su móvil muestra
+N’autorisez que si le téléphone affiche
 
 This replaces that phone’s earlier key.
 Sustituye la clave anterior de ese móvil.
@@ -3486,18 +3486,18 @@ Phone Control is off. Turn it on under System first.
 Control por teléfono está desactivado. Actívelo primero en Sistema.
 Contrôle par téléphone est désactivé. Activez-le d’abord dans Système.
 
-Bluetooth is not on this TV.
-Bluetooth no está en esta TV.
-Le Bluetooth n’est pas sur cette TV.
+Bluetooth isn’t installed on this TV.
+Bluetooth no está instalado en esta TV.
+Le Bluetooth n’est pas installé sur cette TV.
 
-Without a network: your phone reads a code from the TV.
-Sin red: su móvil lee un código de la TV.
-Sans réseau : votre téléphone lit un code sur la TV.
+No Wi-Fi? Your phone can scan a code on the TV instead.
+¿Sin Wi-Fi? Su móvil puede escanear un código en la TV.
+Pas de Wi-Fi ? Votre téléphone peut scanner un code sur la TV.
 
 Not finished
 Sin terminar
 Non terminé
 
-This phone did not finish its setup. If it never does, its new key goes away after a day.
-Este móvil no terminó la configuración. Si no lo hace, su clave nueva se borra tras un día.
-Ce téléphone n’a pas terminé. S’il ne le fait pas, sa nouvelle clé disparaît après un jour.
+This phone hasn’t finished its setup. If it doesn’t within a day, the new pairing is removed.
+Este móvil no terminó la configuración. Si no lo hace en un día, se borra la vinculación nueva.
+Ce téléphone n’a pas terminé. S’il ne le fait pas d’ici un jour, la nouvelle association est retirée.

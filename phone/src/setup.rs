@@ -18,6 +18,13 @@
 //! first, then has the base keep Bluetooth on, and only then says `PAIRED`. Each step can be
 //! repeated. If the base refuses the second one, the new key goes again and no other.
 //!
+//! Overwritten are the secret when its code ends, the bytes and the line of a code as soon as
+//! the line is sent, and the key that waits for `FINISH`. Not overwritten are the copies that
+//! the private socket makes of that line, what a move of the secret leaves on the stack, and
+//! the key in the JSON, HTTP and TLS buffers of a request or an answer. The key of a paired
+//! phone also stays in the list of `phones`, in memory and on the disk. So a code that is over
+//! does not lie about for long, but nobody is kept out who can read the memory of this program.
+//!
 //! The log hears which step came, how a phone was refused and how long it took. It never
 //! hears a ticket, a secret, a proof, a number, a key, a name or an ID.
 use crate::api::Interface;
@@ -230,7 +237,9 @@ impl Interface {
         let mut code = [&secret.bytes()[..], &self.setup.certificate].concat();
         let mut digits = hex(&code);
         erase(&mut code);
-        let line = json!({"setup": ticket, "code": digits}).to_string();
+        // A JSON value would keep a copy of its own. Both are plain digits, and `concat` takes
+        // the memory for the whole line at once.
+        let line = [r#"{"setup":""#, &ticket, r#"","code":""#, &digits, r#""}"#].concat();
         erase_text(&mut digits);
         self.setup.kept = None;
         self.setup.session = Some(Session {

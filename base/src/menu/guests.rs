@@ -163,7 +163,12 @@ impl Guests {
                 }
                 let number = self.find(part, if root { "" } else { id })?;
                 let page = |lines: &Vec<String>| Page::read(lines, id);
-                if is_live && reply.lines.as_ref().is_some_and(|lines| page(lines).is_none()) {
+                if is_live
+                    && reply
+                        .lines
+                        .as_ref()
+                        .is_some_and(|lines| page(lines).is_none())
+                {
                     // The page itself is still there, only without the counters.
                     self.network_plain = true;
                     self.pages[number].next = Some(now);

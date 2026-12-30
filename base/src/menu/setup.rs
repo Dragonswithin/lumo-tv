@@ -76,7 +76,7 @@ impl SetupRow {
             }
             #[cfg(feature = "bluetooth-setup")]
             Self::Bluetooth if !tv.parts().contains(&&crate::settings::general::BLUETOOTH) => {
-                Some("Bluetooth is not on this TV.")
+                Some("Bluetooth isn’t installed on this TV.")
             }
             #[cfg(feature = "bluetooth-setup")]
             Self::Bluetooth if !tv.setup_possible() => {
@@ -112,7 +112,7 @@ impl SetupRow {
                 "Join the same network as your phone. Already connected by cable or Wi-Fi? Choose Pair a Phone."
             }
             #[cfg(feature = "bluetooth-setup")]
-            Self::Bluetooth => "Without a network: your phone reads a code from the TV.",
+            Self::Bluetooth => "No Wi-Fi? Your phone can scan a code on the TV instead.",
             #[cfg(not(feature = "bluetooth-setup"))]
             Self::Bluetooth => {
                 "Bluetooth pairing is available only in the virtual setup. Use Wi-Fi or Ethernet on this TV."

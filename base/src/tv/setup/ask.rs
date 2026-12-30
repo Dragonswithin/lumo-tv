@@ -5,7 +5,8 @@
 //! that asks for pages of the menu, and `hear_setup` takes what comes back. An answer can be
 //! late or missing: a code for a page that is gone is closed again, and one that somebody has
 //! given up for another is not looked at. The bytes of a code are overwritten here as soon as
-//! `Symbol` has them.
+//! `Symbol` has them, and `main` does that with the line they came in. The copies that reading
+//! the socket and its JSON leave behind are not.
 use super::super::Tv;
 use super::{CODE, NO_PROGRAM, NOT_SAVED, Stage, seconds};
 use crate::guest::{Ask, Reply};

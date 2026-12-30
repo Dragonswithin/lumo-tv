@@ -174,8 +174,11 @@ fn unit(signs: &mut std::str::Chars) -> Option<u32> {
 
 const HEX: &str = "hex:";
 
+/// It has its whole length from the start. A text that grows leaves its beginning behind in
+/// memory, and this one can be secret.
 pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::new(), |mut text, byte| {
+    let text = String::with_capacity(2 * bytes.len());
+    bytes.iter().fold(text, |mut text, byte| {
         let _ = write!(text, "{byte:02x}");
         text
     })

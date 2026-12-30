@@ -692,7 +692,7 @@ fn a_tv_that_lacks_something_says_so_and_shows_no_code() {
     };
     let all: Vec<&'static Setting> = vec![&NETWORK, &PHONE_CONTROL, &BLUETOOTH];
     assert!(help("phone_control = Off\n", all.clone()).contains("Phone Control is off"));
-    assert!(help("", all[..2].to_vec()).contains("Bluetooth is not on this TV"));
+    assert!(help("", all[..2].to_vec()).contains("Bluetooth isn’t installed on this TV"));
     // Somebody switches it off meanwhile.
     let mut p = Front::new("");
     p.shows();
