@@ -553,11 +553,14 @@ visits, so the check can see it. The start change is for the desktop's stored se
 Here it shows no effect, as expected.
 
 **Open: an app without the film socket.** If the base cannot open its socket for
-films, it starts the app without it, and the app should only play no films. In the guest
-the test page then scrolled as usual, but never finished its questions about playable
-films. Both engines did this. The launcher leaves out its settings for GStreamer in that
-case, and GStreamer warned that it could not start its plugin scanner. That is the likely
-cause and not proven. An app that asks such a question at its start could stay stuck.
+films, it starts the app without it, and the app should only play no films. Then
+`web/runtime/view.c` turns media off in WebKit, and a page has no video element at all.
+A page that calls `canPlayType` without looking first stops with an error, at once. The
+test page did just that and drew no answer, which looked like waiting. Nothing waits:
+WebKit answers these questions itself, and only starting a film uses the socket. The
+engine on the TV has the same setting. Two changes of the launcher did not help, because
+they set GStreamer's plugins and not this switch. With the plugins there and media still
+off, a guest again showed no video element.
 
 The change sends 60 MB and took 16 s in the guest. It needs 95 MB free. The guest
 has no picture chips of the TV, so these are not times of the TV.

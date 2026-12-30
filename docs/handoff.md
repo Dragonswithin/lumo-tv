@@ -27,7 +27,7 @@ Everything else is byte for byte as installed. Built with
   installed. It adds the [new library, the launcher and the fonts](changes/web.md#the-next-engine)
   to `9ac5c264bc1b` with `ccfba74798db`, and replaces the package with the fonts alone.
   Its guest passed. It did not open apps or scroll faster there. No film was played. Without
-  the base's film socket, a page that asks about films can get stuck, also on the TV's engine.
+  the base's film socket a page has [no video element](changes/web.md#the-next-engine), also on the TV's engine.
 - WebKit — the recipe gave the [library on the TV](../web/gpu/tests/wpe-build/README.md#the-library-on-the-tv)
   `339cff2b…` byte for byte from an empty folder. It now pins the next one, `39709566…`,
   which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5 and the
