@@ -129,8 +129,11 @@ The shared source directory stays unchanged.
   `home` directory and the locked `sources/phone` on `PYTHONPATH`, build
   the `bridge` example and pass its absolute path to the script. The
   example uses a private datagram pair in place of USB. With `LEGACY=1`
-  the script exercises the explicit warning and confirmation flow. The
-  ARM lab calls `run(radio, start)` with its isolated guest launcher.
+  the script exercises the explicit warning and confirmation flow.
+  `BURSTS=1` checks the aggregate delivery of encrypted mouse reports
+  arriving in batches of 5 to 32. The worker lets the notification
+  listener run every four queued data packets, before the next burst
+  can overrun the eight-entry GATT queue. The ARM lab calls `run(radio, start)` with its isolated guest launcher.
 
 - [remote.py](tests/remote.py) uses the same host invocation with a
   virtual phone and a temporary local TLS certificate. It checks three

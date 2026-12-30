@@ -275,6 +275,40 @@ class Bus:
         return True
 
 
+def motion_bursts(radio, start):
+    """Host-only. The LE fixture uses its own synthetic 4-byte mouse."""
+    for name in (*BUNDLE, OLD, BAD):
+        if name != MOUSE:
+            radio.withdraw(name)
+
+    async def send():
+        # Five and ten simulate 60 and 125 Hz arriving at 80 ms intervals.
+        # Longer bursts model the USB inbox backing up while Base is busy.
+        for size in (5, 10, 16, 32):
+            for _ in range(10):
+                for _ in range(size):
+                    await radio.lab._notify(MOUSE, bytes([0, 1, 0, 0]))
+                await asyncio.sleep(.08)
+
+    with service(radio, start) as trial:
+        trial.choose(1)
+        trial.open(0)
+        job = asyncio.run_coroutine_threadsafe(send(), radio.loop)
+        reports = travel = 0
+        expected = (5 + 10 + 16 + 32) * 10
+        deadline = time.monotonic() + 9
+        while reports < expected or travel < expected:
+            line = trial.take(deadline)
+            if line.startswith("count "):
+                reports = int(line.split()[1])
+            elif line.startswith("motion "):
+                travel += sum(abs(int(n)) for n in line.split()[2:])
+        job.result(timeout=2)
+        assert reports == travel == expected
+        print("Encrypted burst delivery, sent and received", expected, reports)
+        trial.close()
+
+
 def local(binary, scenario=None):
     from sim.le_radio import Radio
     radio = Radio((*BUNDLE, OLD, BAD), secure="LEGACY" not in os.environ)
@@ -313,6 +347,8 @@ def local(binary, scenario=None):
         try:
             if scenario is not None:
                 scenario(radio, start, bus)
+            elif "BURSTS" in os.environ:
+                motion_bursts(radio, start)
             elif "LEGACY" in os.environ:
                 radio.withdraw(OLD)
                 with service(radio, start) as trial:

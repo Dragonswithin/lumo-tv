@@ -17,10 +17,16 @@ type Error = ReadHciError<Infallible>;
 pub type Packet = (PacketKind, Vec<u8>);
 type SendPacket = dyn Fn(PacketKind, &[u8]) -> io::Result<()>;
 
+// Both the inbound GATT client and notification queues have eight slots.
+// The host runner and the listener share one executor. Return to the
+// listener after half a queue, including when USB has a continuous burst.
+const BURST: u8 = 4;
+
 pub struct Wire {
     pub(crate) links: crate::clean::Shared,
     next: mpsc::Receiver<Option<Packet>>,
     accepted: Cell<bool>,
+    batch: Cell<u8>,
     first: RefCell<Option<(u16, Packet, Timer)>>,
     send: Box<SendPacket>,
 }
@@ -46,6 +52,7 @@ pub fn channel(send: impl Fn(PacketKind, &[u8]) -> io::Result<()> + 'static) -> 
             links: Default::default(),
             next,
             accepted: Cell::new(false),
+            batch: Cell::new(0),
             first: RefCell::new(None),
             send: Box::new(send),
         },
@@ -63,6 +70,11 @@ impl Wire {
     // Timeout uses the normal unknown-handle rejection. Never hand this
     // packet to an input if a central connection claims that handle.
     fn next_packet(&self, cx: &mut Context<'_>) -> Result<Option<Packet>, mpsc::TryRecvError> {
+        if self.batch.get() == BURST {
+            self.batch.set(0);
+            cx.waker().wake_by_ref();
+            return Err(mpsc::TryRecvError::Empty);
+        }
         let mut first = self.first.borrow_mut();
         let links = self.links.borrow();
         if let Some((id, _, due)) = first.as_mut() {
@@ -72,7 +84,10 @@ impl Wire {
                 return Ok(first.take().map(|(_, packet, _)| packet));
             }
         }
-        let packet = self.next.try_recv()?;
+        let packet = self.next.try_recv().inspect_err(|_| self.batch.set(0))?;
+        if matches!(packet, Some((PacketKind::AclData, _))) {
+            self.batch.set(self.batch.get() + 1);
+        }
         if first.is_none()
             && let Some((PacketKind::AclData, bytes)) = &packet
             && let [lo, hi, _, _, _, _, 4..=6, 0, ..] = bytes.as_slice()
@@ -176,5 +191,45 @@ pub fn wait<T>(job: impl Future<Output = T>) -> T {
             return result;
         }
         thread::park();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_burst_of_acl_packets_yields_without_losing_order() {
+        let (wire, inbox) = channel(|_, _| Ok(()));
+        let mut cx = Context::from_waker(Waker::noop());
+        // A queued burst can exceed either GATT queue before the receiver
+        // gets its next turn. The USB inbox already bounds it to 32.
+        for i in 0..32 {
+            assert!(inbox.put(Some((PacketKind::AclData, vec![i]))));
+        }
+        for i in 0..32 {
+            if i > 0 && i % BURST == 0 {
+                assert!(matches!(
+                    wire.next_packet(&mut cx),
+                    Err(mpsc::TryRecvError::Empty)
+                ));
+            }
+            let Some((PacketKind::AclData, bytes)) = wire.next_packet(&mut cx).unwrap() else {
+                panic!("Missing queued packet");
+            };
+            assert_eq!(bytes, [i]);
+        }
+        assert!(matches!(
+            wire.next_packet(&mut cx),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+        // With no burst the actual empty read ends a batch.
+        for _ in 0..20 {
+            assert!(inbox.put(Some((PacketKind::AclData, Vec::new()))));
+            assert!(wire.next_packet(&mut cx).is_ok());
+            assert!(matches!(
+                wire.next_packet(&mut cx),
+                Err(mpsc::TryRecvError::Empty)
+            ));
+        }
     }
 }
