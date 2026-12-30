@@ -288,7 +288,7 @@ fn title() -> Hub {
 
 fn draw(hub: &Hub, canvas: &mut Canvas) {
     canvas.rounded(Area::SCREEN, 0, INK);
-    Browse::new(Layout::of(hub).unwrap(), false).draw(hub, canvas);
+    Browse::new(Layout::of(hub).unwrap(), hub, false).draw(hub, canvas);
 }
 
 fn pages() -> impl Iterator<Item = (&'static str, Hub)> {
@@ -347,7 +347,7 @@ fn changing_focus_or_one_cover_repaints_every_changed_pixel() {
         draw(&hub, &mut screen);
         let mut test = |hub: &mut Hub, old: &Hub| {
             let mut areas = Vec::new();
-            Browse::new(layout, false).turn_to(old, hub, &mut areas);
+            Browse::new(layout, old, false).turn_to(old, hub, &mut areas);
             assert!(!areas.contains(&Area::SCREEN));
             for area in &areas {
                 screen.within(*area, |canvas| draw(hub, canvas));
@@ -418,7 +418,11 @@ fn a_saved_place_is_visible_on_home_and_shelves_even_without_art() {
 #[ignore = "writes synthetic page previews to the developer's private scratch"]
 fn preview_player_pages() {
     let folder = std::path::PathBuf::from(std::env::var_os("LUMO_PLAYER_PAGES").unwrap());
-    for (name, hub) in pages() {
+    previews(&folder, pages());
+}
+
+fn previews(folder: &std::path::Path, pages: impl Iterator<Item = (&'static str, Hub)>) {
+    for (name, hub) in pages {
         let mut canvas = Canvas::new();
         draw(&hub, &mut canvas);
         let mut bytes = b"P6\n1920 1080\n255\n".to_vec();
@@ -427,4 +431,117 @@ fn preview_player_pages() {
         }
         std::fs::write(folder.join(format!("{name}.ppm")), bytes).unwrap();
     }
+}
+
+fn hub_pages() -> [(&'static str, Hub); 6] {
+    let mut home = sample(
+        "",
+        "Apps and inputs",
+        "",
+        vec![
+            link("tv.player", "Lumo Player", "Ready").with_help("Your media library"),
+            link("web.weather", "Weather", "Ready").with_help("Local forecast"),
+            link("store", "App Store", "2 updates").with_help("Get and update apps"),
+            link("inputs", "Inputs", "3 connected").with_help("Switch devices"),
+            link("settings", "Settings", ""),
+        ],
+    );
+    home.name = lumo_line::hub::ROOT.into();
+    let mut inputs = sample(
+        "",
+        "Inputs",
+        "HDMI-2   ·   1080p   ·   60 Hz",
+        vec![
+            link("hdmi1", "HDMI-1", "Chromecast"),
+            link("hdmi2", "HDMI-2", "Game console"),
+            link("hdmi3", "HDMI-3", "No signal"),
+            link("hdmi4", "HDMI-4", "No signal"),
+            link("hdmi5", "HDMI-5", "Computer"),
+            link("chromecast", "Chromecast", "Built in"),
+        ],
+    );
+    inputs.name = "devices".into();
+    inputs.page.about = "Game console".into();
+    inputs.focus = Some(1);
+    let mut named = inputs.clone();
+    let device = "A shared computer in the downstairs living room";
+    named.page.rows[1] = link("hdmi2", "HDMI-2", device);
+    named.page.about = device.into();
+    named.page.summary.clear();
+    named
+        .page
+        .rows
+        .push(link("lumohub", "Lumo Hub", "Current input"));
+    let mut selected = named.clone();
+    selected.focus = Some(6);
+    selected.page.about = "Lumo Hub".into();
+    selected.page.summary = "Current input".into();
+    let mut manage = sample(
+        "",
+        "Manage apps",
+        "",
+        vec![
+            link("tv.locks", "App Locks", "")
+                .with_help("Choose which apps need the PIN. Set or remove the PIN in Inputs."),
+            link("tv.player", "Lumo Player", "Ready"),
+            link("web.weather", "Weather", "Ready"),
+            link("store", "App Store", ""),
+        ],
+    );
+    manage.name = "apps".into();
+    let mut installed = home.clone();
+    installed.page.rows.splice(
+        1..2,
+        [
+            link("app.lanternbay", "Lantern Bay", "Ready").with_help("Find a way through the fog"),
+            link("app.quickcount", "Quick Count", "Ready").with_help("Five math puzzles"),
+            link("app.scoreboard", "Scoreboard", "Ready").with_help("Score for two teams"),
+        ],
+    );
+    [
+        ("home", home),
+        ("inputs", inputs),
+        ("named", named),
+        ("selected", selected),
+        ("manage", manage),
+        ("installed", installed),
+    ]
+}
+
+#[test]
+fn hub_uses_the_same_cards_and_lists_and_shows_the_current_input() {
+    use super::super::MINT;
+    let [
+        (_, mut home),
+        (_, inputs),
+        (_, named),
+        (_, selected),
+        (_, manage),
+        (_, installed),
+    ] = hub_pages();
+    let mut c = Canvas::new();
+    let mut inspect = |hub: &Hub, x: usize, y: usize| {
+        draw(hub, &mut c);
+        c.pixels()[y * 1920 + x]
+    };
+    assert_eq!(inspect(&home, 300, 304), MINT);
+    assert_eq!(inspect(&home, 136, 776), MINT);
+    home.page.rows[0] = link("tv.player", "Lumo Player", "");
+    assert_ne!(inspect(&home, 136, 776), MINT);
+    assert_eq!(inspect(&inputs, 806, 387), MINT);
+    assert_eq!(inspect(&manage, 806, 287), MINT);
+    assert_eq!(Layout::of(&named).unwrap().window(6), 1..7);
+    assert_eq!(Layout::of(&installed).unwrap().window(5), 2..6);
+    // The dot uses dark ink on the focused row and mint otherwise.
+    assert_eq!(inspect(&selected, 802, 826), INK);
+    let mut elsewhere = selected;
+    elsewhere.focus = Some(5);
+    assert_eq!(inspect(&elsewhere, 802, 826), MINT);
+}
+
+#[test]
+#[ignore = "writes synthetic Hub pages to the developer's private scratch"]
+fn preview_hub_pages() {
+    let folder = std::path::PathBuf::from(std::env::var_os("LUMO_HUB_PAGES").unwrap());
+    previews(&folder, hub_pages().into_iter());
 }
