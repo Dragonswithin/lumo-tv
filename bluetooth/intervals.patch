@@ -1,0 +1,47 @@
+--- a/host/src/connection.rs
++++ b/host/src/connection.rs
+@@ -323 +323 @@
+-    l2cap: bool,
++    l2cap: Option<u8>,
+@@ -330 +330 @@
+-        #[cfg(feature = "connection-params-update")] l2cap: bool,
++        #[cfg(feature = "connection-params-update")] l2cap: Option<u8>,
+@@ -426,5 +426,8 @@
+-        match stack
+-            .host()
+-            .async_command(into_le_conn_update(self.handle, params))
+-            .await
+-        {
++        // The LL reply itself carries the update. Only an L2CAP
++        // request needs a separate controller procedure.
++        let result = if self.l2cap.is_some() {
++            stack.host().async_command(into_le_conn_update(self.handle, params)).await
++        } else {
++            Ok(())
++        };
++        match result {
+@@ -432 +435 @@
+-                if self.l2cap {
++                if let Some(id) = self.l2cap {
+@@ -435 +438 @@
+-                    stack.host().send_conn_param_update_res(self.handle, &param).await
++                    stack.host().l2cap_signal(self.handle, id, &param, &mut [0; 16]).await
+@@ -473 +476 @@
+-        if self.l2cap {
++        if let Some(id) = self.l2cap {
+@@ -475 +478 @@
+-            stack.host().send_conn_param_update_res(self.handle, &param).await
++            stack.host().l2cap_signal(self.handle, id, &param, &mut [0; 16]).await
+@@ -924 +927 @@
+-        if self.role() == LeConnRole::Peripheral || cfg!(feature = "connection-params-update") {
++        if self.role() == LeConnRole::Peripheral {
+--- a/host/src/channel_manager.rs
++++ b/host/src/channel_manager.rs
+@@ -716 +716 @@
+-                            true,
++                            Some(header.identifier),
+--- a/host/src/host.rs
++++ b/host/src/host.rs
+@@ -1623 +1623 @@
+-                                        false,
++                                        None,

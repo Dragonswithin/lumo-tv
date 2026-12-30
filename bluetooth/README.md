@@ -45,6 +45,14 @@ before saving a new device. It reads each
 report ID from the corresponding Report Reference and uses the map for
 its fields. Battery information is optional.
 
+Each HID connection starts at 15 ms with zero latency and a four-second
+supervision timeout. After reading the report map the TV asks once for
+11.25–15 ms for a pointer or controller, or 15–30 ms for a keyboard.
+A preference from the device during setup takes precedence. The TV
+accepts valid device requests from 11.25 to 50 ms and up to 44 skipped
+events. The timeout must exceed twice the maximum interval multiplied by
+one more than the latency. The idle worker sends no interval probes.
+
 Three devices may be remembered and connected together. The service
 retains a private, static random LE address in `identity` and the library's
 bond information in `bond-0` through `bond-2`. Each file is private to
@@ -126,6 +134,11 @@ The shared source directory stays unchanged.
   rejection of a legacy-only peripheral through its existing pairing
   failure event. A person must explicitly confirm before a new attempt.
   The refusal and the normal authentication procedure remain unchanged.
+- [intervals.patch](intervals.patch) keeps L2CAP response identifiers
+  equal to the request's and uses a single controller reply for a link
+  layer request. It limits the peripheral-only fallback to that role.
+  The transport delivers status and command credits for those replies
+  to bt-hci's status-only handlers, dropping the unused returned handle.
 - [privacy.rs](tests/privacy.rs) models a 4.1 controller at startup with
   a saved bond and checks both refusal paths. Unit tests also exercise
   bounded parsing and restart limits.
@@ -138,7 +151,11 @@ The shared source directory stays unchanged.
   `BURSTS=1` checks the aggregate delivery of encrypted mouse reports
   arriving in batches of 5 to 32. The worker lets the notification
   listener run every four queued data packets, before the next burst
-  can overrun the eight-entry GATT queue. The ARM lab calls `run(radio, start)` with its isolated guest launcher.
+  can overrun the eight-entry GATT queue. The ARM lab calls
+  `run(radio, start)` with its isolated guest launcher.
+- [intervals.py](tests/intervals.py) takes the same host arguments.
+  It checks the initial and adapted mouse settings, both request
+  procedures and the latency and timeout boundaries.
 
 - [remote.py](tests/remote.py) uses the same host invocation with a
   virtual phone and a temporary local TLS certificate. It checks three

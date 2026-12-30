@@ -18,6 +18,8 @@ shutil.copytree(source / host, private)
 manifest = private / ".cargo-checksum.json"
 checksums = json.loads(manifest.read_text())
 files = {
+    "src/channel_manager.rs": "f86e836da498fb8a54c16b297e6969016b566383ec884da5d5fb861344adeeff",
+    "src/connection.rs": "6ab7e3b26a679ee813a65aef7563feb12fe9e08c9b96e1a12d9b5ac6b2f2a836",
     "src/host.rs": "09e8e51b9970f95fa469872c9406e611e622bc75a5ac18615bf49194046fda57",
     "src/security_manager/mod.rs": "c4f25b386269cb747124c485f59c7eeec91f6449a7cf7173611baae24170dd40",
 }
@@ -28,7 +30,7 @@ for name, digest in files.items():
             or checksums["files"][name] != digest):
         raise ValueError("Unrecognized TrouBLE sources")
 for patch in ("controller-privacy.patch", "linux-start.patch", "host-matching.patch",
-              "legacy-notice.patch", "remote-pairing.patch"):
+              "legacy-notice.patch", "remote-pairing.patch", "intervals.patch"):
     subprocess.run(["patch", "--batch", "--quiet", "--fuzz=0", "-p2", "-i",
                     Path(__file__).resolve().with_name(patch)], cwd=private, check=True)
 for name in files:

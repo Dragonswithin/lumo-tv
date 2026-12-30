@@ -5,6 +5,7 @@ mod bonds;
 mod clean;
 mod descriptor;
 mod device;
+mod parameters;
 mod passive;
 mod remote;
 mod survey;

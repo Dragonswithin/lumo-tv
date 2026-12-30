@@ -115,7 +115,7 @@ impl Transport for Wire {
         if self.accepted.replace(false) {
             embassy_futures::yield_now().await;
         }
-        let (kind, bytes) = poll_fn(|cx| match self.next_packet(cx) {
+        let (kind, mut bytes) = poll_fn(|cx| match self.next_packet(cx) {
             Ok(Some((kind, bytes))) => {
                 if self
                     .links
@@ -137,6 +137,16 @@ impl Transport for Wire {
             (kind, bytes.as_slice()),
             (PacketKind::Event, [0x3e, _, 1 | 10, 0, _, _, 1, ..])
         ));
+        // bt-hci 0.10.1 models LL parameter replies as status-only
+        // commands. Command Complete also echoes the handle. Preserve
+        // status and command credits, omit that unused return value.
+        if matches!(
+            (kind, bytes.as_slice()),
+            (PacketKind::Event, [0x0e, 6, _, 0x20 | 0x21, 0x20, _, _, _])
+        ) {
+            bytes.truncate(6);
+            bytes[1] = 4;
+        }
         P::read_hci(kind, &mut bytes.as_slice(), rx)
     }
 
@@ -158,7 +168,8 @@ impl Transport for Wire {
                 if bytes.len() >= 3
                     && matches!(u16::from_le_bytes([bytes[0],bytes[1]]),
                 0x0406 | 0x0c01 | 0x0c33 | 0x0c63 |
-                0x2001..=0x2003 | 0x2005 | 0x200b..=0x2014 | 0x2019..=0x201b) => {}
+                0x2001..=0x2003 | 0x2005 | 0x200b..=0x2014 | 0x2019..=0x201b | 0x2020..=0x2021) => {
+            }
             PacketKind::AclData if bytes.len() >= 4 => {}
             _ => return Err(Error::InvalidValue),
         }

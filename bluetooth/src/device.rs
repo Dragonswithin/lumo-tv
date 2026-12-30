@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Connect only to a chosen advertiser or a saved identity. Every new
 //! connection negotiates encryption and discovers its own report handles.
-use super::{Controller, Host, descriptor::Descriptor};
-use embassy_futures::select::{Either, Either3, select, select3};
+use super::{Controller, Host, descriptor::Descriptor, parameters};
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use lumo_line::{hid::Input, radio::Kind};
 use std::cell::RefCell;
@@ -43,6 +43,8 @@ fn lost_key(event: &ConnectionEvent) -> bool {
 }
 
 async fn secure(
+    stack: &Host<'_>,
+    timing: &parameters::InputLink,
     link: &ConnectionRef<'_>,
     fresh: bool,
     tell: &impl Fn(Update),
@@ -54,6 +56,7 @@ async fn secure(
     link.request_security().map_err(|_| End::Gone)?;
     loop {
         match link.next().await {
+            ConnectionEvent::RequestConnectionParams(req) => timing.requested(stack, req).await,
             ConnectionEvent::PassKeyDisplay(n) if fresh => tell(Update::Display(n.value())),
             ConnectionEvent::PairingComplete {
                 security_level,
@@ -188,7 +191,28 @@ async fn discover(client: &Client<'_>, link: &ConnectionRef<'_>) -> Result<Layou
     Ok(layout)
 }
 
+// Keep responding through MTU exchange and discovery, and do not
+// cancel a pending reply when a notification or repeat arrives.
+async fn events(
+    stack: &Host<'_>,
+    timing: &parameters::InputLink,
+    link: &ConnectionRef<'_>,
+) -> Result<()> {
+    loop {
+        match link.next().await {
+            ConnectionEvent::RequestConnectionParams(req) => timing.requested(stack, req).await,
+            event if lost_key(&event) => return Err(End::LostKey),
+            ConnectionEvent::Disconnected { .. } | ConnectionEvent::PairingFailed(_) => {
+                return Err(End::Gone);
+            }
+            _ => {}
+        }
+    }
+}
+
 async fn reports(
+    stack: &Host<'_>,
+    timing: &parameters::InputLink,
     client: &Client<'_>,
     link: &ConnectionRef<'_>,
     bond: Option<BondInformation>,
@@ -200,6 +224,7 @@ async fn reports(
     let mut layout = with_timeout(Duration::from_secs(12), discover(client, link))
         .await
         .map_err(|_| End::Gone)??;
+    timing.adapt(stack, link, layout.map.kind()).await;
     tell(Update::Ready(bond, layout.map.kind(), layout.initial));
     let mut out = Vec::new();
     let mut repeat = None;
@@ -211,13 +236,8 @@ async fn reports(
                 std::future::pending::<()>().await;
             }
         };
-        match select3(link.next(), notify.next(), wait).await {
-            Either3::First(event) if lost_key(&event) => return Err(End::LostKey),
-            Either3::First(
-                ConnectionEvent::Disconnected { .. } | ConnectionEvent::PairingFailed(_),
-            ) => return Err(End::Gone),
-            Either3::First(_) => continue,
-            Either3::Third(()) => {
+        match select(notify.next(), wait).await {
+            Either::Second(()) => {
                 if let Some((code, due)) = &mut repeat {
                     tell(Update::Event(Input::Key {
                         code: *code,
@@ -226,7 +246,7 @@ async fn reports(
                     *due = Instant::now() + Duration::from_millis(90);
                 }
             }
-            Either3::Second(packet) => {
+            Either::First(packet) => {
                 if !link.security_level().is_ok_and(|s| s.encrypted()) {
                     return Err(End::Gone);
                 }
@@ -284,16 +304,17 @@ pub async fn visit(
             window: Duration::from_millis(40),
             ..Default::default()
         },
-        connect_params: Default::default(),
+        connect_params: parameters::initial(),
     };
     let link = with_timeout(Duration::from_secs(5), central.connect(&config))
         .await
         .map_err(|_| End::Gone)?
         .map_err(|_| End::Gone)?;
+    let timing = parameters::InputLink::default();
     stack.set_secure_connections_only(!legacy);
     let result = with_timeout(
         Duration::from_secs(if fresh { 45 } else { 8 }),
-        secure(&link, fresh, &tell),
+        secure(stack, &timing, &link, fresh, &tell),
     )
     .await;
     stack.set_secure_connections_only(true);
@@ -301,13 +322,23 @@ pub async fn visit(
     if !link.security_level().is_ok_and(|s| s.encrypted()) || link.encryption_key_len() != Ok(16) {
         return Err(End::Gone);
     }
-    let client = with_timeout(Duration::from_secs(5), Client::new(stack, &link))
+    let active = async {
+        let client = with_timeout(Duration::from_secs(5), Client::new(stack, &link))
+            .await
+            .map_err(|_| End::Gone)?
+            .map_err(|_| End::Gone)?;
+        match select(
+            reports(stack, &timing, &client, &link, bond, &tell),
+            client.task(),
+        )
         .await
-        .map_err(|_| End::Gone)?
-        .map_err(|_| End::Gone)?;
-    match select(reports(&client, &link, bond, &tell), client.task()).await {
-        Either::First(end) => end,
-        Either::Second(_) => Err(End::Gone),
+        {
+            Either::First(end) => end,
+            Either::Second(_) => Err(End::Gone),
+        }
+    };
+    match select(events(stack, &timing, &link), active).await {
+        Either::First(end) | Either::Second(end) => end,
     }
 }
 
