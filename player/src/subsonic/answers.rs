@@ -117,6 +117,9 @@ pub(super) struct Playlist {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Song {
+    pub suffix: Option<String>,
+    pub channel_count: Option<u32>,
+    pub sampling_rate: Option<u32>,
     pub id: String,
     pub title: String,
     pub artist: Option<String>,

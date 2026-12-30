@@ -21,8 +21,8 @@ pub fn names(items: &[Item]) -> Vec<&str> {
 }
 
 /// Play from here on, or after a jump to that place, until `is_enough` or the end of the list. The
-/// sound of the last stream is in `NAME.aac` then, and its times in `NAME.times`. The answer is what
-/// the screen has shown.
+/// sound is in NAME.aac and NAME.pcm, with one record per frame in NAME.times and NAME.sizes.
+/// The answer is what the screen has shown.
 pub fn play(
     library: &mut dyn Library,
     queue: Queue,
@@ -41,6 +41,8 @@ pub fn play(
         transport.order(Order::Seek(to), begin);
     }
     let mut sound = std::fs::File::create(format!("{name}.aac")).unwrap();
+    let mut stereo = std::fs::File::create(format!("{name}.pcm")).unwrap();
+    let mut sizes = Vec::new();
     let mut times: Vec<String> = Vec::new();
     let (mut starts, mut last, mut end) = (0, 0, None);
     let mut titles: Vec<String> = Vec::new();
@@ -70,10 +72,16 @@ pub fn play(
         while let Ok(Some(message)) = tv.take() {
             match message.kind {
                 Kind::Start => starts += 1,
-                Kind::Frame => {
+                Kind::Frame | Kind::Sound => {
                     last = message.pts;
                     times.push(message.pts.to_string());
-                    sound.write_all(&message.data).unwrap();
+                    if message.kind == Kind::Sound {
+                        sizes.push(message.data.len().to_string());
+                        stereo.write_all(&message.data).unwrap();
+                    } else {
+                        sizes.push("0".into());
+                        sound.write_all(&message.data).unwrap();
+                    }
                 }
                 Kind::SoundEnd => end = Some(message.pts),
                 _ => {}
@@ -93,6 +101,7 @@ pub fn play(
         std::thread::sleep(Duration::from_micros(200));
     }
     assert_eq!(starts, 1);
+    std::fs::write(format!("{name}.sizes"), sizes.join("\n")).unwrap();
     times.extend(end.map(|end| end.to_string()));
     std::fs::write(format!("{name}.times"), times.join("\n")).unwrap();
     titles

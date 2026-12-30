@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A song in the message format of Base.
 //!
-//! USB can supply decoded 48 kHz stereo. AAC frames carry their own
+//! A local or remote file can supply decoded 48 kHz stereo. AAC frames carry their own
 //! heads, so they go to the TV as they come, without a container
 //! and without pictures. The time of a frame is counted in samples and not added up from rounded
 //! microseconds: after an hour of songs those would be a twentieth of a second away from the clock.
@@ -98,7 +98,7 @@ impl Song {
     /// The next frame that somebody wants to hear, with its place in the song. `None` at the end.
     fn frame(&mut self) -> Result<Option<Message>> {
         if self.song.decoded {
-            // Only the USB decoder writes this stream. It starts at the
+            // Only the file decoder writes this stream. It starts at the
             // requested sample and emits whole little-endian stereo pairs.
             if self.from != self.start {
                 return Err(bad());

@@ -374,3 +374,29 @@ fn the_artist_index_supplies_the_letters_and_random_songs_replace_a_truncated_li
     );
     assert_eq!(host.asked(), ["getArtists"]);
 }
+
+#[test]
+fn a_bad_range_never_turns_into_a_transcode_but_an_unsupported_format_can() {
+    let host = Host::new(|call, query| match call {
+        "getSong" => {
+            let channels = if query.ends_with("&id=wide") { 6 } else { 2 };
+            json!({"song":{"id":"id","title":"Two","suffix":"FLAC","channelCount":channels,"duration":12}})
+        }
+        // No Content-Range. This is a server error when Player asks for the original.
+        _ => json!({}),
+    });
+    let mut music = host.signed_in();
+    assert!(music.song("st-small", Duration::ZERO).is_err());
+    assert_eq!(
+        host.asked(),
+        ["getSong&id=small", "stream&id=small&format=raw"]
+    );
+    assert!(music.song("st-wide", Duration::ZERO).is_ok());
+    assert_eq!(
+        host.asked(),
+        [
+            "getSong&id=wide",
+            "stream&id=wide&format=aac&maxBitRate=320"
+        ]
+    );
+}

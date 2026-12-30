@@ -20,6 +20,7 @@ mod names;
 #[cfg(test)]
 mod tests;
 
+use crate::audio::Music;
 use crate::failure::{ADDRESS, BAD, FORBIDDEN, GONE, SAVE, availability, error};
 use crate::library::{Account, Login, Moment, PATIENCE, Pictures, Result, Song};
 use crate::logins::{Place, denied, random_id};
@@ -152,7 +153,21 @@ impl Active {
         let field = format!("id={}", quote(&id));
         // A server sends a refusal instead of the sound, and only this one can be read.
         let reply = self.ask("getSong", &field, until)?;
-        let length = reply.song.ok_or(BAD)?.length();
+        let data = reply.song.ok_or(BAD)?;
+        let length = data.length();
+        if let Some(kind) = data.suffix.as_deref().and_then(Music::server)
+            && data.channel_count.is_none_or(|c| c <= 2)
+            && data.sampling_rate.is_none_or(|rate| rate <= 96_000)
+        {
+            let path = self.path("stream", &format!("{field}&format=raw"));
+            if let Some(song) = kind
+                .original(&self.client, &path, until, from)
+                .map_err(error)?
+            {
+                self.opened = Some(Playing { id, length });
+                return Ok(song);
+            }
+        }
         let mut from = match length.is_zero() {
             true => from,
             false => from.min(length.saturating_sub(TAIL)),

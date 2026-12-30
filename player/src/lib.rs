@@ -7,6 +7,7 @@
 //! there. `sample` is a library without any server, for tests and drawn pictures.
 //!
 //! What comes next, and in which order, is in `docs/lumo-player.md`.
+mod audio;
 pub mod controller;
 mod failure;
 pub mod feed;

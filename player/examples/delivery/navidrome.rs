@@ -119,6 +119,18 @@ pub fn check() {
     assert_eq!(titles, ["High"]);
     // The server has heard of it.
     assert_eq!(library.list("sm-recent").expect("recent")[0], band[0]);
+    for (kind, title) in [("flac", "Low"), ("mp3", "Middle"), ("m4a", "Unfolded")] {
+        let song = songs.iter().find(|s| s.name == title).unwrap();
+        let queue = queue(std::slice::from_ref(song), 0);
+        let got = play(
+            &mut library,
+            queue,
+            Duration::from_millis(1500),
+            kind,
+            |_| false,
+        );
+        assert_eq!(got, [title]);
+    }
     beside_jellyfin(&mut library, &tides);
 }
 

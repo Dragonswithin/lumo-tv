@@ -1350,7 +1350,7 @@ FLAC, WAV and M4A with AAC. Keep Base, its sound protocol and the
 server formats unchanged. Undo by restoring the previous Player
 and its matching inventory.
 
-The [comparison](../../player/src/usb/audio/tests.rs) generated
+The [comparison](../../player/src/audio/tests.rs) generated
 three-second files on the build computer and opened each from zero
 and from 1.4 seconds. MP3 at 44.1 kHz, mono FLAC at 96 kHz, stereo
 FLAC at 88.2 kHz and 24-bit PCM WAV at 48 kHz all delivered 144,000

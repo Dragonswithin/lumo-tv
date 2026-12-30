@@ -3,7 +3,8 @@
 //! previously listed component at a time. This also confines ext volumes
 //! that contain symbolic links, devices, FIFOs or other special files.
 mod captions;
-use super::{CHANGED, CHOOSE, UNREAD, audio::Music};
+use super::{CHANGED, CHOOSE, UNREAD};
+use crate::audio::Music;
 use crate::library::{Home, Item, Kind, MOST_ITEMS, Result};
 use crate::words;
 use lumo_line::player::usb::{EXFAT, EXT, FAT, NTFS};

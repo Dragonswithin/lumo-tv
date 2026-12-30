@@ -2,7 +2,11 @@
 use super::*;
 use crate::feed::song::Song as Reader;
 use lumo_line::cast::media::Kind;
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs::{self, File},
+    path::Path,
+    process::Command,
+};
 
 struct Folder(std::path::PathBuf);
 impl Folder {
