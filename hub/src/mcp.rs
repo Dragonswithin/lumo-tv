@@ -31,7 +31,7 @@ fn tools(editable: bool) -> Value {
     let mut tools = vec![
         item(
             "hub_status",
-            "Read the Hub input name, session scope, permissions and favorites. Use tv_status for the TV's current selection. Null favorites follow the defaults.",
+            "Read the Hub input name, session scope, permissions and favorites. Use tv_status for the TV's current selection. Null favorites use the default order. The TV adds enabled Web apps and omits unavailable cards.",
             json!({}),
             vec![],
             true,
@@ -64,7 +64,7 @@ fn tools(editable: bool) -> Value {
     if editable {
         tools.push(item(
             "plan_favorites",
-            "Preview replacing all favorites with ordered IDs. Null restores the defaults.",
+            "Preview ordering the first cards. All remaining cards stay available. Null restores the default order.",
             json!({"favorites":{"type":["array","null"],"items":{"type":"string"},"maxItems":PINS,"uniqueItems":true}}),
             vec!["favorites"],
             true
@@ -90,30 +90,13 @@ impl Hub {
         let count = args.as_object().map(|a| a.len());
         match operation {
             "hub_status" if count == Some(0) => {
-                let mut ids = vec![
-                    "hdmi1",
-                    "hdmi2",
-                    "hdmi3",
-                    "hdmi4",
-                    "hdmi5",
-                    "signal",
-                    "guide",
-                    "store",
-                    "assistant",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect::<Vec<_>>();
-                ids.extend(
-                    self.library
-                        .apps
-                        .iter()
-                        .filter(|item| item.enabled)
-                        .map(|item| format!("app.{}", item.app.id)),
-                );
+                let mut ids = self.default_order();
+                if let Some(order) = &self.library.pins {
+                    ids.extend(order.iter().filter(|id| id.starts_with("web.")).cloned());
+                }
                 json!({"scope":if self.folder.is_some() {"local"}else{"sample"},"can_edit_favorites":editable,
                     "revision":self.revision,"favorites":self.library.pins,"favorite_ids":ids,
-                    "defaults":Self::DEFAULTS,"layout":lumo_line::hub::ROOT,
+                    "defaults":self.default_order(),"layout":lumo_line::hub::ROOT,
                     "source":lumo_line::hub::ID,"source_name":lumo_line::hub::NAME})
             }
             "hub_catalog" if count == Some(0) => {
@@ -205,7 +188,7 @@ impl Hub {
                 }
                 if operation == "plan_favorites" {
                     return json!({"revision":self.revision,"before":before,"after":pins,
-                        "effect":"Replace the Hub favorites in this instance only. Apps and TV inputs stay unchanged.",
+                        "effect":"Order the cards on this Hub. Unlisted cards follow in their usual order.",
                         "expires_in_seconds":PLAN_LIFE.as_secs(),"undo":{"favorites":before}});
                 }
                 if args["revision"] != self.revision {

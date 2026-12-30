@@ -7,7 +7,7 @@ pub mod package;
 mod pages;
 
 use library::{Catalog, Installed, Library};
-use lumo_line::hub::{PINS, Sockets};
+use lumo_line::hub::{ROOT, Sockets};
 use lumo_line::page::{self, Choice, Order, Page, Row, Value};
 use package::MAX_APPS;
 use std::collections::BTreeSet;
@@ -123,6 +123,27 @@ impl Hub {
             let Choice::Text(action) = choice else {
                 return Err(CHANGED);
             };
+            if name == "edit" && row == "cards" {
+                // The TV assembles the final list with its own optional
+                // apps. An old page may never replace a more recent order.
+                let (revision, ids) = action.split_once('/').ok_or(CHANGED)?;
+                if revision != self.revision {
+                    return Err(CHANGED);
+                }
+                let mut next = self.library.clone();
+                next.pins = Some(ids.split(',').map(str::to_owned).collect());
+                if !next.valid()
+                    || page
+                        .rows
+                        .iter()
+                        .any(|r| r.id != "defaults" && !ids.split(',').any(|id| id == r.id))
+                {
+                    return Err(CHANGED);
+                }
+                self.commit(next)?;
+                page = self.page(name, sockets).ok_or(UNAVAILABLE)?;
+                return Ok(self.card_lines(address, &page));
+            }
             let current = page
                 .rows
                 .iter()
@@ -144,8 +165,19 @@ impl Hub {
                 lines.push(page::go(&destination));
             }
         }
-        lines.extend(page.lines(address));
+        if matches!(name, ROOT | "edit" | "defaults") {
+            lines.extend(self.card_lines(address, &page));
+        } else {
+            lines.extend(page.lines(address));
+        }
         Ok(lines)
+    }
+
+    fn card_lines(&self, address: &str, page: &Page) -> Vec<String> {
+        let mut lines = page.lines(address);
+        let order = self.library.pins.as_deref().unwrap_or_default().join(",");
+        lines.push(serde_json::json!({"cards":format!("{}/{order}", self.revision)}).to_string());
+        lines
     }
 
     fn settings(&mut self, order: &Order) -> std::result::Result<Vec<String>, &'static str> {
@@ -178,7 +210,7 @@ impl Hub {
             .with_help("Allow a local AI client to change favorites after confirmation. It cannot install or remove apps.");
         Ok(Page {
             title: lumo_line::hub::NAME.into(),
-            summary: "Apps and devices".into(),
+            summary: "Apps and inputs".into(),
             rows: vec![open, clients, edits, disconnect],
             ..Page::default()
         }
@@ -190,9 +222,6 @@ impl Hub {
         let mut next = self.library.clone();
         let mut destination = None;
         match verb {
-            "pin" | "unpin" => {
-                next.pins = Some(self.edited_pins(id, verb == "pin")?);
-            }
             "defaults" if id == "pins" => {
                 next.pins = None;
                 destination = Some("edit".to_owned());
@@ -234,29 +263,16 @@ impl Hub {
         Ok(destination)
     }
 
-    // Keep one spare slot so the first pin does not require removing another.
-    const DEFAULTS: [&'static str; 3] = ["store", "guide", "assistant"];
-
-    fn pins(&self) -> Vec<String> {
-        self.library
-            .pins
-            .clone()
-            .unwrap_or_else(|| Self::DEFAULTS.map(String::from).into())
-    }
-
-    fn edited_pins(&self, id: &str, add: bool) -> std::result::Result<Vec<String>, &'static str> {
-        let mut pins = self.pins();
-        if !self.library.available(id) || pins.iter().any(|pin| pin == id) == add {
-            return Err(CHANGED);
-        }
-        if add {
-            if pins.len() >= PINS {
-                return Err("Remove a favorite to make room.");
-            }
-            pins.push(id.to_string());
-        } else {
-            pins.retain(|pin| pin != id);
-        }
-        Ok(pins)
+    fn default_order(&self) -> Vec<String> {
+        let mut ids = vec!["tv.player".to_owned()];
+        ids.extend(
+            self.library
+                .apps
+                .iter()
+                .filter(|a| a.enabled)
+                .map(|a| format!("app.{}", a.app.id)),
+        );
+        ids.extend(["store".to_owned(), "inputs".to_owned()]);
+        ids
     }
 }

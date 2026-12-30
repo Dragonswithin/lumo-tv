@@ -6,10 +6,11 @@ use super::{Card, Goal, Input, Key, Menu, Order, Tv};
 use crate::guest::{Ask, Reply};
 use crate::settings::general::{HUB, NETWORK, PHONE_CONTROL, PLAYER};
 use crate::view::{Hub, Scene};
-use lumo_line::hub::{self, ACTIONS, DESTINATIONS, PINS, ROOT, Sockets};
+use lumo_line::hub::{self, ROOT, Sockets};
 use lumo_line::page::{Answer, Choice, Order as Request, Page, Row, Value};
 use std::time::{Duration, Instant};
 
+mod cards;
 mod locks;
 mod player;
 mod shortcut;
@@ -47,6 +48,7 @@ struct Pending {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Visit {
     shortcut: Option<shortcut::Shortcut>,
+    cards: cards::Cards,
     player: Option<player::Visit>,
     web: Option<web::Visit>,
     web_offers: Vec<String>,
@@ -85,7 +87,7 @@ impl Visit {
     }
 
     fn receive(&mut self, step: Move, name: &str, page: Page) {
-        self.read_web = name == "apps";
+        self.read_web = matches!(name, ROOT | "apps" | "edit");
         self.account = None;
         self.locks = None;
         self.review = None;
@@ -114,16 +116,14 @@ impl Visit {
             _ => current.row,
         };
         self.name = name.into();
-        // If a favorite was just hidden, stay on the shelf. Returning to
-        // the input or opening another page would be a surprising next OK.
-        let fallback = if name == ROOT && keep.is_some() {
-            ACTIONS
-        } else {
-            0
-        };
+        if matches!(name, ROOT | "edit") {
+            // Resolve focus again after the local inventory has joined
+            // the rows from the catalog. A missing card selects the first.
+            self.cards.wanted = keep.clone();
+        }
         self.focus = Some(
             keep.and_then(|id| page.rows.iter().position(|row| row.id == id))
-                .unwrap_or(fallback),
+                .unwrap_or(0),
         );
         self.page = page;
         self.presented = false;
@@ -136,27 +136,8 @@ impl Visit {
         }
         let focus = self.focus.unwrap_or(count);
         let previous = matches!(key, Key::Up | Key::Left);
-        let next = if self.name == ROOT && !linear && self.focus.is_some() {
-            // Left and Right stop at both ends. Vertical moves preserve
-            // the column when possible, including a shelf with just one pin.
-            let last = count - DESTINATIONS;
-            let row = if focus < ACTIONS {
-                0
-            } else if focus < last {
-                1
-            } else {
-                2
-            };
-            let edges = [0, ACTIONS, last, count];
-            let column = focus - edges[row];
-            let at = |n: usize| (edges[n] + column).min(edges[n + 1] - 1);
-            match key {
-                Key::Left if column > 0 => focus - 1,
-                Key::Right if focus + 1 < edges[row + 1] => focus + 1,
-                Key::Up if row > 0 => at(row - 1),
-                Key::Down if row < 2 => at(row + 1),
-                _ => focus,
-            }
+        let next = if self.name == ROOT && self.on_cards() && !linear && self.focus.is_some() {
+            self.card_focus(key, focus)
         } else if previous {
             // The rear buttons have no Back. Moving once more reaches
             // the title. At the root, Input opens the source chooser.
@@ -303,7 +284,7 @@ impl Tv {
             }
             Some(hub::ID) => {
                 let (page, link) = match visit.name.as_str() {
-                    ROOT => ("watch", "apps"),
+                    ROOT => ("watch", player::LINK),
                     "apps" => ("apps", player::LINK),
                     _ => return hidden,
                 };
@@ -356,6 +337,7 @@ impl Tv {
         // invalidates in-flight app requests and closes any media links.
         if let Some(visit) = &mut self.hub
             && visit.name == ROOT
+            && visit.on_cards()
             && !visit.busy()
         {
             if visit.focus != Some(0) {
@@ -579,10 +561,17 @@ impl Tv {
             return true;
         }
         let name = answer.go.as_deref().unwrap_or(name);
-        let Some(page) = Page::read(lines, address).filter(|page| valid_page(name, page)) else {
+        let Some(mut page) = Page::read(lines, address).filter(|page| valid_page(name, page))
+        else {
             self.hub_failed(now);
             return true;
         };
+        if name == "devices" && self.parts.contains(&&crate::settings::cast::GOOGLE_TERMS) {
+            cards::add_cast(&mut page);
+        }
+        if matches!(name, ROOT | "edit") {
+            visit.cards.read(lines);
+        }
         visit.pending = None;
         visit.receive(step, name, page);
         if sockets != self.sockets() {
@@ -615,6 +604,9 @@ impl Tv {
     }
 
     pub(super) fn act_in_hub(&mut self, key: Key, linear: bool, now: Instant) -> Option<Order> {
+        if self.pin.is_none() && self.edit_cards(key, now) {
+            return None;
+        }
         let visit = self.hub.as_mut()?;
         if visit.player.is_some() && key != Key::Exit {
             self.player_key(key, linear, now);
@@ -670,14 +662,21 @@ impl Tv {
         let Value::Page { id: target, .. } = &row.value else {
             return None;
         };
+        if visit.name == "edit" && row.id != "defaults" {
+            return None;
+        }
         let (target, id, name) = (target.clone(), row.id.clone(), visit.name.clone());
         match target.as_str() {
-            player::LINK if name == "apps" && id == player::LINK => self.open_player(now),
+            player::LINK if matches!(name.as_str(), ROOT | "apps") && id == player::LINK => {
+                self.open_player(now)
+            }
             locks::LINK if name == "apps" && id == locks::LINK => {
                 visit.show_locks();
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
             }
-            "tv.web" if name == "apps" && visit.web_offers.contains(&id) => {
+            "tv.web"
+                if matches!(name.as_str(), ROOT | "apps") && visit.web_offers.contains(&id) =>
+            {
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
                 visit.web = Some(web::Visit::open(self.hub_ticket, &id, now));
                 visit.presented = false;
@@ -685,6 +684,17 @@ impl Tv {
             "tv.account" if name == "apps" && visit.web_offers.contains(&id) => {
                 self.review_account(&id);
             }
+            "tv.settings" if name == "tools" && id == "tvtools" => {
+                self.menu = Some(Menu::open(now))
+            }
+            "tv.cast"
+                if name == "devices"
+                    && id == lumo_line::cast::ID
+                    && self.parts.contains(&&crate::settings::cast::GOOGLE_TERMS) =>
+            {
+                return self.show(Input::CAST, now);
+            }
+            "tv.hub" if name == "devices" && id == hub::ID => return self.home_hub(now),
             "tv.back" => self.back_hub(now),
             "tv.next" if matches!(name.as_str(), "assistant" | "guide") => {
                 visit.move_focus(Key::Down, false);
@@ -728,7 +738,7 @@ impl Tv {
             || frame.covered
             || scene.pin.is_some()
             || frame.pending
-            || (visit.shortcut.is_some() && visit.read_web)
+            || visit.read_web && (visit.shortcut.is_some() || visit.on_cards())
             || visit.busy()
             || self.listening
             || self.asleep
@@ -764,37 +774,6 @@ impl Tv {
             let Value::Page { id, summary } = &mut row.value else {
                 continue;
             };
-            // A local catalog can also have a package named hdmi1. Only
-            // substitute the owner's labels on rows representing sockets.
-            if matches!(visit.name.as_str(), ROOT | "edit" | "devices")
-                && let Some(socket) = Input::ALL
-                    .into_iter()
-                    .find(|i| row.id == format!("hdmi{}", i.number()))
-            {
-                if let Some(name) = self.shown_name(socket) {
-                    if visit.name == ROOT {
-                        row.title = name;
-                        *summary = socket.to_string();
-                    } else {
-                        row.title = format!("{socket}  {name}");
-                    }
-                }
-                if id.starts_with("tv.") && summary.is_empty() {
-                    *summary = if socket == self.input {
-                        "Return"
-                    } else if self.connected(socket) == Some(false) {
-                        "No device"
-                    } else if self.connected(socket) == Some(true) {
-                        "Connected"
-                    } else {
-                        "Input"
-                    }
-                    .into();
-                }
-                if socket == self.input && id.starts_with("tv.") {
-                    row.help = format!("Return to {socket}.");
-                }
-            }
             if id == "tv.phone" {
                 *summary = if !self.parts.contains(&&PHONE_CONTROL) {
                     "Missing"
@@ -819,9 +798,7 @@ impl Tv {
                 }
             }
         }
-        if visit.name == ROOT {
-            page.about = hub::NAME.into();
-        }
+        self.describe_cards(visit, &mut page);
         let player = self.player_picture();
         let opening = player.as_ref().is_some_and(|p| p.first) || visit.photo_opens();
         let photo = visit.photo();
@@ -856,7 +833,7 @@ fn valid_page(name: &str, page: &Page) -> bool {
     hub::valid(name)
         && !page.title.is_empty()
         && (1..=24).contains(&page.rows.len())
-        && (name != ROOT || valid_watch(&page.rows))
+        && (!matches!(name, ROOT | "edit") || cards::valid(name, &page.rows))
         && page.rows.iter().all(|row| {
             hub::valid(&row.id)
                 && row.id != locks::LINK && row.id != player::LINK
@@ -864,22 +841,4 @@ fn valid_page(name: &str, page: &Page) -> bool {
                 && !row.title.is_empty()
                 && matches!(&row.value,Value::Page{id,..} if hub::valid(id))
         })
-}
-
-/// The positions and icons of Watch's two controls and four destinations
-/// have fixed meanings. Reject a partial or incompatible reply before draw.
-fn valid_watch(rows: &[Row]) -> bool {
-    let [apps, devices, pins @ .., store, guide, tools, edit] = rows else {
-        return false;
-    };
-    let leads_to = |row: &Row, key: &str, target: &str| {
-        row.id == key && matches!(&row.value, Value::Page { id, .. } if id == target)
-    };
-    (1..=PINS).contains(&pins.len())
-        && leads_to(store, "shop", "store")
-        && leads_to(guide, "help", "guide")
-        && leads_to(apps, "apps", "apps")
-        && leads_to(devices, "devices", "devices")
-        && leads_to(tools, "tools", "tools")
-        && leads_to(edit, "edit", "edit")
 }

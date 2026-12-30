@@ -240,7 +240,20 @@ fn a_changed_offer_or_a_stale_key_never_installs_the_wrong_revision() {
     let stale = action(&hub, "detail.scoreboard", "install");
     select(&mut hub, "detail.scoreboard", "install");
     assert!(Answer::read(&hub.respond(&stale)).why.is_some());
-    select(&mut hub, "edit", "app.scoreboard");
+    let reply = hub.respond(&Order::Page(INPUTS.id(1, "edit")));
+    let order = reply
+        .iter()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|o| o["cards"].is_string())
+        .unwrap();
+    let (revision, _) = order["cards"].as_str().unwrap().split_once('/').unwrap();
+    let move_card = Order::Choose {
+        page: INPUTS.id(1, "edit"),
+        row: "cards".into(),
+        choice: Choice::Text(format!("{revision}/app.scoreboard,inputs,store")),
+    };
+    assert!(Answer::read(&hub.respond(&move_card)).why.is_none());
+    assert!(Answer::read(&hub.respond(&move_card)).why.is_some());
     let saved = Library::load(&data.0).unwrap();
     assert!(
         saved

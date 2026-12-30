@@ -2802,6 +2802,274 @@ La TV ne dit pas pourquoi.
 
 # Lumo Hub
 
+Apps and inputs
+Aplicaciones y entradas
+Applis et entrées
+
+Ready
+Listo
+Prêt
+
+Your media library
+Su biblioteca multimedia
+Votre médiathèque
+
+Web app
+Aplicación web
+Appli Web
+
+Offline app
+Aplicación local
+Appli locale
+
+App Store
+Tienda de aplicaciones
+Boutique
+
+Get and update apps
+Instale y actualice aplicaciones
+Installer et mettre à jour des applis
+
+1 update
+1 actualización
+1 mise à jour
+
+{} updates
+{} actualizaciones
+{} mises à jour
+
+Switch devices
+Cambie de dispositivo
+Changer d’appareil
+
+{} connected
+Conectadas {}
+Entrées actives {}
+
+Current input
+Entrada actual
+Entrée active
+
+PIN required
+Requiere PIN
+Code PIN requis
+
+Built in
+Integrado
+Intégré
+
+Settings
+Ajustes
+Réglages
+
+Arrange cards and manage apps.
+Organice las tarjetas y gestione sus aplicaciones.
+Organisez vos cartes et gérez vos applis.
+
+Favorites
+Favoritos
+Favoris
+
+Change the order of cards on the first page.
+Cambie el orden de las tarjetas de la página inicial.
+Changez l’ordre des cartes de la première page.
+
+Press OK to move this card.
+Pulse OK para mover esta tarjeta.
+Appuyez sur OK pour déplacer cette carte.
+
+Choose a position and press OK to save.
+Elija una posición y pulse OK para guardar.
+Choisissez une position et appuyez sur OK pour enregistrer.
+
+Moving
+En movimiento
+Déplacement
+
+Restore defaults
+Restablecer orden
+Ordre initial
+
+Keep favorites
+Conservar favoritos
+Garder les favoris
+
+Reset card order?
+¿Restablecer el orden de las tarjetas?
+Rétablir l’ordre des cartes?
+
+Review the original card order.
+Revise el orden original de las tarjetas.
+Vérifiez l’ordre initial des cartes.
+
+Put Lumo Player and installed apps first, then App Store and Inputs.
+Ponga Lumo Player y las aplicaciones instaladas al principio, seguidas de Tienda y Entradas.
+Placez Lumo Player et les applis installées en premier, puis Boutique et Entrées.
+
+Manage apps
+Gestionar aplicaciones
+Gérer les applis
+
+Open an app or manage app locks and sign-ins.
+Abra una aplicación o gestione los bloqueos y las sesiones.
+Ouvrez une appli ou gérez les verrous et les comptes.
+
+TV settings
+Ajustes de la TV
+Réglages de la TV
+
+Adjust picture, sound, inputs and more.
+Ajuste la imagen, el sonido, las entradas y más.
+Réglez l’image, le son, les entrées et plus encore.
+
+Remote guide
+Guía del control remoto
+Guide de la télécommande
+
+Learn how to use the remote.
+Aprenda a usar el control remoto.
+Apprenez à utiliser la télécommande.
+
+Home Assistant
+=
+=
+
+Use Home Assistant as another remote.
+Use Home Assistant como control remoto.
+Utilisez Home Assistant comme télécommande.
+
+Open Lumo Hub
+Abrir Lumo Hub
+Ouvrir Lumo Hub
+
+Choose Lumo Hub from Inputs or press Home.
+Elija Lumo Hub en Entradas o pulse Inicio.
+Sélectionnez Lumo Hub dans Entrées ou appuyez sur Accueil.
+
+Arrows and OK
+Flechas y OK
+Flèches et OK
+
+Left and Right choose a card. OK opens it. Down goes to Settings.
+Izquierda y Derecha eligen una tarjeta. OK la abre. Abajo va a Ajustes.
+Gauche et Droite sélectionnent une carte. OK l’ouvre. Bas ouvre les réglages.
+
+Back and Exit
+Atrás y Salir
+Retour et Sortie
+
+Back goes up one page. Exit and Home open the first page.
+Atrás vuelve una página. Salir e Inicio abren la primera página.
+Retour revient à la page précédente. Sortie et Accueil ouvrent la première page.
+
+Volume and mute
+Volumen y silencio
+Volume et sourdine
+
+The TV keeps control of volume and mute while you use an app.
+La TV controla el volumen y el silencio al usar una aplicación.
+La TV contrôle le volume et la sourdine même dans une appli.
+
+Next
+Siguiente
+Suivant
+
+Connect the TV and Home Assistant to the same network. Open Phone Control to check pairing access.
+Conecte la TV y Home Assistant a la misma red. Abra Control por teléfono para comprobar el enlace.
+Connectez la TV et Home Assistant au même réseau. Vérifiez l’accès au jumelage dans Télécommande mobile.
+
+Find this TV
+Buscar la TV
+Trouver cette TV
+
+In Home Assistant, open Settings, then Devices & services. Select this TV by name from the discovered devices.
+En Home Assistant, abra Ajustes y luego Dispositivos y servicios. Elija la TV por su nombre.
+Dans Home Assistant, ouvrez Réglages, puis Appareils et services. Sélectionnez cette TV par son nom.
+
+Pair with a PIN
+Vincular con PIN
+Jumeler avec un code PIN
+
+Leave the access token blank. When the PIN appears on this TV, enter it in Home Assistant.
+Deje vacío el token de acceso. Escriba en Home Assistant el PIN que aparece en la TV.
+Laissez le champ du jeton vide. Entrez dans Home Assistant le code PIN affiché sur la TV.
+
+Select a source
+Elegir una fuente
+Choisir une source
+
+Choose Lumo Hub from the TV sources in Home Assistant. The TV never needs your Home Assistant password.
+Elija Lumo Hub en las fuentes de TV de Home Assistant. La TV no necesita su contraseña de Home Assistant.
+Choisissez Lumo Hub dans les sources TV de Home Assistant. La TV ne demande jamais votre mot de passe Home Assistant.
+
+Missing
+No disponible
+Absent
+
+No network
+Sin red
+Sans réseau
+
+Network off
+Red desactivada
+Réseau désactivé
+
+This TV needs Phone Control for pairing. You can still read the setup steps below.
+Para vincular la TV necesita Control por teléfono. Puede leer los pasos siguientes.
+La TV exige Télécommande mobile pour le jumelage. Consultez les étapes ci-dessous.
+
+Connect the TV to your home network in System before pairing with Home Assistant.
+En Sistema, conecte la TV a su red antes de vincularla con Home Assistant.
+Dans Système, connectez la TV à votre réseau avant de la jumeler avec Home Assistant.
+
+Open Phone Control and turn it on before pairing with Home Assistant.
+Active Control por teléfono antes de vincular la TV con Home Assistant.
+Activez Télécommande mobile avant de jumeler la TV avec Home Assistant.
+
+Opening… Back returns to Lumo Hub.
+Abriendo… Atrás vuelve a Lumo Hub.
+Ouverture… Retour revient à Lumo Hub.
+
+OK Open · Up Apps and inputs
+OK Abrir · Arriba Aplicaciones y entradas
+OK Ouvrir · Haut Applis et entrées
+
+OK Open · Down Settings
+OK Abrir · Abajo Ajustes
+OK Ouvrir · Bas Réglages
+
+Back Lumo Hub
+Atrás Lumo Hub
+Retour Lumo Hub
+
+OK Switch input · Back Lumo Hub
+OK Cambiar entrada · Atrás Lumo Hub
+OK Changer d’entrée · Retour Lumo Hub
+
+OK Move · Back Settings
+OK Mover · Atrás Ajustes
+OK Déplacer · Retour Réglages
+
+Up or Down Move · OK Save · Back Cancel
+Arriba/Abajo Mover · OK Guardar · Atrás Cancelar
+Haut/Bas Déplacer · OK Enregistrer · Retour Annuler
+
+OK Open · Back Lumo Hub
+OK Abrir · Atrás Lumo Hub
+OK Ouvrir · Retour Lumo Hub
+
+Up/Down Steps · Back Previous page
+Arriba/Abajo Pasos · Atrás Página anterior
+Haut/Bas Étapes · Retour Page précédente
+
+OK Choose · Back Lumo Hub
+OK Elegir · Atrás Lumo Hub
+OK Choisir · Retour Lumo Hub
+
+OK Select · Back Previous page
+OK Elegir · Atrás Página anterior
+OK Choisir · Retour Page précédente
+
 App Locks
 Bloqueo de aplicaciones
 Verrouillage des applis

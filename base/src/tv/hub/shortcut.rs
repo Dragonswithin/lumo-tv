@@ -12,7 +12,7 @@ pub(super) struct Shortcut {
     pub(super) until: Instant,
     pub(super) frame: u64,
     id: String,
-    // Only Watch or Apps can be here. Never put a second shortcut,
+    // Only the home page or Manage apps can be here. Never put a second shortcut,
     // a keyboard, a movie or an account in the saved page.
     previous: Option<Box<Visit>>,
 }
@@ -23,7 +23,7 @@ impl Visit {
     }
 
     fn destination(&self, id: &str, tv: &Tv) -> Option<usize> {
-        if self.name != "apps" || self.read_web || self.busy() {
+        if self.name != ROOT || self.read_web || self.busy() {
             return None;
         }
         let wanted = if id == ID { player::LINK } else { id };
@@ -80,22 +80,9 @@ impl Tv {
             visible: previous.is_some(),
             ..Visit::default()
         }));
-        self.request_hub("apps", Move::Enter, None, now);
+        self.request_hub(ROOT, Move::Enter, None, now);
         let ticket = self.hub_ticket;
         let visit = self.hub.as_mut().unwrap();
-        if let Some(before) = &previous {
-            visit.history.clone_from(&before.history);
-            if before.name == ROOT {
-                visit.history.push(before.place());
-            }
-        }
-        if visit.history.is_empty() {
-            // A phone can start an app without an earlier Watch page.
-            visit.history.push(super::Place {
-                name: ROOT.into(),
-                row: Some("apps".into()),
-            });
-        }
         visit.shortcut = Some(Shortcut {
             ticket,
             frame: ticket,
@@ -209,14 +196,19 @@ mod tests {
         )
     }
 
-    fn reply(tv: &mut Tv, rows: Vec<Row>, now: Instant) {
+    fn reply(tv: &mut Tv, mut rows: Vec<Row>, now: Instant) {
         let ask = tv.ask_hub().unwrap();
         let Order::Page(address) = &ask.order else {
             panic!()
         };
-        assert!(address.ends_with("/apps"));
+        assert!(address.ends_with("/watch"));
+        rows.extend([
+            row("store", "store"),
+            row("inputs", "devices"),
+            row("settings", "tools"),
+        ]);
         let page = Page {
-            title: "Apps".into(),
+            title: "Apps and inputs".into(),
             rows,
             ..Page::default()
         };
@@ -228,7 +220,7 @@ mod tests {
         assert!(tv.prepare_shortcut(id, now));
         let (ticket, ready) = tv.shortcut().unwrap();
         assert!(!ready);
-        reply(tv, vec![row("store", "store")], now);
+        reply(tv, vec![], now);
         tv.web_offers(Some(&[App {
             id: "photos".into(),
             name: "Photos".into(),

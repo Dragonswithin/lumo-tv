@@ -42,8 +42,8 @@ fn main() {
         ("inputs", "back input up"),
         ("watch", "ok"),
         ("devices-focus", "right"),
-        ("guide-focus", "down"),
-        ("store-focus", "left"),
+        ("settings-focus", "down"),
+        ("store-focus", "up left"),
         ("store-first", "ok"),
         ("store-next", "down"),
         ("store", "down"),
@@ -54,25 +54,22 @@ fn main() {
         ("score-two", "ok"),
         ("score-focus", "down"),
         ("scoreboard", "ok"),
-        ("apps", "exit ok"),
-        ("devices", "back right ok"),
-        ("tools", "back left down down right right ok"),
-        ("signal", "ok"),
+        ("apps", "exit"),
+        ("devices", "right right ok"),
+        ("tools", "back down ok"),
+        ("settings", "down down ok"),
         ("pairing", "back down down ok"),
         ("assistant", "down"),
-        ("favorites-focus", "back back right"),
+        ("favorites-focus", "back up up up up"),
         ("edit", "ok"),
-        ("edit-scrolled", "down down down down down down down"),
-        ("edit-title", "up up up up up up up up"),
-        ("guide", "back left ok down ok"),
+        ("edit-moving", "ok down"),
+        ("edit-saved", "ok"),
+        ("guide", "back down down down ok"),
         ("watch-no-signal", "exit home"),
-        ("watch-long", ""),
-        (
-            "watch-four",
-            "down down right right right ok down down down down ok back",
-        ),
-        ("input-focus", "up"),
-        ("exit", "down ok up up ok down ok exit"),
+        ("watch-long", "right right ok down down down down"),
+        ("current-input", "down"),
+        ("input-focus", "back"),
+        ("exit", "exit"),
     ];
     for (name, keys) in frames {
         if name == "watch-long" {
@@ -110,11 +107,11 @@ fn main() {
             elapsed.as_micros()
         );
         match name {
-            "watch" => tv.at("watch", "apps"),
-            "devices-focus" => tv.at("watch", "devices"),
-            "guide-focus" => tv.at("watch", "guide"),
+            "watch" => tv.at("watch", "store"),
+            "devices-focus" => tv.at("watch", "inputs"),
+            "settings-focus" => tv.at("watch", "settings"),
             "store-focus" => tv.at("watch", "store"),
-            "favorites-focus" => tv.at("watch", "edit"),
+            "favorites-focus" => tv.at("tools", "edit"),
             "store-first" => tv.at("store", "lanternbay"),
             "store-next" => tv.at("store", "quickcount"),
             "package" => tv.at("detail.scoreboard", "install"),
@@ -122,22 +119,23 @@ fn main() {
             "score-focus" => tv.at("run.scoreboard.0.2.0", "button1"),
             "scoreboard" => tv.at("run.scoreboard.0.2.1", "button1"),
             "assistant" => tv.at("assistant", "add"),
-            "edit-scrolled" => tv.at("edit", "signal"),
+            "edit-moving" | "edit-saved" => tv.at("edit", "app.scoreboard"),
             "guide" => tv.at("guide", "open"),
-            "watch-no-signal" | "watch-long" => {
-                tv.at("watch", "apps");
+            "watch-no-signal" => {
+                tv.at("watch", "store");
                 assert!(tv.tv.signal().is_none() && tv.tv.sound().is_none());
-                assert_eq!(frame.hub.as_ref().unwrap().page.about, "Lumo Hub");
+                assert!(frame.hub.as_ref().unwrap().page.about.is_empty());
             }
-            "watch-four" => tv.at("watch", "edit"),
-            "input-focus" => {
-                tv.at("watch", "hdmi5");
+            "current-input" => tv.at("devices", "lumohub"),
+            "input-focus" => tv.at("watch", "inputs"),
+            "watch-long" => {
+                tv.at("devices", "hdmi5");
                 assert_eq!(
-                    frame.hub.as_ref().unwrap().page.rows[5].title,
+                    frame.hub.as_ref().unwrap().page.about,
                     "Cinéma et jeux du salon"
                 );
             }
-            "exit" => tv.at("watch", "apps"),
+            "exit" => tv.at("watch", "store"),
             _ => {}
         }
     }

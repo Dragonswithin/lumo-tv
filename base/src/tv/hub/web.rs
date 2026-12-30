@@ -163,11 +163,15 @@ impl Tv {
         let enabled = self.player_enabled();
         let Some(visit) = &mut self.hub else { return };
         if !std::mem::take(&mut visit.read_web)
-            || visit.name != "apps"
+            || !matches!(visit.name.as_str(), "apps" | super::ROOT | "edit")
             || visit.account.is_some()
             || visit.locks.is_some()
             || visit.player.is_some()
         {
+            return;
+        }
+        if visit.on_cards() {
+            visit.fill_cards(enabled, installed.unwrap_or_default());
             return;
         }
         // On returning from an app, its own logout may have removed the
@@ -296,7 +300,7 @@ impl Tv {
                 item(
                     "keep",
                     "Keep signed in",
-                    "Return to Apps without changing the saved sign-in.",
+                    "Return to Manage apps without changing the saved sign-in.",
                 ),
                 item(
                     "forget",
@@ -481,6 +485,7 @@ impl Tv {
                 return;
             }
             visit.web = None;
+            visit.card_keep();
             visit.read_web = true;
             visit.presented = false;
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
@@ -544,6 +549,7 @@ impl Tv {
             && visit.web.as_ref().is_some_and(|w| w.ticket == ticket)
         {
             visit.web = None;
+            visit.card_keep();
             visit.read_web = true;
             visit.presented = false;
             self.hub_ticket = self.hub_ticket.wrapping_add(1);

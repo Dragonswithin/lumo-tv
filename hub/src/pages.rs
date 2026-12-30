@@ -2,7 +2,7 @@
 //! One vocabulary for the TV, the test remote and the read-only inspector.
 use super::Hub;
 use crate::package::{MAX_APPS, Package, Position};
-use lumo_line::hub::{ACTIONS, PINS, ROOT, Sockets};
+use lumo_line::hub::{ROOT, Sockets};
 use lumo_line::page::{Page, Row, Value};
 use std::collections::BTreeSet;
 
@@ -64,25 +64,39 @@ fn devices(sockets: Sockets) -> Vec<Row> {
 fn tools() -> Vec<Row> {
     vec![
         link(
-            "signal",
-            "Signal info",
-            "signal",
-            "Picture and sound",
-            "Learn how to check an input’s picture and sound.",
+            "edit",
+            "Favorites",
+            "edit",
+            "",
+            "Change the order of cards on the first page.",
+        ),
+        link(
+            "apps",
+            "Manage apps",
+            "apps",
+            "",
+            "Open an app or manage app locks and sign-ins.",
+        ),
+        link(
+            "tvtools",
+            "TV settings",
+            "tv.settings",
+            "",
+            "Adjust picture, sound, inputs and more.",
         ),
         link(
             "guide",
             "Remote guide",
             "guide",
-            "Buttons",
-            "Find Lumo Hub, move around and choose an input.",
+            "",
+            "Learn how to use the remote.",
         ),
         link(
             "assistant",
             "Home Assistant",
             "assistant",
-            "Setup",
-            "Use Home Assistant as another remote for this TV.",
+            "",
+            "Use Home Assistant as another remote.",
         ),
     ]
 }
@@ -117,71 +131,65 @@ impl Hub {
             .collect()
     }
 
-    fn favorite_options(&self, sockets: Sockets) -> Vec<Row> {
-        let mut rows = devices(sockets);
-        rows.extend(self.installed());
-        rows.push(store());
-        rows.extend(tools());
-        rows
-    }
-
-    fn watch(&self, sockets: Sockets) -> Page {
-        let options = self.favorite_options(sockets);
-        let mut rows = vec![
-            link(
-                "apps",
-                "Apps",
-                "apps",
-                "",
-                "Open an installed app or visit the App Store.",
-            ),
-            link(
-                "devices",
-                "Devices",
-                "devices",
-                "",
-                "See all visible inputs.",
-            ),
-        ];
-        rows.extend(
-            self.pins()
-                .iter()
-                .filter_map(|id| options.iter().find(|row| row.id == *id).cloned()),
-        );
-        if rows.len() == ACTIONS {
+    /// Local apps come from this verified library. Base adds its own
+    /// enabled Player and Web apps before it presents the complete row.
+    fn cards(&self, editing: bool) -> Page {
+        let mut rows = self.installed();
+        for row in &mut rows {
+            if let Value::Page { summary, .. } = &mut row.value {
+                *summary = "Ready".into();
+            }
+        }
+        let updates = self
+            .library
+            .apps
+            .iter()
+            .filter(|a| {
+                self.catalog
+                    .offers
+                    .get(&a.app.id)
+                    .is_some_and(|offer| offer.version > a.app.version)
+            })
+            .count();
+        let status = match updates {
+            0 => String::new(),
+            1 => "1 update".into(),
+            count => format!("{count} updates"),
+        };
+        rows.push(link(
+            "store",
+            "App Store",
+            "store",
+            &status,
+            "Get and update apps",
+        ));
+        rows.push(link("inputs", "Inputs", "devices", "", "Switch devices"));
+        if !editing {
             rows.push(link(
-                "first",
-                "Choose favorites",
-                "edit",
-                "Start here",
-                "Pick up to four items for quick access.",
+                "settings",
+                "Settings",
+                "tools",
+                "",
+                "Arrange cards and manage apps.",
+            ));
+        } else if self.library.pins.is_some() {
+            rows.push(link(
+                "defaults",
+                "Restore defaults",
+                "defaults",
+                "",
+                "Review the original card order.",
             ));
         }
-        rows.extend([
-            link("shop", "App Store", "store", "", "Browse small TV apps."),
-            link(
-                "help",
-                "Remote guide",
-                "guide",
-                "",
-                "Learn how to use your remote.",
-            ),
-            link(
-                "tools",
-                "TV tools",
-                "tools",
-                "",
-                "Signal info, remote guide and Home Assistant setup.",
-            ),
-            link(
-                "edit",
-                "Favorites",
-                "edit",
-                "",
-                "Choose up to four favorites in the order you want them.",
-            ),
-        ]);
-        page("Watch", "", rows)
+        page(
+            if editing {
+                "Favorites"
+            } else {
+                "Apps and inputs"
+            },
+            "",
+            rows,
+        )
     }
 
     fn action(&self, id: &str, title: &str, verb: &str, note: &str, help: &str) -> Row {
@@ -191,60 +199,6 @@ impl Hub {
             &format!("do.{}.{verb}", self.revision),
             note,
             help,
-        )
-    }
-
-    fn edit(&self, sockets: Sockets) -> Page {
-        let pins = self.pins();
-        let mut options = self.favorite_options(sockets);
-        // Allow a hidden socket to be unpinned. It is never offered as an input.
-        for n in 1..=5 {
-            if !sockets.includes(n) && pins.contains(&format!("hdmi{n}")) {
-                let mut hidden = socket(n);
-                hidden.title.push_str(" (hidden)");
-                options.push(hidden);
-            }
-        }
-        let mut rows: Vec<_> = options
-            .into_iter()
-            .map(|item| {
-                let id = &item.id;
-                let slot = pins.iter().position(|pin| pin == id);
-                let mut row = match slot {
-                    Some(i) => self.action(
-                        id,
-                        &item.title,
-                        &format!("unpin.{id}"),
-                        &format!("Pin {}", i + 1),
-                        "Press OK to remove this favorite. Its app or input stays available.",
-                    ),
-                    None => self.action(
-                        id,
-                        &item.title,
-                        &format!("pin.{id}"),
-                        "Add",
-                        "Press OK to add this favorite at the end.",
-                    ),
-                };
-                if slot.is_none() && pins.len() >= PINS {
-                    row.obstacle = "Remove a favorite to make room.".into();
-                }
-                row
-            })
-            .collect();
-        if self.library.pins.is_some() {
-            rows.push(link(
-                "defaults",
-                "Restore defaults",
-                "defaults",
-                "",
-                "Review the three original shortcuts on Watch.",
-            ));
-        }
-        page(
-            "Edit favorites",
-            &format!("{} of {PINS} pinned", pins.len()),
-            rows,
         )
     }
 
@@ -312,10 +266,10 @@ impl Hub {
                 (
                     "disable",
                     "Turn off",
-                    "Hide the app from Apps and Favorites. Its package stays on the TV.",
+                    "Hide this card. The app stays on the TV.",
                 )
             } else {
-                ("enable", "Turn on", "Show the app in Apps again.")
+                ("enable", "Turn on", "Show the app on the first page again.")
             };
             let details = format!("{}  ·  {installed_size}. {help}", app.title);
             rows.push(self.action(verb, title, &format!("{verb}.{id}"), "", &details));
@@ -399,14 +353,13 @@ impl Hub {
 
     pub fn page(&self, name: &str, sockets: Sockets) -> Option<Page> {
         Some(match name {
-            ROOT => self.watch(sockets),
-            "edit" => self.edit(sockets),
+            ROOT => self.cards(false),
+            "edit" => self.cards(true),
             "defaults" if self.library.pins.is_some() => {
-                let help =
-                    "Use App Store, Remote guide and Home Assistant. Your apps stay installed.";
+                let help = "Put Lumo Player and installed apps first, then App Store and Inputs.";
                 page(
-                    "Reset favorites?",
-                    "Edit favorites",
+                    "Reset card order?",
+                    "Favorites",
                     vec![
                         back("Keep favorites", help),
                         self.action("defaults", "Restore defaults", "defaults.pins", "", help),
@@ -415,20 +368,21 @@ impl Hub {
             }
             "devices" => {
                 let mut rows = devices(sockets);
-                if rows.is_empty() {
-                    rows.push(back(
-                        "No visible HDMI inputs",
-                        "Show a socket in the TV's Input settings.",
-                    ));
-                }
-                page("Devices", "TV inputs", rows)
+                rows.push(link(
+                    "lumohub",
+                    "Lumo Hub",
+                    "tv.hub",
+                    "Current input",
+                    "Open the first page.",
+                ));
+                page("Inputs", "", rows)
             }
             "apps" => {
                 let mut rows = self.installed();
                 rows.push(store());
-                page("Apps", "On this TV", rows)
+                page("Manage apps", "On this TV", rows)
             }
-            "tools" => page("TV tools", "On this TV", tools()),
+            "tools" => page("Settings", "", tools()),
             "signal" => page(
                 "Signal info",
                 "",
@@ -444,17 +398,17 @@ impl Hub {
                     tip(
                         "open",
                         "Open Lumo Hub",
-                        "Select Lumo Hub in Inputs. You can also assign the Home button to it in Lumo Remote.",
+                        "Choose Lumo Hub from Inputs or press Home.",
                     ),
                     tip(
                         "arrows",
                         "Arrows and OK",
-                        "Move with the arrows. Press OK to open the highlighted item.",
+                        "Left and Right choose a card. OK opens it. Down goes to Settings.",
                     ),
                     tip(
                         "exit",
                         "Back and Exit",
-                        "Back goes up one page. Exit and Home go to the first page of Lumo Hub.",
+                        "Back goes up one page. Exit and Home open the first page.",
                     ),
                     last_tip(
                         "volume",

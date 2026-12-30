@@ -27,7 +27,7 @@ pub(in crate::tv) use unfinished::Unfinished;
 
 pub(super) const LINK: &str = "tv.player";
 const HELP: &str = "Films, series and music from your Jellyfin server, music from Navidrome and photos from Immich.";
-const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Apps.";
+const UNAVAILABLE: &str = "Lumo Player is unavailable. Try again from Lumo Hub.";
 // The guest thread waits ten seconds for a remote page. A local
 // connection to a running process should arrive considerably sooner.
 const PAGE: Duration = Duration::from_secs(11);
@@ -227,7 +227,7 @@ impl Tv {
         let Some(visit) = self.hub.as_mut() else {
             return;
         };
-        if visit.name != "apps"
+        if !matches!(visit.name.as_str(), "apps" | super::ROOT)
             || visit.player.is_some()
             || visit.row().is_none_or(|row| row.id != LINK)
         {
@@ -283,6 +283,7 @@ impl Tv {
         visit.pending = None;
         visit.page = p.apps;
         visit.focus = p.focus;
+        visit.card_keep();
         visit.read_web = true;
         visit.presented = false;
         self.hub_ticket = self.hub_ticket.wrapping_add(1);
@@ -293,13 +294,14 @@ impl Tv {
             self.close_player();
         }
         if let Some(visit) = self.hub.as_mut()
-            && visit.name == "apps"
+            && matches!(visit.name.as_str(), "apps" | super::ROOT | "edit")
             && visit.player.is_none()
             && visit.web.is_none()
             && visit.account.is_none()
             && visit.locks.is_none()
         {
             visit.review = None;
+            visit.card_keep();
             visit.read_web = true;
             visit.presented = false;
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
