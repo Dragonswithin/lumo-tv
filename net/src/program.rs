@@ -311,6 +311,15 @@ impl Program {
 
     /// Show a page to the base, or do what a person has chosen there.
     fn hear_menu(&mut self, client: u64, order: &page::Order) {
+        let firewall = self.firewall.guard();
+        let dropped = match order {
+            page::Order::Page(id)
+                if id.starts_with(page::NETWORK_DROPS) && firewall == Some(firewall::Guard::On) =>
+            {
+                crate::filter::dropped()
+            }
+            _ => None,
+        };
         let view = View {
             has_cable: self.ports.has_cable(),
             cable: self.ports.about(Medium::Cable),
@@ -318,7 +327,8 @@ impl Program {
             radio: self.ports.about(Medium::Radio),
             known: &self.known,
             test: self.checks.last(),
-            firewall: self.firewall.guard(),
+            firewall,
+            dropped,
         };
         for line in self.menu.answer(order, &view, Instant::now()) {
             self.server.say(client, &line);

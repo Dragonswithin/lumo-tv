@@ -7,7 +7,8 @@
 //! `crate::guest` carries the questions to the programs and brings the replies.
 use crate::guest::{Ask, Reply};
 use crate::settings::Setting;
-use lumo_line::page::{Answer, Choice, Order, Page, Row};
+use crate::settings::general::NETWORK;
+use lumo_line::page::{Answer, Choice, NETWORK_DROPS, Order, Page, Row};
 use std::time::{Duration, Instant};
 
 /// The pause between a reply and the next question.
@@ -40,6 +41,8 @@ struct Guest {
 pub struct Guests {
     pages: Vec<Guest>,
     asks: Vec<Ask>,
+    network_open: bool,
+    network_visit: u64,
 }
 
 impl Guests {
@@ -88,15 +91,34 @@ impl Guests {
         self.pages[number].content == Content::Gone
     }
 
+    /// A summary in System needs no live counters. Refresh immediately on entering Network,
+    /// even if System asked for the summary a moment ago.
+    pub fn network(&mut self, open: bool, now: Instant) {
+        if open != self.network_open {
+            self.network_open = open;
+            if open {
+                self.network_visit = self.network_visit.wrapping_add(1);
+            }
+            if let Some(n) = self.find(&NETWORK, "") {
+                self.pages[n].next = Some(now);
+            }
+        }
+    }
+
     /// Ask for the pages with these numbers if it is time.
     pub fn want(&mut self, numbers: &[usize], now: Instant) {
         for number in numbers {
             let guest = &mut self.pages[*number];
             if guest.next.is_some_and(|next| next <= now) {
                 guest.next = None;
+                let id = if self.network_open && guest.part == &NETWORK && guest.id.is_empty() {
+                    format!("{NETWORK_DROPS}{}", self.network_visit)
+                } else {
+                    guest.id.clone()
+                };
                 self.asks.push(Ask {
                     part: guest.part,
-                    order: Order::Page(guest.id.clone()),
+                    order: Order::Page(id),
                 });
             }
         }
@@ -127,7 +149,15 @@ impl Guests {
         let part = reply.ask.part;
         match &reply.ask.order {
             Order::Page(id) => {
-                let number = self.find(part, id)?;
+                let root = part == &NETWORK && (id.is_empty() || id.starts_with(NETWORK_DROPS));
+                if root
+                    && (self.network_open == id.is_empty()
+                        || (self.network_open
+                            && *id != format!("{NETWORK_DROPS}{}", self.network_visit)))
+                {
+                    return None;
+                }
+                let number = self.find(part, if root { "" } else { id })?;
                 let page = |lines: &Vec<String>| Page::read(lines, id);
                 let (content, pause) = match &reply.lines {
                     Some(lines) => (page(lines).map_or(Content::Gone, Content::Page), AGAIN),
@@ -155,13 +185,14 @@ impl Guests {
     /// Nobody looks at them any more. What somebody has chosen still goes out.
     pub fn close(&mut self) {
         self.pages.clear();
+        self.network_open = false;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::general::{NETWORK, PHONE_CONTROL};
+    use crate::settings::general::PHONE_CONTROL;
     use lumo_line::page::Value;
 
     fn reply(ask: &Ask, page: Option<&Page>) -> Reply {
@@ -173,6 +204,34 @@ mod tests {
             ask: ask.clone(),
             lines: Some(lines),
         }
+    }
+
+    #[test]
+    fn only_the_open_network_page_asks_for_live_counts() {
+        let now = Instant::now();
+        let mut guests = Guests::default();
+        let root = guests.number(&NETWORK, "", now);
+        let ask = |guests: &mut Guests, open| {
+            guests.network(open, now);
+            guests.want(&[root], now);
+            guests.take_asks().pop().unwrap()
+        };
+        let summary = ask(&mut guests, false);
+        assert_eq!(summary.order, Order::Page(String::new()));
+        let first = ask(&mut guests, true);
+        assert_eq!(first.order, Order::Page("drops 1".into()));
+        assert_eq!(ask(&mut guests, false), summary);
+        let again = ask(&mut guests, true);
+        assert_ne!(first, again);
+        let page = Page {
+            title: "Network".into(),
+            ..Page::default()
+        };
+        guests.hear(&reply(&first, Some(&page)), now);
+        guests.hear(&reply(&summary, Some(&page)), now);
+        assert!(guests.is_unknown(root));
+        guests.hear(&reply(&again, Some(&page)), now);
+        assert_eq!(guests.page(root), Some(&page));
     }
 
     #[test]

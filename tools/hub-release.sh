@@ -7,7 +7,7 @@ umask 077
 export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --base-hub || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
-    $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --phone || $mode == --updater ||
+    $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --base-network || $mode == --phone || $mode == --updater ||
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ||
     $mode == --player-add-with-base-phone || $mode == --player-update-with-base-phone ||
@@ -145,8 +145,11 @@ elif [[ $mode == --hub-program || $mode == --base-hub ]]; then
             stop 'Expected a fresh Base program.'
         install -m 755 -t "$files" -- "$binaries/lumo-base"
     fi
-elif [[ $mode == --network ]]; then
+elif [[ $mode == --network || $mode == --base-network ]]; then
     install -m 755 -t "$files" -- "$binaries/lumo-net"
+    if [[ $mode == --base-network ]]; then
+        install -m 755 -t "$files" -- "$binaries/lumo-base"
+    fi
 elif [[ $mode == --phone ]]; then
     install -m 755 -t "$files" -- "$binaries/lumo-phone"
 elif [[ $mode == --updater ]]; then

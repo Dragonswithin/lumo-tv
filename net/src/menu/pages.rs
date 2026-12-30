@@ -41,6 +41,7 @@ pub struct View<'a> {
     pub test: Option<(&'a Way, Reach)>,
     /// `None` if the TV cannot have a firewall.
     pub firewall: Option<Guard>,
+    pub dropped: Option<u64>,
 }
 
 impl View<'_> {
@@ -192,7 +193,7 @@ impl Menu {
             return view.knows(&name).then(|| forget(&name));
         }
         match id {
-            "" => Some(self.first(view)),
+            "" => Some(self.first(view, None)),
             WIFI => Some(self.wifi(view)),
             TEST => Some(self.test(view)),
             _ => self.address(address::medium_of(id)?, view),
@@ -218,7 +219,7 @@ impl Menu {
         }
     }
 
-    fn first(&self, view: &View) -> Page {
+    pub(super) fn first(&self, view: &View, counts: Option<(u64, u64)>) -> Page {
         let (used, help) = self.connection(view);
         let mut rows = vec![fact("used", "Connection", &used, help)];
         // The network that the TV uses, or one where it waits with a fixed address.
@@ -236,6 +237,19 @@ impl Menu {
                 "Finds out whether the TV reaches the internet. It asks your router, its name \
                  server and a public time server.",
             ));
+        }
+        if let Some((total, extra)) = counts {
+            // Even two large counts must fit beside the translated label.
+            let short = |n: u64| {
+                if n > 999_999 {
+                    "999999+".into()
+                } else {
+                    n.to_string()
+                }
+            };
+            let value = format!("{} (+{})", short(total), short(extra));
+            rows.push(fact("drops", "Blocked", &value,
+                "Packets the firewall dropped. The number in brackets counts new drops since you opened this page."));
         }
         rows.extend(view.firewall.map(firewall));
         Page {

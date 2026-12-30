@@ -43,24 +43,11 @@ const TCP: [RangeInclusive<u16>; 7] = [
     8012..=8012,
     10101..=10101,
 ];
-/// What a home may send without being asked: the search for devices, by the names of Bonjour and
-/// by the older way of Cast. The last three are the receiver's, and also not known. They are not
-/// among the ports that the kernel gives.
-const UDP: [RangeInclusive<u16>; 5] = [
-    5353..=5353,
-    1900..=1900,
-    10006..=10006,
-    10101..=10101,
-    32344..=32344,
-];
 
-/// The ports that the kernel gives to programs that do not care. A phone that shows its screen by
-/// Cast sends to one of them first, and answers to a search for devices come there too. The
-/// answer to a search comes from another address than the question went to, so the kernel does not
-/// take it for one.
-const CHOSEN: &str = "/proc/sys/net/ipv4/ip_local_port_range";
-/// What this kernel begins with, in case the file cannot be read.
-const USUAL: RangeInclusive<u16> = 32768..=61000;
+/// Cast can choose its own UDP port for mirroring outside the kernel's automatic range.
+/// The phone sends first. Allow unprivileged UDP ports from home, including discovery and
+/// its replies. A service meant for the TV alone must listen on loopback.
+const HOME_UDP: RangeInclusive<u16> = 1024..=u16::MAX;
 
 /// The networks that are never on the internet. A home can have more than one, for example one
 /// for its devices and one for its phones, or a way in for the owner.
@@ -170,7 +157,7 @@ impl Firewall {
             if set.as_ref() == Some(&homes) {
                 continue;
             }
-            let (coming, home) = (coming(family, &homes), home(family, &chosen()));
+            let (coming, home) = (coming(family, &homes), home(family));
             // One family can be missing in a kernel. The other one still counts.
             match filter::replace(family, &coming, &home) {
                 Ok(()) => *set = Some(homes),
@@ -191,17 +178,6 @@ impl Firewall {
         }
         Ok(())
     }
-}
-
-fn chosen() -> RangeInclusive<u16> {
-    let text = fs::read_to_string(CHOSEN).unwrap_or_default();
-    range(&text).unwrap_or(USUAL)
-}
-
-fn range(text: &str) -> Option<RangeInclusive<u16>> {
-    let mut numbers = text.split_whitespace().map(str::parse);
-    let (first, last) = (numbers.next()?.ok()?, numbers.next()?.ok()?);
-    (1024 <= first && first <= last).then_some(first..=last)
 }
 
 /// The networks of all addresses that the TV has.
@@ -295,16 +271,14 @@ fn coming(family: Family, homes: &[Network]) -> Vec<Rule> {
 }
 
 /// The rules for a packet from home.
-fn home(family: Family, chosen: &RangeInclusive<u16>) -> Vec<Rule> {
+fn home(family: Family) -> Vec<Rule> {
     let echo = match family {
         Family::V4 => ECHO,
         Family::V6 => ECHO_V6,
     };
     let mut rules = vec![rule(What::Control(echo), Then::Accept)];
     rules.extend(TCP.map(|ports| rule(What::Tcp(ports), Then::Accept)));
-    for ports in UDP.iter().chain([chosen]) {
-        rules.push(rule(What::Udp(ALL, ports.clone()), Then::Accept));
-    }
+    rules.push(rule(What::Udp(ALL, HOME_UDP), Then::Accept));
     // A phone that tries one port after the other gets its answer at once, as without a firewall.
     rules.push(rule(What::Tcp(ALL), Then::Refuse));
     rules
@@ -403,7 +377,7 @@ mod tests {
         let tcp = [22, 7345, 9000, 8008, 8009, 8012, 8443, 10101];
         let udp = [5353, 10006, 10101, 32344];
         for family in [Family::V4, Family::V6] {
-            let rules = home(family, &USUAL);
+            let rules = home(family);
             for (is_tcp, ports) in [(true, &tcp[..]), (false, &udp[..])] {
                 for port in ports {
                     assert_eq!(end(&rules, is_tcp, *port), Some(Then::Accept), "{port}");
@@ -437,10 +411,18 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_range_is_the_usual_one() {
-        assert_eq!(range("32768\t60999\n"), Some(32768..=60999));
-        for text in ["", "1", "9 2", "a b", "1 70000", "0 65535"] {
-            assert_eq!(range(text), None, "{text}");
+    fn only_home_can_begin_mirroring_outside_the_automatic_udp_range() {
+        for family in [Family::V4, Family::V6] {
+            let home = home(family);
+            let outside = coming(family, &[]);
+            for port in [1024, 1900, 32767, 32768, 61000, 61001, 65535] {
+                assert_eq!(end(&home, false, port), Some(Then::Accept));
+                assert_eq!(end(&outside, false, port), None);
+                assert_eq!(end(&home, true, port), Some(Then::Refuse));
+            }
+            for port in [0, 53, 1023] {
+                assert_eq!(end(&home, false, port), None);
+            }
         }
     }
 }

@@ -12,7 +12,7 @@
 //! comes back. What the TV sends is never held up, and it passes on nothing for others.
 //!
 //! Which packets are welcome is a matter of `firewall`. The call itself is in `system`.
-use crate::system::{replace_table, table_size};
+use crate::system::{replace_table, table_entries, table_size};
 use std::io::Result;
 use std::net::IpAddr;
 use std::ops::RangeInclusive;
@@ -277,10 +277,54 @@ fn table(family: Family, coming: &[Rule], home: &[Rule]) -> Vec<u8> {
     bytes
 }
 
-/// Let these rules decide from now on. An error means that nothing has changed.
-pub fn replace(family: Family, coming: &[Rule], home: &[Rule]) -> Result<()> {
+fn filter_name() -> [u8; 32] {
     let mut name = [0; 32];
     name[..NAME.len()].copy_from_slice(NAME);
+    name
+}
+
+/// Only INPUT's final DROP counts. A return from the home chain can reach the very same
+/// rule. FORWARD also ends in DROP and has its own counter.
+fn incoming_drops(family: Family, info: &[u8; 84], rules: &[u8]) -> Option<u64> {
+    let number = |at| u32::from_ne_bytes(info[at..at + 4].try_into().unwrap());
+    if number(32) != HOOKS || number(80) as usize != rules.len() {
+        return None;
+    }
+    // GET_INFO puts the hook offsets after valid_hooks, then the underflow offsets.
+    let at = number(36 + (PLACES + COMING) * 4) as usize;
+    let entry = rules.get(at..)?;
+    let end = family.size();
+    let pos = family.sizes();
+    let target = u16::from_ne_bytes(entry.get(pos..pos + 2)?.try_into().ok()?) as usize;
+    let next = u16::from_ne_bytes(entry.get(pos + 2..pos + 4)?.try_into().ok()?) as usize;
+    // The kernel writes the target's name over its internal pointer. Padding is unspecified.
+    let policy = entry.get(end..next)?;
+    if target != end
+        || policy.len() != HEAD + STEP
+        || usize::from(u16::from_ne_bytes(policy[..2].try_into().ok()?)) != policy.len()
+        || policy[2] != 0
+        || policy[HEAD..HEAD + 4] != DROP.to_ne_bytes()
+    {
+        return None;
+    }
+    Some(u64::from_ne_bytes(
+        entry.get(end - 16..end - 8)?.try_into().ok()?,
+    ))
+}
+
+/// Read only on request. If either table is unavailable, avoid displaying a partial total.
+pub fn dropped() -> Option<u64> {
+    [Family::V4, Family::V6]
+        .into_iter()
+        .try_fold(0u64, |total, family| {
+            let (info, entries) = table_entries(family == Family::V6, &filter_name()).ok()?;
+            Some(total.saturating_add(incoming_drops(family, &info, entries.get(40..)?)?))
+        })
+}
+
+/// Let these rules decide from now on. An error means that nothing has changed.
+pub fn replace(family: Family, coming: &[Rule], home: &[Rule]) -> Result<()> {
+    let name = filter_name();
     let old = table_size(family == Family::V6, &name)?;
     replace_table(family == Family::V6, table(family, coming, home), old)
 }
@@ -330,6 +374,31 @@ mod tests {
         }
         assert_eq!(at, rules.len());
         all
+    }
+
+    #[test]
+    fn read_only_the_incoming_policy_packet_count() {
+        for family in [Family::V4, Family::V6] {
+            let t = table(family, &[rule(What::Known, Then::Accept)], &[]);
+            let mut info = [0; 84];
+            info[..36].copy_from_slice(&t[..36]);
+            info[36..76].copy_from_slice(&t[44..84]);
+            info[76..].copy_from_slice(&t[36..44]);
+            let mut entries = t[TOP..].to_vec();
+            let policy = number(&info, 60);
+            let packets = policy + family.size() - 16;
+            entries[packets..packets + 8].copy_from_slice(&4_400_000_000u64.to_ne_bytes());
+            entries[packets + 8..packets + 16].fill(42);
+            let forwarded = number(&info, 64) + family.size() - 16;
+            entries[forwarded..forwarded + 8].fill(1);
+            entries[policy + family.size() + 4] = 1;
+            assert_eq!(incoming_drops(family, &info, &entries), Some(4_400_000_000));
+            assert_eq!(incoming_drops(family, &info, &entries[..packets]), None);
+            entries[policy + family.size() + HEAD] ^= 1;
+            assert_eq!(incoming_drops(family, &info, &entries), None);
+            info[60..64].fill(255);
+            assert_eq!(incoming_drops(family, &info, &entries), None);
+        }
     }
 
     #[test]

@@ -388,13 +388,22 @@ from starting.
 
 | From | What may come in |
 | --- | --- |
-| The home network | The login (22), phones and Home Assistant (7345, 9000), Cast (8008, 8009, 8012, 8443, 10101), the search for devices, and ping. Other connections are refused at once. |
+| The home network | TCP for login (22), phones and Home Assistant (7345, 9000) and Cast (8008, 8009, 8012, 8443, 10101). Other TCP connections are refused at once. UDP ports 1024 through 65535 and ping are allowed. |
 | Anywhere | Answers to what the TV has asked for, and what an address needs |
 | Everywhere else | Nothing, and no answer |
 
 Home means every private network, also one behind another router of the home, and the TV's own
 network. So on a TV that is plugged straight into a modem, neighbors in the same public network
 count as home. **A login that the router forwards from the internet does not come through.**
+
+For screen mirroring, Cast can ask the phone to send to a UDP port outside the range Linux
+normally assigns. This rule also lets the home reach any future UDP service on those ports.
+Services for the TV alone must bind to loopback.
+
+On **Network**, **Blocked** shows packets dropped by the current incoming rules for IPv4 and
+IPv6 together. The number in parentheses counts new drops since opening the page. The count
+can restart when the rules change. It excludes TCP refusals and forwarded packets. The row
+is hidden if either count is unavailable.
 
 **Firewall** on the page **Network** turns it off and on. Over the login an empty file does the same,
 `touch /data/lumo-net/firewall-off`. That and deleting it take up to a minute. **Reset to Factory

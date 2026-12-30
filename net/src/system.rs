@@ -98,19 +98,50 @@ fn filter_socket(six: bool) -> Result<(OwnedFd, i32)> {
     Ok((socket(domain, libc::SOCK_RAW, libc::IPPROTO_RAW)?, level))
 }
 
+fn read_table(socket: &OwnedFd, level: i32, option: i32, bytes: &mut [u8]) -> Result<()> {
+    let mut size = bytes.len() as u32;
+    let to = bytes.as_mut_ptr().cast();
+    // SAFETY: The kernel reads the request and writes at most `size` bytes into the same buffer.
+    check(unsafe { libc::getsockopt(socket.as_raw_fd(), level, option, to, &raw mut size) })?;
+    if size as usize != bytes.len() {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
+fn table_info(socket: &OwnedFd, level: i32, name: &[u8; 32]) -> Result<[u8; ABOUT_TABLE]> {
+    let mut about = [0; ABOUT_TABLE];
+    about[..name.len()].copy_from_slice(name);
+    read_table(socket, level, TABLE, &mut about)?;
+    Ok(about)
+}
+
 /// How many rules the table with this name has now, for IPv6 or for IPv4.
 pub fn table_size(six: bool, name: &[u8; 32]) -> Result<u32> {
     let (socket, level) = filter_socket(six)?;
-    let mut about = [0; ABOUT_TABLE];
-    about[..name.len()].copy_from_slice(name);
-    let mut size = ABOUT_TABLE as u32;
-    let to = about.as_mut_ptr().cast();
-    // SAFETY: The kernel reads the name and writes at most `size` bytes into `about`.
-    check(unsafe { libc::getsockopt(socket.as_raw_fd(), level, TABLE, to, &raw mut size) })?;
+    let about = table_info(&socket, level, name)?;
     let rules = about[RULES..RULES + 4].try_into();
     Ok(u32::from_ne_bytes(
         rules.map_err(|_| ErrorKind::InvalidData)?,
     ))
+}
+
+/// Read the filter without replacing it or clearing counters. GET_ENTRIES follows GET_INFO
+/// for both families. Its 32-byte name and 4-byte size precede the aligned rules.
+pub fn table_entries(six: bool, name: &[u8; 32]) -> Result<([u8; ABOUT_TABLE], Vec<u8>)> {
+    let (socket, level) = filter_socket(six)?;
+    let about = table_info(&socket, level, name)?;
+    let length = &about[RULES + 4..];
+    let bytes = u32::from_ne_bytes(length.try_into().unwrap()) as usize;
+    // Our tables take only a few KiB. Never let a foreign table exhaust the network service.
+    if !(1..=256 * 1024).contains(&bytes) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut entries = vec![0; 40 + bytes];
+    entries[..32].copy_from_slice(name);
+    entries[32..36].copy_from_slice(length);
+    read_table(&socket, level, TABLE + 1, &mut entries)?;
+    Ok((about, entries))
 }
 
 /// Give the kernel a whole table in the form of `ipt_replace`. `old` is the number of rules that

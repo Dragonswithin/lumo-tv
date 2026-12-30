@@ -51,6 +51,37 @@ fn the_first_page_says_what_connects_the_tv() {
 }
 
 #[test]
+fn blocked_packets_count_from_the_opening_of_network() {
+    let mut person = Person::new();
+    person.firewall = Some(Guard::On);
+    person.dropped = Some(17);
+    let no_count = |page: lumo_line::page::Page| page.rows.iter().all(|row| row.id != "drops");
+    assert!(no_count(person.page("")));
+    let read = |p: &mut Person, page| p.row(page, "drops").value;
+    assert_eq!(read(&mut person, "drops 1"), Value::Fact("17 (+0)".into()));
+    person.dropped = Some(445);
+    assert_eq!(
+        read(&mut person, "drops 1"),
+        Value::Fact("445 (+428)".into())
+    );
+    assert_eq!(read(&mut person, "drops 2"), Value::Fact("445 (+0)".into()));
+    person.dropped = Some(2);
+    assert_eq!(read(&mut person, "drops 2"), Value::Fact("2 (+0)".into()));
+    person.dropped = Some(u64::MAX);
+    assert_eq!(
+        read(&mut person, "drops 2"),
+        Value::Fact("999999+ (+999999+)".into())
+    );
+    person.dropped = None;
+    assert!(no_count(person.page("drops 2")));
+    person.dropped = Some(3);
+    for state in [Some(Guard::Off), Some(Guard::Broken), None] {
+        person.firewall = state;
+        assert!(no_count(person.page("drops 2")));
+    }
+}
+
+#[test]
 fn the_firewall_has_a_switch_where_there_is_one() {
     let mut person = Person::new();
     for (guard, row) in [

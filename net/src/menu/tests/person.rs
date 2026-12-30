@@ -37,6 +37,7 @@ pub struct Person {
     pub known: Vec<Vec<u8>>,
     pub test: Option<(Way, Reach)>,
     pub firewall: Option<Guard>,
+    pub dropped: Option<u64>,
     /// Everything that the menu has said.
     pub heard: String,
 }
@@ -78,6 +79,7 @@ impl Person {
             known: Vec::new(),
             test: None,
             firewall: None,
+            dropped: None,
             heard: String::new(),
         }
     }
@@ -123,6 +125,7 @@ impl Person {
             known: &self.known,
             test: self.test.as_ref().map(|(way, reach)| (way, *reach)),
             firewall: self.firewall,
+            dropped: self.dropped,
         };
         let lines = self.menu.answer(&order, &view, self.now);
         self.heard += &lines.concat();

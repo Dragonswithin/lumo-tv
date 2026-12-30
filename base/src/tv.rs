@@ -739,6 +739,7 @@ impl Tv {
         match &self.menu {
             Some(menu) => {
                 let numbers = menu.guests(self);
+                self.guests.network(menu.on_network(), now);
                 self.guests.want(&numbers, now);
             }
             None => self.guests.close(),

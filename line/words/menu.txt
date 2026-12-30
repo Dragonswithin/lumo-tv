@@ -1854,6 +1854,14 @@ Firewall
 Cortafuegos
 Pare-feu
 
+Blocked
+Bloqueados
+Bloqués
+
+Packets the firewall dropped. The number in brackets counts new drops since you opened this page.
+Paquetes que bloqueó el cortafuegos. Entre paréntesis aparecen los bloqueados desde que abrió esta página.
+Paquets bloqués par le pare-feu. Le nombre entre parenthèses indique ceux bloqués depuis l’ouverture de cette page.
+
 Only devices in your home network can reach the TV. For a login from elsewhere, turn this off.
 Solo los dispositivos de su red pueden llegar a la TV. Para acceder desde otro lugar, desactívelo.
 Seuls les appareils de votre réseau atteignent la TV. Pour une connexion d’ailleurs, désactivez-le.

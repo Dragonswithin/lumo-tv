@@ -33,6 +33,10 @@
 use crate::json::{self, Value as Json};
 use std::fmt;
 
+/// The Network page with live counters. The empty page still serves the System summary.
+/// Base appends a visit number so reopening the page starts a new count.
+pub const NETWORK_DROPS: &str = "drops ";
+
 /// More rows are left out. Nobody would go through them with the arrows.
 const MOST_ROWS: usize = 100;
 /// In letters. The menu has no room for more.

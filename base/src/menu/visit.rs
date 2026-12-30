@@ -92,6 +92,10 @@ impl Entry {
 }
 
 impl Menu {
+    pub fn on_network(&self) -> bool {
+        self.place() == Place::Part(&crate::settings::general::NETWORK)
+    }
+
     /// The numbers of the pages in `guests` that somebody looks at, or waits for.
     pub fn guests(&self, tv: &Tv) -> Vec<usize> {
         if self.typing.is_some() {

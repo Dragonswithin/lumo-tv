@@ -74,6 +74,8 @@ pub struct Menu {
     count: u64,
     /// Whether somebody wants the firewall to be on, until the program has asked.
     firewall: Option<bool>,
+    /// Visit and incoming drop count at the first successful read of this visit.
+    baseline: Option<(u64, u64)>,
 }
 
 fn page_of(word: &str, name: &[u8]) -> String {
@@ -91,12 +93,32 @@ impl Menu {
     pub fn answer(&mut self, order: &PageOrder, view: &View, now: Instant) -> Vec<String> {
         let outcome = match order {
             PageOrder::Page(id) => {
+                if let Some(visit) = id.strip_prefix(lumo_line::page::NETWORK_DROPS)
+                    && let Ok(visit) = visit.parse::<u64>()
+                {
+                    self.look("", view, now);
+                    let counts = self.drops(visit, view);
+                    return order.answer(Ok(self.first(view, counts).lines(id)));
+                }
                 self.look(id, view, now);
                 self.page(id, view).map(|page| page.lines(id)).ok_or(GONE)
             }
             PageOrder::Choose { page, row, choice } => self.choose(page, row, choice),
         };
         order.answer(outcome)
+    }
+
+    fn drops(&mut self, visit: u64, view: &View) -> Option<(u64, u64)> {
+        if view.firewall != Some(crate::firewall::Guard::On) {
+            self.baseline = None;
+            return None;
+        }
+        let total = view.dropped?;
+        let (id, start) = self.baseline.get_or_insert((visit, total));
+        if *id != visit || total < *start {
+            (*id, *start) = (visit, total);
+        }
+        Some((total, total - *start))
     }
 
     /// The orders for the program since the last call, each with its number.
