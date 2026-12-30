@@ -658,10 +658,17 @@ the original input and hand back the verified state and outstanding issues.
 
 The optional [Lumo Hub](../hub/README.md) input runs on that base.
 Start with the [guest results](changes/hub.md) and `make test-hub`.
-**[Watch](roadmap.md#lumo-hub)** is the chosen layout. Its first action
-returns to the current input. The illustrated row holds editable favorites.
-Home on a phone is independently assignable. Keep media titles and progress
-in the design comparison until a player can actually resume them.
+The [first page](roadmap.md#lumo-hub) shows Player when enabled, then
+installed apps, App Store and Inputs. Down selects the Settings button.
+Favorites changes the order of the cards. Home and Exit stay in Hub.
+Closing an app returns to its card. Home on a phone is independently
+assignable. Choose an input explicitly to leave Hub.
+
+The [host review](../hub/examples/review.rs) walks actual Hub pages with
+synthetic inputs and no media account. Its last frame supplies the
+[project screenshot](lumo-hub.png). Check a new build on the guest and
+TV separately. The [app timer](../hub/README.md#automatic-power-off)
+allows a clock or frame to stay on only while displayed.
 
 The [Web and GPU handoff for December 27](changes/web-handoff-2026-12-27.md)
 records the last installed viewer, the interrupted repaint comparison,
@@ -670,7 +677,7 @@ the guest playback experiments and the limits of the measurements.
 Earlier the reference TV had [Web Engine](../web/README.md), Immich Lite
 and Litefin under **Watch → Apps**. The runtime and each web package
 are removable. Start with [the bench record](changes/web.md),
-`python3 -B web/trials.py --list` and `make test-web`. The TV now uses
+`python3 -B web/trials.py --list` and `make test-web`. The trials used
 [private server presets](../web/README.md#set-a-server-for-each-visit).
 Litefin fetched the Jellyfin sign-in list. Immich Lite reached its
 server through a dedicated HTTPS path. Neither check used a household
@@ -679,8 +686,8 @@ verified both packages in memory. With temporary test servers, Litefin
 completed Quick Connect and showed a twelve-film row and details.
 Immich Lite showed a timeline and a photo. Both reopened with their
 own saved session. Back from a movie or photo returned to its row.
-The updated viewer handles Back inside supported apps. At the top
-level it returns to the Apps tile. Exit restores the previous input.
+In that earlier layout, Back at the top returned to the Apps tile and
+Exit restored the previous input. Both trial apps have since been removed.
 
 Start with the [plan](web-engine-plan.md), [TV platform comparison](changes/web-platforms.md),
 [on-set measurements](changes/web.md#real-tv-rendering-and-media-checks)

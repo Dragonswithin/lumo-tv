@@ -7,6 +7,7 @@ mod common;
 
 use common::Room;
 use lumo_base::format::{Format, Heard};
+use lumo_base::settings::general::{HUB, NETWORK, PHONE_CONTROL, PLAYER};
 use lumo_base::{canvas::Canvas, view::View};
 use serde_json::json;
 use std::fs;
@@ -70,8 +71,16 @@ fn main() {
         ("current-input", "down"),
         ("input-focus", "back"),
         ("exit", "exit"),
+        ("home", "home"),
     ];
     for (name, keys) in frames {
+        if name == "home" {
+            // Use a real local install and the same optional Player card
+            // as the TV. Opening the page never contacts a media server.
+            tv.keys("down ok ok up up ok down ok");
+            tv.tv.found(vec![&NETWORK, &PHONE_CONTROL, &HUB, &PLAYER]);
+            tv.keys("exit");
+        }
         if name == "watch-long" {
             tv.send(json!({"order":"set","path":"devices/hdmi5/name_input","value":"Cinéma et jeux du salon"}));
             tv.show();
@@ -136,6 +145,15 @@ fn main() {
                 );
             }
             "exit" => tv.at("watch", "store"),
+            "home" => {
+                tv.at("watch", "tv.player");
+                let home = &frame.hub.as_ref().unwrap().page;
+                let ids: Vec<_> = home.rows.iter().map(|row| row.id.as_str()).collect();
+                assert_eq!(
+                    ids,
+                    ["tv.player", "app.scoreboard", "store", "inputs", "settings"]
+                );
+            }
             _ => {}
         }
     }

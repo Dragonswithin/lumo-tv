@@ -445,12 +445,17 @@ fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool, hub: bool) {
         );
         right(c, &SMALL, status_end, baseline, SOFT, &label);
     }
+    // Package descriptions can include instructions for use. A first
+    // sentence fits better between the title and the status on the card.
+    let help = if hub {
+        row.help
+            .split_once(". ")
+            .map_or(row.help.as_str(), |(first, _)| first)
+    } else {
+        &row.help
+    };
     for (i, words) in SMALL
-        .lines(
-            &row.help,
-            band.width - if narrow { 0 } else { 36 },
-            if hub { 1 } else { 2 },
-        )
+        .lines(help, band.width - if narrow { 0 } else { 36 }, 2)
         .iter()
         .enumerate()
     {

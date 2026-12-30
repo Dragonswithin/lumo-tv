@@ -7,24 +7,25 @@ The [locked startup components](docs/board.md#never-change), drivers and
 chip firmware stay in place.
 
 **In development.** The reference TV runs the base with optional
-[Lumo Hub](hub/README.md) and [Lumo Web Engine](web/README.md).
+[Lumo Hub](hub/README.md), [Lumo Player](docs/lumo-player.md) and
+[Lumo Web Engine](web/README.md).
 No public installer is available yet. Other models and versions are
 unverified.
 
 [Lumo as the only system](docs/alone.md) · [Hub tests](docs/changes/hub.md) ·
 [Roadmap](docs/roadmap.md) · [Lumo Remote for Android](https://lumotv.org/remote/)
 
-![Watch on the native Lumo TV canvas with a sample Media PC on HDMI-5 and shortcuts to App Store, Remote guide and Home Assistant.](docs/lumo-hub.png)
+![Lumo Hub showing Lumo Player, Scoreboard, App Store, Inputs and the Settings button.](docs/lumo-hub.png)
 
-Choose **Lumo Hub** in Inputs. The Home button can stay assigned to
-another destination. [Watch](hub/README.md#the-first-screen) opens with
-the current input selected. Press OK to return to the picture, Right for
-signal details or Down for your favorites. It works offline.
+Choose **Lumo Hub** in Inputs. The [first page](hub/README.md#the-first-screen)
+opens [Lumo Player](docs/lumo-player.md), installed apps, App Store and
+Inputs. Left and Right select a card. Press OK to open it or Down for
+Settings. **Settings → Favorites** changes the card order. The picture
+above comes from the [TV renderer](hub/examples/review.rs) with a sample
+Scoreboard installation.
 
-Open **Apps** for the local store and installed web apps. The
-[Immich Lite and Litefin trials](docs/changes/web.md) cover launch,
-remote navigation and server setup. Media playback is still in
-development.
+Closing an app returns to its card. To switch to HDMI, select an input.
+Home in Lumo Remote can keep its own destination.
 
 ## Installation
 
@@ -45,8 +46,8 @@ to TVs that still have that system.
 | Change | Why | Result |
 | --- | --- | --- |
 | [The base](base/README.md) | Run the TV independently on its existing hardware. | With an empty system partition, Lumo provides picture, sound, inputs, a menu, standby, network and phone control. |
-| [Lumo Hub](docs/changes/hub.md) | Make apps, devices and local tools accessible even when Home on the phone opens another input. | The optional source installs and runs local apps on the base. Exit restores the HDMI picture. Home Assistant Core discovers the lab TV and can select Hub. |
-| [Web Engine](docs/changes/web.md) | Run existing web interfaces from Apps. | The ARM guest browsed an isolated Jellyfin library. With its browser origin allowed by a test proxy, Immich Lite opened a photo full-screen. Video and audio are disabled. |
+| [Lumo Hub](docs/changes/hub.md) | Make apps, devices and local tools accessible even when Home on the phone opens another input. | The optional source installs and runs local apps. Exit goes to the first page. Home Assistant Core discovered and selected Hub in the lab. |
+| [Web Engine](docs/changes/web.md) | Open installed web apps from their cards. | The ARM guest browsed an isolated Jellyfin library. With its browser origin allowed by a test proxy, Immich Lite opened a photo full-screen. Video and audio are disabled. |
 
 ## Earlier compatibility tests
 

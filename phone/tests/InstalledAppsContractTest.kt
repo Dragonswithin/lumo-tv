@@ -69,10 +69,10 @@ class InstalledAppsContractTest {
             device.key(name, "tv")
             phone.awaitHub(page, focus)
         }
-        fun store() {
+        fun store(installed: Boolean = false) {
             assertTrue(device.selectInput("lumohub"))
-            phone.awaitHub("Watch", "apps")
-            key("down", "Watch", "store")
+            phone.awaitHub("Apps and inputs", if (installed) "app.quickcount" else "store")
+            if (installed) key("right", "Apps and inputs", "store")
             key("ok", "App Store", "lanternbay")
             key("down", "App Store", "quickcount")
         }
@@ -91,7 +91,7 @@ class InstalledAppsContractTest {
         unavailable()
         phone.awaitHub("Quick Count", "enable")
         key("ok", "Quick Count", "open")
-        key("exit", "Watch", "apps")
+        key("exit", "Apps and inputs", "app.quickcount")
         val installed = requireNotNull(row())
         assertEquals("Quick Count", installed.pinLabel)
         assertTrue(installed.available)
@@ -102,16 +102,16 @@ class InstalledAppsContractTest {
         key("down", "Quick Count", "button1")
         assertTrue(device.openInstalled(installed.id) { true })
         phone.awaitHub("Quick Count", "button1")
-        key("exit", "Watch", "apps")
+        key("exit", "Apps and inputs", "app.quickcount")
 
-        store()
+        store(installed = true)
         key("ok", "Quick Count", "open")
         key("down", "Quick Count", "disable")
         key("down", "Quick Count", "remove")
         key("ok", "Remove app?", "back")
         key("down", "Remove app?", "remove")
         key("ok", "App Store", "quickcount")
-        key("exit", "Watch", "apps")
+        key("exit", "Apps and inputs", "store")
         assertNull(row())
         unavailable()
         assertEquals("lumohub", device.inputs().single { it.selected }.id)

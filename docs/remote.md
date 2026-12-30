@@ -30,19 +30,26 @@ The [Hub](../hub/README.md) has its own source ID `lumohub` and the name
 Home command opens Hub when available and the input cards otherwise.
 Choosing Hub stops the HDMI picture and sound.
 
-**Watch** opens on Apps. Right selects Devices. Down from Apps selects
-the first favorite, initially App Store. Down again reaches the row of
-App Store, Remote guide, TV tools and Favorites.
+The first page lists Lumo Player when enabled, followed by installed
+apps, App Store and Inputs. Left and Right scroll the row. Down selects Settings. Up returns
+to the same card. **Settings → Favorites** lets you change the order
+with the remote alone. Select a card, press OK, move it with Up or Down
+and press OK again. Back cancels a move. Settings also holds Manage apps,
+TV settings, Remote guide and Home Assistant.
 
-OK acts on a visible item. Back moves up one page. Leaving an app returns
-to its card, including after a phone launch. Back on Watch stays there.
-Home or Exit from an app goes to Watch. Choose another input explicitly
-to switch away. A Cast session that automatically took over the TV can
+OK opens the selected card. Back moves up one page and stays on the first
+page. Closing an app returns to its card, including after a phone launch.
+Home or Exit goes to the first page. Choose another input explicitly to
+switch away. A Cast session that automatically took over the TV can
 restore Hub when the session closes. Input, Menu, pairing, volume and
-power stay with the base. [The test record](changes/hub.md) separates the Android client,
-Home Assistant Core and guest display checks.
+power stay with the base. [The test record](changes/hub.md) separates
+the Android client, Home Assistant Core and guest display checks.
 
 ## Lumo Home control contract
+
+The following table describes the earlier Lumo Home trial. Hub uses
+the same handset keys with the [input and card behavior](#lumo-hub-on-the-base)
+above.
 
 The primary interface uses Lumo Remote alone. Every page must have a
 route in and out with these existing handset actions. The client sends
