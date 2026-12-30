@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 pub const PANEL: Area = Area::new(SAFE.x, SAFE.y, 672, SAFE.height);
 const HEADER: i32 = 148;
 const PITCH: i32 = 84;
-const SHOWN: i32 = 7;
+pub(super) const SHOWN: i32 = 7;
 /// From the edge of the panel to the bar and to the words.
 const INSET: i32 = 14;
 const WORDS: i32 = 44;

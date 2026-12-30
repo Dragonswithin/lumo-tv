@@ -17,7 +17,7 @@ use crate::motion::Glide;
 use crate::shape::{circle, line, outline};
 use crate::text::{BODY, Font, NAME, NUMBER, SMALL, TITLE};
 use crate::view::menu;
-use crate::view::sheet::{PANEL, Sheet};
+use crate::view::sheet::{PANEL, SHOWN, Sheet};
 use crate::view::style::{DIM, INK, MINT, SAFE, SOFT, WHITE, faded};
 use crate::view::{Page, Row, Value};
 use lumo_line::page::Value as Kind;
@@ -32,6 +32,7 @@ const DETAIL: Area = Area::new(
 );
 /// Above it.
 const LINE: Area = Area::new(DETAIL.x, HEADER.y, DETAIL.width, HEADER.height);
+const LIBRARY: &str = "player.tv-library";
 /// The drawing, the name and the sentences, with the overhang of italic or accented letters.
 const PARTS: [Area; 3] = [
     Area::new(DETAIL.x - 12, 230, 120, 120),
@@ -201,10 +202,11 @@ impl List {
         } else {
             self.poster = None;
         }
-        let change =
-            Setup::read(before) != Setup::read(hub) || had_posters != self.poster.is_some();
+        let change = Setup::read(before) != Setup::read(hub)
+            || had_posters != self.poster.is_some()
+            || question(before) != question(hub);
         if change {
-            // The step labels extend beyond the ordinary icon, and a poster moves the words.
+            // Setup steps and a library question extend beyond the ordinary icon.
             // Clear all of it at once, even if the focus moves too. Letters overhang the edge.
             let Area { x, width, .. } = PARTS[1];
             areas.push(Area { x, width, ..DETAIL });
@@ -282,10 +284,21 @@ impl List {
             {
                 step.steps(canvas);
             }
-        } else if sees_mark {
+        } else if sees_mark && !mark.value.is_empty() {
             icon(canvas, &mark.value, x + 46, 290, faded(MINT, mark.presence));
         }
-        if sees_title && setup == Some(Setup::Code) && digits(&title.value) {
+        if let Some(text) = question(hub) {
+            // The question stays put while the focus moves between the two choices.
+            // Use the icon's space as well, so even a long name leaves the action visible.
+            if !canvas.visible(DETAIL).is_empty() {
+                let (font, lines) = headline(text);
+                let pitch = font.size + 12;
+                let top = 520 - (lines.len() as i32 - 1) * pitch;
+                for (i, line) in lines.iter().enumerate() {
+                    canvas.text(font, x, top + i as i32 * pitch, WHITE, line);
+                }
+            }
+        } else if sees_title && setup == Some(Setup::Code) && digits(&title.value) {
             // Separate the digits into two groups for reading at a distance.
             let (first, last) = title.value.split_at(3);
             let color = faded(WHITE, title.presence);
@@ -336,6 +349,9 @@ fn page(hub: &Hub, is_late: bool) -> Page {
         setup.help(hub, is_late)
     } else if is_late {
         OPENING
+    } else if hub.page.rows.len() <= SHOWN as usize || hub.name == LIBRARY {
+        // The TV's library panel always moves one row at a time.
+        "Back goes up one page."
     } else {
         "Left and Right move seven rows. Back goes up one page."
     };
@@ -351,15 +367,52 @@ fn page(hub: &Hub, is_late: bool) -> Page {
     }
 }
 
+fn question(hub: &Hub) -> Option<&str> {
+    (hub.name == LIBRARY && !hub.page.summary.is_empty()).then_some(&hub.page.summary)
+}
+
+/// Keep an unbroken device name intact across lines, including its last letters.
+fn headline(text: &str) -> (&'static Font, Vec<&str>) {
+    let lines = |font: &Font| {
+        let mut rest = text;
+        let mut lines = Vec::new();
+        while !rest.is_empty() {
+            let mut gap = None;
+            let mut end = rest.len();
+            for (at, c) in rest.char_indices() {
+                if c == ' ' {
+                    gap = Some(at);
+                }
+                if font.width(&rest[..at + c.len_utf8()]) > DETAIL.width {
+                    end = gap.unwrap_or(at);
+                    break;
+                }
+            }
+            lines.push(&rest[..end]);
+            rest = rest[end..].trim_start();
+        }
+        lines
+    };
+    if TITLE.name(text).as_deref() == Some(text) {
+        let large = lines(&TITLE);
+        if large.len() <= 3 {
+            return (&TITLE, large);
+        }
+    }
+    (&NAME, lines(&NAME))
+}
+
 /// The name of the drawing, the title and the sentences beside the list.
 fn about(hub: &Hub) -> [String; 3] {
     let item = hub.item();
-    let mark = if Setup::read(hub).is_some() || poster::has_room(hub) {
+    let mark = if question(hub).is_some() || Setup::read(hub).is_some() || poster::has_room(hub) {
         ""
     } else {
         item.map_or("tools", |row| row.id.as_str())
     };
-    let title = if Setup::read(hub) == Some(Setup::Code)
+    let title = if let Some(question) = question(hub) {
+        question
+    } else if Setup::read(hub) == Some(Setup::Code)
         && let Some(Kind::Fact(code)) = item.map(|row| &row.value)
         && digits(code)
     {
@@ -434,10 +487,9 @@ fn icon(canvas: &mut Canvas, id: &str, x: i32, y: i32, color: u32) {
     });
 }
 
-#[test]
-fn setup_is_readable_and_the_code_is_only_a_player_fact() {
-    use lumo_line::page::{Page as Content, Row as Item};
-    let mut hub = Hub {
+#[cfg(test)]
+fn example() -> Hub {
+    Hub {
         photo: None,
         covers: Vec::new(),
         web: None,
@@ -448,11 +500,58 @@ fn setup_is_readable_and_the_code_is_only_a_player_fact() {
         pending: false,
         name: "player.home".into(),
         depth: 3,
-        page: Content::default(),
+        page: Default::default(),
         focus: Some(0),
         clock: String::new(),
         art: None,
-    };
+    }
+}
+
+#[test]
+fn a_library_question_stays_in_the_headline_on_both_choices() {
+    use lumo_line::page::Row as Item;
+    let mut hub = example();
+    let prompt = "Let Living Room Phone browse your library?";
+    hub.page.summary = prompt.into();
+    hub.page.rows = vec![
+        Item::new("decline", "Not Now", Kind::Action),
+        Item::new("change", "Allow", Kind::Action),
+    ];
+    assert_eq!(about(&hub)[1], "Not Now");
+    hub.name = LIBRARY.into();
+    for at in 0..2 {
+        hub.focus = Some(at);
+        assert_eq!(about(&hub)[1], prompt);
+        assert_eq!(page(&hub, false).focus, Some(at));
+    }
+    for name in ["Living Room Phone".into(), "W".repeat(32), "Ŵ".repeat(32)] {
+        let text = format!("Stop letting {name} browse your library?");
+        let (font, lines) = headline(&text);
+        assert_eq!(lines.concat().replace(' ', ""), text.replace(' ', ""));
+        assert!(lines.iter().all(|line| font.width(line) <= DETAIL.width));
+        let top = 520 - (lines.len() as i32 - 1) * (font.size + 12);
+        assert!(top - font.size >= DETAIL.y);
+    }
+}
+
+#[test]
+fn only_a_scrolling_list_with_seven_row_jumps_explains_them() {
+    use lumo_line::page::Row as Item;
+    let mut hub = example();
+    hub.page.rows = (0..SHOWN)
+        .map(|i| Item::new(&format!("item.{i}"), "Item", Kind::Action))
+        .collect();
+    assert_eq!(page(&hub, false).help, "Back goes up one page.");
+    hub.page.rows.push(Item::new("more", "More", Kind::Action));
+    assert!(page(&hub, false).help.contains("seven rows"));
+    hub.name = LIBRARY.into();
+    assert_eq!(page(&hub, false).help, "Back goes up one page.");
+}
+
+#[test]
+fn setup_is_readable_and_the_code_is_only_a_player_fact() {
+    use lumo_line::page::Row as Item;
+    let mut hub = example();
     hub.page
         .rows
         .push(Item::new("code", "Your code", Kind::Fact("002468".into())));

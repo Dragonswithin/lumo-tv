@@ -135,10 +135,11 @@ impl Panel {
                     ("Allow", format!("Let {} browse your library?", phone.name))
                 };
                 page.about = phone.name.clone();
-                let help = format!("{question} Use the arrow keys and OK.");
+                page.summary = question;
                 for (id, label) in [("decline", "Not Now"), ("change", action)] {
-                    page.rows
-                        .push(Row::new(id, label, Value::Action).with_help(&help));
+                    page.rows.push(
+                        Row::new(id, label, Value::Action).with_help("Use the arrow keys and OK."),
+                    );
                 }
             }
         }

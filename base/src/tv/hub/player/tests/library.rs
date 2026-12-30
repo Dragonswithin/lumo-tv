@@ -78,11 +78,8 @@ fn a_fresh_rear_button_press_requires_the_presented_allow_row() {
     let panel = prompt.hub.as_ref().unwrap();
     assert_eq!(panel.focus, Some(0));
     assert_eq!(panel.page.rows[0].title, "Not Now");
-    assert!(
-        panel.page.rows[0]
-            .help
-            .contains("Let Quiet <phone> browse your library?")
-    );
+    assert_eq!(panel.page.summary, "Let Quiet <phone> browse your library?");
+    assert_eq!(panel.page.rows[0].help, "Use the arrow keys and OK.");
     assert!(!tv.ask_library(ALIAS, "Second", now));
     tv.physical_press(Key::Down, now);
     let ready = shown(&mut tv);
@@ -181,6 +178,15 @@ fn settings_lists_devices_and_a_keyboard_down_can_confirm_a_change() {
         hidden(&mut tv, at);
         tv.hid(Event::Key(Key::Ok, Press::Down), at);
         let ready = shown(&mut tv);
+        let question = tv.hub_frame().unwrap();
+        assert_eq!(question.focus, Some(0));
+        assert_eq!(question.page.rows[0].title, "Not Now");
+        let verb = if allowed { "Stop letting" } else { "Let" };
+        assert_eq!(
+            question.page.summary,
+            format!("{verb} {PHONE} browse your library?")
+        );
+        hidden(&mut tv, ready);
         tv.hid(Event::Key(Key::Down, Press::Down), ready);
         shown(&mut tv);
         tv.hid(Event::Key(Key::Ok, Press::Held), ready);
