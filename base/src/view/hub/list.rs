@@ -44,11 +44,6 @@ const BELOW: [Area; 3] = [
     Area::new(DETAIL.x - 12, 616, DETAIL.width + 24, 152),
     Area::new(DETAIL.x - 12, 768, DETAIL.width + 24, 148),
 ];
-const REMARK: Area = Area::new(DETAIL.x - 12, 912, DETAIL.width + 24, 100);
-
-pub(super) fn player_heading_end() -> i32 {
-    DETAIL.x + 82 + NAME.width(lumo_line::player::NAME)
-}
 
 // Player owns the wording, the server choice and the code. Recognize
 // only its setup pages, never a similarly named film or app.
@@ -190,9 +185,6 @@ impl List {
         if before.clock != hub.clock {
             areas.push(LINE);
         }
-        if before.source != hub.source {
-            areas.extend([LINE, REMARK]);
-        }
         self.about = about(hub);
         let had_posters = self.poster.is_some();
         if poster::has_room(hub) {
@@ -315,8 +307,7 @@ impl List {
         if let Some(text) = remark(&hub.name) {
             canvas.text(&SMALL, x, 963, MINT, text);
         } else {
-            let text = format!("Exit returns to {}", hub.source);
-            canvas.text(&SMALL, x, 963, DIM, &text);
+            canvas.text(&SMALL, x, 963, DIM, "Exit   Lumo Hub");
         }
     }
 }
@@ -404,22 +395,16 @@ fn about(hub: &Hub) -> [String; 3] {
         code.as_str()
     } else if hub.name.starts_with("run.") {
         hub.page.about.as_str()
-    } else if hub.name == "signal" {
-        hub.source.as_str()
     } else {
         item.map_or("Go back", |row| row.title.as_str())
     };
-    let words = if let Some(signal) = &hub.signal {
-        signal.as_str()
-    } else {
-        item.map_or("Return to the previous page.", |row| {
-            if row.obstacle.is_empty() {
-                &row.help
-            } else {
-                &row.obstacle
-            }
-        })
-    };
+    let words = item.map_or("Return to the previous page.", |row| {
+        if row.obstacle.is_empty() {
+            &row.help
+        } else {
+            &row.obstacle
+        }
+    });
     [mark, title, words].map(str::to_owned)
 }
 
@@ -508,8 +493,6 @@ fn setup_is_readable_and_the_code_is_only_a_player_fact() {
         page: Content::default(),
         focus: Some(0),
         clock: String::new(),
-        source: "HDMI-1".into(),
-        signal: None,
         art: None,
     };
     hub.page

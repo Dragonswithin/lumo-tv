@@ -24,7 +24,6 @@ fn sample(name: &str, title: &str, summary: &str, rows: Vec<Item>) -> Hub {
             rows,
             ..Content::default()
         },
-        source: "HDMI-1".into(),
         depth: 3,
         focus: Some(0),
         player: None,
@@ -34,7 +33,6 @@ fn sample(name: &str, title: &str, summary: &str, rows: Vec<Item>) -> Hub {
         covered: false,
         film: false,
         pending: false,
-        signal: None,
         art: None,
         covers: Vec::new(),
     }

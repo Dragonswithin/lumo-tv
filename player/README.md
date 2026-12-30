@@ -959,6 +959,10 @@ make build-player-release PLAYER_ACTION=update PLAYER_WITH_BASE=only \
     HUB_BASE=ARCHIVE OUT=NEW_FOLDER
 ```
 
+Choose `PLAYER_WITH_BASE=phone` to include Phone Control too. Choose
+`PLAYER_WITH_BASE=hub` to update Player, Base, Phone Control and the
+Hub program together, keeping the installed catalog and starter.
+
 Both readers check the visit protocol and whether the starter can
 remove Player’s sign-ins and settings. The first update that saves
 Assistant Access needs a starter that recognizes `access.json` and

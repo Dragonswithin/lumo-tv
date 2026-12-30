@@ -176,6 +176,8 @@ pub struct Tv {
     unfinished: Option<hub::Unfinished>,
     /// The supervisor can withdraw this source independently of its switch.
     hub_down: bool,
+    /// Startup may precede the optional Hub service. Never silently unlock it.
+    restore_hub: bool,
     film: film::Film,
     menu: Option<Menu>,
     /// The pages of other programs that the menu has open.
@@ -231,6 +233,7 @@ impl Tv {
             hub_ticket: 0,
             unfinished: None,
             hub_down: false,
+            restore_hub: input == Input::APP,
             film: film::Film::default(),
             menu: None,
             guests: Guests::default(),
@@ -264,7 +267,7 @@ impl Tv {
             self.input = locks::open_input(&self.settings);
             self.remember_input();
         }
-        self.check_hub();
+        self.check_hub(Instant::now());
     }
 
     /// Offer setup on a new TV with both optional programs present.
@@ -436,6 +439,7 @@ impl Tv {
         // came from a phone meanwhile, and it counts from now on.
         let (muted, sleep) = (self.muted, self.timers.sleep());
         self.start_again(false, now);
+        self.check_hub(now);
         self.muted = muted;
         self.timers.set_sleep(sleep, now);
         if self.input == Input::CAST {
@@ -490,7 +494,7 @@ impl Tv {
             return Some(self.has_cast() && self.cast_network());
         }
         let connected = self.connected?;
-        Some(connected[usize::from(input.number()) - 1])
+        connected.get(usize::from(input.number()) - 1).copied()
     }
 
     /// The volume of the TV's own speakers, see `level`.
@@ -581,7 +585,9 @@ impl Tv {
             }
         }
         self.signal = signal;
-        self.timers.picture(signal.is_some(), now);
+        if self.input != Input::APP {
+            self.timers.picture(signal.is_some(), now);
+        }
     }
 
     /// Whether a picture can still come of what the device sends. This is
@@ -736,12 +742,18 @@ impl Tv {
         self.notice = self.notice.take().filter(|(_, until)| *until > now);
         self.pin = self.pin.take().filter(|prompt| prompt.until > now);
         self.missing.pass(now);
+        if self.input == Input::APP {
+            // Audio-only playback can have no TV signal for hours. A menu
+            // or an idle Hub is still subject to the no-signal timer.
+            self.film.is_shown = self.film_active();
+            self.timers.picture(self.film.is_shown, now);
+            self.ensure_input_choice(now);
+        }
         self.timers.unneeded(self.casting.unneeded());
         if self.timers.pass(&self.settings, now) {
             return Some(self.switch_off(now));
         }
         order
-            .or_else(|| self.follow_film(now))
             .or_else(|| self.repeat(now))
             .or_else(|| self.follow_source())
     }
@@ -794,7 +806,7 @@ impl Tv {
             self.pin_pause,
             self.held.map(|held| held.next),
             self.timers.next(&self.settings),
-            self.film_waits().then(Instant::now),
+            (self.film_active() != self.film.is_shown).then(Instant::now),
             self.visit_ends(),
             self.next_minute(),
         ]
@@ -919,14 +931,16 @@ impl Tv {
             if self.has_hub() {
                 self.choice = None;
                 self.menu = None;
-                if self.hub.take().is_none() {
-                    self.open_hub(now);
-                }
-                return None;
+                return self.home_hub(now);
             }
             // Every way begins at the cards of the inputs, also the one into the menu. The
             // second press goes back to the picture. A remote control with this key has OK
             // too, so nothing is chosen by waiting.
+            if self.hub_unavailable() {
+                self.menu = None;
+                self.ensure_input_choice(now);
+                return None;
+            }
             let were_open = self.choice.take().is_some();
             self.menu = None;
             return (!were_open).then(|| self.open(Card::Socket(self.input), false, now))?;
@@ -950,8 +964,8 @@ impl Tv {
             if done.open {
                 self.menu = Some(menu);
             }
-            if key == Key::Exit {
-                self.hub = None;
+            if key == Key::Exit && self.hub.is_some() {
+                return self.home_hub(now);
             }
             return done.order;
         }
@@ -999,7 +1013,8 @@ impl Tv {
     /// The input before the present one, as long as a person can choose it.
     fn input_before(&self) -> Option<Input> {
         let inputs = self.inputs();
-        self.previous.filter(|input| inputs.contains(input))
+        self.previous
+            .filter(|input| inputs.contains(input) || (*input == Input::APP && self.has_hub()))
     }
 
     /// Show the next input in this direction that has a device, as far as that is known.
@@ -1042,7 +1057,14 @@ impl Tv {
             Key::Up | Key::Left => self.card(choice.focus, -1),
             Key::Down | Key::Right => self.card(choice.focus, 1),
             Key::Back | Key::Exit => {
+                if self.hub_unavailable() {
+                    // A pending selection by waiting must still cancel.
+                    return self.open(choice.focus, false, now);
+                }
                 self.choice = None;
+                if key == Key::Exit && self.hub.is_some() {
+                    return self.home_hub(now);
+                }
                 return None;
             }
             _ => return None,
@@ -1102,13 +1124,16 @@ impl Tv {
         self.choice = None;
         match focus {
             Card::Socket(input) => return self.show(input, now),
-            Card::Hub => self.open_hub(now),
+            Card::Hub => return self.open_hub(now),
             Card::Menu => self.menu = Some(Menu::open(now)),
         }
         None
     }
 
     fn show(&mut self, input: Input, now: Instant) -> Option<Order> {
+        if input == Input::APP {
+            return self.open_hub(now);
+        }
         if input == Input::CAST && !self.cast_network() {
             self.say(casting::OFFLINE, now);
             return None;
@@ -1131,6 +1156,7 @@ impl Tv {
             return None;
         }
         self.choose_during_cast(now);
+        self.restore_hub = false;
         self.hub = None;
         (self.choice, self.menu) = (None, None);
         self.label_until = Some(now + LABEL_STAYS);
@@ -1138,12 +1164,14 @@ impl Tv {
             self.expect_receiver(now);
         }
         if input == self.input {
+            // A manual choice can also make an automatic Cast visit permanent.
+            self.remember_input();
             return None;
         }
         self.previous = Some(self.input);
         self.input = input;
         self.remember_input();
-        self.film.is_shown = false;
+        self.film = film::Film::default();
         self.leave_picture(now);
         self.timers.another_input(now);
         // Whoever chooses another input wants to see it, also from a phone or a player.
@@ -1167,7 +1195,6 @@ impl Tv {
         if !self.has_cast() || self.asleep {
             return None;
         }
-        self.hub = None;
         (self.choice, self.menu) = (None, Some(Menu::terms(now)));
         // Somebody has to see the page.
         std::mem::take(&mut self.listening).then_some(Order::Screen(true))
@@ -1181,6 +1208,9 @@ impl Tv {
 
     /// The input after Chromecast has gone.
     fn leave_cast(&mut self, now: Instant) -> Option<Order> {
+        if self.previous == Some(Input::APP) {
+            return self.return_to_hub(now);
+        }
         let before = self.previous;
         let before = before.filter(|input| *input != Input::CAST && !self.is_locked(*input));
         self.show(before.unwrap_or(locks::open_input(&self.settings)), now)
@@ -1205,8 +1235,12 @@ impl Tv {
     }
 
     fn remember_input(&mut self) {
-        let place = i16::from(self.input.number()) - 1;
-        self.settings.set(&CURRENT_INPUT, self.input, place);
+        self.remember_choice(self.input);
+    }
+
+    fn remember_choice(&mut self, input: Input) {
+        let place = i16::from(input.number()) - 1;
+        self.settings.set(&CURRENT_INPUT, input, place);
     }
 
     /// Show a sentence for a few seconds.

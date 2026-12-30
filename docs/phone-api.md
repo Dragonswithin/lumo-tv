@@ -115,6 +115,17 @@ The service confirms the source and the app from one Base reply.
 | 3 | `lumohub`, `lumoplayer`, `app.scores` | A presented Hub page, Player or local package. |
 | 4 | `web.photos` | An installed Web app whose first frame has reached the display. |
 
+`devices/current_input` reads **Lumo Hub** from selection through startup,
+menus and playback. The selected row of `devices/current_inputs` remains
+`lumohub`. Opening a phone shortcut selects Hub too. When the app closes,
+its card is focused. Back on the first Hub page stays there. Home or Exit
+goes to that page. Choose an HDMI source explicitly to watch it. A sender
+that selected Cast can restore Hub when the session ends.
+
+If Hub is unavailable at startup, the input chooser waits for a selection.
+The current input string is empty and no row is selected. The setting
+still has its normal hash for choosing an available source.
+
 While covered by a menu, PIN or source picker, during private entry,
 while opening, in standby or with the screen off, the value is null.
 No title, counter, URL, credentials or session address accompanies an ID.
@@ -189,9 +200,10 @@ already on screen stays at its current position. A slow first frame
 can still arrive after the four-second wait. Read `/app/current`
 before retrying.
 
-The targeted JVM test on the isolated network refused a missing
-package, launched it after installation, kept its selected button on
-a second request and returned to Apps and the original HDMI input.
+The isolated JVM test with Remote v1.7.0 refused a missing package,
+launched it from HDMI-5 after installation and kept its selected button
+on a second request. Back returned to the app card and Exit went to
+Watch. Hub stayed selected until the phone explicitly chose HDMI-5.
 On the [M60-D1](changes/player-install.md#phone-control-on-the-tv)
 the paired client opened Player with an empty account in 397 ms.
 The keyboard hid the foreground ID. The second launch preserved
@@ -222,11 +234,14 @@ was absent before installation. The next read after Turn off still
 listed the app and refused its shortcut. Turning it on restored
 the name and launch from HDMI. Opening it again kept the selected
 button. Removal dropped it from the report. The old shortcut left
-HDMI selected. This checks the client methods used by the screen.
-It does not measure redraw time on Android or exercise stock firmware.
+HDMI selected in that earlier build. On the separate Hub input,
+Remote `c2734f7` passed the same installation and removal checks.
+Hub stayed selected after Exit and the unavailable shortcut. The phone
+then chose HDMI-5 explicitly. This exercises the client methods on the
+JVM. Android redraw time and stock firmware need separate checks.
 
 Run the focused check from a checkout beside Lumo Remote with
-`make check-base-remote LUMO_REMOTE_REV=0352b6b LUMO_PHONE_CASE=installedAppsFollowTheStore`.
+`make check-base-remote LUMO_REMOTE_REV=c2734f7 LUMO_PHONE_CASE=installedAppsFollowTheStore`.
 The default Remote tag predates these methods.
 
 ### Apps on the Shortcuts page

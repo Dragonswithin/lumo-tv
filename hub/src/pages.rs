@@ -68,14 +68,14 @@ fn tools() -> Vec<Row> {
             "Signal info",
             "signal",
             "Picture and sound",
-            "Check the picture and sound from the input you were watching.",
+            "Learn how to check an input’s picture and sound.",
         ),
         link(
             "guide",
             "Remote guide",
             "guide",
             "Buttons",
-            "Find Lumo Hub, move around and return to the picture.",
+            "Find Lumo Hub, move around and choose an input.",
         ),
         link(
             "assistant",
@@ -127,22 +127,20 @@ impl Hub {
 
     fn watch(&self, sockets: Sockets) -> Page {
         let options = self.favorite_options(sockets);
-        // The base supplies the live input name and signal locally. Return
-        // closes the overlay even if there is no picture on this socket.
         let mut rows = vec![
             link(
-                "return",
-                "Return",
-                "tv.return",
+                "apps",
+                "Apps",
+                "apps",
                 "",
-                &format!("Return to HDMI-{}.", sockets.retained),
+                "Open an installed app or visit the App Store.",
             ),
             link(
-                "details",
-                "Details",
-                "signal",
+                "devices",
+                "Devices",
+                "devices",
                 "",
-                "Check the picture and sound on this input.",
+                "See all visible inputs.",
             ),
         ];
         rows.extend(
@@ -160,19 +158,13 @@ impl Hub {
             ));
         }
         rows.extend([
+            link("shop", "App Store", "store", "", "Browse small TV apps."),
             link(
-                "apps",
-                "Apps",
-                "apps",
+                "help",
+                "Remote guide",
+                "guide",
                 "",
-                "Open an installed app or visit the App Store.",
-            ),
-            link(
-                "devices",
-                "Devices",
-                "devices",
-                "",
-                "See all visible inputs.",
+                "Learn how to use your remote.",
             ),
             link(
                 "tools",
@@ -421,7 +413,16 @@ impl Hub {
                     ],
                 )
             }
-            "devices" => page("Devices", "TV inputs", devices(sockets)),
+            "devices" => {
+                let mut rows = devices(sockets);
+                if rows.is_empty() {
+                    rows.push(back(
+                        "No visible HDMI inputs",
+                        "Show a socket in the TV's Input settings.",
+                    ));
+                }
+                page("Devices", "TV inputs", rows)
+            }
             "apps" => {
                 let mut rows = self.installed();
                 rows.push(store());
@@ -431,16 +432,10 @@ impl Hub {
             "signal" => page(
                 "Signal info",
                 "",
-                vec![
-                    back("Done", "Return to the previous page."),
-                    link(
-                        "return",
-                        "Show input",
-                        "tv.return",
-                        "",
-                        "Return directly to the picture.",
-                    ),
-                ],
+                vec![back(
+                    "Done",
+                    "Choose a device in Inputs, then press Info to check its picture and sound.",
+                )],
             ),
             "guide" => page(
                 "Remote guide",
@@ -459,7 +454,7 @@ impl Hub {
                     tip(
                         "exit",
                         "Back and Exit",
-                        "Back goes up one page. Exit returns directly to the input you were watching.",
+                        "Back goes up one page. Exit and Home go to the first page of Lumo Hub.",
                     ),
                     last_tip(
                         "volume",

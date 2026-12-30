@@ -26,22 +26,20 @@ as stock apps. Three JVM checks, Android lint and an unsigned release
 build passed. This change has no phone installation or panel result.
 
 The [Hub](../hub/README.md) has its own source ID `lumohub` and the name
-`Lumo Hub`. Keep the Home destination chosen in Lumo Remote. Either select
-Hub directly or press Input, Up and OK from HDMI. When the TV receives
-its native Home key, it opens Hub or returns to the picture. With the
-extra off, Home has its original input-card behavior.
+`Lumo Hub`. Keep the Home destination chosen in Lumo Remote. The TV's own
+Home command opens Hub when available and the input cards otherwise.
+Choosing Hub stops the HDMI picture and sound.
 
-**Watch** opens on Return. Right selects Details, which opens Signal info.
-Down from Return selects the first favorite, initially App Store. Down
-again reaches Apps. Devices, TV tools and Favorites are to its right.
-The arrows stop at the ends of each row. If a row is shorter, Up or Down
-stops at its last item. Channel keys step through all items on a small remote.
+**Watch** opens on Apps. Right selects Devices. Down from Apps selects
+the first favorite, initially App Store. Down again reaches the row of
+App Store, Remote guide, TV tools and Favorites.
 
-Arrows move focus. OK acts on a visible item. Back returns to its parent
-with the previous focus. Back at the root or Exit within an app restores
-the picture. A new HDMI selection ends a visit even if that socket is
-already underneath. Input, Menu, pairing, volume and power stay with the
-base. [The test record](changes/hub.md) separates the Android client,
+OK acts on a visible item. Back moves up one page. Leaving an app returns
+to its card, including after a phone launch. Back on Watch stays there.
+Home or Exit from an app goes to Watch. Choose another input explicitly
+to switch away. A Cast session that automatically took over the TV can
+restore Hub when the session closes. Input, Menu, pairing, volume and
+power stay with the base. [The test record](changes/hub.md) separates the Android client,
 Home Assistant Core and guest display checks.
 
 ## Lumo Home control contract

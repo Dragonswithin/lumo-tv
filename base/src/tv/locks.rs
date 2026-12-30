@@ -42,7 +42,13 @@ pub(crate) enum Tried {
 
 /// Where the TV begins: with its last input, or with another one if that needs the PIN.
 pub(super) fn first_input(settings: &mut Settings) -> Input {
-    let last = Input::at(settings.value(&CURRENT_INPUT, Input::HDMI_1)).unwrap_or(Input::HDMI_1);
+    let place = settings.value(&CURRENT_INPUT, Input::HDMI_1);
+    if place == i16::from(Input::APP.number()) - 1 {
+        // Optional services report readiness after the hardware starts. Use
+        // the silent internal path even when the Hub is missing or locked.
+        return Input::APP;
+    }
+    let last = Input::at(place).unwrap_or(Input::HDMI_1);
     if !settings.is_locked(last) {
         return last;
     }

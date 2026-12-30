@@ -149,7 +149,7 @@ impl Players {
             let route = Say::Route(Place::on(before), Place::on(input));
             self.words.push((EVERYBODY, route));
         }
-        self.call = Some(Call {
+        self.call = input.is_socket().then_some(Call {
             from: now + SETTLED,
             until: now + TOO_LATE,
         });
@@ -247,8 +247,8 @@ impl Players {
             return None;
         }
         let input = place.input().filter(|_| self.shown.is_some())?;
-        if self.shown == Some(input) {
-            return self.covered.then_some(input);
+        if self.covered || self.shown == Some(input) {
+            return None;
         }
         // Everybody has heard it from the device, so nobody has to be told or called.
         self.release();

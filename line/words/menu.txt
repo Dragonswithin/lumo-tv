@@ -890,9 +890,9 @@ Auto Power Off
 Apagado automático
 Arrêt automatique
 
-Turns the TV off when its input has had no picture for this long. A message comes one minute before.
-Apaga la TV cuando la entrada lleva este tiempo sin imagen. Un minuto antes aparece un aviso.
-Éteint la TV quand l’entrée reste sans image pendant ce temps. Un message apparaît une minute avant.
+Turns the TV off after this long with no signal or while idle in Lumo Hub. Warns one minute before.
+Apaga la TV tras este tiempo sin señal o sin actividad en Lumo Hub. Avisa un minuto antes.
+Éteint la TV après ce délai sans signal ou sans activité dans Lumo Hub. Avertit une minute avant.
 
 Power Mode
 Modo de encendido

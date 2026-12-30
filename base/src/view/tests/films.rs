@@ -46,8 +46,6 @@ fn hub(page: &Frame, film: bool, covered: bool) -> Scene {
             page: Default::default(),
             focus: None,
             clock: String::new(),
-            source: String::new(),
-            signal: None,
             art: None,
         })),
         ..Scene::default()

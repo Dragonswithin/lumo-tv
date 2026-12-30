@@ -75,6 +75,7 @@ impl Tv {
             return false;
         }
         let previous = self.hub.take();
+        self.select_hub(now);
         self.hub = Some(Box::new(Visit {
             visible: previous.is_some(),
             ..Visit::default()
@@ -87,6 +88,13 @@ impl Tv {
             if before.name == ROOT {
                 visit.history.push(before.place());
             }
+        }
+        if visit.history.is_empty() {
+            // A phone can start an app without an earlier Watch page.
+            visit.history.push(super::Place {
+                name: ROOT.into(),
+                row: Some("apps".into()),
+            });
         }
         visit.shortcut = Some(Shortcut {
             ticket,
@@ -134,9 +142,11 @@ impl Tv {
     pub(in crate::tv) fn cancel_shortcut(&mut self) {
         if let Some(request) = self.hub.as_mut().and_then(|v| v.shortcut.take()) {
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
-            self.hub = request.previous;
-            if let Some(visit) = &mut self.hub {
-                visit.presented = false;
+            if let Some(mut previous) = request.previous {
+                previous.presented = false;
+                self.hub = Some(previous);
+            } else {
+                self.home_hub(Instant::now());
             }
         }
     }
@@ -246,11 +256,19 @@ mod tests {
             "tv.account",
             "tv.hdmi1",
         ] {
+            t.press(Key::Socket(crate::input::Input::HDMI_1), now);
             assert!(t.prepare_shortcut(id, now));
             reply(&mut t, vec![row(id, bad)], now);
             t.web_offers(None);
-            assert!(t.shortcut().is_none() && t.hub.is_none(), "{bad}");
+            assert!(
+                t.shortcut().is_none()
+                    && t.hub_selected()
+                    && t.player_visit().is_none()
+                    && t.web_visit().is_none(),
+                "{bad}"
+            );
         }
+        t.press(Key::Socket(crate::input::Input::HDMI_1), now);
         assert!(t.prepare_shortcut(id, now));
         let ticket = t.shortcut().unwrap().0;
         reply(&mut t, vec![row(id, "run.scores.0.0.0")], now);
@@ -259,7 +277,7 @@ mod tests {
         t.presented(&stale);
         assert_eq!(t.shortcut(), Some((ticket, false)));
         assert!(!t.take_shortcut(id, &ticket.to_string(), now));
-        assert!(t.hub.is_none());
+        assert!(t.hub_selected() && t.player_visit().is_none() && t.web_visit().is_none());
     }
 
     #[test]
@@ -269,15 +287,18 @@ mod tests {
         assert!(t.prepare_shortcut("web.photos", now));
         reply(&mut t, vec![row("web.photos", "tv.web")], now);
         t.web_offers(None);
-        assert!(t.hub.is_none());
+        assert!(t.hub_selected() && t.player_visit().is_none() && t.web_visit().is_none());
+        t.press(Key::Socket(crate::input::Input::HDMI_1), now);
         let first = prepare(&mut t, "web.photos", now);
         assert!(!t.take_shortcut("web.other", &first, now));
         assert!(t.take_shortcut("web.photos", &first, now));
         assert!(t.web_visit().is_some());
         assert!(!t.take_shortcut("web.photos", &first, now));
         assert!(!t.prepare_shortcut(ID, now));
-        t.press(Key::Exit, now);
+        t.press(Key::Back, now);
         t.release();
+        t.web_offers(None);
+        t.presented(&scene(&t, false));
         let next = prepare(&mut t, ID, now);
         assert!(!t.take_shortcut(ID, &first, now));
         assert!(t.take_shortcut(ID, &next, now));
@@ -299,7 +320,7 @@ mod tests {
         let mut t = tv(now);
         let ticket = prepare(&mut t, ID, now);
         t.pass(now + PATIENCE);
-        assert!(t.hub.is_none());
+        assert!(t.hub_selected() && t.player_visit().is_none() && t.web_visit().is_none());
         assert!(!t.take_shortcut(ID, &ticket, now + PATIENCE));
         let mut t = tv(now);
         let ticket = prepare(&mut t, ID, now);
@@ -313,8 +334,9 @@ mod tests {
             t.settings.lock_app(lock, true);
             assert!(!t.take_shortcut(ID, &ticket, now));
             assert!(!t.prepare_shortcut(ID, now));
-            assert!(t.hub.is_none());
+            assert!(t.hub_selected() && t.player_visit().is_none() && t.web_visit().is_none());
             t.settings.lock_app(lock, false);
+            t.press(Key::Socket(crate::input::Input::HDMI_1), now);
         }
         t.found(vec![&HUB]);
         for bad in [

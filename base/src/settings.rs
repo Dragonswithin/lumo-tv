@@ -124,7 +124,7 @@ impl Setting {
         }
         // Chromecast has a name of its own and always fills the screen. Who does not want it can
         // turn it off.
-        if input == Input::CAST && self.path.contains('*') {
+        if !input.is_socket() && self.path.contains('*') {
             return false;
         }
         // On HDMI-5, a setting without an input in its path says why it does nothing.

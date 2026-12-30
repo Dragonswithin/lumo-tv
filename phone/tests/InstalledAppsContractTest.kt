@@ -71,7 +71,7 @@ class InstalledAppsContractTest {
         }
         fun store() {
             assertTrue(device.selectInput("lumohub"))
-            phone.awaitHub("Watch", "return")
+            phone.awaitHub("Watch", "apps")
             key("down", "Watch", "store")
             key("ok", "App Store", "lanternbay")
             key("down", "App Store", "quickcount")
@@ -91,7 +91,7 @@ class InstalledAppsContractTest {
         unavailable()
         phone.awaitHub("Quick Count", "enable")
         key("ok", "Quick Count", "open")
-        device.key("exit", "tv")
+        key("exit", "Watch", "apps")
         val installed = requireNotNull(row())
         assertEquals("Quick Count", installed.pinLabel)
         assertTrue(installed.available)
@@ -102,7 +102,7 @@ class InstalledAppsContractTest {
         key("down", "Quick Count", "button1")
         assertTrue(device.openInstalled(installed.id) { true })
         phone.awaitHub("Quick Count", "button1")
-        device.key("exit", "tv")
+        key("exit", "Watch", "apps")
 
         store()
         key("ok", "Quick Count", "open")
@@ -111,10 +111,11 @@ class InstalledAppsContractTest {
         key("ok", "Remove app?", "back")
         key("down", "Remove app?", "remove")
         key("ok", "App Store", "quickcount")
-        device.key("exit", "tv")
+        key("exit", "Watch", "apps")
         assertNull(row())
         unavailable()
-        assertEquals("hdmi5", device.inputs().single { it.selected }.id)
+        assertEquals("lumohub", device.inputs().single { it.selected }.id)
+        assertTrue(device.selectInput("hdmi5"))
         println("Quick Count appeared, honored Turn off, opened once and disappeared on removal.")
     }
 }

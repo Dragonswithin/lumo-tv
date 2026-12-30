@@ -70,29 +70,33 @@ works in the guest, and the choice survives a restart.
 
 ## Lumo Hub
 
-**Lumo Hub is an input.** The owner can assign Home in Lumo Remote to
-another destination and still select Lumo Hub in Inputs. The TV's own Home
-command opens a full-screen Hub when it is present and enabled. The base
-keeps the picture and sound selected underneath. It also draws the Hub
-using its existing type, colors, menu, focus and safe area. Boot still
-goes to the usual input. Turning Hub off returns Home to the input cards.
+**Lumo Hub is an input.** Choosing Hub stops HDMI picture and sound.
+Home opens Hub when available. Home and Exit within Hub go to the
+[first screen](../hub/README.md#the-first-screen). Back stays there
+or moves up one page. Closing Player, a Web app or a local app restores
+focus to its card, including after a phone launch. To watch another
+input, choose it directly. A sender that switched the TV to Cast can
+return it to the previous input, including Hub.
 
-**Watch is the chosen layout.** The [working screen](../hub/README.md#the-first-screen)
-shows the current input, picture and sound. OK returns to that input. Right
-selects Details. Below are the owner's favorites, then Apps, Devices, TV tools
-and Favorites. A blank socket or a missing network leaves all controls in
-place. The two other designs remain available for comparison.
+Standby and restart keep the selection unless a startup preference overrides
+it. If Hub cannot open, show the input chooser. Preserve the owner's Home
+destination in Lumo Remote. Phone Control and Home Assistant report
+**Lumo Hub** throughout a visit and can identify the foreground app separately.
+
+**Watch** opens on Apps next to Devices. Favorites follow, then App Store,
+Remote guide, TV tools and Favorites. Keep all controls available offline.
 
 The [player](#lumo-player) will eventually be able to offer a title for
 Resume and a short row of other playable items. Show them only when the
 viewer has allowed history on this TV and the player can resume the title.
-Keep Favorites reachable from the bottom row. Use the input view when
-there is no eligible title. A server coming online while the viewer is
-moving through Watch must never change what the next OK will do.
+Keep Favorites reachable from the bottom row. Leave the shortcuts
+in place when there is no eligible title. A server coming online while
+the viewer is moving through Watch must never change what the next OK
+will do.
 
 | Work | Evidence and next step |
 | --- | --- |
-| TV controls and devices | [The updated guest](changes/hub.md#update-rehearsal-on-an-isolated-m60-d1) kept phone pairing and returned to the same HDMI picture at 1080p60, 1080p120 and 4K60. Preserve the saved Home action and fresh selection readback. Expose a composite input or a Cast receiver only when the base can select and confirm one. |
+| TV controls and devices | [The updated guest](changes/hub.md#update-rehearsal-on-an-isolated-m60-d1) kept phone pairing and previously restored HDMI at 1080p60, 1080p120 and 4K60. Check that Hub now stays selected until an explicit input choice and that standby restores it. Expose a composite input or a Cast receiver only when the base can select and confirm one. |
 | Local App Store | Three original [small apps](../hub/catalog) install, open, turn off and remove in the lab. The [ARM capacity test](changes/hub.md#arm-guest-at-capacity) filled all 12 slots with synthetic packages. A [separate catalog build](../hub/catalog.md) checks the full set before export. [Publisher checks](../hub/catalog.md#prepare-a-catalog-for-the-lab) recognize the three bundled definitions and label other offers unverified. Independent publishers and approval of delivery from a phone or USB remain open. |
 | Media | First prove one [player](#lumo-player) on the installed base with sound, pause, seek, resume, offline handling and a reliable exit. Only then let Hub list its titles. Playback, account information and history stay with the player. |
 | Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
@@ -164,7 +168,7 @@ this installed build separately.
    The chip's decoder [works on the TV](changes/graphics-review.md#the-chips-decoder-and-the-memory-guard)
    and is to play app movies as well, once Cast plays through it. Qualify online playback,
    subtitles, seeking, sustained synchronization and a clean return to
-   the original signal before advertising titles in Watch. Verify HDR
+   the app card before advertising titles in Watch. Verify HDR
    and 4K independently.
 
 ### Android compatibility

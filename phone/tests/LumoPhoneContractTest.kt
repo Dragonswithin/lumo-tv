@@ -180,7 +180,9 @@ class LumoPhoneContractTest {
         assertTrue(home.go(active(), automatic = false) { true })
         assertEquals(hub.id, selected())
         device.key("back", "tv")
-        assertEquals("hdmi5", selected())
+        assertEquals(hub.id, selected())
+        device.key("exit", "tv")
+        assertEquals(hub.id, selected())
         assertTrue(device.selectInput(hub.id))
         assertTrue(device.selectInput("hdmi5"))
         assertEquals("hdmi5", selected())
@@ -204,6 +206,7 @@ class LumoPhoneContractTest {
                 hub.getString("focus") == focus
             ) {
                 assertEquals("lumohub", state.getJSONObject("input").getString("id"))
+                assertFalse(state.getJSONObject("input").has("retained"))
                 return state.getString("mark")
             }
             Thread.sleep(20)
@@ -221,11 +224,9 @@ class LumoPhoneContractTest {
         }
         assertTrue(device.selectInput("hdmi5"))
         assertTrue(device.selectInput("lumohub"))
-        awaitHub("Watch", "return")
-        key("right", "Watch", "details")
-        key("ok", "Signal info", "back")
-        key("back", "Watch", "details")
-        key("left", "Watch", "return")
+        awaitHub("Watch", "apps")
+        key("right", "Watch", "devices")
+        key("left", "Watch", "apps")
         key("down", "Watch", "store")
         key("ok", "App Store", "lanternbay")
         key("down", "App Store", "quickcount")
@@ -245,7 +246,8 @@ class LumoPhoneContractTest {
         key("ok", "App Store", "scoreboard")
         key("ok", "Scoreboard", "install")
         device.key("exit", "tv")
-        assertEquals("hdmi5", device.currentInputs(inputs).single { it.selected }.id)
+        awaitHub("Watch", "apps")
+        assertEquals("lumohub", device.currentInputs(inputs).single { it.selected }.id)
         assertTrue(device.selectInput("hdmi1"))
     }
 
@@ -398,24 +400,32 @@ class LumoPhoneContractTest {
         }
         assertTrue(device.selectInput("hdmi5"))
         refusal(RemoteException::class.java) { launch() }
-        assertEquals("hdmi5", foreground().getString("APP_ID"))
+        val failed = device.get("/app/current").getJSONObject("ITEM").optJSONObject("VALUE")
+        assertFalse(failed?.optString("APP_ID") == "app.scoreboard")
         assertTrue(device.selectInput("lumohub"))
-        awaitHub("Watch", "return")
+        awaitHub("Watch", "apps")
         key("down", "Watch", "store")
         key("ok", "App Store", "lanternbay")
         key("down", "App Store", "quickcount")
         key("down", "App Store", "scoreboard")
         key("ok", "Scoreboard", "install")
         key("ok", "Scoreboard", "open")
-        device.key("exit", "tv")
+        key("exit", "Watch", "apps")
+        assertTrue(device.selectInput("hdmi5"))
         launch()
         awaitHub("Scoreboard", "button0")
+        val inputs = device.inputs()
+        fun selected() = device.currentInputs(inputs).single { it.selected }.id
+        assertEquals("lumohub", selected())
         assertEquals("app.scoreboard", foreground().getString("APP_ID"))
         key("down", "Scoreboard", "button1")
         launch()
         awaitHub("Scoreboard", "button1")
         key("back", "Apps", "app.scoreboard")
-        device.key("exit", "tv")
+        assertEquals("lumohub", selected())
+        key("exit", "Watch", "apps")
+        assertEquals("lumohub", foreground().getString("APP_ID"))
+        assertTrue(device.selectInput("hdmi5"))
         assertEquals("hdmi5", foreground().getString("APP_ID"))
     }
 

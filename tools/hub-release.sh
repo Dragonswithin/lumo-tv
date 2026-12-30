@@ -11,6 +11,7 @@ saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ||
     $mode == --player-add-with-base-phone || $mode == --player-update-with-base-phone ||
+    $mode == --player-add-with-base-hub || $mode == --player-update-with-base-hub ||
     $mode == --player-add-with-base-only || $mode == --player-update-with-base-only ]] || exit 2
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hub-release.XXXXXXXX")
 publish=
@@ -116,7 +117,9 @@ elif [[ $mode == --player-* ]]; then
             # Both release readers still check account cleanup and the
             # two ends of the visit protocol.
             programs=(lumo-base)
-            if [[ $mode == *-with-base-phone ]]; then
+            if [[ $mode == *-with-base-hub ]]; then
+                programs+=(lumo-phone lumo-hub)
+            elif [[ $mode == *-with-base-phone ]]; then
                 programs+=(lumo-phone)
             elif [[ $mode == *-with-base ]]; then
                 programs+=(lumo-start)

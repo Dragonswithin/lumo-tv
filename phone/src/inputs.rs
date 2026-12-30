@@ -107,23 +107,20 @@ pub fn name<'a>(tv: &'a State, id: &str) -> Option<&'a str> {
     Some(own)
 }
 
-/// A physical source is selected as soon as the base tunes it. For the
-/// optional input the first page must have reached the layer. Only repeat
-/// the read, never the selection. This runs outside the display loop.
+/// Reads already show Hub during startup. Finish a selection request
+/// only after the first page is visible. Only repeat the read, never
+/// the selection. This runs outside the display loop.
 pub fn confirm_hub(base: &mut dyn crate::program::Program) -> Result<State, crate::reply::Refusal> {
     use crate::reply::Refusal;
     use std::time::{Duration, Instant};
     let until = Instant::now() + Duration::from_millis(950);
     loop {
         let state = State::ask(base)?;
-        if state.word(CURRENT) == Some(hub::NAME) {
-            return Ok(state);
-        }
-        if !state
-            .inputs()
-            .any(|input| input["id"] == hub::ID && input["opening"] == true)
-        {
-            return Err(Refusal::FAILURE);
+        let entry = state.inputs().find(|input| input["id"] == hub::ID);
+        if entry.ok_or(Refusal::FAILURE)?["opening"] != true {
+            return (state.word(CURRENT) == Some(hub::NAME))
+                .then_some(state)
+                .ok_or(Refusal::FAILURE);
         }
         if Instant::now() >= until {
             return Err(Refusal::BUSY);

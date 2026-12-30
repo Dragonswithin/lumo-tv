@@ -93,7 +93,7 @@ impl Screen {
                 && !tv.hub_selected()
                 && tv.web_visit().is_none()
                 && !tv.is_asleep()
-                && tv.input() != Input::CAST;
+                && tv.input().is_socket();
         self.graphics
             .prepare_panel(settings, self.layer.on_canvas());
         let start = Instant::now();
@@ -229,7 +229,7 @@ pub fn scene(tv: &Tv, welcome: bool) -> Scene {
         return Scene::default();
     }
     let hub = tv.hub_frame().map(Box::new);
-    let trouble = hub.is_none() && tv.trouble() && tv.signal().is_none();
+    let trouble = tv.input() != Input::APP && tv.trouble() && tv.signal().is_none();
     Scene {
         welcome: welcome && hub.is_none(),
         volume: tv
@@ -251,7 +251,8 @@ pub fn scene(tv: &Tv, welcome: bool) -> Scene {
             has_cast: tv.has_cast(),
         }),
         // The words about the trouble already name the input.
-        label: (hub.is_none() && tv.shows_label() && !trouble).then(|| socket(tv, tv.input())),
+        label: (tv.input() != Input::APP && tv.shows_label() && !trouble)
+            .then(|| socket(tv, tv.input())),
         hub,
         trouble: trouble.then(|| socket(tv, tv.input())),
         notice: tv.notice().map(language::tell),

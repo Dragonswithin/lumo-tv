@@ -627,3 +627,92 @@ fn one_bad_packet_leaves_the_next_notes_at_their_original_sample() {
         }
     }
 }
+
+#[test]
+#[ignore = "generates a stereo Ogg Opus song with FFmpeg"]
+fn one_bad_packet_in_opus_preserves_the_next_note_and_the_trimmed_end() {
+    use symphonia::core::{checksum::Crc32, io::Monitor};
+    const PACKET: usize = 960;
+    let original = run(ffmpeg().args([
+        "-f", "lavfi", "-i",
+        "aevalsrc=if(lt(t\\,1.4)\\,0.2*sin(2*PI*533*t)\\,if(gt(t\\,2)\\,0.2*sin(2*PI*787*t)\\,0)):s=48000:d=2.5",
+        "-ac", "2", "-c:a", "libopus", "-b:a", "64k", "-vbr", "off",
+        "-frame_duration", "20", "-f", "ogg", "-",
+    ]));
+    let pre_skip = u16::from_le_bytes(original[38..40].try_into().unwrap()) as usize;
+    let song = |lost: fn(usize) -> bool, from| {
+        let mut data = original.clone();
+        let mut rest = data.as_mut_slice();
+        let mut index = 0;
+        while !rest.is_empty() {
+            assert_eq!(&rest[..4], b"OggS");
+            let head = 27 + rest[26] as usize;
+            let body: usize = rest[27..head].iter().map(|&n| n as usize).sum();
+            let (page, tail) = rest.split_at_mut(head + body);
+            rest = tail;
+            if page[head..].starts_with(b"Opus") {
+                continue;
+            }
+            // At 64 kb/s each 20 ms packet occupies one Ogg segment.
+            assert!(page[27..head].iter().all(|&n| n == 160));
+            for packet in page[head..].as_chunks_mut::<160>().0 {
+                if lost(index) {
+                    // Code 3, one 20 ms frame, more padding than data.
+                    packet[..3].copy_from_slice(&[0xff, 0x41, 0xff]);
+                }
+                index += 1;
+            }
+            page[22..26].fill(0);
+            let mut crc = Crc32::new(0);
+            crc.process_buf_bytes(page);
+            page[22..26].copy_from_slice(&crc.crc().to_le_bytes());
+        }
+        Music::Opus.open(Cursor::new(data), original.len() as u64, from)
+    };
+    let decode = |lost: fn(usize) -> bool| {
+        let mut pcm = Vec::new();
+        song(lost, Duration::ZERO)
+            .unwrap()
+            .stream
+            .read_to_end(&mut pcm)
+            .unwrap();
+        pcm
+    };
+    let clean = decode(|_| false);
+    let damaged = decode(|i| matches!(i, 50 | 125));
+    assert_eq!(clean.len(), 120_000 * 4);
+    assert_eq!(damaged.len(), clean.len());
+    let first = (50 * PACKET - pre_skip) * 4;
+    let last = first + PACKET * 4;
+    assert_eq!(&damaged[..first], &clean[..first]);
+    assert!(clean[first..last].iter().any(|&x| x != 0));
+    assert!(damaged[first..last].iter().all(|&x| x == 0));
+    assert!(damaged[last..last + PACKET * 4].iter().any(|&x| x != 0));
+    let end = (125 * PACKET - pre_skip) * 4;
+    assert!(damaged[end..].iter().all(|&x| x == 0));
+    let note = 95_000 * 4..end;
+    assert!(difference(&samples(&clean[note.clone()]), &samples(&damaged[note]), 0) < 0.01);
+
+    assert!(song(|i| i == 0, Duration::ZERO).is_err());
+    assert!(song(|i| i == 50, Duration::from_secs(1)).is_err());
+    assert_eq!(decode(|i| matches!(i, 1..=30 | 32..=61)).len(), clean.len());
+    let mut broken = song(|i| (1..=50).contains(&i), Duration::ZERO).unwrap();
+    let mut pcm = Vec::new();
+    assert!(broken.stream.read_to_end(&mut pcm).is_err());
+    assert_eq!(pcm.len(), first);
+
+    // A short range reply after opening remains fatal, not a lost packet.
+    let dir = Folder::new("opus-short-read");
+    let path = dir.0.join("short.opus");
+    fs::write(&path, &original).unwrap();
+    let mut short = Music::Opus
+        .open(
+            File::open(&path).unwrap(),
+            original.len() as u64,
+            Duration::ZERO,
+        )
+        .unwrap();
+    fs::write(&path, []).unwrap();
+    pcm.clear();
+    assert!(short.stream.read_to_end(&mut pcm).is_err());
+}

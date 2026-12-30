@@ -344,12 +344,12 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
         folders.push((&SOFTWARE_UPDATE, update::MENU.into()));
     }
     let begun = tv.input();
+    tv.hub_running(false, Instant::now());
     tv.found(switches);
     tv.monitor_receiver(Instant::now());
     if tv.input() != begun && !asleep {
         carry_out(Order::Show(tv.input()), &tv, &jobs);
     }
-    tv.hub_running(false, Instant::now());
     if setup {
         tv.offer_phone_setup(Instant::now());
     }

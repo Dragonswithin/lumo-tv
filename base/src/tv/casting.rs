@@ -72,7 +72,6 @@ pub(super) struct Casting {
 #[derive(Clone, Copy, Debug)]
 struct Before {
     input: Input,
-    in_hub: bool,
     /// Back remains available after the short notice expires.
     failed_movie: bool,
 }
@@ -275,7 +274,6 @@ impl Tv {
         self.clear_movie_error();
         let before = Before {
             input: self.input,
-            in_hub: self.hub.is_some(),
             failed_movie: false,
         };
         if self.asleep {
@@ -291,11 +289,12 @@ impl Tv {
             return None;
         }
         self.timers.used(now);
-        if before.input == Input::CAST && !before.in_hub {
+        if before.input == Input::CAST {
             return None;
         }
         let order = self.show(Input::CAST, now);
         self.casting.visit(before, now);
+        self.remember_choice(before.input);
         self.say_through_change("Somebody is casting to this TV.", now);
         order
     }
@@ -310,6 +309,7 @@ impl Tv {
         let order = self.wake(Some(Input::CAST), now);
         if before.input != Input::CAST {
             self.casting.visit(before, now);
+            self.remember_choice(before.input);
         }
         self.casting.has_woken = true;
         self.say_through_change("Somebody is casting to this TV.", now);
@@ -356,16 +356,26 @@ impl Tv {
         let before = self.casting.before.take();
         // The previous input or the Hub may now require a PIN. A
         // failed visit can still leave for an unlocked input.
-        let order = match before {
+        match before {
+            Some(old) if old.input == Input::APP => self.return_to_hub(now),
             Some(old) if !self.is_locked(old.input) => self.show(old.input, now),
             _ if failed_receiver || before.is_some_and(|old| old.failed_movie) => {
                 self.leave_cast(now)
             }
             _ => None,
-        };
-        if before.is_some_and(|old| old.in_hub) {
-            self.open_hub(now);
         }
+    }
+
+    /// Never visit HDMI between Cast and the Hub, even when losing
+    /// the receiver or network. A lock asks for the PIN and a missing
+    /// service leaves the input chooser in control.
+    pub(super) fn return_to_hub(&mut self, now: Instant) -> Option<Order> {
+        if self.has_hub() && !self.hub_locked() {
+            return self.open_hub(now);
+        }
+        let order = self.show_open(Input::APP, now);
+        self.open_hub(now);
+        self.ensure_input_choice(now);
         order
     }
 

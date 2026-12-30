@@ -28,7 +28,7 @@ async def guide_step(key, focus):
 
 async def setup_tv(hass):
     flow = hass.config_entries.flow
-    for key, focus in (("home", "return"), ("down", "store"), ("right", "guide"),
+    for key, focus in (("home", "apps"), ("down", "store"), ("right", "guide"),
                        ("right", "assistant"), ("ok", "phone"), ("down", "add")):
         await guide_step(key, focus)
     assert base("screen")["hub"]["page"] == "Home Assistant"
@@ -69,8 +69,8 @@ async def setup_tv(hass):
     await wait_for(lambda: displayed("pair"))
     assert not base("screen")["pairing"]
     await guide_step("ok", "source")
-    base("press", key="exit")
-    assert base("screen")["input"]["id"] == "hdmi1"
+    await guide_step("exit", "apps")
+    assert base("screen")["input"]["id"] == "lumohub"
     finish = await flow.async_configure(ready["flow_id"], {})
     assert finish["type"] == "create_entry"
     assert finish["result"].title == "Lumo TV"
@@ -105,21 +105,23 @@ async def use_tv(hass):
     async def key(name, check):
         await hass.services.async_call("remote", "send_command",
                                        {"entity_id": remote, "command": [name]}, blocking=True)
-        await wait_for(lambda: check(base("screen")))
+        await wait_for(lambda: (screen := base("screen")).get("hub") and check(screen))
 
     assert SOURCE in attr("source_list")
-    assert attr("source") == "HDMI-1"
+    assert attr("source") == SOURCE
     await select("HDMI-5")
     await select(SOURCE)
-    assert base("screen")["input"]["retained"]["id"] == "hdmi5"
+    assert base("screen")["input"] == {"id": "lumohub", "name": SOURCE, "picture": None, "sound": None}
     assert base("screen")["hub"]["page"] == "Watch"
     await key("DOWN", lambda s: s["hub"]["focus"] == "store" and s["hub"]["ready"])
     await key("OK", lambda s: s["hub"]["page"] == "App Store" and s["hub"]["ready"])
     await key("BACK", lambda s: s["hub"]["focus"] == "store" and s["hub"]["ready"])
-    await key("EXIT", lambda s: s["hub"] is None and s["input"]["id"] == "hdmi5")
-    await refresh("HDMI-5")
+    await key("OK", lambda s: s["hub"]["page"] == "App Store" and s["hub"]["ready"])
+    await key("EXIT", lambda s: s["hub"]["focus"] == "apps" and s["hub"]["ready"])
+    await key("BACK", lambda s: s["input"]["id"] == "lumohub" and s["hub"]["focus"] == "apps")
+    await refresh(SOURCE)
     await select("HDMI-1")
-    print("Media player selected HDMI and Lumo Hub. Remote entered the store and returned.")
+    print("Hub stayed selected across the store, Exit and Back until an explicit HDMI selection.")
     base("set", path="lumo/hub", value="Off")
     await refresh("HDMI-1", offered=False)
     base("set", path="lumo/hub", value="On")

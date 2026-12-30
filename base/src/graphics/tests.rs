@@ -49,8 +49,6 @@ fn controls_overlay_the_movie_without_sending_a_fresh_page_or_spinning() {
             page: Default::default(),
             focus: None,
             clock: String::new(),
-            source: String::new(),
-            signal: None,
             art: None,
         })),
         ..Scene::default()

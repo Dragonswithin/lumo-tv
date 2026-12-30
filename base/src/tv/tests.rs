@@ -186,6 +186,49 @@ fn the_input_and_the_volume_come_back_after_a_new_start() {
 }
 
 #[test]
+fn a_saved_hub_starts_inside_even_before_the_service_is_ready() {
+    use crate::settings::general::HUB;
+    let (mut tv, now) = tv();
+    tv.found(vec![&HUB]);
+    assert_eq!(tap(&mut tv, now, &[Key::Home]), [Order::Show(Input::APP)]);
+    let restart = || Tv::new(Settings::read(&tv.settings().text()), now);
+    let mut ready = restart();
+    assert_eq!(ready.input(), Input::APP);
+    ready.hub_running(false, now);
+    ready.found(vec![&HUB]);
+    assert!(ready.choice().is_some() && ready.hub_unavailable());
+    ready.hub_running(true, now);
+    assert!(ready.hub_opening() && ready.choice().is_none());
+    assert_eq!(ready.input(), Input::APP);
+    let mut missing = restart();
+    missing.found(vec![]);
+    assert!(missing.choice().is_some());
+    assert_eq!(tap(&mut missing, now, &[Key::Back, Key::Exit]), []);
+    assert!(missing.choice().is_some());
+    assert_eq!(tap(&mut missing, now, &[Key::Ok]), [Order::Show(hdmi(1))]);
+    missing.found(vec![&HUB]);
+    assert_eq!(missing.input(), hdmi(1));
+    assert!(!missing.hub_selected());
+    tv.set_pin(Some("4711")).unwrap();
+    tv.lock_hub(true);
+    let mut locked = Tv::new(Settings::read(&tv.settings().text()), now);
+    locked.found(vec![&HUB]);
+    assert!(locked.hub_unavailable() && locked.choice().is_some());
+    tap(&mut locked, now, &[Key::Home]);
+    assert!(locked.keyboard().is_some_and(|k| k.is_pin()));
+    assert!(!locked.hub_selected());
+    tap(&mut locked, now, &[Key::Back]);
+    locked.pass(now);
+    assert!(locked.hub_unavailable() && locked.choice().is_some());
+    tap(&mut tv, now, &[Key::Off]);
+    assert_eq!(
+        tap(&mut tv, now, &[Key::Socket(hdmi(5))]),
+        [Order::Wake(hdmi(5))]
+    );
+    assert!(!tv.hub_selected());
+}
+
+#[test]
 fn input_again_and_again_goes_on_and_waiting_chooses() {
     let (mut tv, now) = tv();
     let focus = |tv: &Tv| match tv.choice().unwrap().focus {

@@ -12,6 +12,7 @@
 #   fetch-cast-media, build-cast-media   the optional shared library for the receiver
 #   build-cast-release  change only the three parts of the player in a saved release
 #   build-player-release  PLAYER_WITH_BASE=phone includes Base and Phone Control
+#   build-player-release  PLAYER_WITH_BASE=hub also includes the installed Hub program
 #                       with Player, keeping the installed starter and updater
 #   build-base-update   replace just lumo-base in an explicitly selected release
 #                       LUMO_MENU_GPU=window selects the retained Settings panel, for comparisons.
@@ -388,7 +389,7 @@ VIEW
                 variant=--player-${PLAYER_ACTION:-add}
                 case ${PLAYER_WITH_BASE:-0} in
                     0) ;;
-                    1|only|phone)
+                    1|only|phone|hub)
                         [[ $variant == --player-add || $variant == --player-update ]] ||
                             stop 'Including Base requires PLAYER_ACTION=add or update.'
                         variant+=-with-base
@@ -396,15 +397,19 @@ VIEW
                         programs+=(lumo-base)
                         if [[ $PLAYER_WITH_BASE == only ]]; then
                             variant+=-only
-                        elif [[ $PLAYER_WITH_BASE == phone ]]; then
-                            variant+=-phone
+                        elif [[ $PLAYER_WITH_BASE == phone || $PLAYER_WITH_BASE == hub ]]; then
+                            variant+=-$PLAYER_WITH_BASE
                             crates+=(phone)
                             programs+=(lumo-phone)
+                            if [[ $PLAYER_WITH_BASE == hub ]]; then
+                                crates+=(hub)
+                                programs+=(lumo-hub)
+                            fi
                         else
                             crates+=(start first)
                             programs+=(lumo-start lumo-update)
                         fi ;;
-                    *) stop 'Choose 0, only, phone or 1 for PLAYER_WITH_BASE.' ;;
+                    *) stop 'Choose 0, only, phone, hub or 1 for PLAYER_WITH_BASE.' ;;
                 esac
                 case ${PLAYER_ACTION:-add} in
                     add|update) ;;

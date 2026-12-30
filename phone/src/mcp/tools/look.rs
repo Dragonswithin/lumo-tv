@@ -25,6 +25,7 @@ pub fn status(base: Base, caller: &Caller, _: &Value) -> Outcome {
         "name": state.name(),
         "power": power(&screen),
         "input": screen["input"]["id"],
+        "input_name": screen["input"]["name"],
         "picture": screen["input"]["picture"],
         "sound_format": screen["input"]["sound"],
         "inputs": state.inputs().filter_map(input).collect::<Vec<_>>(),

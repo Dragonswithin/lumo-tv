@@ -181,14 +181,14 @@ impl Browse {
         let Some(row) = hub.item() else { return };
         let area = Area::new(SAFE.x, 0, 1394, 0);
         if self.late {
-            text(c, &BODY, area, 973, SOFT, "Opening…   Back exits Player.");
+            text(c, &BODY, area, 973, SOFT, "Opening…   Back to Lumo Hub.");
             return;
         }
         match self.layout.page {
             Page::Sources => {
                 let message = match (hub.page.about.as_str(), row.id.as_str()) {
                     ("", "settings") => &row.help,
-                    ("", _) => "OK   Open source          Back   Exit",
+                    ("", _) => "OK   Open source          Back   Lumo Hub",
                     (message, _) => message,
                 };
                 text(c, &SMALL, area, 975, SOFT, message);

@@ -19,6 +19,7 @@ pub static CURRENT_INPUT: Setting = Setting {
         "HDMI-4",
         "HDMI-5",
         "Chromecast",
+        lumo_line::hub::NAME,
     ]),
     scope: Scope::Tv,
     usual: Usual::Value(0),
@@ -86,8 +87,8 @@ pub static SLEEP_TIMER: Setting = Setting {
 pub static AUTO_POWER_OFF: Setting = Setting {
     path: "timers/auto_power_off_timer",
     title: "Auto Power Off",
-    help: "Turns the TV off when its input has had no picture for this long. A message \
-           comes one minute before.",
+    help: "Turns the TV off after this long with no signal or while idle in Lumo Hub. \
+           Warns one minute before.",
     kind: Kind::Choice(&["10 minutes", "Off"]),
     scope: Scope::Tv,
     usual: Usual::Value(0),

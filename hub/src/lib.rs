@@ -234,8 +234,7 @@ impl Hub {
         Ok(destination)
     }
 
-    // Watch already has the current input and signal details. Keep one
-    // spare slot so the first pin does not require removing another.
+    // Keep one spare slot so the first pin does not require removing another.
     const DEFAULTS: [&'static str; 3] = ["store", "guide", "assistant"];
 
     fn pins(&self) -> Vec<String> {

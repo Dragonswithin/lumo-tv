@@ -125,7 +125,7 @@ fn a_photo_opens_when_it_is_here_and_leads_back_to_its_place() {
     assert!(posters.get("whole2").is_none());
     press(&mut tv, Key::Ok, later);
     press(&mut tv, Key::Exit, later);
-    assert!(tv.hub_frame().is_none());
+    assert!(tv.hub_selected() && tv.player_visit().is_none());
 }
 
 #[test]

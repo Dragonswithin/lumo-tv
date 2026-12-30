@@ -98,7 +98,12 @@ impl Place {
 
     /// The device that is on a socket of the TV itself.
     pub fn on(input: Input) -> Self {
-        Self(u16::from(input.number()) << 12)
+        if input.is_socket() {
+            Self(u16::from(input.number()) << 12)
+        } else {
+            // Local apps live at the TV, never on a fictitious HDMI port.
+            Self::TV
+        }
     }
 
     /// The socket of the TV that leads there.

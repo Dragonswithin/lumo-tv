@@ -39,14 +39,12 @@ fn hub(name: &str, depth: usize, focus: Option<usize>, title: &str, rows: Vec<It
         depth,
         page: Content {
             title: title.into(),
-            about: "Blu-ray player".into(),
+            about: "Lumo Hub".into(),
             summary: String::new(),
             rows,
         },
         focus,
         clock: "8:15 PM".into(),
-        source: "HDMI-5".into(),
-        signal: None,
         art: None,
     }
 }
@@ -62,21 +60,17 @@ fn opening() -> Hub {
 /// The first page: two buttons, three pins and four destinations.
 fn watch(focus: Option<usize>) -> Hub {
     let rows = vec![
-        item("return", "Return to the picture", "tv.return", ""),
-        item("details", "Signal", "signal", ""),
+        item("apps", "Apps", "apps", ""),
+        item("devices", "Devices", "devices", ""),
         item("hdmi1", "Game console", "tv.hdmi1", "HDMI-1"),
         item("chess", "Chess", "run.chess", ""),
         item("paint", "A drawing board for all", "run.paint", ""),
-        item("apps", "Apps", "apps", ""),
-        item("devices", "Devices", "devices", ""),
+        item("shop", "App Store", "store", ""),
+        item("help", "Remote guide", "guide", ""),
         item("tools", "Tools", "tools", ""),
         item("edit", "Edit", "edit", ""),
     ];
-    let signal = Some("1920 x 1080 at 60 Hz  ·  Stereo".into());
-    Hub {
-        signal,
-        ..hub(ROOT, 1, focus, "Watching now", rows)
-    }
+    hub(ROOT, 1, focus, "Watch", rows)
 }
 
 /// The same with two other favorites in the places of the old ones.
@@ -134,9 +128,8 @@ fn still(scene: &Scene) -> Vec<u32> {
 
 #[test]
 fn every_picture_of_the_hub_is_complete_at_any_pace() {
-    let mut other_signal = watch(Some(3));
-    other_signal.signal = Some("No picture  ·  No sound".into());
-    other_signal.clock = "8:16 PM".into();
+    let mut next_minute = watch(Some(3));
+    next_minute.clock = "8:16 PM".into();
     let mut game = list("run.chess.a1", 3, 4);
     game.page.about = "Your turn".into();
     let mut turn = game.clone();
@@ -144,7 +137,7 @@ fn every_picture_of_the_hub_is_complete_at_any_pace() {
     turn.page.about = "The TV's turn".into();
     turn.page.title = "Chess, to the end".into();
     let mut elsewhere = list("tools", 2, 11);
-    elsewhere.source = "HDMI-1".into();
+    elsewhere.clock.clear();
     let mut later = list("tools", 2, 11);
     later.clock = "8:17 PM".into();
     let mut fewer = watch(Some(1));
@@ -158,7 +151,7 @@ fn every_picture_of_the_hub_is_complete_at_any_pace() {
         Some(watch(Some(4))),
         Some(watch(Some(5))),
         Some(watch(None)),
-        Some(other_signal),
+        Some(next_minute),
         Some(late(watch(Some(6)))),
         Some(covered(watch(Some(3)))),
         Some(watch(Some(8))),

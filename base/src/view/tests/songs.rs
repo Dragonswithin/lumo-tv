@@ -43,8 +43,6 @@ fn playing(title: &str, seconds: u64) -> Scene {
             page: Default::default(),
             focus: None,
             clock: "21:04".into(),
-            source: String::new(),
-            signal: None,
             art: None,
         })),
         ..Scene::default()

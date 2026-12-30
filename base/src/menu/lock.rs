@@ -93,8 +93,7 @@ impl Menu {
             }
             Goal::Hub => {
                 self.pages.clear();
-                tv.open_hub_with_pin(now);
-                None
+                tv.open_hub_with_pin(now)
             }
             Goal::Locks => {
                 self.pages.push((Place::Locks, Some(0)));
