@@ -589,6 +589,33 @@ fn a_switch_that_cannot_be_saved_goes_back_to_what_it_was() {
 }
 
 #[test]
+fn whatever_crashes_before_the_end_leaves_the_switch_as_it_was() {
+    let steps: [fn(&mut Front) -> &mut Front; 4] =
+        [Front::starting, Front::shows, Front::asks, Front::allows];
+    for (word, on) in [("Off", false), ("On", true)] {
+        for (number, step) in steps.into_iter().enumerate() {
+            let new = || Front::new(&format!("control_without_wifi = {word}\n"));
+            let saved = new().tv.settings.text();
+            for crash in ["worker", "Phone Control", "menu"] {
+                let mut p = new();
+                step(&mut p);
+                assert_eq!(p.tv.settings.text(), saved, "nothing to restore");
+                match crash {
+                    "worker" => p.tv.radio_ended(false),
+                    "menu" => p = Front::new(&p.tv.settings.text()),
+                    _ => p.program = Program::Silent,
+                }
+                p.wait(CODE);
+                let at = format!("{crash} at step {number}, {word}");
+                assert!(!p.tv.setup_open() && !p.tv.setup_holds_radio(), "{at}");
+                assert_eq!(p.tv.remote_wanted(), on, "{at}");
+                assert_eq!(p.tv.settings.text(), saved, "{at}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_restart_between_the_switch_and_its_answer_loses_nothing() {
     let ask = ",\"end\":\"paired\"";
     // The switch has reached the file, and the answer has not reached Phone Control.

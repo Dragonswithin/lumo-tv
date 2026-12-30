@@ -140,6 +140,22 @@ pub(super) mod tests {
         }
     }
 
+    /// The same values as in `SetupCodeTest.kt` of Lumo Remote, worked out by neither side.
+    #[test]
+    fn the_vector_that_both_sides_share() {
+        let secret = Secret::new(std::array::from_fn(|i| 0x10 + i as u8));
+        let channel = std::array::from_fn(|i| i as u8);
+        let (id, name) = ("0b9fd9f2-4f57-4c0e-9e0b-5d2f3c1a7e64", "Lumo Remote");
+        let proof = "25ed063e34abbcea5a78816c2d184adf32861e8c0efd7cf18a9d5ed04c40d709";
+        assert_eq!(
+            bound(&channel, id, name).unwrap().len(),
+            1 + 32 + 2 + 36 + 2 + 11
+        );
+        assert_eq!(prove(secret.bytes(), &channel, id, name), proof);
+        let number = secret.check(&channel, id, name, proof);
+        assert_eq!(number.as_deref(), Some("9124"));
+    }
+
     #[test]
     fn a_number_keeps_its_leading_zeros() {
         let (secret, channel) = (Secret::new(bytes(0)), bytes(0x20));

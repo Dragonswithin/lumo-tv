@@ -317,6 +317,47 @@ mod tests {
     }
 
     #[test]
+    fn a_pairing_from_anywhere_else_never_expires() {
+        let scratch = Scratch::new("unclaimed-others");
+        let start = Instant::now();
+        let years = start + 1000 * LIFE;
+        let mut all = phones(&scratch);
+        let own = [
+            all.add("app-1", "Phone").unwrap(),
+            all.add("app-2", "Other").unwrap(),
+            all.add_assistant("helper", "Assistant").unwrap(),
+        ];
+        let before = text(&scratch);
+        assert_eq!(all.unclaimed_deadline(), None);
+        all.pass_unclaimed(years);
+        all.end_unclaimed(years);
+        assert_eq!(text(&scratch), before);
+        // Two keys beside them run out, one of them for a phone that is paired already.
+        all.add_unclaimed(PHONE, KEY, TICKET, start).unwrap();
+        all.add_unclaimed(("app-3", "New"), "third", "2222", start)
+            .unwrap();
+        all.pass_unclaimed(years);
+        for all in [all, phones(&scratch)] {
+            assert!(own.iter().all(|key| all.find(key).is_some()));
+            assert!(all.find(KEY).is_none() && all.find("third").is_none());
+            assert_eq!(all.unclaimed_deadline(), None);
+        }
+        assert_eq!(text(&scratch), before, "byte for byte");
+        // Only a ticket makes a key one that can run out.
+        let odd = before.replace("\"app-1\"", "\"app-1\",\"left\":0");
+        assert_ne!(odd, before);
+        scratch.folder().write("phones.json", &odd).unwrap();
+        let mut all = phones(&scratch);
+        all.pass_unclaimed(years);
+        assert!(own.iter().all(|key| all.find(key).is_some()));
+        // Nor does one that its phone has used.
+        all.add_unclaimed(PHONE, KEY, TICKET, start).unwrap();
+        all.claim(KEY, start);
+        all.pass_unclaimed(years);
+        assert!(all.find(KEY).is_some());
+    }
+
+    #[test]
     fn a_damaged_mark_gives_no_more_time() {
         let scratch = Scratch::new("unclaimed-damaged");
         let now = Instant::now();
