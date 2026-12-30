@@ -671,6 +671,26 @@ pictures before the target and one waiting. The last time read
 Player offered Resume again. Resolve this millisecond difference
 without crediting the preceding picture. No panel observation.
 
+### An isolated final timestamp
+
+A regression test with that 12,517 ms seek failed on the
+previous comparison, returning 133 of 144. For a handoff one
+millisecond below the highest submitted time, count the end only
+if the last visible input was a single picture and at least three
+milliseconds later than every preceding one. Even allowing one
+millisecond on either side cannot confuse the two. Require all
+inputs decoded, the gap within the zero-time prefix and at most
+one waiting, as before. Keep the reported display and omission
+counts unchanged.
+
+The host now accepts the recorded 6,472 ms handoff and exact
+6,454 ms case. It refuses a handoff two milliseconds short or
+one late, two waiting, incomplete decode, a gap beyond the
+prefix and ambiguous earlier timestamps. The 22 stream and end
+checks passed. Physical confirmation of Player's final action
+after that seek is still open. Revert the end comparison and its
+gap field together to undo.
+
 ## Writing a large VP9 picture once
 
 Base on `0fff12f4f319` prepared a whole VP9 message, handed

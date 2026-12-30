@@ -72,7 +72,7 @@ pub(super) struct Stream {
     written: u32,
     preroll: u32,
     last_ms: u64,
-    single_last: bool,
+    final_gap_ms: u64,
     times: VecDeque<u64>,
     repeats: u32,
 }
@@ -108,7 +108,7 @@ impl Stream {
             written: 0,
             preroll: 0,
             last_ms: 0,
-            single_last: false,
+            final_gap_ms: 0,
             times: VecDeque::new(),
             repeats: 0,
         }
@@ -201,7 +201,13 @@ impl Stream {
                 // Status::last gives milliseconds. Another visible picture
                 // in the same millisecond makes that handoff ambiguous.
                 let ms = ticks / 90;
-                self.single_last = part.shown == 1 && ms > self.last_ms;
+                // A co-timed input or another visible picture in this
+                // packet leaves no room to identify the final handoff.
+                self.final_gap_ms = if part.shown == 1 {
+                    ms.saturating_sub(self.last_ms)
+                } else {
+                    0
+                };
                 self.last_ms = self.last_ms.max(ms);
             }
         }
@@ -261,7 +267,7 @@ impl Stream {
         self.times.clear();
         self.kept = Kept::default();
         (self.written, self.repeats) = (0, 0);
-        (self.preroll, self.last_ms, self.single_last) = (0, 0, false);
+        (self.preroll, self.last_ms, self.final_gap_ms) = (0, 0, 0);
     }
 
     /// Only visible inputs before a seek get a zero timestamp.
@@ -276,6 +282,7 @@ impl Stream {
     /// display confirms the last timestamp. The M60 can still report
     /// one waiting a second after the last handoff. Allow that only
     /// when this time identifies the final visible picture alone.
+    /// A one millisecond shortfall also needs an isolated final time.
     pub fn end_count(
         &self,
         decoded: u32,
@@ -287,8 +294,15 @@ impl Stream {
             && let Some((old, end)) = self.seek_end()
             && decoded - reported <= old
             && let (waiting, Some(last)) = display()
-            && last == end
-            && (waiting == 0 || (waiting == 1 && self.single_last))
+            && waiting <= 1
+            && match end.checked_sub(last) {
+                Some(0) => waiting == 0 || self.final_gap_ms > 0,
+                // One handoff on this set read 6472 ms for 6473 ms
+                // submitted. Require separation even if the previous
+                // timestamp were also off by a millisecond.
+                Some(1) => self.final_gap_ms > 2,
+                _ => false,
+            }
         {
             return decoded;
         }
@@ -389,6 +403,45 @@ mod tests {
         assert!(film.put(&pair, 6600 * 90, 146).unwrap());
         assert_eq!(film.end_count(148, 137, || (1, Some(6600))), 137);
         assert_eq!(film.end_count(148, 137, || (0, Some(6600))), 148);
+    }
+
+    #[test]
+    fn vp9_seek_accepts_the_isolated_one_ms_short_handoff_on_the_tv() {
+        let (mut film, _seen) = stream(1 << 14);
+        let visible = later(true, 13);
+        // 12.517 s seek, 144 pictures from 12 s. At timeout the TV
+        // showed 133 handoffs and still said one waiting.
+        for i in 0..144u64 {
+            let ms = (i * 1000 + 12) / 24;
+            let ticks = if ms < 517 { 0 } else { (ms - 517 + 1032) * 90 };
+            let data = if i == 0 { key(SIZE) } else { visible.clone() };
+            assert!(film.put(&data, ticks, i as u32).unwrap());
+        }
+        assert_eq!(film.seek_end(), Some((13, 6473)));
+        let count = |seen, waiting, at| film.end_count(144, seen, || (waiting, Some(at)));
+        assert_eq!(count(133, 1, 6472), 144);
+        assert_eq!(count(131, 0, 6472), 144);
+        assert_eq!(count(133, 2, 6472), 133);
+        assert_eq!(count(130, 1, 6472), 130);
+        assert_eq!(count(133, 1, 6471), 133);
+        assert_eq!(count(133, 1, 6474), 133);
+        assert_eq!(film.end_count(143, 133, || (1, Some(6472))), 133);
+        // A nearby input could have caused the reading. It does
+        // not identify the final picture. Equality still works.
+        for (i, ms) in [6474, 6476, 6476].into_iter().enumerate() {
+            let n = 145 + i as u32;
+            assert!(film.put(&visible, ms * 90, n - 1).unwrap());
+            for waiting in 0..=1 {
+                assert_eq!(
+                    film.end_count(n, n - 11, || (waiting, Some(ms - 1))),
+                    n - 11
+                );
+            }
+            assert_eq!(
+                film.end_count(n, n - 11, || (1, Some(ms))),
+                if i == 2 { n - 11 } else { n }
+            );
+        }
     }
 
     #[test]
