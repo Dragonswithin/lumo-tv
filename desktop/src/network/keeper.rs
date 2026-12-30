@@ -8,6 +8,9 @@
 //! another one. While a tab has no relay, whoever calls in it is refused at once, so that a
 //! page says that it is offline and does not wait.
 //!
+//! The first call without permission is the exception. It waits for the person's answer, and
+//! after a yes the relay takes it, so the page opens by itself.
+//!
 //! `permit` can take five seconds. It has a thread of its own for each question, because this
 //! one has to hear of a change at any time. Linux ends a relay together with the thread that
 //! started it, so this thread lives until the last `Keeper` is dropped.
@@ -32,6 +35,8 @@ use std::time::{Duration, Instant};
 
 /// How long to wait after the network could not be watched or read.
 const AGAIN: Duration = Duration::from_secs(2);
+/// How long the first call waits for the person's answer.
+const ANSWER: Duration = Duration::from_secs(300);
 /// The threads here have little to do.
 const STACK: usize = 128 * 1024;
 
@@ -39,6 +44,7 @@ enum Order {
     Open(u64, TcpListener),
     Close(u64),
     Allow(Access, Sender<io::Result<()>>),
+    NotNow,
     Stop,
 }
 
@@ -123,9 +129,15 @@ impl Keeper {
     }
 
     /// Whether a page has tried to get out since the last call although nothing is allowed.
-    /// That is the moment to ask the person.
+    /// That is the moment to ask the person. The first page waits for `allow` or `not_now`.
     pub fn was_asked(&self) -> bool {
         self.post.asked.swap(false, Ordering::Relaxed)
+    }
+
+    /// The person has answered and allows nothing.
+    pub fn not_now(&self) {
+        // Without the thread nobody waits.
+        let _ = self.post.send(Order::NotNow);
     }
 }
 
@@ -202,6 +214,8 @@ struct Service {
     /// When to try `watch` again after a fault.
     again: Instant,
     question: Option<Question>,
+    /// Until then calls without permission wait for the person's answer. None before the first.
+    answer_by: Option<Instant>,
     /// The last reason for being offline, so that it is said only once.
     said: String,
 }
@@ -227,13 +241,16 @@ impl Service {
             around: None,
             again: now,
             question: None,
+            answer_by: None,
             said: String::new(),
         }
     }
 
     fn run(mut self, orders: &Receiver<Order>, wake: &UnixStream) {
         loop {
+            // In this order, a call that has waited for a yes finds its relay on the way.
             self.go_on();
+            self.refuse();
             self.wait(wake);
             // The network comes first. Nothing may start with an old picture of it.
             self.look();
@@ -253,8 +270,10 @@ impl Service {
                         self.tabs.retain(|tab| tab.number != number);
                     }
                     Ok(Order::Allow(access, answer)) => {
+                        self.no_more_waiting();
                         let _ = answer.send(self.allow(access));
                     }
+                    Ok(Order::NotNow) => self.no_more_waiting(),
                     Ok(Order::Stop) | Err(mpsc::TryRecvError::Disconnected) => {
                         self.consent.invalidate();
                         self.tabs.clear();
@@ -265,8 +284,16 @@ impl Service {
             }
             self.ended();
             self.answered();
-            self.refuse();
         }
+    }
+
+    fn no_more_waiting(&mut self) {
+        self.answer_by = self.answer_by.map(|by| by.min(Instant::now()));
+    }
+
+    /// Whether calls wait for the person's answer.
+    fn holds(&self, now: Instant) -> bool {
+        !self.consent.allows() && self.answer_by.is_some_and(|by| now < by)
     }
 
     /// Sleep until something happens, or until the rules want to go on.
@@ -280,12 +307,18 @@ impl Service {
         let mut list = vec![wake.as_raw_fd(), watched[0], watched[1], question];
         list.extend(self.tabs.iter().map(|tab| match &tab.relay {
             Some(relay) => relay.signal.as_raw_fd(),
-            None if self.lines.refuses(tab.number, now) => tab.listener.as_raw_fd(),
+            None if self.lines.refuses(tab.number, now) && !self.holds(now) => {
+                tab.listener.as_raw_fd()
+            }
             None => -1,
         }));
         let mut list: Vec<_> = list.into_iter().map(waits_for).collect();
         let again = (self.lines.wanted() && self.watch.is_none()).then_some(self.again);
-        let due = [self.lines.due(), again].into_iter().flatten().min();
+        let answer = self.answer_by.filter(|_| self.holds(now));
+        let due = [self.lines.due(), again, answer]
+            .into_iter()
+            .flatten()
+            .min();
         let time = due.map_or(-1, |due| {
             let left = due.saturating_duration_since(now);
             left.as_nanos().div_ceil(1_000_000).min(60_000) as i32
@@ -456,9 +489,18 @@ impl Service {
         Ok(())
     }
 
-    /// Whoever calls in a tab without a relay hears at once that there is none.
-    fn refuse(&self) {
+    /// Whoever calls in a tab without a relay hears at once that there is none, except while
+    /// the person is asked.
+    fn refuse(&mut self) {
         let now = Instant::now();
+        let is_first = self.answer_by.is_none() && !self.consent.allows();
+        if is_first && self.tabs.iter().any(|tab| is_called(&tab.listener)) {
+            self.answer_by = Some(now + ANSWER);
+            self.post.asked.store(true, Ordering::Relaxed);
+        }
+        if self.holds(now) {
+            return;
+        }
         for tab in &self.tabs {
             if tab.relay.is_none() && self.lines.refuses(tab.number, now) {
                 // At most as many as the kernel lets wait.
@@ -483,6 +525,13 @@ impl Service {
             self.said = text;
         }
     }
+}
+
+/// Leaves the caller where it is, for the relay.
+fn is_called(listener: &TcpListener) -> bool {
+    let mut list = [waits_for(listener.as_raw_fd())];
+    // SAFETY: the listener stays open during the call, which doesn't wait.
+    unsafe { libc::poll(list.as_mut_ptr(), 1, 0) > 0 }
 }
 
 fn ask() -> io::Result<Question> {

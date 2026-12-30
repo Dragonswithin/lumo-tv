@@ -12,6 +12,7 @@ use crate::stages;
 use crate::trouble::Trouble;
 use lumo_line::desktop::{self, HEIGHT, Rect, WIDTH};
 pub use lumo_line::desktop::{Ask, News};
+use lumo_line::hid::Input;
 use std::io::{ErrorKind, Result};
 use std::os::fd::{AsFd, AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -40,9 +41,18 @@ struct Browser<'a> {
     session: &'a Session,
     parts: Option<Parts<'a>>,
     broker: Option<Broker<'a>>,
-    /// Base has heard that a page wants the Internet. Once in a visit is enough, or a page
-    /// could ask for ever.
-    has_asked: bool,
+    question: Question,
+}
+
+/// Base's question about the Internet. Once in a visit is enough, or a page could ask for ever.
+#[derive(PartialEq)]
+enum Question {
+    NotYet,
+    /// Base has heard that a page wants the Internet.
+    Asked,
+    /// Base has taken the keys back, for the question.
+    Shown,
+    Over,
 }
 
 /// An error means that nobody knows whether a permission still counts that has just been taken
@@ -93,7 +103,27 @@ impl Browser<'_> {
 
     fn wants_internet(&mut self) -> bool {
         let wants = self.broker.as_ref().is_some_and(Broker::wants_internet);
-        wants && !std::mem::replace(&mut self.has_asked, true)
+        if !wants || self.question != Question::NotYet {
+            return false;
+        }
+        self.question = Question::Asked;
+        true
+    }
+
+    /// Base says nothing about a no. But when the keys come back, the question is over, and
+    /// a yes has come before them.
+    fn keys(&mut self, event: Input) {
+        let is_taken = event == Input::Cancel;
+        match self.question {
+            Question::Asked if is_taken => self.question = Question::Shown,
+            Question::Shown if !is_taken => {
+                self.question = Question::Over;
+                if let Some(parts) = self.parts {
+                    parts.network.not_now();
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -204,7 +234,7 @@ fn run(
         session,
         parts,
         broker: None,
-        has_asked: false,
+        question: Question::NotYet,
     };
     live(owner, session, browser, &mut keys, &mut frames)
 }
@@ -278,12 +308,15 @@ fn live(
             return Ok(Finish::Asked);
         };
         match ask {
-            Ask::Input(event) => match keys.input(event) {
-                // A last report can cross with Pause. It is dropped, not kept for later.
-                Err(e) if e.kind() == ErrorKind::WouldBlock && !session.visible() => {}
-                Err(_) => return Ok(Finish::Gone),
-                Ok(()) => {}
-            },
+            Ask::Input(event) => {
+                browser.keys(event);
+                match keys.input(event) {
+                    // A last report can cross with Pause. It is dropped, not kept for later.
+                    Err(e) if e.kind() == ErrorKind::WouldBlock && !session.visible() => {}
+                    Err(_) => return Ok(Finish::Gone),
+                    Ok(()) => {}
+                }
+            }
             Ask::Taken => due |= std::mem::take(&mut held),
             Ask::Network(access) => {
                 if allow(browser.parts, access).is_err() {

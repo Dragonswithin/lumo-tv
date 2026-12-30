@@ -422,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_without_permission_is_refused_and_leaves_a_question() {
+    fn the_first_page_without_permission_waits_for_the_answer() {
         let keeper = Keeper::start().unwrap();
         let (mut way, child) = expected(&keeper);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -432,12 +432,26 @@ mod tests {
         way.arrived();
         assert!(matches!(way, Way::Open(_)));
         assert!(!keeper.was_asked());
-        let mut page = TcpStream::connect(at).unwrap();
-        page.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        // An end or a reset, but no answer and no waiting.
-        assert!(!matches!(page.read(&mut [0]), Ok(1)));
+        let call = |seconds: Duration| {
+            let page = TcpStream::connect(at).unwrap();
+            page.set_read_timeout(Some(seconds)).unwrap();
+            page
+        };
+        let is_open = |page: &mut TcpStream| {
+            let end = page.read(&mut [0]);
+            end.is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
+        };
+        let mut first = call(Duration::from_millis(300));
+        assert!(is_open(&mut first));
         assert!(keeper.was_asked());
         assert!(!keeper.was_asked());
+        keeper.not_now();
+        // An end or a reset, but no answer and no waiting.
+        let long = Duration::from_secs(5);
+        first.set_read_timeout(Some(long)).unwrap();
+        assert!(!is_open(&mut first));
+        assert!(!is_open(&mut call(long)));
+        assert!(keeper.was_asked());
         // The tab has ended, and its port with it.
         drop(way);
         let end = Instant::now() + Duration::from_secs(5);
