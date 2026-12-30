@@ -367,10 +367,11 @@ impl Library for Servers {
     }
 
     fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
-        if Side::of(id) != Side::Main {
-            return Err("No subtitles for this video.");
+        match Side::of(id) {
+            Side::Main => self.main.subtitles(id, number),
+            Side::Usb => self.usb.subtitles(id, number),
+            PHOTOS | MUSIC => Err("No subtitles for this video."),
         }
-        self.main.subtitles(id, number)
     }
 
     fn report(&mut self, moment: Moment, position: Duration) -> Result<()> {

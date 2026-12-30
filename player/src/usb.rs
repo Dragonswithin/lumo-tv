@@ -112,7 +112,14 @@ impl Drive {
                 _ => UNFIT,
             })?
             .ok_or(ROTATED)?;
-        video::title(entry.item(), format, only_picture, UNFIT)
+        let mut title = video::title(entry.item(), format, only_picture, UNFIT)?;
+        title.tracks = self.files.captions.tracks(&entry);
+        Ok(title)
+    }
+
+    pub fn subtitles(&mut self, id: &str, number: u32) -> Result<String> {
+        let (entry, _video) = self.checked(id, Kind::Video)?;
+        self.files.captions.read(&entry, number)
     }
 
     pub fn open(&mut self, wish: &Wish) -> Result<Data> {

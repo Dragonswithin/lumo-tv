@@ -2,6 +2,7 @@
 //! A row never contains a path. Pin the open volume, then walk one
 //! previously listed component at a time. This also confines ext volumes
 //! that contain symbolic links, devices, FIFOs or other special files.
+mod captions;
 use super::{CHANGED, CHOOSE, UNREAD, audio::Music};
 use crate::library::{Home, Item, Kind, MOST_ITEMS, Result};
 use crate::words;
@@ -257,6 +258,7 @@ pub(super) struct Catalog {
     ids: RandomState,
     roots: Arc<Entries>,
     shelf: Arc<Entries>,
+    pub(super) captions: Arc<captions::Captions>,
 }
 
 impl Catalog {
@@ -335,6 +337,7 @@ impl Catalog {
         }
         let mut items = Vec::new();
         let mut files = Listing::new(folder)?;
+        let mut captions = captions::Pending::default();
         let mut seen = 0;
         while let Some(name) = files.next()? {
             if !visible(&name) {
@@ -345,6 +348,10 @@ impl Catalog {
                 return Err(TOO_MANY);
             }
             let info = files.info(&name)?;
+            let stamp = Stamp::of(&info);
+            if stamp.volume != parent.stamp.volume {
+                continue;
+            }
             let kind = if info.is_dir() {
                 Kind::Folder
             } else if info.is_file()
@@ -353,14 +360,13 @@ impl Catalog {
             {
                 kind
             } else {
+                if info.is_file() && matches!(parent.filter, None | Some(Kind::Video)) {
+                    captions.consider(name, stamp);
+                }
                 continue;
             };
             if items.len() == MOST_ITEMS {
                 return Err(TOO_MANY);
-            }
-            let stamp = Stamp::of(&info);
-            if stamp.volume != parent.stamp.volume {
-                continue;
             }
             let id = format!("u-{:016x}", self.ids.hash_one((&parent.id, &name, stamp)));
             let entry = Arc::new(Entry {
@@ -378,6 +384,7 @@ impl Catalog {
             }
         }
         items.sort_by_cached_key(|item| (item.kind != Kind::Folder, order(&item.name)));
+        self.captions = Arc::new(captions.finish(&entries));
         self.shelf = Arc::new(entries);
         Ok(items)
     }

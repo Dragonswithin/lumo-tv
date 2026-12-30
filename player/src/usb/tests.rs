@@ -440,3 +440,143 @@ fn a_4k_png_keeps_one_pixel_lines_and_transparency() {
         }
     }
 }
+
+#[test]
+#[ignore = "generated silent MP4 and local SubRip files"]
+fn usb_captions_belong_to_their_own_title() {
+    use crate::library::Medium;
+    use crate::subtitles::Subtitles;
+    use crate::words;
+    let root = PathBuf::from(std::env::var_os("LUMO_USB_FIXTURE").unwrap());
+    let (socket, mut base) = UnixStream::pair().unwrap();
+    base.write_all(&[1; 16]).unwrap();
+    let mut drive = Drive {
+        control: Some(socket),
+        ..Drive::default()
+    };
+    let home = drive.files.roots(&root, &[FAT]).unwrap();
+    let list = drive.list(&home.folders[1].id).unwrap();
+    assert_eq!(list.len(), 2);
+    let film = &list[0].id;
+    let title = drive.title(film).unwrap();
+    assert_eq!(title.item.name, "Day 1.mp4");
+    assert_eq!(
+        title.tracks.iter().map(words::track).collect::<Vec<_>>(),
+        ["SubRip", "English", "Spanish, SDH"]
+    );
+    assert!(
+        title
+            .tracks
+            .iter()
+            .all(|t| t.medium == Medium::Subtitles && !t.is_drawn && !t.is_usual)
+    );
+    assert!(drive.title(&list[1].id).unwrap().tracks.is_empty());
+    let text = drive.subtitles(film, title.tracks[1].number).unwrap();
+    let lines = Subtitles::read(&text);
+    assert!(lines.at(Duration::ZERO).0.is_empty());
+    assert_eq!(lines.at(Duration::from_secs(2)).0, ["THE LIGHTHOUSE"]);
+    assert!(lines.at(Duration::from_secs(9)).0.is_empty());
+    assert!(drive.subtitles(&list[1].id, 2).is_err());
+    drop(base);
+    assert_eq!(drive.subtitles(film, 2), Err(CHANGED));
+}
+
+#[test]
+fn usb_subtitles_use_only_siblings_of_the_closest_named_video() {
+    use crate::words;
+    let room = Volume::new("subtitles");
+    let root = room.0.join("0");
+    fs::create_dir(root.join("More")).unwrap();
+    for name in [
+        "Trip.mp4",
+        "Trip.en.mkv",
+        "Trip.en.srt",
+        "Trip.en.SDH.SRT",
+        "Trip.SRT",
+        "TRIP.pt-BR.forced.srt",
+        "Trip.zz.srt",
+        "Trip..srt",
+        "Trip.test.srt",
+        "Trip 1.en.srt",
+        "More/Trip.mp4",
+        "More/trip.webm",
+        "More/TRIP.en.srt",
+        "More/trip.fr.srt",
+        "Other.jpg",
+    ] {
+        fs::write(root.join(name), name).unwrap();
+    }
+    symlink("Trip.SRT", root.join("Trip.fr.srt")).unwrap();
+    fs::write(root.join("Trip.es.srt"), []).unwrap();
+    File::create(root.join("Trip.it.srt"))
+        .unwrap()
+        .set_len((1 << 20) + 1)
+        .unwrap();
+
+    let mut files = Catalog::default();
+    let home = files.roots(&room.0, &[NTFS]).unwrap();
+    let root_id = &home.folders[0].id;
+    let entries = files.list(root_id).unwrap();
+    assert_eq!(entries.len(), 4);
+    let inspect = |files: &Catalog, item: &crate::library::Item| {
+        let (video, _) = files.open(&item.id, Kind::Video).unwrap();
+        files
+            .captions
+            .tracks(&video)
+            .into_iter()
+            .map(|t| {
+                let text = files.captions.read(&video, t.number).unwrap();
+                format!("{} = {text}", words::track(&t))
+            })
+            .collect::<Vec<_>>()
+    };
+    let check = |files: &Catalog| {
+        assert_eq!(
+            inspect(files, &entries[2]),
+            ["SubRip = Trip.en.srt", "SDH = Trip.en.SDH.SRT"]
+        );
+        assert_eq!(
+            inspect(files, &entries[3]),
+            [
+                "SubRip = Trip.SRT",
+                "Portuguese, BR Forced = TRIP.pt-BR.forced.srt"
+            ]
+        );
+    };
+    check(&files);
+    let inner = files.list(&entries[0].id).unwrap();
+    for movie in &inner {
+        let captions = inspect(&files, movie);
+        if movie.name == "Trip.mp4" {
+            assert!(captions.is_empty());
+        } else {
+            assert_eq!(captions, ["French = More/trip.fr.srt"]);
+        }
+    }
+    assert!(files.open(&entries[2].id, Kind::Video).is_err());
+    assert_eq!(files.list(root_id).unwrap(), entries);
+    check(&files);
+}
+
+#[test]
+fn usb_subtitles_reject_invalid_text_and_an_in_place_replacement() {
+    let room = Volume::new("changed-srt");
+    let root = room.0.join("0");
+    fs::write(root.join("Lake.webm"), b"clip").unwrap();
+    let file = root.join("Lake.srt");
+    fs::write(&file, b"one").unwrap();
+    fs::write(root.join("Lake.cc.srt"), b"bad\0text").unwrap();
+    fs::write(root.join("Lake.fr.srt"), [0xff, 0xfe]).unwrap();
+    let mut files = Catalog::default();
+    let home = files.roots(&room.0, &[EXFAT]).unwrap();
+    let entries = files.list(&home.folders[1].id).unwrap();
+    assert_eq!(entries.len(), 1);
+    let (video, _) = files.open(&entries[0].id, Kind::Video).unwrap();
+    assert_eq!(files.captions.tracks(&video).len(), 3);
+    assert_eq!(files.captions.read(&video, 1).unwrap(), "one");
+    for wrong in [0, 2, 3, u32::MAX] {
+        assert!(files.captions.read(&video, wrong).is_err());
+    }
+    fs::write(&file, b"two lines").unwrap();
+    assert!(files.captions.read(&video, 1).is_err());
+}
