@@ -2,10 +2,11 @@
 //! The program: one thread that waits for whatever happens next and reacts to it.
 //!
 //! First it gives the kernel the rules of `firewall`, while no interface has an address. Then it
-//! switches on the one inside the TV, because nothing else does. The kernel tells when a cable is plugged in or pulled, and the radio's own thread (`wireless`) when the
-//! TV has joined a network. Then `ports` takes care of the addresses, and the program of the
-//! name servers and of the time. `firewall` hears of every new address and name server. A fault in one
-//! part is written to standard error, and everything else goes on.
+//! switches on the one inside the TV, because nothing else does. The kernel tells when a cable is
+//! plugged in or pulled, and the radio's own thread (`wireless`) when the TV has joined a network.
+//! Then `ports` takes care of the addresses, and the program of the name servers and of the time.
+//! `firewall` hears of every new address and name server. A fault in one part is written to
+//! standard error, and everything else goes on.
 //!
 //! The clients on the socket hear the state as `{"state":{...}}` with these parts:
 //!
@@ -403,9 +404,7 @@ impl Program {
     /// Tell everybody what has changed.
     fn publish(&mut self) {
         let used = self.ports.used().map(|(_, lease)| lease.clone());
-        // After a restart the old name servers stay until the network has answered.
-        let unsure = self.ports.is_unsure();
-        if self.used.as_ref() != Some(&used) && !(used.is_none() && unsure) {
+        if is_news(self.used.as_ref(), used.as_ref(), self.ports.is_unsure()) {
             names::publish(&self.run, used.as_ref()).unwrap_or_else(complain);
             let names = used.as_ref().map(|lease| &lease.names[..]);
             self.firewall.use_names(names.unwrap_or_default());
@@ -446,5 +445,42 @@ impl Program {
             ("known", Value::List(known.collect())),
         ]);
         Value::Object(vec![("state", state)])
+    }
+}
+
+/// Whether the name servers, the rules for them and the clock have to hear about the network in
+/// use. `told` is what they know, and `None` after a start. The old name servers stay then until
+/// the network has answered. Its answer always counts, even if it is the same as before.
+fn is_news(told: Option<&Option<Lease>>, used: Option<&Lease>, unsure: bool) -> bool {
+    told.is_none_or(|told| told.as_ref() != used) && !(used.is_none() && unsure)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixed::Fixed;
+    use crate::link::Address;
+
+    #[test]
+    fn after_a_restart_the_same_name_servers_count_again_without_an_order() {
+        let address = Address {
+            address: [192, 0, 2, 50].into(),
+            prefix: 24,
+        };
+        let router = [192, 0, 2, 1].into();
+        let lease = Fixed::new(address, router, Vec::new()).unwrap().lease();
+        assert_eq!(lease.names, [router]);
+        // The rules know no name server yet, and the address waits for the network.
+        assert!(!is_news(None, None, true));
+        assert!(is_news(None, Some(&lease), false));
+        assert!(is_news(None, Some(&lease), true), "the other port may wait");
+        // From here on only a change counts.
+        let told = Some(lease.clone());
+        assert!(!is_news(Some(&told), Some(&lease), false));
+        assert!(is_news(Some(&told), None, false));
+        assert!(!is_news(Some(&told), None, true));
+        assert!(is_news(Some(&None), Some(&lease), false));
+        // No network at all is an answer as well.
+        assert!(is_news(None, None, false) && !is_news(Some(&None), None, false));
     }
 }
