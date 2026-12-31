@@ -29,9 +29,9 @@ use crate::say;
 #[cfg(not(chrome_72))]
 use std::cell::RefCell;
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(chrome_72)]
 use std::sync::{Mutex, PoisonError};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `MediaPipelineBackend::AudioDecryptor`.
 #[repr(C)]
