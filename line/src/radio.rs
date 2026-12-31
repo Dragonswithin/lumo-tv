@@ -33,6 +33,53 @@ pub enum News {
     Count(u32),
     Listening(u16),
     MouseGap(u32),
+    /// A new pairing that did not work, for Base's log.
+    Unpaired(Unpaired),
+}
+
+/// How far a new pairing had come.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Step {
+    #[default]
+    Connecting,
+    Securing,
+    Reading,
+    Subscribing,
+}
+const STEPS: [(Step, &str); 4] = [
+    (Step::Connecting, "connecting"),
+    (Step::Securing, "securing"),
+    (Step::Reading, "reading its services"),
+    (Step::Subscribing, "subscribing"),
+];
+
+/// Why a new pairing failed. No name, address or key.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Unpaired {
+    pub step: Step,
+    pub end: String,
+    /// The controller's error code, or 0 if it gave none.
+    pub hci: u8,
+    /// The pairing protocol's reason, or 0.
+    pub smp: u8,
+    /// The TV tries once more by itself.
+    pub again: bool,
+}
+
+impl std::fmt::Display for Unpaired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let step = STEPS[self.step as usize].1;
+        write!(f, "pairing failed while {step}: {}", self.end)?;
+        write!(
+            f,
+            ", controller 0x{:02x}, pairing 0x{:02x}",
+            self.hci, self.smp
+        )?;
+        if self.again {
+            f.write_str(", trying once more")?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -158,6 +205,14 @@ impl News {
             Self::Count(n) => format!("count {n}"),
             Self::Listening(n) => format!("listen {n}"),
             Self::MouseGap(us) => format!("gap {us}"),
+            Self::Unpaired(u) => format!(
+                "unpaired {} {} {} {} {}",
+                u.step as u8,
+                u.hci,
+                u.smp,
+                u8::from(u.again),
+                u.end
+            ),
             Self::Legacy(i) => format!("legacy {i}"),
             Self::Passkey(n) => format!("display {n}"),
             Self::ClearPasskey => "clear".into(),
@@ -246,6 +301,27 @@ impl News {
         }
         if what == "listen" {
             return Some(Self::Listening(args.parse().ok().filter(|n| *n <= 1000)?));
+        }
+        if what == "unpaired" {
+            let mut parts = args.splitn(5, ' ');
+            let step = STEPS.get(parts.next()?.parse::<usize>().ok()?)?.0;
+            let hci = parts.next()?.parse().ok()?;
+            let smp = parts.next()?.parse().ok()?;
+            let again = match parts.next()? {
+                "0" => false,
+                "1" => true,
+                _ => return None,
+            };
+            let end = parts.next()?;
+            return (label(end) == end).then(|| {
+                Self::Unpaired(Unpaired {
+                    step,
+                    end: end.into(),
+                    hci,
+                    smp,
+                    again,
+                })
+            });
         }
         if what == "gap" {
             return Some(Self::MouseGap(args.parse().ok()?));
@@ -349,6 +425,13 @@ mod tests {
             News::Count(0),
             News::Listening(250),
             News::MouseGap(8125),
+            News::Unpaired(Unpaired {
+                step: Step::Reading,
+                end: "no link".into(),
+                hci: 0x3e,
+                smp: 0,
+                again: true,
+            }),
         ] {
             assert!(News::read(&msg.line()) == Some(msg));
         }

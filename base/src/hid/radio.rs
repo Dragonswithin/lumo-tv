@@ -115,6 +115,7 @@ impl Exchange {
             News::Count(n) => self.totals.reports.store(n, Relaxed),
             News::Listening(n) => self.totals.listen.store(u32::from(n), Relaxed),
             News::MouseGap(us) => self.totals.gap_us.store(us, Relaxed),
+            News::Unpaired(why) => crate::note!("Bluetooth {why}"),
             news if self.news.len() < 32 => self.news.push(news),
             _ => return Err(ErrorKind::InvalidData.into()),
         }

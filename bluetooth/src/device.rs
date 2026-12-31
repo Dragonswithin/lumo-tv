@@ -2,9 +2,13 @@
 //! Connect only to a chosen advertiser or a saved identity. Every new
 //! connection negotiates encryption and discovers its own report handles.
 use super::{Controller, Host, clean::Shared, descriptor::Descriptor, parameters};
+use crate::diagnostics::TRACKER;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer, with_deadline, with_timeout};
-use lumo_line::{hid::Input, radio::Kind};
+use lumo_line::{
+    hid::Input,
+    radio::{Kind, Step},
+};
 use std::cell::RefCell;
 use std::future::poll_fn;
 use std::task::Poll;
@@ -30,6 +34,11 @@ pub enum Update {
     Battery(u8),
     Event(Input),
     MouseReport(Instant),
+    /// For `attempt::Trial`: where a visit is, the controller's code for its
+    /// end and a pairing that was turned down.
+    Step(Step),
+    Hci(u8),
+    Refused(u8),
 }
 pub type Mail = RefCell<Vec<(usize, Update)>>;
 
@@ -101,15 +110,28 @@ async fn secure(
                 return Ok(None);
             }
             event if lost_key(&event) => return Err(End::LostKey),
+            Event::PairingFailed(Error::Security(reason)) => {
+                tell(Update::Refused(reason as u8));
+                return Err(End::Gone);
+            }
             // The dependency reports missing Secure Connections support
             // separately from an ordinary refusal or a short key.
             Event::PairingFailed(Error::NotSupported) if fresh => {
                 return Err(End::Legacy);
             }
-            Event::PairingFailed(_) | Event::PairingComplete { .. } => {
+            Event::PairingFailed(Error::Hci(code)) => {
+                tell(Update::Hci(code.to_status().into_inner()));
                 return Err(End::Gone);
             }
-            Event::Disconnected { .. } => return Err(End::Gone),
+            Event::PairingComplete { .. } => {
+                tell(Update::Refused(0));
+                return Err(End::Gone);
+            }
+            Event::PairingFailed(_) => return Err(End::Gone),
+            Event::Disconnected { reason } => {
+                tell(Update::Hci(reason.into_inner()));
+                return Err(End::Gone);
+            }
             Event::PassKeyConfirm(_) | Event::PassKeyInput | Event::OobRequest => {
                 return Err(End::Unsupported);
             }
@@ -125,7 +147,11 @@ struct Layout {
     initial: Option<u8>,
 }
 
-async fn discover(client: &Client<'_>, link: &ConnectionRef<'_>) -> Result<Layout> {
+async fn discover(
+    client: &Client<'_>,
+    link: &ConnectionRef<'_>,
+    tell: &impl Fn(Update),
+) -> Result<Layout> {
     let services = client.services().await.map_err(|_| End::Unsupported)?;
     let hid = services
         .iter()
@@ -205,6 +231,7 @@ async fn discover(client: &Client<'_>, link: &ConnectionRef<'_>) -> Result<Layou
             layout.battery = Some(field.handle);
         }
     }
+    tell(Update::Step(Step::Subscribing));
     for cccd in subscribe {
         client
             .write_handle(cccd, &[1, 0])
@@ -220,14 +247,17 @@ async fn events(
     stack: &Host<'_>,
     timing: &parameters::InputLink,
     peer: &Peer<'_, '_>,
+    tell: &impl Fn(Update),
 ) -> Result<()> {
     loop {
         match next(peer).await {
             Event::RequestConnectionParams(req) => timing.requested(stack, req).await,
             event if lost_key(&event) => return Err(End::LostKey),
-            Event::Disconnected { .. } | Event::PairingFailed(_) => {
+            Event::Disconnected { reason } => {
+                tell(Update::Hci(reason.into_inner()));
                 return Err(End::Gone);
             }
+            Event::PairingFailed(_) => return Err(End::Gone),
             _ => {}
         }
     }
@@ -244,7 +274,7 @@ async fn reports(
     // Subscribe locally before the first remote write, so the very first
     // press after wake isn't lost between setup and the receive loop.
     let mut notify = client.listen_all().map_err(|_| End::Gone)?;
-    let mut layout = with_timeout(Duration::from_secs(12), discover(client, link))
+    let mut layout = with_timeout(Duration::from_secs(12), discover(client, link, tell))
         .await
         .map_err(|_| End::Gone)??;
     timing.adapt(stack, link, layout.map.kind()).await;
@@ -393,7 +423,10 @@ pub async fn visit(
     mail: &Mail,
 ) -> Result<()> {
     let tell = |update| mail.borrow_mut().push((slot, update));
-    let link = connect(stack, links, address, fresh, Duration::from_secs(5)).await?;
+    let link = connect(stack, links, address, fresh, Duration::from_secs(5))
+        .await
+        .inspect_err(|_| tell(Update::Hci(TRACKER.status())))?;
+    tell(Update::Step(Step::Securing));
     // GAP Device Name is a constant, with no writable attributes,
     // custom services or access to the TV's own settings.
     let mut table = AttributeTable::<NoopRawMutex, 3>::new();
@@ -415,6 +448,7 @@ pub async fn visit(
     if !link.security_level().is_ok_and(|s| s.encrypted()) || link.encryption_key_len() != Ok(16) {
         return Err(End::Gone);
     }
+    tell(Update::Step(Step::Reading));
     let active = async {
         let client = with_timeout(Duration::from_secs(5), Client::new(stack, link))
             .await
@@ -430,7 +464,7 @@ pub async fn visit(
             Either::Second(_) => Err(End::Gone),
         }
     };
-    match select(events(stack, &timing, &peer), active).await {
+    match select(events(stack, &timing, &peer, &tell), active).await {
         Either::First(end) | Either::Second(end) => end,
     }
 }

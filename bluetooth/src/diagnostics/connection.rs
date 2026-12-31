@@ -117,6 +117,12 @@ impl Tracker {
         }
     }
 
+    /// The status of the last outgoing Connection Complete, 0 if none.
+    pub(crate) fn status(&self) -> u8 {
+        let state = self.0.lock().ok();
+        state.and_then(|s| s.counts.complete).map_or(0, |c| c.0)
+    }
+
     pub(super) fn write(&self, raw: &mut [u8; SIZE]) {
         if let Ok(state) = self.0.try_lock() {
             state.counts.write(raw);

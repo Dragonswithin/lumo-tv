@@ -78,6 +78,13 @@ completion or a Create command disallowed just after scanning allows
 another attempt. On timeout the worker first cancels the pending
 request. A different device cannot take its place.
 
+If the link of a new pairing is lost before the device is secured, the
+worker looks for the same address for ten seconds and tries once more
+before the TV reports a failure. It doesn't after digits were shown or
+the pairing was refused. Each failed new pairing gives Base one log line
+with the step, the reason and the controller's code, and nothing that
+names the device.
+
 At exit a private pipe carries a fixed record to Base. The log names
 the failure site, last command, controller status and retry count. Events
 and ACL each have counts of complete records, empty transfers, discarded

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One local Bluetooth LE host. Only Base has the other end of the
 //! inherited socket. No external listener, network stack or diagnostic log.
+mod attempt;
 mod bonds;
 mod clean;
 mod descriptor;
@@ -13,6 +14,7 @@ mod survey;
 pub use lumo_line::transport;
 pub mod wire;
 
+use attempt::Trial;
 use bonds::Saved;
 use device::{End, Mail, Update};
 use embassy_time::{Duration, Instant, Timer};
@@ -76,6 +78,8 @@ fn tell(mut socket: &UnixStream, news: News) -> io::Result<()> {
 }
 
 struct Target {
+    /// The one further try of a new pairing.
+    retried: bool,
     slot: usize,
     peer: Peer,
     fresh: bool,
@@ -93,6 +97,9 @@ struct Service<'a, 's> {
     nearby: Vec<Peer>,
     issue: Option<Issue>,
     opening: Option<Target>,
+    trial: Trial,
+    /// A new pairing whose device is looked for once more, and until when.
+    again: Option<(Target, Instant)>,
     warning: Option<Target>,
     tasks: [Option<Task<'a, Result<(), End>>>; SAVED],
     batteries: [Option<u8>; SAVED],
@@ -135,6 +142,7 @@ impl Service<'_, '_> {
             if self
                 .opening
                 .as_ref()
+                .or(self.again.as_ref().map(|a| &a.0))
                 .is_some_and(|t| t.fresh && t.peer.address == peer.address)
             {
                 display.link = Link::Connecting;
@@ -190,6 +198,7 @@ impl Service<'_, '_> {
         if self.inputs && !enabled {
             self.search = None;
             self.warning = None;
+            self.again = None;
             self.nearby.clear();
             self.issue = None;
             for slot in 0..SAVED {
@@ -212,10 +221,12 @@ impl Service<'_, '_> {
                     self.abort(i)?;
                 }
                 self.search = None;
+                self.again = None;
             }
             _ if !self.inputs => {}
             Command::Cancel => {
                 self.warning = None;
+                self.again = None;
                 if let Some(t) = &self.opening
                     && t.fresh
                 {
@@ -232,7 +243,10 @@ impl Service<'_, '_> {
                     self.opening = Some(t);
                 }
             }
-            _ if self.warning.is_some() || self.opening.as_ref().is_some_and(|t| t.fresh) => {
+            _ if self.warning.is_some()
+                || self.again.is_some()
+                || self.opening.as_ref().is_some_and(|t| t.fresh) =>
+            {
                 self.issue = Some(Issue::Busy)
             }
             Command::Rename { slot, name } => {
@@ -285,6 +299,7 @@ impl Service<'_, '_> {
                     peer,
                     fresh: true,
                     legacy: false,
+                    retried: false,
                 });
             }
             Command::Reconnect(i) => {
@@ -308,14 +323,33 @@ impl Service<'_, '_> {
             && self.stop.is_none()
             && self.opening.is_none()
             && self.warning.is_none()
-            && (self.search.is_some()
+            && (self.looking().is_some()
                 || self.saved.iter().enumerate().any(|(i, b)| {
                     self.tasks[i].is_none() && b.as_ref().is_some_and(|b| !b.rejected())
                 }))
     }
 
+    /// Until when somebody waits for a device that is not yet chosen or found.
+    fn looking(&self) -> Option<Instant> {
+        self.search.or(self.again.as_ref().map(|a| a.1))
+    }
+
+    /// The further try ends here if its device stayed quiet.
+    fn expire(&mut self) {
+        if self.again.as_ref().is_some_and(|a| a.1 <= Instant::now()) {
+            self.again = None;
+            self.issue = Some(Issue::Failed);
+        }
+    }
+
     fn heard(&mut self, peer: Peer) -> io::Result<()> {
         if !self.scan_needed() {
+            return Ok(());
+        }
+        if let Some((target, _)) = &self.again {
+            if target.peer.address == peer.address {
+                self.opening = self.again.take().map(|a| a.0);
+            }
             return Ok(());
         }
         if let Some(slot) = self.saved.iter().position(|b| {
@@ -334,6 +368,7 @@ impl Service<'_, '_> {
                     peer,
                     fresh: false,
                     legacy: false,
+                    retried: false,
                 });
             }
         } else if self.search.is_some() && peer.offered {
@@ -343,7 +378,11 @@ impl Service<'_, '_> {
     }
 
     fn update(&mut self, slot: usize, update: Update) -> io::Result<()> {
+        if self.opening.as_ref().is_some_and(|t| t.slot == slot) {
+            self.trial.hear(&update);
+        }
         match update {
+            Update::Step(_) | Update::Hci(_) | Update::Refused(_) => {}
             Update::Display(n) => tell(self.socket, News::Passkey(n))?,
             Update::Ready(bond, kind, battery) => {
                 let Some(start) = self.opening.take().filter(|s| s.slot == slot) else {
@@ -381,6 +420,30 @@ impl Service<'_, '_> {
         if self.opening.as_ref().is_none_or(|t| t.slot != slot) {
             self.reconnect = Reconnect::recent();
         }
+        // An old pairing method is first a question to the person, not a failure.
+        let warns = reason == End::Legacy;
+        if let Some(t) = &self.opening
+            && t.slot == slot
+            && t.fresh
+            && !(warns && !t.legacy)
+        {
+            let why = self.trial.failed(reason, t.retried);
+            let again = why.again;
+            tell(self.socket, News::Unpaired(why))?;
+            if again {
+                let target = Target {
+                    slot,
+                    peer: t.peer.clone(),
+                    fresh: true,
+                    legacy: t.legacy,
+                    retried: true,
+                };
+                // Drops the temporary bond and the digits, as after any failure.
+                self.abort(slot)?;
+                self.again = Some((target, Instant::now() + Duration::from_secs(10)));
+                return Ok(());
+            }
+        }
         if self
             .opening
             .as_ref()
@@ -416,6 +479,7 @@ impl Service<'_, '_> {
             && let Some(t) = &self.opening
             && self.tasks[t.slot].is_none()
         {
+            self.trial = Trial::default();
             self.tasks[t.slot] = Some(Box::pin(device::visit(
                 self.stack,
                 self.links,
@@ -473,6 +537,8 @@ async fn work(
         nearby: Vec::new(),
         issue: None,
         opening: None,
+        trial: Trial::default(),
+        again: None,
         warning: None,
         tasks: [const { None }; SAVED],
         batteries: [None; SAVED],
@@ -528,7 +594,8 @@ async fn work(
         if service.search.is_some_and(|due| due <= Instant::now()) {
             service.search = None;
         }
-        for peer in survey.take(service.search) {
+        service.expire();
+        for peer in survey.take(service.looking()) {
             service.heard(peer)?;
         }
         let need = service.scan_needed();
@@ -536,7 +603,8 @@ async fn work(
             Some(pipe) => turns.schedule(cx, links, pipe, need, scan.is_some()),
             None => need,
         };
-        scanning.set(allowed.then(|| service.reconnect.pace(cx, service.search)));
+        let due = service.looking();
+        scanning.set(allowed.then(|| service.reconnect.pace(cx, due)));
         if let Some(job) = &mut phone
             && let Poll::Ready(result) = job.as_mut().poll(cx)
         {
@@ -598,7 +666,7 @@ async fn work(
                 return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
             }
         }
-        if service.search.is_some() || service.stop.is_some() {
+        if service.looking().is_some() || service.stop.is_some() {
             let timer = deadline.get_or_insert_with(|| Timer::after_millis(90));
             if Pin::new(timer).poll(cx).is_ready() {
                 deadline = None;
