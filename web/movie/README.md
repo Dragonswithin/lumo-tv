@@ -15,7 +15,8 @@ the sound and the clock, and leaves a hole in the page through which the film sh
 3. [door.c](door.c) sends both through one private socket, in the messages of
    [the player for Cast](../../line/src/cast/media.rs). It keeps the sound 0.4 s and the pictures
    1 s ahead of the clock that the base reports. If the page delivers too slowly, the film waits
-   until enough of both is there again. The base also
+   until enough of both is there again. For a film from Media Source WebKit keeps 2 to 3 s more in front of
+   the sinks, so a script of the page [may take that long](../gpu/tests/wpe-build/webkit-supply.patch). The base also
    [waits by itself](../../base/src/media/supply.rs) when sound is missing, so it hears when a
    track is over or the sound has a gap.
 4. The base shows the film below the page: [the door](../../base/src/web/door.rs),

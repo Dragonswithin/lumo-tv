@@ -12,7 +12,7 @@ Engine. The TV still has the ones before.
 
 | | On the TV in engine `1f6ad788b166` | Next |
 | --- | --- | --- |
-| Library, WPE WebKit 2.54.6 | `39709566…` | `89a25cb5…` |
+| Library, WPE WebKit 2.54.6 | `39709566…` | `46532c3a…` |
 | Debian's `find-gstreamer.patch` | yes | yes |
 | [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
 | [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | yes | yes |
@@ -20,6 +20,7 @@ Engine. The TV still has the ones before.
 | [webkit-loopback.patch](webkit-loopback.patch), a page with https may load its helper script from the TV itself | no | yes |
 | [webkit-timers.patch](webkit-timers.patch), the timers of a page run while it draws without a pause, tried with [test_timers.html](test_timers.html) | no | yes |
 | [webkit-layers.patch](webkit-layers.patch), a page with elements behind each other and a video goes on, tried with [test_layers.html](test_layers.html) | no | yes |
+| [webkit-supply.patch](webkit-supply.patch), a film goes on while a script of its page takes up to 2 s, tried with [test_supply.html](test_supply.html) | no | yes |
 | WebGL with [webkit-webgl.patch](webkit-webgl.patch), which the viewer turns on [for some apps](../../../README.md#webgl) only | no | yes |
 | Drawing with the NEON instructions of the processor | yes | yes |
 
@@ -31,6 +32,12 @@ files of the next engine byte for byte, with Clang and LLD 23.1.7. The two
 programs and the injected bundle are the same bytes as on the TV. WebGL makes
 the library 4.3 MB larger, 63.2 MB. A whole build takes about 13 minutes with
 eight jobs beside other work.
+
+**Long scripts beside a film.** In one guest each, with a page like
+[test_supply.html](test_supply.html), the film lost 22 pictures and stopped four times
+without webkit-supply.patch, and lost none and never stopped with it. The page had
+all of the film from the start. Not tried yet: a page that puts another quality in the
+place of what is in the queue, and a live channel on the TV.
 
 **What WebGL needed.** Mesa on a computer ran WebGL with the first library of
 this kind. The TV's own driver, in the emulator, didn't. It has no `highp` in

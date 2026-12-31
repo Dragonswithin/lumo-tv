@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Plays a film through Media Source while scripts of the page take 0.7 to 1.8 seconds, as they do on a slow TV.
+     Without webkit-supply.patch the film stops at those of 1.5 seconds and more. It needs a fragmented film `piece.mp4`
+     of 45 seconds with H.264 Main and AAC beside it, and OK, because the base takes no film before a key.
+     window.says has a line for each script: how long it took, and where the film was before it and a second later. The log of
+     the base tells more: the clock must not wait, and no picture may be left out. -->
+<meta charset="utf-8">
+<style>body { margin: 0; color: #fff; font: 40px sans-serif } video { position: absolute; left: 0; top: 0; width: 100%; height: 100% }</style>
+<p>Press OK</p><video></video>
+<script>
+const LONG = [700, 1000, 1500, 1800, 1800, 1800], film = document.querySelector("video"), source = new MediaSource();
+window.says = [];
+const block = ms => { for (const end = performance.now() + ms; performance.now() < end;); };
+source.onsourceopen = async () => {
+  const buffer = source.addSourceBuffer('video/mp4; codecs="avc1.4d401f,mp4a.40.2"');
+  const piece = await (await fetch("piece.mp4")).arrayBuffer();
+  buffer.onupdateend = () => { buffer.onupdateend = null; source.endOfStream(); film.play(); };
+  buffer.appendBuffer(piece);
+};
+film.onplaying = () => {
+  film.onplaying = null;
+  LONG.forEach((ms, i) => setTimeout(() => {
+    const before = film.currentTime;
+    block(ms);
+    setTimeout(() => says.push(`${ms} ms: ${before.toFixed(1)} to ${film.currentTime.toFixed(1)}`), 1000);
+  }, 4000 * (i + 1)));
+};
+onkeydown = event => { if (event.key === "Enter" && !film.src) film.src = URL.createObjectURL(source); };
+</script>

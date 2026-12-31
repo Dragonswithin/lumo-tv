@@ -421,7 +421,8 @@ For somebody who cannot see the TV, root can put an empty file `look` into
   Addresses lose what stands behind `?` or `#`. The page's part needs an engine whose launcher knows
   `LUMO_WEB_LOOK`.
 - The kernel's log gets a line every ten seconds while a film plays: how far it got, how many
-  pictures were shown and left out, and how often it had to wait.
+  pictures were shown and left out, and how often it had to wait. The first line has one pause more,
+  because every film begins with one.
 
 Only the pages of streaming services can be seen this way, never an app that somebody installed.
 Remove `look`, `picture` and `messages` afterwards.

@@ -45,7 +45,7 @@ for name in "${files[@]}"; do
             # name, and webkit-vision.patch limits the levels of Dolby Vision profile 5.
             grep -aqF 'LUMO_MOVIE_ALSO' "$tmp/$name"
             grep -aqF 'dvh1.05.0[1-7]' "$tmp/$name"
-            # The patches loopback, timers, layers and webgl have no text of their own. Without WebGL the last would change nothing.
+            # The patches loopback, timers, layers, supply and webgl have no text of their own. Without WebGL the last would change nothing.
             grep -aqF 'WEBGL_lose_context' "$tmp/$name"
         else
             grep -aqF 'LUMO_WPE_EXTERNAL' "$tmp/$name"

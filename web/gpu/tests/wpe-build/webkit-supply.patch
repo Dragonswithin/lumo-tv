@@ -1,0 +1,34 @@
+Keep a film going while a script of its page takes long.
+
+Applies to WPE WebKit 2.54.6 after webkit-layers.patch, as listed in prepare.py.
+A film that a page feeds through Media Source lies in the memory of WebKit. Its main thread, which
+also runs the page's scripts, brings the samples from there into a queue, and another thread takes
+them out for the decoders. WebKit fills this queue up to 200 ms and again when 100 ms are left. On
+the TV, a page of a streaming service can keep the main thread for longer than a second, above all
+at the start. The film then ran dry, stood still and lost pictures.
+
+* The queue now gets 3 s, and new samples when 2 s are left. So a script may take 2 s, and what the
+  sinks have ahead comes on top, see web/movie/door.c.
+* The samples are references into what the page has given already, so this takes no more memory.
+* When a page puts another quality in the place of what is in the queue, WebKit empties the queue and
+  the film goes on from there. Pages do that far ahead of the clock, so it stays rare.
+
+Seen in a guest with test_supply.html, a film of 45 s and six scripts beside it: before, those of
+700 and 1000 ms did no harm, and those of 1500 and 1800 ms stopped the film each time, with 22
+pictures left out.
+
+--- a/Source/WebCore/platform/graphics/gstreamer/mse/TrackQueue.h
++++ b/Source/WebCore/platform/graphics/gstreamer/mse/TrackQueue.h
+@@ -73,8 +73,10 @@
+     // high water level is reached, then it becomes false until the queue drains down to the low water level
+     // and the cycle repeats. This way we avoid stalls and minimize context switches.
+ 
+-    static const GstClockTime s_durationEnqueuedHighWaterLevel = 200 * GST_MSECOND;
+-    static const GstClockTime s_durationEnqueuedLowWaterLevel = 100 * GST_MSECOND;
++    // On a slow processor one script of the page can keep the main thread for longer than a second, and
++    // only that thread fills the queue. So the low level has to last for that.
++    static const GstClockTime s_durationEnqueuedHighWaterLevel = 3 * GST_SECOND;
++    static const GstClockTime s_durationEnqueuedLowWaterLevel = 2 * GST_SECOND;
+ 
+     GstClockTime durationEnqueued() const;
+     void checkLowLevel();
