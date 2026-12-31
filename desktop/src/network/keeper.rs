@@ -493,8 +493,11 @@ impl Service {
     /// the person is asked.
     fn refuse(&mut self) {
         let now = Instant::now();
-        let is_first = self.answer_by.is_none() && !self.consent.allows();
-        if is_first && self.tabs.iter().any(|tab| is_called(&tab.listener)) {
+        if self.answer_by.is_none() && !self.consent.allows() {
+            if !self.tabs.iter().any(|tab| is_called(&tab.listener)) {
+                // Whoever calls from now on is the first, so nobody may be turned away here.
+                return;
+            }
             self.answer_by = Some(now + ANSWER);
             self.post.asked.store(true, Ordering::Relaxed);
         }
