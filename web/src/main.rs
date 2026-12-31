@@ -35,7 +35,7 @@ fn main() -> ExitCode {
         Ok(Some(outcome)) => ExitCode::from(outcome as u8),
         Err(e) => {
             eprintln!("Lumo Web Engine: {e}");
-            ExitCode::FAILURE
+            ExitCode::from(visit::status(&e))
         }
     }
 }

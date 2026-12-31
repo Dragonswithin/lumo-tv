@@ -399,8 +399,13 @@ fn visit(
             }
             reader.is_finished()
         });
-        if may_close_itself && !keys.is_over() {
+        if !keys.is_over() {
             end = child::wait(&mut child, streaming::LAST)?;
+            // The only trace of a page that has crashed. `lumo-web` ends with the app's own number.
+            match end {
+                Some(end) => note!("Web app: {id} has ended by itself, {end}"),
+                None => note!("Web app: {id} has stopped answering"),
+            }
         }
     }
     let is_left = keys.is_over() || end.is_some_and(|end| end.success());

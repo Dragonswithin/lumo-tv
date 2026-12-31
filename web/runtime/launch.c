@@ -488,7 +488,7 @@ static long long now_ms(void) {
 
 // When the view fails, a helper often sees its closed socket and exits with 0 before the view
 // has ended. Give the view half a second, because only its own status names the reason. The base
-// does not read this status. It is for tests and for a visit started by hand.
+// writes this status into its log if the app was not asked to end, see visit() in base/src/web.rs.
 static int view_status(pid_t view, int first) {
     long long start = now_ms();
     while (view > 0 && start >= 0 && !stopping) {

@@ -434,6 +434,12 @@ For somebody who cannot see the TV, root can put an empty file `look` into
 Only the pages of streaming services can be seen this way, never an app that somebody installed.
 Remove `look`, `picture` and `messages` afterwards.
 
+Without `look`, the kernel's log still gets one line when any web app ends by itself, such as
+`Web app: vix has ended by itself, exit status: 3`. With 0 the page has closed itself. 3 is from the
+viewer: the page's process is gone, or the first page did not load. Other numbers below 128 are from
+[the launcher](runtime/launch.c), and higher ones stand for a signal. With 1 `lumo-web` did not open the
+app at all, or could not go on with it.
+
 ### WebGL
 
 About 30 streaming apps draw their menu or their games with WebGL. Without it they show nothing or

@@ -5,11 +5,13 @@
 //!
 //! The base only knows `lumo-web`. So SIGTERM is noted here for `is_to_end`, and the launcher hears
 //! it from `ask_to_end`, or from the kernel when `lumo-web` is gone. It then ends its three isolated
-//! processes, which nothing here can reach.
+//! processes, which nothing here can reach. `lumo-web` ends with the launcher's number, see
+//! `status`, because the base writes into its log how an app ended by itself.
+use std::fmt::{Display, Formatter};
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::RawFd;
-use std::os::unix::process::CommandExt;
-use std::process::{Child, Command};
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -52,4 +54,34 @@ pub(super) fn start(mut launch: Command, handed: Option<RawFd>) -> Result<Child>
 pub(super) fn ask_to_end(child: &Child) {
     // SAFETY: the call only sends a signal.
     unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+}
+
+/// The launcher ended with something else than 0.
+#[derive(Debug)]
+struct Failed(ExitStatus);
+
+impl Display for Failed {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the app ended with {}", self.0)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+/// An app that closed itself is no failure.
+pub(super) fn result(end: ExitStatus) -> Result<()> {
+    match end.success() {
+        true => Ok(()),
+        false => Err(Error::other(Failed(end))),
+    }
+}
+
+/// What `lumo-web` ends with after this error: the launcher's own number, 128 and the signal that
+/// ended it, or 1 if the error is not the launcher's.
+pub(super) fn status(error: &Error) -> u8 {
+    let failed = error.get_ref().and_then(|error| error.downcast_ref());
+    failed
+        .and_then(|Failed(end)| end.code().or(end.signal().map(|signal| 128 + signal)))
+        .and_then(|number| number.try_into().ok())
+        .unwrap_or(1)
 }

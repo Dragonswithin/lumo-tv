@@ -278,7 +278,8 @@ pub(super) fn visit(
             result = login.flush(dir, Instant::now(), false);
         }
     }
-    result
+    // The launcher is done here, so this does not wait.
+    result.and(visit::result(child.wait()?))
 }
 
 #[cfg(test)]

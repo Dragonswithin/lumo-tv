@@ -17,7 +17,7 @@ use lumo_line::look::{Look, MESSAGES, WRITER};
 use lumo_line::marks::Versions;
 use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, TV_PAGE, apps};
 use std::fs::OpenOptions;
-use std::io::{Error, ErrorKind, Result};
+use std::io::{ErrorKind, Result};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -127,11 +127,8 @@ fn watch(mut child: Child, is_full: impl Fn() -> bool) -> Result<()> {
     let mut late: Option<Instant> = None;
     let mut look = Instant::now() + LOOK;
     loop {
-        if let Some(status) = child.try_wait()? {
-            return match status.success() {
-                true => Ok(()),
-                false => Err(Error::other(format!("the app ended with {status}"))),
-            };
+        if let Some(end) = child.try_wait()? {
+            return visit::result(end);
         }
         match late {
             Some(time) if Instant::now() >= time => {
@@ -196,6 +193,9 @@ mod tests {
             watch(child, || false)
         };
         assert!(end("exit 0").is_ok());
-        assert!(end("exit 3").is_err());
+        let number = |script| visit::status(&end(script).unwrap_err());
+        assert_eq!(number("exit 3"), 3);
+        assert_eq!(number("kill -9 $$"), 137);
+        assert_eq!(visit::status(&std::io::Error::other("no app")), 1);
     }
 }
