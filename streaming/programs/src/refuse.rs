@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Answers no to every function that a program links and that Lumo has nothing behind so far: the
-//! decoder and the sound (`Tplf_`, `Trid_CodecUtil_`), speech, and copy protection with its way to
-//! the sealed part of the chip. A program then finds no film and no protection, never a half working
-//! one. Each function says once that it was asked for.
+//! Answers no to every function that a program links and that Lumo has nothing behind so far: what is
+//! left of the decoder beside `decoder`, speech, and copy protection with its way to the sealed part
+//! of the chip. A program then finds no protection, never a half working one. Each function says once
+//! that it was asked for.
 //!
 //! The names are those that the two programs ask for. Most of the maker's functions answer 0 for
 //! "done", so this gives `FAILED`. Those that would give memory give none.
@@ -33,16 +33,11 @@ refuse! {
     Dsl_ULI_GenNFCredential
 }
 
-// The decoder.
+// The decoder: a second sound beside the film's, and numbers for the maker's own tests.
 refuse! {
-    Tplf_TDP_AllocPhyMem Tplf_TDP_AudioES_Remained Tplf_TDP_Buffer_Remained Tplf_TDP_Config
-    Tplf_TDP_ConfigMisc Tplf_TDP_Data_Allocate Tplf_TDP_Data_free Tplf_TDP_Exit
-    Tplf_TDP_FreePhyMem Tplf_TDP_GetCurrentVolume Tplf_TDP_GetDecoderStatistics
-    Tplf_TDP_GetESBufDescPhysAddr Tplf_TDP_GetFreeAudioClipCh Tplf_TDP_GetFreeNrBuf
-    Tplf_TDP_GetState Tplf_TDP_GetTime Tplf_TDP_Init Tplf_TDP_Pause Tplf_TDP_Push
-    Tplf_TDP_RenderingDelay Tplf_TDP_Reset Tplf_TDP_Resume Tplf_TDP_SetAudio Tplf_TDP_SetRate
-    Tplf_TDP_SetTime Tplf_TDP_SetVolume Tplf_TDP_Start Tplf_TDP_Stop
-    Tplf_TDP_UninstallAllCallback Tplf_TDP_flush Tplf_TDP_setBufferingMs
+    Tplf_TDP_AudioES_Remained Tplf_TDP_Buffer_Remained Tplf_TDP_Exit Tplf_TDP_GetCurrentVolume
+    Tplf_TDP_GetDecoderStatistics Tplf_TDP_GetFreeAudioClipCh Tplf_TDP_Init Tplf_TDP_SetAudio
+    Tplf_TDP_SetVolume
 }
 
 // Which source the picture and the sound come from.
@@ -54,13 +49,13 @@ refuse! {
 // The picture and the sound.
 refuse! {
     Tplf_ACTRL_Exit Tplf_ACTRL_Init Tplf_VCTRL_EnableSeamless Tplf_VCTRL_Exit
-    Tplf_VCTRL_GetDTVMode Tplf_VCTRL_GetMPWinPosition Tplf_VCTRL_Init Tplf_VCTRL_InstallCallback
-    Tplf_VCTRL_SetAR Tplf_VCTRL_SetMPWinPosition Tplf_VCTRL_SetOSDFreeRun
+    Tplf_VCTRL_GetDTVMode Tplf_VCTRL_GetMPWinPosition Tplf_VCTRL_Init
+    Tplf_VCTRL_InstallCallback Tplf_VCTRL_SetMPWinPosition Tplf_VCTRL_SetOSDFreeRun
 }
 
-// The clock of a film.
+// The clock of a film. `decoder` answers what it says.
 refuse! {
-    Tplf_AV_Exit Tplf_AV_GetTimeReference Tplf_AV_Init
+    Tplf_AV_Exit Tplf_AV_Init
 }
 
 // The network.
@@ -84,10 +79,9 @@ refuse! {
     TriHidtvRegMap Trid_Util_System
 }
 
-// Preparing sound and pictures for the decoder.
+// Only used with a converter, and there is none.
 refuse! {
-    Trid_CodecUtil_CheckConv Trid_CodecUtil_ConvPushBuffer Trid_CodecUtil_Create
-    Trid_CodecUtil_Destroy Trid_CodecUtil_SetGetBufFunc Trid_CodecUtil_SetParam
+    Trid_CodecUtil_ConvPushBuffer
 }
 
 // Settings, only for Netflix.

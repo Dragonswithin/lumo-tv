@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The head that a frame of AAC needs for the TV's decoder.
+//!
+//! In a film a frame stands alone, and one description for all of them says what they are
+//! (`AudioSpecificConfig`, ISO/IEC 14496-3, 1.6.2.1). The decoder wants the same in front of each frame
+//! (ADTS, 1.A.2). Only the plain kind of AAC has that form. HE-AAC is plain AAC of half the rate with
+//! additions inside the frames, and its head describes the plain part.
+use lumo_line::cast::sound::Frame;
+
+const PLAIN: u32 = 2;
+/// The two kinds of HE-AAC.
+const WITH_ADDITIONS: [u32; 2] = [5, 29];
+const HEAD: usize = 7;
+
+/// Numbers of a few bits each, one after the other.
+struct Bits<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Bits<'_> {
+    fn take(&mut self, count: usize) -> Option<u32> {
+        let mut value = 0;
+        for at in self.at..self.at + count {
+            let bit = self.bytes.get(at / 8)? >> (7 - at % 8) & 1;
+            value = value << 1 | u32::from(bit);
+        }
+        self.at += count;
+        Some(value)
+    }
+}
+
+/// What all heads of a film have in common.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Aac {
+    /// The number of the rate in the table of the format.
+    rate: u8,
+    channels: u8,
+}
+
+impl Aac {
+    /// Nothing if the description is of a kind that has no such head.
+    pub fn read(description: &[u8]) -> Option<Self> {
+        let mut bits = Bits {
+            bytes: description,
+            at: 0,
+        };
+        let kind = bits.take(5)?;
+        let rate = bits.take(4)?;
+        let channels = bits.take(4)?;
+        let kind = if WITH_ADDITIONS.contains(&kind) {
+            bits.take(4)?; // the rate with the additions
+            bits.take(5)?
+        } else {
+            kind
+        };
+        let is_known = kind == PLAIN && rate < 12 && (1..=7).contains(&channels);
+        is_known.then_some(Self {
+            rate: rate as u8,
+            channels: channels as u8,
+        })
+    }
+
+    /// Put the head in front of the frame that `out` holds, unless it has one already. The answer is
+    /// false if that is no frame for the decoder.
+    pub fn complete(self, out: &mut Vec<u8>) -> bool {
+        if Frame::read(out).is_some() {
+            return true;
+        }
+        let length = out.len() + HEAD;
+        if length >= 1 << 13 {
+            return false;
+        }
+        let Self { rate, channels } = self;
+        let head = [
+            0xff,
+            // MPEG-4, and no checksum.
+            0xf1,
+            (PLAIN as u8 - 1) << 6 | rate << 2 | channels >> 2,
+            channels << 6 | (length >> 11) as u8,
+            (length >> 3) as u8,
+            // The fill of the decoder's memory is not known, which is all ones.
+            (length << 5) as u8 | 0x1f,
+            0xfc,
+        ];
+        out.splice(..0, head);
+        Frame::read(out).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_head_says_what_the_description_does() {
+        // Plain AAC in stereo at 48 and 44.1 kHz, HE-AAC at 22.05 with 44.1 kHz behind it, and 5.1.
+        for (description, rate, channels) in [
+            (&[0x11, 0x90][..], 48_000, 2),
+            (&[0x12, 0x10], 44_100, 2),
+            (&[0x2b, 0x92, 0x08, 0], 22_050, 2),
+            (&[0x11, 0xb0], 48_000, 6),
+        ] {
+            let aac = Aac::read(description).unwrap();
+            let mut frame = vec![0x21; 300];
+            assert!(aac.complete(&mut frame));
+            assert_eq!(frame.len(), 307);
+            assert_eq!(Frame::read(&frame).unwrap().rate, rate);
+            assert_eq!(lumo_line::cast::sound::channels(&frame), Some(channels));
+            let before = frame.clone();
+            assert!(aac.complete(&mut frame) && frame == before);
+        }
+    }
+
+    #[test]
+    fn other_kinds_and_lengths_are_refused() {
+        // Low delay, a rate of its own, no channels, too short, nothing.
+        for description in [
+            &[0xb9, 0x90][..],
+            &[0x17, 0x90],
+            &[0x11, 0x80],
+            &[0x11],
+            &[],
+        ] {
+            assert_eq!(Aac::read(description), None, "{description:?}");
+        }
+        let aac = Aac::read(&[0x11, 0x90]).unwrap();
+        assert!(!aac.complete(&mut vec![0; 8192]));
+    }
+}

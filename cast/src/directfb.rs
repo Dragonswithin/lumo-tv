@@ -21,7 +21,7 @@ use crate::frames::{COUNT, FRAME, HEIGHT, MEMORY, OFFSET, ROW, SCREEN, SHOWN, WI
 use crate::say;
 use std::ffi::{CStr, c_char, c_int, c_ulong};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -190,14 +190,37 @@ unsafe extern "C" fn get_form(_: This, out: *mut u32) -> i32 {
     OK
 }
 
-/// The frame that the chip draws next. While the library asks for the places, it is the one asked for.
-static NEXT: AtomicU32 = AtomicU32::new(0);
-/// Whether the library knows all places, so that `Flip` means a picture.
-static KNOWS_ALL: AtomicBool = AtomicBool::new(false);
+/// Which frame is next, and what the library knows of them.
+///
+/// It asks for three places when it begins, and flips to get from one to the next. In Chromium these
+/// are 0, 1 and 2. Cobalt has flipped once itself by then, for its own window, and they are 1, 2 and 0.
+/// So only all three places together say that `Flip` means a picture from now on.
+struct Frames {
+    /// The frame that the chip draws next. While the library asks, it is the one asked for.
+    next: u32,
+    /// One bit for each frame whose place the library knows.
+    known: u32,
+}
+static FRAMES: Mutex<Frames> = Mutex::new(Frames::NEW);
+
+impl Frames {
+    const NEW: Self = Self { next: 0, known: 0 };
+
+    fn place(&mut self) -> u32 {
+        self.known |= 1 << self.next;
+        MEMORY + OFFSET + self.next * FRAME
+    }
+
+    /// Go to the next frame. The one that is finished, if it has a picture.
+    fn flip(&mut self) -> Option<u8> {
+        let finished = self.next;
+        self.next = (finished + 1) % COUNT;
+        (self.known == (1 << COUNT) - 1).then_some(finished as u8)
+    }
+}
 
 unsafe extern "C" fn make_window(_: This, _: u32, out: *mut This) -> i32 {
-    NEXT.store(0, Relaxed);
-    KNOWS_ALL.store(false, Relaxed);
+    *FRAMES.lock().unwrap() = Frames::NEW;
     unsafe { *out = object(&WINDOW) };
     OK
 }
@@ -227,18 +250,15 @@ unsafe extern "C" fn lock(_: This, _: u32, pixels: *mut *mut u32, row: *mut u32)
     OK
 }
 unsafe extern "C" fn get_place(_: This, out: *mut u32) -> i32 {
-    let next = NEXT.load(Relaxed);
-    KNOWS_ALL.store(next == COUNT - 1, Relaxed);
-    unsafe { *out = MEMORY + OFFSET + next * FRAME };
+    unsafe { *out = FRAMES.lock().unwrap().place() };
     OK
 }
 
 /// The next frame is finished. Before the first picture, the library also calls this to get from
 /// one frame to the next, and there is nothing to show yet.
 unsafe extern "C" fn flip(_: This) -> i32 {
-    let finished = NEXT.load(Relaxed);
-    NEXT.store((finished + 1) % COUNT, Relaxed);
-    if !KNOWS_ALL.load(Relaxed) || show(finished as u8) {
+    let picture = FRAMES.lock().unwrap().flip();
+    if picture.is_none_or(show) {
         OK
     } else {
         FAILURE
@@ -327,6 +347,26 @@ unsafe extern "C" fn ioctl(file: c_int, request: c_ulong, argument: *mut u32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pictures_begin_when_all_places_are_known_in_whatever_order() {
+        // Chromium: a place, and a flip to the next.
+        let mut frames = Frames::NEW;
+        for place in 0..COUNT {
+            assert_eq!(frames.place(), MEMORY + OFFSET + place * FRAME);
+            if place + 1 < COUNT {
+                assert_eq!(frames.flip(), None);
+            }
+        }
+        assert_eq!([(); 4].map(|()| frames.flip()), [2, 0, 1, 2].map(Some));
+        // Cobalt: a flip first, and so frame 0 is the last one asked for.
+        let mut frames = Frames::NEW;
+        for place in [1, 2, 0] {
+            assert_eq!(frames.flip(), None);
+            assert_eq!(frames.place(), MEMORY + OFFSET + place * FRAME);
+        }
+        assert_eq!([(); 4].map(|()| frames.flip()), [0, 1, 2, 0].map(Some));
+    }
 
     #[test]
     fn only_a_page_over_a_heavy_movie_leaves_out_every_second_picture() {

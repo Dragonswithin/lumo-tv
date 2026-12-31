@@ -5,16 +5,19 @@
 //!
 //! `streaming/media` has this module, too, with `chrome_72` set. That browser's interface lacks a few
 //! fields, and it pushes pictures and sound from a thread of its own each, see `alone`.
+//! `streaming/programs` has it with `no_chromium` set, for programs without these classes, see `direct`.
 mod alone;
 mod audio;
 pub(crate) mod decryptor;
+#[cfg(no_chromium)]
+pub(crate) mod direct;
 mod lead;
 mod output;
 mod peaks;
 mod protected;
 mod rate;
 mod session;
-#[cfg(test)]
+#[cfg(all(test, not(no_chromium)))]
 mod tests;
 mod video;
 mod waits;

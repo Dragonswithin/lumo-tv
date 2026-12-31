@@ -40,7 +40,9 @@ fn natural(width: i64, height: i64, dot: Option<(i32, i32)>) -> Option<[u16; 2]>
 pub(crate) mod tests {
     use super::*;
 
+    #[cfg(not(no_chromium))]
     pub(crate) use h264::tests::{FULL, HD};
+    #[cfg(not(no_chromium))]
     pub(crate) use hevc::tests::UHD;
 
     /// The bytes with these bits, whatever spaces are between them. Zeros fill the last byte.

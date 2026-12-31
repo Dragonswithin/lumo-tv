@@ -11,11 +11,14 @@
 //! - `window` gives it its window, and `keys` the keys of the remote through that window.
 //! - `graphics` and `directfb` are those of the Cast receiver, `cast/src`. They bring the pictures of
 //!   the graphics chip to the screen helper. `old_libc` gives Rust what the TV's glibc lacks.
+//! - `decoder` is the decoder for films, as the programs call it. `memory` is where they leave the
+//!   packets, `sound` prepares AAC, and `film` feeds the base through the `media` of the receiver.
 //! - `about` answers what the TV is, and `utility` has a queue, a decoder for base64 and a log.
-//! - `refuse` answers no to everything else: for now to films, and to copy protection.
+//! - `refuse` answers no to everything else, above all to copy protection.
 //!
-//! What the launcher has to leave open: the screen helper at `frames::SCREEN` and the keys at
-//! `keys::FILE`. The environment has the facts of `about`. The program's name for itself is that of
+//! What the launcher has to leave open: the screen helper at `frames::SCREEN`, the keys at
+//! `keys::FILE`, and for films the connection `lumo_line::cast::media::SOCKET` with the memory beside
+//! it. The environment has the facts of `about`. The program's name for itself is that of
 //! the link it is started through, see `manager`.
 //!
 //! The interface was learned from the names the programs ask for, from how they call them and from
@@ -37,17 +40,22 @@ mod shared {
     pub mod directfb;
     pub mod frames;
     pub mod graphics;
+    pub mod media;
     #[cfg(target_arch = "arm")]
     mod old_libc;
     pub mod straight;
 }
 // The shared files name each other from the root.
-use shared::{cxx, directfb, frames, straight};
+use shared::{cxx, directfb, frames, graphics, straight};
 
 mod about;
+mod decoder;
+mod film;
 mod keys;
 mod manager;
+mod memory;
 mod refuse;
+mod sound;
 mod utility;
 mod window;
 
@@ -56,6 +64,28 @@ use window::WINDOW_MORE;
 /// What the libraries answer for "done" and for "did not work".
 const DONE: i32 = 0;
 const FAILED: i32 = -1;
+
+/// What the shared `media` asks other parts of the receiver.
+mod av_settings {
+    /// The programs show their films on a screen as large as the base's.
+    pub fn on_page(area: [f32; 4]) -> [f32; 4] {
+        area
+    }
+    pub fn has_dolby_vision() -> bool {
+        false
+    }
+}
+/// No protected film goes this way yet.
+mod licence {
+    pub fn is_ready() -> bool {
+        false
+    }
+}
+fn gain(_: i32) -> f32 {
+    1.0
+}
+/// For objects that stay until the end of the program.
+unsafe extern "C" fn keep(_: cxx::This) {}
 
 fn say(text: &str) {
     eprintln!("lumo-programs: {text}");

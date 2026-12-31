@@ -29,7 +29,7 @@ const TIMEOUT: Duration = Duration::from_secs(4);
 const BY_ITSELF: &str = "/data/chrome/aac-by-itself";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Track {
+pub(crate) enum Track {
     Sound,
     Picture,
 }

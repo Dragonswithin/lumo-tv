@@ -441,10 +441,16 @@ the decoder, the sound and the network: 42 functions, of 53 and 61. So Lumo writ
 of those once for both, YouTube first. Amazon's player asks for other things.
 They are in [`streaming/programs`](../streaming/programs/src/lib.rs). On December 31, 2026 the
 unchanged Cobalt showed a page of Lumo's own with it in a closed guest, drawn by the TV's graphics
-library at 58 pictures per second, took the keys of the remote and ended when asked. The [launcher of
+library, took the keys of the remote and ended when asked. The [launcher of
 the streaming apps](../streaming/src/program.rs) starts it from its image on the TV, shut in as a
-user of its own, and the Hub has both apps if the TV has the image. It cannot play a film yet, and it
-has not run on the TV or with YouTube's pages.
+user of its own, and the Hub has both apps if the TV has the image.
+
+Its [films](../streaming/programs/src/film.rs) play on that page as well, as far as they are not
+protected: H.264 and VP9 with AAC sound in 720p, shown by Base in their place on the page. Pause, a
+jump and the change to another film worked with the keys of the remote. After each of them the time on
+the page and the picture agreed, and no picture was left out. Cobalt asks for no HDR, no HEVC and no
+Opus. Its films in larger sizes are not tried, and it has not run on the TV or with YouTube's
+pages. YouTube may refuse a program that calls itself Cobalt 9.
 
 **Netflix has its launcher.** Its [unchanged program](../streaming/src/netflix.rs) runs in the same way,
 as a user of its own. It reads the TV's encrypted identity itself, and its signed program goes to
