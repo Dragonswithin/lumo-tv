@@ -383,7 +383,7 @@ fn bounded_maps_and_values() {
 // bits, so the usage in the last byte still lands where it belongs.
 const MIXED: &str = "05 01 09 06 a1 01 85 01
     05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02
-    05 0c 09 cd 09 e9 75 01 95 02 81 62 75 06 95 01 81 01
+    05 0c 09 cd 09 e9 75 01 95 02 81 0a 75 06 95 01 81 01
     75 20 95 01 09 30 81 02
     05 07 29 05 19 04 75 08 95 01 81 02
     a9 01 09 04 09 05 a9 00 81 02
@@ -421,4 +421,24 @@ fn a_refusal_names_the_item_and_its_place() {
         refused("05 01 09 80 a1 01 75 08 95 01 81 02 c0"),
         "no report left"
     );
+}
+
+#[test]
+fn media_keys_without_a_preferred_state_are_read() {
+    // Keys and lock lights, two 16-bit consumer selectors with flags 0x60
+    // and a vendor page of its own.
+    let mut d = Descriptor::parse(&map(
+        "05 01 09 06 a1 01 85 01 05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02
+        05 08 19 01 29 05 95 05 91 02 75 03 95 01 91 01
+        05 07 19 00 29 a4 15 00 26 a4 00 75 08 95 06 81 00 c0
+        05 0c 09 01 a1 01 85 03 19 01 2a ff 02 15 01 26 ff 02 75 10 95 02 81 60 c0
+        06 43 ff 0a 02 02 a1 01 85 11 09 02 15 00 26 ff 00 75 08 95 13 81 00 c0",
+    ))
+    .unwrap();
+    assert!(d.kind() == Kind::Keyboard && d.accepts(1) && d.accepts(3) && !d.accepts(0x11));
+    let mut out = Vec::new();
+    assert!(d.report(3, &[0xe9, 0, 0, 0], &mut out));
+    assert!(d.report(3, &[0; 4], &mut out));
+    let key = |value| Input::Key { code: 115, value };
+    assert!(out == [key(1), key(0)]);
 }

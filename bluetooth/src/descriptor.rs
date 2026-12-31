@@ -342,8 +342,10 @@ impl Descriptor {
             return Some(());
         }
         let relative = flags & 4 != 0;
-        // From here a field we don't understand only loses itself.
-        if local.bad || flags & !0x46 != 0 || !(1..=16).contains(&g.size) || g.low >= g.high {
+        // From here a field we don't understand only loses itself. Of the
+        // flags, "no preferred state" (0x20) and "null state" (0x40) say
+        // nothing about how the bits are read.
+        if local.bad || flags & !0x66 != 0 || !(1..=16).contains(&g.size) || g.low >= g.high {
             return Some(());
         }
         let top = 1_i32 << (g.size - usize::from(g.low < 0));
