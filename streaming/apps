@@ -13,6 +13,8 @@
 {"id":"disney-plus","name":"Disney+","number":"75"}
 {"id":"espn","name":"ESPN","number":"292"}
 {"id":"fandango-at-home","name":"Fandango at Home","number":"31"}
+{"id":"fawesome","name":"Fawesome","number":"87"}
+{"id":"freetv","name":"FreeTV","number":"140"}
 {"id":"frndly-tv","name":"Frndly TV","number":"250"}
 {"id":"fubo","name":"fuboTV","number":"138"}
 {"id":"hallmark-plus","name":"Hallmark+","number":"203"}
@@ -24,6 +26,7 @@
 {"id":"mubi","name":"MUBI","number":"566"}
 {"id":"nba","name":"NBA","number":"609"}
 {"id":"paramount-plus","name":"Paramount+","number":"37"}
+{"id":"pbs-kids","name":"PBS Kids","number":"117"}
 {"id":"peacock","name":"Peacock","number":"88"}
 {"id":"philo","name":"Philo","number":"347"}
 {"id":"shudder","name":"Shudder","number":"142"}
@@ -82,9 +85,8 @@
 {"id":"dropout","name":"Dropout","number":"493","browser":"lumo","size":"1920x1080"}
 {"id":"fandor","name":"Fandor","number":"154","browser":"lumo","webgl":true}
 {"id":"flixlatino","name":"FlixLatino","number":"472","browser":"lumo","size":"1920x1080"}
-{"id":"flosports","name":"FloSports","number":"556","browser":"lumo","size":"1920x1080"}
+{"id":"flosports","name":"FloSports","number":"556","browser":"lumo","webgl":true}
 {"id":"fox-news","name":"Fox News","number":"293","browser":"lumo","size":"1920x1080"}
-{"id":"freetv","name":"FreeTV","number":"140","browser":"lumo","size":"1920x1080"}
 {"id":"full-moon-features","name":"Full Moon Features","number":"492","browser":"lumo","size":"1920x1080"}
 {"id":"history-vault","name":"History Vault","number":"452","browser":"lumo","size":"1920x1080"}
 {"id":"iqiyi","name":"iQIYI","number":"291","browser":"lumo","size":"1920x1080"}
@@ -98,7 +100,6 @@
 {"id":"newsmax-plus","name":"Newsmax+","number":"344","browser":"lumo"}
 {"id":"pandora","name":"Pandora","number":"58","browser":"lumo","size":"1920x1080"}
 {"id":"party-tyme-karaoke","name":"Party Tyme Karaoke","number":"70","browser":"lumo","size":"1920x1080"}
-{"id":"pbs-kids","name":"PBS Kids","number":"117","browser":"lumo"}
 {"id":"playkids-learning","name":"PlayKids Learning","number":"438","browser":"lumo","size":"1920x1080"}
 {"id":"pure-flix","name":"Pure Flix","number":"474","browser":"lumo","size":"1920x1080"}
 {"id":"retrocrush","name":"RetroCrush","number":"275","browser":"lumo","webgl":true}
@@ -107,12 +108,10 @@
 {"id":"tennis-channel","name":"Tennis Channel","number":"401","browser":"lumo"}
 {"id":"the-weather-channel","name":"The Weather Channel","number":"190","browser":"lumo","size":"1920x1080"}
 {"id":"triller-tv","name":"Triller TV","number":"82","browser":"lumo","size":"1920x1080"}
-{"id":"tv-one","name":"TV One","number":"263","browser":"lumo","size":"1920x1080"}
 {"id":"weathernation","name":"WeatherNation","number":"288","browser":"lumo","size":"1920x1080"}
 {"id":"wow-presents-plus","name":"WOW Presents Plus","number":"483","browser":"lumo","size":"1920x1080"}
 {"id":"wu-tang-collection","name":"Wu Tang Collection","number":"487","browser":"lumo","size":"1920x1080"}
 {"id":"cnn","name":"CNN","number":"604","browser":"lumo"}
-{"id":"fawesome","name":"Fawesome","number":"87","browser":"lumo","webgl":true}
 {"id":"flixfling","name":"FlixFling","number":"36","browser":"lumo","size":"1920x1080"}
 {"id":"liveone","name":"LiveOne","number":"458","browser":"lumo","size":"1920x1080"}
 {"id":"the-cw","name":"The CW","number":"402","browser":"lumo","size":"1920x1080"}
@@ -133,7 +132,7 @@
 {"id":"pac-man","name":"PAC-MAN","number":"645","browser":"lumo"}
 {"id":"pixel-dash","name":"Pixel Dash","number":"647","browser":"lumo","webgl":true}
 {"id":"family-feud-game","name":"Family Feud Game","number":"644","browser":"lumo","webgl":true}
-{"id":"free-games","name":"Free Games","number":"104","browser":"lumo"}
+{"id":"free-games","name":"Free Games","number":"104","browser":"lumo","webgl":true}
 {"id":"bob-ross","name":"Bob Ross","number":"106","browser":"lumo","webgl":true}
 {"id":"the-archive","name":"The Archive","number":"577","browser":"lumo","webgl":true}
 {"id":"midnight-pulp","name":"Midnight Pulp","number":"274","browser":"lumo","webgl":true}

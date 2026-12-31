@@ -383,32 +383,37 @@ comes from the list that the TV's first system downloaded, which the cleaner now
 [streaming_addresses.py](../tools/streaming_addresses.py) takes the addresses out of the owner's saved
 copy, before `tools/streaming_put.sh` brings the folder. A service without an address stays hidden.
 
-[The list](../streaming/apps) has 107 services for this engine, as seen on a PC on December 31, 2026.
-None of them has run on the TV yet.
+[The list](../streaming/apps) has 103 services for this engine, as seen on a PC on December 31, 2026.
+On the TV, CBS News has played its live channel. Haystack News, Bloomberg, FilmRise, Plex and NFL
+have opened there.
 
-- **43 play** a film, a live channel, radio or a game without an account. Of Screambox and RetroCrush
-  only the live channel does.
-- **64 open** their first page, their sign-in, their terms or the menu of a game. In 56 of them the
-  arrows work there. In Pixel Dash and Family Feud Game nobody has tried them. The other six,
+- **48 play** a film, a live channel, radio or a game without an account. Of Screambox and RetroCrush
+  only the live channel does, and of MagellanTV the first five minutes of a film.
+- **55 open** their first page, their sign-in, their terms or the menu of a game. In 48 of them the
+  arrows work there. In Pixel Dash nobody has tried them. The other six,
   Amazon Music, Blackdove, CNN, Passionflix, PBS and ZEE5, only have one button or a code for
   a phone, so there was nothing for the arrows to do. What comes after an account, terms or an age is
   not known, because only the person at the TV can answer that. Their films may be protected, and then
   this engine can't show them.
+- **Two of the 55** want a number of the device, which Lumo leaves empty. Without it Bloomberg's server
+  plays nothing and Angel Studios shows no code to sign in with.
 
-Not in the list are services that refuse, have ended or stop with an error here, and those with
-protected films, which need the TV's own browser.
+Not in the list are services that refuse, have ended or stop with an error here. TV One is one of
+them, because its own page doesn't let the arrows reach a film. Services with protected films need the
+TV's own browser and stand in the list without this engine.
 
-FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, Fawesome, Fandor, RetroCrush, Bob Ross, The
-Archive, Midnight Pulp, Screambox, TuneIn, Pixel Dash and Family Feud Game are drawn with [WebGL](#webgl). They stay hidden until the engine has it.
+FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, FloSports, Fandor, RetroCrush, Bob Ross, The
+Archive, Midnight Pulp, Screambox, TuneIn, Pixel Dash, Family Feud Game and the games in Free Games are
+drawn with [WebGL](#webgl). These services stay hidden until the engine has it.
 
 TuneIn, Stingray Karaoke, Curiosity Stream, Filmzie, PAC-MAN and the other games need an engine whose
 WebKit lets the timers of a page run while it draws. Without that they stop at their logo.
 
 ### WebGL
 
-About 30 streaming apps draw their whole menu with WebGL and show nothing without it. 28 of them are
-in [the list](../streaming/apps). With `"webgl":true` there, and only then, the process of the page
-may use the TV's graphics chip:
+About 30 streaming apps draw their menu or their games with WebGL. Without it they show nothing or
+buttons that nobody can read. 29 of them are in [the list](../streaming/apps). With `"webgl":true`
+there, and only then, the process of the page may use the TV's graphics chip:
 
 - [graphics.h](runtime/graphics.h) makes a second node for the chip that only this process sees and
   may open. The TV's own node stays as it is.

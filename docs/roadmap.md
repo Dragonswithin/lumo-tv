@@ -499,6 +499,10 @@ their films play is not known. NFL opened there too and stays with Lumo's own en
 films are not in the list: AMC+ is to be tried again with a later package, DirecTV and FOX One ask
 for a device number, which stays empty, and NBC News stops at its logo.
 
+**FreeTV, Fawesome and PBS Kids** moved there from the Web Engine's part of the list on the same day.
+In the Web Engine on a computer the films of the first two and the live channel of PBS Kids turned out
+to be protected. Nobody has tried them in the original's browser yet.
+
 **Handing over a single film** is the owner's idea for services with open and protected films.
 The service's page runs in the Web Engine, and only a protected film opens in the original's
 browser. The original already started its apps with an address, so this can work if a service's
