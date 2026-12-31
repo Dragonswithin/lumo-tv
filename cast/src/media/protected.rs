@@ -33,7 +33,9 @@ pub(super) struct Terms {
     pub free: unsafe extern "C" fn(This),
     pub key: unsafe extern "C" fn(This) -> *const Text,
     pub start: unsafe extern "C" fn(This) -> *const Text,
-    /// So many encrypted blocks, and so many in the clear behind them, over and over.
+    /// So many encrypted blocks, and so many in the clear behind them, over and over. Chrome 72
+    /// has this with the description of the film instead.
+    #[cfg(not(chrome_72))]
     pub pattern: unsafe extern "C" fn(This) -> *const [u32; 2],
     pub parts: unsafe extern "C" fn(This) -> *const Bytes,
 }
@@ -77,6 +79,7 @@ pub(super) unsafe fn seal(terms: This, context: This, length: usize) -> Option<S
         }
         let calls = &**terms.cast::<*const Terms>();
         // A pattern is another scheme.
+        #[cfg(not(chrome_72))]
         if *(calls.pattern)(terms) != [0, 0] {
             return None;
         }

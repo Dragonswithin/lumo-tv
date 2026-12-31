@@ -31,6 +31,9 @@ pub const LIST: &str = "apps";
 pub const OPEN: &str = "open";
 pub const MEDIA: &str = "LUMO_STREAMING_MEDIA";
 pub const PICTURES: &str = "LUMO_STREAMING_PICTURES";
+/// The number of the file from `cast::seal::Opener::pair` for the process with the sealed part of
+/// the chip. Without it no protected film plays.
+pub const OPENER: &str = "LUMO_STREAMING_OPENER";
 /// The TV's own browser, one image of the original, which the program mounts from `IMAGE_AT`
 /// bytes on. It stays where the original has it: `clean` keeps it, `lumo-start parts` puts it back.
 pub const IMAGE: &str = "/data/Demo/apps/conjure.sx7.img";

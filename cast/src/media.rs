@@ -7,7 +7,7 @@
 //! fields, and it pushes pictures and sound from a thread of its own each, see `alone`.
 mod alone;
 mod audio;
-pub(super) mod decryptor;
+pub(crate) mod decryptor;
 mod lead;
 mod output;
 mod peaks;

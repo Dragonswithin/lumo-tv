@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Stands in for the four libraries that this browser links and that Lumo gives it nothing of:
-//! FairPlay, PlayReady, Widevine's and the maker's messages between programs. Every call that can
+//! Stands in for the three libraries that this browser links and that Lumo gives it nothing of:
+//! FairPlay, PlayReady and the maker's messages between programs. Widevine's is `licence`, which
+//! leaves out one function that this browser asks for. Every call that can
 //! say so fails. A service then finds no protected playback, never a half working one.
 //!
 //! The names are those that the browser asks for. A constructor or destructor of C++ returns its
@@ -91,37 +92,7 @@ refuse! { DRM_FAILED;
 
 // Widevine.
 refuse! { 1;
-    refused_42 = "_oecc01";
-    refused_43 = "_oecc02";
-    refused_44 = "_oecc04";
-    refused_45 = "_oecc06";
-    refused_46 = "_oecc07";
-    refused_47 = "_oecc09";
-    refused_48 = "_oecc10";
-    refused_49 = "_oecc11";
-    refused_50 = "_oecc12";
-    refused_51 = "_oecc13";
-    refused_52 = "_oecc14";
-    refused_53 = "_oecc16";
-    refused_54 = "_oecc17";
-    refused_55 = "_oecc18";
-    refused_56 = "_oecc19";
-    refused_57 = "_oecc21";
-    refused_58 = "_oecc22";
-    refused_59 = "_oecc23";
-    refused_60 = "_oecc24";
-    refused_61 = "_oecc25";
-    refused_62 = "_oecc26";
-    refused_63 = "_oecc27";
     refused_64 = "_oecc28";
-    refused_65 = "_oecc29";
-    refused_66 = "_oecc30";
-    refused_67 = "_oecc31";
-    refused_68 = "_oecc32";
-    refused_69 = "_oecc33";
-    refused_70 = "_oecc34";
-    refused_71 = "_oecc35";
-    refused_72 = "_oecc36";
 }
 
 // Ipc.

@@ -89,7 +89,7 @@ pub fn shut_in(folder: &str) -> Result<()> {
     mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
     for (name, number) in DEVICES.iter().zip(numbers) {
         match number {
-            Ok(number) => device(&format!("/dev/{name}"), number)?,
+            Ok(number) => device(&format!("/dev/{name}"), number, USER)?,
             Err(error) => eprintln!("lumo-streaming: no /dev/{name}: {error}"),
         }
     }
@@ -107,7 +107,7 @@ pub fn shut_in(folder: &str) -> Result<()> {
     mount("", HOME, "", flags, "")
 }
 
-fn read_only(what: &str, at: &str) -> Result<()> {
+pub fn read_only(what: &str, at: &str) -> Result<()> {
     mount(what, at, "", libc::MS_BIND, "")?;
     let flags =
         libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
@@ -132,12 +132,12 @@ pub fn cover_the_rest() -> Result<()> {
 }
 
 /// The helper gets no network, only the screen, and no rights.
-pub fn screen_space(number: u64, browsers: [libc::c_int; 3]) -> Result<()> {
+pub fn screen_space(number: u64, browsers: [libc::c_int; 4]) -> Result<()> {
     // SAFETY: the call only changes what this process sees.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWNET) })?;
     let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
     mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
-    device(&format!("/dev/{SCREEN_DEVICE}"), number)?;
+    device(&format!("/dev/{SCREEN_DEVICE}"), number, USER)?;
     // SAFETY: the helper has no use for the browser's files. Those that are not open stay so.
     for file in browsers {
         unsafe { libc::close(file) };
@@ -171,11 +171,11 @@ pub fn end_with_parent() -> Result<()> {
     check(unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) })
 }
 
-fn device(path: &str, number: u64) -> Result<()> {
+pub fn device(path: &str, number: u64, user: u32) -> Result<()> {
     let name = CString::new(path)?;
     // SAFETY: the name ends with a 0.
     check(unsafe { libc::mknod(name.as_ptr(), libc::S_IFCHR | 0o600, number as _) })?;
-    chown(path, Some(USER), Some(USER))
+    chown(path, Some(user), Some(user))
 }
 
 pub fn mount(what: &str, at: &str, kind: &str, flags: libc::c_ulong, options: &str) -> Result<()> {

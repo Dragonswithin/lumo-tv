@@ -15,11 +15,14 @@
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
 //! - `home` is made here and stays: what a service keeps in the browser, such as who is signed in.
 //!
+//! Protected films, with Widevine, go the way of the Cast receiver's: the browser asks a process of
+//! its own for every step with a key, see `seal`, and the base has the pictures opened.
+//!
 //! The browser is from 2019 and opens pages of others. So, like Google's receiver in `cast/src`, it
 //! runs as a user without rights in mounts of its own, see `cage`. Its own sandbox is off, as the
 //! original started it. `answers` gives its pages what they ask about the TV.
 //!
-//! Four processes: this one mounts and watches, a helper shows the finished pictures on the screen
+//! Five processes, the one of `seal` among them: this one mounts and watches, a helper shows the finished pictures on the screen
 //! layer, with the only other device, see `cast/src/screen.rs`, one answers the pages, see `answers`, and
 //! the first process in a namespace
 //! of its own starts the browser and waits for it. When that one ends, the kernel ends every process
@@ -30,6 +33,8 @@
 mod answers;
 #[path = "../cage.rs"]
 mod cage;
+#[path = "../seal.rs"]
+mod seal;
 #[path = "../watch.rs"]
 mod watch;
 #[path = "../../../cast/src"]
@@ -42,7 +47,8 @@ mod shared {
 }
 
 use cage::{BROWSER, HERE, HOME, SCREEN_DEVICE, STOCK, check, mount};
-use lumo_line::streaming::{self, FOLDER, OPEN};
+use lumo_line::cast::seal::{SOCKET as LICENCE, adopt};
+use lumo_line::streaming::{self, FOLDER, OPEN, OPENER};
 use shared::names::Names;
 use shared::{frames, screen};
 use std::fs::{self, File};
@@ -59,7 +65,10 @@ use std::time::{Duration, Instant};
 /// `keys::FILE` of the other library.
 const MEDIA: libc::c_int = 5;
 const PICTURES: libc::c_int = 6;
-const KEYS: libc::c_int = 7;
+const KEYS: libc::c_int = 8;
+/// The connection to the process with the sealed part, `lumo_line::cast::seal::SOCKET`. Only the
+/// browser gets it, see `seal`.
+const _: () = assert!(LICENCE == PICTURES + 1 && KEYS == LICENCE + 1);
 /// The base leaves those two open for this program and names their numbers here. Without them the
 /// numbers are taken all the same, or the browser would open something of its own there, which the
 /// media library would take for the base.
@@ -157,9 +166,12 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
     // Before anything else is open, so that the numbers are free.
+    let opener = base_opener()?;
     let handed = for_the_media_library()?;
+    // A connection that nobody answers, so that nothing else gets the number.
+    let nobody = above(pair()?.0.into_raw_fd())?;
     let keys = key_pipe()?;
-    for (file, place) in &handed {
+    for (file, place) in handed.iter().chain([&(nobody.try_clone()?, LICENCE)]) {
         // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
         check(unsafe { libc::dup2(file.as_raw_fd(), *place) })?;
     }
@@ -170,6 +182,19 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
     let versions = answers::Versions::read();
+    // Protected films need the base, which has their pictures opened. The process for them starts
+    // here, while the TV's own files can still be seen.
+    let mut licence = None;
+    let seal = match opener {
+        Some(opener) => {
+            let (questions, browsers) = pair()?;
+            let others = [MEDIA, PICTURES, LICENCE, KEYS];
+            let seal = seal::start(folder, questions, opener, others);
+            licence = seal.is_some().then_some(browsers);
+            seal
+        }
+        None => None,
+    };
     cage::shut_in(folder)?;
     names.follow()?;
 
@@ -183,7 +208,7 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         .stdin(Stdio::from(helper_end))
         .stdout(Stdio::from(for_screen));
     // SAFETY: only system calls in the child, and this program has one thread.
-    unsafe { helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, KEYS])) };
+    unsafe { helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, LICENCE, KEYS])) };
     let mut helper = helper.spawn()?;
     let mut answering = Command::new(MYSELF)
         .arg(ANSWERS)
@@ -217,7 +242,17 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         // The first process and the browser, which writes there too.
         first.stderr(Stdio::null());
     }
+    // Only now, so that no other helper gets it.
+    if let Some(licence) = &licence {
+        // SAFETY: the number is taken by a connection of this program. The copy stays open over
+        // `exec`.
+        check(unsafe { libc::dup2(licence.as_raw_fd(), LICENCE) })?;
+    }
+    drop(licence);
     let mut first = first.spawn()?;
+    // The process for protected films hears its end when the browser's copies are the last ones.
+    // SAFETY: as above.
+    check(unsafe { libc::dup2(nobody.as_raw_fd(), LICENCE) })?;
 
     let mut words = File::from(words);
     words.write_all(&[1])?;
@@ -233,7 +268,34 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     answering.wait()?;
     drop(words);
     helper.wait()?;
+    if let Some(seal) = seal {
+        seal.end()?;
+    }
     end
+}
+
+/// The base's connection for the process with the sealed part, if it has left one.
+fn base_opener() -> Result<Option<OwnedFd>> {
+    let Ok(number) = std::env::var(OPENER) else {
+        return Ok(None);
+    };
+    let number = number.parse().map_err(|_| ErrorKind::InvalidInput)?;
+    let Some(file) = adopt(number) else {
+        return Ok(None);
+    };
+    above(file.into_raw_fd()).map(Some)
+}
+
+/// One more number for an open file, above all those with a place of their own, and the old one
+/// closed. It does not stay open over `exec`.
+fn above(from: libc::c_int) -> Result<OwnedFd> {
+    // SAFETY: the calls make one more number for a file that is open here, and close the old.
+    unsafe {
+        let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, KEYS + 1);
+        check(copy)?;
+        libc::close(from);
+        Ok(OwnedFd::from_raw_fd(copy))
+    }
 }
 
 /// What goes to `MEDIA` and `PICTURES`, as copies above all the numbers that are used here, because
@@ -246,14 +308,7 @@ fn for_the_media_library() -> Result<Vec<(OwnedFd, libc::c_int)>> {
             Ok(number) => number.parse().map_err(|_| ErrorKind::InvalidInput)?,
             Err(_) => pair()?.0.into_raw_fd(),
         };
-        // SAFETY: the calls make one more number for a file that is open here, and close the old.
-        let copy = unsafe {
-            let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, KEYS + 1);
-            check(copy)?;
-            libc::close(from);
-            OwnedFd::from_raw_fd(copy)
-        };
-        files.push((copy, place));
+        files.push((above(from)?, place));
     }
     Ok(files)
 }

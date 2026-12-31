@@ -9,8 +9,9 @@
 use crate::shared::cxx::This;
 use core::ffi::{c_int, c_void};
 
-/// Where `lumo-streaming` puts the pipe, after `frames::SCREEN` and the two of the media library.
-pub const FILE: c_int = 7;
+/// Where `lumo-streaming` puts the pipe, after `frames::SCREEN`, the two of the media library and
+/// the connection of `licence`.
+pub const FILE: c_int = 8;
 /// Chromium's numbers for a key that went down and one that came up.
 const PRESSED: c_int = 7;
 const RELEASED: c_int = 8;
