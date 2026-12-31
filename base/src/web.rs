@@ -214,6 +214,9 @@ impl Player {
         // The first time for the menu, which can open before the Hub.
         let is_hub_open = tv.needs_web_offers();
         if self.listed.is_none() || is_hub_open {
+            if self.listed.is_none() {
+                tv.packages_online(work::online(Path::new(EXTRAS)));
+            }
             let list = work::listed();
             if self.listed.as_ref() != Some(&list) {
                 let installed = |list: &Vec<_>| work::installed(Path::new(EXTRAS), list);

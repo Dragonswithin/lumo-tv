@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Web apps from the Internet. Base starts `lumo-web net-look` when somebody opens the page
-//! with the list, and `lumo-web net-install SHA256` when they have agreed to one app. Nothing
-//! asks by itself. The exit status is an `Outcome`.
+//! Web apps from the Internet. Base starts `lumo-web net-look` when somebody opens Hub's
+//! App Store or the page with the list, and `lumo-web net-install SHA256` when they have agreed to
+//! one app. Nothing asks by itself. The exit status is an `Outcome`.
 //!
 //! `web/list.sh` makes the list and signs it with a key for this list alone. `KEY` is its public
 //! half. The head is that of `lumo_start::usb`. The list names every app with its digest, so
@@ -9,13 +9,14 @@
 //! as one from a USB drive (`Store::put`).
 //!
 //! `lumo-player fetch` does the downloads, as its own user and without a word about the TV.
-//! `look` keeps the last good list in `KEPT`. A list with a lower number is refused, so nobody
-//! can bring an old one back, and `take` installs only what the kept list has.
+//! `look` keeps the last good list in `KEPT`, where Base reads it after a restart. A list with a
+//! lower number is refused, so nobody can bring an old one back, and `take` installs only what the
+//! kept list has.
 use crate::package::{App, MAX_APP, MAX_HEADER, digest, hash, read_small, require, write_new};
 use crate::store::{Store, sync};
 use crate::usb::{header, whole};
 use lumo_line::desktop::Outcome;
-use lumo_line::web::valid_id;
+use lumo_line::web::{LIST as KEPT, valid_id};
 use lumo_start::{clean, usb};
 use serde::Deserialize;
 use serde_json::Value;
@@ -28,11 +29,9 @@ use std::process::{Command, Stdio};
 const ADDRESS: &str = "https://github.com/Dragonswithin/lumo-tv/releases/download/web-apps/";
 const FILE: &str = "lumo-web-apps.bin";
 const KIND: &[u8; usb::KIND] = b"Lumo weblist 1\n\0";
-/// 64 hexadecimal digits. Without them no list is good.
+/// 64 hexadecimal digits. Without them no list is good, and `look` contacts nobody.
 const KEY: &str = include_str!("../list.pub");
 const PLAYER: &str = "/system/bin/lumo-player";
-/// Beside the apps, in the folder that only the owner can change.
-const KEPT: &str = "web-list";
 /// Room for some hundred apps.
 const MAX_LIST: u64 = 128 << 10;
 
@@ -48,6 +47,10 @@ struct List {
 
 /// Print the digest and the description of every app, in two lines each.
 pub fn look(root: &Path) -> Result<Option<Outcome>> {
+    // A build without a key takes no list, so it doesn't ask for one either.
+    if public(KEY).is_none() {
+        return Ok(Some(Outcome::NotOwners));
+    }
     let list = match fetch(FILE, MAX_LIST)? {
         Ok(file) => accept(root, &file, KEY)?,
         Err(outcome) => Err(outcome),

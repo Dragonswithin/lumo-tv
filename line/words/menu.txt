@@ -4233,3 +4233,7 @@ Les applis sont injoignables. Vérifiez la connexion Internet et réessayez.
 Its source is at {}
 Su código fuente está en {}
 Son code source est sur {}
+
+There are no web apps for this TV at the moment.
+Por ahora no hay aplicaciones web para esta TV.
+Il n’y a pas d’applis web pour cette TV en ce moment.

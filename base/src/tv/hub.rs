@@ -569,7 +569,7 @@ impl Tv {
         if reply.ask.part != &HUB || !address.starts_with(hub::PREFIX) {
             return false;
         }
-        let has_web = self.has_web_engine();
+        let has_web = !self.online_packages().is_empty();
         let Some(visit) = &mut self.hub else {
             return true;
         };
@@ -626,6 +626,10 @@ impl Tv {
         visit.keep_awake =
             name.starts_with("run.") && lines.iter().any(|line| line == hub::KEEP_AWAKE);
         visit.receive(step, name, page);
+        // Somebody has opened the store, so the TV may ask what the Internet has for it.
+        if name == "store" && step == Move::Enter && self.has_web_engine() {
+            self.begin_package_work(packages::Job::List);
+        }
         if sockets != self.sockets() {
             self.refresh_hub(now);
         }

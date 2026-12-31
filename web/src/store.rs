@@ -678,6 +678,15 @@ impl<'a> Store<'a> {
                 launch.env("LUMO_WEB_ONLINE", "1");
             }
             launch.env("LUMO_WEB_APP", id);
+            if let Some(site) = &app.opens {
+                // Before that, an engine would show the app's own page, which says that the
+                // service can't be reached.
+                require(
+                    knows_websites(&dir)?,
+                    "this app needs a newer Web Engine to open its website",
+                )?;
+                launch.env(WEBSITE, site);
+            }
             if let Some(site) = app.remember {
                 // Keep the owner lock here for the whole visit. No browser
                 // process gets a path or file handle for the saved session.
@@ -689,6 +698,37 @@ impl<'a> Store<'a> {
         inherit(&lock)?;
         inherit(&visit)?;
         Err(launch.exec())
+    }
+}
+
+/// How `web/runtime/launch.c` hears the address that an app `opens`.
+const WEBSITE: &str = "LUMO_WEB_OPENS";
+
+/// Whether the launcher of this engine has that name in it.
+fn knows_websites(engine: &Path) -> Result<bool> {
+    let launcher = fs::read(engine.join("launch"))?;
+    Ok(launcher
+        .windows(WEBSITE.len())
+        .any(|part| part == WEBSITE.as_bytes()))
+}
+
+#[cfg(test)]
+mod website_tests {
+    use super::*;
+    use crate::tests::Trial;
+
+    #[test]
+    fn only_an_engine_that_knows_websites_opens_one() {
+        let t = Trial::new();
+        let launcher = t.dir.join("launch");
+        assert!(knows_websites(&t.dir).is_err());
+        fs::write(&launcher, "LUMO_WEB_APP\0LUMO_WEB_ONLINE\0").unwrap();
+        assert!(!knows_websites(&t.dir).unwrap());
+        fs::write(&launcher, "LUMO_WEB_APP\0LUMO_WEB_OPENS\0").unwrap();
+        assert!(knows_websites(&t.dir).unwrap());
+        // The source that this name comes from.
+        let source = include_str!("../runtime/launch.c");
+        assert!(source.contains(&format!("getenv(\"{WEBSITE}\")")));
     }
 }
 

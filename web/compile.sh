@@ -26,6 +26,9 @@ PY
     -I"$h/wpe-webkit-2.0/wpe-platform" -I"$h/libsoup-3.0" -I"$p/glib-2.0/include" \
     -Wl,-rpath-link,"$p" -Wl,-rpath-link,"$PWD/mini/usr/lib/$v" -pie "$src/view.c" \
     -o view -L"$p" -lWPEWebKit-2.0 -lgobject-2.0 -lglib-2.0 -lgio-2.0 -lsoup-3.0
+# The two processes of WebKit that have the library ready before the view asks for them.
+"${cc[@]}" -Wl,-rpath-link,"$p" -Wl,-rpath-link,"$PWD/mini/usr/lib/$v" -pie "$src/worker.c" \
+    -o worker -L"$p" -lWPEWebKit-2.0
 bash "$here/movie/build.sh"
 case "${LUMO_WEB_GPU:-off}" in
     off) ;;

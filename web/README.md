@@ -240,13 +240,15 @@ in one file and up to eight installed apps.
 ### Get an app from the Internet
 
 **System → Apps → Web Apps → Install From the Internet** shows the apps that Lumo TV offers. The
-row **Web Apps** in Hub's App Store leads to the same page. An app is chosen there, then its page
+row **Web Apps** in Hub's App Store leads to the same page. Both rows are only there while the list has
+something for this TV. An app is chosen there, then its page
 shows publisher, version, size, what it may reach, its license and where its source is, and only
 **Install** or **Update** gets it. Web Engine and Lumo Player have to be on the TV. The other rows are
 those of [an app from a USB drive](#install-an-app-from-a-usb-drive).
 
-- The TV asks for the list only when somebody opens this page. It says nothing about itself, and the
-  server sees only the address of the home network, as with every website.
+- The TV asks for the list only when somebody opens this page or Hub's App Store. It says nothing about
+  itself, and the server sees only the address of the home network, as with every website.
+- Without a network the last list keeps the rows there, and the page says that the apps can't be reached.
 - The list is signed with a key of its own, and [`list.pub`](list.pub) is the public half that the TV
   knows. The list has the SHA-256 of every app, so an app needs no signature.
 - The TV keeps the newest list that it has seen in `/data/lumo-extras/web-list` and refuses an older one.
@@ -274,18 +276,18 @@ once, with `gh release create web-apps --latest=false --title "Web apps" --notes
 
 ```sh
 OUT=$(mktemp -d /var/tmp/lumo-web-apps.XXXXXX)
-python3 -B web/trials.py --online --public litefin "$OUT/litefin.lwa"
-python3 -B web/trials.py --online --public immich-lite "$OUT/immich-lite.lwa"
+python3 -B web/pack.py --online --publisher "Name" --version 1.0 --license MIT --source https://example.org/albums \
+  "$WEB_DIRECTORY" albums "Albums" "$OUT/albums.lwa"
 bash web/list.sh "$KEY" "$OUT/release" "$OUT"/*.lwa
 gh release upload web-apps "$OUT"/release/*.lwa --clobber
 gh release upload web-apps "$OUT/release/lumo-web-apps.bin" --clobber
 ```
 
-`--public` adapts an app to the TV as `--tv` does and adds [its license and notices](licenses). It leaves
-out the files of Litefin that we may not pass on or that the TV can't use: 20 fonts without the text of an
-open license, and a subtitle engine for WebAssembly. Any other app comes from `web/pack.py` with
-`--publisher`, `--version`, `--license` and `--source`. A changed package needs a new version, because
-the TV offers an update only then.
+The list has only apps that do something [Lumo Player](../docs/lumo-player.md) doesn't, and that run
+unchanged. If an app would need our own changes, Lumo gets a part of its own instead. The package has to
+contain the text of the license, and [licenses](licenses) has the common ones. A changed package needs a new
+version, because the TV offers an update only then. A list without any app, made with `list.sh` and no
+package, takes both rows away again. They are also missing while `list.pub` is empty, and then no TV asks.
 
 ### Install an app from a USB drive
 
@@ -307,7 +309,20 @@ to the pack command for an app that is still a trial, and `--online` as above.
 An app can also be for the website of a service: `--online --opens https://tv.example.org/live`.
 The address has https, a public name in small letters and no port, `?` or `#`. The package's own
 `index.html` is then for a service that can't be reached. Such an app keeps nothing between visits,
-and the page before the installation names the website. An older `lumo-web` refuses the package.
+and the page before the installation names the website. An older `lumo-web` refuses the package, and
+with an older Web Engine the app doesn't open.
+
+On such a website:
+
+- The page itself stays with the host of its address, also after a redirect. Frames inside it, such as
+  players, may come from other hosts, always with https. New windows, downloads, dialogs and
+  permissions are refused as in every app.
+- The arrows move the focus, unless the page does that itself. Back goes back on the website and
+  closes the app on its first page. Exit always closes it.
+- The app's own page appears if the website has no address, a wrong certificate or no answer, or if it
+  leads to another host at once. A server that accepts and then says nothing takes 10 to 20 s.
+- The website hears `LumoTV/1` at the end of the browser's name, and never the name of another one.
+- Films play as in the other apps. Protected films don't, see [protected films](../docs/drm.md).
 
 1. **Install From USB** checks the signature, the size, the hash and the same limits as
    `install.py`, and writes nothing. The page then shows publisher, version, size, what the

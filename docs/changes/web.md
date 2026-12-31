@@ -1159,6 +1159,48 @@ meanwhile waits for the check that already runs. The check itself is the same as
 every 5 ms at what the processes do. The viewer and then the page's process each resolve 25,629 names
 and 370,041 addresses of the same libraries, one after the other. The page's process could load them
 while the viewer still starts. That would save about 0.2 s of 0.9 s in the guest and needs a new engine.
-**Planned for the next engine:** this, together with a viewer that goes to the website of a package with
-[`opens`](../../web/README.md#install-an-app-from-a-usb-drive). Neither is worth an engine update on its own.
+Both this and the websites of [`opens`](../../web/README.md#install-an-app-from-a-usb-drive) came
+with [the next engine](#the-page-process-starts-early-and-an-app-can-open-a-website).
 A start right after another visit ended can wait up to 0.8 s for the kernel at its first sandboxes.
+
+## The page process starts early, and an app can open a website
+
+**December 30, 2026 · one ARM guest, not on the TV**
+
+**Early start.** WebKit's own two programs for the page and the network only call one function each of the
+library. WebKit names their connection as an argument, so they could not start before the viewer asked for
+them. [`worker.c`](../../web/runtime/worker.c) takes their place in the engine. It starts with the visit,
+loads the library beside the viewer and then waits for the connection in the same finished sandbox.
+
+| Screen check, median of 8 starts each, in turns | Before | Now |
+| --- | ---: | ---: |
+| First picture | 944 ms | 838 ms |
+| From the start of the viewer | 846 ms | 732 ms |
+
+That is 0.1 s, not the 0.2 s expected above, because three processes now load at the same time. Through
+Hub the sample app took 667 and 615 ms, and 806 ms in the package before.
+
+**A website.** The viewer goes to the address that a package `opens`, with the rules in
+[the README](../../web/README.md#install-an-app-from-a-usb-drive). The guest had no way out. A made-up website, a
+name server and a throwaway certificate authority ran on the computer, and the engine of this one guest
+trusted that authority.
+
+| Case | Result |
+| --- | --- |
+| A page with a frame of another host and a picture that never arrives | Both shown. The keys work although the page never finishes loading |
+| Links to another host and to http, a new window | The page stays. The other host is asked, but nothing of its answer appears |
+| A link, then a step inside the page, then Back three times | The step, the first page, then Hub. A question of the page before leaving stops nothing |
+| Exit on the second page | Hub at once |
+| No such name, a certificate of nobody, a redirect to another host | The app's own page after 0.8 to 1.2 s |
+| A server that accepts and says nothing | The app's own page after 10.7 s |
+
+Base took Back only from Litefin and Immich Lite. Now the viewer alone decides that, and an older Base
+closes the app with the first Back.
+
+**It also brings** the viewer changes from December 29 that waited for an engine: Back inside Litefin's track
+and settings menus, no late text or key in the next page, and forgetting the old sign-in when a new one is
+too large to save. The viewer on the TV was built before them.
+
+**Not checked.** A real service, a film on such a website and the TV itself. An app with the Internet can also
+reach devices in the home network, as every online app before. A website of somebody else makes that more
+important, so it belongs to the security review at the end.

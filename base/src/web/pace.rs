@@ -8,7 +8,7 @@
 //! - **checks**: `lumo-web` looks at the installed files, until the launcher's first sandbox.
 //! - **sandboxes**: the ones of the network and page processes, until the one of the viewer.
 //! - **viewer**: it loads the engine and asks for the process of the page.
-//! - **page**: this process loads the engine too, then the app, and draws.
+//! - **page**: the app loads and is drawn. The engine is there already, see `web/runtime/worker.c`.
 //!
 //! The kernel counts in steps of 10 ms. What was read from storage meanwhile belongs to the whole TV.
 use lumo_base::note;

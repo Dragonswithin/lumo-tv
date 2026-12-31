@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""List reviewed trials or recreate one online package, for one owner or for everybody. Never touches a TV."""
+"""List reviewed trials or recreate one online package. This script never touches a TV."""
 import argparse
 from dataclasses import dataclass
 import io
@@ -29,13 +29,7 @@ class Trial:
     package_bytes: int
     tested: str
     server_key: str
-    license: str
-    home: str
-    # Files that are not passed on to everybody. web/licenses has the reasons.
-    left_out: tuple = ()
 
-
-LICENSES = Path(__file__).resolve().parent / "licenses"
 
 TRIALS = {
     "immich-lite": Trial(
@@ -47,7 +41,6 @@ TRIALS = {
         163_138,
         "Immich 4.0.1 needed a proxy allowing the app origin. The TV trial reopened a saved timeline and photo.",
         "immichlite.server",
-        "MPL-2.0", "https://github.com/cgbeaulieu/immich-lite",
     ),
     "litefin": Trial(
         "Litefin", "Moaz Salem", "2.12.0", "org.litefin.app",
@@ -58,8 +51,6 @@ TRIALS = {
         11_463_700,
         "Jellyfin 12.4 showed a library. The TV layout also showed movie details and supported Quick Connect. Films played in the emulator.",
         "litefin:serverUrl",
-        "MPL-2.0", "https://github.com/MoazSalem/litefin",
-        ("js/subtitles-octopus-worker.*", "assets/fonts/*.woff2"),
     ),
 }
 
@@ -313,30 +304,8 @@ def observe_login(page, app_id):
     return page.replace(b"<head>", b"<head>" + script, 1)
 
 
-def for_everybody(site, app_id, trial):
-    """Leave out what we may not pass on, and add the license, the sources and the notices."""
-    for pattern in trial.left_out:
-        found = list(site.glob(pattern))
-        if not found:
-            raise ValueError("unrecognized files")
-        for path in found:
-            # A font with the text of its open license stays.
-            if not path.with_name(path.stem + "-OFL.txt").exists():
-                path.unlink()
-    folder = site / "licenses"
-    folder.mkdir()
-    notice = (LICENSES / (app_id + ".txt")).read_bytes()
-    (folder / "README.txt").write_bytes(notice)
-    for text in LICENSES.glob("LICENSE-*.txt"):
-        if text.name.encode() in notice:
-            shutil.copyfile(text, folder / text.name)
-
-
-def build(app_id, archive=None, server=None, *, tv=False, remember=False, public=False):
+def build(app_id, archive=None, server=None, *, tv=False, remember=False):
     trial = TRIALS[app_id]
-    if public and (server is not None or remember):
-        raise ValueError("a package for everybody has nobody's server")
-    tv = tv or public
     if remember and server is None:
         raise ValueError("a saved sign-in requires the owner's HTTPS server")
     with TemporaryDirectory(prefix="lumo-trial.", dir="/var/tmp") as tmp:
@@ -376,13 +345,9 @@ def build(app_id, archive=None, server=None, *, tv=False, remember=False, public
             if remember:
                 page = observe_login(page, app_id)
             index.write_bytes(page)
-            if public:
-                for_everybody(site, app_id, trial)
             return package(site, app_id, trial.title, online=True,
                            remember=server_url(server) if remember else None,
-                           publisher=trial.publisher, version=trial.version, experimental=True,
-                           license=trial.license if public else None,
-                           source=trial.home if public else None)
+                           publisher=trial.publisher, version=trial.version, experimental=True)
         return data
 
 
@@ -395,16 +360,13 @@ def main(argv=None):
     parser.add_argument("--tv", action="store_true", help="adapt sign-in and browsing to the TV remote")
     parser.add_argument("--remember", action="store_true",
                         help="retain only the configured server's active account session on this TV")
-    parser.add_argument("--public", action="store_true",
-                        help="make the package for web/list.sh: with --tv, the license and the source, and "
-                             "without the files that we may not pass on")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--list", action="store_true", help="show the reviewed apps offline")
     action.add_argument("--online", action="store_true",
                         help="permit this web app to access the network on the TV")
     args = parser.parse_args(argv)
     if args.list:
-        if args.app or args.output or args.archive or args.server_file or args.tv or args.remember or args.public:
+        if args.app or args.output or args.archive or args.server_file or args.tv or args.remember:
             parser.error("--list takes no package or file arguments")
         print("Lumo web trials · network access including the LAN · films need an engine with the parts for them")
         print("  Sign-ins last one visit by default. Viewer 2 can save one configured login with --remember.")
@@ -417,8 +379,6 @@ def main(argv=None):
         parser.error("--online requires an app and a new output file")
     if args.remember and not args.server_file:
         parser.error("--remember requires --server-file")
-    if args.public and args.server_file:
-        parser.error("--public takes no --server-file")
     os.umask(0o077)
     try:
         if args.output.exists() or args.output.is_symlink():
@@ -428,7 +388,7 @@ def main(argv=None):
             if not args.server_file.is_file() or args.server_file.stat().st_size > 256:
                 raise ValueError("expected a short text file with one server address")
             address = server_url(args.server_file.read_text(encoding="ascii"))
-        data = build(args.app, args.archive, address, tv=args.tv, remember=args.remember, public=args.public)
+        data = build(args.app, args.archive, address, tv=args.tv, remember=args.remember)
         publish(args.output, data)
     except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         parser.error(str(error))
